@@ -1,0 +1,543 @@
+[[case]]
+name = "stdin-default"
+stdin = "abc"
+
+[[case]]
+name = "stdin-empty"
+stdin = ""
+
+[[case]]
+name = "stdin-dash"
+args = ["-"]
+stdin = "abc"
+
+[[case]]
+name = "stdin-twice"
+args = ["-", "-"]
+stdin = "abc"
+
+[[case]]
+name = "option -a sha256"
+args = ["-a", "sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -asha256"
+args = ["-asha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --algorithm sha256"
+args = ["--algorithm", "sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --algorithm=sha256"
+args = ["--algorithm=sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --sha256"
+args = ["--sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --blake3"
+args = ["--blake3"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -a blake3"
+args = ["-a", "blake3"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --sha256 --blake3"
+args = ["--sha256", "--blake3"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --blake3 -a sha256"
+args = ["--blake3", "-a", "sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -a sha256 -a blake3"
+args = ["-a", "sha256", "-a", "blake3"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -qa sha256"
+args = ["-qa", "sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -aq"
+args = ["-aq"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -a md5"
+args = ["-a", "md5"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -a md5 --sha256"
+args = ["-a", "md5", "--sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -a"
+args = ["-a"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --algorithm"
+args = ["--algorithm"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --algorithm="
+args = ["--algorithm="]
+stdin = "abc\n"
+
+[[case]]
+name = "option -a -"
+args = ["-a", "-"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -a=sha256"
+args = ["-a=sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --blake3=1"
+args = ["--blake3=1"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -x"
+args = ["-x"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --bogus"
+args = ["--bogus"]
+stdin = "abc\n"
+
+[[case]]
+name = "option --algo sha256"
+args = ["--algo", "sha256"]
+stdin = "abc\n"
+
+[[case]]
+name = "option -cx"
+args = ["-cx"]
+stdin = "abc\n"
+
+[[case]]
+name = "files "
+args = ["a", "b", "empty"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "files --tag"
+args = ["--tag", "a", "b", "empty"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "files --sha256"
+args = ["--sha256", "a", "b", "empty"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "files --sha256 --tag"
+args = ["--sha256", "--tag", "a", "b", "empty"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "files -q"
+args = ["-q", "a", "b", "empty"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "file-between-options"
+args = ["a", "--sha256", "b"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "missing-among-files"
+args = ["a", "nope", "b"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "directory"
+args = ["d", "a"]
+files = { "d/" = "", "a" = "x" }
+
+[[case]]
+name = "path-below-file"
+args = ["a/x"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "empty-operand"
+args = [""]
+
+[[case]]
+name = "literal-dash"
+args = ["--", "-"]
+files = { "-" = "dash\n" }
+
+[[case]]
+name = "literal-dash-missing"
+args = ["--", "-"]
+stdin = "x"
+
+[[case]]
+name = "option-like-file"
+args = ["--", "-q"]
+files = { "-q" = "q" }
+
+[[case]]
+name = "escaped-names"
+args = ['a\b', "n\nl", "c\rr", "plain"]
+files = { 'a\b' = "1", "n\nl" = "2", "c\rr" = "3", "plain" = "4" }
+
+[[case]]
+name = "escaped-names-tag"
+args = ["--tag", 'a\b', "n\nl"]
+files = { 'a\b' = "1", "n\nl" = "2" }
+
+[[case]]
+name = "escaped-missing-name"
+args = ["no\\pe\n"]
+
+[[case]]
+name = "non-utf8-missing"
+args = ['\xff\xfe']
+escape = true
+
+[[case]]
+name = "bad-utf8-option"
+args = ['--ta\xff']
+escape = true
+
+[[case]]
+name = "bad-utf8-algorithm"
+args = ["-a", '\xff']
+escape = true
+
+[[case]]
+name = "help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "version-long"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "help-then-bad-option"
+args = ["--help", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "completions-inline-prints-help"
+args = ["--completions=bash"]
+rename_stdout = true
+
+[[case]]
+name = "completions-word-is-an-operand"
+args = ["--completions", "bash"]
+
+[[case]]
+name = "completions-unknown-shell"
+args = ["--completions=x"]
+
+[[case]]
+name = "completions-takes-next-option"
+args = ["--completions", "--tag"]
+
+[[case]]
+name = "many-files"
+args = ["f000", "f001", "f002", "f003", "f004", "f005", "f006", "f007", "f008", "f009", "f010", "f011", "f012", "f013", "f014", "f015", "f016", "f017", "f018", "f019", "f020", "f021", "f022", "f023", "f024", "f025", "f026", "f027", "f028", "f029", "f030", "f031", "f032", "f033", "f034", "f035", "f036", "f037", "f038", "f039", "f040", "f041", "f042", "f043", "f044", "f045", "f046", "f047", "f048", "f049", "f050", "f051", "f052", "f053", "f054", "f055", "f056", "f057", "f058", "f059", "f060", "f061", "f062", "f063", "f064", "f065", "f066", "f067", "f068", "f069", "nope"]
+files = { "f000" = "", "f001" = "content 1\n", "f002" = "content 2\ncontent 2\n", "f003" = "content 3\ncontent 3\ncontent 3\n", "f004" = "content 4\ncontent 4\ncontent 4\ncontent 4\n", "f005" = "content 5\ncontent 5\ncontent 5\ncontent 5\ncontent 5\n", "f006" = "content 6\ncontent 6\ncontent 6\ncontent 6\ncontent 6\ncontent 6\n", "f007" = "content 7\ncontent 7\ncontent 7\ncontent 7\ncontent 7\ncontent 7\ncontent 7\n", "f008" = "content 8\ncontent 8\ncontent 8\ncontent 8\ncontent 8\ncontent 8\ncontent 8\ncontent 8\n", "f009" = "content 9\ncontent 9\ncontent 9\ncontent 9\ncontent 9\ncontent 9\ncontent 9\ncontent 9\ncontent 9\n", "f010" = "content 10\ncontent 10\ncontent 10\ncontent 10\ncontent 10\ncontent 10\ncontent 10\ncontent 10\ncontent 10\ncontent 10\n", "f011" = "content 11\ncontent 11\ncontent 11\ncontent 11\ncontent 11\ncontent 11\ncontent 11\ncontent 11\ncontent 11\ncontent 11\ncontent 11\n", "f012" = "content 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\ncontent 12\n", "f013" = "content 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\ncontent 13\n", "f014" = "content 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\ncontent 14\n", "f015" = "content 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\ncontent 15\n", "f016" = "content 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\ncontent 16\n", "f017" = "content 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\ncontent 17\n", "f018" = "content 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\ncontent 18\n", "f019" = "content 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\ncontent 19\n", "f020" = "content 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\ncontent 20\n", "f021" = "content 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\ncontent 21\n", "f022" = "content 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\ncontent 22\n", "f023" = "content 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\ncontent 23\n", "f024" = "content 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\ncontent 24\n", "f025" = "content 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\ncontent 25\n", "f026" = "content 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\ncontent 26\n", "f027" = "content 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\ncontent 27\n", "f028" = "content 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\ncontent 28\n", "f029" = "content 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\ncontent 29\n", "f030" = "content 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\ncontent 30\n", "f031" = "content 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\ncontent 31\n", "f032" = "content 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\ncontent 32\n", "f033" = "content 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\ncontent 33\n", "f034" = "content 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\ncontent 34\n", "f035" = "content 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\ncontent 35\n", "f036" = "content 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\ncontent 36\n", "f037" = "content 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\ncontent 37\n", "f038" = "content 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\ncontent 38\n", "f039" = "content 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\ncontent 39\n", "f040" = "content 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\ncontent 40\n", "f041" = "content 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\ncontent 41\n", "f042" = "content 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\ncontent 42\n", "f043" = "content 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\ncontent 43\n", "f044" = "content 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\ncontent 44\n", "f045" = "content 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\ncontent 45\n", "f046" = "content 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\ncontent 46\n", "f047" = "content 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\ncontent 47\n", "f048" = "content 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\ncontent 48\n", "f049" = "content 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\ncontent 49\n", "f050" = "content 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\ncontent 50\n", "f051" = "content 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\ncontent 51\n", "f052" = "content 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\ncontent 52\n", "f053" = "content 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\ncontent 53\n", "f054" = "content 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\ncontent 54\n", "f055" = "content 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\ncontent 55\n", "f056" = "content 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\ncontent 56\n", "f057" = "content 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\ncontent 57\n", "f058" = "content 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\ncontent 58\n", "f059" = "content 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\ncontent 59\n", "f060" = "content 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\ncontent 60\n", "f061" = "content 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\ncontent 61\n", "f062" = "content 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\ncontent 62\n", "f063" = "content 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\ncontent 63\n", "f064" = "content 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\ncontent 64\n", "f065" = "content 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\ncontent 65\n", "f066" = "content 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\ncontent 66\n", "f067" = "content 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\ncontent 67\n", "f068" = "content 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\ncontent 68\n", "f069" = "content 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\ncontent 69\n" }
+
+[[case]]
+name = "size-63"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nxxxxxxx" }
+
+[[case]]
+name = "size-63-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nxxxxxxx" }
+
+[[case]]
+name = "size-64"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-64-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-65"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nx" }
+
+[[case]]
+name = "size-65-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nx" }
+
+[[case]]
+name = "size-1024"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-1024-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-1025"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nx" }
+
+[[case]]
+name = "size-1025-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nx" }
+
+[[case]]
+name = "size-2048"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-2048-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-3072"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-3072-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-5000"
+args = ["f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "size-5000-sha256"
+args = ["--sha256", "f"]
+files = { "f" = "abcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\nabcdefg\n" }
+
+[[case]]
+name = "check ok"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nf2c82decdd7181cf98945929a62598db7e6b477e11f6e0eb0ae97020eff151ad *b\n" }
+
+[[case]]
+name = "check quiet"
+args = ["-c", "--sha256", "-q", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  b\n" }
+
+[[case]]
+name = "check mismatch"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  b\n" }
+
+[[case]]
+name = "check missing"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  nope\nf2c82decdd7181cf98945929a62598db7e6b477e11f6e0eb0ae97020eff151ad  b\n" }
+
+[[case]]
+name = "check missing-quiet"
+args = ["-c", "--sha256", "--quiet", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  nope\n" }
+
+[[case]]
+name = "check directory"
+args = ["-c", "--sha256", "list"]
+files = { "d/" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  d\n" }
+
+[[case]]
+name = "check uppercase"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "B6A98D9CE9A2D9149288FA3DF42D377C3E42737AFDCDAF714E33C0A100B51060  a\n" }
+
+[[case]]
+name = "check leading-blanks"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = " \t b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n" }
+
+[[case]]
+name = "check crlf"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\r\nf2c82decdd7181cf98945929a62598db7e6b477e11f6e0eb0ae97020eff151ad  b\r\n" }
+
+[[case]]
+name = "check no-final-newline"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a" }
+
+[[case]]
+name = "check comments-and-blank-lines"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "# note\n\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n\r\n # indented\n" }
+
+[[case]]
+name = "check only-comments"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "# a\n\n" }
+
+[[case]]
+name = "check empty"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "" }
+
+[[case]]
+name = "check malformed"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "junk\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b5106  a\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060 a\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  \nx6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n" }
+
+[[case]]
+name = "check malformed-quiet"
+args = ["-c", "--sha256", "-q", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "junk\n" }
+
+[[case]]
+name = "check tagged"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "SHA256 (a) = b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\nSHA256 (b) = b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\n" }
+
+[[case]]
+name = "check tag-algorithm-mismatch"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "BLAKE3 (a) = b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n" }
+
+[[case]]
+name = "check tag-unknown"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "MD5 (a) = b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\nSHA256 () = b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\nSHA256 (a)= b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\n" }
+
+[[case]]
+name = "check tag selects the algorithm"
+args = ["-c", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "SHA256 (a) = b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\nBLAKE3 (empty) = af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\naf1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  empty\n" }
+
+[[case]]
+name = "check escaped"
+args = ["-c", "--sha256", "list"]
+files = { 'a\b' = "1", "n\nl" = "2", "c\rr" = "3", "a" = "alpha\n", "list" = "\\6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b  a\\\\b\n\\d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35  n\\nl\n\\2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881  c\\rr\n\\b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n" }
+
+[[case]]
+name = "check escaped-bad"
+args = ["-c", "--sha256", "list"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "list" = "\\b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\\t\n\\b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\\\n" }
+
+[[case]]
+name = "check unescaped-backslash"
+args = ["-c", "--sha256", "list"]
+files = { 'a\b' = "1", "list" = "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b  a\\b\n" }
+
+[[case]]
+name = "check escaped-tag"
+args = ["-c", "--sha256", "list"]
+files = { "n\nl" = "2", "list" = "\\SHA256 (n\\nl) = d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35\n" }
+
+[[case]]
+name = "check nul-in-line"
+args = ["-c", "--sha256", "list"]
+files = { "list" = 'b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\x00b\x0a' }
+escape = true
+
+[[case]]
+name = "check non-utf8-name"
+args = ["-c", "--sha256", "list"]
+files = { "list" = 'b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  \xff\x0a' }
+escape = true
+
+[[case]]
+name = "check from stdin"
+args = ["-c", "--sha256"]
+stdin = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nf2c82decdd7181cf98945929a62598db7e6b477e11f6e0eb0ae97020eff151ad  b\n"
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "check from stdin dash"
+args = ["-c", "--sha256", "-"]
+stdin = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n"
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "check stdin entry in stdin list"
+args = ["-c", "--sha256"]
+stdin = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  -\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n"
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "" }
+
+[[case]]
+name = "check stdin entry in file list"
+args = ["-c", "--sha256", "list"]
+stdin = "alpha\n"
+files = { "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  -\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  -\n" }
+
+[[case]]
+name = "check several lists"
+args = ["-c", "--sha256", "l1", "nope", "l2"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "l1" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  b\n", "l2" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n" }
+
+[[case]]
+name = "check several lists bad"
+args = ["-c", "--sha256", "l1", "l2"]
+files = { "a" = "alpha\n", "b" = "beta\n", "empty" = "", "l1" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\n", "l2" = "junk\n" }
+
+[[case]]
+name = "check list is a directory"
+args = ["-c", "d"]
+files = { "d/" = "" }
+
+[[case]]
+name = "check blake3 default"
+args = ["-c", "list"]
+files = { "empty" = "", "list" = "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  empty\n" }
+
+[[case]]
+name = "check ignores tag option"
+args = ["-c", "--tag", "list"]
+files = { "empty" = "", "list" = "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  empty\n" }
+
+[[case]]
+name = "check many"
+args = ["-c", "--sha256", "list"]
+files = { "f000" = "content 0\n", "f001" = "content 1\n", "f002" = "content 2\n", "f003" = "content 3\n", "f004" = "content 4\n", "f005" = "content 5\n", "f006" = "content 6\n", "f007" = "content 7\n", "f008" = "content 8\n", "f009" = "content 9\n", "f010" = "content 10\n", "f011" = "content 11\n", "f012" = "content 12\n", "f013" = "content 13\n", "f014" = "content 14\n", "f015" = "content 15\n", "f016" = "content 16\n", "f017" = "content 17\n", "f018" = "content 18\n", "f019" = "content 19\n", "f020" = "content 20\n", "f021" = "content 21\n", "f022" = "content 22\n", "f023" = "content 23\n", "f024" = "content 24\n", "f025" = "content 25\n", "f026" = "content 26\n", "f027" = "content 27\n", "f028" = "content 28\n", "f029" = "content 29\n", "f030" = "content 30\n", "f031" = "content 31\n", "f032" = "content 32\n", "f033" = "content 33\n", "f034" = "content 34\n", "f035" = "content 35\n", "f036" = "content 36\n", "f037" = "content 37\n", "f038" = "content 38\n", "f039" = "content 39\n", "f040" = "content 40\n", "f041" = "content 41\n", "f042" = "content 42\n", "f043" = "content 43\n", "f044" = "content 44\n", "f045" = "content 45\n", "f046" = "content 46\n", "f047" = "content 47\n", "f048" = "content 48\n", "f049" = "content 49\n", "f050" = "content 50\n", "f051" = "content 51\n", "f052" = "content 52\n", "f053" = "content 53\n", "f054" = "content 54\n", "f055" = "content 55\n", "f056" = "content 56\n", "f057" = "content 57\n", "f058" = "content 58\n", "f059" = "content 59\n", "f060" = "content 60\n", "f061" = "content 61\n", "f062" = "content 62\n", "f063" = "content 63\n", "f064" = "content 64\n", "f065" = "content 65\n", "f066" = "content 66\n", "f067" = "content 67\n", "f068" = "content 68\n", "f069" = "content 69\n", "f070" = "content 70\n", "f071" = "content 71\n", "f072" = "content 72\n", "f073" = "content 73\n", "f074" = "content 74\n", "f075" = "content 75\n", "f076" = "content 76\n", "f077" = "content 77\n", "f078" = "content 78\n", "f079" = "content 79\n", "list" = "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f000\n59e709625682d8e5a571a2b11fa44b54c393869f3a49bb67bea1802fc6937972  f001\n6f8a19765e9146cdf2bd4e4693bc2ce17705df9daa302dbd2ae5d6e052b51863  f002\n6457faf377c6bbd79d7890f10dd0606f006b62e77c476cd140125cb34546646d  f003\ncff96fdd1d3b92f233c8f562dd9729fa12e3f4a48bd534b7a2c89f0881b50a99  f004\n827fe2568c0e618a4baac42643d95864fa9280a5f69e6cc4ca12e7bbaff416c5  f005\nc39a16d26d75caae308dff07a3eb38f680eef35c3ca7718e6cb51e4153168894  f006\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f007\n66e2f1b5b2bc531faaa1b5cefb2a354b5706c4641d523a681b992ecee1a30ac0  f008\nb74407354304bda82f81c748b3e7b57f2c5658edf2b47e89045095ee9efbc91b  f009\n010e39bf20c3a0dd5de5aebb68d8b93c77c877f4a5d59aa8425e5a21948e6e13  f010\n6455ba90871a3b1be8ecdf238cd273779c4c3c1551e399591521d9e2a25577cf  f011\nd316a3401a9113e0eef1e72443eab1ae42d97c4569586e86d2a8266470b08317  f012\n1aff80b8e669270f1774006cb3272677e1e6611839c9968714ce55c1435376cf  f013\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f014\nc0a63eff55fb7945dafa5689a5fe3d41353a7fe1126753f982326902882dc90f  f015\nb2eec9295387900c60a8477e6468d7fda7a107664d74d411e081b683fd41f179  f016\ne27f2a54a5b945cce04fa013a90deab5ea71a5f4a98a15878eb50e093f5c60ce  f017\n43aa311e09bcd8d06d7f9d414a001b3ffb60b5170f5476ed9d5ae6e696979eae  f018\nf4a1185e288c82b0f58c03c50d31534a758ad2b554dce5669a3bd1981ab090b8  f019\n1883969d2eac6c2d1420867d7e4078927bbecea65ea71d51739e31673b7a795a  f020\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f021\nefdee32a97bba8d0b7427ed3a02eb40c2574a6d34e23a8fdc718a0ce0bc38b69  f022\ncd3c75fdb143a48d0491f0b586003b9165c77b534801ffd31308a5f28fa797ee  f023\n1076a852a1e58f439ed4d382c9ba1947e301996d262b957fef8e6c7902e2f0d8  f024\ne95ede7bb1897534d299b8830742c8c21e919a981e962c3950473544ea705e61  f025\n4ad4726e91e20b6d60640258973deb5b599ad413b0b87d7fcadf195fb2fafd03  f026\n6101c293c2573739280939f8b06649920bcd039990965df164dc999b0ebf318f  f027\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f028\n8a16ca1b9968794bfeda24ca1a2d3c00ced5b0d2484f14df0a357b4bf425cfc7  f029\n40c47c753ea0d59940d4e7166bec7e76e658d6b05f323f481334a784376eb244  f030\n7bbfdd819c761dece8f390cb951cca1a1f963e9551e1c163b6b8b9b452fa0160  f031\n749761458891b10956db55f01b9cdba070705d8fc3203587bc5af2818409c71d  f032\ndcc64b4a857b6c1b7301728f53514f245c4158cd85bf5af6b138f2bc1d0a72da  f033\nc406db748f3769820c4e371369613f133c937e0e1b8764be66b530f59bf05fde  f034\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f035\nc61c4836fc266ed7668ea19289466e704a05272a9b856697f3c18498b2b85036  f036\nfc682b7200fd4fcf54884a44e37d26f0075f693d6ff7201a88a89f015c91468d  f037\n3de3645ddadba160840fbe0628b58efbad12efca8c98cb6c0b2262c58a3cc63b  f038\nc658cc49a9ffedb9a099993397531e5d8e1189ead4765fb2d2f958354c87171b  f039\nf961a84916170d7cc97c393dcc7f8bc0775241d7e1111c84cbceebf64b181594  f040\nd2d8f5d256e516329834b4ba2160459e0fb4e626dd282d0a0c8efacb95d6a145  f041\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f042\n7a63939fce3d9dfc26692f2bbc33a376bc1dd21ce47ffcd9bd1ccb0c11351819  f043\nf8a96aa64b49b6971aea12e536dae9cca81671be69a05524e8eee0551d6fb454  f044\n46ea1f87807ad0122410b43437f28334546c6bec97f1e4bfa5d1c3268862b8a3  f045\ncc78ea7bd8c3b91de2c83edc50869a7ea209f00568fa450a2d2ed694cd286ad8  f046\n1c81f0a868e7f5309e38de9ddd1e9b87705008aeb6f0bd11c144e6d941c59e26  f047\n1da78a976a233a9a1e47c76bc86344c742a36309fa6c1374269b44517b819a57  f048\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f049\nfd97c014f64d91f3775648c2509d0c0fdebd1292815be0c52394283cde6a58fc  f050\n276271d86279696150a89b4a39db4e18a98fd740d51f3fefbc2152d5438ee264  f051\n0327e0edd69da571cf6679fa94e9c57d89afd5c5466628549581998993ad2a76  f052\n7fca74f36934b251336e65f9b38594d1c6d7f1f74f2f5b0fe15049caf77dd841  f053\n0e145ff98afd2afa7c5bbdfe26712c8b462f5b2a6d448e4f4984d6b27fae66bc  f054\n9320dbdb94ed2b32505b8328da0809f2b6fcbdc56741274df524ad66354c9a6c  f055\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f056\n28418389d9e593a7491b8a8413b034509240beee4aeb64a27a1ce259d188c1ad  f057\nf24afdd0a1ed41c8e8450f6f37dfe0ea2e24e1197bb5d52df493ee166ebcc69e  f058\n4906f8b729fb7bd83dfab5c2b88fb09ff99f17cf61b73bec984fe4bbf1e349cf  f059\n2328242afce52c3b352ce4c989e0ba64a114fa51cd67770c23c77a2f249cf066  f060\n417556a83cf4fb33509bc28629e0c0966f3d04974cef80015276958a236674be  f061\ne2b0ef5ae6d07ac1daeef69813ae26efdbc63394c58cc30d04ad3a9cf1c6534d  f062\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f063\n175b6c4202a202cd8ffce65d28885cd0c84b366efa65e71f7777e9ef3db1aaa1  f064\nea27bdb7c9ebc7020a91c9a5942a235c823edb6325e63d7e19bbcd9ea1122369  f065\ne3b6db7390c07ddfd6a046d009824320355a881e5448c3f3961c8c1b6c0871ce  f066\n413e1cf21f47e8f93a8fbefecad94c883619b11ecf5e2201f38d856cc913236d  f067\n10f9894eac37a9e65d2ba1f6a12e0260fcea5a376b3107c63c404ed319d26ad8  f068\nd10d3083f0289170f518e3c4f629fa4ef2f7c750810a704abe6d8a54202cbe8f  f069\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f070\nd52346dc450cdadc3f97c9aaf1fa59c3460c88f0d4292289cd10dcb8e6afb7f5  f071\n7876bd1e4cf237f41604bbdf992ff70850788d535dd7cee25e6dd1e03b7faf0a  f072\nce41eda9393009c937b5415529d6398842a738d2985fb5ffa812004df32e1b08  f073\n6773f502de585301bb349a55f185614306c21a3a486c6ed3accb7a9528f3e1cc  f074\nb6180be2b8ba8d265d89996e53c6539393a3774f4d3b9fbd4c7e2627a1969b01  f075\n5a4a1878cd0dc303e5280c2dc4b7fe96930e3bdb208eb90544aa3cf7647bb3d4  f076\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  f077\nbf5bfcaa7ae2a0e97646f35ae4c7ed0cb3c3d91fd5eafa2c0eef17771da97053  f078\n16839ed519887f278ae54ca8129c59df44e1346611ea402421ec2a1840cf23df  f079\njunk\nb6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  nope\n5969b0046871859be4b1d635c8b9efb46bf6f0730f473f89951868bfe2230218  f000\n59e709625682d8e5a571a2b11fa44b54c393869f3a49bb67bea1802fc6937972  f001\n6f8a19765e9146cdf2bd4e4693bc2ce17705df9daa302dbd2ae5d6e052b51863  f002\n6457faf377c6bbd79d7890f10dd0606f006b62e77c476cd140125cb34546646d  f003\ncff96fdd1d3b92f233c8f562dd9729fa12e3f4a48bd534b7a2c89f0881b50a99  f004\n827fe2568c0e618a4baac42643d95864fa9280a5f69e6cc4ca12e7bbaff416c5  f005\nc39a16d26d75caae308dff07a3eb38f680eef35c3ca7718e6cb51e4153168894  f006\nec321dee0b4349f3c6dacf9519bd3853bb94dd38e000729047dfa4db18f0ea43  f007\n66e2f1b5b2bc531faaa1b5cefb2a354b5706c4641d523a681b992ecee1a30ac0  f008\nb74407354304bda82f81c748b3e7b57f2c5658edf2b47e89045095ee9efbc91b  f009\n010e39bf20c3a0dd5de5aebb68d8b93c77c877f4a5d59aa8425e5a21948e6e13  f010\n6455ba90871a3b1be8ecdf238cd273779c4c3c1551e399591521d9e2a25577cf  f011\nd316a3401a9113e0eef1e72443eab1ae42d97c4569586e86d2a8266470b08317  f012\n1aff80b8e669270f1774006cb3272677e1e6611839c9968714ce55c1435376cf  f013\ne1f09c9ebd229cb3ca7677218bda6c4a168ed07f46676e1763e6b10e16164360  f014\nc0a63eff55fb7945dafa5689a5fe3d41353a7fe1126753f982326902882dc90f  f015\nb2eec9295387900c60a8477e6468d7fda7a107664d74d411e081b683fd41f179  f016\ne27f2a54a5b945cce04fa013a90deab5ea71a5f4a98a15878eb50e093f5c60ce  f017\n43aa311e09bcd8d06d7f9d414a001b3ffb60b5170f5476ed9d5ae6e696979eae  f018\nf4a1185e288c82b0f58c03c50d31534a758ad2b554dce5669a3bd1981ab090b8  f019\n1883969d2eac6c2d1420867d7e4078927bbecea65ea71d51739e31673b7a795a  f020\nd56d381e146e4b2c890a531a7bc55937d4feb5ff7d428ca81c44e70d0a42295f  f021\nefdee32a97bba8d0b7427ed3a02eb40c2574a6d34e23a8fdc718a0ce0bc38b69  f022\ncd3c75fdb143a48d0491f0b586003b9165c77b534801ffd31308a5f28fa797ee  f023\n1076a852a1e58f439ed4d382c9ba1947e301996d262b957fef8e6c7902e2f0d8  f024\ne95ede7bb1897534d299b8830742c8c21e919a981e962c3950473544ea705e61  f025\n4ad4726e91e20b6d60640258973deb5b599ad413b0b87d7fcadf195fb2fafd03  f026\n6101c293c2573739280939f8b06649920bcd039990965df164dc999b0ebf318f  f027\n80eb6847b54ba201d42f33d057ed3151294ca0cb19335f1de830d3e495b065a9  f028\n8a16ca1b9968794bfeda24ca1a2d3c00ced5b0d2484f14df0a357b4bf425cfc7  f029\n40c47c753ea0d59940d4e7166bec7e76e658d6b05f323f481334a784376eb244  f030\n7bbfdd819c761dece8f390cb951cca1a1f963e9551e1c163b6b8b9b452fa0160  f031\n749761458891b10956db55f01b9cdba070705d8fc3203587bc5af2818409c71d  f032\ndcc64b4a857b6c1b7301728f53514f245c4158cd85bf5af6b138f2bc1d0a72da  f033\nc406db748f3769820c4e371369613f133c937e0e1b8764be66b530f59bf05fde  f034\n0b795192888f312dc8fa4f946f8d5d1c8495d061778dd91a27dede37127d58f4  f035\nc61c4836fc266ed7668ea19289466e704a05272a9b856697f3c18498b2b85036  f036\nfc682b7200fd4fcf54884a44e37d26f0075f693d6ff7201a88a89f015c91468d  f037\n3de3645ddadba160840fbe0628b58efbad12efca8c98cb6c0b2262c58a3cc63b  f038\nc658cc49a9ffedb9a099993397531e5d8e1189ead4765fb2d2f958354c87171b  f039\nf961a84916170d7cc97c393dcc7f8bc0775241d7e1111c84cbceebf64b181594  f040\nd2d8f5d256e516329834b4ba2160459e0fb4e626dd282d0a0c8efacb95d6a145  f041\n78193d486bc617167a03471571a54c4426e2326781ee18229e00754ff57b9905  f042\n7a63939fce3d9dfc26692f2bbc33a376bc1dd21ce47ffcd9bd1ccb0c11351819  f043\nf8a96aa64b49b6971aea12e536dae9cca81671be69a05524e8eee0551d6fb454  f044\n46ea1f87807ad0122410b43437f28334546c6bec97f1e4bfa5d1c3268862b8a3  f045\ncc78ea7bd8c3b91de2c83edc50869a7ea209f00568fa450a2d2ed694cd286ad8  f046\n1c81f0a868e7f5309e38de9ddd1e9b87705008aeb6f0bd11c144e6d941c59e26  f047\n1da78a976a233a9a1e47c76bc86344c742a36309fa6c1374269b44517b819a57  f048\n15916aa2dcbefd796556380092a61a6f525e4de8fab0364f98d665a445f66df9  f049\nfd97c014f64d91f3775648c2509d0c0fdebd1292815be0c52394283cde6a58fc  f050\n276271d86279696150a89b4a39db4e18a98fd740d51f3fefbc2152d5438ee264  f051\n0327e0edd69da571cf6679fa94e9c57d89afd5c5466628549581998993ad2a76  f052\n7fca74f36934b251336e65f9b38594d1c6d7f1f74f2f5b0fe15049caf77dd841  f053\n0e145ff98afd2afa7c5bbdfe26712c8b462f5b2a6d448e4f4984d6b27fae66bc  f054\n9320dbdb94ed2b32505b8328da0809f2b6fcbdc56741274df524ad66354c9a6c  f055\ncd11f0f5314467d77e2d779c8897a18cd91b4815b87792bdb66a2f3e51ceaf08  f056\n28418389d9e593a7491b8a8413b034509240beee4aeb64a27a1ce259d188c1ad  f057\nf24afdd0a1ed41c8e8450f6f37dfe0ea2e24e1197bb5d52df493ee166ebcc69e  f058\n4906f8b729fb7bd83dfab5c2b88fb09ff99f17cf61b73bec984fe4bbf1e349cf  f059\n2328242afce52c3b352ce4c989e0ba64a114fa51cd67770c23c77a2f249cf066  f060\n417556a83cf4fb33509bc28629e0c0966f3d04974cef80015276958a236674be  f061\ne2b0ef5ae6d07ac1daeef69813ae26efdbc63394c58cc30d04ad3a9cf1c6534d  f062\nc5df785f9611b78c4b0a1f918b246ca1331d4f01587e98dfce81f23591342a2a  f063\n175b6c4202a202cd8ffce65d28885cd0c84b366efa65e71f7777e9ef3db1aaa1  f064\nea27bdb7c9ebc7020a91c9a5942a235c823edb6325e63d7e19bbcd9ea1122369  f065\ne3b6db7390c07ddfd6a046d009824320355a881e5448c3f3961c8c1b6c0871ce  f066\n413e1cf21f47e8f93a8fbefecad94c883619b11ecf5e2201f38d856cc913236d  f067\n10f9894eac37a9e65d2ba1f6a12e0260fcea5a376b3107c63c404ed319d26ad8  f068\nd10d3083f0289170f518e3c4f629fa4ef2f7c750810a704abe6d8a54202cbe8f  f069\n63c22241182d974f37f25678698037b92a336a9e8fa07ec38db4422cb8df2098  f070\nd52346dc450cdadc3f97c9aaf1fa59c3460c88f0d4292289cd10dcb8e6afb7f5  f071\n7876bd1e4cf237f41604bbdf992ff70850788d535dd7cee25e6dd1e03b7faf0a  f072\nce41eda9393009c937b5415529d6398842a738d2985fb5ffa812004df32e1b08  f073\n6773f502de585301bb349a55f185614306c21a3a486c6ed3accb7a9528f3e1cc  f074\nb6180be2b8ba8d265d89996e53c6539393a3774f4d3b9fbd4c7e2627a1969b01  f075\n5a4a1878cd0dc303e5280c2dc4b7fe96930e3bdb208eb90544aa3cf7647bb3d4  f076\nf9613db33f2f52f720e7987307417c39fa55ccedfa84c7755f8f32b5832f0039  f077\nbf5bfcaa7ae2a0e97646f35ae4c7ed0cb3c3d91fd5eafa2c0eef17771da97053  f078\n16839ed519887f278ae54ca8129c59df44e1346611ea402421ec2a1840cf23df  f079\n" }
+
+[[case]]
+name = "option cut off inside a character"
+args = ["--bogus\\xe3\\x81"]
+escape = true

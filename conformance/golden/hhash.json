@@ -1,0 +1,1092 @@
+{
+  "bad-utf8-algorithm": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "bad-utf8-option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "check blake3 default": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "empty: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check comments-and-blank-lines": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: list: 5: improperly formatted checksum line\n"
+    }
+  },
+  "check crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\nb: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check directory": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d: FAILED open or read\n"
+    },
+    "stderr": {
+      "text": "hhash: d: Is a directory\n"
+    }
+  },
+  "check empty": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: list: no properly formatted checksum lines found\n"
+    }
+  },
+  "check escaped": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\\a\\\\b: OK\n\\n\\nl: OK\n\\c\\rr: FAILED\na: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check escaped-bad": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: list: 1: improperly formatted checksum line\nhhash: list: 2: improperly formatted checksum line\n"
+    }
+  },
+  "check escaped-tag": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\n\\nl: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check from stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\nb: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check from stdin dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check ignores tag option": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "empty: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check leading-blanks": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check list is a directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: d: Is a directory\n"
+    }
+  },
+  "check malformed": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: list: 1: improperly formatted checksum line\nhhash: list: 3: improperly formatted checksum line\nhhash: list: 4: improperly formatted checksum line\nhhash: list: 5: improperly formatted checksum line\nhhash: list: 6: improperly formatted checksum line\n"
+    }
+  },
+  "check malformed-quiet": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: list: 1: improperly formatted checksum line\n"
+    }
+  },
+  "check many": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "f000: FAILED\nf001: OK\nf002: OK\nf003: OK\nf004: OK\nf005: OK\nf006: OK\nf007: FAILED\nf008: OK\nf009: OK\nf010: OK\nf011: OK\nf012: OK\nf013: OK\nf014: FAILED\nf015: OK\nf016: OK\nf017: OK\nf018: OK\nf019: OK\nf020: OK\nf021: FAILED\nf022: OK\nf023: OK\nf024: OK\nf025: OK\nf026: OK\nf027: OK\nf028: FAILED\nf029: OK\nf030: OK\nf031: OK\nf032: OK\nf033: OK\nf034: OK\nf035: FAILED\nf036: OK\nf037: OK\nf038: OK\nf039: OK\nf040: OK\nf041: OK\nf042: FAILED\nf043: OK\nf044: OK\nf045: OK\nf046: OK\nf047: OK\nf048: OK\nf049: FAILED\nf050: OK\nf051: OK\nf052: OK\nf053: OK\nf054: OK\nf055: OK\nf056: FAILED\nf057: OK\nf058: OK\nf059: OK\nf060: OK\nf061: OK\nf062: OK\nf063: FAILED\nf064: OK\nf065: OK\nf066: OK\nf067: OK\nf068: OK\nf069: OK\nf070: FAILED\nf071: OK\nf072: OK\nf073: OK\nf074: OK\nf075: OK\nf076: OK\nf077: FAILED\nf078: OK\nf079: OK\nnope: FAILED open or read\nf000: OK\nf001: OK\nf002: OK\nf003: OK\nf004: OK\nf005: OK\nf006: OK\nf007: OK\nf008: OK\nf009: OK\nf010: OK\nf011: OK\nf012: OK\nf013: OK\nf014: OK\nf015: OK\nf016: OK\nf017: OK\nf018: OK\nf019: OK\nf020: OK\nf021: OK\nf022: OK\nf023: OK\nf024: OK\nf025: OK\nf026: OK\nf027: OK\nf028: OK\nf029: OK\nf030: OK\nf031: OK\nf032: OK\nf033: OK\nf034: OK\nf035: OK\nf036: OK\nf037: OK\nf038: OK\nf039: OK\nf040: OK\nf041: OK\nf042: OK\nf043: OK\nf044: OK\nf045: OK\nf046: OK\nf047: OK\nf048: OK\nf049: OK\nf050: OK\nf051: OK\nf052: OK\nf053: OK\nf054: OK\nf055: OK\nf056: OK\nf057: OK\nf058: OK\nf059: OK\nf060: OK\nf061: OK\nf062: OK\nf063: OK\nf064: OK\nf065: OK\nf066: OK\nf067: OK\nf068: OK\nf069: OK\nf070: OK\nf071: OK\nf072: OK\nf073: OK\nf074: OK\nf075: OK\nf076: OK\nf077: OK\nf078: OK\nf079: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: list: 81: improperly formatted checksum line\nhhash: nope: No such file or directory\n"
+    }
+  },
+  "check mismatch": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\nb: FAILED\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check missing": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\nnope: FAILED open or read\nb: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: nope: No such file or directory\n"
+    }
+  },
+  "check missing-quiet": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "nope: FAILED open or read\n"
+    },
+    "stderr": {
+      "text": "hhash: nope: No such file or directory\n"
+    }
+  },
+  "check no-final-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check non-utf8-name": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "hex": "ff3a204641494c4544206f70656e206f7220726561640a"
+    },
+    "stderr": {
+      "hex": "68686173683a20ff3a204e6f20737563682066696c65206f72206469726563746f72790a"
+    }
+  },
+  "check nul-in-line": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: list: 1: improperly formatted checksum line\n"
+    }
+  },
+  "check ok": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\nb: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check only-comments": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: list: no properly formatted checksum lines found\n"
+    }
+  },
+  "check quiet": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "b: FAILED\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check several lists": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "b: FAILED\na: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: nope: No such file or directory\n"
+    }
+  },
+  "check several lists bad": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: l2: 1: improperly formatted checksum line\n"
+    }
+  },
+  "check stdin entry in file list": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "-: OK\n-: FAILED\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check stdin entry in stdin list": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: -: 1: improperly formatted checksum line\n"
+    }
+  },
+  "check tag selects the algorithm": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\nempty: OK\nempty: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check tag-algorithm-mismatch": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": "hhash: list: 1: improperly formatted checksum line (expected SHA256, got BLAKE3)\n"
+    }
+  },
+  "check tag-unknown": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: list: 1: improperly formatted checksum line\nhhash: list: 2: improperly formatted checksum line\nhhash: list: 3: improperly formatted checksum line\n"
+    }
+  },
+  "check tagged": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\nb: FAILED\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check unescaped-backslash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\a\\\\b: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check uppercase": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a: OK\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-inline-prints-help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hhash [OPTION]... [FILE]...\nPrint or check BLAKE3 (default) or SHA-256 checksums.\n  -a, --algorithm NAME   blake3 (default) or sha256\n      --blake3           same as -a blake3\n      --sha256           same as -a sha256\n  -c, --check            verify the checksums listed in the FILEs (standard input when none)\n      --tag              BSD-style output: ALG (FILE) = HEX\n  -q, --quiet            print only failed checks when checking\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is -, read standard input (use -- - for a literal -).\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-takes-next-option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "completions-unknown-shell": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "completions-word-is-an-operand": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "3ae7d805f6789a6402acb70ad4096a85a56bf6804eaf25c0493ac697548d30b5  a\n"
+    },
+    "stderr": {
+      "text": "hhash: d: Is a directory\n"
+    }
+  },
+  "empty-operand": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: : No such file or directory\n"
+    }
+  },
+  "escaped-missing-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: \\no\\\\pe\\n: No such file or directory\n"
+    }
+  },
+  "escaped-names": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\d63bd9a826af91c1fea371965a64e11ee20f13e46b5f52c59901136605b3a487  a\\\\b\n\\813e9b729141e7f385afa0a2d0df3e6c3789e427ffe4aeef566a565bc8f2fe3d  n\\nl\n\\58d6fd3dc609068615d66b6a2616cce521e6bd49bbcd7854e3f2573b142c6637  c\\rr\ne67a9c4536256f1ec7495a146b5442fa7c0ed99e258a08260a4a244fa31c7c61  plain\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escaped-names-tag": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\BLAKE3 (a\\\\b) = d63bd9a826af91c1fea371965a64e11ee20f13e46b5f52c59901136605b3a487\n\\BLAKE3 (n\\nl) = 813e9b729141e7f385afa0a2d0df3e6c3789e427ffe4aeef566a565bc8f2fe3d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "file-between-options": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nf2c82decdd7181cf98945929a62598db7e6b477e11f6e0eb0ae97020eff151ad  b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ac678d92b3d739773d18cd952cfcea443fa4a5a98ffc9554b66795bb22d5532d  a\n488c11dd70fcd9ee40dd3e30ca2bd7be9b899ba4cce90aa65d85e3491f316e1f  b\naf1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  empty\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files --sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  a\nf2c82decdd7181cf98945929a62598db7e6b477e11f6e0eb0ae97020eff151ad  b\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files --sha256 --tag": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "SHA256 (a) = b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060\nSHA256 (b) = f2c82decdd7181cf98945929a62598db7e6b477e11f6e0eb0ae97020eff151ad\nSHA256 (empty) = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files --tag": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "BLAKE3 (a) = ac678d92b3d739773d18cd952cfcea443fa4a5a98ffc9554b66795bb22d5532d\nBLAKE3 (b) = 488c11dd70fcd9ee40dd3e30ca2bd7be9b899ba4cce90aa65d85e3491f316e1f\nBLAKE3 (empty) = af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files -q": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ac678d92b3d739773d18cd952cfcea443fa4a5a98ffc9554b66795bb22d5532d  a\n488c11dd70fcd9ee40dd3e30ca2bd7be9b899ba4cce90aa65d85e3491f316e1f  b\naf1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  empty\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hhash [OPTION]... [FILE]...\nPrint or check BLAKE3 (default) or SHA-256 checksums.\n  -a, --algorithm NAME   blake3 (default) or sha256\n      --blake3           same as -a blake3\n      --sha256           same as -a sha256\n  -c, --check            verify the checksums listed in the FILEs (standard input when none)\n      --tag              BSD-style output: ALG (FILE) = HEX\n  -q, --quiet            print only failed checks when checking\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is -, read standard input (use -- - for a literal -).\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hhash [OPTION]... [FILE]...\nPrint or check BLAKE3 (default) or SHA-256 checksums.\n  -a, --algorithm NAME   blake3 (default) or sha256\n      --blake3           same as -a blake3\n      --sha256           same as -a sha256\n  -c, --check            verify the checksums listed in the FILEs (standard input when none)\n      --tag              BSD-style output: ALG (FILE) = HEX\n  -q, --quiet            print only failed checks when checking\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is -, read standard input (use -- - for a literal -).\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-then-bad-option": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hhash [OPTION]... [FILE]...\nPrint or check BLAKE3 (default) or SHA-256 checksums.\n  -a, --algorithm NAME   blake3 (default) or sha256\n      --blake3           same as -a blake3\n      --sha256           same as -a sha256\n  -c, --check            verify the checksums listed in the FILEs (standard input when none)\n      --tag              BSD-style output: ALG (FILE) = HEX\n  -q, --quiet            print only failed checks when checking\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is -, read standard input (use -- - for a literal -).\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "literal-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "65e9cb00eea1b5da33ac453b1e770a1ab10a486803fef1e27b37adc33fd6acf9  ./-\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "literal-dash-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: ./-: No such file or directory\n"
+    }
+  },
+  "many-files": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  f000\n7bc7c0a829c3e5b5e51b104d0333392c0764eda7989d2ffb949cc843df475f7f  f001\n1102f49a66a7b9d66dada0687efd4e51b52c809508b9dbaebc47180334a5a394  f002\n0e3df2e3aef3f68096f8c1d40d44c074a2bfd1b07f44516622b9ab8e8e2c6c11  f003\n0f91a83025b1617b99d9fcb4db2da355ef623458837bc320bba1383d511a7d6d  f004\n7abd9ba4e2e861dd29fc09b7e7e138211c6d6a060339070a34cc8991075488f2  f005\n1a0da185d5307a0ff80fe1cc57f6c2f65f2bcb1d2cd628aa1e72550ee42573f4  f006\n5f33307aac48843d5da2230d226b43c14ef4d07c40591d2edf01ed0343c498d6  f007\na9c68e8de809e8d05bd7ba7202486dffeabd4196c063631da4f5bba39dae59a7  f008\n92c33e002b72bf71325b72553a3615acd5b2870aed9a7715997509c829e9d129  f009\n4bfe98c04536fcaedd84378ebfc7a88550804bac0fe734e824c7ea7ceaff2b40  f010\n1df329a4bd680b8bec131f5aa95b0cfbf6a641d10906ed828dbe9c5066d87c6d  f011\nebb3de32aca6bf1c660f4760ea3b1c92df70c283aac6febe51991a3fadc35134  f012\n6788c124386f246f1a8c09176da131e8a2d191ed584088eb3016e676278c3082  f013\n2b181ccf93a00a773f6e6dca32d0484727c1585de1a5cb196e8997a58a0c2901  f014\n2fe4135946b9d2fc6aceb9646b5f1dbc68f8778592259b5288fdc4a944c22dbe  f015\ne7fc26b7133b29f0ee068d0255822eab4a623e3e13bb7974dd42ea827d6fa124  f016\n5fde3c53a5180a44ca09497e8847d02d3e3671e800eb4bc549f3f8e1d5f1535d  f017\ne8ee0ccde81014e26648b4a07250bce43fd925230b1da4f134163439abdef031  f018\nc02449decd7cbf5a28ff659c597d28d365e917da96f4bb7bad93e7c619da69db  f019\n8e7b5f5c9431ccc0fab622ace47881f0c8641f900b583c86b76e0d0e2d463098  f020\nac62dcdfbf407af0886afe7072d1a432ba7d6b0c0cf0647d0454b2091918ab37  f021\n171dbb2479ce7ac5d3357eb660b47a5e0d81977d60cf7ae811022ecf94dc1055  f022\n9d85975dc281c2bd520cd2820850e5667e849c03eda82a2a918d83b44e410eef  f023\n16e3cbcdd8d3f43651d0ba579cc7ed542a88370a3bc55daa381d15f2d4c7b8c2  f024\n5a106f0136a196ea53d9999ce67042341a70eaa07cf383aaa107c80c581b1f9f  f025\n82cbcde900319e0963ddae61123456f2a36379917f99471a8e061851926d29dc  f026\nf344e9c8bff65a0c9c699baee21760dbab177ca4d0837735498351402a5d60af  f027\n6482e64f7f41c84b2635afa3f415e41e7d65dc4b37275a57ec49cf6e3f0c15c5  f028\nd99404f1ee99f50261278d387cf2ed4b9317e643e29e8593888be2f33b39d7ec  f029\n95a40d2612c389be79f11c185d611a9a977bbaca88a9ea5035568449d5ffbdc6  f030\n055d216f81ec89abdfb6745c8a7b8f367cb45b06c0441aa83f374c37b12d3ce3  f031\n81e98298f4f50def1cc86b77a826c29643e81a5551c686d6ab9d05bb08707d4e  f032\n96511f732d528d18d52f9ab25fbc04d35c3728337bc9117175069d63828cb264  f033\nc97f516c2bf251b6ced35055e2d3b170f8fdf130480f55f8859fb1174bcad7eb  f034\n1ca7f8640b68faf333cea5dc5474baf0c9f94483204a1f862bea058586a38766  f035\n5c6bad08c730115e714faa329d552077fbcc376f3ffc13213b19b4db51424c10  f036\n58af18ee2d038c05cced03578114daacf1f6804c2872c774d5470a75dcfed88b  f037\n794bbaeded903fe2d4283d50fa6846dc8c52d3d7156bf1abc81d4d0c8a7efe26  f038\n418c123476dbd51b69020c4145e22eac61350c71ae737718161c3bb653e82501  f039\ncdf8d94defa2d72a827b8879dea6adc9db09fc3f79cfcecc3511657a43496a36  f040\n386d2c50779864920b9bd6f51570ed8e36c69a682cdff698fd3a4e64fc6a320e  f041\nde00cbfed19db70a2da65d4af01ea4c06ce4e4b91a84503745fc10f4029f3e42  f042\n41dba1506d77e45e1e0a47841406181d40abb8deb279648821c79fdf59496c3a  f043\ne6101d9bfcf8057a754418f8665ceb026697042d08506b0decf12954856e3700  f044\n7674d29250ebf51b81a9b1b82ab4d0ce37343f08deaca6d9131487bae0228558  f045\n0dc79d2f5566b217a121a6b7af3d44fd5820f06f138ec23926fa66d28ea8a4c8  f046\n1a0134da800216935b9739b587740a5c947237ed74ccae425157d5fdf1cbb72d  f047\n4e0d4f3830284ab4ab45c564cfadfa25ff0e9e7c8b0f717b6caedd68e540d6db  f048\nd2c615e8a1998ac87e5d583bf4ef97bf47daffb00fa43ce9aa568d341c330118  f049\nd425cb3a1e93caef43d2e325a58300aaa632ce3e370d202d17405990bc2d433d  f050\nfaf56c5c04478be5c1b2446db61286994901e1a83aead3dea793e135ef6367cc  f051\n4b46810cca27ce566a158eecce435c8f1d869e0968db0fc0281d96f4135a221f  f052\nfadd23fbb8a9794eef6df38066ff9026f5f6eef82a42737f852c49b13008c2cc  f053\n6182e87f5b0e7f0d9e035863e0e8f1b76f1c64ddc38a6a6c60bd49f29ba178b5  f054\n97bd6704457738b3b47c4783a3165b971e0fe9d8c69f90ab06dfaf5e913ff771  f055\n08e60f6dafa2bc1b271fdbc22daf6151b73fd6989779e3498ac95248024b6be3  f056\n470b43b601b721afed2b34c7e74235724c36471f2f8dfa20c3b8545b71738296  f057\naeba33fd04f407645e92cdd75a1fcc152c98e1b3061d4598f85dcc92e36d313e  f058\n220bb638c9eb1f897d8e88fa70207838f9150075b9433e8936320aacdf788d50  f059\n002fdd8813125ed03b50dd73a0c0620f94a5507b1c7c879cb513e896a1c42af3  f060\n5a06983384601a43bb392f4004e3d6f5aa78ffa6559271ba269b15a2debce403  f061\n40a126f8965fb9465fe7bd72ce74b64c8cc9863579ca8a4899caab75a24a4f05  f062\n505cbd3ecec8f45d8f7c62651369e81a5ea862bf94f2142ecbeb0c78f7acb6d7  f063\nb6f7aab6b44cd4338245ff3a8b824007262af983ea87d1ab9d22bc707acf86a4  f064\n1d4fa82a64bcc0ebea157e84d124bcacb7f8d03447678e1e19f55bb8bd9a3488  f065\n05f964b66689354332846324f3c2c040687d721a1caa07e04f73dd711f7fff78  f066\n60c2597001abe1c99c0ea7867985774f5906031f7ebc53f9f9ae4992cdf2dbd8  f067\n11a6b424a0cdd470c57a97949c86d761556e42eeeb485536e0506adbe979836e  f068\n4f21a77e0b428ce6ee62b84ecd0b335257d67012e90ecbc756cf9b744791f48c  f069\n"
+    },
+    "stderr": {
+      "text": "hhash: nope: No such file or directory\n"
+    }
+  },
+  "missing-among-files": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "ac678d92b3d739773d18cd952cfcea443fa4a5a98ffc9554b66795bb22d5532d  a\n488c11dd70fcd9ee40dd3e30ca2bd7be9b899ba4cce90aa65d85e3491f316e1f  b\n"
+    },
+    "stderr": {
+      "text": "hhash: nope: No such file or directory\n"
+    }
+  },
+  "non-utf8-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "hex": "68686173683a20fffe3a204e6f20737563682066696c65206f72206469726563746f72790a"
+    }
+  },
+  "option --algo sha256": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option --algorithm": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option --algorithm sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --algorithm=": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option --algorithm=sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --blake3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aa95faeede7041e63c6056bdcf10e6fbf709a355e539259da51a067e5dd27802  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --blake3 -a sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --blake3=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option --bogus": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option --sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --sha256 --blake3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aa95faeede7041e63c6056bdcf10e6fbf709a355e539259da51a067e5dd27802  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option -a -": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option -a blake3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aa95faeede7041e63c6056bdcf10e6fbf709a355e539259da51a067e5dd27802  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -a md5": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option -a md5 --sha256": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option -a sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -a sha256 -a blake3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aa95faeede7041e63c6056bdcf10e6fbf709a355e539259da51a067e5dd27802  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -a=sha256": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option -aq": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option -asha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -cx": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option -qa sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option cut off inside a character": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: bad command line; try `hhash --help`\n"
+    }
+  },
+  "option-like-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f003db3c8fddc3611cd75cdcb05108606923e0bc137e99f53a83bfdd5c8fd6d6  -q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "path-below-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hhash: a/x: Not a directory\n"
+    }
+  },
+  "size-1024": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6cf873bfb0917ff378f28ce048a2dc1e3f6eef6078122a98b79cd805c9370485  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1024-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "269ed96314541ad1a065f23de678ae7ce48ddb367718537c51af4570e4231ebb  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1025": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a9d65d47dfeb04ec4340be07ff9d21fb649ed8b5634a0bc393056c8d2cee8e57  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1025-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ea8be5a960bdbaa919f78703e94f6b9fd31fbb1b86c2849d555614de79c20b20  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-2048": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6ed7ae4a256e10d446c499e727dd2cc579cf8df6bb1800e66aac3f05c700b837  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-2048-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aa50a08454820683a743d6226e4d9997bf6604b29111f9c5c3b01f6070bd7d0f  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-3072": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d05b180146982d7813fd688be74bb92ee655aa81ad27977e6fe4a73fa1ae9e56  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-3072-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3d2c6e323aa3115a8f50c7cf8a75b1e810b810aa2a7a0858c775bb618837576c  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-5000": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60d09f3ed14768105f60803439c2c188c3d059ee0cd15a5c9b19b01cce57b224  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-5000-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "e59cdc4712a9b08e0cc85ac8532127bc09fb2778c6e2de11cdf84e8861c82f47  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-63": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a0872c28ea7da80fa46333bf8763f2d1f81ee78ce08b62d33b9fd795c4ad12af  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-63-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "e8608f6c1354fab248210336f68306027268b4731d317a9db9adab54c177d9c6  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-64": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d2cba4bce69d2435a3ed495ef2958472a89f7841df72c321f55fc250ee2d6abb  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-64-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b123b90e17f477cdc6d10a4924980500595f537c01363a435b01b6173a6f0cbc  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-65": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "37555913fb3146ae48b37f6fa93ba6d21a22db4ff6a14584fda7728733ed16b3  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-65-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "dbb8c2035c6bede6112569e65c71385d8c42b9aaebaae135bf79d5d1568732bb  f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-default": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85  -\naf1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hhash <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hhash <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}

@@ -1,0 +1,25 @@
+setup = """
+python3 -I -c "
+import random, os
+random.seed(1)
+open('big.bin', 'wb').write(random.randbytes(1 << 20) * 256)
+os.mkdir('small')
+[open(f'small/{i:04}', 'wb').write(random.randbytes(random.randrange(20000))) for i in range(2000)]
+"
+sha256sum small/* > sums 2>/dev/null || shasum -a 256 small/* > sums
+"""
+
+[[workload]]
+name = "blake3-256mb"
+args = ["big.bin"]
+original = ["b3sum", "big.bin"]
+
+[[workload]]
+name = "sha256-256mb"
+args = ["--sha256", "big.bin"]
+original = ["sha256sum", "big.bin"]
+
+[[workload]]
+name = "check-2000-small-files"
+args = ["-c", "--sha256", "sums"]
+original = ["sha256sum", "-c", "sums"]
