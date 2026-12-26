@@ -792,7 +792,7 @@ pub fn run_tui_with<P: TuiPort, H: OpenHook>(
     st.set_terminal(cols, rows);
     st.refresh(&tree);
     // Same `-L` clamp as the CLI: one worker keeps the local cycle/visited guards sound.
-    let plan = heme_walk::compute_fd_plan_reserved(scan_threads(opts), TUI_FD_RESERVE);
+    let plan = fd_plan(scan_threads(opts), TUI_FD_RESERVE);
     let mut prog = SlowProgress::new(plan.workers, now_ns(), SLOW_SCAN_INTERVAL_NS, true);
     let mut cur_root = start_root.to_string();
     let mut root_raw = start_raw.to_vec();

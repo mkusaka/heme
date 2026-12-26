@@ -110,6 +110,12 @@ pub fn scan_threads(opts: &ScanOpts) -> usize {
     if opts.deref { 1 } else { opts.threads }
 }
 
+/// The plan of one scan, from the processor count this process keeps.
+pub fn fd_plan(threads: usize, reserve: u64) -> heme_walk::FdPlan {
+    let nofile = heme_walk::os::nofile_soft_limit();
+    heme_walk::compute_fd_plan_for_reserved(threads, os::cpu_count(), nofile, reserve)
+}
+
 impl ScanOpts {
     pub fn clone_opts(&self) -> ScanOpts {
         ScanOpts {

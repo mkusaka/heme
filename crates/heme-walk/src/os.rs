@@ -648,9 +648,11 @@ impl DirPinPool {
     }
 }
 
-/// The processors this process may run on.
+/// The processors this process may run on. Asked once, as in Blood: on Linux the answer costs several
+/// file reads, because the standard library looks at the limits of the control group every time.
 pub fn cpu_count() -> usize {
-    std::thread::available_parallelism().map_or(1, usize::from)
+    static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *COUNT.get_or_init(|| std::thread::available_parallelism().map_or(1, usize::from))
 }
 
 /// The soft limit of open descriptors.

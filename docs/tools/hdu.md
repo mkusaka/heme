@@ -74,8 +74,9 @@ A test has the name of the original in lower case, with every other character as
 - "Windows drive roots, UNC roots, ..." only checks the POSIX half. Heme has no Windows path rules.
 - The lock-free stealing test counts an idle sibling by hand in Blood. Here a second worker really
   waits, and gets one of the two jobs that are given away.
-- Tests with a limit of milliseconds accept the best of three runs, because other processes may take
-  the processor. The limits themselves are Blood's.
+- Tests with a time limit accept the best of eight runs, because other processes may take the
+  processor. The limits themselves are Blood's; `HEME_TEST_TIME_SCALE` (default 1) multiplies them on
+  machines that wake threads late. A failure prints every stage and how long a bare 12 ms wait took.
 - Two browser tests need a scan that ends before the event loop starts. Blood runs them with tasks
   that end before their caller goes on; here a switch that only tests can set makes the loop wait.
 - Tests that return at once outside Linux do so here too: the farm, `sum_fast` and kernel file systems.
@@ -97,7 +98,18 @@ Millions of instructions, CPU ms, peak RSS MiB:
 | `-j1 --json --by-ext tree` | 2347 / 290 / 3.9 | 2337 / 280 / 2.9 |
 | `-sk flat` | 1056 / 120 / 3.0 | 1054 / 120 / 2.0 |
 
-`sum_fast` only runs on Linux and has not been measured.
+Linux ARM64 (Debian 13 in a virtual machine with 4 processors), all workers, the median of 40 runs,
+wall ms / CPU ms. The machine was shared, so differences of 20% between equal programs occur:
+
+| Arguments | Blood | Heme |
+|---|---|---|
+| `-0 tree` | 136 / 270 | 119 / 277 |
+| `-k tree` | 121 / 359 | 128 / 401 |
+| `-sk tree` | 171 / 429 | 166 / 453 |
+| `-sk flat` | 56 / 114 | 55 / 122 |
+
+The processor count is asked once per process, as in Blood. The tree scan needs it for each directory,
+and on Linux one answer reads the cgroup files: asking each time took `-0 tree` to 632 CPU ms.
 
 ## Differences from Blood
 
@@ -121,6 +133,5 @@ Millions of instructions, CPU ms, peak RSS MiB:
 
 ## Not verified
 
-- Behaviour on Linux. The crate and its tests type-check for `x86_64-unknown-linux-gnu`.
 - Bind mounts, `/proc` and `/sys` exclusion, firmlinks with `-x`, and dataless iCloud files.
 - The heartbeat line and the "slow" status with a kernel that really blocks. The tests delay a hook.

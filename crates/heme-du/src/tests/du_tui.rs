@@ -206,6 +206,7 @@ pub(crate) struct FakeLog {
     pub(crate) slow_ns: usize,
     pub(crate) slow_row: String,
     pub(crate) key_ns: usize,
+    pub(crate) abandon_ns: usize,
     pub(crate) frames: usize,
     pub(crate) rows: Vec<String>,
 }
@@ -322,6 +323,8 @@ impl TuiPort for FakeTui {
         FAKE_CLOSE_CODE
     }
     fn abandon(&mut self) -> i32 {
+        let at = now_ns() - self.t0;
+        self.log.with(|l: &mut FakeLog| l.abandon_ns = at);
         FAKE_ABANDON_CODE
     }
 }
@@ -333,6 +336,7 @@ pub(crate) fn fake_log() -> Arc<sync::Mutex<FakeLog>> {
         slow_ns: 0,
         slow_row: String::new(),
         key_ns: 0,
+        abandon_ns: 0,
         frames: 0,
         rows: Vec::new(),
     }))
@@ -345,9 +349,19 @@ pub(crate) fn read_log(log: &Arc<sync::Mutex<FakeLog>>) -> FakeLog {
         slow_ns: l.slow_ns,
         slow_row: l.slow_row.clone(),
         key_ns: l.key_ns,
+        abandon_ns: l.abandon_ns,
         frames: l.frames,
         rows: l.rows.clone(),
     })
+}
+
+/// The way from the key that quits to the exit of an abandoned scan: Blood's 20 ms, and its parts.
+fn quit_stages(limits: &mut TimeLimits, seen: &FakeLog, end: &TuiEnd, t0: usize) {
+    let quit_at = end.quit_ns - t0;
+    limits.note("key read to pump end", quit_at - seen.key_ns);
+    limits.note("cancel and 12 ms grace wait", seen.abandon_ns - quit_at);
+    limits.note("abandon", end.end_ns - t0 - seen.abandon_ns);
+    limits.at_most("quit to exit", end.end_ns - end.quit_ns, 20_000_000);
 }
 
 /// Runs a whole TUI session over `FakeTui` against `root`, scanning first (as `bdu` on a TTY).
@@ -399,7 +413,7 @@ pub(crate) fn tui_state() -> BrowserState {
 
 #[test]
 fn phase_2_tui_paints_its_first_frame_while_the_root_openat_is_stalled_then_lands_the_exact_tree() {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("p2-first-frame").unwrap();
         let _later = Defer(|| remove_all(&root));
         make_dir_all(&format!("{root}/sub"));
@@ -447,13 +461,14 @@ fn phase_2_tui_paints_its_first_frame_while_the_root_openat_is_stalled_then_land
             rows_find(&seen.rows, "big.bin").is_some() && rows_find(&seen.rows, "/sub").is_some()
         );
         assert!(rows_find(&seen.rows, "● scanning").is_none());
-        seen.first_frame_ns < 100_000_000 && seen.scanning_frame_ns < 100_000_000
+        limits.at_most("first frame", seen.first_frame_ns, 100_000_000);
+        limits.at_most("scanning frame", seen.scanning_frame_ns, 100_000_000);
     });
 }
 
 #[test]
 fn phase_2_a_worker_stalled_2s_shows_its_live_path_in_the_status_bar_and_q_exits_in_20_ms() {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("p2-slow").unwrap();
         let _later = Defer(|| remove_all(&root));
         make_dir_all(&format!("{root}/w/l2/l3/deep_wedge"));
@@ -492,15 +507,15 @@ fn phase_2_a_worker_stalled_2s_shows_its_live_path_in_the_status_bar_and_q_exits
             " slow: {root}/w/l2/l3/deep_wedge (2s in the kernel)"
         )));
         assert!(end.abandoned && end.code == FAKE_ABANDON_CODE);
-        seen.slow_ns <= 2_400_000_000
-            && end.quit_ns - t0 < 2_900_000_000
-            && end.end_ns - end.quit_ns <= 20_000_000
+        limits.at_most("slow path shown", seen.slow_ns, 2_400_000_000);
+        limits.at_most("q taken", end.quit_ns - t0, 2_900_000_000);
+        quit_stages(limits, &seen, &end, t0);
     });
 }
 
 #[test]
 fn phase_2_ctrl_c_during_a_wedged_root_openat_on_j_1_restores_the_terminal_and_exits_in_20_ms() {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("p2-ctrlc-root").unwrap();
         let _later = Defer(|| remove_all(&root));
         write_n(&format!("{root}/a.bin"), 64).unwrap();
@@ -533,10 +548,10 @@ fn phase_2_ctrl_c_during_a_wedged_root_openat_on_j_1_restores_the_terminal_and_e
         let seen = read_log(&log);
         assert!(seen.key_ns >= 150_000_000);
         assert!(end.abandoned && end.code == FAKE_ABANDON_CODE);
-        seen.first_frame_ns < 100_000_000
-            && seen.key_ns < 400_000_000
-            && end.end_ns - end.quit_ns <= 20_000_000
-            && end.quit_ns - t0 < 1_500_000_000
+        limits.at_most("first frame", seen.first_frame_ns, 100_000_000);
+        limits.at_most("ctrl-c sent", seen.key_ns, 400_000_000);
+        limits.at_most("ctrl-c taken", end.quit_ns - t0, 1_500_000_000);
+        quit_stages(limits, &seen, &end, t0);
     });
 }
 

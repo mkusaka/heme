@@ -863,7 +863,7 @@ fn phase_1_cachedir_tag_stat_ok_rejects_darwin_sf_dataless_and_verify_cachedir_t
 #[test]
 fn phase_1_sibling_first_dispatch_children_never_strands_healthy_sibling_when_worker_stalls_in_openat()
  {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("sibling-strand").unwrap();
         let _later = Defer(|| remove_all(&root));
         make_dir_all(&format!("{root}/sub/stuck_child"));
@@ -902,13 +902,13 @@ fn phase_1_sibling_first_dispatch_children_never_strands_healthy_sibling_when_wo
         } = hook;
         let ok = unblocked.into_inner();
         assert!(ok == 1 && rep.file_count == 2);
-        elapsed_ns < 2_000_000_000
+        limits.at_most("scan", elapsed_ns, 2_000_000_000);
     });
 }
 
 #[test]
 fn phase_1_all_14_workers_stalled_at_depth_6_emit_exact_deep_path_2s_heartbeat_on_schedule() {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("stall-14w").unwrap();
         let _later = Defer(|| remove_all(&root));
         for i in 0..14 {
@@ -947,13 +947,13 @@ fn phase_1_all_14_workers_stalled_at_depth_6_emit_exact_deep_path_2s_heartbeat_o
         assert!(ps.lines[0].contains("/l2/l3/l4/l5/deep_stall_"));
         assert!(ps.lines[0].contains("(2s, "));
         assert!(ps.deltas[0] >= 2_000_000_000);
-        ps.deltas[0] <= 2_250_000_000
+        limits.at_most("first heartbeat", ps.deltas[0], 2_250_000_000);
     });
 }
 
 #[test]
 fn phase_1_j_1_single_worker_stall_at_depth_6_emits_exact_deep_path_2s_heartbeat_works_on_1_core() {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("stall-1w").unwrap();
         let _later = Defer(|| remove_all(&root));
         make_dir_all(&format!("{root}/d1/d2/d3/d4/d5/deep_tcc_target"));
@@ -990,14 +990,14 @@ fn phase_1_j_1_single_worker_stall_at_depth_6_emits_exact_deep_path_2s_heartbeat
             "hdu: still scanning {root}/d1/d2/d3/d4/d5/deep_tcc_target (2s, "
         )));
         assert!(ps.deltas[0] >= 2_000_000_000);
-        ps.deltas[0] <= 2_250_000_000
+        limits.at_most("first heartbeat", ps.deltas[0], 2_250_000_000);
     });
 }
 
 #[test]
 fn phase_1_probe_root_bytes_stall_emits_root_path_heartbeat_in_both_streaming_summary_and_tree_modes()
  {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("stall-root-probe").unwrap();
         let _later = Defer(|| remove_all(&root));
         write_n(&format!("{root}/one.bin"), 32).unwrap();
@@ -1056,13 +1056,13 @@ fn phase_1_probe_root_bytes_stall_emits_root_path_heartbeat_in_both_streaming_su
         let _ = e2.into_inner();
         assert!(tr.file_count == 1 && !ps2.lines.is_empty());
         assert!(ps2.lines[0].contains(&format!("hdu: still scanning {root} (")));
-        ps1.deltas[0] <= 2_250_000_000
+        limits.at_most("first heartbeat", ps1.deltas[0], 2_250_000_000);
     });
 }
 
 #[test]
 fn phase_1_fast_tty_scan_wakes_in_2_ms_with_0_progress_lines_no_20_ms_pause_us_tail() {
-    within_time(|| {
+    within_time(|limits| {
         let root = fresh_dir("fast-tty-wake").unwrap();
         let _later = Defer(|| remove_all(&root));
         for i in 0..8 {
@@ -1110,7 +1110,7 @@ fn phase_1_fast_tty_scan_wakes_in_2_ms_with_0_progress_lines_no_20_ms_pause_us_t
             }
         }
         assert_eq!(emitted, 0);
-        min_ns < 2_000_000
+        limits.at_most("fastest scan", min_ns, 2_000_000);
     });
 }
 
@@ -2161,6 +2161,28 @@ pub(crate) fn run_farm_pipe_once(
         }
     }
     Ok((dir_files, dir_bytes, nent, sink.names))
+}
+
+/// Blood's `cpu_count: asked once, kept, and at least one`. A second question would see the one
+/// processor this thread is left with. The scan asks for every directory.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_processor_count_is_asked_once_and_kept() {
+    let kept = os::cpu_count();
+    assert!(kept >= 1 && kept == heme_walk::os::cpu_count());
+    thread::spawn(move || {
+        // SAFETY: `cpu_set_t` is a plain bit set, for which all zeroes is the empty set.
+        let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        // SAFETY: `set` is a live set, and `sched_getcpu` returns a processor number.
+        unsafe { libc::CPU_SET(libc::sched_getcpu() as usize, &mut set) };
+        // SAFETY: `set` is a live set of the given size; 0 is the calling thread, which ends here.
+        let ok = unsafe { libc::sched_setaffinity(0, size_of_val(&set), &set) };
+        assert_eq!(ok, 0);
+        assert_eq!(heme_walk::os::cpu_count(), 1);
+        assert_eq!(os::cpu_count(), kept);
+    })
+    .join()
+    .unwrap();
 }
 
 #[test]

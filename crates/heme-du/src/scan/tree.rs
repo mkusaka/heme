@@ -625,7 +625,7 @@ pub fn step_scanner_inner(sc: &mut Scanner, tree: &mut Tree, show_progress: bool
         return false;
     }
     let deadline_ns: usize = 0;
-    let plan = heme_walk::compute_fd_plan_reserved(scan_threads(&sc.opts), CLI_FD_RESERVE);
+    let plan = fd_plan(scan_threads(&sc.opts), CLI_FD_RESERVE);
     let prog = SlowProgress::new(
         plan.workers,
         sc.start_ns,
@@ -683,7 +683,7 @@ pub fn scan_tree_bytes_with_hooks<H: OpenHook, P: ProgressSink>(
     ps: &mut ProgressOut<P>,
 ) -> (Tree, Scanner) {
     let start_ns = now_ns();
-    let plan = heme_walk::compute_fd_plan_reserved(scan_threads(&opts_in), CLI_FD_RESERVE);
+    let plan = fd_plan(scan_threads(&opts_in), CLI_FD_RESERVE);
     if !opts_in.show_progress {
         let prog = SlowProgress::new(plan.workers, start_ns, interval_ns, false);
         let (mut tree, mut sc) = scanner_start_with_hook(raw_root, opts_in, start_ns, hook);

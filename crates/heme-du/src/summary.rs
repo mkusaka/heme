@@ -1506,7 +1506,7 @@ pub fn scan_summary_with_hooks<H: OpenHook, P: ProgressSink>(
     ps: &mut ProgressOut<P>,
 ) -> Result<SummaryReport, i32> {
     let start_ns = now_ns();
-    let plan = heme_walk::compute_fd_plan_reserved(
+    let plan = fd_plan(
         if opts_in.deref { 1 } else { opts_in.threads },
         CLI_FD_RESERVE,
     );

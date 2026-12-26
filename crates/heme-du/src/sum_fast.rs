@@ -1928,13 +1928,7 @@ pub fn fast_run_walk_linux(
     let workers: usize = if fopts.threads == 1 {
         1
     } else {
-        heme_walk::compute_fd_plan_for_reserved(
-            fopts.threads,
-            os::cpu_count(),
-            nofile as u64,
-            CLI_FD_RESERVE,
-        )
-        .workers
+        fd_plan(fopts.threads, CLI_FD_RESERVE).workers
     };
     let has_excl = !fast_excl.is_empty();
     sc.fast_excl = fast_excl;
