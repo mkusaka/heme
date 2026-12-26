@@ -1,0 +1,425 @@
+#### [] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+
+Largest files:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+   8.0 KiB    0.0%  [            ]  /snap/src/in/hl1
+   4.0 KiB    0.0%  [            ]  /snap/only/child/a.TXT
+   4.0 KiB    0.0%  [            ]  /snap/only/child/b.txt.1
+   4.0 KiB    0.0%  [            ]  /snap/src/in/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/src/sock
+
+Largest symlinks:
+       0 B    0.0%  [            ]  /snap/src/link
+#### ["-a"] exit Some(1)
+hdu: /snap  total=4.7 GiB (apparent; disk=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+     607 B    0.0%  [            ]  /snap/src/ (6)
+     300 B    0.0%  [            ]  /snap/src/in/ (2)
+      30 B    0.0%  [            ]  /snap/only/child/ (2)
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+
+Largest files:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+     900 B    0.0%  [            ]  /snap/src/in/hl1
+     300 B    0.0%  [            ]  /snap/src/in/mod.rs
+     300 B    0.0%  [            ]  /snap/src/mod.rs
+      20 B    0.0%  [            ]  /snap/only/child/b.txt.1
+      10 B    0.0%  [            ]  /snap/only/child/a.TXT
+       1 B    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/src/sock
+
+Largest symlinks:
+       7 B    0.0%  [            ]  /snap/src/link
+#### ["--si"] exit Some(1)
+hdu: /snap  total=5.0 GB (disk; apparent=5.0 GB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+   16.4 KB    0.0%  [            ]  /snap/src/ (6)
+   12.3 KB    0.0%  [            ]  /snap/only/child/ (2)
+    8.2 KB    0.0%  [            ]  /snap/src/in/ (2)
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+
+Largest files:
+    5.0 GB  100.0%  [████████████]  /snap/big.iso
+    8.2 KB    0.0%  [            ]  /snap/src/in/hl1
+    4.1 KB    0.0%  [            ]  /snap/only/child/a.TXT
+    4.1 KB    0.0%  [            ]  /snap/only/child/b.txt.1
+    4.1 KB    0.0%  [            ]  /snap/src/in/mod.rs
+    4.1 KB    0.0%  [            ]  /snap/src/mod.rs
+    4.1 KB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/src/sock
+
+Largest symlinks:
+       0 B    0.0%  [            ]  /snap/src/link
+#### ["--flat"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Top entries:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+  12.0 KiB    0.0%  [            ]  /snap/only/ (3)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/hl1
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+   4.0 KiB    0.0%  [            ]  /snap/only/child/a.TXT
+   4.0 KiB    0.0%  [            ]  /snap/only/child/b.txt.1
+   4.0 KiB    0.0%  [            ]  /snap/src/in/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/hl2
+       0 B    0.0%  [            ]  /snap/src/link
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+       0 B    0.0%  [            ]  /snap/src/sock
+#### ["--flat", "--sort=name"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Top entries:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+       0 B    0.0%  [            ]  /snap/hl2
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+  12.0 KiB    0.0%  [            ]  /snap/only/ (3)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+   4.0 KiB    0.0%  [            ]  /snap/only/child/a.TXT
+   4.0 KiB    0.0%  [            ]  /snap/only/child/b.txt.1
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/hl1
+   4.0 KiB    0.0%  [            ]  /snap/src/in/mod.rs
+       0 B    0.0%  [            ]  /snap/src/link
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+       0 B    0.0%  [            ]  /snap/src/sock
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+#### ["--flat", "--sort=count"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Top entries:
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+  12.0 KiB    0.0%  [            ]  /snap/only/ (3)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+   4.0 KiB    0.0%  [            ]  /snap/only/child/a.TXT
+   4.0 KiB    0.0%  [            ]  /snap/only/child/b.txt.1
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+   8.0 KiB    0.0%  [            ]  /snap/src/in/hl1
+       0 B    0.0%  [            ]  /snap/hl2
+       0 B    0.0%  [            ]  /snap/src/link
+   4.0 KiB    0.0%  [            ]  /snap/src/in/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+       0 B    0.0%  [            ]  /snap/src/sock
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+#### ["--flat", "--top=2"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Top entries:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+#### ["--top=0"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+#### ["--top=1"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+
+Largest files:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+#### ["--tree"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+   4.7 GiB  100.0%  [████████████]  /snap
+   4.7 GiB  100.0%  [████████████]    big.iso
+  16.0 KiB    0.0%  [            ]    src/
+   8.0 KiB    0.0%  [            ]      in/
+   8.0 KiB    0.0%  [            ]        hl1
+   4.0 KiB    0.0%  [            ]        mod.rs
+   4.0 KiB    0.0%  [            ]      mod.rs
+       0 B    0.0%  [            ]      link
+       0 B    0.0%  [            ]      sock
+  12.0 KiB    0.0%  [            ]    only/
+  12.0 KiB    0.0%  [            ]      child/
+   4.0 KiB    0.0%  [            ]        a.TXT
+   4.0 KiB    0.0%  [            ]        b.txt.1
+   4.0 KiB    0.0%  [            ]    日本\n
+       0 B    0.0%  [            ]    hl2
+       0 B    0.0%  [            ]    locked/
+#### ["--tree", "--top=4"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+   4.7 GiB  100.0%  [████████████]  /snap
+   4.7 GiB  100.0%  [████████████]    big.iso
+  16.0 KiB    0.0%  [            ]    src/
+   8.0 KiB    0.0%  [            ]      in/
+#### ["--tree", "-d1"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+   4.7 GiB  100.0%  [████████████]  /snap
+   4.7 GiB  100.0%  [████████████]    big.iso
+  16.0 KiB    0.0%  [            ]    src/
+  12.0 KiB    0.0%  [            ]    only/
+   4.0 KiB    0.0%  [            ]    日本\n
+       0 B    0.0%  [            ]    hl2
+       0 B    0.0%  [            ]    locked/
+#### ["--tree", "--min-bytes=5K"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+   4.7 GiB  100.0%  [████████████]  /snap
+   4.7 GiB  100.0%  [████████████]    big.iso
+  16.0 KiB    0.0%  [            ]    src/
+   8.0 KiB    0.0%  [            ]      in/
+   8.0 KiB    0.0%  [            ]        hl1
+  12.0 KiB    0.0%  [            ]    only/
+  12.0 KiB    0.0%  [            ]      child/
+#### ["--tree", "--by-ext", "-a"] exit Some(1)
+hdu: /snap  total=4.7 GiB (apparent; disk=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+   4.7 GiB  100.0%  [████████████]  /snap
+   4.7 GiB  100.0%  [████████████]    big.iso
+     607 B    0.0%  [            ]    src/
+     300 B    0.0%  [            ]      in/
+     900 B    0.0%  [            ]        hl1
+     300 B    0.0%  [            ]        mod.rs
+     300 B    0.0%  [            ]      mod.rs
+       7 B    0.0%  [            ]      link
+       0 B    0.0%  [            ]      sock
+      30 B    0.0%  [            ]    only/
+      30 B    0.0%  [            ]      child/
+      20 B    0.0%  [            ]        b.txt.1
+      10 B    0.0%  [            ]        a.TXT
+       1 B    0.0%  [            ]    日本\n
+       0 B    0.0%  [            ]    hl2
+       0 B    0.0%  [            ]    locked/
+
+By extension:
+   4.7 GiB  100.0%        1  .iso
+     908 B    0.0%        4  (no ext)
+     600 B    0.0%        2  .rs
+      30 B    0.0%        2  .txt
+#### ["--by-ext"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+By extension:
+   4.7 GiB  100.0%        1  .iso
+  12.0 KiB    0.0%        4  (no ext)
+   8.0 KiB    0.0%        2  .rs
+   8.0 KiB    0.0%        2  .txt
+#### ["--by-ext", "--flat"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Top entries:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+  12.0 KiB    0.0%  [            ]  /snap/only/ (3)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/hl1
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+   4.0 KiB    0.0%  [            ]  /snap/only/child/a.TXT
+   4.0 KiB    0.0%  [            ]  /snap/only/child/b.txt.1
+   4.0 KiB    0.0%  [            ]  /snap/src/in/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/hl2
+       0 B    0.0%  [            ]  /snap/src/link
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+       0 B    0.0%  [            ]  /snap/src/sock
+
+By extension:
+   4.7 GiB  100.0%        1  .iso
+  12.0 KiB    0.0%        4  (no ext)
+   8.0 KiB    0.0%        2  .rs
+   8.0 KiB    0.0%        2  .txt
+#### ["--by-ext", "--min-bytes=1M"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest files:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+
+By extension:
+   4.7 GiB  100.0%        1  .iso
+#### ["-d2"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+  12.0 KiB    0.0%  [            ]  /snap/only/ (3)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+
+Largest files:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/src/sock
+
+Largest symlinks:
+       0 B    0.0%  [            ]  /snap/src/link
+#### ["--min-bytes=8K"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+
+Largest files:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+   8.0 KiB    0.0%  [            ]  /snap/src/in/hl1
+#### ["-t-4K"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+
+Largest files:
+   4.0 KiB    0.0%  [            ]  /snap/only/child/a.TXT
+   4.0 KiB    0.0%  [            ]  /snap/only/child/b.txt.1
+   4.0 KiB    0.0%  [            ]  /snap/src/in/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/src/sock
+
+Largest symlinks:
+       0 B    0.0%  [            ]  /snap/src/link
+#### ["--json"] exit Some(1)
+{"root":"/snap","total_bytes":5000048640,"disk_bytes":5000048640,"apparent_bytes":5000001538,"file_count":8,"symlink_count":1,"dir_count":6,"error_count":1,"scan_ms":N,"top_dirs":[{"path":"/snap/src","name":"src","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1},{"path":"/snap/only/child","name":"child","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only","name":"only","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":3,"depth":1},{"path":"/snap/src/in","name":"in","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":300,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/locked","name":"locked","kind":"dir","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":0,"depth":1}],"top_files":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000003584,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src/in/hl1","name":"hl1","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":900,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/a.TXT","name":"a.TXT","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/b.txt.1","name":"b.txt.1","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/in/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/日本\n","name":"日本\n","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.00,"items":1,"depth":1},{"path":"/snap/src/link","name":"link","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":7,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/src/sock","name":"sock","kind":"other","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":2}],"entries":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000003584,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src","name":"src","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1},{"path":"/snap/only/child","name":"child","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only","name":"only","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":3,"depth":1},{"path":"/snap/src/in/hl1","name":"hl1","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":900,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/in","name":"in","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":300,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only/child/a.TXT","name":"a.TXT","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/b.txt.1","name":"b.txt.1","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/in/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/日本\n","name":"日本\n","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.00,"items":1,"depth":1},{"path":"/snap/src/link","name":"link","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":7,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/locked","name":"locked","kind":"dir","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":0,"depth":1},{"path":"/snap/src/sock","name":"sock","kind":"other","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":2}],"total_entries":14}
+#### ["--json", "--top=2"] exit Some(1)
+{"root":"/snap","total_bytes":5000048640,"disk_bytes":5000048640,"apparent_bytes":5000001538,"file_count":8,"symlink_count":1,"dir_count":6,"error_count":1,"scan_ms":N,"top_dirs":[{"path":"/snap/src","name":"src","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1},{"path":"/snap/only/child","name":"child","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":2,"depth":2}],"top_files":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000003584,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src/in/hl1","name":"hl1","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":900,"share_pct":0.00,"items":1,"depth":3}],"entries":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000003584,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src","name":"src","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1}],"total_entries":14,"truncated":true}
+#### ["--json", "--tree"] exit Some(1)
+{"root":"/snap","total_bytes":5000048640,"disk_bytes":5000048640,"apparent_bytes":5000001538,"file_count":8,"symlink_count":1,"dir_count":6,"error_count":1,"scan_ms":N,"top_dirs":[{"path":"/snap/src","name":"src","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1},{"path":"/snap/only/child","name":"child","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only","name":"only","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":3,"depth":1},{"path":"/snap/src/in","name":"in","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":300,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/locked","name":"locked","kind":"dir","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":0,"depth":1}],"top_files":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000003584,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src/in/hl1","name":"hl1","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":900,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/a.TXT","name":"a.TXT","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/b.txt.1","name":"b.txt.1","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/in/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/日本\n","name":"日本\n","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.00,"items":1,"depth":1},{"path":"/snap/src/link","name":"link","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":7,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/src/sock","name":"sock","kind":"other","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":2}],"entries":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000003584,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src","name":"src","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1},{"path":"/snap/only/child","name":"child","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only","name":"only","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":3,"depth":1},{"path":"/snap/src/in/hl1","name":"hl1","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":900,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/in","name":"in","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":300,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only/child/a.TXT","name":"a.TXT","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/b.txt.1","name":"b.txt.1","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/in/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/mod.rs","name":"mod.rs","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/日本\n","name":"日本\n","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.00,"items":1,"depth":1},{"path":"/snap/src/link","name":"link","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":7,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/locked","name":"locked","kind":"dir","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":0,"depth":1},{"path":"/snap/src/sock","name":"sock","kind":"other","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":2}],"total_entries":14}
+#### ["--json", "--by-ext", "-a"] exit Some(1)
+{"root":"/snap","total_bytes":5000001538,"disk_bytes":5000048640,"apparent_bytes":5000001538,"file_count":8,"symlink_count":1,"dir_count":6,"error_count":1,"scan_ms":N,"top_dirs":[{"path":"/snap/src","name":"src","kind":"dir","bytes":607,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1},{"path":"/snap/src/in","name":"in","kind":"dir","bytes":300,"disk_bytes":8192,"apparent_bytes":300,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only/child","name":"child","kind":"dir","bytes":30,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only","name":"only","kind":"dir","bytes":30,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":3,"depth":1},{"path":"/snap/locked","name":"locked","kind":"dir","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":0,"depth":1}],"top_files":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000000000,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src/in/hl1","name":"hl1","kind":"file","bytes":900,"disk_bytes":8192,"apparent_bytes":900,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/in/mod.rs","name":"mod.rs","kind":"file","bytes":300,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/mod.rs","name":"mod.rs","kind":"file","bytes":300,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/only/child/b.txt.1","name":"b.txt.1","kind":"file","bytes":20,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/a.TXT","name":"a.TXT","kind":"file","bytes":10,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/link","name":"link","kind":"symlink","bytes":7,"disk_bytes":0,"apparent_bytes":7,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/日本\n","name":"日本\n","kind":"file","bytes":1,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.00,"items":1,"depth":1},{"path":"/snap/src/sock","name":"sock","kind":"other","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":2}],"entries":[{"path":"/snap/big.iso","name":"big.iso","kind":"file","bytes":5000000000,"disk_bytes":5000003584,"apparent_bytes":5000000000,"share_pct":100.00,"items":1,"depth":1},{"path":"/snap/src/in/hl1","name":"hl1","kind":"file","bytes":900,"disk_bytes":8192,"apparent_bytes":900,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src","name":"src","kind":"dir","bytes":607,"disk_bytes":16384,"apparent_bytes":607,"share_pct":0.00,"items":6,"depth":1},{"path":"/snap/src/in","name":"in","kind":"dir","bytes":300,"disk_bytes":8192,"apparent_bytes":300,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/src/in/mod.rs","name":"mod.rs","kind":"file","bytes":300,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/mod.rs","name":"mod.rs","kind":"file","bytes":300,"disk_bytes":4096,"apparent_bytes":300,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/only/child","name":"child","kind":"dir","bytes":30,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":2,"depth":2},{"path":"/snap/only","name":"only","kind":"dir","bytes":30,"disk_bytes":12288,"apparent_bytes":30,"share_pct":0.00,"items":3,"depth":1},{"path":"/snap/only/child/b.txt.1","name":"b.txt.1","kind":"file","bytes":20,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/only/child/a.TXT","name":"a.TXT","kind":"file","bytes":10,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.00,"items":1,"depth":3},{"path":"/snap/src/link","name":"link","kind":"symlink","bytes":7,"disk_bytes":0,"apparent_bytes":7,"share_pct":0.00,"items":1,"depth":2},{"path":"/snap/日本\n","name":"日本\n","kind":"file","bytes":1,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.00,"items":1,"depth":1},{"path":"/snap/locked","name":"locked","kind":"dir","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":0,"depth":1},{"path":"/snap/src/sock","name":"sock","kind":"other","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":2}],"total_entries":14,"by_ext":[{"ext":".iso","bytes":5000000000,"count":1},{"ext":"(no ext)","bytes":908,"count":4},{"ext":".rs","bytes":600,"count":2},{"ext":".txt","bytes":30,"count":2}]}
+#### ["--json", "-d0"] exit Some(1)
+{"root":"/snap","total_bytes":5000048640,"disk_bytes":5000048640,"apparent_bytes":5000001538,"file_count":8,"symlink_count":1,"dir_count":6,"error_count":1,"scan_ms":N,"top_dirs":[],"top_files":[],"entries":[],"total_entries":0}
+#### ["--json", "--top=0"] exit Some(1)
+{"root":"/snap","total_bytes":5000048640,"disk_bytes":5000048640,"apparent_bytes":5000001538,"file_count":8,"symlink_count":1,"dir_count":6,"error_count":1,"scan_ms":N,"top_dirs":[],"top_files":[],"entries":[],"total_entries":14,"truncated":true}
+#### ["operands", "are", "ignored"] exit Some(1)
+hdu: /snap  total=4.7 GiB (disk; apparent=4.7 GiB)  files=8 symlinks=1 dirs=6 errors=1 scan=Nms
+
+Largest directories:
+  16.0 KiB    0.0%  [            ]  /snap/src/ (6)
+  12.0 KiB    0.0%  [            ]  /snap/only/child/ (2)
+   8.0 KiB    0.0%  [            ]  /snap/src/in/ (2)
+       0 B    0.0%  [            ]  /snap/locked/ (0)
+
+Largest files:
+   4.7 GiB  100.0%  [████████████]  /snap/big.iso
+   8.0 KiB    0.0%  [            ]  /snap/src/in/hl1
+   4.0 KiB    0.0%  [            ]  /snap/only/child/a.TXT
+   4.0 KiB    0.0%  [            ]  /snap/only/child/b.txt.1
+   4.0 KiB    0.0%  [            ]  /snap/src/in/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/src/mod.rs
+   4.0 KiB    0.0%  [            ]  /snap/日本\n
+       0 B    0.0%  [            ]  /snap/src/sock
+
+Largest symlinks:
+       0 B    0.0%  [            ]  /snap/src/link
+#### ["--json"] exit Some(0)
+{"root":"r�","root_raw_hex":"72ff","total_bytes":4097,"disk_bytes":4097,"apparent_bytes":0,"file_count":3,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":N,"top_dirs":[],"top_files":[{"path":"r�/��","path_raw_hex":"72ff2fffff","name":"��","name_raw_hex":"ffff","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":99.98,"items":1,"depth":1},{"path":"r�/�","path_raw_hex":"72ff2fff","name":"�","name_raw_hex":"ff","kind":"file","bytes":1,"disk_bytes":1,"apparent_bytes":0,"share_pct":0.02,"items":1,"depth":1},{"path":"r�/�A😀/\u001b[31m\t","path_raw_hex":"72ff2fefbfbd41f09f98802f1b5b33316dc29b7f09","name":"�A😀/\u001b[31m\t","kind":"file","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":1}],"entries":[{"path":"r�/��","path_raw_hex":"72ff2fffff","name":"��","name_raw_hex":"ffff","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":99.98,"items":1,"depth":1},{"path":"r�/�","path_raw_hex":"72ff2fff","name":"�","name_raw_hex":"ff","kind":"file","bytes":1,"disk_bytes":1,"apparent_bytes":0,"share_pct":0.02,"items":1,"depth":1},{"path":"r�/�A😀/\u001b[31m\t","path_raw_hex":"72ff2fefbfbd41f09f98802f1b5b33316dc29b7f09","name":"�A😀/\u001b[31m\t","kind":"file","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":1}],"total_entries":3}
+#### ["--flat"] exit Some(0)
+hdu: r�  total=4.0 KiB (disk; apparent=0 B)  files=3 dirs=1 errors=0 scan=Nms
+
+Top entries:
+   4.0 KiB  100.0%  [████████████]  r�/��
+       1 B    0.0%  [            ]  r�/�
+       0 B    0.0%  [            ]  r�/�A😀/\x1b[31m\x9b\x7f\t
+#### ["--tree"] exit Some(0)
+hdu: r�  total=4.0 KiB (disk; apparent=0 B)  files=3 dirs=1 errors=0 scan=Nms
+
+   4.0 KiB  100.0%  [████████████]  r�
+   4.0 KiB  100.0%  [████████████]    ��
+       1 B    0.0%  [            ]    �
+       0 B    0.0%  [            ]    �A😀/\x1b[31m\x9b\x7f\t
+#### [] exit Some(0)
+hdu: /x.d/solo  total=4.0 KiB (disk; apparent=5 B)  files=1 dirs=0 errors=0 scan=Nms
+
+Largest files:
+   4.0 KiB  100.0%  [████████████]  /x.d/solo
+#### ["--by-ext"] exit Some(0)
+hdu: /x.d/solo  total=4.0 KiB (disk; apparent=5 B)  files=1 dirs=0 errors=0 scan=Nms
+
+By extension:
+   4.0 KiB  100.0%        1  (no ext)
+#### ["--json"] exit Some(0)
+{"root":"/x.d/solo","total_bytes":4096,"disk_bytes":4096,"apparent_bytes":5,"file_count":1,"symlink_count":0,"dir_count":0,"error_count":0,"scan_ms":N,"top_dirs":[],"top_files":[{"path":"/x.d/solo","name":"/x.d/solo","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":5,"share_pct":100.00,"items":1,"depth":0}],"entries":[{"path":"/x.d/solo","name":"/x.d/solo","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":5,"share_pct":100.00,"items":1,"depth":0}],"total_entries":1}
+#### ["--flat"] exit Some(0)
+hdu: /  total=1 B (disk; apparent=0 B)  files=1 dirs=1 errors=0 scan=Nms
+
+Top entries:
+       1 B  100.0%  [████████████]  /f
+#### ["--flat"] exit Some(0)
+hdu: r  total=1024.0 TiB (disk; apparent=0 B)  files=4 dirs=1 errors=0 scan=Nms
+
+Top entries:
+1024.0 TiB  100.0%  [████████████]  r/d
+   1.0 MiB    0.0%  [            ]  r/a
+  10.0 KiB    0.0%  [            ]  r/c
+    1023 B    0.0%  [            ]  r/b
+#### ["--flat", "--si"] exit Some(0)
+hdu: r  total=1125.9 TB (disk; apparent=0 B)  files=4 dirs=1 errors=0 scan=Nms
+
+Top entries:
+ 1125.9 TB  100.0%  [████████████]  r/d
+    1.0 MB    0.0%  [            ]  r/a
+   10.2 KB    0.0%  [            ]  r/c
+    1.0 KB    0.0%  [            ]  r/b
+#### [] exit Some(0)
+hdu: r  total=745.0 KiB (disk; apparent=0 B)  files=60 dirs=1 errors=0 scan=Nms
+
+Largest files:
+  24.5 KiB    3.3%  [▍           ]  r/f27.x
+  24.0 KiB    3.2%  [▍           ]  r/f04.x
+  24.0 KiB    3.2%  [▍           ]  r/f54.x
+  23.5 KiB    3.2%  [▍           ]  r/f31.x
+  23.0 KiB    3.1%  [▍           ]  r/f08.x
+  23.0 KiB    3.1%  [▍           ]  r/f58.x
+  22.5 KiB    3.0%  [▍           ]  r/f35.x
+  22.0 KiB    3.0%  [▍           ]  r/f12.x
+  21.5 KiB    2.9%  [▍           ]  r/f39.x
+  21.0 KiB    2.8%  [▍           ]  r/f16.x
+  20.5 KiB    2.8%  [▍           ]  r/f43.x
+  20.0 KiB    2.7%  [▎           ]  r/f20.x
+  19.5 KiB    2.6%  [▎           ]  r/f47.x
+  19.0 KiB    2.6%  [▎           ]  r/f24.x
+  18.5 KiB    2.5%  [▎           ]  r/f01.x
+  18.5 KiB    2.5%  [▎           ]  r/f51.x
+  18.0 KiB    2.4%  [▎           ]  r/f28.x
+  17.5 KiB    2.3%  [▎           ]  r/f05.x
+  17.5 KiB    2.3%  [▎           ]  r/f55.x
+  17.0 KiB    2.3%  [▎           ]  r/f32.x
+#### ["--sort=name"] exit Some(0)
+hdu: r  total=745.0 KiB (disk; apparent=0 B)  files=60 dirs=1 errors=0 scan=Nms
+
+Largest files:
+       0 B    0.0%  [            ]  r/f00.x
+  18.5 KiB    2.5%  [▎           ]  r/f01.x
+  12.0 KiB    1.6%  [▎           ]  r/f02.x
+   5.5 KiB    0.7%  [▏           ]  r/f03.x
+  24.0 KiB    3.2%  [▍           ]  r/f04.x
+  17.5 KiB    2.3%  [▎           ]  r/f05.x
+  11.0 KiB    1.5%  [▏           ]  r/f06.x
+   4.5 KiB    0.6%  [▏           ]  r/f07.x
+  23.0 KiB    3.1%  [▍           ]  r/f08.x
+  16.5 KiB    2.2%  [▎           ]  r/f09.x
+  10.0 KiB    1.3%  [▏           ]  r/f10.x
+   3.5 KiB    0.5%  [            ]  r/f11.x
+  22.0 KiB    3.0%  [▍           ]  r/f12.x
+  15.5 KiB    2.1%  [▎           ]  r/f13.x
+   9.0 KiB    1.2%  [▏           ]  r/f14.x
+   2.5 KiB    0.3%  [            ]  r/f15.x
+  21.0 KiB    2.8%  [▍           ]  r/f16.x
+  14.5 KiB    1.9%  [▎           ]  r/f17.x
+   8.0 KiB    1.1%  [▏           ]  r/f18.x
+   1.5 KiB    0.2%  [            ]  r/f19.x
+#### ["--json", "--top=3"] exit Some(0)
+{"root":"r","total_bytes":762880,"disk_bytes":762880,"apparent_bytes":0,"file_count":60,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":N,"top_dirs":[],"top_files":[{"path":"r/f27.x","name":"f27.x","kind":"file","bytes":25088,"disk_bytes":25088,"apparent_bytes":0,"share_pct":3.29,"items":1,"depth":1},{"path":"r/f04.x","name":"f04.x","kind":"file","bytes":24576,"disk_bytes":24576,"apparent_bytes":0,"share_pct":3.22,"items":1,"depth":1},{"path":"r/f54.x","name":"f54.x","kind":"file","bytes":24576,"disk_bytes":24576,"apparent_bytes":0,"share_pct":3.22,"items":1,"depth":1}],"entries":[{"path":"r/f27.x","name":"f27.x","kind":"file","bytes":25088,"disk_bytes":25088,"apparent_bytes":0,"share_pct":3.29,"items":1,"depth":1},{"path":"r/f04.x","name":"f04.x","kind":"file","bytes":24576,"disk_bytes":24576,"apparent_bytes":0,"share_pct":3.22,"items":1,"depth":1},{"path":"r/f54.x","name":"f54.x","kind":"file","bytes":24576,"disk_bytes":24576,"apparent_bytes":0,"share_pct":3.22,"items":1,"depth":1}],"total_entries":60,"truncated":true}

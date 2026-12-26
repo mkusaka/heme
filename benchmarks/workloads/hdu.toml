@@ -1,0 +1,38 @@
+# 80,000 files in 4,000 nested directories, then one directory with 40,000 files.
+setup = """
+python3 - <<'PY'
+import os
+exts = ["rs", "txt", "log", "json", "PNG", "tar.gz"]
+for d in range(4000):
+    p = f"tree/{d % 20}/{d % 400}/{d}"
+    os.makedirs(p)
+    for f in range(20):
+        with open(f"{p}/file{f}.{exts[(d + f) % 6]}", "wb") as h:
+            h.write(b"x" * ((d * 31 + f * 977) % 6000))
+os.mkdir("flat")
+for f in range(40000):
+    with open(f"flat/entry-{f}.dat", "wb") as h:
+        h.write(b"x" * (f % 3000))
+PY
+"""
+
+[[workload]]
+name = "total of a nested tree"
+args = ["-sk", "tree"]
+original = ["du", "-sk", "tree"]
+
+[[workload]]
+name = "every directory of a nested tree"
+args = ["-k", "tree"]
+original = ["du", "-k", "tree"]
+# du and Blood read directories in different orders on some filesystems.
+compare = "sort"
+
+[[workload]]
+name = "all paths, largest first"
+args = ["-0", "tree"]
+
+[[workload]]
+name = "total of one flat directory"
+args = ["-sk", "flat"]
+original = ["du", "-sk", "flat"]

@@ -1,0 +1,1262 @@
+{
+  "args-b-and-k": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: -b cannot be combined with -k or -m\n"
+    }
+  },
+  "args-block-size-and-h": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: -B/--block-size cannot be combined with -k, -m, -b, or -h\n"
+    }
+  },
+  "args-block-size-invalid": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: invalid --block-size '1Q'; expected a positive SIZE (e.g. 1, 512, 4096, 1K, 1KB, 1KiB, 1M)\n"
+    }
+  },
+  "args-block-size-zero": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: invalid --block-size '0'; expected a positive SIZE (e.g. 1, 512, 4096, 1K, 1KB, 1KiB, 1M)\n"
+    }
+  },
+  "args-completions-unknown-shell": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value 'tcsh' for '--completions': expected bash, zsh or fish\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-duplicate-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: the argument '--max-depth <N>' cannot be used multiple times\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-export-needs-one-path": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: -o/--export-json accepts exactly one path\n"
+    }
+  },
+  "args-first-problem-wins": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-flag-with-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected value '1' for '--json' found; no more were expected\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-help-with-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected value '1' for '--help' found; no more were expected\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-invalid-utf8": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: argument 2 is not valid UTF-8 (byte 2: 0xff)\n"
+    }
+  },
+  "args-invalid-utf8-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: argument 1 is not valid UTF-8 (byte 7: 0xfe)\n"
+    }
+  },
+  "args-invalid-utf8-path": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: no\\xffpe: No such file or directory\n"
+    }
+  },
+  "args-k-and-m": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: -k and -m cannot be combined\n"
+    }
+  },
+  "args-min-bytes-invalid": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: invalid size 'ten'\n"
+    }
+  },
+  "args-min-bytes-overflow": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: invalid size '99999999E'\n"
+    }
+  },
+  "args-missing-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--top <N>' but none was supplied\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-missing-value-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--exclude <GLOB>' but none was supplied\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-negative-number": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '-1' for '--max-depth <N>': expected a number\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-not-a-number": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '1x' for '--top <N>': expected a number\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-number-too-large": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '99999999999999999999' for '--threads <N>': expected a number at most 18446744073709551615\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-sort-invalid": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: invalid --sort value 'date'; expected size, name, or count\n"
+    }
+  },
+  "args-summarize-and-depth": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: summarizing (-s) conflicts with --max-depth=2\n"
+    }
+  },
+  "args-threshold-empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: invalid size ''\n"
+    }
+  },
+  "args-threshold-minus-zero": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: invalid size '-0'\n"
+    }
+  },
+  "args-unknown-equals": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-=' found\n\n  tip: to pass '-=' as a value, use '-- -='\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-unknown-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-unknown-long-suggestion": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--summarise' found\n\n  tip: a similar argument exists: '--summarize'\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-unknown-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-unknown-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: hdu [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "args-version-wins-when-first": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdu <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-print-help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdu <version> — fast disk usage analyzer\n\nUsage: hdu [OPTIONS] [PATH]...\n\nArguments:\n  [PATH]...  paths to inspect (default: .)\n\nOptions:\n      --top <N>             show top N entries (default 20; unlimited for --tree/--paths-only/-0)\n      --json                emit compact structured JSON summary\n      --by-ext              include breakdown by file extension\n      --flat                single ranked list of dirs and files\n      --tree                indented tree with subcell Unicode bars\n  -d, --max-depth <N>       limit output depth to N levels\n      --min-bytes <SIZE>    only show entries >= SIZE (e.g. 10M, 1.5G)\n  -a, --apparent            use apparent file sizes instead of disk blocks (dust-style; not GNU du\n                            -a/--all)\n  -0, --print0              NUL-delimited paths (implies --paths-only)\n      --paths-only          print matching paths only (largest first)\n  -j, --threads <N>         worker threads for parallel scan (0 = auto)\n  -E, --exclude <GLOB>      exclude entries matching GLOB (repeatable)\n      --exclude-caches      skip directories containing CACHEDIR.TAG\n      --exclude-kernfs      skip virtual kernel filesystems (/proc, /sys, /dev)\n  -x, --one-file-system     do not cross filesystem boundaries\n  -o, --export-json <FILE>  export ncdu JSON v1 (`-` for stdout)\n  -f, --import-file <FILE>  import ncdu JSON v1 (`-` for stdin)\n  -r, --read-only           disable delete in interactive TUI\n      --no-tui              force non-interactive summary on a TTY\n      --si                  use decimal SI units (1000-based; k/M/G in du output)\n  -s, --summarize           print one total line per path (du-style)\n  -c, --total               add a grand total line (du-style)\n  -H, --dereference-args    follow symlinks listed on the command line (last of -H/-L/-P wins)\n  -L, --dereference         follow symlinks everywhere, including inner links (last of -H/-L/-P\n                            wins)\n  -P, --no-dereference      do not follow any symlinks (default; last of -H/-L/-P wins)\n  -S, --separate-dirs       for directories do not include size of subdirectories (du-style)\n      --inodes              list inode usage counts instead of block sizes (du-style)\n      --time                show newest modification time (YYYY-MM-DD HH:MM, local time; du-style)\n  -l, --count-links         count hard links once per name instead of once per inode\n  -b, --block-bytes         apparent bytes, block size 1 (du -b)\n  -k, --block-k             print 1K blocks (du-style)\n  -m, --block-m             print 1M blocks (du-style)\n  -B, --block-size <SIZE>   scale sizes by SIZE (e.g. -B1M, -B4096; K/KiB=1024, KB=1000)\n  -t, --threshold <SIZE>    only print entries >= SIZE (or <= |SIZE| if negative)\n  -h, --human-readable      human sizes (du -h); implies the ranked view\n      --sort <KEY>          order ranked rows by size, name, or count\n      --help                Print help\n  -V, --version             Print version\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dash-is-a-path": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: -: No such file or directory\n"
+    }
+  },
+  "double-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t-s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-block-kb": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-block-size": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-block-unit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-bytes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-cache-root": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tk\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-caches": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "7\td/n\n8\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-default-operand": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2017\t.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-depth-0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2017\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-depth-1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-exclude": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n12\td\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-exclude-anchored": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2014\td\n5\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-exclude-class-and-brace": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/a\n0\td/c\n9\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-exclude-directory": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2009\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-exclude-globstar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/a/b\n0\td/c\n2014\td\n5\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-exclude-negated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2012\td\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-file-operand": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2000\td/x.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-human-apparent": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2.0K\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-inodes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\td/c\n11\td\n2\td/a/b\n4\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-inodes-human": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\td/c\n11\td\n2\td/a/b\n4\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-inodes-separate-total": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\td/c\n11\ttotal\n2\td/a\n2\td/a/b\n6\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-kernfs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-kilo": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-mega": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-min-bytes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2017\td\n2017\ttotal\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-one-file-system": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-one-thread": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-overlap": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n2017\ttotal\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-overlap-count-links": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n2025\ttotal\n3\td/a/b\n3\td/a/b\n8\td/a\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-overlap-inner-first": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2009\td\n2017\ttotal\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-same-file-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2000\td/x.txt\n2000\ttotal\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-separate": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2009\td\n3\td/a/b\n5\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-si": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2.1k\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-threshold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2017\td\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-threshold-negative": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n3\td/a/b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-total": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n3\td/a/b\n8\td/a\n8\ttotal\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "du-trailing-slash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\td/c\n2017\td\n3\td/a/b\n8\td/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-operand": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: '': No such file or directory\n"
+    }
+  },
+  "export-to-missing-directory": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: no/o.json: No such file or directory\n"
+    }
+  },
+  "file-with-slash": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: f/: Not a directory\n"
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdu <version> — fast disk usage analyzer\n\nUsage: hdu [OPTIONS] [PATH]...\n\nArguments:\n  [PATH]...  paths to inspect (default: .)\n\nOptions:\n      --top <N>             show top N entries (default 20; unlimited for --tree/--paths-only/-0)\n      --json                emit compact structured JSON summary\n      --by-ext              include breakdown by file extension\n      --flat                single ranked list of dirs and files\n      --tree                indented tree with subcell Unicode bars\n  -d, --max-depth <N>       limit output depth to N levels\n      --min-bytes <SIZE>    only show entries >= SIZE (e.g. 10M, 1.5G)\n  -a, --apparent            use apparent file sizes instead of disk blocks (dust-style; not GNU du\n                            -a/--all)\n  -0, --print0              NUL-delimited paths (implies --paths-only)\n      --paths-only          print matching paths only (largest first)\n  -j, --threads <N>         worker threads for parallel scan (0 = auto)\n  -E, --exclude <GLOB>      exclude entries matching GLOB (repeatable)\n      --exclude-caches      skip directories containing CACHEDIR.TAG\n      --exclude-kernfs      skip virtual kernel filesystems (/proc, /sys, /dev)\n  -x, --one-file-system     do not cross filesystem boundaries\n  -o, --export-json <FILE>  export ncdu JSON v1 (`-` for stdout)\n  -f, --import-file <FILE>  import ncdu JSON v1 (`-` for stdin)\n  -r, --read-only           disable delete in interactive TUI\n      --no-tui              force non-interactive summary on a TTY\n      --si                  use decimal SI units (1000-based; k/M/G in du output)\n  -s, --summarize           print one total line per path (du-style)\n  -c, --total               add a grand total line (du-style)\n  -H, --dereference-args    follow symlinks listed on the command line (last of -H/-L/-P wins)\n  -L, --dereference         follow symlinks everywhere, including inner links (last of -H/-L/-P\n                            wins)\n  -P, --no-dereference      do not follow any symlinks (default; last of -H/-L/-P wins)\n  -S, --separate-dirs       for directories do not include size of subdirectories (du-style)\n      --inodes              list inode usage counts instead of block sizes (du-style)\n      --time                show newest modification time (YYYY-MM-DD HH:MM, local time; du-style)\n  -l, --count-links         count hard links once per name instead of once per inode\n  -b, --block-bytes         apparent bytes, block size 1 (du -b)\n  -k, --block-k             print 1K blocks (du-style)\n  -m, --block-m             print 1M blocks (du-style)\n  -B, --block-size <SIZE>   scale sizes by SIZE (e.g. -B1M, -B4096; K/KiB=1024, KB=1000)\n  -t, --threshold <SIZE>    only print entries >= SIZE (or <= |SIZE| if negative)\n  -h, --human-readable      human sizes (du -h); implies the ranked view\n      --sort <KEY>          order ranked rows by size, name, or count\n      --help                Print help\n  -V, --version             Print version\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-bad-bad-bool": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 80: bool\n"
+    }
+  },
+  "import-bad-bad-escape": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 66: str\n"
+    }
+  },
+  "import-bad-bad-unknown-key": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 75: str\n"
+    }
+  },
+  "import-bad-bad-unknown-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 77: `,` or `]`\n"
+    }
+  },
+  "import-bad-empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 0: unexpected token\n"
+    }
+  },
+  "import-bad-float-size": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 78: u64\n"
+    }
+  },
+  "import-bad-huge-number": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 78: u64\n"
+    }
+  },
+  "import-bad-negative-size": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 78: u64\n"
+    }
+  },
+  "import-bad-no-metadata": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 5: ncdu metadata object\n"
+    }
+  },
+  "import-bad-not-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 0: expected an ncdu JSON export beginning with '['\n"
+    }
+  },
+  "import-bad-nul-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 76: entry name without NUL byte\n"
+    }
+  },
+  "import-bad-too-nested-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 202: at most 128 levels of nesting\n"
+    }
+  },
+  "import-bad-trailing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 73: end of input\n"
+    }
+  },
+  "import-bad-trailing-comma": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 70: str\n"
+    }
+  },
+  "import-bad-truncated": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 70: unexpected token\n"
+    }
+  },
+  "import-bad-unnamed": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 69: non-empty entry name\n"
+    }
+  },
+  "import-bad-whitespace": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 2: unexpected token\n"
+    }
+  },
+  "import-bad-wrong-version": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: ncdu parse error at byte 2: unsupported ncdu version\n"
+    }
+  },
+  "import-directory": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: d: Is a directory\n"
+    }
+  },
+  "import-du": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "12\t/snap/only/child\n12\t/snap/only\n8\t/snap/src/in\n16\t/snap/src\n0\t/snap/locked\n4882860\t/snap\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-du-human": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "12K\t/snap/only/child\n12K\t/snap/only\n8.0K\t/snap/src/in\n16K\t/snap/src\n0\t/snap/locked\n4.7G\t/snap\n4.7G\ttotal\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-du-inodes": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "3\t/snap/only/child\n4\t/snap/only\n3\t/snap/src/in\n7\t/snap/src\n1\t/snap/locked\n15\t/snap\n15\ttotal\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-du-separate": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "12\t/snap/only/child\n0\t/snap/only\n16\t/snap/src/in\n8\t/snap/src\n0\t/snap/locked\n4882824\t/snap\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-export": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "4882860\t/snap\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-huge-sizes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "16E\tr\n16E\ttotal\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-missing-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: nope.json: No such file or directory\n"
+    }
+  },
+  "import-nul": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "/snap/big.iso\u0000/snap/src\u0000/snap/only/child\u0000/snap/only\u0000/snap/src/in/hl1\u0000/snap/src/in\u0000/snap/only/child/a.TXT\u0000/snap/only/child/b.txt.1\u0000/snap/src/in/mod.rs\u0000/snap/src/mod.rs\u0000/snap/日本\n\u0000/snap/hl2\u0000/snap/src/link\u0000/snap/locked\u0000/snap/src/sock\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-paths": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "/snap/big.iso\n/snap/src\n/snap/only/child\n/snap/only\n/snap/src/in/hl1\n/snap/src/in\n/snap/only/child/a.TXT\n/snap/only/child/b.txt.1\n/snap/src/in/mod.rs\n/snap/src/mod.rs\n/snap/日本\n\n/snap/hl2\n/snap/src/link\n/snap/locked\n/snap/src/sock\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-raw-names-paths": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "72ff2ffffe00"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-raw-path": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: \\xff: No such file or directory\n"
+    }
+  },
+  "import-summarize": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "4.7G\t/snap\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-time": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t2020-09-13 12:26\tr/d\n0\t1969-12-31 23:59\tr/old\n1\t2023-11-14 22:15\tr\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-time-separate-total": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t2027-01-15 08:00\tr/d\n0\t2023-11-14 22:13\tr\n0\t2027-01-15 08:00\ttotal\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "import-time-zone": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t2023-11-15 07:13\tr\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing-json": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "{\"root\":\"no\\npe\",\"error\":\"No such file or directory\",\"total_bytes\":0,\"disk_bytes\":0,\"apparent_bytes\":0,\"file_count\":0,\"symlink_count\":0,\"dir_count\":0,\"error_count\":1,\"scan_ms\":0,\"top_dirs\":[],\"top_files\":[],\"entries\":[],\"total_entries\":0}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing-operand": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdu: nope: No such file or directory\n"
+    }
+  },
+  "one-missing-operand": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "3\td\n"
+    },
+    "stderr": {
+      "text": "hdu: cannot access 'nope': No such file or directory\n"
+    }
+  },
+  "paths-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/x.txt\nd/a\nd/a/y.rs\nd/日本 語.txt\nd/a/b\nd/a/b/z.RS\nd/log.txt.2\nd/.hid\nd/log.1\nd/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-by-count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a\u0000d/.hid\u0000d/a/b\u0000d/log.1\u0000d/log.txt.2\u0000d/x.txt\u0000d/a/y.rs\u0000d/a/b/z.RS\u0000d/日本 語.txt\u0000d/c\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-by-name": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/.hid\u0000d/a\u0000d/a/b\u0000d/a/b/z.RS\u0000d/a/y.rs\u0000d/c\u0000d/log.1\u0000d/log.txt.2\u0000d/x.txt\u0000d/日本 語.txt\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-current-directory": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d\n./d/x.txt\n./d/a\n./d/a/y.rs\n./d/日本 語.txt\n./d/a/b\n./d/a/b/z.RS\n./d/log.txt.2\n./d/.hid\n./d/log.1\n./d/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-depth": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/x.txt\u0000d/a\u0000d/日本 語.txt\u0000d/log.txt.2\u0000d/.hid\u0000d/log.1\u0000d/c\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-emptied-root": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/x.txt\nd/a/y.rs\nd/a/b/z.RS\nd/a/b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-max": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a/b\u0000d/a/b/z.RS\u0000d/log.txt.2\u0000d/.hid\u0000d/log.1\u0000d/c\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-min": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/x.txt\u0000d/a\u0000d/a/y.rs\u0000d/日本 語.txt\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-nul": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/x.txt\u0000d/a\u0000d/a/y.rs\u0000d/日本 語.txt\u0000d/a/b\u0000d/a/b/z.RS\u0000d/log.txt.2\u0000d/.hid\u0000d/log.1\u0000d/c\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-top": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/x.txt\nd/a\nd/a/y.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-top-0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paths-two-roots": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a/y.rs\nd/a/b\nd/a/b/z.RS\nd/x.txt\nd/日本 語.txt\nd/log.txt.2\nd/.hid\nd/log.1\nd/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdu <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdu <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}
