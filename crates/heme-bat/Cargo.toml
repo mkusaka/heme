@@ -1,0 +1,25 @@
+[package]
+name = "heme-bat"
+description = "Rust port of Blood's bbat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hbat"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+memchr = "2.8"
+memmap2 = "0.9"
+rustix = { version = "1.1", features = ["event", "fs", "termios"] }
+
+[dev-dependencies]
+rustix = { version = "1.1", features = ["pty", "termios"] }
+tempfile = "3"
+
+[lints]
+workspace = true

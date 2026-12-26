@@ -1,0 +1,59 @@
+A cat(1) clone with wings: syntax highlighting, git change marks and line ranges.
+
+Usage: hbat [OPTIONS] [FILE]...
+
+Arguments:
+  [FILE]...  Files to print; - reads standard input
+
+Display:
+  -n, --number                        Show line numbers and nothing else
+  -p, --plain                         Plain style; twice also disables paging
+      --style <LIST>                  Comma-separated: auto, default, full, plain, numbers, changes,
+                                      grid, header, header-filename, header-filesize, rule, snip;
+                                      +name adds one, -name removes one
+  -A, --show-all                      Show non-printable characters
+      --nonprintable-notation <MODE>  Notation for non-printable characters (default: unicode)
+                                      [possible values: unicode, caret]
+      --color <WHEN>                  When to color output (default: auto) [possible values: never,
+                                      always, auto]
+      --decorations <WHEN>            When to show decorations (default: auto) [possible values:
+                                      auto, always, never]
+      --strip-ansi <WHEN>             When to strip ANSI sequences (default: auto) [possible values:
+                                      auto, always, never]
+      --tabs <N>                      Tab width (default: pass through, 4 with -A)
+      --wrap <MODE>                   How to wrap long lines (default: auto) [possible values: auto,
+                                      character, never]
+  -S, --chop-long-lines               Do not wrap long lines
+      --terminal-width <N>            Output width; +N or -N is relative to the terminal
+      --file-name <NAME>              Name shown in the header (repeatable)
+
+Highlighting:
+  -l, --language <LANG>        Language for highlighting
+      --theme <NAME>           Color theme
+  -H, --highlight-line <SPEC>  N, N:M or N:+K lines to highlight (repeatable)
+  -r, --line-range <SPEC>      N, N:M, :M, N: or N:+K lines to print (repeatable)
+
+Paging:
+      --paging <WHEN>  When to use the pager (default: auto) [possible values: auto, always, never]
+      --pager <CMD>    Pager command
+
+Diff:
+  -d, --diff              Only show lines with git changes
+      --diff-context <N>  Lines of context around changes (default: 2)
+
+Other:
+  -s, --squeeze-blank      Collapse repeated empty lines
+      --squeeze-limit <N>  Empty lines kept in a squeezed run (default: 1)
+  -L, --list-languages     List known languages and exit
+      --list-themes        List known themes and exit
+  -h, --help               Print this help and exit
+  -V, --version            Print the version and exit
+
+Environment:
+  NO_COLOR, CLICOLOR=0, TERM=dumb     Disable automatic color
+  FORCE_COLOR, CLICOLOR_FORCE         Enable color unless NO_COLOR is non-empty
+  BAT_THEME, BAT_STYLE, BAT_TABS      Defaults for --theme, --style and --tabs
+  BAT_LANGUAGE                        Default language when -l is absent
+  BAT_PAGER, PAGER                    Default pager, BAT_PAGER first
+
+Use -- before a FILE named -. With no FILE, standard input is read.

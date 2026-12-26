@@ -1,0 +1,36 @@
+# Sources are generated, so the workloads do not depend on files of this machine.
+setup = '''
+awk 'BEGIN {
+  for (i = 0; i < 60000; i++) {
+    printf "/// Item %d of the generated module.\n", i
+    printf "pub fn item_%d(value: &str) -> Result<u32, Error> {\n", i
+    printf "    let total = MAX_LEN + 0x%x; // running total\n", i
+    printf "    if value.is_empty() && total != 1_000 { return Err(Error::new(\"empty\\n\")); }\n"
+    printf "    Ok(total)\n}\n\n"
+  }
+}' > large.rs
+awk 'BEGIN {
+  print "["
+  for (i = 0; i < 200000; i++) printf "  {\"id\": %d, \"name\": \"user %d\", \"score\": %d.5, \"ok\": true},\n", i, i, i % 100
+  print "  null\n]"
+}' > large.json
+head -n 200 large.rs > small.rs
+'''
+
+# `bat` uses other grammars and themes, so its colored output can never match.
+[[workload]]
+name = "highlight-rust"
+args = ["--color=always", "-p", "large.rs"]
+
+[[workload]]
+name = "decorated-json"
+args = ["--color=always", "--decorations=always", "--wrap=never", "large.json"]
+
+[[workload]]
+name = "small-file"
+args = ["--color=always", "-p", "small.rs"]
+
+[[workload]]
+name = "plain-pipe"
+args = ["-p", "large.rs"]
+original = ["bat", "-p", "--color=never", "large.rs"]
