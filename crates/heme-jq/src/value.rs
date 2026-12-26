@@ -2,10 +2,10 @@
 use crate::json::MAX_TREE;
 use crate::jstr::JStr;
 use crate::num::{self, Lit};
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{self, AtomicUsize};
 
 #[derive(Clone)]
@@ -211,30 +211,71 @@ impl Value {
     pub fn same_kind(&self, o: &Value) -> bool {
         self.rank() == o.rank()
     }
-    /// Container nesting, used to bound values that loops build.
-    /// How many containers nest here, and how many were visited; stops just past `limit`.
-    fn depth(&self, limit: usize) -> (usize, usize) {
-        // An explicit stack, because the value may already be deeper than the limit.
-        let mut work = vec![(self, 1usize)];
-        let (mut most, mut visited) = (0, 0);
-        while let Some((v, d)) = work.pop() {
-            visited += 1;
-            match v {
+    /// How many containers nest here; stops just past `limit`. A shared container is measured
+    /// once. Also answers the child with the greatest depth.
+    fn depth(&self, limit: usize, last: &Last) -> (usize, Option<&Value>) {
+        let address = |v: &Value| match v {
+            Value::Arr(a) if Rc::strong_count(a) > 1 => Some(Rc::as_ptr(a).cast::<()>()),
+            Value::Obj(o) if Rc::strong_count(o) > 1 => Some(Rc::as_ptr(o).cast::<()>()),
+            _ => None,
+        };
+        if !self.is_container() {
+            return (0, None);
+        }
+        let mut deepest = None;
+        let mut known: HashMap<*const (), usize> = HashMap::new();
+        // Open containers, each with its next child and the greatest depth below it so far. An
+        // explicit stack, because the value may already be deeper than the limit.
+        let mut open: Vec<(&Value, usize, usize)> = vec![(self, 0, 0)];
+        loop {
+            let nested = open.len();
+            let Some((v, next, below)) = open.last_mut() else {
+                return (0, None);
+            };
+            let kid = match v {
                 Value::Arr(a) => {
-                    work.extend(a.iter().filter(|x| x.is_container()).map(|x| (x, d + 1)));
+                    let i = (*next..a.len()).find(|i| a[*i].is_container());
+                    i.map(|i| (i, &a[i]))
                 }
                 Value::Obj(o) => {
-                    let kids = o.iter().map(|x| &x.1).filter(|x| x.is_container());
-                    work.extend(kids.map(|x| (x, d + 1)));
+                    let i = (*next..o.len()).find(|i| o.at(*i).1.is_container());
+                    i.map(|i| (i, &o.at(i).1))
                 }
-                _ => continue,
+                _ => None,
+            };
+            if let Some((i, kid)) = kid {
+                *next = i + 1;
+                let seen = address(kid).and_then(|p| known.get(&p).copied());
+                if let Some(d) = last.depth_of(kid).or(seen) {
+                    if d > *below {
+                        *below = d;
+                        if nested == 1 {
+                            deepest = Some(kid);
+                        }
+                    }
+                } else if nested > limit {
+                    return (limit + 1, None);
+                } else {
+                    open.push((kid, 0, 0));
+                }
+                continue;
             }
-            most = most.max(d);
-            if most > limit {
-                break;
+            let depth = *below + 1;
+            if let Some(p) = address(v) {
+                known.insert(p, depth);
+            }
+            let done = *v;
+            open.pop();
+            let Some(up) = open.last_mut() else {
+                return (depth, deepest);
+            };
+            if depth > up.2 {
+                up.2 = depth;
+                if nested == 2 {
+                    deepest = Some(done);
+                }
             }
         }
-        (most, visited)
     }
     pub fn is_container(&self) -> bool {
         matches!(self, Value::Arr(_) | Value::Obj(_))
@@ -409,46 +450,82 @@ pub type Res<T> = Result<T, String>;
 /// Zero until then.
 static DEEPEST: AtomicUsize = AtomicUsize::new(0);
 
-/// Constructors that may still run before the next measurement.
-static CREDIT: AtomicUsize = AtomicUsize::new(0);
+/// Whether nesting has to be watched.
+pub fn is_deep() -> bool {
+    DEEPEST.load(atomic::Ordering::Relaxed) != 0
+}
 
-fn measure(v: &Value, above: usize) -> Res<(usize, usize)> {
-    let (depth, visited) = v.depth(MAX_TREE.saturating_sub(above));
-    if above + depth > MAX_TREE {
-        return Err("Path too deep".into());
+/// A measured container. The weak reference keeps the address from being reused and makes a write
+/// through `Rc::make_mut` move the contents elsewhere.
+enum Measured {
+    Arr(Weak<Vec<Value>>, usize),
+    Obj(Weak<Obj>, usize),
+}
+
+/// The value measured last and its deepest child, so that a loop which keeps wrapping or editing
+/// one value does not walk it again every time.
+#[derive(Default)]
+struct Last([Option<Measured>; 2]);
+
+thread_local! {
+    static LAST: RefCell<Last> = RefCell::default();
+}
+
+impl Measured {
+    fn new(v: &Value, depth: usize) -> Option<Measured> {
+        match v {
+            Value::Arr(a) => Some(Measured::Arr(Rc::downgrade(a), depth)),
+            Value::Obj(o) => Some(Measured::Obj(Rc::downgrade(o), depth)),
+            _ => None,
+        }
     }
-    Ok((above + depth, visited))
+}
+
+impl Last {
+    fn depth_of(&self, v: &Value) -> Option<usize> {
+        self.0.iter().flatten().find_map(|m| match (m, v) {
+            (Measured::Arr(w, d), Value::Arr(a)) if w.as_ptr() == Rc::as_ptr(a) => Some(*d),
+            (Measured::Obj(w, d), Value::Obj(o)) if w.as_ptr() == Rc::as_ptr(o) => Some(*d),
+            _ => None,
+        })
+    }
 }
 
 /// Measures a value that will sit `above` levels down and refuses it if that is too deep.
 pub fn note_deep(v: &Value, above: usize) -> Res<()> {
-    let (depth, _) = measure(v, above)?;
-    DEEPEST.fetch_max(depth, atomic::Ordering::Relaxed);
-    CREDIT.store(0, atomic::Ordering::Relaxed);
+    let limit = MAX_TREE.saturating_sub(above);
+    let depth = LAST.with_borrow_mut(|last| {
+        let (depth, child) = v.depth(limit, last);
+        if depth >= 64 && depth <= limit {
+            let child = child.and_then(|c| Measured::new(c, depth - 1));
+            *last = Last([Measured::new(v, depth), child]);
+        }
+        depth
+    });
+    if above + depth > MAX_TREE {
+        return Err("Path too deep".into());
+    }
+    DEEPEST.fetch_max(above + depth, atomic::Ordering::Relaxed);
     Ok(())
 }
 
-/// Checks a constructed value. A constructor adds one level, so the value is measured only when
-/// the bound runs out, and then rarely enough to keep long loops linear.
+/// Checks a constructed value.
 pub fn guard(v: Value) -> Res<Value> {
+    guard_by(v, 1)
+}
+
+/// Checks the result of an operation that adds up to `by` levels. The value is measured only once
+/// the bound on every value has run out.
+pub fn guard_by(v: Value, by: usize) -> Res<Value> {
     let bound = DEEPEST.load(atomic::Ordering::Relaxed);
-    if bound == 0 {
+    if bound == 0 || !v.is_container() {
         return Ok(v);
     }
-    if bound < MAX_TREE {
-        DEEPEST.store(bound + 1, atomic::Ordering::Relaxed);
+    if bound + by <= MAX_TREE {
+        DEEPEST.store(bound + by, atomic::Ordering::Relaxed);
         return Ok(v);
     }
-    let credit = CREDIT.load(atomic::Ordering::Relaxed);
-    if credit > 0 {
-        CREDIT.store(credit - 1, atomic::Ordering::Relaxed);
-        return Ok(v);
-    }
-    let (depth, visited) = measure(&v, 0)?;
-    CREDIT.store(
-        (visited / 1024).min(MAX_TREE - depth),
-        atomic::Ordering::Relaxed,
-    );
+    note_deep(&v, 0)?;
     Ok(v)
 }
 

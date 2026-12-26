@@ -127,6 +127,25 @@ pub enum Node {
     Del(Id),
 }
 
+impl Node {
+    /// Whether it reads the input stream or the clock, writes to stderr, or ends the run.
+    pub fn has_effects(&self) -> bool {
+        matches!(
+            self,
+            Node::Call(
+                Op::Debug
+                    | Op::Stderr
+                    | Op::Halt
+                    | Op::HaltError
+                    | Op::Now
+                    | Op::Input
+                    | Op::Inputs,
+                _
+            )
+        )
+    }
+}
+
 pub struct Param {
     pub name: String,
     pub is_val: bool,
@@ -156,6 +175,8 @@ pub struct Program {
     pub origins: Vec<Origin>,
     /// Container constructors in the query: how much one loop step can deepen a value.
     pub wraps: usize,
+    /// Static path steps, which bound how much an assignment nests.
+    pub steps: usize,
     pub origin_dir: String,
     pub libraries: Vec<std::path::PathBuf>,
 }
@@ -281,8 +302,6 @@ pub enum Reading {
     Whole,
     /// Only parts of it are looked at.
     Parts(Want),
-    /// The query is `.`, so the text can be laid out without building values.
-    Copy,
 }
 
 /// The parts of a value that a query looks at. Whatever is not an object is always kept.
@@ -303,9 +322,6 @@ type Places = Vec<Vec<usize>>;
 
 impl Program {
     pub fn reading(&self) -> Reading {
-        if matches!(self.node(self.root), Node::Identity) {
-            return Reading::Copy;
-        }
         let mut want = Want::default();
         self.keep(self.root, &[], &mut want);
         if want.all {

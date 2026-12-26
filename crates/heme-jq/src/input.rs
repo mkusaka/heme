@@ -1,5 +1,4 @@
 //! Input sources, and the pull cursor behind `input`, `--seq`, and `--stream`.
-use crate::ast::Reading;
 use crate::eval::{Exc, R, fail};
 use crate::json::{self, Keys, Mode, Reader, State, is_ws};
 use crate::jstr::JStr;
@@ -11,8 +10,6 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 const CHUNK: usize = 256 << 10;
-/// A file up to this size is read whole when its first document outgrows the buffer.
-const WHOLE_MAX: usize = 256 << 20;
 
 #[derive(Clone)]
 pub enum Source {
@@ -71,8 +68,15 @@ impl Buffer {
         self.at = 0;
         self.end = 0;
     }
+    /// Adds bytes as if they had been read.
+    pub fn push(&mut self, d: &[u8]) {
+        self.data.drain(..self.at);
+        self.data.truncate(self.end - self.at);
+        self.data.extend_from_slice(d);
+        (self.at, self.end) = (0, self.data.len());
+    }
     /// Makes room for `n` more bytes in one step.
-    fn expect(&mut self, n: usize) {
+    pub fn expect(&mut self, n: usize) {
         let room = self.end - self.at + n;
         if room > self.data.len() {
             let mut data = Vec::with_capacity(room);
@@ -181,6 +185,8 @@ pub struct Feed {
     rest: Vec<u8>,
     bom: Bom,
     lines: usize,
+    /// The next newline in the buffer, once it has been looked for.
+    newline: Option<usize>,
     eof: bool,
     started: bool,
     done: bool,
@@ -194,7 +200,7 @@ fn diagnostic(s: &str) {
     let _ = io::stderr().write_all(s.as_bytes());
 }
 
-fn count_lines(d: &[u8]) -> usize {
+pub fn count_lines(d: &[u8]) -> usize {
     memchr::memchr_iter(b'\n', d).count()
 }
 
@@ -211,6 +217,7 @@ impl Feed {
             rest: vec![],
             bom: Bom::Seen(0),
             lines: 0,
+            newline: None,
             eof: false,
             started: false,
             done: false,
@@ -231,8 +238,13 @@ impl Feed {
 
     /// jq counts the newline-terminated lines read so far, so a last line without a newline
     /// keeps the previous count.
-    fn line_at(&self, before: usize) -> usize {
-        before + usize::from(memchr::memchr(b'\n', self.b.rest()).is_some())
+    fn line_at(&mut self, before: usize) -> usize {
+        // One long line would otherwise be searched again for every value.
+        if self.newline.is_none_or(|n| n < self.b.at) {
+            let next = memchr::memchr(b'\n', self.b.rest());
+            self.newline = Some(next.map_or(usize::MAX, |n| self.b.at + n));
+        }
+        before + usize::from(self.newline != Some(usize::MAX))
     }
 
     fn read_part(&mut self, who: Asker) -> Result<(), Pause> {
@@ -240,6 +252,7 @@ impl Feed {
             return Err(Pause::Wait);
         }
         self.b.clear();
+        self.newline = None;
         let source = &self.sources[self.index];
         if !self.started {
             self.site.name = source.name();
@@ -465,23 +478,18 @@ impl From<String> for Stop {
     }
 }
 
-/// What a stream of documents is delivered to.
-pub trait Sink {
-    fn value(&mut self, v: Value, line: &mut dyn FnMut() -> usize) -> R;
-    /// The text of one document, when `Reading::Copy` is in effect.
-    fn copy(&mut self, text: &[u8]) -> R;
-    /// The reader is about to wait for more input.
-    fn idle(&mut self) -> R;
-}
-
 /// The line in an error message: newlines read so far, including the one that ends the line.
-struct Lines {
+pub struct Lines {
     through: usize,
     total: usize,
 }
 
 impl Lines {
-    fn at(&mut self, b: &Buffer) -> usize {
+    pub fn new(through: usize, total: usize) -> Lines {
+        Lines { through, total }
+    }
+
+    pub fn at(&mut self, b: &Buffer) -> usize {
         if b.at > self.through {
             self.total += count_lines(&b.all()[self.through..b.at]);
             self.through = match memchr::memchr(b'\n', b.rest()) {
@@ -493,118 +501,5 @@ impl Lines {
             };
         }
         self.total
-    }
-}
-
-/// Streams a file's documents. Memory holds one buffer, plus the document that outgrew it.
-/// Returns the number of newlines read.
-pub fn stream(f: &mut File, how: &Reading, sink: &mut dyn Sink) -> Result<usize, Stop> {
-    let keys = &mut Keys::new();
-    let mut b = Buffer::default();
-    let mut bom = Bom::Seen(0);
-    let mut reader = Reader::new(Mode::Values, false);
-    let mut eof = false;
-    // Do not parse an unfinished document again until this much is buffered.
-    let mut want = 0;
-    let mut first = true;
-    loop {
-        let ready = bom.step(&mut b, eof)?;
-        // Bytes of the buffer that the reader's position already covers; a mark has no column.
-        let mut counted = b.at;
-        let mut lines = Lines {
-            through: b.at,
-            total: reader.line - 1,
-        };
-        if ready {
-            while b.rest().len() >= want || eof {
-                if reader.is_idle() {
-                    b.at += b.rest().iter().take_while(|c| is_ws(**c)).count();
-                    if b.rest().is_empty() {
-                        break;
-                    }
-                    let doc = match how {
-                        Reading::Parts(w) => json::parse_part(b.rest(), eof, keys, w),
-                        Reading::Copy if b.rest()[0] != b'"' => {
-                            match json::check_doc(b.rest(), eof, keys) {
-                                Ok(n) => {
-                                    b.at += n;
-                                    (want, first) = (0, false);
-                                    sink.copy(&b.all()[b.at - n..b.at])?;
-                                    continue;
-                                }
-                                Err(json::Decline::More) => Err(json::Decline::More),
-                                _ => json::parse_doc(b.rest(), eof, keys),
-                            }
-                        }
-                        _ => json::parse_doc(b.rest(), eof, keys),
-                    };
-                    match doc {
-                        Ok((v, n)) => {
-                            b.at += n;
-                            (want, first) = (0, false);
-                            sink.value(v, &mut || lines.at(&b))?;
-                            continue;
-                        }
-                        Err(json::Decline::More) if !eof => {
-                            want = b.rest().len() * 4;
-                            let left = if first { os::bytes_left(f) } else { 0 };
-                            if (1..=WHOLE_MAX).contains(&left) {
-                                // One more byte lets the last read find the end.
-                                b.expect(left + 1);
-                                want = usize::MAX;
-                            }
-                            first = false;
-                            break;
-                        }
-                        Err(_) => {
-                            reader.advance(&b.data[counted..b.at]);
-                        }
-                    }
-                }
-                let got = reader.record(&b.data[..b.end], &mut b.at, eof)?;
-                counted = b.at;
-                let Some(v) = got else {
-                    break;
-                };
-                want = 0;
-                let line = lines.at(&b);
-                sink.value(v, &mut || line)?;
-                if reader.ended {
-                    break;
-                }
-            }
-        }
-        reader.advance(&b.data[counted..b.at]);
-        if eof {
-            return Ok(reader.line - 1);
-        }
-        if os::would_block(f) {
-            sink.idle()?;
-            // The writer paused, so its document may be complete.
-            want = 0;
-        }
-        eof = !b.fill(f)?;
-    }
-}
-
-/// Raw text: one string per line. The last line of a file continues into the next file.
-pub fn stream_raw(f: &mut File, rest: &mut Vec<u8>, sink: &mut dyn Sink) -> Result<(), Stop> {
-    let mut b = Buffer::default();
-    let mut lines = 0;
-    loop {
-        if os::would_block(f) {
-            sink.idle()?;
-        }
-        if !b.fill(f)? {
-            return Ok(());
-        }
-        while let Some(n) = memchr::memchr(b'\n', b.rest()) {
-            lines += 1;
-            let v = take_line(rest, &b.rest()[..n]);
-            b.at += n + 1;
-            sink.value(v, &mut || lines)?;
-        }
-        rest.extend_from_slice(b.rest());
-        b.clear();
     }
 }

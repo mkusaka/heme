@@ -7,16 +7,20 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[lib]
+name = "heme_jq"
+path = "src/lib.rs"
+
 [[bin]]
 name = "hjq"
 path = "src/main.rs"
 
 [dependencies]
+heme-regex = { path = "../heme-regex", version = "0.1.0" }
 libc = "0.2"
 memchr = "2"
-regex-automata = "0.4"
-regex-syntax = "0.8"
 unicode-segmentation = "1"
+zmij = "1"
 
 [dev-dependencies]
 tempfile = "3"

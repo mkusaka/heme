@@ -215,23 +215,44 @@ pub fn push_i64(out: &mut Vec<u8>, v: i64) {
     out.extend_from_slice(itoa(v.unsigned_abs(), &mut [0; 20]));
 }
 
-/// jq breaks a tie between two equally close shortest forms toward the even digit; Rust rounds up.
-fn even_tie(x: f64, d: &[u8]) -> Option<Vec<u8>> {
-    let last = d.last()?;
-    // The exact value has one digit more than the short form, so short forms cannot tie.
-    if d.len() < 15 || last % 2 == 0 {
+/// Forty bits that order numbers the way their first digits do: the sign, the exponent, and seven
+/// digits. Equal answers need `cmp_literal`. `None` for exponents out of range.
+pub fn top40(n: &[u8]) -> Option<u64> {
+    const ZERO: u64 = 0x80_0000_0000;
+    let neg = n.first() == Some(&b'-');
+    let (mut adj, mut point, mut sig, mut digits) = (-1i64, false, 0, 0u64);
+    let mut i = usize::from(neg);
+    while let Some(c) = n.get(i) {
+        match c {
+            b'0' if sig == 0 => adj -= i64::from(point),
+            b'0'..=b'9' => {
+                if sig == 0 && !point {
+                    adj = 0;
+                } else if !point {
+                    adj += 1;
+                }
+                if sig < 7 {
+                    digits = digits * 10 + u64::from(c - b'0');
+                    sig += 1;
+                }
+            }
+            b'.' => point = true,
+            _ => break,
+        }
+        i += 1;
+    }
+    if sig == 0 {
+        return Some(ZERO);
+    }
+    if i < n.len() {
+        let exp = std::str::from_utf8(&n[i + 1..]).ok()?;
+        adj = adj.checked_add(exp.parse().ok()?)?;
+    }
+    if !(-16382..=16382).contains(&adj) {
         return None;
     }
-    let mut even = d.to_vec();
-    *even.last_mut()? -= 1;
-    let exact = format!("{x:.40e}");
-    let exact = exact.split('e').next()?.bytes().filter(u8::is_ascii_digit);
-    let tie = even
-        .iter()
-        .copied()
-        .chain(*b"5")
-        .chain(std::iter::repeat(b'0'));
-    exact.eq(tie.take(41)).then_some(even)
+    let mag = ((adj + 16384) as u64) << 24 | (digits * 10u64.pow(7 - sig));
+    Some(if neg { !mag & (ZERO - 1) } else { ZERO | mag })
 }
 
 pub fn push_double(out: &mut Vec<u8>, x: f64) {
@@ -251,16 +272,18 @@ pub fn push_double(out: &mut Vec<u8>, x: f64) {
         push_i64(out, x as i64);
         return;
     }
-    // Shortest round-trip digits.
-    use std::io::Write;
-    let mut tmp = [0u8; 32];
-    let mut cur = &mut tmp[..];
-    let _ = write!(cur, "{:e}", x.abs());
-    let used = 32 - cur.len();
-    let mut s = parse_sci(&tmp[..used], true);
-    if let Some(even) = even_tie(x.abs(), &s.digits) {
-        s.digits = even.into();
+    // Shortest round-trip digits; a tie between two of them goes to the even one.
+    let mut buf = zmij::Buffer::new();
+    let text = buf.format_finite(x.abs()).as_bytes();
+    if (0.0001..1e16).contains(&x.abs()) {
+        // In this range the layout is already plain.
+        if neg {
+            out.push(b'-');
+        }
+        out.extend_from_slice(text.strip_suffix(b".0").unwrap_or(text));
+        return;
     }
+    let s = parse_sci(text, true);
     let n = s.digits.len() as i64;
     if s.decpt <= -4 || s.decpt > n + 15 {
         push_sci(out, neg, &s.digits, b'e', s.decpt - 1, true);

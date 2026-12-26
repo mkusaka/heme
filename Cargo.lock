@@ -391,12 +391,12 @@ dependencies = [
 name = "heme-jq"
 version = "0.1.0"
 dependencies = [
+ "heme-regex",
  "libc",
  "memchr",
- "regex-automata",
- "regex-syntax",
  "tempfile",
  "unicode-segmentation",
+ "zmij",
 ]
 
 [[package]]

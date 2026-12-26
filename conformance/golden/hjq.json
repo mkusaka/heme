@@ -79,6 +79,16 @@
       "text": ""
     }
   },
+  "array-elements-count-towards-the-depth-limit": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: parse error: Exceeds depth limit for parsing at line 1, column 10001\n"
+    }
+  },
   "bom-mark-later-pulling": {
     "exit": 0,
     "signal": null,
@@ -947,6 +957,16 @@
     },
     "stderr": {
       "text": "jq: error: Top-level program not given (try \".\")\njq: 1 compile error\n"
+    }
+  },
+  "empty-update-of-bad-key-keeps-the-input": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "null\n"
+    },
+    "stderr": {
+      "text": ""
     }
   },
   "engine-0x7f-del-escapes-to-u007f-on-every-output-path-while": {
@@ -6469,6 +6489,16 @@
       "text": ""
     }
   },
+  "float-map-rounds-ties-to-even": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[9007199254740994,5e-324,1.5,0.1,4503599627370498,1e+23]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
   "from-file": {
     "exit": 0,
     "signal": null,
@@ -7925,6 +7955,16 @@
       "text": "jq: parse error: Exceeds depth limit for parsing at line 1, column 25001\n"
     }
   },
+  "one-path-refuses-a-string-slice-first": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): Cannot update string slices\n"
+    }
+  },
   "only-a-comment": {
     "exit": 3,
     "signal": null,
@@ -7933,6 +7973,36 @@
     },
     "stderr": {
       "text": "jq: error: Top-level program not given (try \".\")\njq: 1 compile error\n"
+    }
+  },
+  "operator-fault-before-bad-key": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): null (null) and number (1) cannot be subtracted\n"
+    }
+  },
+  "operator-optional-parent-with-bad-key": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): Cannot index null with null (null)\n"
+    }
+  },
+  "operator-result-with-bad-key": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): Cannot index null with null (null)\n"
     }
   },
   "option-ascii": {
@@ -11405,6 +11475,16 @@
       "text": ""
     }
   },
+  "product-of-many-generators": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "150\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
   "raw-input-1-r": {
     "exit": 0,
     "signal": null,
@@ -12765,6 +12845,66 @@
       "text": ""
     }
   },
+  "regex-byte-mode-class": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[{\"offset\":1,\"length\":1,\"string\":\"é\",\"captures\":[]},{\"offset\":2,\"length\":1,\"string\":\"b\",\"captures\":[]}]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-byte-mode-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[{\"offset\":0,\"length\":1,\"string\":\"a\",\"captures\":[]},{\"offset\":1,\"length\":1,\"string\":\"é\",\"captures\":[]},{\"offset\":2,\"length\":1,\"string\":\"b\",\"captures\":[]}]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-byte-mode-escape": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "false\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-byte-mode-word": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[{\"offset\":0,\"length\":1,\"string\":\"a\",\"captures\":[]},{\"offset\":2,\"length\":1,\"string\":\"b\",\"captures\":[]}]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-lookbehind-capture": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): Regex failure: lookbehind must have a bounded width of at most 256 scalars\n"
+    }
+  },
+  "regex-lookbehind-named-capture": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[{\"offset\":1,\"length\":1,\"string\":\"b\",\"captures\":[{\"offset\":0,\"length\":1,\"string\":\"a\",\"name\":\"x\"}]},{\"offset\":3,\"length\":1,\"string\":\"b\",\"captures\":[{\"offset\":2,\"length\":1,\"string\":\"a\",\"name\":\"x\"}]}]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
   "runaway-until": {
     "exit": 5,
     "signal": null,
@@ -13190,6 +13330,36 @@
     "signal": null,
     "stdout": {
       "text": "[1,2,3,[4,5]]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "several-paths-keep-a-truthy-string-slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":\"abc\",\"b\":2}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "several-paths-operate-before-a-string-slice": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): string (\"bc\") and number (1) cannot be subtracted\n"
+    }
+  },
+  "several-paths-read-a-subarray-first": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[1,2]\n"
     },
     "stderr": {
       "text": ""
@@ -18155,6 +18325,16 @@
       "text": "jq: parse error: Unfinished JSON term at EOF at line 1, column 3\n"
     }
   },
+  "update-fault-before-bad-key": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): x\n"
+    }
+  },
   "usage-bad-argjson": {
     "exit": 2,
     "signal": null,
@@ -18383,6 +18563,16 @@
     },
     "stderr": {
       "text": "hjq: argument 4 is not valid UTF-8 (byte 1: 0xff)\nUse hjq --help for help with command-line options,\nor see the jq manpage, or online docs  at https://jqlang.github.io/jq\n"
+    }
+  },
+  "while-many-conditions-runs-too-long": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): while ran too long\n"
     }
   },
   "zone-america-new-york": {

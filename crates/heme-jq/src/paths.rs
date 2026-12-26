@@ -160,14 +160,25 @@ fn build(path: &[Value], leaf: Value) -> R<Value> {
 /// exist is only created by a write.
 pub type Edit<'a> = &'a mut dyn FnMut(Value) -> R<(Value, bool)>;
 
-pub fn edit(v: Value, path: &[Value], f: Edit) -> R<(Value, bool)> {
+/// Blood writes several paths one after another through its general writer, which reads and
+/// updates the old value before it finds out that a string's slice or a subarray cannot be written. `several`
+/// asks for that order; the writer for one path refuses these first.
+pub fn edit(v: Value, path: &[Value], several: bool, f: Edit) -> R<(Value, bool)> {
     if path.len() > MAX_TREE {
         return fail("Path too deep");
     }
-    edit_at(v, path, f)
+    // An assigned slice joins the array around it.
+    let above = path.len() - usize::from(matches!(path.last(), Some(Value::Obj(_))));
+    edit_at(v, path, several, &mut |old| {
+        let (new, wrote) = f(old)?;
+        if wrote && (path.len() > 1000 || value::is_deep()) {
+            value::note_deep(&new, above)?;
+        }
+        Ok((new, wrote))
+    })
 }
 
-fn edit_at(v: Value, path: &[Value], f: Edit) -> R<(Value, bool)> {
+fn edit_at(v: Value, path: &[Value], several: bool, f: Edit) -> R<(Value, bool)> {
     let Some((k, rest)) = path.split_first() else {
         return f(v);
     };
@@ -184,7 +195,7 @@ fn edit_at(v: Value, path: &[Value], f: Edit) -> R<(Value, bool)> {
             let o = Rc::make_mut(&mut rc);
             if let Some(i) = o.find(k) {
                 let old = std::mem::replace(o.at_mut(i), Value::Null);
-                let (new, wrote) = edit_at(old, rest, f)?;
+                let (new, wrote) = edit_at(old, rest, several, f)?;
                 *o.at_mut(i) = new;
                 return Ok((Value::Obj(rc), wrote));
             }
@@ -198,7 +209,7 @@ fn edit_at(v: Value, path: &[Value], f: Edit) -> R<(Value, bool)> {
             let a = Rc::make_mut(&mut rc);
             if let Some(i) = resolve_index(k, a.len()) {
                 let old = std::mem::replace(&mut a[i], Value::Null);
-                let (new, wrote) = edit_at(old, rest, f)?;
+                let (new, wrote) = edit_at(old, rest, several, f)?;
                 a[i] = new;
                 return Ok((Value::Arr(rc), wrote));
             }
@@ -211,22 +222,35 @@ fn edit_at(v: Value, path: &[Value], f: Edit) -> R<(Value, bool)> {
             }
             Ok((Value::Arr(rc), wrote))
         }
-        (Value::Arr(_), Value::Arr(_)) => fail("Cannot update field at array index of array"),
+        (Value::Arr(a), Value::Arr(sub)) => {
+            if several && !f(get(&builtins::positions(&a, sub), rest)?)?.1 {
+                return Ok((Value::Arr(a), false));
+            }
+            fail("Cannot update field at array index of array")
+        }
         (Value::Arr(a), k) if slice_of(k).is_some() => {
             let (lo, hi) = resolve(slice_of(k).unwrap_or_default(), a.len());
             let hi = hi.max(lo);
             let part = Value::arr(a[lo..hi].to_vec());
-            let (new, wrote) = edit_at(part, rest, f)?;
+            let (new, wrote) = edit_at(part, rest, several, f)?;
             if !wrote {
                 return Ok((Value::Arr(a), false));
             }
             Ok((splice(take_rc(a), lo, hi, new)?, true))
         }
-        (Value::Str(_), k) if slice_of(k).is_some() => fail("Cannot update string slices"),
+        (Value::Str(s), k) if slice_of(k).is_some() => {
+            if several {
+                let part = slice_str(&s, slice_of(k).unwrap_or_default());
+                if !f(get(&part, rest)?)?.1 {
+                    return Ok((Value::Str(s), false));
+                }
+            }
+            fail("Cannot update string slices")
+        }
         (v, k) => {
             if matches!(v, Value::Null) {
                 // jq reads through null, so the new value is computed before the key is refused.
-                edit_at(Value::Null, rest, f)?;
+                edit_at(Value::Null, rest, several, f)?;
             }
             Err(bad_index(&v, k))
         }
@@ -234,11 +258,8 @@ fn edit_at(v: Value, path: &[Value], f: Edit) -> R<(Value, bool)> {
 }
 
 pub fn set(v: Value, path: &[Value], leaf: Value) -> R<Value> {
-    if path.len() > 1000 {
-        value::note_deep(&leaf, path.len())?;
-    }
     let mut leaf = Some(leaf);
-    let done = edit(v, path, &mut |_| {
+    let done = edit(v, path, false, &mut |_| {
         Ok((leaf.take().unwrap_or(Value::Null), true))
     })?;
     Ok(done.0)
@@ -257,6 +278,15 @@ fn check_removal(v: &Value, k: &Value) -> R {
     }
 }
 
+/// jq's order on two path steps. `None` is a tie between NaN steps, which ends the comparison of
+/// two paths: later steps do not reorder them.
+fn step_order(a: &Value, b: &Value) -> Option<Ordering> {
+    match value::cmp(a, b, Rule::Relation) {
+        Ordering::Less if value::cmp(b, a, Rule::Relation).is_lt() => None,
+        c => Some(c),
+    }
+}
+
 /// `delpaths`: inside each container the deletions below its keys run first, in key order, and
 /// then its own keys go all at once.
 pub fn delete(v: Value, mut ps: Vec<Vec<Value>>) -> R<Value> {
@@ -265,9 +295,10 @@ pub fn delete(v: Value, mut ps: Vec<Vec<Value>>) -> R<Value> {
     }
     builtins::stable_sort(&mut ps, |a, b| {
         for (x, y) in a.iter().zip(b) {
-            let c = value::cmp(x, y, Rule::Total);
-            if c != Ordering::Equal {
-                return c;
+            match step_order(x, y) {
+                Some(Ordering::Equal) => {}
+                Some(c) => return c,
+                None => return Ordering::Equal,
             }
         }
         a.len().cmp(&b.len())
@@ -311,7 +342,10 @@ fn delete_at(mut v: Value, ps: &[Vec<Value>], at: usize) -> R<Value> {
             }
             (v, k) => {
                 let one = std::slice::from_ref(k);
-                edit_at(v, one, &mut |c| Ok((delete_at(c, group, at + 1)?, false)))?.0
+                edit_at(v, one, false, &mut |c| {
+                    Ok((delete_at(c, group, at + 1)?, false))
+                })?
+                .0
             }
         };
     }
@@ -496,7 +530,7 @@ impl Run {
             }
             Node::Index { key, optional } => s.access(key, *optional)?.map_or(Ok(()), out),
             Node::Iterate { optional } => s.iterate(*optional, out),
-            Node::Pipe(a, b) => self.sel(*a, env, s, &mut |s| self.sel(*b, env, s, out)),
+            Node::Pipe(a, b) => self.sel(*a, env, s, &mut |s| self.stage(*b, env, s, out)),
             Node::Comma(a, b) => {
                 self.sel(*a, env, s.clone(), out)?;
                 self.sel(*b, env, s, out)
@@ -527,7 +561,7 @@ impl Run {
             Node::Try(body, handler) => {
                 let mark = self.new_cut();
                 let r = self.sel(*body, env, s.clone(), &mut |v| {
-                    out(v).map_err(|e| e.passing(mark))
+                    self.deeper(2, || out(v).map_err(|e| e.passing(mark)))
                 });
                 match (Exc::caught(r, mark)?, handler) {
                     (Some(e), Some(h)) => self.sel(*h, env, s.with(e), out),
@@ -567,6 +601,21 @@ impl Run {
         }
     }
 
+    /// A later stage of a pipe. A generator there stays live while the rest of the pipe runs, so
+    /// it is charged like a recursive call.
+    fn stage(&self, id: Id, env: &Env, s: Sel, out: Each) -> R {
+        match self.prog.node(id) {
+            Node::Identity
+            | Node::Pipe(..)
+            | Node::Index { .. }
+            | Node::Literal(_)
+            | Node::Global(_)
+            | Node::Var { .. }
+            | Node::Call(Op::Empty | Op::Debug | Op::Stderr, _) => self.sel(id, env, s, out),
+            _ => self.deeper(3, || self.sel(id, env, s, out)),
+        }
+    }
+
     fn sel_call(&self, id: Id, op: Op, args: &[Id], env: &Env, s: Sel, out: Each) -> R {
         let on = |id: Id, f: Out| self.each(id, env, s.cur().clone(), f);
         match (op, args) {
@@ -588,7 +637,7 @@ impl Run {
             (Op::Nth, [n]) => on(*n, &mut |k| s.access(&k, false)?.map_or(Ok(()), &mut *out)),
             (Op::First, [f]) => self.until_cut(|cut| {
                 self.sel(*f, env, s, &mut |v| {
-                    out(v)?;
+                    self.deeper(2, || out(v))?;
                     Err(Exc::Cut(cut))
                 })
             }),
@@ -596,11 +645,22 @@ impl Run {
                 let bound = builtins::count_bound(op, &n)?;
                 let mut source = |f2: Each| self.sel(*f, env, s.clone(), f2);
                 if op != Op::Nth {
-                    return counted(self, op, &n, bound, &mut source, out);
+                    let mut left = match bound {
+                        builtins::Bound::Count(n) if op == Op::Limit => n,
+                        _ => usize::MAX,
+                    };
+                    return counted(self, op, &n, bound, &mut source, &mut |v| {
+                        // A retried pattern may come back after the last output failed.
+                        left = left.saturating_sub(1);
+                        if left == 0 {
+                            return self.deeper(2, || out(v));
+                        }
+                        out(v)
+                    });
                 }
                 self.until_cut(|cut| {
                     counted(self, op, &n, bound, &mut source, &mut |v| {
-                        out(v)?;
+                        self.deeper(2, || out(v))?;
                         Err(Exc::Cut(cut))
                     })
                 })

@@ -5,7 +5,6 @@ use crate::jstr::JStr;
 use crate::num;
 use crate::value::{Obj, Value};
 use crate::write::{find_special, scan_plain};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 /// Parser stack slots: an array takes one, an object with a pending key takes two.
@@ -43,6 +42,12 @@ impl Keys {
             Some(k) if k.as_str() == s => k.clone(),
             _ => slot.insert(JStr::new(s)).clone(),
         }
+    }
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -253,7 +258,7 @@ impl Fast<'_> {
     }
 
     /// Checks the value at the cursor without building it.
-    fn skip(&mut self, held: usize, mut names: Option<&mut Names>) -> F<()> {
+    fn skip(&mut self, held: usize) -> F<()> {
         let top = held == 0;
         let open = self.ws()?;
         match open {
@@ -275,29 +280,21 @@ impl Fast<'_> {
             self.i += 1;
             return Ok(());
         }
-        let base = names.as_ref().map_or(0, |n| n.spans.len());
         loop {
             if object {
                 if self.ws()? != b'"' {
                     return Err(Decline::Loose);
                 }
-                let start = self.i + 1;
                 self.skip_string()?;
-                if let Some(n) = &mut names {
-                    n.add(self.b, base, start, self.i - 1)?;
-                }
                 if self.ws()? != b':' {
                     return Err(Decline::Loose);
                 }
                 self.i += 1;
             }
-            self.skip(held + 1 + usize::from(object), names.as_deref_mut())?;
+            self.skip(held + 1 + usize::from(object))?;
             let c = self.ws()?;
             self.i += 1;
             if c == close {
-                if let Some(n) = names {
-                    n.spans.truncate(base);
-                }
                 return Ok(());
             }
             if c != b',' {
@@ -328,7 +325,7 @@ impl Fast<'_> {
             self.i += 1;
             match k {
                 Some((k, w)) => items.push((k.clone(), self.part(held + 2, w)?)),
-                None => self.skip(held + 2, None)?,
+                None => self.skip(held + 2)?,
             }
             let c = self.ws()?;
             self.i += 1;
@@ -411,6 +408,13 @@ pub fn parse_doc(b: &[u8], eof: bool, keys: &mut Keys) -> Result<(Value, usize),
     Ok((v, p.i))
 }
 
+/// Parses the element at the start of `b`, which a comma or bracket has to follow.
+pub fn parse_element(b: &[u8], eof: bool, keys: &mut Keys) -> Result<(Value, usize), Decline> {
+    let mut p = Fast { b, i: 0, eof, keys };
+    let v = p.value(1)?;
+    Ok((v, p.i))
+}
+
 /// `parse_doc` for a query that reads only the parts in `want`.
 pub fn parse_part(
     b: &[u8],
@@ -423,54 +427,23 @@ pub fn parse_part(
     Ok((v, p.i))
 }
 
-/// The member names of the open objects, to find duplicates.
-#[derive(Default)]
-struct Names {
-    spans: Vec<(usize, usize)>,
-    seen: HashSet<(usize, Vec<u8>)>,
-}
-
-impl Names {
-    /// Declines an escaped name as well, since it may equal another spelling.
-    fn add(&mut self, b: &[u8], base: usize, start: usize, end: usize) -> F<()> {
-        const FEW: usize = 16;
-        let name = &b[start..end];
-        let near = &self.spans[base..];
-        let dup = if near.len() <= FEW {
-            near.iter().any(|(a, z)| b[*a..*z] == *name)
-        } else {
-            if near.len() == FEW + 1 {
-                self.seen.retain(|(at, _)| *at < base);
-                for (a, z) in near {
-                    self.seen.insert((base, b[*a..*z].to_vec()));
-                }
-            }
-            !self.seen.insert((base, name.to_vec()))
-        };
-        if dup || memchr::memchr(b'\\', name).is_some() {
-            return Err(Decline::Loose);
-        }
-        self.spans.push((start, end));
-        Ok(())
-    }
-}
-
-/// The length of a strict document whose text needs no rebuilding: no object repeats a name.
-pub fn check_doc(b: &[u8], eof: bool, keys: &mut Keys) -> Result<usize, Decline> {
-    let mut p = Fast { b, i: 0, eof, keys };
-    p.skip(0, Some(&mut Names::default()))?;
-    Ok(p.i)
-}
-
-/// Resolves the escapes of a string body that `check_doc` accepted.
-pub fn decode(b: &[u8]) -> JStr {
-    lossy(&unescape(b).unwrap_or_default())
-}
-
 fn hex4(b: &[u8]) -> Option<u32> {
     b.get(..4)?
         .iter()
         .try_fold(0, |a, c| Some(a * 16 + char::from(*c).to_digit(16)?))
+}
+
+pub fn is_high_surrogate(cp: u32) -> bool {
+    (0xd800..0xdc00).contains(&cp)
+}
+pub fn is_low_surrogate(cp: u32) -> bool {
+    (0xdc00..0xe000).contains(&cp)
+}
+
+/// The character that `hi` makes with the `\uXXXX` escape at the start of `b`.
+pub fn decode_surrogate_pair(hi: u32, b: &[u8]) -> Option<u32> {
+    let lo = b.strip_prefix(b"\\u").and_then(hex4)?;
+    is_low_surrogate(lo).then(|| 0x10000 + ((hi - 0xd800) << 10) + (lo - 0xdc00))
 }
 
 pub const PAIR_ERROR: &str = "Invalid \\uXXXX\\uXXXX surrogate pair escape";
@@ -491,17 +464,12 @@ pub fn escape(b: &[u8], out: &mut Vec<u8>) -> Result<usize, &'static str> {
                 return Err("Invalid \\uXXXX escape");
             }
             let hi = hex4(&b[1..]).ok_or("Invalid characters in \\uXXXX escape")?;
-            let (cp, used) = match hi {
-                0xd800..=0xdbff => {
-                    let lo = b[5..]
-                        .strip_prefix(b"\\u")
-                        .and_then(hex4)
-                        .filter(|l| (0xdc00..0xe000).contains(l))
-                        .ok_or(PAIR_ERROR)?;
-                    (0x10000 + ((hi - 0xd800) << 10) + (lo - 0xdc00), 11)
-                }
-                0xdc00..=0xdfff => (0xfffd, 5),
-                _ => (hi, 5),
+            let (cp, used) = if is_high_surrogate(hi) {
+                (decode_surrogate_pair(hi, &b[5..]).ok_or(PAIR_ERROR)?, 11)
+            } else if is_low_surrogate(hi) {
+                (0xfffd, 5)
+            } else {
+                (hi, 5)
             };
             let ch = char::from_u32(cp).unwrap_or('\u{fffd}');
             out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
@@ -690,6 +658,8 @@ struct Level {
 pub struct Reader {
     pub mode: Mode,
     pub seq: bool,
+    /// Containers open around the text, which the caller handles.
+    pub around: usize,
     pub line: usize,
     pub col: usize,
     pub state: State,
@@ -709,6 +679,9 @@ pub fn pair(path: Value, v: Value) -> Value {
 }
 
 fn atom(d: &[u8], eof: bool) -> P<Value> {
+    if let Some(v) = num::canon_int(d) {
+        return Ok(Value::Int(v));
+    }
     let text = String::from_utf8_lossy(d);
     match &*text {
         "true" => return Ok(Value::Bool(true)),
@@ -727,6 +700,11 @@ fn atom(d: &[u8], eof: bool) -> P<Value> {
     })
 }
 
+/// Whether a byte ends a word outside strings.
+fn ends_bare(c: u8) -> bool {
+    is_ws(c) || matches!(c, b'[' | b']' | b'{' | b'}' | b':' | b',' | b'"')
+}
+
 pub fn before_nul(s: &str) -> &str {
     s.split('\0').next().unwrap_or("")
 }
@@ -736,6 +714,7 @@ impl Reader {
         Reader {
             mode,
             seq,
+            around: 0,
             line: 1,
             col: 0,
             state: if seq { State::Seek } else { State::Normal },
@@ -780,7 +759,7 @@ impl Reader {
     }
 
     fn err<T>(&self, msg: &str) -> P<T> {
-        Err(format!("{msg} at line {}, column {}", self.line, self.col))
+        Err(self.at(msg))
     }
 
     pub fn path(&self) -> Value {
@@ -929,7 +908,11 @@ impl Reader {
         if !empty {
             self.complete()?;
             if !values {
-                let p = self.path();
+                // The event of the last member has just named the same path.
+                let p = match self.ready.last() {
+                    Some(Value::Arr(event)) if !none => event[0].clone(),
+                    _ => self.path(),
+                };
                 self.ready.push(Value::arr(vec![p]));
             }
         }
@@ -971,7 +954,7 @@ impl Reader {
     fn open(&mut self, array: bool) -> P<()> {
         let values = self.mode == Mode::Values;
         let n = self.levels.len();
-        let held = self.levels.last().map_or(0, |l| {
+        let held = self.levels.last().map_or(self.around, |l| {
             l.slots + usize::from(matches!(l.slot, Slot::Field(_)))
         });
         if values && held >= MAX_SLOTS {
@@ -1082,13 +1065,20 @@ impl Reader {
                 } else if c == b'\\' {
                     self.state = State::Escaped;
                 } else if c == b'"' {
-                    let raw = match unescape(&self.token[1..self.token.len() - 1]) {
-                        Ok(r) => r,
-                        Err(m) => return self.err(m),
+                    let body = &self.token[1..self.token.len() - 1];
+                    let plain =
+                        memchr::memchr(b'\\', body).is_none() && body.iter().all(|c| *c >= 32);
+                    let v = if plain {
+                        lossy(body)
+                    } else {
+                        match unescape(body) {
+                            Ok(r) => lossy(&r),
+                            Err(m) => return self.err(m),
+                        }
                     };
                     self.state = State::Normal;
                     self.token.clear();
-                    return self.scalar(Value::Str(lossy(&raw)), false);
+                    return self.scalar(Value::Str(v), false);
                 }
                 return Ok(());
             }
@@ -1096,7 +1086,7 @@ impl Reader {
         }
         let space = is_ws(c);
         self.last_ws = space;
-        if !space && !matches!(c, b'[' | b']' | b'{' | b'}' | b':' | b',' | b'"') {
+        if !ends_bare(c) {
             self.state = State::Bare;
             self.token.push(c);
             return Ok(());
@@ -1145,9 +1135,13 @@ impl Reader {
                 }
                 return Ok(None);
             }
-            // Runs of plain string bytes need no state changes.
-            if self.state == State::Str && !self.seq {
-                let n = find_special(&d[*at..]);
+            // Runs of plain string bytes, and of a number or a word, need no state changes.
+            if matches!(self.state, State::Str | State::Bare) && !self.seq {
+                let rest = &d[*at..];
+                let n = match self.state {
+                    State::Str => find_special(rest),
+                    _ => rest.iter().take_while(|c| !ends_bare(**c)).count(),
+                };
                 if n > 0 {
                     self.token.extend_from_slice(&d[*at..*at + n]);
                     self.col += n;
@@ -1163,10 +1157,29 @@ impl Reader {
         Ok(self.ready.pop())
     }
 
-    /// Reads one top-level value; a scalar ends before an adjacent `[`, `{`, or `"`.
-    pub fn record(&mut self, d: &[u8], at: &mut usize, eof: bool) -> P<Option<Value>> {
+    /// Continues as if inside an array that has just had an element.
+    pub fn after_element(&mut self) {
+        // An empty reader always has room for one container.
+        let _ = self.open(true);
+        self.pending = Some(Value::Null);
+    }
+
+    pub fn at(&self, msg: &str) -> String {
+        format!("{msg} at line {}, column {}", self.line, self.col)
+    }
+
+    /// Reads one top-level value; a scalar ends before an adjacent `[`, `{`, or `"`, and at the end
+    /// of `d` when `ended` says that something else follows.
+    pub fn record(&mut self, d: &[u8], at: &mut usize, eof: bool, ended: bool) -> P<Option<Value>> {
         while self.ready.is_empty() {
             let Some(&c) = d.get(*at) else {
+                if ended && self.state == State::Bare {
+                    // An error names the column after the word.
+                    self.col += 1;
+                    self.finish_atom(false)?;
+                    self.col -= 1;
+                    break;
+                }
                 if !eof {
                     return Ok(None);
                 }

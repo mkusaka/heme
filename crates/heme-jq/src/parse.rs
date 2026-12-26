@@ -17,8 +17,8 @@ const STRING_PART: &str = ", expecting QQSTRING_TEXT or QQSTRING_INTERP_START or
 #[derive(Debug, Clone, Default)]
 pub struct Fault {
     pub msg: String,
-    rest: String,
-    count: usize,
+    pub rest: String,
+    pub count: usize,
 }
 
 impl Fault {
@@ -115,6 +115,20 @@ pub struct Parser {
     funcs: Vec<Func>,
     uses: Vec<Use>,
     sources: Vec<(Rc<str>, Rc<str>)>,
+}
+
+/// The end of the contiguous escapes from `from` on. `\(` starts an interpolation instead.
+pub fn escape_run_end(b: &[u8], from: usize) -> usize {
+    let mut end = from;
+    while end + 1 < b.len() && b[end] == b'\\' && b[end + 1] != b'(' {
+        let u = b[end + 1] == b'u';
+        end += 2;
+        if u {
+            let n = b[end..].iter().take(4);
+            end += n.take_while(|c| !matches!(c, b'"' | b'\\')).count();
+        }
+    }
+    end
 }
 
 fn word_start(c: u8) -> bool {
@@ -609,15 +623,7 @@ impl Parser {
         let src = self.src.clone();
         let b = src.as_bytes();
         let start = self.at;
-        let mut end = start;
-        while end + 1 < b.len() && b[end] == b'\\' && b[end + 1] != b'(' {
-            let u = b[end + 1] == b'u';
-            end += 2;
-            if u {
-                let n = b[end..].iter().take(4);
-                end += n.take_while(|c| !matches!(c, b'"' | b'\\')).count();
-            }
-        }
+        let mut end = escape_run_end(b, start);
         while !src.is_char_boundary(end) {
             end += 1;
         }
@@ -1925,6 +1931,8 @@ pub fn compile(text: &str, vars: Vec<(String, Value)>, libs: &Libs) -> P<Program
         return Err(p.unexpected(", expecting end of file"));
     }
     p.check_names()?;
+    let is_step = |n: &&Node| matches!(n, Node::Index { .. });
+    let steps = p.nodes.iter().filter(is_step).count();
     let multi = crate::ast::plan_flow(&p.nodes, &p.funcs);
     let mut prog = Program {
         origins: vec![Origin::Unknown; p.nodes.len()],
@@ -1933,6 +1941,7 @@ pub fn compile(text: &str, vars: Vec<(String, Value)>, libs: &Libs) -> P<Program
         vars: p.vars,
         root,
         multi,
+        steps,
         wraps: p.wraps,
         origin_dir: String::new(),
         libraries: vec![],

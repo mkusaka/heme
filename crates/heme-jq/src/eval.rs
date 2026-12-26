@@ -95,8 +95,6 @@ fn bind(parent: &Env, vars: Vars) -> Env {
 
 /// Steps before a runaway loop becomes an error.
 pub const MAX_STEPS: usize = 1_000_000;
-/// Nested calls before runaway recursion becomes an error.
-const MAX_CALLS: usize = 4096;
 
 pub struct Run {
     pub prog: &'static Program,
@@ -105,8 +103,22 @@ pub struct Run {
     pub regexes: RefCell<Cache>,
     pub keys: RefCell<crate::json::Keys>,
     calls: Cell<usize>,
+    /// Nested calls before runaway recursion becomes an error.
+    max_calls: usize,
+    /// Generators whose later answers wait while the rest of a product runs.
+    products: Cell<usize>,
     labels: Cell<u64>,
     cuts: Cell<u64>,
+}
+
+/// What a state of `while` or `until` still has to do.
+enum Branches {
+    /// Its condition has not run yet.
+    Eval,
+    /// `while`: how many more outcomes of the condition were true.
+    WhileRest(usize),
+    /// `until`: the outcomes still to act on, last one first.
+    UntilRest(Vec<bool>),
 }
 
 /// Bounds how deep a loop can grow a value without measuring it on every step.
@@ -119,7 +131,7 @@ pub struct Growth {
 impl Growth {
     pub fn new(run: &Run) -> Growth {
         Growth {
-            per_step: run.prog.wraps + 1,
+            per_step: run.prog.wraps + run.prog.steps + 1,
             grown: 0,
             next: MAX_TREE / 2,
         }
@@ -133,7 +145,7 @@ impl Growth {
         Self::check(v)
     }
     pub fn end(&self, v: &Value) -> R {
-        if self.grown < MAX_TREE {
+        if self.grown < 8192 {
             return Ok(());
         }
         Self::check(v)
@@ -144,7 +156,12 @@ impl Growth {
 }
 
 impl Run {
-    pub fn new(prog: &'static Program, libs: crate::parse::Libs, feed: Feed) -> Run {
+    pub fn new(
+        prog: &'static Program,
+        libs: crate::parse::Libs,
+        feed: Feed,
+        max_calls: usize,
+    ) -> Run {
         Run {
             prog,
             libs,
@@ -152,19 +169,38 @@ impl Run {
             regexes: RefCell::default(),
             keys: RefCell::new(crate::json::Keys::new()),
             calls: Cell::new(0),
+            max_calls,
+            products: Cell::new(0),
             labels: Cell::new(0),
             cuts: Cell::new(0),
         }
     }
 
     pub fn called<T>(&self, f: impl FnOnce() -> R<T>) -> R<T> {
+        self.deeper(1, f)
+    }
+
+    /// Runs `f` with `by` calls' worth of nesting charged for as long as it runs.
+    pub fn deeper<T>(&self, by: usize, f: impl FnOnce() -> R<T>) -> R<T> {
         let n = self.calls.get();
-        if n >= MAX_CALLS {
+        if n + by > self.max_calls {
             return fail("recursion limit exceeded");
         }
-        self.calls.set(n + 1);
+        self.calls.set(n + by);
         let r = f();
         self.calls.set(n);
+        r
+    }
+
+    /// Runs the rest of a product for one answer of a generator. Products nest like calls.
+    fn product<T>(&self, f: impl FnOnce() -> R<T>) -> R<T> {
+        let n = self.products.get();
+        if n >= self.max_calls {
+            return fail("recursion limit exceeded");
+        }
+        self.products.set(n + 1);
+        let r = f();
+        self.products.set(n);
         r
     }
 
@@ -274,7 +310,7 @@ impl Run {
                 return self.many(*id, env, input.clone(), &mut |v| {
                     let mut next = got.clone();
                     next.push(v);
-                    self.combine(tail, env, input, next, k)
+                    self.product(|| self.combine(tail, env, input, next, k))
                 });
             }
             match self.one(*id, env, input.clone())? {
@@ -293,6 +329,14 @@ impl Run {
         loop {
             return Ok(Some(match self.prog.node(id) {
                 Node::Pipe(a, b) => {
+                    if let Some(n) = self.counted_array(*a, *b, env, &input)? {
+                        let n = Value::len(n);
+                        let Node::Pipe(_, rest) = self.prog.node(*b) else {
+                            return Ok(Some(n));
+                        };
+                        (id, input) = (*rest, n);
+                        continue;
+                    }
                     match self.one(*a, env, input)? {
                         Some(v) => input = v,
                         None => return Ok(None),
@@ -713,8 +757,10 @@ impl Run {
                 self.each(b, env, input, out)
             }
             _ => self.each(b, env, input.clone(), &mut |r| {
-                self.each(a, env, input.clone(), &mut |l| {
-                    out(binary(op, l, r.clone())?)
+                self.product(|| {
+                    self.each(a, env, input.clone(), &mut |l| {
+                        out(binary(op, l, r.clone())?)
+                    })
                 })
             }),
         }
@@ -735,7 +781,7 @@ impl Run {
                     self.each(e.value, env, input.clone(), &mut |v| {
                         let mut next = row.clone();
                         insert(&mut next, k.clone(), v)?;
-                        self.object_many(&entries[i + 1..], env, input, next, out)
+                        self.product(|| self.object_many(&entries[i + 1..], env, input, next, out))
                     })
                 };
                 return match &e.key {
@@ -903,6 +949,121 @@ impl Run {
         Ok(acc)
     }
 
+    /// The start of a `reduce` that is fed row by row.
+    pub fn reduce_start(&self, id: Id) -> R<Value> {
+        let Node::Reduce { init, .. } = self.prog.node(id) else {
+            return Ok(Value::Null);
+        };
+        Ok(self.one(*init, &None, Value::Null)?.unwrap_or(Value::Null))
+    }
+
+    pub fn reduce_row(&self, id: Id, acc: &mut Value, v: Value) -> R {
+        let Node::Reduce { pat, update, .. } = self.prog.node(id) else {
+            return Ok(());
+        };
+        self.destructure(pat, &None, v, &mut |inner| self.update(*update, inner, acc))
+    }
+
+    /// Runs steps one after another.
+    pub fn pipe(&self, steps: &[Id], v: Value, out: Out) -> R {
+        match steps.split_first() {
+            None => out(v),
+            Some((id, rest)) => self.each(*id, &None, v, &mut |v| self.pipe(rest, v, out)),
+        }
+    }
+
+    /// How many outputs a filter has, without making the ones that only need counting.
+    pub fn count(&self, id: Id, env: &Env, input: Value) -> R<usize> {
+        let one = |v: R<Option<Value>>| v.map(|v| usize::from(v.is_some()));
+        match self.prog.node(id) {
+            Node::Iterate { optional } => match &input {
+                Value::Arr(a) => Ok(a.len()),
+                Value::Obj(o) => Ok(o.len()),
+                _ if *optional => Ok(0),
+                v => iterable(v).map(|()| 0),
+            },
+            Node::Comma(a, b) => {
+                let n = self.count(*a, env, input.clone())?;
+                Ok(n + self.count(*b, env, input)?)
+            }
+            Node::Call(Op::Select, args) => self.count_true(args[0], env, input),
+            Node::Pipe(a, b) => match self.prog.node(*a) {
+                Node::Iterate { optional } => {
+                    let mut n = 0;
+                    iterate(input, *optional, &mut |v| {
+                        n += self.count(*b, env, v)?;
+                        Ok(())
+                    })?;
+                    Ok(n)
+                }
+                Node::Call(Op::Select, args) if !self.prog.multi(args[0]) => {
+                    match self.count_true(args[0], env, input.clone())? {
+                        0 => Ok(0),
+                        _ => self.count(*b, env, input),
+                    }
+                }
+                _ if self.prog.multi(*a) => {
+                    let mut n = 0;
+                    self.many(*a, env, input, &mut |v| {
+                        n += self.count(*b, env, v)?;
+                        Ok(())
+                    })?;
+                    Ok(n)
+                }
+                _ => match self.one(*a, env, input)? {
+                    Some(v) => self.count(*b, env, v),
+                    None => Ok(0),
+                },
+            },
+            _ if self.prog.multi(id) => {
+                let mut n = 0;
+                self.many(id, env, input, &mut |_| {
+                    n += 1;
+                    Ok(())
+                })?;
+                Ok(n)
+            }
+            _ => one(self.one(id, env, input)),
+        }
+    }
+
+    /// How many outputs of a condition are true.
+    fn count_true(&self, id: Id, env: &Env, input: Value) -> R<usize> {
+        if !self.prog.multi(id) {
+            let v = self.one(id, env, input)?;
+            return Ok(usize::from(v.is_some_and(|v| v.truthy())));
+        }
+        let mut n = 0;
+        self.many(id, env, input, &mut |v| {
+            n += usize::from(v.truthy());
+            Ok(())
+        })?;
+        Ok(n)
+    }
+
+    /// `[f] | length` and `map(f) | length`: the count, when `a | b` starts that way.
+    fn counted_array(&self, a: Id, b: Id, env: &Env, input: &Value) -> R<Option<usize>> {
+        let next = match self.prog.node(b) {
+            Node::Pipe(b, _) => self.prog.node(*b),
+            n => n,
+        };
+        if !matches!(next, Node::Call(Op::Length, _)) || value::is_deep() {
+            return Ok(None);
+        }
+        Ok(Some(match self.prog.node(a) {
+            Node::Array(Some(body)) => self.count(*body, env, input.clone())?,
+            Node::Call(Op::Map, args) => {
+                let mut n = 0;
+                iterate(input.clone(), false, &mut |v| {
+                    n += self.count(args[0], env, v)?;
+                    Ok(())
+                })?;
+                n
+            }
+            _ => return Ok(None),
+        }))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn foreach(
         &self,
@@ -949,13 +1110,19 @@ impl Run {
         {
             return self.assign_each(op, rhs, &rv, env, input);
         }
-        let ps = self.collect_paths(path, env, &input)?;
+        let ps = match self.collect_paths(path, env, &input) {
+            Err(e) => {
+                let kept = self.update_first(path, op, rhs, &rv, env, input)?;
+                return kept.ok_or(e);
+            }
+            Ok(ps) => ps,
+        };
         let mut base = input;
         let mut gone = vec![];
         let several = ps.len() > 1;
         for p in ps {
             let mut empty = false;
-            base = paths::edit(base, &p, &mut |old| {
+            base = paths::edit(base, &p, several, &mut |old| {
                 Ok(match op {
                     Assign::Set => (rv.clone(), true),
                     Assign::Alt if old.truthy() => (old, false),
@@ -985,6 +1152,63 @@ impl Run {
         Ok(base)
     }
 
+    /// Blood's writer for one `.a[key]` updates the old value before it refuses a key that null
+    /// cannot have. A fault of the update comes first, and an update without a value changes
+    /// nothing: the answer is then the input.
+    fn update_first(
+        &self,
+        path: Id,
+        op: Assign,
+        rhs: Id,
+        rv: &Value,
+        env: &Env,
+        input: Value,
+    ) -> R<Option<Value>> {
+        let Node::DynIndex { target, key, .. } = self.prog.node(path) else {
+            return Ok(None);
+        };
+        // The key runs again, which nothing outside may notice, until it has two values.
+        if self.prog.nodes.iter().any(Node::has_effects) {
+            return Ok(None);
+        }
+        let mut keys = 0;
+        let keyed = self.until_cut(|cut| {
+            self.each(*key, env, input.clone(), &mut |_| {
+                keys += 1;
+                if keys > 1 { Err(Exc::Cut(cut)) } else { Ok(()) }
+            })
+        });
+        if keyed.is_err() || keys != 1 {
+            return Ok(None);
+        }
+        let mut at = *target;
+        while let Node::Pipe(a, b) = self.prog.node(at) {
+            if !matches!(self.prog.node(*b), Node::Index { optional, .. } if !optional) {
+                return Ok(None);
+            }
+            at = *a;
+        }
+        let plain = matches!(
+            self.prog.node(at),
+            Node::Identity
+                | Node::Index {
+                    optional: false,
+                    ..
+                }
+        );
+        if !plain || !matches!(self.one(*target, env, input.clone()), Ok(Some(Value::Null))) {
+            return Ok(None);
+        }
+        match op {
+            Assign::Op(b) => {
+                binary(b, Value::Null, rv.clone())?;
+                Ok(None)
+            }
+            Assign::Update if self.first(rhs, env, Value::Null)?.is_none() => Ok(Some(input)),
+            _ => Ok(None),
+        }
+    }
+
     fn assign_each(&self, op: Assign, rhs: Id, rv: &Value, env: &Env, input: Value) -> R<Value> {
         let next = |old: Value| -> R<Option<Value>> {
             Ok(match op {
@@ -1001,7 +1225,7 @@ impl Run {
                 for v in take_rc(a) {
                     keep.extend(next(v)?);
                 }
-                Value::arr(keep)
+                value::guard(Value::arr(keep))?
             }
             Value::Obj(o) => {
                 let mut keep = Vec::with_capacity(o.len());
@@ -1010,7 +1234,7 @@ impl Run {
                         keep.push((k, v));
                     }
                 }
-                Value::obj(Obj::from_unique(keep))
+                value::guard(Value::obj(Obj::from_unique(keep)))?
             }
             v => v,
         })
@@ -1027,7 +1251,19 @@ impl Run {
 
     // ---- calls
 
+    /// Builtins wrap their input in at most three levels.
     fn call_one(&self, op: Op, args: &[Id], env: &Env, input: Value) -> R<Option<Value>> {
+        let v = self.call_plain(op, args, env, input)?;
+        if value::is_deep()
+            && !matches!(op, Op::Setpath | Op::Getpath | Op::Delpaths | Op::Select)
+            && let Some(v) = v
+        {
+            return Ok(Some(value::guard_by(v, 3)?));
+        }
+        Ok(v)
+    }
+
+    fn call_plain(&self, op: Op, args: &[Id], env: &Env, input: Value) -> R<Option<Value>> {
         let some = |v| Ok(Some(v));
         match (op, args) {
             (Op::Empty, _) => Ok(None),
@@ -1360,13 +1596,13 @@ impl Run {
                     for row in rows.iter().flatten() {
                         pairs.push(self.join_row(&idx, *key, env, row.clone())?);
                     }
-                    out(Value::arr(pairs))
+                    out(value::guard_by(Value::arr(pairs), 2)?)
                 })
             }
             (Op::JoinIndex, [idx, rows, key, join @ ..]) => {
                 self.each(*idx, env, input.clone(), &mut |idx| {
                     self.each(*rows, env, input.clone(), &mut |row| {
-                        let pair = self.join_row(&idx, *key, env, row)?;
+                        let pair = value::guard(self.join_row(&idx, *key, env, row)?)?;
                         match join.first() {
                             Some(j) => self.each(*j, env, pair, out),
                             None => out(pair),
@@ -1375,7 +1611,7 @@ impl Run {
                 })
             }
             (_, [a]) => self.each(*a, env, input.clone(), &mut |a| {
-                out(builtins::unary(op, &input, &a)?)
+                out(value::guard_by(builtins::unary(op, &input, &a)?, 3)?)
             }),
             (_, [a, b]) => self.each(*b, env, input.clone(), &mut |b| {
                 self.each(*a, env, input.clone(), &mut |a| {
@@ -1469,65 +1705,93 @@ impl Run {
         held
     }
 
+    /// `while` and `until`, depth first. States and condition outcomes still waiting count towards
+    /// the step limit as soon as they are made, so a runaway loop stops before it fills memory.
     fn looped(&self, op: Op, cond: Id, step: Id, env: &Env, input: Value, out: Out) -> R {
-        let name = op.name();
+        let too_long = || fail(format!("{} ran too long", op.name()));
         let mut held = Ok(());
         let mut growth = Growth::new(self);
-        // A state, and the outcomes of its condition still to act on, last one first.
-        let mut stack: Vec<(Value, Option<Vec<bool>>)> = vec![(input, None)];
-        let mut steps = 0;
-        while let Some((v, flags)) = stack.pop() {
+        let mut stack = vec![(input, Branches::Eval)];
+        let (mut steps, mut pending) = (0, 1);
+        while let Some((v, branches)) = stack.pop() {
             if steps >= MAX_STEPS {
-                return fail(format!("{name} ran too long"));
+                return too_long();
             }
             steps += 1;
-            let mut flags = match flags {
-                Some(f) => f,
-                None => {
-                    let mut got = vec![];
+            pending -= 1;
+            let (emit, rest) = match branches {
+                Branches::Eval => {
+                    let (mut truthy, mut flags) = (0, vec![]);
                     let r = self.each(cond, env, v.clone(), &mut |c| {
-                        got.push(c.truthy());
+                        match op {
+                            Op::While => truthy += usize::from(c.truthy()),
+                            _ => flags.push(c.truthy()),
+                        }
                         Ok(())
                     });
                     if r.is_err() {
                         stack.clear();
+                        pending = 0;
                         held = r;
                     }
-                    if op == Op::While {
-                        got.retain(|b| *b);
+                    let waiting = (truthy + flags.len()).saturating_sub(1);
+                    if waiting > 0 && steps + pending + waiting > MAX_STEPS {
+                        return too_long();
                     }
-                    got.reverse();
-                    got
+                    pending += waiting;
+                    if op == Op::While {
+                        if truthy == 0 {
+                            growth.end(&v)?;
+                            continue;
+                        }
+                        (true, Branches::WhileRest(waiting))
+                    } else {
+                        flags.reverse();
+                        let Some(emit) = flags.pop() else { continue };
+                        (emit, Branches::UntilRest(flags))
+                    }
+                }
+                Branches::WhileRest(n) => (true, Branches::WhileRest(n - 1)),
+                Branches::UntilRest(mut flags) => {
+                    (flags.pop() == Some(true), Branches::UntilRest(flags))
                 }
             };
-            let Some(hit) = flags.pop() else { continue };
-            if hit {
-                out(v.clone())?;
+            let last = match &rest {
+                Branches::Eval => true,
+                Branches::WhileRest(n) => *n == 0,
+                Branches::UntilRest(flags) => flags.is_empty(),
+            };
+            if emit {
                 if op == Op::Until {
-                    if !flags.is_empty() {
-                        stack.push((v, Some(flags)));
+                    growth.end(&v)?;
+                    if last {
+                        out(v)?;
+                    } else {
+                        out(v.clone())?;
+                        stack.push((v, rest));
                     }
                     continue;
                 }
+                out(v.clone())?;
             }
             growth.step(&v)?;
-            let mut nexts = vec![];
-            let mut state = v;
-            if !flags.is_empty() {
-                stack.push((state.clone(), Some(flags)));
+            if !last {
+                stack.push((v.clone(), rest));
             }
-            let taken = std::mem::replace(&mut state, Value::Null);
-            let r = self.each(step, env, taken, &mut |n| {
-                nexts.push((n, None));
+            let mut nexts = vec![];
+            let r = self.each(step, env, v, &mut |n| {
+                nexts.push((n, Branches::Eval));
                 Ok(())
             });
             if r.is_err() {
                 stack.clear();
+                pending = 0;
                 held = r;
             }
-            if nexts.len() + stack.len() + steps > MAX_STEPS {
-                return fail(format!("{name} ran too long"));
+            if !nexts.is_empty() && steps + pending + nexts.len() > MAX_STEPS {
+                return too_long();
             }
+            pending += nexts.len();
             stack.extend(nexts.into_iter().rev());
         }
         held

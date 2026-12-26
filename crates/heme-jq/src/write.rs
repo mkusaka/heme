@@ -1,16 +1,16 @@
 //! JSON output: compact, indented, sorted, ASCII, and colored forms.
-use crate::json;
 use crate::num;
 use crate::value::Value;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub enum Style {
+    #[default]
     Json,
     Raw,
     Join,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Format {
     pub compact: bool,
     pub sorted: bool,
@@ -168,7 +168,7 @@ const RESET: &[u8] = b"\x1b[0m";
 const BOX: &[u8] = b"\x1b[1;39m";
 const KEY: &[u8] = b"\x1b[0m\x1b[1;34m";
 
-fn newline(out: &mut Vec<u8>, level: usize, f: &Format) {
+pub fn newline(out: &mut Vec<u8>, level: usize, f: &Format) {
     out.push(b'\n');
     let (n, c) = if f.tab {
         (level, b'\t')
@@ -266,100 +266,6 @@ fn render(out: &mut Vec<u8>, v: &Value, f: &Format, level: usize) {
     if f.color {
         out.extend_from_slice(RESET);
     }
-}
-
-/// Lays out a document that `json::check_doc` accepted, straight from its text. `flush` empties
-/// the buffer when it has grown large.
-pub fn copy<E>(
-    out: &mut Vec<u8>,
-    b: &[u8],
-    f: &Format,
-    mut flush: impl FnMut(&mut Vec<u8>) -> Result<(), E>,
-) -> Result<(), E> {
-    if f.seq {
-        out.push(30);
-    }
-    let (mut i, mut level) = (0, 0);
-    while let Some(&c) = b.get(i) {
-        i += 1;
-        match c {
-            b' ' | b'\t' | b'\r' | b'\n' => {}
-            b'"' => {
-                let start = i;
-                let mut plain = true;
-                loop {
-                    i += find_special(&b[i..]);
-                    match b.get(i) {
-                        Some(b'"') | None => break,
-                        Some(b'\\') if b.get(i + 1).is_some_and(|c| json::is_short(*c)) => i += 2,
-                        Some(b'\\') => {
-                            i += 2;
-                            plain = false;
-                        }
-                        Some(_) => {
-                            i += 1;
-                            plain = false;
-                        }
-                    }
-                }
-                if plain {
-                    out.extend_from_slice(&b[start - 1..=i]);
-                } else {
-                    string(out, &json::decode(&b[start..i]), false);
-                }
-                i += 1;
-            }
-            b'[' | b'{' => {
-                out.push(c);
-                while b.get(i).is_some_and(|c| json::is_ws(*c)) {
-                    i += 1;
-                }
-                if b.get(i) == Some(&(c + 2)) {
-                    out.push(c + 2);
-                    i += 1;
-                    continue;
-                }
-                level += 1;
-                if !f.compact {
-                    newline(out, level, f);
-                }
-            }
-            b']' | b'}' => {
-                level -= 1;
-                if !f.compact {
-                    newline(out, level, f);
-                }
-                out.push(c);
-            }
-            b',' => {
-                out.push(c);
-                if !f.compact {
-                    newline(out, level, f);
-                }
-                if out.len() >= FLUSH {
-                    flush(out)?;
-                }
-            }
-            b':' => out.extend_from_slice(if f.compact { b":" } else { b": " }),
-            _ => {
-                let start = i - 1;
-                let more = |c: &u8| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-');
-                i += b[i..].iter().take_while(|c| more(c)).count();
-                let text = &b[start..i];
-                if c.is_ascii_alphabetic() || num::canon_int(text).is_some() {
-                    out.extend_from_slice(text);
-                } else {
-                    compact(out, &Value::literal(&String::from_utf8_lossy(text)));
-                }
-            }
-        }
-    }
-    if f.zero {
-        out.push(0);
-    } else if f.style != Style::Join {
-        out.push(b'\n');
-    }
-    Ok(())
 }
 
 /// Writes one result with its terminator.

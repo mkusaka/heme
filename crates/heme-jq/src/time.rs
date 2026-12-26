@@ -13,7 +13,7 @@ pub fn now() -> f64 {
 }
 
 /// Days since 1970-01-01 of a proleptic Gregorian date, with the day free to overflow.
-fn days(y: i64, m: i64, d: i64) -> i64 {
+pub fn days(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
@@ -21,10 +21,11 @@ fn days(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468 + d - 1
 }
 
-fn civil(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
+/// The year, month, and day that `z` days since 1970-01-01 fall on, for any `z`.
+pub fn civil(z: i64) -> (i64, i64, i64) {
+    let day = z.rem_euclid(146_097) + 719_468;
+    let era = z.div_euclid(146_097) + day / 146_097;
+    let doe = day % 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
@@ -129,10 +130,15 @@ fn abbreviation(d: &[u8], offset: i64) -> Option<String> {
 
 fn zone_name(offset: i64) -> String {
     let spec = std::env::var("TZ").unwrap_or_else(|_| "/etc/localtime".into());
+    named_zone(&spec, offset)
+}
+
+/// The name that the zone `spec` of `TZ` gives an offset.
+pub fn named_zone(spec: &str, offset: i64) -> String {
     if spec.is_empty() || spec == "UTC" {
         return "UTC".into();
     }
-    let tz = spec.strip_prefix(':').unwrap_or(&spec);
+    let tz = spec.strip_prefix(':').unwrap_or(spec);
     let path = if tz.starts_with('/') {
         tz.into()
     } else {

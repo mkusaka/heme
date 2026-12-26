@@ -349,6 +349,20 @@ fn sort(op: Op, v: Value) -> R<Value> {
         })?;
         return Err(order_err(&v, &Value::arr(keys), NOT_SORTED));
     };
+    let int = |v: &Value| match v {
+        Value::Int(i) => Some(*i),
+        _ => None,
+    };
+    // Integers of up to 18 digits sort as machine words.
+    if a.len() >= 32
+        && let Some(mut ints) = a.iter().map(int).collect::<Option<Vec<i64>>>()
+    {
+        ints.sort_unstable();
+        if op == Op::Unique {
+            ints.dedup();
+        }
+        return Ok(Value::arr(ints.into_iter().map(Value::Int).collect()));
+    }
     let mut a = take_rc(a);
     sort_values(&mut a);
     if op == Op::Unique {

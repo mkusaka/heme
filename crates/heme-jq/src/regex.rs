@@ -3,14 +3,43 @@ use crate::ast::Regex as Call;
 use crate::eval::{Env, Out, R, Run, fail};
 use crate::jstr::JStr;
 use crate::ops::Op;
-use crate::rx::{Caps, Regex};
 use crate::value::{self, Obj, Value, arith_err};
+use heme_regex::{CompileOptions, Matcher, PcreMatcher, Refused, Span, compile_pcre, needs_pcre};
 use std::collections::HashMap;
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub type Cache = HashMap<(JStr, String), Rc<Plan>>;
+pub struct Entry {
+    pub pattern: JStr,
+    pub flags: String,
+    pub plan: Rc<Plan>,
+}
+
+/// Compiled patterns, the least recently used one first.
+#[derive(Default)]
+pub struct Cache(pub Vec<Entry>);
 const CACHE_MAX: usize = 32;
+
+impl Cache {
+    /// Checks an entry out. Putting it back makes it the most recent one.
+    pub fn take(&mut self, pattern: &str, flags: &str) -> Option<Entry> {
+        let same = |e: &Entry| e.pattern.as_str() == pattern && e.flags == flags;
+        let i = self.0.iter().rposition(same)?;
+        Some(self.0.remove(i))
+    }
+
+    pub fn put(&mut self, e: Entry) {
+        // A nested evaluation may have compiled the same pattern in the meantime.
+        let same = |x: &Entry| x.pattern == e.pattern && x.flags == e.flags;
+        if self.0.iter().any(same) {
+            return;
+        }
+        if self.0.len() >= CACHE_MAX {
+            self.0.remove(0);
+        }
+        self.0.push(e);
+    }
+}
 
 /// Oniguruma's `\y` and `\Y` at the edges of a pattern: a grapheme boundary, or none.
 #[derive(Clone, Copy, PartialEq)]
@@ -20,18 +49,65 @@ enum Edge {
     Join,
 }
 
+/// The groups of one match, the whole match first.
+type Caps = Vec<Option<Span>>;
+
+/// Lookaround, backreferences and `\Z` need the bounded backtracking engine. Ordinary patterns
+/// use the linear one with Unicode classes.
+enum Regex {
+    Fast(Box<Matcher>),
+    Pcre(Box<PcreMatcher>),
+}
+
+impl Regex {
+    fn new(pattern: &str) -> Result<Regex, Refused> {
+        if needs_pcre(pattern) {
+            return Ok(Regex::Pcre(Box::new(compile_pcre(pattern)?)));
+        }
+        let options = CompileOptions {
+            ucp: true,
+            ..CompileOptions::default()
+        };
+        Ok(Regex::Fast(Box::new(Matcher::compile(pattern, options)?)))
+    }
+
+    fn names(&self) -> &[String] {
+        match self {
+            Regex::Fast(m) => m.capture_names(),
+            Regex::Pcre(m) => m.capture_names(),
+        }
+    }
+
+    fn is_match(&self, s: &str) -> bool {
+        match self {
+            Regex::Fast(m) => heme_regex::is_match(m, s),
+            Regex::Pcre(m) => m.is_match(s.as_bytes()),
+        }
+    }
+
+    fn captures_at(&self, s: &str, at: usize) -> R<Option<Caps>> {
+        let caps = match self {
+            Regex::Fast(m) => m
+                .captures_at(s, at)
+                .map(|c| (0..c.len()).map(|g| c.get(g)).collect()),
+            Regex::Pcre(m) => m.captures_at(s.as_bytes(), at),
+        };
+        // Both engines return byte spans, also for a pattern that selects byte mode.
+        let whole = |c: &Caps| c.iter().flatten().all(|g| s.get(g.lo..g.hi).is_some());
+        if !caps.as_ref().is_none_or(whole) {
+            return fail("Regex failure: invalid UTF-8 match boundary");
+        }
+        Ok(caps)
+    }
+}
+
 pub struct Plan {
     re: Regex,
     /// With the `n` flag: the first non-empty match from a fixed start.
     nonempty: Option<Regex>,
     /// With the `l` flag and groups: the pattern pinned to an end.
     end_at: Option<Regex>,
-    global: bool,
-    skip_empty: bool,
-    longest: bool,
-    edges: (Edge, Edge),
-    /// Private spellings of repeated group names.
-    renamed: HashMap<String, String>,
+    form: Form,
 }
 
 fn at_edge(s: &str, at: usize, e: Edge) -> bool {
@@ -318,7 +394,18 @@ fn failure(pattern: &str, why: &str) -> String {
     format!("Regex failure: {detail}")
 }
 
-fn compile(re: &str, flags: &str) -> R<Plan> {
+/// A pattern and its flags in the syntax of the engines.
+pub struct Form {
+    pub pattern: String,
+    global: bool,
+    skip_empty: bool,
+    longest: bool,
+    edges: (Edge, Edge),
+    /// Private spellings of repeated group names.
+    pub renamed: HashMap<String, String>,
+}
+
+pub fn re_form(re: &str, flags: &str) -> R<Form> {
     let mut prefix = String::new();
     let (mut global, mut skip_empty, mut longest, mut extended) = (false, false, false, false);
     for c in flags.chars() {
@@ -339,23 +426,8 @@ fn compile(re: &str, flags: &str) -> R<Plan> {
     let mut names = Names::default();
     let mut edges = (Edge::Any, Edge::Any);
     let pattern = prefix + &translate(re, extended, longest, &mut names, &mut edges)?;
-    let build = |p: &str, longest| Regex::new(p, longest).map_err(|w| failure(p, &w));
-    let re = build(&pattern, longest)?;
-    let has_groups = !re.names.is_empty();
-    let end_at = if longest && has_groups {
-        Some(build(&format!("(?:{pattern})\\z"), false)?)
-    } else {
-        None
-    };
-    let nonempty = if skip_empty {
-        Some(build(&format!("\\A(?:{pattern})(?<=[\\s\\S])"), false)?)
-    } else {
-        None
-    };
-    Ok(Plan {
-        re,
-        nonempty,
-        end_at,
+    Ok(Form {
+        pattern,
         global,
         skip_empty,
         longest,
@@ -364,10 +436,34 @@ fn compile(re: &str, flags: &str) -> R<Plan> {
     })
 }
 
+pub fn compile(re: &str, flags: &str) -> R<Plan> {
+    let form = re_form(re, flags)?;
+    let (pattern, longest) = (&form.pattern, form.longest);
+    let build = |p: &str| Regex::new(p).map_err(|e| failure(p, &e.why));
+    let re = build(pattern)?;
+    let has_groups = matches!(&re, Regex::Fast(m) if !m.capture_names().is_empty());
+    let end_at = if longest && has_groups {
+        Some(build(&format!("(?:{pattern})\\z"))?)
+    } else {
+        None
+    };
+    let nonempty = if form.skip_empty {
+        Some(build(&format!("\\A(?:{pattern})(?<=[\\s\\S])"))?)
+    } else {
+        None
+    };
+    Ok(Plan {
+        re,
+        nonempty,
+        end_at,
+        form,
+    })
+}
+
 // ---- finding matches
 
-fn span(c: &Caps) -> (usize, usize) {
-    c[0].unwrap_or_default()
+fn span(c: &Caps, or: usize) -> (usize, usize) {
+    c[0].map_or((or, or), |g| (g.lo, g.hi))
 }
 
 fn next_char(s: &str, at: usize) -> usize {
@@ -379,44 +475,57 @@ fn next_char(s: &str, at: usize) -> usize {
 
 impl Plan {
     fn name(&self, i: usize) -> &str {
-        let n = &self.re.names[i];
-        self.renamed.get(n).unwrap_or(n)
+        let n = self.re.names().get(i).map_or("", String::as_str);
+        self.form.renamed.get(n).map_or(n, String::as_str)
     }
 
-    fn find(&self, s: &str, at: usize, ceiling: Option<usize>) -> Option<Caps> {
+    /// The match from `at` on. With `l` it is the longest one in the rest of the string, not at
+    /// the first position that matches.
+    fn find(&self, s: &str, at: usize, ceiling: Option<usize>) -> R<Option<Caps>> {
         let mut best: Option<Caps> = None;
         let mut width = 0;
         let mut start = at;
         while start <= s.len() {
-            let Some(mut cap) = self.re.captures_at(s, start) else {
+            let Some(mut cap) = self.re.captures_at(s, start)? else {
                 break;
             };
-            let (lo, hi) = span(&cap);
+            let (lo, hi) = span(&cap, start);
+            if lo < start {
+                return fail("Regex failure: invalid match position");
+            }
+            // An empty first alternative must not hide a match that takes something.
             if lo == hi
                 && lo < s.len()
                 && let Some(alt) = &self.nonempty
-                && let Some(mut found) = alt.captures_at(&s[lo..], 0)
+                && let Some(mut found) = alt.captures_at(&s[lo..], 0)?
             {
                 for g in found.iter_mut().flatten() {
-                    *g = (g.0 + lo, g.1 + lo);
+                    (g.lo, g.hi) = (g.lo + lo, g.hi + lo);
                 }
                 cap = found;
             }
-            if self.longest
-                && let Some(end) = self.re.longest_at(s, lo).filter(|e| *e > hi)
+            if self.form.longest
+                && let Regex::Fast(m) = &self.re
+                && let Some(g) = heme_regex::find_at(m, s, lo)
+                && g.lo == lo
+                && g.hi > hi
+                && s.is_char_boundary(g.hi)
             {
-                match &self.end_at {
-                    None => cap[0] = Some((lo, end)),
-                    Some(r) => cap = r.captures_at(&s[..end], lo).unwrap_or(cap),
+                if cap.len() == 1 {
+                    cap[0] = Some(g);
+                } else if let Some(end_at) = &self.end_at
+                    && let Some(exact) = end_at.captures_at(&s[..g.hi], lo)?
+                {
+                    cap = exact;
                 }
             }
-            let (lo, hi) = span(&cap);
-            let wanted = (hi > lo || !self.skip_empty)
-                && at_edge(s, lo, self.edges.0)
-                && at_edge(s, hi, self.edges.1);
+            let (lo, hi) = span(&cap, start);
+            let wanted = (hi > lo || !self.form.skip_empty)
+                && at_edge(s, lo, self.form.edges.0)
+                && at_edge(s, hi, self.form.edges.1);
             if wanted {
-                if !self.longest {
-                    return Some(cap);
+                if !self.form.longest {
+                    return Ok(Some(cap));
                 }
                 if best.is_none() || hi - lo > width {
                     width = hi - lo;
@@ -427,55 +536,61 @@ impl Plan {
                 }
             }
             start = next_char(s, lo);
-            if self.longest && start <= s.len() && width >= s.len() - start {
+            if self.form.longest && start <= s.len() && width >= s.len() - start {
                 break;
             }
         }
-        best
+        Ok(best)
     }
 
     /// jq resumes one byte after an empty match, so inside a multi-byte character the same
     /// empty match appears again. This answers which groups those echoes set.
-    fn echo(&self, s: &str, lo: usize, next: usize) -> Option<Vec<bool>> {
-        if !at_edge(s, next, self.edges.0) || !at_edge(s, next, self.edges.1) {
-            return None;
+    fn echo(&self, s: &str, lo: usize, next: usize) -> R<Option<Vec<bool>>> {
+        if !at_edge(s, next, self.form.edges.0) || !at_edge(s, next, self.form.edges.1) {
+            return Ok(None);
         }
         let probe = format!("{}\0", &s[lo..next]);
-        let hit = self.re.captures_at(&probe, next - lo)?;
         let at = next - lo;
-        (span(&hit) == (at, at)).then(|| hit.iter().map(Option::is_some).collect())
+        let Some(hit) = self.re.captures_at(&probe, at)? else {
+            return Ok(None);
+        };
+        let empty = span(&hit, at) == (at, at);
+        Ok(empty.then(|| hit.iter().map(Option::is_some).collect()))
     }
 
     fn each(&self, s: &str, f: &mut dyn FnMut(&Caps) -> R) -> R {
         let (mut at, mut ceiling) = (0, None);
         while at <= s.len() {
-            let Some(mut cap) = self.find(s, at, ceiling) else {
+            let Some(mut cap) = self.find(s, at, ceiling)? else {
                 return Ok(());
             };
-            let (lo, hi) = span(&cap);
+            let (lo, hi) = span(&cap, at);
             ceiling = Some(hi.saturating_sub(lo));
             if lo < hi {
                 f(&cap)?;
-                if !self.global {
+                if !self.form.global {
                     return Ok(());
                 }
                 at = hi;
                 continue;
             }
             for g in cap.iter_mut().flatten() {
-                *g = (lo, lo);
+                *g = Span { lo, hi: lo };
             }
             f(&cap)?;
-            if !self.global {
+            if !self.form.global {
                 return Ok(());
             }
             at = next_char(s, lo);
             if at > lo + 1
                 && at <= s.len()
-                && !self.skip_empty
-                && let Some(set) = self.echo(s, lo, at)
+                && !self.form.skip_empty
+                && let Some(set) = self.echo(s, lo, at)?
             {
-                let cap: Caps = set.iter().map(|b| b.then_some((at, at))).collect();
+                let cap: Caps = set
+                    .iter()
+                    .map(|b| b.then_some(Span { lo: at, hi: at }))
+                    .collect();
                 for _ in lo + 1..at {
                     f(&cap)?;
                 }
@@ -485,8 +600,8 @@ impl Plan {
     }
 }
 
-fn text(s: &str, g: Option<(usize, usize)>) -> Value {
-    g.map_or(Value::Null, |(a, b)| Value::from(&s[a..b]))
+fn text(s: &str, g: Option<Span>) -> Value {
+    g.map_or(Value::Null, |g| Value::from(&s[g.lo..g.hi]))
 }
 
 fn chars(s: &str) -> Value {
@@ -513,7 +628,7 @@ fn match_object(p: &Plan, s: &str, c: &Caps, base: &mut (usize, usize)) -> Value
             base.1 + s[base.0..at].chars().count()
         }
     };
-    let (lo, hi) = span(c);
+    let (lo, hi) = span(c, base.0);
     *base = (lo, offset(*base, lo));
     let groups = c[1..].iter().enumerate().map(|(i, g)| {
         let n = p.name(i);
@@ -524,13 +639,13 @@ fn match_object(p: &Plan, s: &str, c: &Caps, base: &mut (usize, usize)) -> Value
         };
         let (at, len) = match g {
             None => (Value::Int(-1), Value::Int(0)),
-            Some((a, b)) => (Value::len(offset(*base, *a)), chars(&s[*a..*b])),
+            Some(g) => (Value::len(offset(*base, g.lo)), chars(&s[g.lo..g.hi])),
         };
         let mut o = vec![("offset".into(), at)];
         let string = ("string".into(), text(s, *g));
         let len = ("length".into(), len);
         // jq writes the two members the other way round for an empty group.
-        if g.is_some_and(|(a, b)| a < b) {
+        if g.is_some_and(|g| g.lo < g.hi) {
             o.extend([len, string]);
         } else {
             o.extend([string, len]);
@@ -590,20 +705,17 @@ impl Run {
             Value::Str(f) => f.to_string(),
             f => return fail(format!("{} is not a string", f.describe())),
         };
-        let key = (re.clone(), flags);
-        let hit = self.regexes.borrow().get(&key).cloned();
-        let plan = match hit {
-            Some(p) => p,
-            None => {
-                let p = Rc::new(compile(re, &key.1)?);
-                let mut cache = self.regexes.borrow_mut();
-                if cache.len() >= CACHE_MAX {
-                    cache.clear();
-                }
-                cache.insert(key, p.clone());
-                p
-            }
+        let hit = self.regexes.borrow_mut().take(re, &flags);
+        let entry = match hit {
+            Some(e) => e,
+            None => Entry {
+                plan: Rc::new(compile(re, &flags)?),
+                pattern: re.clone(),
+                flags,
+            },
         };
+        let plan = entry.plan.clone();
+        self.regexes.borrow_mut().put(entry);
         self.apply(op, call.replace, env, &plan, s, out)
     }
 
@@ -611,18 +723,18 @@ impl Run {
         let mut prev = 0;
         match op {
             Op::Test => {
-                let plain = !plan.skip_empty && plan.edges == (Edge::Any, Edge::Any);
+                let plain = !plan.form.skip_empty && plan.form.edges == (Edge::Any, Edge::Any);
                 let hit = if plain {
                     plan.re.is_match(s)
                 } else {
-                    plan.find(s, 0, None).is_some()
+                    plan.find(s, 0, None)?.is_some()
                 };
                 out(Value::Bool(hit))
             }
             Op::Split | Op::Splits => {
                 let mut parts = vec![];
                 plan.each(s, &mut |c| {
-                    let (lo, hi) = span(c);
+                    let (lo, hi) = span(c, prev);
                     let part = Value::from(&s[prev.min(lo)..lo]);
                     prev = hi;
                     if op == Op::Splits {
@@ -645,7 +757,7 @@ impl Run {
                 // The n-th output of each replacement extends the n-th result.
                 let mut results: Vec<JStr> = vec![];
                 plan.each(s, &mut |c| {
-                    let (lo, hi) = span(c);
+                    let (lo, hi) = span(c, prev);
                     let gap = &s[prev.min(lo)..lo];
                     let made = self.collect(filter, env, named(plan, s, c))?;
                     for (i, v) in made.iter().enumerate() {
