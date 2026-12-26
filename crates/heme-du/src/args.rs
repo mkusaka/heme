@@ -118,7 +118,7 @@ impl Spec {
     }
 
     /// An unsigned number option.
-    pub fn number(&self, p: &Parsed, long: &str) -> Result<Option<u64>, Stop> {
+    pub fn number(&self, p: &Parsed, long: &str) -> Result<Option<usize>, Stop> {
         let Some(raw) = p.get(long) else {
             return Ok(None);
         };
@@ -129,7 +129,7 @@ impl Spec {
         let v = std::str::from_utf8(digits)
             .ok()
             .and_then(|s| s.parse().ok());
-        let limit = || format!("a number at most {}", u64::MAX);
+        let limit = || format!("a number at most {}", usize::MAX);
         v.map(Some).ok_or_else(|| self.invalid(long, raw, &limit()))
     }
 
@@ -137,25 +137,7 @@ impl Spec {
         self.opts.iter().find(|o| o.short == c && c != 0)
     }
 
-    /// Splits `-X=value` into two words. This happens before parsing, so it also applies to a
-    /// word that turns out to be another option's value.
-    fn split_short(&self, args: &[Vec<u8>]) -> Vec<Vec<u8>> {
-        let end = args.iter().position(|a| a == b"--").unwrap_or(args.len());
-        let mut out = vec![];
-        for a in &args[..end] {
-            let takes = |c| self.short(c).is_some_and(|o| !o.value.is_empty());
-            if a.len() > 2 && a[0] == b'-' && a[2] == b'=' && takes(a[1]) {
-                out.extend([a[..2].to_vec(), a[3..].to_vec()]);
-            } else {
-                out.push(a.clone());
-            }
-        }
-        out.extend_from_slice(&args[end..]);
-        out
-    }
-
     pub fn parse(&self, args: &[Vec<u8>]) -> Result<Parsed, Stop> {
-        let args = &self.split_short(args)[..];
         let mut out = Parsed::default();
         let mut i = 0;
         let hit = |out: &mut Parsed, o: &'static Opt, v: Vec<u8>| {
@@ -268,78 +250,15 @@ impl Spec {
         stop.unwrap_or(Stop::Help)
     }
 
-    /// Checks that everything but operands and path values is UTF-8. `paths` names the options
-    /// whose values may be any bytes. Returns (argument number, offset, byte).
-    pub fn check_utf8(&self, args: &[Vec<u8>], paths: &[&str]) -> Result<(), (usize, usize, u8)> {
-        fn check(n: usize, arg: &[u8], from: usize, to: usize) -> Result<&str, (usize, usize, u8)> {
-            let part = &arg[from..to];
-            std::str::from_utf8(part).map_err(|e| {
-                let at = e.valid_up_to();
-                (n, from + at, part[at])
-            })
-        }
-        // Whether the next word is a value, and whether that value is a path.
-        let mut owed: Option<bool> = None;
-        for (i, arg) in args.iter().enumerate() {
-            let n = i + 1;
-            match owed.take() {
-                Some(true) => continue,
-                Some(false) => {
-                    check(n, arg, 0, arg.len())?;
-                    continue;
-                }
-                None => {}
-            }
-            if arg == b"--" {
-                break;
-            }
-            if arg.len() > 2 && arg.starts_with(b"--") {
-                let eq = arg[2..].iter().position(|b| *b == b'=');
-                let end = eq.map_or(arg.len(), |e| e + 2);
-                let name = check(n, arg, 0, end)?.trim_start_matches("--");
-                let is_path = paths.contains(&name);
-                let takes = name == "completions"
-                    || self
-                        .opts
-                        .iter()
-                        .any(|o| o.long == name && !o.value.is_empty());
-                if eq.is_some() {
-                    if !is_path {
-                        check(n, arg, end + 1, arg.len())?;
-                    }
-                } else if takes {
-                    owed = Some(is_path);
-                }
-                continue;
-            }
-            if arg.len() < 2 || arg[0] != b'-' {
-                continue;
-            }
-            for k in 1..arg.len() {
-                if arg[k] >= 0x80 {
-                    let len = match arg[k] {
-                        0xC0..=0xDF => 2,
-                        0xE0..=0xEF => 3,
-                        0xF0..=0xF7 => 4,
-                        _ => arg.len() - k,
-                    };
-                    check(n, arg, k, (k + len).min(arg.len()))?;
-                    break;
-                }
-                let Some(o) = self.short(arg[k]).filter(|o| !o.value.is_empty()) else {
-                    continue;
-                };
-                let is_path = paths.contains(&o.long);
-                if k + 1 == arg.len() {
-                    owed = Some(is_path);
-                } else if !is_path {
-                    let eq = k == 1 && arg[2] == b'=';
-                    check(n, arg, k + 1 + eq as usize, arg.len())?;
-                }
-                break;
-            }
-        }
-        Ok(())
+    /// How many of the words after the option `token` belong to it.
+    pub fn next_value_words(&self, token: &[u8]) -> usize {
+        let opt = match token {
+            b"--completions" => return 1,
+            [b'-', b'-', long @ ..] => self.opts.iter().find(|o| o.long.as_bytes() == long),
+            [b'-', short] => self.short(*short),
+            _ => None,
+        };
+        usize::from(opt.is_some_and(|o| !o.value.is_empty()))
     }
 }
 
@@ -388,7 +307,6 @@ mod tests {
         assert!(p.has("sum"));
         assert_eq!(p.get("depth"), Some(&b"3"[..]));
         assert_eq!(p.operands, [b"a".to_vec(), b"-s".to_vec()]);
-        assert_eq!(run(&["-d=4"]).unwrap().get("depth"), Some(&b"4"[..]));
         assert_eq!(run(&["-sd=4"]).unwrap().get("depth"), Some(&b"=4"[..]));
     }
 
@@ -399,13 +317,5 @@ mod tests {
         assert!(run(&["-VZ"]).err().unwrap().contains("'-Z'"));
         assert!(run(&["--dpeth"]).err().unwrap().contains("'--depth'"));
         assert!(run(&["-d1", "-d2"]).err().unwrap().contains("multiple"));
-    }
-
-    #[test]
-    fn invalid_utf8_is_located() {
-        let bad = |a: &[u8]| SPEC.check_utf8(&[a.to_vec()], &[]);
-        assert_eq!(bad(b"-d\xff"), Err((1, 2, 0xff)));
-        assert_eq!(bad(b"--sum=\xfe"), Err((1, 6, 0xfe)));
-        assert_eq!(bad(b"\xfe"), Ok(()));
     }
 }

@@ -5,6 +5,7 @@ pub type Color = Option<u32>;
 
 pub const BOLD: u16 = 1;
 pub const DIM: u16 = 2;
+pub const ITALIC: u16 = 4;
 pub const UNDERLINE: u16 = 8;
 pub const REVERSE: u16 = 32;
 pub const STRIKE: u16 = 128;
@@ -43,8 +44,11 @@ impl Style {
     }
 }
 
+/// A cell of a glyph that takes `width` columns. The width field holds at most 2; further columns
+/// follow as cells of width zero.
 pub(crate) const fn cell(glyph: u32, attr: u16, width: usize) -> u64 {
-    glyph as u64 | (attr as u64) << ATTR_SHIFT | (width as u64 & 3) << WIDTH_SHIFT
+    let width = if width > 2 { 2 } else { width as u64 };
+    glyph as u64 | (attr as u64) << ATTR_SHIFT | width << WIDTH_SHIFT
 }
 
 pub(crate) fn glyph(a: u64) -> u32 {

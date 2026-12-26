@@ -87,9 +87,11 @@ fn table() -> Result<Vec<u8>, i32> {
     }
 }
 
-fn from_kinfo(k: &[u8]) -> Proc {
+/// Decodes one record of the process table; `None` when it is cut short.
+fn from_kinfo(k: &[u8]) -> Option<Proc> {
+    let k = k.get(..KINFO)?;
     let pid = u32_at(k, 40);
-    Proc {
+    Some(Proc {
         pid,
         ppid: u32_at(k, 560),
         uid: u32_at(k, 420),
@@ -112,7 +114,7 @@ fn from_kinfo(k: &[u8]) -> Proc {
         ),
         name: text(&k[243..260]),
         args: vec![],
-    }
+    })
 }
 
 /// Calls proc_pidinfo and returns how many bytes it wrote.
@@ -200,8 +202,8 @@ pub fn read(with_args: bool) -> Result<Reading, ReadError> {
     let tick = timebase();
     let table = table().map_err(|e| (e, "sysctl(KERN_PROC_ALL)"))?;
     let mut args = vec![0; ARGS_CAP];
-    let procs = table.as_chunks::<KINFO>().0.iter().map(|k| {
-        let mut p = from_kinfo(k);
+    let procs = table.as_chunks::<KINFO>().0.iter().filter_map(|k| {
+        let mut p = from_kinfo(k)?;
         add_usage(&mut p, tick);
         if with_args {
             let mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, p.pid as i32];
@@ -209,7 +211,7 @@ pub fn read(with_args: bool) -> Result<Reading, ReadError> {
                 p.args = split_args(&args[..n]);
             }
         }
-        p
+        Some(p)
     });
     Ok(Reading {
         procs: procs.collect(),
@@ -230,7 +232,8 @@ pub fn start_time(pid: u32) -> Option<Start> {
         i32::try_from(pid).ok()?,
     ];
     let mut k = [0; KINFO];
-    (sysctl(&mib, &mut k) == Ok(KINFO)).then(|| from_kinfo(&k).start)
+    let n = sysctl(&mib, &mut k).ok()?;
+    Some(from_kinfo(&k[..n])?.start)
 }
 
 fn path_at(b: &[u8], at: usize) -> Option<String> {

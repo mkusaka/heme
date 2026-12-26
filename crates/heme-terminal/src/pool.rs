@@ -4,10 +4,11 @@ use crate::cell::POOLED;
 pub(crate) const FNV_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
 pub(crate) const FNV_PRIME: u64 = 0x100_0000_01B3;
 
+#[derive(Clone)]
 pub(crate) struct Pool {
     pub bytes: Vec<u8>,
     /// Start and length in `bytes`.
-    spans: Vec<(u32, u32)>,
+    pub spans: Vec<(u32, u32)>,
     pub hashes: Vec<u64>,
     /// Open addressing by hash. Holds an index plus one, or zero.
     slots: Vec<u32>,
@@ -32,8 +33,9 @@ impl Pool {
 
     /// The text of a pooled glyph.
     pub fn text(&self, glyph: u32) -> &[u8] {
-        let (at, len) = self.spans[(glyph & !POOLED) as usize];
-        &self.bytes[at as usize..][..len as usize]
+        let span = self.spans.get((glyph & !POOLED) as usize);
+        let (at, len) = span.map_or((0, 0), |s| (s.0 as usize, s.1 as usize));
+        self.bytes.get(at..at + len).unwrap_or_default()
     }
 
     pub fn size_of(&self, index: usize) -> usize {

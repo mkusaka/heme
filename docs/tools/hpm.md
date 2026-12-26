@@ -57,15 +57,8 @@ Not ported, because the code they test was replaced:
 - "dscl output maps uids to names".
 - The four tests of `darwin_list_pids`.
 
-Ported without some of their checks:
-
-- "esc decodes valid UTF-8 and fails closed on invalid byte sequences": names become valid text when
-  they are read, so invalid bytes cannot reach the JSON writer.
-- "matches keeps exact ascii_lower_str semantics ...": needles with capitals are checked through
-  `arrange`, which lowers them as in Blood.
-- "run_tui config, NO_COLOR, ...": there is no configuration to check, and the message for a failed
-  first reading is not checked.
-- "a darwin kinfo_proc record decodes ...": the reader takes only whole records.
+In "run_tui config, NO_COLOR, ..." the four options of Blood's `tui_config` are fixed in
+`heme-terminal`, so the test checks what they turn on: the bytes that `Host::open` sends.
 
 Three tests are split into parts next to the code they check: the reused pid, the extreme numbers,
 and the refresh interval.

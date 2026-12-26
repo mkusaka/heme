@@ -20,11 +20,11 @@ struct Band {
 
 const SCROLL_COST: i64 = 20;
 const EDGE_SCROLL_COST: i64 = 8;
-const SGR_COST: i64 = 10;
+pub(crate) const SGR_COST: i64 = 10;
 /// Gain needed when no row moved whole.
 const UNHASHED_GAIN: i64 = 16;
 /// Every how many cells the first estimate looks.
-const SAMPLE: usize = 8;
+pub(crate) const SAMPLE: usize = 8;
 
 /// Space for the search, one entry per row.
 pub(crate) struct Scratch {
@@ -117,7 +117,7 @@ impl Grid {
     }
 
     /// Bytes to draw row `r` over front row `over`.
-    fn row_cost(&self, r: usize, over: Option<usize>, rep: bool) -> i64 {
+    pub(crate) fn row_cost(&self, r: usize, over: Option<usize>, rep: bool) -> i64 {
         let new = self.next_row(r);
         cost(new, over.map(|o| self.front_row(o)), blank_tail(new), rep)
     }
@@ -132,7 +132,7 @@ impl Grid {
     }
 
     /// Cells other than blanks that row `r` shares with front row `other`.
-    fn matches(&self, r: usize, other: usize) -> usize {
+    pub(crate) fn matches(&self, r: usize, other: usize) -> usize {
         let (new, old) = (self.next_row(r), self.front_row(other));
         let new = new.0.iter().zip(new.1);
         new.zip(old.0.iter().zip(old.1))
@@ -141,13 +141,13 @@ impl Grid {
     }
 
     /// Whether row `r` is exactly what front row `other` shows.
-    fn moved(&self, r: usize, other: usize) -> bool {
+    pub(crate) fn moved(&self, r: usize, other: usize) -> bool {
         self.hashes[other] != 0 && self.scratch.hashes[r] == self.hashes[other]
     }
 }
 
 /// Estimated gain of moving row `r` down and up by one.
-fn rough_row(g: &Grid, r: usize) -> (i64, i64) {
+pub(crate) fn rough_row(g: &Grid, r: usize) -> (i64, i64) {
     let new = g.next_row(r);
     let sample = |other: usize| -> i64 {
         let old = g.front_row(other);
@@ -169,7 +169,9 @@ fn rough_row(g: &Grid, r: usize) -> (i64, i64) {
 
 fn rough_pays(g: &Grid) -> bool {
     let (mut run_down, mut run_up) = (0, 0);
-    for r in g.damaged_rows() {
+    let mut next = g.next_damaged(0);
+    while let Some(r) = next {
+        next = g.next_damaged(r + 1);
         let (down, up) = rough_row(g, r);
         run_down = run_down.max(0) + down;
         run_up = run_up.max(0) + up;
@@ -322,6 +324,19 @@ fn is_edge_scroll(g: &Grid, e: &Encoder, b: Band) -> bool {
     !e.rows_clamped && g.rows < MAX_ROWS && b.top == 0 && b.bottom + 1 == g.rows
 }
 
+/// Whether scrolling the whole screen up by one row takes a line feed.
+#[cfg(test)]
+pub(crate) fn is_bottom_scroll(g: &Grid, e: &Encoder) -> bool {
+    let band = Band {
+        top: 0,
+        bottom: g.rows - 1,
+        by: 1,
+        up: true,
+        gain: 1,
+    };
+    is_edge_scroll(g, e, band)
+}
+
 fn write_scroll(g: &Grid, e: &mut Encoder, b: Band, out: &mut Vec<u8>) {
     if is_edge_scroll(g, e, b) {
         e.move_to(g, 0, if b.up { g.rows - 1 } else { 0 }, out);
@@ -368,20 +383,22 @@ impl Grid {
     }
 }
 
-struct Odds {
+pub(crate) struct Odds {
     /// A damaged row has the hash of exactly one front row.
-    moved: bool,
+    pub moved: bool,
     /// Three or more damaged rows are next to each other.
-    run: bool,
-    indexed: bool,
+    pub run: bool,
+    pub indexed: bool,
 }
 
 /// Hashes the damaged rows and looks for signs that something scrolled.
-fn odds(g: &mut Grid) -> Odds {
+pub(crate) fn odds(g: &mut Grid) -> Odds {
     let known = g.hashes.iter().any(|h| *h != 0);
     let (mut moved, mut indexed) = (false, false);
     let (mut run, mut longest, mut after) = (0, 0, 0);
-    for r in g.damaged_rows() {
+    let mut next = g.next_damaged(0);
+    while let Some(r) = next {
+        next = g.next_damaged(r + 1);
         run = if r == after { run + 1 } else { 1 };
         after = r + 1;
         longest = longest.max(run);
@@ -407,7 +424,7 @@ fn odds(g: &mut Grid) -> Odds {
 }
 
 /// The hashes of undamaged rows are those of the front.
-fn keep_hashes(g: &mut Grid) {
+pub(crate) fn keep_hashes(g: &mut Grid) {
     for r in 0..g.rows {
         if !g.is_damaged(r) {
             g.scratch.hashes[r] = g.hashes[r];
@@ -464,7 +481,7 @@ pub(crate) fn scroll_if_cheaper(
     out: &mut Vec<u8>,
     changed: usize,
 ) -> (bool, bool) {
-    if g.rows < 3 || changed < 3 {
+    if !e.hard_scroll || g.rows < 3 || changed < 3 {
         return (false, false);
     }
     let odds = odds(g);
@@ -475,6 +492,10 @@ pub(crate) fn scroll_if_cheaper(
     };
     if shift.is_none() && !(odds.run && rough_pays(g)) {
         return (true, false);
+    }
+    #[cfg(test)]
+    {
+        e.searches += 1;
     }
     if !odds.moved {
         keep_hashes(g);

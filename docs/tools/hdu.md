@@ -20,7 +20,7 @@ Port of `apps/bdu` 0.1.3. The walk is in [heme-walk](heme-walk.md) and the termi
 | Listing, Linux | `getdents64` + `statx(DONT_SYNC)` | same |
 | Parallelism | up to 32 workers with work stealing, after a chain of single directories on one | same |
 | Opening | relative to pinned parent descriptors | same |
-| Memory | a separate streaming summary for bounded views | one tree for every view. For bounded views, workers count files that cannot be shown without storing them |
+| Memory | bounded views stream into a summary, the others build an arena of 32-byte nodes | same |
 | Large flat directory, Linux | several threads `stat` one directory | same |
 
 `-L` uses one worker, as in Blood, because the set of visited targets depends on the order.
@@ -29,31 +29,30 @@ The browser scans on its own thread, so it paints before the scan starts and qui
 even if a system call hangs. Deleting opens each parent with `O_NOFOLLOW` and never follows a link.
 The terminal is restored on exit, on SIGINT, SIGTERM, SIGHUP, and SIGQUIT, and while suspended.
 
-Blood has two code paths for the same report, and they differ slightly. `View::summary` keeps the
-differences of its streaming path: entries that could not be statted are not rows, equal files are
-ordered by parent directory, and errors name the operand as typed.
-
 ## Port map
 
-"Not compared" means that the behaviour is the same, but that the data structures and algorithms have
-not been checked against Blood's one by one yet.
+Blood files are under `apps/bdu`, Heme files under `crates/heme-du/src`. The port keeps Blood's names,
+functions and flat namespace, so both can be read side by side. `u64` is `usize` throughout.
 
 | Blood | Heme | State | Note |
 |---|---|---|---|
-| `main.blood` | `main.rs`, `cli.rs` | not compared | `cli.rs` stands for the part of `pkg/cli` that parses options. |
-| `fmt.blood` | `fmt.rs` | not compared | |
-| `model.blood` | `tree.rs` | not compared | Arena of nodes, one name buffer, children as ranges. |
-| `hardlink.blood` | `tree.rs` | not compared | Lowest common directory of each inode. Blood also has a batch form for its summary. |
-| `scan.blood` | `scan.rs`, `sys.rs` | same | |
-| `scan/entries.blood` | `scan/worker.rs` | same | One classifier for every listing. Blood repeats it without the rarely used options for Linux. |
-| `scan/walk.blood` | `scan/worker.rs`, `scan/farm.rs` | same | The farm stats one huge directory on up to 8 threads. |
-| `scan/tree.blood` | `scan.rs` | same, except below | All seeds are walked in one round. Blood takes 128 at a time and starts its workers again for each round. |
-| `summary.blood` | `scan/worker.rs` (`hide`), `report.rs` | replaced | Blood keeps separate records for bounded views. Heme uses the same bound (the largest files of each worker) but feeds the tree, so one report serves both. Peak memory is lower than Blood's (see below). |
-| `sum_fast.blood` | none | missing | A second walker for `-s` on Linux only. Its results are the same. It is not ported yet, and there was no Linux machine to measure it on. |
-| `forest.blood` | `main.rs`, `tree.rs` (`dedupe`) | not compared | |
-| `report.blood` | `report.rs` | not compared | |
-| `ncdu.blood` | `ncdu.rs` | not compared | |
-| `view.blood`, `tui.blood` | `tui.rs` | same | |
+| `main.blood` | `app.rs`, `main.rs` | same | |
+| `fmt.blood` | `fmt.rs` | same | |
+| `model.blood` | `model.rs` | same | |
+| `hardlink.blood` | `hardlink.rs` | same | |
+| `scan.blood` | `scan.rs` | same | The slots of the progress line are an array, not eight structs of four. |
+| `scan/entries.blood` | `scan/entries.rs` | same | A second listing buffer, which Blood never uses, is left out. |
+| `scan/walk.blood` | `scan/walk.rs` | same | The code that Blood repeats for the peeled root and for a worker is one function. The threads of the stat farm are always real, so the guards for tasks that run inline are gone. |
+| `scan/tree.blood` | `scan/tree.rs` | same | |
+| `summary.blood` | `summary.rs` | same | |
+| `sum_fast.blood` | `sum_fast.rs` | same | Linux only. A frame owns its open directory instead of a raw number. |
+| `forest.blood` | `forest.rs` | same | |
+| `report.blood` | `report.rs` | same | |
+| `ncdu.blood` | `ncdu.rs` | same | |
+| `view.blood`, `tui.blood` | `view.rs`, `tui.rs` | same | |
+| `std/cli` (the parts used) | `args.rs`, `help.txt` | condensed | One table of options. The help page is a text file. |
+| `std/json` (the parts used) | `json.rs` | condensed | Reads one value at a time, as Blood's cursor does. |
+| `std/os`, `std/sys`, `std/path`, `std/sync`, `std/tasks`, `std/io` (the parts used) | `os.rs`, `sys.rs`, `path.rs`, `sync.rs`, `std_misc.rs` | replaced | Thin layers over `libc` and the standard library. Paths follow the POSIX rules only. |
 | `pkg/walk` | `heme-walk` | same | |
 | `pkg/terminal` | `heme-terminal` | same | |
 
@@ -61,39 +60,50 @@ not been checked against Blood's one by one yet.
 
 | Blood | Tests | Heme | Ported |
 |---|---|---|---|
-| `du_tests.blood` | 28 | | not started |
-| `du_scan_tests.blood` | 29 | | not started |
-| `du_cli_tests.blood` | 29 | | not started |
-| `report_parity_tests.blood` | 26 | | not started |
-| `sum_fast_tests.blood` | 14 | | not started |
-| `du_ncdu_tests.blood` | 11 | | not started |
-| `du_tui_tests.blood` | 11 | | not started |
-| `cli_path_fidelity_tests.blood` | 1 | | not started |
+| `du_tests.blood` | 28 | `tests/du.rs` | 28 |
+| `du_scan_tests.blood` | 29 | `tests/du_scan.rs` | 29 |
+| `du_cli_tests.blood` | 29 | `tests/du_cli.rs` | 29, one in part |
+| `report_parity_tests.blood` | 26 | `tests/report_parity.rs` | 26 |
+| `sum_fast_tests.blood` | 14 | `tests/sum_fast.rs` | 14 |
+| `du_ncdu_tests.blood` | 11 | `tests/du_ncdu.rs` | 11 |
+| `du_tui_tests.blood` | 11 | `tests/du_tui.rs` | 11 |
+| `cli_path_fidelity_tests.blood` | 1 | `tests/cli_path_fidelity.rs` | 1 |
+
+A test has the name of the original in lower case, with every other character as `_`. What differs:
+
+- "Windows drive roots, UNC roots, ..." only checks the POSIX half. Heme has no Windows path rules.
+- The lock-free stealing test counts an idle sibling by hand in Blood. Here a second worker really
+  waits, and gets one of the two jobs that are given away.
+- Tests with a limit of milliseconds accept the best of three runs, because other processes may take
+  the processor. The limits themselves are Blood's.
+- Two browser tests need a scan that ends before the event loop starts. Blood runs them with tasks
+  that end before their caller goes on; here a switch that only tests can set makes the loop wait.
+- Tests that return at once outside Linux do so here too: the farm, `sum_fast` and kernel file systems.
 
 The tests below were written for the port and do not replace these.
 
 ## Measurements
 
-macOS ARM64, the trees of `benchmarks/workloads/hdu.toml`, the lowest of 15 runs on a busy machine
-(load above 150). Millions of instructions, CPU ms, peak RSS MiB:
+macOS ARM64, the trees of `benchmarks/workloads/hdu.toml`, the lowest of 12 runs with one worker,
+because the count of instructions varies by a fifth with more on a busy machine (load above 100).
+Millions of instructions, CPU ms, peak RSS MiB:
 
 | Arguments | Blood | Heme |
 |---|---|---|
-| `-sk tree` | 2655 / 500 / 5.5 | 2645 / 450 / 4.5 |
-| `-k tree` | 2660 / 510 / 5.8 | 2654 / 510 / 4.6 |
-| `-0 tree` | 2809 / 470 / 21.8 | 2861 / 520 / 13.9 |
-| `-sk flat` | 1067 / 120 / 3.0 | 1065 / 120 / 2.0 |
-| `--no-tui tree` | 2657 / 490 / 5.8 | 2428 / 500 / 4.9 |
+| `-j1 -sk tree` | 2318 / 260 / 3.8 | 2311 / 260 / 2.8 |
+| `-j1 -k tree` | 2321 / 280 / 3.9 | 2314 / 270 / 3.0 |
+| `-j1 -0 tree` | 2476 / 300 / 19.7 | 2451 / 300 / 15.2 |
+| `-j1 --tree tree` | 2443 / 280 / 13.9 | 2420 / 280 / 12.2 |
+| `-j1 --json --by-ext tree` | 2347 / 290 / 3.9 | 2337 / 280 / 2.9 |
+| `-sk flat` | 1056 / 120 / 3.0 | 1054 / 120 / 2.0 |
 
-The CPU times are too noisy to tell a difference. `-0` needs 2 % more instructions; the cause has
-not been profiled.
+`sum_fast` only runs on Linux and has not been measured.
 
 ## Differences from Blood
 
 - The title in `--help` does not say "pure-Blood".
 - After `--help` or `--version`, Blood rejects an operand that is not UTF-8 if an unknown option
   comes before it. hdu prints the help or the version.
-- Totals above 2^64 bytes saturate at a different point. This needs an import with impossible sizes.
 - `--completions SHELL` prints the help page, as Blood does.
 - Windows is not supported.
 
@@ -106,8 +116,6 @@ not been profiled.
   Needs `HEME_BLOOD_BIN`.
 - `tests/tui.rs`: the browser on a pseudo-terminal, including a comparison with Blood of text and
   colours after every key of a scripted session, and of every byte for an imported tree.
-- `scan/farm.rs`: the threaded `stat` gives the same entries in the same order as one thread. The
-  test also runs on macOS, where the tool itself does not use the threads.
 - `tests/process.rs`: the cases of Blood's `manifests/bdu.json` (early close, interrupt, closed and
   full stdout, terminal), hard links, cycles, descriptor limits, long paths, and permissions.
 
@@ -115,4 +123,4 @@ not been profiled.
 
 - Behaviour on Linux. The crate and its tests type-check for `x86_64-unknown-linux-gnu`.
 - Bind mounts, `/proc` and `/sys` exclusion, firmlinks with `-x`, and dataless iCloud files.
-- The heartbeat line and the "slow" status, which need a directory that blocks for two seconds.
+- The heartbeat line and the "slow" status with a kernel that really blocks. The tests delay a hook.

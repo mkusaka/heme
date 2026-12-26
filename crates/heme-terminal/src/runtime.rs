@@ -11,13 +11,13 @@ const KITTY_ALL: u8 = 31;
 
 pub struct Runtime {
     pub grid: Grid,
-    encoder: Encoder,
+    pub(crate) encoder: Encoder,
     pub caps: Caps,
     pub modes: Modes,
-    keys: InputStream,
+    pub(crate) keys: InputStream,
     input: Vec<u8>,
     /// Ends of the parts of `input` that are not decoded yet, and whether each is a host report.
-    parts: Vec<(usize, bool)>,
+    pub(crate) parts: Vec<(usize, bool)>,
     /// The last size came from the terminal, which then sends all others too.
     inband: bool,
     resumed: bool,
@@ -68,8 +68,18 @@ impl Runtime {
         self.keys.deadline
     }
 
+    /// When to stop waiting for input in a wait that would end at `until`.
+    pub fn wait_deadline(&self, until: u64) -> u64 {
+        self.keys.wait_deadline(until)
+    }
+
     /// Decodes `bytes` after what was left over before.
     pub fn decode(&mut self, bytes: &[u8], report: bool, now: u64) -> Vec<Event> {
+        self.append(bytes, report);
+        self.drain(now)
+    }
+
+    pub(crate) fn append(&mut self, bytes: &[u8], report: bool) {
         let before = self.input.len();
         self.keys.compact(&mut self.input);
         let dropped = before - self.input.len();
@@ -88,6 +98,9 @@ impl Runtime {
                 _ => self.parts.push((self.input.len(), report)),
             }
         }
+    }
+
+    pub(crate) fn drain(&mut self, now: u64) -> Vec<Event> {
         let mut parts = std::mem::take(&mut self.parts);
         if parts.last().is_none_or(|p| p.0 < self.input.len()) {
             parts.push((self.input.len(), false));

@@ -102,9 +102,14 @@ fn matches(r: &Row, needle: &str) -> bool {
         }
     };
     let is_pid = !needle.starts_with(['0', '+']) || needle == "0";
-    needle.is_empty()
-        || is_pid && needle.parse() == Ok(r.p.pid)
-        || contains(&r.p.name, needle)
+    if needle.is_empty() || is_pid && needle.parse() == Ok(r.p.pid) {
+        return true;
+    }
+    // The text is lowered and the needle is not, so a capital in it is found nowhere.
+    if needle.bytes().any(|b| b.is_ascii_uppercase()) {
+        return false;
+    }
+    contains(&r.p.name, needle)
         || if r.p.args.is_empty() {
             // Shown as the name in brackets.
             named()

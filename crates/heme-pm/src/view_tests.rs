@@ -347,13 +347,13 @@ fn matches_keeps_exact_ascii_lowercase_semantics_with_zero_heap_allocation() {
     ];
     for r in &rows {
         for needle in needles {
-            // A needle is lowered before it gets here, so capitals never match.
             let want = naive_matches(r, needle);
             let got = without_allocating(|| matches(r, needle));
-            let lowered = needle == needle.to_ascii_lowercase();
-            assert!(!lowered || got == want, "{needle:?} in {:?}", r.p.name);
+            assert_eq!(got, want, "{needle:?} in {:?}", r.p.name);
+            assert_eq!(matches(r, needle), want);
         }
     }
+    assert!(!matches(&rows[1], "BUILD"));
     assert!(matches(&rows[1], "build"));
     let hits = |f| order(&rows, &filtered(f, view(Sort::Pid)));
     assert_eq!(hits("BUILD"), [33]);

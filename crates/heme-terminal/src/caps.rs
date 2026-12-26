@@ -79,7 +79,7 @@ impl Kind {
     }
 
     /// Terminals known to draw octants and to repeat a character on request.
-    fn is_modern(self) -> bool {
+    pub(crate) fn is_modern(self) -> bool {
         matches!(
             self,
             Kind::Ghostty | Kind::Libghostty | Kind::Kitty | Kind::WezTerm
@@ -131,18 +131,18 @@ pub struct Caps {
     /// Loses track of the cursor after characters outside ASCII.
     pub explicit_pos: bool,
     pub width_method: WidthMethod,
-    mux: Mux,
+    pub(crate) mux: Mux,
     pub kind: Kind,
-    version: (u16, u16),
+    pub(crate) version: (u16, u16),
     /// The terminal named itself, so the environment no longer counts.
     named_itself: bool,
     remote: bool,
-    in_screen: bool,
+    pub(crate) in_screen: bool,
     tmux_inside: bool,
     wcwidth_hint: bool,
     grapheme_hint: bool,
     /// Reply to the question about mode 2027, grapheme clustering.
-    mode_2027: Option<u8>,
+    pub(crate) mode_2027: Option<u8>,
     force_width: Option<WidthMethod>,
     force_truecolor: bool,
 }
@@ -423,7 +423,7 @@ impl Lab {
     }
 }
 
-fn palette_rgb(index: u32) -> u32 {
+pub(crate) fn palette_rgb(index: u32) -> u32 {
     const ANSI: [u32; 16] = [
         0, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0, 0x808080,
         0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,

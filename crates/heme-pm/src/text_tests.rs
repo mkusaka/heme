@@ -44,16 +44,33 @@ fn user_names_and_ages_fit_their_columns() {
     assert_eq!(age(200 * 86400), "200d");
 }
 
-/// Names become valid text when they are read, so Blood's cases of invalid bytes do not reach
-/// this function.
 #[test]
-fn json_strings_escape_hazards_and_keep_other_text() {
+fn json_strings_decode_valid_utf8_and_fail_closed_on_invalid_byte_sequences() {
     let mut s = String::new();
     json_string(&mut s, "a\"b\\c\n\t\r\0\x1b\u{7f}\u{9b}\u{202e}é✓🚀");
     let want = "\"a\\\"b\\\\c\\n\\t\\r\\u0000\\u001b\\u007f\\u009b\\u202eé✓🚀\"";
     assert_eq!(s, want);
-    let mut s = String::new();
-    json_string(&mut s, "\u{fffd}\"");
-    let parsed: String = serde_json::from_str(&s).unwrap();
+
+    let json = |b: &[u8]| {
+        let mut s = String::new();
+        json_bytes(&mut s, b);
+        s
+    };
+    // A lone continuation, cut sequences, overlong ones, a surrogate, one out of range, 0xFF.
+    assert_eq!(json(&[0x80]), r#""\ufffd""#);
+    assert_eq!(json(&[0xC3]), r#""\ufffd""#);
+    assert_eq!(json(&[0xE2, 0x82]), r#""\ufffd\ufffd""#);
+    assert_eq!(json(&[0xC0, 0xAF]), r#""\ufffd\ufffd""#);
+    assert_eq!(json(&[0xE0, 0x80, 0xAF]), r#""\ufffd\ufffd\ufffd""#);
+    assert_eq!(json(&[0xED, 0xA0, 0x80]), r#""\ufffd\ufffd\ufffd""#);
+    assert_eq!(
+        json(&[0xF4, 0x90, 0x80, 0x80]),
+        r#""\ufffd\ufffd\ufffd\ufffd""#
+    );
+    assert_eq!(json(&[0xFF]), r#""\ufffd""#);
+    // A cut sequence must not swallow the quote after it.
+    let trailing = json(&[0xC3, 0x22]);
+    assert_eq!(trailing, r#""\ufffd\"""#);
+    let parsed: String = serde_json::from_str(&trailing).unwrap();
     assert_eq!(parsed, "\u{fffd}\"");
 }

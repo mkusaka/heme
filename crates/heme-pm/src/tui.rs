@@ -886,12 +886,14 @@ fn report_signal(pid: u32, name: &str, choice: usize, sent: Result<(), i32>) -> 
 }
 
 /// The parts of the system that a session changes or asks about one process.
-struct Ops {
+pub struct Ops {
+    read: fn(bool) -> Result<Reading, ReadError>,
     start_time: fn(u32) -> Option<Start>,
     signal: fn(u32, libc::c_int) -> Result<(), i32>,
 }
 
-const LIVE: Ops = Ops {
+pub const LIVE: Ops = Ops {
+    read: sys::read,
     start_time: sys::start_time,
     signal: sys::signal,
 };
@@ -1028,9 +1030,9 @@ impl Ui {
 }
 
 /// Runs the list until the user quits, with a new reading every `interval` milliseconds.
-pub fn run(view: View, interval: u64) -> Result<(), Fail> {
+pub fn run(view: View, interval: u64, ops: &Ops) -> Result<(), Fail> {
     let mut users = Users::load();
-    let mut prev = sys::read(true).map_err(Fail::Read)?;
+    let mut prev = (ops.read)(true).map_err(Fail::Read)?;
     let mut host = Host::open().map_err(|_| Fail::NoTerminal)?;
     let var = |k: &str| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned());
     let mut s = Session::new(view, host.size(), var);
@@ -1051,16 +1053,15 @@ pub fn run(view: View, interval: u64) -> Result<(), Fail> {
             }
         }
         if host.now() >= due {
-            s.ui.refresh(&mut prev, sys::read(true), &mut users);
+            s.ui.refresh(&mut prev, (ops.read)(true), &mut users);
             due = next_read(host.now(), interval);
             s.dirty = true;
             continue;
         }
         let keys = s.rt.deadline();
-        let until = if keys != 0 { keys.min(due) } else { due };
         host.sync_deadline(keys);
         let mut buf = [0; 256];
-        let (n, report) = match host.read(until, &mut buf) {
+        let (n, report) = match host.read(s.rt.wait_deadline(due), &mut buf) {
             Input::Bytes(n) => (n, false),
             Input::Report(n) => (n, true),
             Input::Timeout => (0, false),
@@ -1068,7 +1069,7 @@ pub fn run(view: View, interval: u64) -> Result<(), Fail> {
         };
         let now = host.now();
         for event in s.rt.decode(&buf[..n], report, now) {
-            if s.step(event, now, &mut due, &LIVE) {
+            if s.step(event, now, &mut due, ops) {
                 return Ok(());
             }
         }

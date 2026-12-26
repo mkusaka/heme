@@ -201,9 +201,24 @@ fn print(s: &str) -> u8 {
     code
 }
 
-fn read_failed((code, what): ReadError) -> u8 {
-    eprintln!("hpm: {what}: {}", sys::strerror(code));
+fn read_error((code, what): ReadError) -> String {
+    format!("hpm: {what}: {}", sys::strerror(code))
+}
+
+fn read_failed(e: ReadError) -> u8 {
+    eprintln!("{}", read_error(e));
     1
+}
+
+/// Runs the interactive view. A failure is the exit code and the message.
+fn run_tui(view: View, interval: u64, ops: &tui::Ops) -> Result<(), (u8, String)> {
+    tui::run(view, interval, ops).map_err(|e| match e {
+        tui::Fail::Read(e) => (1, read_error(e)),
+        tui::Fail::NoTerminal => {
+            let what = "the interactive view needs a terminal; try --once or --json";
+            (2, format!("hpm: {what}"))
+        }
+    })
 }
 
 /// A snapshot of the second reading, with rates since the first.
@@ -251,12 +266,11 @@ fn run(args: &[String]) -> u8 {
     if !interactive {
         return run_snapshot(&p.view, p.out == Output::Json).unwrap_or_else(read_failed);
     }
-    match tui::run(p.view, p.interval) {
+    match run_tui(p.view, p.interval, &tui::LIVE) {
         Ok(()) => 0,
-        Err(tui::Fail::Read(e)) => read_failed(e),
-        Err(tui::Fail::NoTerminal) => {
-            eprintln!("hpm: the interactive view needs a terminal; try --once or --json");
-            2
+        Err((code, message)) => {
+            eprintln!("{message}");
+            code
         }
     }
 }

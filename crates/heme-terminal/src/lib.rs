@@ -17,3 +17,6 @@ pub mod sanitize;
 mod scroll;
 mod tables;
 pub mod text;
+
+#[cfg(test)]
+mod tests;

@@ -334,6 +334,7 @@ dependencies = [
  "heme-terminal",
  "heme-walk",
  "libc",
+ "memchr",
  "tempfile",
  "vt100",
 ]

@@ -24,13 +24,33 @@ pub enum Input {
 
 /// An open terminal. Dropping it restores everything.
 pub struct Host {
-    active: bool,
-    resized: bool,
-    resumed: bool,
+    pub(crate) active: bool,
+    pub(crate) resized: bool,
+    pub(crate) resumed: bool,
     /// Follows the input to know where a report may go.
-    frames: InputStream,
-    pending: Vec<u8>,
+    pub(crate) frames: InputStream,
+    pub(crate) pending: Vec<u8>,
+    /// Set by `over`, which does not start a session that has to end.
+    #[cfg(test)]
+    turn: Option<crate::tests::support::Turn>,
 }
+
+/// What `Host::open` turns on, each with what turns it off again: the alternate screen, a hidden
+/// cursor, focus reports, bracketed paste, the mouse in SGR coordinates, and size reports.
+pub const ENTER: [(&[u8], &[u8]); 7] = [
+    (b"\x1b[?1049h", b"\x1b[r\x1b[?1049l"),
+    (b"\x1b[?25l", b"\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h"),
+    (b"\x1b[?1004h", b"\x1b[?1004l"),
+    (b"\x1b[?2004h", b"\x1b[?2004l"),
+    (b"\x1b[?1003h", b"\x1b[?1003l"),
+    (b"\x1b[?1006h", b"\x1b[?1006l"),
+    (b"\x1b[?2048h", b"\x1b[?2048l"),
+];
+
+/// What `Host::open` asks: 24-bit colour, version, background, and then the modes and the Kitty
+/// keyboard.
+pub const PROBES: &[u8] = b"\x1bP+q524742\x1b\\\x1b[>q\x1b]11;?\x1b\\\x1b[?2031$p\x1b[?2027$p\
+    \x1b[?1016$p\x1b[?2026$p\x1b[?u\x1b[c";
 
 impl Host {
     /// Takes over the terminal and asks it what it can do. Fails with an errno.
@@ -42,23 +62,27 @@ impl Host {
             resumed: false,
             frames: InputStream::new(),
             pending: vec![],
+            #[cfg(test)]
+            turn: None,
         };
-        let steps: [(&[u8], &[u8]); 7] = [
-            (b"\x1b[?1049h", b"\x1b[r\x1b[?1049l"),
-            (b"\x1b[?25l", b"\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h"),
-            (b"\x1b[?1004h", b"\x1b[?1004l"),
-            (b"\x1b[?2004h", b"\x1b[?2004l"),
-            (b"\x1b[?1003h", b"\x1b[?1003l"),
-            (b"\x1b[?1006h", b"\x1b[?1006l"),
-            (b"\x1b[?2048h", b"\x1b[?2048l"),
-        ];
-        // 24-bit colour, version, background, and then the modes and the Kitty keyboard.
-        let ask = b"\x1bP+q524742\x1b\\\x1b[>q\x1b]11;?\x1b\\\x1b[?2031$p\x1b[?2027$p\
-            \x1b[?1016$p\x1b[?2026$p\x1b[?u\x1b[c";
-        if steps.iter().all(|(on, off)| exit::step(on, off)) && exit::write_bounded(ask) {
+        if ENTER.iter().all(|(on, off)| exit::step(on, off)) && exit::write_bounded(PROBES) {
             Ok(host)
         } else {
             Err(exit::errno())
+        }
+    }
+
+    /// A host over descriptors that need not be a terminal.
+    #[cfg(test)]
+    pub(crate) fn over(input: i32, output: i32) -> Host {
+        exit::FDS.set((input, output));
+        Host {
+            active: true,
+            resized: false,
+            resumed: false,
+            frames: InputStream::new(),
+            pending: vec![],
+            turn: Some(crate::tests::support::Turn::take()),
         }
     }
 
@@ -74,6 +98,10 @@ impl Host {
     /// Restores the terminal.
     pub fn close(&mut self) {
         if std::mem::take(&mut self.active) {
+            #[cfg(test)]
+            if self.turn.is_some() {
+                return;
+            }
             exit::leave();
         }
     }
@@ -87,31 +115,31 @@ impl Host {
     }
 
     /// Something in the input is unfinished, so a report would cut through it.
-    fn is_inside(&self) -> bool {
+    pub(crate) fn is_inside(&self) -> bool {
         let d = &self.frames.decoder;
         !d.is_idle() || d.at < self.pending.len()
     }
 
     /// Whether the input so far is part of a string or paste whatever follows.
-    fn is_committed(&self) -> bool {
+    pub(crate) fn is_committed(&self) -> bool {
         let seen = self.frames.observed.min(self.pending.len());
         self.frames.decoder.mode.deadline() != 0
             || seen > 0 && self.frames.has_promotable(&self.pending[..seen])
     }
 
-    fn follow(&mut self, now: u64) {
+    pub(crate) fn follow(&mut self, now: u64) {
         while self.frames.decode(&self.pending, now, false).is_some() {}
         self.frames.decoder.drop_paste(&self.pending);
         self.frames.compact(&mut self.pending);
     }
 
-    fn expire(&mut self, now: u64) {
+    pub(crate) fn expire(&mut self, now: u64) {
         if self.is_inside() || self.frames.deadline != 0 {
             self.follow(now);
         }
     }
 
-    fn note_input(&mut self, b: &[u8]) {
+    pub(crate) fn note_input(&mut self, b: &[u8], now: u64) {
         let idle = |h: &Host| h.pending.is_empty() && h.frames.decoder.saved.is_empty();
         let plain = !b.contains(&0x1B) && b.last().is_some_and(u8::is_ascii);
         if plain
@@ -122,7 +150,6 @@ impl Host {
         {
             return;
         }
-        let now = now();
         let mut rest = b;
         while !rest.is_empty() {
             if idle(self) && self.frames.decoder.in_paste(now) {
@@ -154,7 +181,7 @@ impl Host {
     }
 
     /// When a report that waits for the end of a sequence stops waiting, or zero.
-    fn report_deadline(&self) -> u64 {
+    pub(crate) fn report_deadline(&self) -> u64 {
         match self.frames.decoder.paste_deadline() {
             Some(d) => d.saturating_add(PASTE_SLACK),
             None if self.is_inside() => self.frames.deadline,
@@ -162,8 +189,19 @@ impl Host {
         }
     }
 
+    /// When to look at the time again in a wait until `deadline`, which is zero when it has no
+    /// limit.
+    pub(crate) fn effective_deadline(&self, deadline: u64) -> u64 {
+        let due = self.report_deadline();
+        if (self.resized || self.resumed) && due != 0 && (deadline == 0 || due < deadline) {
+            due
+        } else {
+            deadline
+        }
+    }
+
     /// Whether to go on waiting although the time is over.
-    fn goes_on(&mut self, deadline: u64, waiting: bool, now: u64) -> bool {
+    pub(crate) fn goes_on(&mut self, deadline: u64, waiting: bool, now: u64) -> bool {
         let was_key = self.frames.decoder.mode.deadline() == 0;
         let due = |h: &Host| if h.is_inside() { h.frames.deadline } else { 0 };
         let before = due(self);
@@ -193,7 +231,7 @@ impl Host {
         }
         loop {
             let waiting = self.resized || self.resumed;
-            let due = self.report_deadline();
+            let until = self.effective_deadline(deadline);
             let mut input = false;
             if self.is_committed() {
                 self.expire(now());
@@ -211,11 +249,6 @@ impl Host {
                 return self.report(out);
             }
             if !input {
-                let until = if waiting && due != 0 && (deadline == 0 || due < deadline) {
-                    due
-                } else {
-                    deadline
-                };
                 let Ok(ready) = exit::wait(until) else {
                     self.close();
                     return Input::Closed;
@@ -239,7 +272,7 @@ impl Host {
             }
             match exit::read(out) {
                 Ok(n) if n > 0 => {
-                    self.note_input(&out[..n]);
+                    self.note_input(&out[..n], now());
                     return Input::Bytes(n);
                 }
                 Err(libc::EINTR) => {}
@@ -264,22 +297,22 @@ impl Drop for Host {
     }
 }
 
-const KITTY: u8 = 1;
-const PIXELS: u8 = 2;
-const THEME: u8 = 4;
-const UNICODE: u8 = 16;
+pub(crate) const KITTY: u8 = 1;
+pub(crate) const PIXELS: u8 = 2;
+pub(crate) const THEME: u8 = 4;
+pub(crate) const UNICODE: u8 = 16;
 
 /// Optional modes. Each is turned on once the terminal says that it knows it, unless it was on
 /// before.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Modes {
-    want: u8,
-    on: u8,
-    preexisting: u8,
-    tried: u8,
+    pub(crate) want: u8,
+    pub(crate) on: u8,
+    pub(crate) preexisting: u8,
+    pub(crate) tried: u8,
     /// Flags of the Kitty keyboard protocol to ask for, or zero.
     pub kitty: u8,
-    pixels_ok: bool,
+    pub(crate) pixels_ok: bool,
 }
 
 impl Modes {

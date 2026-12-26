@@ -282,6 +282,7 @@ fn a_picker_whose_pid_now_names_a_newer_process_refuses_with_y_too() {
 
 /// A system where every signal is refused, to tell one that was tried from one that was not.
 const FAKE: Ops = Ops {
+    read: |_| Err((libc::EIO, "fake")),
     start_time: |pid| match pid {
         32 => Some((400, 0)),
         33 => Some((400, 250_000)),
@@ -475,6 +476,12 @@ fn size(cols: usize, rows: usize) -> Event {
 
 #[test]
 fn a_session_keeps_no_color_routes_events_fetches_details_and_survives_a_failed_reading() {
+    // Blood's four options are fixed here: the alternate screen, the mouse, the Kitty keyboard, and
+    // the questions to the terminal.
+    let turns_on = |b: &[u8]| heme_terminal::host::ENTER.iter().any(|e| e.0 == b);
+    assert!(turns_on(b"\x1b[?1049h") && turns_on(b"\x1b[?1003h") && turns_on(b"\x1b[?1006h"));
+    assert!(heme_terminal::host::PROBES.ends_with(b"\x1b[?u\x1b[c"));
+
     // NO_COLOR wins over every later answer of the terminal.
     let vars = [
         ("NO_COLOR", "1"),
@@ -497,7 +504,7 @@ fn a_session_keeps_no_color_routes_events_fetches_details_and_survives_a_failed_
 
     let vars = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")];
     let mut s = session(&vars, (80, 24, 0, 0));
-    assert!(!s.ui.pal.mono);
+    assert!(!s.ui.pal.mono && s.rt.modes.kitty != 0);
     s.ui.set_rows(sample(), TOTALS, None);
     let mut due = 999;
     for e in s.rt.decode(b"\x1b[?2026;2$y", false, 10) {
@@ -549,6 +556,11 @@ fn a_session_keeps_no_color_routes_events_fetches_details_and_survives_a_failed_
     s.ui.refresh(&mut prev, Err((libc::EIO, "fake")), &mut Users::of(&[]));
     assert_eq!(s.ui.status, Some(("read failed: fake".into(), true)));
     assert!(s.step(code('q' as u32, 0), 501, &mut other, &FAKE));
+
+    // The first reading comes before the terminal is opened.
+    let (code, message) = crate::run_tui(view(Sort::Cpu), 1500, &FAKE).unwrap_err();
+    assert_eq!(code, 1);
+    assert!(message.starts_with("hpm: fake:"), "{message}");
 }
 
 #[test]
@@ -621,6 +633,7 @@ fn signal_confirmation_is_refused_when_the_window_cannot_show_signal_and_target(
     s.ui.set_rows(sample(), TOTALS, None);
     let mut due = 999;
     let never = Ops {
+        read: FAKE.read,
         start_time: |_| panic!("the system was asked"),
         signal: |_, _| panic!("a signal was sent"),
     };

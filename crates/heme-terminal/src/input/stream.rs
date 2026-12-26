@@ -4,7 +4,7 @@ use super::replies::{self, Lead, lead};
 use super::*;
 
 /// Most bytes of an unfinished key that are kept aside while something else interrupts it.
-const MAX_SAVED: usize = 256;
+pub(crate) const MAX_SAVED: usize = 256;
 /// Longest reply that is understood.
 const MAX_REPLY: usize = 128;
 const PASTE_END: &[u8] = b"\x1b[201~";
@@ -55,6 +55,40 @@ impl Mode {
     }
 }
 
+/// At most `N` items in place, so that decoding never allocates. Items beyond that are dropped.
+#[derive(Clone, Copy)]
+pub(crate) struct Few<T, const N: usize> {
+    items: [T; N],
+    len: usize,
+}
+
+impl<T: Copy + Default, const N: usize> Few<T, N> {
+    pub fn new() -> Few<T, N> {
+        Few {
+            items: [T::default(); N],
+            len: 0,
+        }
+    }
+
+    pub fn extend(&mut self, more: &[T]) {
+        let n = more.len().min(N - self.len);
+        self.items[self.len..self.len + n].copy_from_slice(&more[..n]);
+        self.len += n;
+    }
+
+    pub fn drop_first(&mut self, n: usize) {
+        self.items.copy_within(n..self.len, 0);
+        self.len -= n;
+    }
+}
+
+impl<T, const N: usize> std::ops::Deref for Few<T, N> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        &self.items[..self.len]
+    }
+}
+
 /// Position in a buffer that the caller appends to.
 pub(crate) struct Decoder {
     /// Everything before this has been decoded.
@@ -66,14 +100,14 @@ pub(crate) struct Decoder {
     pub overflow: bool,
     /// The last byte of the string was an escape.
     escaped: bool,
-    pub saved: Vec<u8>,
+    pub saved: Few<u8, MAX_SAVED>,
     pub form: Form,
     /// Further characters that one key typed.
-    text: std::collections::VecDeque<u32>,
+    pub text: Few<u32, { MAX_CSI / 2 }>,
     text_mods: u8,
     text_kind: KeyKind,
     /// Whether the cell size came from the system or from the terminal.
-    cell_from_host: bool,
+    pub cell_from_host: bool,
     /// The last host report also said that the process was suspended.
     pub resumed: bool,
 }
@@ -93,16 +127,16 @@ pub(crate) fn paste_tail(b: &[u8], body: usize) -> usize {
 }
 
 impl Decoder {
-    fn new() -> Decoder {
+    pub fn new() -> Decoder {
         Decoder {
             at: 0,
             scan: 0,
             mode: Mode::Key,
             overflow: false,
             escaped: false,
-            saved: vec![],
+            saved: Few::new(),
             form: Form::default(),
-            text: Default::default(),
+            text: Few::new(),
             text_mods: 0,
             text_kind: KeyKind::Press,
             cell_from_host: false,
@@ -147,6 +181,18 @@ impl Decoder {
         }
     }
 
+    /// Drops the bytes that have been decoded and returns how many.
+    pub fn compact(&mut self, b: &mut Vec<u8>) -> usize {
+        let n = std::mem::take(&mut self.at).min(b.len());
+        b.drain(..n);
+        self.scan = self.scan.saturating_sub(n);
+        if let Mode::Paste { body, seen, .. } = &mut self.mode {
+            *body = body.saturating_sub(n);
+            *seen = seen.saturating_sub(n);
+        }
+        n
+    }
+
     pub fn has_text(&self) -> bool {
         !self.text.is_empty()
     }
@@ -172,7 +218,7 @@ impl Decoder {
         }
     }
 
-    fn paste(&mut self, b: &[u8], body: usize, deadline: u64, last: bool) -> Option<Event> {
+    pub fn paste(&mut self, b: &[u8], body: usize, deadline: u64, last: bool) -> Option<Event> {
         let mut i = self.scan.max(body);
         let stop = loop {
             let stops: &[u8] = if self.overflow { b"\x1b" } else { b"\x03\x1b" };
@@ -282,13 +328,14 @@ impl Decoder {
     }
 
     /// Decodes a key from the bytes set aside and then `tail`.
-    fn step(&self, tail: &[u8], last: bool, host: bool) -> Option<(Step, usize)> {
-        let joined;
+    pub fn step(&self, tail: &[u8], last: bool, host: bool) -> Option<(Step, usize)> {
+        let mut joined;
         let b = if self.saved.is_empty() {
             tail
         } else {
-            let room = MAX_SAVED + 1 - self.saved.len();
-            joined = [&self.saved[..], &tail[..tail.len().min(room)]].concat();
+            joined = Few::<u8, { MAX_SAVED + 1 }>::new();
+            joined.extend(&self.saved);
+            joined.extend(tail);
             &joined
         };
         match b.first() {
@@ -298,10 +345,10 @@ impl Decoder {
         }
     }
 
-    fn take(&mut self, b: &[u8], step: Step, len: usize, x: &Pass) -> Option<Event> {
+    pub fn take(&mut self, b: &[u8], step: Step, len: usize, x: &Pass) -> Option<Event> {
         let base = self.at;
         let saved = self.saved.len();
-        self.saved.drain(..len.min(saved));
+        self.saved.drop_first(len.min(saved));
         let end = base + len.saturating_sub(saved);
         if let Step::PasteStart = step {
             // The marker counts as part of a paste that turns out to be too long.
@@ -328,7 +375,7 @@ impl Decoder {
     /// A reply or report starts at `at`, perhaps inside a key whose bytes are set aside.
     fn interrupt(&mut self, b: &[u8], at: usize, lead: Lead, x: &Pass) -> Option<Event> {
         if at > self.at && self.saved.len() + at - self.at <= MAX_SAVED {
-            self.saved.extend_from_slice(&b[self.at..at]);
+            self.saved.extend(&b[self.at..at]);
         }
         self.at = at;
         match lead {
@@ -375,7 +422,7 @@ impl Decoder {
     }
 
     /// Gives up on a string or paste whose time is over.
-    fn expire(&mut self, now: u64) {
+    pub fn expire(&mut self, now: u64) {
         let deadline = self.mode.deadline();
         match self.mode {
             Mode::Key => {}
@@ -388,7 +435,8 @@ impl Decoder {
     /// The next event in `b`. `last` means that no more bytes are expected soon.
     pub fn next(&mut self, b: &[u8], last: bool, now: u64, host: bool) -> Option<Event> {
         self.resumed = false;
-        if let Some(code) = self.text.pop_front() {
+        if let Some(code) = self.text.first().copied() {
+            self.text.drop_first(1);
             return Some(Event::Key {
                 code,
                 mods: self.text_mods,
@@ -409,13 +457,15 @@ impl Decoder {
             }
         }
         self.expire(now);
+        // The caller may have put a shorter buffer in place.
+        self.at = self.at.min(b.len());
         let x = Pass {
             last,
             now,
             host,
             drain_deadline: self.mode.deadline(),
         };
-        let (start, saved) = (self.at, self.saved.clone());
+        let (start, saved) = (self.at, self.saved);
         let event = match self.mode {
             Mode::Key => self.key(b, &x),
             Mode::String { reply, .. } => self.string(b, reply),
@@ -429,13 +479,16 @@ impl Decoder {
             && b[self.at - 1] == b'u'
         {
             (self.text_mods, self.text_kind) = (mods, kind);
-            self.queue_text(&[&saved[..], &b[start..self.at]].concat());
+            let mut all = Few::<u8, { MAX_SAVED + 1 }>::new();
+            all.extend(&saved);
+            all.extend(&b[start..self.at]);
+            self.queue_text(&all);
         }
         event
     }
 
     /// Queues the characters after the first that a Kitty key event typed.
-    fn queue_text(&mut self, b: &[u8]) {
+    pub fn queue_text(&mut self, b: &[u8]) {
         let body = &b[..b.len() - 1];
         let Some(text) = body.split(|c| *c == b';').nth(2) else {
             return;
@@ -449,8 +502,8 @@ impl Decoder {
                     v * 10 + (d - b'0') as u64
                 }
             });
-            if is_text(c) && self.text.len() < MAX_CSI / 2 {
-                self.text.push_back(c as u32);
+            if is_text(c) {
+                self.text.extend(&[c as u32]);
             }
         }
     }
@@ -505,11 +558,11 @@ impl Decoder {
 }
 
 /// How the input is read in one step.
-struct Pass {
-    last: bool,
-    now: u64,
-    host: bool,
-    drain_deadline: u64,
+pub(crate) struct Pass {
+    pub last: bool,
+    pub now: u64,
+    pub host: bool,
+    pub drain_deadline: u64,
 }
 
 /// A decoder with the time at which it gives up waiting.
@@ -665,6 +718,15 @@ impl InputStream {
         event
     }
 
+    /// When to stop waiting for input in a wait that would end at `until`, or never when both
+    /// are zero.
+    pub fn wait_deadline(&self, until: u64) -> u64 {
+        match (self.deadline, until) {
+            (0, t) | (t, 0) => t,
+            (a, b) => a.min(b),
+        }
+    }
+
     /// Records a resize that the system reported.
     pub(crate) fn note_size(&mut self, event: Event) {
         self.decoder.learn(event);
@@ -672,14 +734,7 @@ impl InputStream {
 
     /// Drops the bytes that have been decoded.
     pub fn compact(&mut self, b: &mut Vec<u8>) {
-        let d = &mut self.decoder;
-        let n = std::mem::take(&mut d.at).min(b.len());
-        b.drain(..n);
-        d.scan = d.scan.saturating_sub(n);
-        if let Mode::Paste { body, seen, .. } = &mut d.mode {
-            *body = body.saturating_sub(n);
-            *seen = seen.saturating_sub(n);
-        }
+        let n = self.decoder.compact(b);
         self.observed = self.observed.saturating_sub(n).min(b.len());
     }
 }

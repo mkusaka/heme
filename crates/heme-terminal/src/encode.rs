@@ -2,7 +2,7 @@
 //! shorter of a style change and a reset, and erase and repeat commands for runs.
 use crate::caps::{Caps, Depth, Palette};
 use crate::cell::*;
-use crate::grid::Grid;
+use crate::grid::{Grid, Hashes};
 use crate::scroll::scroll_if_cheaper;
 
 const SYNC: u32 = 2026;
@@ -15,16 +15,21 @@ pub struct Encoder {
     pub bce: bool,
     pub explicit_pos: bool,
     pub depth: Depth,
+    /// The terminal may scroll a band of rows itself.
+    pub hard_scroll: bool,
+    /// How often a scroll was searched for.
+    #[cfg(test)]
+    pub searches: usize,
     /// The terminal has more rows than the grid, so its last row is not the grid's.
     pub rows_clamped: bool,
     palette: Palette,
     drew: bool,
     redraw: bool,
     /// Attributes and colours, or `None` when unknown.
-    pen: Option<(u16, u64)>,
+    pub(crate) pen: Option<(u16, u64)>,
     /// Column and row, or `None` when unknown.
     pub(crate) position: Option<(usize, usize)>,
-    cursor_hidden: bool,
+    pub(crate) cursor_hidden: bool,
 }
 
 /// Appends a decimal number.
@@ -44,12 +49,12 @@ pub(crate) fn csi(out: &mut Vec<u8>, n: usize, end: u8) {
     out.push(end);
 }
 
-fn digits(n: usize) -> usize {
+pub(crate) fn digits(n: usize) -> usize {
     n.checked_ilog10().map_or(1, |d| d as usize + 1)
 }
 
 /// Length of what `csi` writes.
-fn csi_len(n: usize) -> usize {
+pub(crate) fn csi_len(n: usize) -> usize {
     if n == 1 { 3 } else { 3 + digits(n) }
 }
 
@@ -165,6 +170,9 @@ impl Encoder {
             bce: true,
             explicit_pos: false,
             depth: Depth::True,
+            hard_scroll: true,
+            #[cfg(test)]
+            searches: 0,
             rows_clamped: false,
             palette: Palette::new(),
             drew: false,
@@ -236,6 +244,7 @@ impl Encoder {
         for (bit, code) in [
             (BOLD, 1),
             (DIM, 2),
+            (ITALIC, 3),
             (UNDERLINE, 4),
             (REVERSE, 7),
             (STRIKE, 9),
@@ -258,6 +267,7 @@ impl Encoder {
         // One code turns off both of a pair, so the one that stays is set again.
         for (bits, code) in [
             (INTENSITY, 22),
+            (ITALIC, 23),
             (UNDERLINES, 24),
             (REVERSE, 27),
             (STRIKE, 29),
@@ -288,7 +298,7 @@ impl Encoder {
         }
     }
 
-    fn style(&mut self, a: u64, b: u64, out: &mut Vec<u8>) {
+    pub(crate) fn style(&mut self, a: u64, b: u64, out: &mut Vec<u8>) {
         let (attr, b) = (attr(a), self.wire(b));
         let old = self.pen.map(|p| (p.0, self.wire(p.1)));
         if old == Some((attr, b)) {
@@ -363,11 +373,7 @@ impl Encoder {
         };
         let absolute = dy > 0 && csi_len(row + 1) < relative;
         let vertical = if absolute { csi_len(row + 1) } else { relative };
-        let cup = match (col, row) {
-            (0, 0) => 3,
-            (0, _) => 3 + digits(row + 1),
-            _ => 4 + digits(row + 1) + digits(col + 1),
-        };
+        let cup = cup_len(col, row);
         let mut best = None;
         if let Some(mut limit) = cup.checked_sub(vertical) {
             // Later choices win ties.
@@ -555,7 +561,9 @@ impl Encoder {
         }
         let body = out.len();
         let (hashed, scrolled) = scroll_if_cheaper(g, self, out, changed);
-        for row in g.damaged_rows() {
+        let mut next = g.next_damaged(0);
+        while let Some(row) = next {
+            next = g.next_damaged(row + 1);
             if !scrolled || g.row_differs(row) {
                 self.row(g, row, out);
             }
@@ -571,9 +579,22 @@ impl Encoder {
         if drew && self.sync {
             mode(out, SYNC, false);
         }
-        g.commit(hashed);
+        g.commit(match hashed {
+            true => Hashes::Ready,
+            false if self.hard_scroll => Hashes::Missing,
+            false => Hashes::Unused,
+        });
         g.maybe_compact();
         self.drew = true;
+    }
+}
+
+/// Length of what `cursor_to` writes.
+pub(crate) fn cup_len(col: usize, row: usize) -> usize {
+    match (col, row) {
+        (0, 0) => 3,
+        (0, _) => 3 + digits(row + 1),
+        _ => 4 + digits(row + 1) + digits(col + 1),
     }
 }
 

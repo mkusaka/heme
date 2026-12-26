@@ -13,18 +13,19 @@ pub(crate) struct Lanes {
 }
 
 impl Lanes {
-    fn new(len: usize) -> Lanes {
+    pub(crate) fn new(len: usize) -> Lanes {
         Lanes {
             a: vec![BLANK; len],
             b: vec![0; len],
         }
     }
 
-    /// Refills the lanes for `len` cells. The memory is kept unless it is much too large.
-    fn reuse(&mut self, len: usize, a: u64) {
+    /// Refills the lanes for `len` cells. The memory is kept unless it is too small or much too
+    /// large.
+    pub(crate) fn reuse(&mut self, len: usize, a: u64) {
         for (lane, fill) in [(&mut self.a, a), (&mut self.b, 0)] {
             let cap = lane.capacity();
-            if len == 0 || cap > 8192 && len <= (cap - 1) / 4 {
+            if len == 0 || len > cap || cap > 8192 && len <= (cap - 1) / 4 {
                 *lane = vec![fill; len];
             } else {
                 lane.clear();
@@ -33,6 +34,19 @@ impl Lanes {
         }
     }
 }
+
+/// Where `commit` takes the hashes of the damaged rows from.
+#[derive(Clone, Copy)]
+pub(crate) enum Hashes {
+    /// The scratch space holds them.
+    Ready,
+    Missing,
+    /// Nothing will be scrolled, so nothing needs them.
+    Unused,
+}
+
+/// Largest number of columns and of rows.
+pub(crate) const MAX_DIM: usize = 65535;
 
 pub struct Grid {
     pub cols: usize,
@@ -56,6 +70,7 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(cols: usize, rows: usize) -> Grid {
+        let (cols, rows) = (cols.min(MAX_DIM), rows.min(MAX_DIM));
         Grid {
             cols,
             rows,
@@ -132,6 +147,7 @@ impl Grid {
 
     /// Changes the size. What was drawn stays, and everything is redrawn.
     pub fn resize(&mut self, cols: usize, rows: usize) {
+        let (cols, rows) = (cols.min(MAX_DIM), rows.min(MAX_DIM));
         // The front is about to be invalid, so its memory becomes the new next screen.
         let mut next = std::mem::take(&mut self.front);
         next.reuse(cols * rows, BLANK);
@@ -169,23 +185,23 @@ impl Grid {
         differ(&self.front.a, &self.next.a) || differ(&self.front.b, &self.next.b)
     }
 
-    /// The damaged rows in order.
-    pub(crate) fn damaged_rows(&self) -> impl Iterator<Item = usize> + use<> {
-        let words = self.damage.clone();
-        words.into_iter().enumerate().flat_map(|(i, w)| {
-            let mut rest = w;
-            std::iter::from_fn(move || {
-                let bit = (rest != 0).then(|| rest.trailing_zeros() as usize)?;
-                rest &= rest - 1;
-                Some(i * 64 + bit)
-            })
-        })
+    /// The first damaged row at `from` or after it.
+    pub(crate) fn next_damaged(&self, from: usize) -> Option<usize> {
+        let mut i = from >> 6;
+        let mut word = self.damage.get(i)? & (u64::MAX << (from & 63));
+        while word == 0 {
+            i += 1;
+            word = *self.damage.get(i)?;
+        }
+        Some(i * 64 + word.trailing_zeros() as usize)
     }
 
     /// Clears the damage of rows that ended up unchanged and returns how many changed.
     pub(crate) fn settle(&mut self) -> usize {
         let mut changed = 0;
-        for row in self.damaged_rows() {
+        let mut next = self.next_damaged(0);
+        while let Some(row) = next {
+            next = self.next_damaged(row + 1);
             if self.row_differs(row) {
                 changed += 1;
             } else {
@@ -195,14 +211,15 @@ impl Grid {
         changed
     }
 
-    /// Records that the terminal now shows the next screen. `hashed` means that the scratch
-    /// space holds the hashes of the damaged rows.
-    pub(crate) fn commit(&mut self, hashed: bool) {
-        for row in self.damaged_rows() {
-            self.hashes[row] = if hashed {
-                self.scratch.hashes[row]
-            } else {
-                self.row_hash(row)
+    /// Records that the terminal now shows the next screen.
+    pub(crate) fn commit(&mut self, hashes: Hashes) {
+        let mut next = self.next_damaged(0);
+        while let Some(row) = next {
+            next = self.next_damaged(row + 1);
+            self.hashes[row] = match hashes {
+                Hashes::Ready => self.scratch.hashes[row],
+                Hashes::Missing => self.row_hash(row),
+                Hashes::Unused => 0,
             };
             let at = row * self.cols..(row + 1) * self.cols;
             self.front.a[at.clone()].copy_from_slice(&self.next.a[at.clone()]);
@@ -219,7 +236,10 @@ impl Grid {
             let g = glyph(a);
             let a = if is_pooled(g) {
                 // Pool indexes change when the pool is compacted, but hashes do not.
-                a & !GLYPH ^ mix(FNV_BASIS, self.pool.hashes[(g & !POOLED) as usize])
+                match self.pool.hashes.get((g & !POOLED) as usize) {
+                    Some(h) => a & !GLYPH ^ mix(FNV_BASIS, *h),
+                    None => cell(b'?' as u32, attr(a), 1),
+                }
             } else {
                 a
             };
@@ -243,6 +263,8 @@ impl Grid {
     pub(crate) fn write_glyph(&self, a: u64, out: &mut Vec<u8>) {
         let g = glyph(a);
         if width(a) == 0 {
+        } else if is_pooled(g) && (g & !POOLED) as usize >= self.pool.len() {
+            out.push(b'?');
         } else if is_pooled(g) {
             out.extend_from_slice(self.pool.text(g));
         } else {
@@ -252,7 +274,7 @@ impl Grid {
     }
 
     /// Drops the clusters that no cell uses.
-    fn compact(&mut self) {
+    pub(crate) fn compact(&mut self) {
         if self.pool.len() == 0 {
             return;
         }
@@ -273,12 +295,8 @@ impl Grid {
         self.pool = fresh;
     }
 
-    /// Compacts the pool once it has grown and at least half of it is unused.
-    pub(crate) fn maybe_compact(&mut self) {
-        let before = (self.pool.len(), self.pool.bytes.len());
-        if before.0 <= self.pool.next_look.0 && before.1 <= self.pool.next_look.1 {
-            return;
-        }
+    /// Whether at least half of the pool is unused.
+    pub(crate) fn should_compact(&self, count_bytes: bool) -> bool {
         let mut used = vec![false; self.pool.len()];
         for a in self.next.a.iter().chain(&self.front.a) {
             let g = glyph(*a);
@@ -287,11 +305,21 @@ impl Grid {
             }
         }
         let live = used.iter().filter(|u| **u).count();
-        let bytes: usize = (0..used.len())
-            .filter(|i| used[*i])
-            .map(|i| self.pool.size_of(i))
-            .sum();
-        if before.0 > live * 2 || before.0 > live && before.1 > bytes * 2 {
+        let bytes = || -> usize {
+            let live = (0..used.len()).filter(|i| used[*i]);
+            live.map(|i| self.pool.size_of(i)).sum()
+        };
+        let all = self.pool.len();
+        all > live * 2 || count_bytes && all > live && self.pool.bytes.len() > bytes() * 2
+    }
+
+    /// Compacts the pool once it has grown and at least half of it is unused.
+    pub(crate) fn maybe_compact(&mut self) {
+        let before = (self.pool.len(), self.pool.bytes.len());
+        if before.0 <= self.pool.next_look.0 && before.1 <= self.pool.next_look.1 {
+            return;
+        }
+        if self.should_compact(true) {
             self.compact();
         }
         let after = (self.pool.len(), self.pool.bytes.len());
@@ -306,7 +334,7 @@ fn mix(h: u64, word: u64) -> u64 {
     (h ^ word).wrapping_mul(FNV_PRIME)
 }
 
-fn blank_hash(cols: usize) -> u64 {
+pub(crate) fn blank_hash(cols: usize) -> u64 {
     let lane = |i: usize| (0..(cols + 3 - i) / 4).fold(FNV_BASIS, |h, _| mix(h, BLANK));
     (0..4).map(lane).fold(FNV_BASIS, mix)
 }

@@ -98,7 +98,11 @@ fn deleting_asks_first_and_never_follows_links() {
     assert!(root.join("a/y.rs").exists());
     p.send("dy");
     let s = p.see("deleted a");
-    assert!(s.contains("Files 1  ·  Dirs 2"), "{s}");
+    // As in Blood, the counts are those of the scan, while the size and the items follow.
+    assert!(
+        s.contains("Items 2  ·  Files 3  ·  Symlinks 1  ·  Dirs 4"),
+        "{s}"
+    );
     assert!(!root.join("a").exists() && root.join("x.txt").exists());
     assert_eq!(
         std::fs::read_to_string(t.path().join("outside/keep")).unwrap(),

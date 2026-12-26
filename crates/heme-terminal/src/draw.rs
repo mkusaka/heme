@@ -129,7 +129,7 @@ impl Grid {
             dirty = self.split_wide(row, x, x + w);
         }
         let colors = style.colors();
-        dirty |= self.set(i, cell(glyph, style.attr, w.min(2)), colors);
+        dirty |= self.set(i, cell(glyph, style.attr, w), colors);
         for k in 1..w {
             dirty |= self.set(i + k, cell(0, style.attr, 0), colors);
         }
@@ -263,7 +263,15 @@ impl Grid {
         self.fill_with(x, y, w, h, ' ', style);
     }
 
-    fn fill_with(&mut self, x: usize, y: usize, w: usize, h: usize, c: char, style: Style) {
+    pub(crate) fn fill_with(
+        &mut self,
+        x: usize,
+        y: usize,
+        w: usize,
+        h: usize,
+        c: char,
+        style: Style,
+    ) {
         let (x1, y1) = ((x + w).min(self.cols), (y + h).min(self.rows));
         let (new, colors) = (cell(c as u32, style.attr, 1), style.colors());
         if x >= x1 {

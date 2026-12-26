@@ -5,11 +5,40 @@
 use std::os::fd::RawFd;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, Ordering::SeqCst};
 
-const INPUT_FD: RawFd = 0;
-const OUTPUT_FD: RawFd = 1;
+#[cfg(test)]
+thread_local! {
+    /// The descriptors that a test uses in place of standard input and output.
+    pub static FDS: std::cell::Cell<(RawFd, RawFd)> = const { std::cell::Cell::new((0, 1)) };
+}
+
+fn input_fd() -> RawFd {
+    #[cfg(test)]
+    return FDS.get().0;
+    #[cfg(not(test))]
+    0
+}
+
+fn output_fd() -> RawFd {
+    #[cfg(test)]
+    return FDS.get().1;
+    #[cfg(not(test))]
+    1
+}
 
 /// Signals that end the process after the terminal is restored.
-const FATAL: [libc::c_int; 4] = [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
+const FATAL: [libc::c_int; 10] = [
+    libc::SIGHUP,
+    libc::SIGINT,
+    libc::SIGQUIT,
+    libc::SIGTERM,
+    // Crashes. A panic aborts in release builds.
+    libc::SIGSEGV,
+    libc::SIGBUS,
+    libc::SIGILL,
+    libc::SIGFPE,
+    libc::SIGTRAP,
+    libc::SIGABRT,
+];
 
 #[derive(Clone)]
 struct Snapshot {
@@ -26,6 +55,10 @@ static CURRENT: AtomicPtr<Snapshot> = AtomicPtr::new(std::ptr::null_mut());
 /// Set while a handler has the terminal, so that other threads do not write to it.
 static HELD: AtomicBool = AtomicBool::new(false);
 static RESUMED: AtomicBool = AtomicBool::new(false);
+/// The session is ending, so coming back from a stop does not enter it again.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+/// The terminal took nothing when the process came back from a stop, so it was left restored.
+static LOST: AtomicBool = AtomicBool::new(false);
 static WAKE_READ: AtomicI32 = AtomicI32::new(-1);
 static WAKE_WRITE: AtomicI32 = AtomicI32::new(-1);
 
@@ -71,19 +104,19 @@ fn poll_one(fd: RawFd, events: i16, ms: i32) -> i32 {
 
 /// Writes all of `b`, but gives up on a terminal that takes nothing for `ms` milliseconds.
 /// Returns an errno. Async-signal-safe.
-fn write_within(mut b: &[u8], ms: u64) -> i32 {
+pub(crate) fn write_within(mut b: &[u8], ms: u64) -> i32 {
     let deadline = now() + ms * 1_000_000;
     // SAFETY: fcntl without pointers.
-    let flags = unsafe { libc::fcntl(OUTPUT_FD, libc::F_GETFL) };
+    let flags = unsafe { libc::fcntl(output_fd(), libc::F_GETFL) };
     if flags < 0 {
         return errno();
     }
     // SAFETY: as above.
-    unsafe { libc::fcntl(OUTPUT_FD, libc::F_SETFL, flags | libc::O_NONBLOCK) };
+    unsafe { libc::fcntl(output_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) };
     let mut code = 0;
     while !b.is_empty() {
         // SAFETY: `b` is a live buffer of `b.len()` bytes.
-        let n = unsafe { libc::write(OUTPUT_FD, b.as_ptr().cast(), b.len()) };
+        let n = unsafe { libc::write(output_fd(), b.as_ptr().cast(), b.len()) };
         if n > 0 {
             b = &b[n as usize..];
             continue;
@@ -93,7 +126,7 @@ fn write_within(mut b: &[u8], ms: u64) -> i32 {
             libc::EINTR | libc::EAGAIN if now() >= deadline => libc::ETIMEDOUT,
             libc::EINTR => continue,
             libc::EAGAIN => {
-                poll_one(OUTPUT_FD, libc::POLLOUT, 5);
+                poll_one(output_fd(), libc::POLLOUT, 5);
                 continue;
             }
             e => e,
@@ -101,7 +134,7 @@ fn write_within(mut b: &[u8], ms: u64) -> i32 {
         break;
     }
     // SAFETY: as above.
-    unsafe { libc::fcntl(OUTPUT_FD, libc::F_SETFL, flags) };
+    unsafe { libc::fcntl(output_fd(), libc::F_SETFL, flags) };
     code
 }
 
@@ -109,8 +142,8 @@ fn write_within(mut b: &[u8], ms: u64) -> i32 {
 fn restore(s: &Snapshot) {
     // SAFETY: `saved` is what the terminal had at startup.
     unsafe {
-        libc::tcsetattr(INPUT_FD, libc::TCSANOW, &s.saved);
-        libc::tcflush(INPUT_FD, libc::TCIFLUSH);
+        libc::tcsetattr(input_fd(), libc::TCSANOW, &s.saved);
+        libc::tcflush(input_fd(), libc::TCIFLUSH);
     }
     // A frame may have been cut off inside a hyperlink.
     if write_within(b"\x1b]8;;\x1b\\", 25) == 0 {
@@ -123,7 +156,7 @@ fn raw_mode(saved: &libc::termios) -> bool {
     // SAFETY: `raw` is a valid termios copied from tcgetattr.
     unsafe {
         libc::cfmakeraw(&mut raw);
-        libc::tcsetattr(INPUT_FD, libc::TCSANOW, &raw) == 0
+        libc::tcsetattr(input_fd(), libc::TCSANOW, &raw) == 0
     }
 }
 
@@ -132,6 +165,7 @@ fn install(sig: libc::c_int, handler: libc::sighandler_t) {
     unsafe {
         let mut act: libc::sigaction = std::mem::zeroed();
         act.sa_sigaction = handler;
+        act.sa_flags = libc::SA_ONSTACK;
         libc::sigfillset(&mut act.sa_mask);
         libc::sigaction(sig, &act, std::ptr::null_mut());
     }
@@ -171,10 +205,13 @@ extern "C" fn on_signal(sig: libc::c_int) {
             unsafe { libc::_exit(128 + sig) };
         }
         install(sig, handler());
-        if let Some(s) = current {
-            raw_mode(&s.saved);
-            write_within(&s.on, 150);
-            RESUMED.store(true, SeqCst);
+        if let Some(s) = current.filter(|_| !LEAVING.load(SeqCst)) {
+            if raw_mode(&s.saved) && write_within(&s.on, 150) == 0 {
+                RESUMED.store(true, SeqCst);
+            } else {
+                restore(s);
+                LOST.store(true, SeqCst);
+            }
         }
         HELD.store(false, SeqCst);
     }
@@ -188,11 +225,11 @@ pub fn enter() -> Result<(), i32> {
     let mut pipe = [0; 2];
     // SAFETY: the calls only fill the local buffers passed to them.
     let saved = unsafe {
-        if libc::isatty(INPUT_FD) == 0 || libc::isatty(OUTPUT_FD) == 0 {
+        if libc::isatty(input_fd()) == 0 || libc::isatty(output_fd()) == 0 {
             return Err(libc::ENOTTY);
         }
         let mut t: libc::termios = std::mem::zeroed();
-        if libc::tcgetattr(INPUT_FD, &mut t) != 0 || libc::pipe(pipe.as_mut_ptr()) != 0 {
+        if libc::tcgetattr(input_fd(), &mut t) != 0 || libc::pipe(pipe.as_mut_ptr()) != 0 {
             return Err(errno());
         }
         for fd in pipe {
@@ -201,6 +238,8 @@ pub fn enter() -> Result<(), i32> {
         }
         t
     };
+    LOST.store(false, SeqCst);
+    LEAVING.store(false, SeqCst);
     WAKE_READ.store(pipe[0], SeqCst);
     WAKE_WRITE.store(pipe[1], SeqCst);
     publish(Snapshot {
@@ -244,20 +283,22 @@ pub fn step(on: &[u8], off: &[u8]) -> bool {
 /// Writes a few bytes to a terminal that should take them at once.
 pub fn write_bounded(b: &[u8]) -> bool {
     wait_for_handler();
-    write_within(b, if b.len() > 256 { 150 } else { 25 }) == 0
+    !LOST.load(SeqCst) && write_within(b, if b.len() > 256 { 150 } else { 25 }) == 0
 }
 
 /// Restores the terminal at the end of a normal session.
 pub fn leave() {
-    let current = CURRENT.swap(std::ptr::null_mut(), SeqCst);
+    LEAVING.store(true, SeqCst);
     // SAFETY: a published snapshot is never changed or freed.
-    if let Some(s) = unsafe { current.as_ref() } {
+    if let Some(s) = unsafe { CURRENT.load(SeqCst).as_ref() } {
         // SAFETY: `saved` is what the terminal had at startup.
         unsafe {
-            libc::tcflush(INPUT_FD, libc::TCIFLUSH);
+            libc::tcflush(input_fd(), libc::TCIFLUSH);
             write_within(&s.off, if s.off.len() > 256 { 1000 } else { 250 });
-            libc::tcsetattr(INPUT_FD, libc::TCSANOW, &s.saved);
+            libc::tcsetattr(input_fd(), libc::TCSANOW, &s.saved);
         }
+        // Only now, because a signal that interrupts this restores the rest.
+        CURRENT.store(std::ptr::null_mut(), SeqCst);
         for sig in FATAL.into_iter().chain([libc::SIGTSTP]) {
             install(sig, libc::SIG_DFL);
         }
@@ -274,8 +315,11 @@ fn wait_for_handler() {
 pub fn write_all(mut b: &[u8]) -> bool {
     while !b.is_empty() {
         wait_for_handler();
+        if LOST.load(SeqCst) {
+            return false;
+        }
         // SAFETY: `b` is a live buffer of `b.len()` bytes.
-        let n = unsafe { libc::write(OUTPUT_FD, b.as_ptr().cast(), b.len()) };
+        let n = unsafe { libc::write(output_fd(), b.as_ptr().cast(), b.len()) };
         if n > 0 {
             b = &b[n as usize..];
             continue;
@@ -283,7 +327,7 @@ pub fn write_all(mut b: &[u8]) -> bool {
         match errno() {
             _ if n == 0 => return false,
             libc::EINTR => {}
-            libc::EAGAIN => drop(poll_one(OUTPUT_FD, libc::POLLOUT, 25)),
+            libc::EAGAIN => drop(poll_one(output_fd(), libc::POLLOUT, 25)),
             _ => return false,
         }
     }
@@ -292,13 +336,13 @@ pub fn write_all(mut b: &[u8]) -> bool {
 
 pub fn read(b: &mut [u8]) -> Result<usize, i32> {
     // SAFETY: the read is bounded by the buffer's length.
-    let n = unsafe { libc::read(INPUT_FD, b.as_mut_ptr().cast(), b.len()) };
+    let n = unsafe { libc::read(input_fd(), b.as_mut_ptr().cast(), b.len()) };
     if n < 0 { Err(errno()) } else { Ok(n as usize) }
 }
 
 /// Whether input can be read without waiting.
 pub fn has_input() -> bool {
-    poll_one(INPUT_FD, libc::POLLIN, 0) > 0
+    poll_one(input_fd(), libc::POLLIN, 0) > 0
 }
 
 /// What ended a wait. Nothing means that the time was over.
@@ -313,11 +357,14 @@ pub struct Ready {
 /// Waits until `deadline`, or without limit when it is zero.
 pub fn wait(deadline: u64) -> Result<Ready, i32> {
     loop {
+        if LOST.load(SeqCst) {
+            return Err(libc::ETIMEDOUT);
+        }
         let resumed = RESUMED.swap(false, SeqCst);
         let left = deadline.saturating_sub(now());
         let left = if resumed { 0 } else { left };
         let endless = deadline == 0 && !resumed;
-        let mut fds = [INPUT_FD, WAKE_READ.load(SeqCst)].map(|fd| libc::pollfd {
+        let mut fds = [input_fd(), WAKE_READ.load(SeqCst)].map(|fd| libc::pollfd {
             fd,
             events: libc::POLLIN,
             revents: 0,
@@ -371,7 +418,7 @@ pub fn size() -> (u16, u16, u16, u16) {
     // SAFETY: `w` is a valid winsize that the ioctl only fills.
     let w = unsafe {
         let mut w: libc::winsize = std::mem::zeroed();
-        libc::ioctl(OUTPUT_FD, libc::TIOCGWINSZ, &mut w);
+        libc::ioctl(output_fd(), libc::TIOCGWINSZ, &mut w);
         w
     };
     let or = |v: u16, default: u16| if v == 0 { default } else { v };

@@ -23,19 +23,19 @@ fn a_kinfo_proc_record_decodes_pid_parent_uid_state_start_and_name() {
     put(&mut k, 420, 0, 4);
     put(&mut k, 560, 1, 4);
     put_text(&mut k, 243, "launchd");
-    let p = from_kinfo(&k);
+    let p = from_kinfo(&k).unwrap();
     assert_eq!((p.pid, p.ppid, p.uid, p.ruid), (321, 1, 0, 501));
     assert_eq!(p.state, State::Running);
     assert_eq!(p.start, (1_700_000_000, 0));
     assert_eq!(p.name, "launchd");
     let mut start = |usec| {
         put(&mut k, 8, usec, 4);
-        from_kinfo(&k).start
+        from_kinfo(&k).unwrap().start
     };
     assert_eq!(start(654_321), (1_700_000_000, 654_321));
     assert_ne!(start(654_321), start(654_322));
     assert_eq!(start(1_500_000).1, 0);
-    // The table is cut into whole records, so there is no short one.
+    assert!(from_kinfo(&k[..100]).is_none());
 }
 
 #[test]

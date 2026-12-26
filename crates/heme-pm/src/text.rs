@@ -3,20 +3,31 @@ pub use heme_terminal::sanitize::{is_hazard, visible};
 pub use heme_terminal::text::width;
 use heme_terminal::text::{self, Cut, char_width};
 
-pub fn json_string(out: &mut String, s: &str) {
+/// Appends `b` as a JSON string. Each byte that is not valid UTF-8 becomes `\ufffd` on its own, so
+/// that a cut sequence never swallows what follows it.
+fn json_bytes(out: &mut String, b: &[u8]) {
     out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c if is_hazard(c) => *out += &format!("\\u{:04x}", c as u32),
-            c => out.push(c),
+    for part in b.utf8_chunks() {
+        for c in part.valid().chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\t' => out.push_str("\\t"),
+                '\r' => out.push_str("\\r"),
+                c if is_hazard(c) => *out += &format!("\\u{:04x}", c as u32),
+                c => out.push(c),
+            }
+        }
+        for _ in part.invalid() {
+            out.push_str("\\ufffd");
         }
     }
     out.push('"');
+}
+
+pub fn json_string(out: &mut String, s: &str) {
+    json_bytes(out, s.as_bytes());
 }
 
 /// Length in bytes of the longest prefix within `w` columns, counting each character alone.

@@ -1,8 +1,8 @@
 //! Decodes what a terminal sends: keys in the classic and the Kitty encodings, mouse reports,
 //! pastes, and replies to questions, which may arrive in pieces and inside each other.
-mod escape;
+pub(crate) mod escape;
 mod replies;
-mod stream;
+pub(crate) mod stream;
 
 use crate::caps::Kind;
 pub(crate) use escape::Csi;
@@ -47,11 +47,11 @@ pub(crate) const MAX_ROWS: usize = 512;
 
 const MILLISECOND: u64 = 1_000_000;
 /// How long a lone escape byte may still become a longer sequence.
-const ESC_TIMEOUT: u64 = 25 * MILLISECOND;
-const REPLY_TIMEOUT: u64 = 250 * MILLISECOND;
-const PASTE_TIMEOUT: u64 = 5000 * MILLISECOND;
-const MAX_CSI: usize = 256;
-const MAX_PASTE: usize = 1 << 20;
+pub(crate) const ESC_TIMEOUT: u64 = 25 * MILLISECOND;
+pub(crate) const REPLY_TIMEOUT: u64 = 250 * MILLISECOND;
+pub(crate) const PASTE_TIMEOUT: u64 = 5000 * MILLISECOND;
+pub(crate) const MAX_CSI: usize = 256;
+pub(crate) const MAX_PASTE: usize = 1 << 20;
 const MAX_PARAM: u64 = 1_000_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -221,7 +221,7 @@ fn control(b: u8) -> Event {
 }
 
 /// Decodes one byte or character that starts at `at`. `None` when more bytes must come first.
-fn plain(b: &[u8], at: usize, mods: u8, last: bool) -> Option<(Event, usize)> {
+pub(crate) fn plain(b: &[u8], at: usize, mods: u8, last: bool) -> Option<(Event, usize)> {
     let first = b[at];
     if first < 0x20 || first == 0x7F {
         let mut event = control(first);
