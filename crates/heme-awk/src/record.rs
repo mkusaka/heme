@@ -203,6 +203,11 @@ impl Record {
         self.input = input;
     }
 
+    /// The buffer for a copy of its own while `$0` is in the reader's buffer.
+    pub fn idle(&mut self) -> Option<&mut Vec<u8>> {
+        self.borrowed.is_some().then_some(&mut self.owned)
+    }
+
     /// Assigns `$0`.
     pub fn assign(&mut self, v: &Value, text: &mut Vec<u8>, split: &Split) {
         let input = matches!(View::from(v), View::Input(_));

@@ -19,7 +19,7 @@ use crate::vm::Fail;
 #[path = "tests/streams.rs"]
 mod ported;
 
-const BUF: usize = 256 * 1024;
+pub const BUF: usize = 256 * 1024;
 /// Regular output files kept open at once. More are closed and reopened for append.
 const MAX_OPEN: usize = 128;
 
@@ -146,12 +146,30 @@ impl Streams {
         if self.out.is_empty() {
             return Ok(());
         }
-        let r = if self.epipe {
-            Ok(())
-        } else {
-            write_fd(1, &self.out)
-        };
+        let r = self.write_out(&self.out);
         self.out.clear();
+        self.written(r)
+    }
+
+    /// Appends to `out`, except that a long text is written at once and not copied.
+    pub fn put(&mut self, text: &[u8]) -> Result<(), Fail> {
+        if text.len() < BUF {
+            self.out.extend_from_slice(text);
+            return Ok(());
+        }
+        self.flush_out()?;
+        let r = self.write_out(text);
+        self.written(r)
+    }
+
+    fn write_out(&self, text: &[u8]) -> io::Result<()> {
+        if self.epipe {
+            return Ok(());
+        }
+        write_fd(1, text)
+    }
+
+    fn written(&mut self, r: io::Result<()>) -> Result<(), Fail> {
         match r {
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
                 self.epipe = true;

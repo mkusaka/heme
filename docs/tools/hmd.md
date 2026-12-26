@@ -91,7 +91,8 @@ Blood files are under `apps/bmd`, `pkg/md`, `pkg/ansi`, `pkg/html` and `std`; He
 | `std.simd` | [`heme-simd`](heme-simd.md), `simd.rs` | same | Baseline x86-64 has no byte shuffle, so a set is tested by compares. |
 | `std.bytes.find_byte*`, `find` | `memchr` crate | replaced | Same results; picks AVX2 at run time on x86-64. |
 | `std.bytes` UTF-8 validation | `simd::is_utf8` | same | Vector validation. `str::from_utf8` handles short tails and baseline x86-64. |
-| `std.Map` | `std::collections::HashMap` | replaced | Swiss table with a randomly keyed hash, for references, heading ids and backtick runs. |
+| `std.Map` for heading ids | `slugs.rs` | same | Entries in insertion order beside a `hashbrown` table of 32-bit positions, with the hashes kept, so growing rebuilds only the table. The slugs are packed in one buffer, and the hash is randomly keyed. |
+| `std.Map` elsewhere | `std::collections::HashMap` | replaced | Swiss table with a randomly keyed hash, for references and backtick runs. |
 | `std.unicode` graphemes, width, folding | `unicode.rs`, `tables.rs` | same | Tables generated from Blood's data. |
 | `std.cli` | `cli.rs` | replaced | Only the flags of `bmd`, with the same diagnostics. |
 
@@ -109,6 +110,11 @@ an ARM64 Mac under load. "Before" is the first version of this port.
 | mixed-ansi | 56.2 ms, 2.7 MiB | 71.2 ms, 2.5 MiB | 53.7 ms, 2.4 MiB | 0.95x CPU, 0.90x RSS | 786M / 773M |
 | prose-html | 6.8 ms, 2.6 MiB | 12.0 ms, 2.1 MiB | 6.4 ms, 2.1 MiB | 0.94x CPU, 0.82x RSS | 75M / 68M |
 | late-definition-html | 47.4 ms, 3.7 MiB | 59.9 ms, 3.2 MiB | 44.4 ms, 3.0 MiB | 0.94x CPU, 0.82x RSS | 702M / 642M |
+
+`distinct-headings-html-rss` (200,000 different headings) was added later. Its peak was 22 MiB while
+a `HashMap` with owned keys held the heading ids, because growing it kept two full tables at once.
+With the layout of `std.Map` it is 15 MiB, against 16 MiB for Blood, at 1660M instructions against
+1757M and equal CPU time.
 
 ## Test map
 

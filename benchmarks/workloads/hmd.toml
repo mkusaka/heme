@@ -1,5 +1,6 @@
 # A mixed document (about 7 MB), a prose-only one, and one whose first paragraph waits for a
-# definition on the last line.
+# definition on the last line. The last one has 200,000 different headings, whose ids are all kept to
+# the end: its main figure is the peak RSS.
 setup = """
 cat > part.md <<'EOF'
 # Section *one* with `code`
@@ -34,6 +35,7 @@ i=0; : > mixed.md; while [ $i -lt 14 ]; do cat part.md >> mixed.md; i=$((i+1)); 
 i=0; while [ $i -lt 10 ]; do cat mixed.md mixed.md > t; mv t mixed.md; i=$((i+1)); done
 i=0; cp prose.part prose.md; while [ $i -lt 16 ]; do cat prose.md prose.md > t; mv t prose.md; i=$((i+1)); done
 { printf '[top]\\n\\n'; cat mixed.md; printf '[top]: /t\\n'; } > late.md
+awk 'BEGIN { for (i = 0; i < 200000; i++) printf "## Head %d\\n\\nSome *text* with `code` and [link](http://x/%d).\\n\\n- item %d\\n\\n", i, i, i }' > headings.md
 """
 
 [[workload]]
@@ -51,3 +53,7 @@ args = ["--html", "prose.md"]
 [[workload]]
 name = "late-definition-html"
 args = ["--html", "late.md"]
+
+[[workload]]
+name = "distinct-headings-html-rss"
+args = ["--html", "headings.md"]

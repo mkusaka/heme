@@ -38,6 +38,11 @@ mod tasks;
 mod walk;
 mod walker;
 
+/// Blood's rules for large blocks. Tests count allocations with an allocator of their own.
+#[cfg(not(test))]
+#[global_allocator]
+static HEAP: heme_alloc::Heap = heme_alloc::Heap;
+
 // The port keeps Blood's flat namespace: every module sees every item.
 pub use alt::*;
 pub use app::*;

@@ -27,12 +27,18 @@ mod real {
         usize::try_from(n).map_err(|_| io::Error::last_os_error())
     }
 
-    /// Reads standard input once. The interpreter buffers by itself and must not read more
-    /// than one chunk ahead of a child process sharing the descriptor.
-    pub fn read_stdin(buf: &mut [u8]) -> io::Result<usize> {
-        // SAFETY: `buf` is valid for writes of `buf.len()` bytes.
-        let n = unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) };
-        usize::try_from(n).map_err(|_| io::Error::last_os_error())
+    /// Reads once into the room at the end of `buf`, at most `max` bytes. The interpreter
+    /// buffers by itself and must not read more than one chunk of standard input ahead of a
+    /// child process sharing the descriptor.
+    pub fn read(fd: i32, buf: &mut Vec<u8>, max: usize) -> io::Result<usize> {
+        let room = buf.spare_capacity_mut();
+        let max = max.min(room.len());
+        // SAFETY: `room` is valid for writes of `max` bytes.
+        let n = unsafe { libc::read(fd, room.as_mut_ptr().cast(), max) };
+        let n = usize::try_from(n).map_err(|_| io::Error::last_os_error())?;
+        // SAFETY: the system has written `n` bytes after the length, within the capacity.
+        unsafe { buf.set_len(buf.len() + n) };
+        Ok(n)
     }
 
     pub fn open(path: &[u8]) -> io::Result<File> {
@@ -114,7 +120,11 @@ mod test {
     }
 
     /// Returns one chunk of the prepared input at a time.
-    pub fn read_stdin(buf: &mut [u8]) -> io::Result<usize> {
+    pub fn read(fd: i32, buf: &mut Vec<u8>, max: usize) -> io::Result<usize> {
+        if fd != 0 {
+            return real::read(fd, buf, max);
+        }
+        let max = max.min(buf.capacity() - buf.len());
         with(|w| {
             w.reads += 1;
             if w.bad_read == Some(w.reads - 1) {
@@ -123,8 +133,8 @@ mod test {
             let Some(chunk) = w.stdin.first_mut() else {
                 return Ok(0);
             };
-            let n = chunk.len().min(buf.len());
-            buf[..n].copy_from_slice(&chunk[..n]);
+            let n = chunk.len().min(max);
+            buf.extend_from_slice(&chunk[..n]);
             chunk.drain(..n);
             if chunk.is_empty() {
                 w.stdin.remove(0);

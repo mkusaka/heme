@@ -183,7 +183,7 @@ pub fn regular_file_size(fd: &Fd) -> usize {
 
 /// Reads once into the spare room after `b`, growing it to at least `min_spare` first.
 pub fn read_from_fd(b: &mut Vec<u8>, fd: &Fd, min_spare: usize) -> Res<usize> {
-    b.reserve(min_spare.max(1));
+    crate::reserve(b, min_spare.max(1));
     read_spare(b, |p, n| {
         // SAFETY: `p` points at `n` writable spare bytes of `b`.
         unsafe { libc::read(fd.raw_fd(), p, n) }
@@ -214,7 +214,7 @@ pub fn read_at(b: &mut Vec<u8>, raw: i32, at: usize, len: usize) -> Res<usize> {
         let want = (len - total).min(chunk);
         let spare = b.capacity() - b.len();
         if spare < want && (spare == 0 || spare < chunk / 2) {
-            b.reserve(want);
+            crate::reserve(b, want);
         }
         let mut step = 0;
         let got = read_spare(b, |p, n| {
@@ -460,7 +460,7 @@ pub fn replace_file(path: &str, bytes: &[u8], durability: Durability) -> Res<()>
 
 /// Reads once, at most `count` bytes.
 pub fn read_from_fd_upto(b: &mut Vec<u8>, fd: &Fd, count: usize) -> Res<usize> {
-    b.reserve(count.max(1));
+    crate::reserve(b, count.max(1));
     read_spare(b, |p, n| {
         // SAFETY: `p` points at `n` writable spare bytes of `b`.
         unsafe { libc::read(fd.raw_fd(), p, n.min(count)) }

@@ -286,11 +286,11 @@ impl Fixed {
         self.replace_chunk(d, bounds, edge, max, hits, out).count
     }
 
-    pub fn spans(&self, d: &[u8], max: u64) -> Vec<Span> {
-        let (m, mut hits) = (self.needle.len(), vec![]);
+    pub fn spans(&self, d: &[u8], max: u64, hits: &mut Vec<usize>, out: &mut Vec<Span>) {
+        let m = self.needle.len();
         let edge = WordEdge::new(self.whole_word, false);
-        self.collect_hits(d, starts_in(d.len(), m), edge, max, &mut hits);
-        to_spans(&hits, m)
+        self.collect_hits(d, starts_in(d.len(), m), edge, max, hits);
+        to_spans(hits, m, out);
     }
 
     /// One step of a stream. Text that a longer read could still complete to a match stays.
@@ -357,9 +357,8 @@ fn collect(
     });
 }
 
-fn to_spans(hits: &[usize], m: usize) -> Vec<Span> {
-    let span = |&lo: &usize| Span { lo, hi: lo + m };
-    hits.iter().map(span).collect()
+fn to_spans(hits: &[usize], m: usize, out: &mut Vec<Span>) {
+    out.extend(hits.iter().map(|&lo| Span { lo, hi: lo + m }));
 }
 
 fn emit_hits(d: &[u8], end: usize, m: usize, repl: &[u8], hits: &[usize], out: &mut Buf) {
@@ -551,9 +550,8 @@ impl LineLit {
         hits.len() as u64
     }
 
-    pub fn spans(&self, d: &[u8], max: u64) -> Vec<Span> {
-        let mut hits = vec![];
-        self.collect_hits(d, max, &mut hits);
-        to_spans(&hits, self.needle.len())
+    pub fn spans(&self, d: &[u8], max: u64, hits: &mut Vec<usize>, out: &mut Vec<Span>) {
+        self.collect_hits(d, max, hits);
+        to_spans(hits, self.needle.len(), out);
     }
 }

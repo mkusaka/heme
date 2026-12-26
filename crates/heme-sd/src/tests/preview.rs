@@ -111,10 +111,18 @@ fn preview_apply_unified(base: &[u8], patch: &[u8]) -> Option<Vec<u8>> {
 #[track_caller]
 fn preview_emit_and_check(e: &Engine, input: &[u8], max: u64) -> Vec<u8> {
     let (out, count) = replace_bytes(e, input, max);
-    let found = e.preview(input, max);
+    let mut found = Found::default();
+    e.preview(input, max, &mut Scratch::default(), &mut found);
     assert_eq!(found.spans.len() as u64, count);
     let mut diff = vec![];
-    crate::preview::append_preview(&mut diff, b"f.txt", input, &found, e);
+    crate::preview::append_preview(
+        &mut diff,
+        b"f.txt",
+        input,
+        &found,
+        e,
+        &mut crate::preview::Parts::default(),
+    );
     if count == 0 {
         assert!(diff.is_empty());
     } else {

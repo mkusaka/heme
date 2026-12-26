@@ -13,7 +13,7 @@ use crate::num;
 use crate::record::{MAX_FIELD, Record, Split};
 use crate::regex::{self, Regex};
 use crate::scan;
-use crate::streams::{Streams, write_stderr};
+use crate::streams::{BUF, Streams, write_stderr};
 use crate::sys;
 use crate::utf;
 use crate::value::{Pair, Side, Value, View, pair};
@@ -1086,6 +1086,39 @@ impl<'p> Vm<'p> {
         check_len(self.scratch.len())
     }
 
+    /// Joins operands into a long string without a detour through the scratch buffer.
+    /// Returns whether it did.
+    fn concat_long(&mut self, d: u32, args: &[Opd]) -> Res<bool> {
+        let mut n = 0;
+        for o in args {
+            self.c.prep(*o);
+            if let View::Str(s) | View::Input(s) = self.c.view(*o) {
+                n += s.len();
+            }
+        }
+        if n <= REUSE_CAP {
+            return Ok(false);
+        }
+        check_len(n)?;
+        // An operand in the target register stays until it was copied.
+        let to = Opd::new(Tag::V, d);
+        let mut s = match args.contains(&to) {
+            true => Str::EMPTY,
+            false => match std::mem::take(self.c.slot(to)) {
+                Value::Str(s) => s,
+                _ => Str::EMPTY,
+            },
+        };
+        s.restart(n);
+        for o in args {
+            let mut buf = NumBuf::default();
+            s.push(self.c.text(self.c.view(*o), &mut buf));
+        }
+        let n = s.len();
+        *self.c.slot(to) = Value::Str(s);
+        check_len(n).map(|()| true)
+    }
+
     fn append(&mut self, to: Opd, args: &[Opd]) -> Res<()> {
         // Take the string out so that appending finds a single owner.
         let mut s = match std::mem::take(self.c.slot(to)) {
@@ -1189,7 +1222,14 @@ impl<'p> Vm<'p> {
                 out.extend_from_slice(&self.c.ofs);
             }
             self.c.prep(*o);
-            self.c.push(&mut out, self.c.view(*o), &self.ofmt);
+            match self.c.view(*o) {
+                View::Str(s) | View::Input(s) if direct && s.len() >= BUF => {
+                    self.streams.out = out;
+                    self.streams.put(s)?;
+                    out = std::mem::take(&mut self.streams.out);
+                }
+                v => self.c.push(&mut out, v, &self.ofmt),
+            }
         }
         out.extend_from_slice(&self.ors);
         if direct {
@@ -1234,7 +1274,13 @@ impl<'p> Vm<'p> {
         let re = self.regex(m.pat)?;
         let mut repl = vec![];
         self.c.append_text(m.repl, &mut repl);
-        let mut out = std::mem::take(&mut self.scratch);
+        // A record that is still in the reader's buffer is written over the last one.
+        let mut out = match (m.target, self.c.rec.idle()) {
+            (Place::Field(_), Some(b)) if b.capacity() > self.scratch.capacity() => {
+                std::mem::take(b)
+            }
+            _ => std::mem::take(&mut self.scratch),
+        };
         out.clear();
         let mut buf = NumBuf::default();
         let posix = self.opt.posix;
@@ -1275,9 +1321,11 @@ impl<'p> Vm<'p> {
                 (None, t) => self.store(t, Value::str(&out))?,
             }
         }
-        // One long text must not hold on to its memory.
+        // One long text must not hold on to its memory, except as a record.
         if out.capacity() <= REUSE_CAP {
             self.scratch = out;
+        } else if let Some(b) = self.c.rec.idle() {
+            *b = out;
         }
         Ok(count as f64)
     }
@@ -1580,6 +1628,9 @@ impl<'p> Vm<'p> {
                     num_reg!(d) = bool_num(hit != neg);
                 }
                 Op::Concat { d, at, n } => {
+                    if self.concat_long(d, args(at, n))? {
+                        continue;
+                    }
                     self.gather(args(at, n), false)?;
                     set_text(&mut val_reg!(d), &self.scratch);
                 }
@@ -1867,6 +1918,41 @@ fn is_plain_replacement(repl: &[u8]) -> bool {
     memchr::memchr2(b'&', b'\\', repl).is_none()
 }
 
+/// Makes room for `more` bytes of a substituted text, of which `done` of `all` source bytes are
+/// finished. Blood reserves the length of the source and one replacement
+/// (`sub_reserve_capped`) and then doubles. For a long source, the growth so far tells how long
+/// the result will be, so that hardly ever a second large buffer is needed.
+#[inline(always)]
+fn room(out: &mut Vec<u8>, more: usize, done: usize, all: usize, max: usize) {
+    if out.capacity() - out.len() < more {
+        grow(out, more, done, all, max);
+    }
+}
+
+#[cold]
+fn grow(out: &mut Vec<u8>, more: usize, done: usize, all: usize, max: usize) {
+    /// The part of a long source that is looked at first.
+    const SAMPLE: usize = 64 * 1024;
+    let need = out.len() + more;
+    let size = if out.is_empty() {
+        // Nothing to keep, so the old buffer goes before there is a new one.
+        let cap = out.capacity().min(SAMPLE);
+        *out = vec![];
+        if all > 16 * SAMPLE && done < SAMPLE {
+            SAMPLE
+        } else {
+            (all + more).max(cap * 2)
+        }
+    } else {
+        let rate = (out.len() + more) as f64 / done.max(1) as f64;
+        let guess = (rate * all as f64 * 1.02) as usize + SAMPLE;
+        guess
+            .max(all + more)
+            .max(out.capacity() + out.capacity() / 2)
+    };
+    out.reserve_exact(size.min(max).max(need) - out.len());
+}
+
 /// Substitutes the first or every match into `out` and returns how many there were. `out`
 /// is meaningful only if there were any.
 fn subst(
@@ -1898,6 +1984,7 @@ fn subst(
             at = m.start + re.char_step(src, m.start);
             continue;
         }
+        room(out, m.start - copied + repl.len(), m.start, src.len(), max);
         out.extend_from_slice(&src[copied..m.start]);
         if plain {
             out.extend_from_slice(repl);
@@ -1921,6 +2008,7 @@ fn subst(
         }
     }
     if count > 0 {
+        room(out, src.len() - copied, src.len(), src.len(), max);
         out.extend_from_slice(&src[copied..]);
         check(out.len())?;
     }

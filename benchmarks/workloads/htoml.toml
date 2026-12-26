@@ -12,6 +12,12 @@ with open('config.toml', 'w') as f:
     for i in range(20000):
         f.write(f'# service {i}\\n[service.s{i}]\\nport   = {8000 + i % 999}\\nratio = {i / 7:.3f}  # share\\n'
                 f'limits = {{ cpu = {i % 8}, mem = "{i % 64}G" }}\\nsince=2024-01-{i % 28 + 1:02}T07:32:00Z\\n\\n')
+import os
+os.mkdir('many')
+for k in range(60):
+    with open(f'many/{k:02}.toml', 'w') as f:
+        for i in range(480 * (k + 1)):
+            f.write(f'# service {i}\\n[service.s{i}]\\nport   = {8000 + i % 999}\\nname = "n{i}"\\n\\n')
 PY
 python3 -I gen.py
 """
@@ -31,3 +37,36 @@ args = ["fmt", "config.toml"]
 [[workload]]
 name = "set"
 args = ["--set", "service.s19999.port=1", "--set", "service.s5.new=1", "--del", "service.s100", "config.toml"]
+
+# The next two are about memory: every file has more tables than the one before.
+[[workload]]
+name = "check-60-files-memory"
+args = [
+    "--check", "many/00.toml", "many/01.toml", "many/02.toml", "many/03.toml", "many/04.toml",
+    "many/05.toml", "many/06.toml", "many/07.toml", "many/08.toml", "many/09.toml", "many/10.toml",
+    "many/11.toml", "many/12.toml", "many/13.toml", "many/14.toml", "many/15.toml", "many/16.toml",
+    "many/17.toml", "many/18.toml", "many/19.toml", "many/20.toml", "many/21.toml", "many/22.toml",
+    "many/23.toml", "many/24.toml", "many/25.toml", "many/26.toml", "many/27.toml", "many/28.toml",
+    "many/29.toml", "many/30.toml", "many/31.toml", "many/32.toml", "many/33.toml", "many/34.toml",
+    "many/35.toml", "many/36.toml", "many/37.toml", "many/38.toml", "many/39.toml", "many/40.toml",
+    "many/41.toml", "many/42.toml", "many/43.toml", "many/44.toml", "many/45.toml", "many/46.toml",
+    "many/47.toml", "many/48.toml", "many/49.toml", "many/50.toml", "many/51.toml", "many/52.toml",
+    "many/53.toml", "many/54.toml", "many/55.toml", "many/56.toml", "many/57.toml", "many/58.toml",
+    "many/59.toml",
+]
+
+[[workload]]
+name = "fmt-check-60-files-memory"
+args = [
+    "fmt", "--check", "many/00.toml", "many/01.toml", "many/02.toml", "many/03.toml",
+    "many/04.toml", "many/05.toml", "many/06.toml", "many/07.toml", "many/08.toml", "many/09.toml",
+    "many/10.toml", "many/11.toml", "many/12.toml", "many/13.toml", "many/14.toml", "many/15.toml",
+    "many/16.toml", "many/17.toml", "many/18.toml", "many/19.toml", "many/20.toml", "many/21.toml",
+    "many/22.toml", "many/23.toml", "many/24.toml", "many/25.toml", "many/26.toml", "many/27.toml",
+    "many/28.toml", "many/29.toml", "many/30.toml", "many/31.toml", "many/32.toml", "many/33.toml",
+    "many/34.toml", "many/35.toml", "many/36.toml", "many/37.toml", "many/38.toml", "many/39.toml",
+    "many/40.toml", "many/41.toml", "many/42.toml", "many/43.toml", "many/44.toml", "many/45.toml",
+    "many/46.toml", "many/47.toml", "many/48.toml", "many/49.toml", "many/50.toml", "many/51.toml",
+    "many/52.toml", "many/53.toml", "many/54.toml", "many/55.toml", "many/56.toml", "many/57.toml",
+    "many/58.toml", "many/59.toml",
+]

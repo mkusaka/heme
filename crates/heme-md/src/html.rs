@@ -7,10 +7,10 @@ use crate::inline::*;
 use crate::raw;
 use crate::reference::{KEEP_CAPACITY, unescape_into};
 use crate::simd::tz;
+use crate::slugs::Slugs;
 use crate::stage::{Stage, copy32, escape};
 use crate::{Flavor, url};
 use heme_simd::U8x32;
-use std::collections::HashMap;
 
 /// Settings of one document.
 #[derive(Clone, Copy)]
@@ -442,8 +442,7 @@ pub fn write_slug(out: &mut Vec<u8>, text: &[u8]) {
 
 pub struct Html {
     opts: Options,
-    /// Next suffix for each distinct heading slug.
-    slugs: HashMap<Vec<u8>, u64>,
+    slugs: Slugs,
     first_slug: Vec<u8>,
     cell: Vec<u8>,
     row: Vec<Span>,
@@ -453,7 +452,7 @@ impl Html {
     pub fn new(opts: Options) -> Self {
         Html {
             opts,
-            slugs: HashMap::new(),
+            slugs: Slugs::default(),
             first_slug: vec![],
             cell: vec![],
             row: vec![],
@@ -464,7 +463,7 @@ impl Html {
     pub fn reset(&mut self) {
         self.first_slug.clear();
         if self.slugs.capacity() > KEEP_CAPACITY {
-            self.slugs = HashMap::new();
+            self.slugs = Slugs::default();
         } else {
             self.slugs.clear();
         }
@@ -768,13 +767,14 @@ impl Html {
                 self.first_slug.extend_from_slice(slug);
                 return;
             }
-            self.slugs.insert(self.first_slug.clone(), 1);
+            self.slugs.insert(&self.first_slug, 1);
         }
-        let mut n = match self.slugs.get(slug) {
-            Some(next) => *next,
+        let known = self.slugs.find(slug);
+        let mut n = match known {
+            Some(i) => self.slugs.next(i),
             None if self.is_generated(slug) => 1,
             None => {
-                self.slugs.insert(slug.to_vec(), 1);
+                self.slugs.insert(slug, 1);
                 return;
             }
         };
@@ -782,17 +782,15 @@ impl Html {
             out.truncate(end);
             out.push(b'-');
             push_number(out, n);
-            if !self.slugs.contains_key(&out[start..]) {
+            if self.slugs.find(&out[start..]).is_none() {
                 break;
             }
             n += 1;
         }
         // Known slugs are counted in place; only a generated one is new to the map.
-        match self.slugs.get_mut(&out[start..end]) {
-            Some(next) => *next = n + 1,
-            None => {
-                self.slugs.insert(out[start..end].to_vec(), n + 1);
-            }
+        match known {
+            Some(i) => self.slugs.set_next(i, n + 1),
+            None => self.slugs.insert(&out[start..end], n + 1),
         }
         out.push(b'"');
     }
@@ -809,8 +807,8 @@ impl Html {
         let n: Option<u64> = std::str::from_utf8(digits)
             .ok()
             .and_then(|d| d.parse().ok());
-        match (n, self.slugs.get(&slug[..k])) {
-            (Some(n), Some(next)) => n < *next,
+        match (n, self.slugs.find(&slug[..k])) {
+            (Some(n), Some(i)) => n < self.slugs.next(i),
             (_, _) => false,
         }
     }

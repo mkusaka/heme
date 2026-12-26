@@ -126,9 +126,17 @@ fn assert_run(find: &str, repl: &str, input: &str, count: u64, want: &str) {
 }
 
 fn preview(e: &Engine, input: impl AsRef<[u8]>, max: u64) -> (Found, String) {
-    let found = e.preview(input.as_ref(), max);
+    let mut found = Found::default();
+    e.preview(input.as_ref(), max, &mut Scratch::default(), &mut found);
     let mut out = vec![];
-    crate::preview::append_preview(&mut out, b"f.txt", input.as_ref(), &found, e);
+    crate::preview::append_preview(
+        &mut out,
+        b"f.txt",
+        input.as_ref(),
+        &found,
+        e,
+        &mut crate::preview::Parts::default(),
+    );
     (found, String::from_utf8_lossy(&out).into_owned())
 }
 

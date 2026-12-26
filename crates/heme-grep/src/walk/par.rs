@@ -576,7 +576,8 @@ pub fn stream_walked_huge_sorted(
     let mut from: usize = 0;
     let read_step: usize = if size == 0 { READ_BLOCK } else { CHUNK };
     if w.scratch.capacity() < read_step {
-        w.scratch.reserve(read_step - w.scratch.len());
+        let more = read_step - w.scratch.len();
+        reserve(&mut w.scratch, more);
     }
     let pre: Option<FileHit> = stream_huge_preflight(
         shown,
@@ -1122,7 +1123,7 @@ pub fn inline_huge_fd_search(
     let paint = make_paint(shown, opts, fcfg.color, shape);
     let step: usize = if size == 0 { READ_BLOCK } else { CHUNK };
     if scratch.capacity() < step {
-        scratch.reserve(step - scratch.len());
+        reserve(scratch, step - scratch.len());
     }
     let mut st = StreamState {
         base: 0,

@@ -40,7 +40,7 @@ The same way. hsort is a file-by-file port of bsort's algorithms, not only of it
 | `key.blood` | `key.rs`, `simd.rs` | same | On [`heme-simd`](heme-simd.md) |
 | `compare.blood` | `compare.rs` | same | |
 | `general.blood` | `general.rs`, `pow5.rs` | replaced in part | `num-bigint` for `std.bigint`; 128-bit division replaces the bit-by-bit loop for short ratios |
-| `engine.blood` | `engine.rs` | same | `rayon` for `std.tasks`, with its scheduling class on macOS |
+| `engine.blood` | `engine.rs` | same | `pool.rs` for `std.tasks`: workers and the caller share a counter of slots, and idle threads sleep at once |
 | `external.blood` | `external.rs` | replaced in part | one loser tree with cached words serves every mode; upstream has one for plain bytes and a winner tree for the rest. It uses 0.85 times the CPU of bsort when spilling |
 | `radix.blood` | `radix/mod.rs` | same | |
 | `radix/index.blood`, `index_fields.blood` | `radix/index.rs` | same | one generic loop for all kinds of keys |
@@ -101,10 +101,10 @@ Provisional: Apple silicon, under heavy load, so CPU time and memory count more 
 | --- | --- | --- | --- | --- |
 | log-lines | 44.7 ms | 43.3 ms | 48 MiB | 48 MiB |
 | numeric-one-thread | 54.2 ms | 54.9 ms | 51 MiB | 51 MiB |
-| two-csv-keys | 61.8 ms | 60.6 ms | 65 MiB | 75 MiB |
-| spill-with-8m-buffer | 102.0 ms | 86.3 ms | 8 MiB | 9 MiB |
+| two-csv-keys | 61.8 ms | 60.6 ms | 64 MiB | 62 MiB |
+| spill-with-8m-buffer | 102.0 ms | 86.3 ms | 8 MiB | 8 MiB |
 
 - Other modes use 0.6 to 1.07 times the CPU cycles of bsort. `-V` and `-g` on whole records are the slowest.
-- With several threads some sorts keep up to 10 MiB more resident, because macOS does not reuse every freed buffer.
-- Wall time with several threads was up to twice that of bsort on the overloaded machine, at equal CPU time.
-  With one thread there is no clear difference. Not measured on an idle machine yet.
+- `rayon` ran the threads before. Its idle threads yield the processor 33 times before they sleep, which took up to
+  1.7 times the wall time of bsort on a busy machine at equal CPU time. With `pool.rs` the medians are 0.8 to 1.1 times
+  those of bsort. Not measured on an idle machine yet.

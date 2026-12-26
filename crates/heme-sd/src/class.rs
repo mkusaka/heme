@@ -136,9 +136,9 @@ impl ClassRange {
         })
     }
 
-    pub fn spans(&self, d: &[u8], max: u64) -> Vec<Span> {
+    pub fn spans(&self, d: &[u8], max: u64, out: &mut Vec<Span>) {
         let has = |b| (self.lo..=self.hi).contains(&b);
-        runs(d, 0, has).take(limit(max)).collect()
+        out.extend(runs(d, 0, has).take(limit(max)));
     }
 }
 
@@ -157,7 +157,7 @@ impl ClassAscii {
         replace_class(d, &self.repl, max, out, mask, |b| self.set.has(b))
     }
 
-    pub fn spans(&self, d: &[u8], max: u64) -> Vec<Span> {
-        runs(d, 0, |b| self.set.has(b)).take(limit(max)).collect()
+    pub fn spans(&self, d: &[u8], max: u64, out: &mut Vec<Span>) {
+        out.extend(runs(d, 0, |b| self.set.has(b)).take(limit(max)));
     }
 }

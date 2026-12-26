@@ -6,6 +6,7 @@ mod external;
 mod general;
 mod io;
 mod key;
+mod pool;
 mod pow5;
 mod radix;
 mod simd;

@@ -20,10 +20,11 @@ mod tests;
 
 use buf::Buf;
 use cli::{Command, Options, Target};
-use replace::{Engine, Error, Scratch};
+use preview::Parts;
+use replace::{Engine, Error, Found, Scratch};
 use std::ffi::OsStr;
-use std::fs::{FileType, Metadata};
-use std::io;
+use std::fs::{File, FileType, Metadata};
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use stream::{STREAM_CHUNK, Stdio, stream_file_apply, stream_stdin_apply, write_file_bytes};
@@ -109,31 +110,58 @@ fn stat_checked_file(path: &Path, preview: bool) -> Result<Metadata, String> {
     why.map_or(Ok(meta), |why| Err(why.into()))
 }
 
+/// Reads a file into memory that held an earlier one.
+fn read_again(path: &Path, into: &mut Vec<u8>) -> io::Result<()> {
+    into.clear();
+    let mut file = File::open(path)?;
+    let len = usize::try_from(file.metadata()?.len()).unwrap_or(0);
+    if into.capacity() < len {
+        // The old block goes first, so that both never exist together.
+        *into = vec![];
+        into.reserve_exact(len);
+    }
+    file.read_to_end(into)?;
+    Ok(())
+}
+
 /// The state of a run besides its options.
 struct Run<'a> {
     engine: Engine,
     io: &'a mut dyn Stdio,
     work: Scratch,
-    /// The previews for `--json`.
-    json: Vec<u8>,
+    /// The preview of a file, or of all files for `--json`.
+    diff: Vec<u8>,
+    /// What else a preview builds. Like `diff`, it keeps its memory for the next file.
+    found: Found,
+    parts: Parts,
+    input: Vec<u8>,
     st: RunStats,
 }
 
 impl Run<'_> {
     fn preview(&mut self, o: &Options, label: &str, d: &[u8]) {
         self.st.scanned += 1;
-        let found = self.engine.preview(d, o.max);
+        self.engine
+            .preview(d, o.max, &mut self.work, &mut self.found);
+        let found = &self.found;
         if found.spans.is_empty() {
             return;
         }
         self.st.replacements += found.spans.len() as u64;
         self.st.changed += 1;
         if !o.json {
-            self.json.clear();
+            self.diff.clear();
         }
-        preview::append_preview(&mut self.json, label.as_bytes(), d, &found, &self.engine);
+        preview::append_preview(
+            &mut self.diff,
+            label.as_bytes(),
+            d,
+            found,
+            &self.engine,
+            &mut self.parts,
+        );
         if !o.json {
-            emit_out(&self.json, self.io, &mut self.st);
+            emit_out(&self.diff, self.io, &mut self.st);
         }
     }
 
@@ -173,9 +201,13 @@ impl Run<'_> {
         let fail = |e: io::Error| os_message(&e);
         let meta = stat_checked_file(path, o.preview)?;
         if o.preview {
-            let d = std::fs::read(path).map_err(fail)?;
-            self.preview(o, &shown(raw), &d);
-            return Ok(());
+            let mut d = std::mem::take(&mut self.input);
+            let read = read_again(path, &mut d);
+            if read.is_ok() {
+                self.preview(o, &shown(raw), &d);
+            }
+            self.input = d;
+            return read.map_err(fail);
         }
         let large = meta.len() > STREAM_CHUNK as u64;
         let (count, saved) = if large && self.engine.can_stream() {
@@ -216,7 +248,10 @@ fn run_options(o: &Options, io: &mut dyn Stdio) -> Result<bool, String> {
         engine,
         io,
         work: Scratch::default(),
-        json: vec![],
+        diff: vec![],
+        found: Found::default(),
+        parts: Parts::default(),
+        input: vec![],
         st: RunStats::default(),
     };
     for t in &o.targets {
@@ -234,7 +269,7 @@ fn run_options(o: &Options, io: &mut dyn Stdio) -> Result<bool, String> {
     }
     if o.json {
         let st = &run.st;
-        let preview = o.preview.then_some(&run.json[..]);
+        let preview = o.preview.then_some(&run.diff[..]);
         let text = preview::format_json(st.scanned, st.changed, st.replacements, preview);
         emit_out(&text, run.io, &mut run.st);
     }

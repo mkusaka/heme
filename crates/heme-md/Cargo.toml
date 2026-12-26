@@ -15,6 +15,7 @@ name = "hmd"
 path = "src/main.rs"
 
 [dependencies]
+hashbrown = "0.17"
 heme-simd = { path = "../heme-simd", version = "0.1.0" }
 memchr = "2.8"
 

@@ -12,6 +12,7 @@ mod inline;
 mod raw;
 mod reference;
 mod simd;
+mod slugs;
 mod stage;
 mod stream;
 mod tables;

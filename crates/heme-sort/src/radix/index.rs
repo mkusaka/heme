@@ -158,6 +158,9 @@ impl Masks {
     }
 }
 
+/// The bytes of a block, and so the most rows that one can end.
+const BLOCK: usize = 64;
+
 /// Calls `word` for every record and collects the entries, their range and
 /// whether the input has NUL bytes.
 #[inline(always)]
@@ -168,7 +171,9 @@ fn scan(
     mut word: impl FnMut(usize, usize, Option<&Masks>) -> u64,
 ) -> Stripe {
     assert!(hi <= u32::MAX as usize);
-    let mut rows: Vec<Rec> = Vec::with_capacity(lines.min(hi - lo + 1));
+    // `block` asks for room for `BLOCK` more rows. With an exact count, the last blocks would
+    // double the index without that room.
+    let mut rows: Vec<Rec> = Vec::with_capacity(lines.min(hi - lo + 1) + BLOCK);
     let (mut min, mut max, mut start) = (u64::MAX, 0, lo);
     let mut nul = LaneMin::new();
     let mut masks = Masks::default();
@@ -187,7 +192,7 @@ fn scan(
             };
         }
         let mut hits = b.eq(delim) & limit;
-        rows.reserve(64);
+        rows.reserve(BLOCK);
         let spare = rows.spare_capacity_mut();
         let mut n = 0;
         while hits != 0 {
@@ -295,6 +300,19 @@ mod tests {
             let got: Vec<u64> = stripe.rows.iter().map(|r| r.key).collect();
             assert_eq!(got, words);
         }
+    }
+
+    #[test]
+    fn an_exact_count_leaves_the_index_its_size() {
+        let data = b"abc\n".repeat(10_000);
+        let plan = Primary::new(&test_options(), 0);
+        let stripe = index(&data, (0, data.len()), b'\n', &plan, 10_000);
+        assert_eq!(stripe.rows.len(), 10_000);
+        assert!(
+            stripe.rows.capacity() < 10_200,
+            "{}",
+            stripe.rows.capacity()
+        );
     }
 
     #[test]

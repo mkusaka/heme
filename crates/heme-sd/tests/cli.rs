@@ -347,3 +347,37 @@ fn a_stream_after_a_failed_file_is_still_complete() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout == text.replace("foo", "bar").as_bytes());
 }
+
+#[test]
+fn a_preview_of_many_files_is_the_previews_of_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["a", "b", "c", "d", "e"];
+    let long = "foo a=1 12\nbar\nK\u{212a} foo b=22\n".repeat(40);
+    // A short file after a long one, one without a match, and an empty one.
+    for (name, text) in files
+        .iter()
+        .zip(["foo a=1\n", &long, "", "none\n", "K foo c=3 4"])
+    {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    for find in [
+        &["-F", "foo", "x"][..],
+        &["-f", "i", "k", "x"],
+        &["[0-9]+", "n"],
+        &["(\\w+)=(\\d+)", "$2=$1"],
+        &["(\\w+) (\\w)\\b", "$2 $1"],
+        &["^bar$", "x"],
+        &["fo*?o", "x"],
+        &["", "-"],
+    ] {
+        let run = |files: &[&str]| {
+            let args = [&["-p"], find, files].concat();
+            let out = sd(dir.path(), &args, b"");
+            assert!(out.status.success(), "{args:?}");
+            out.stdout
+        };
+        let each: Vec<u8> = files.iter().flat_map(|f| run(&[f])).collect();
+        assert!(!each.is_empty());
+        assert_eq!(run(&files), each, "{find:?}");
+    }
+}

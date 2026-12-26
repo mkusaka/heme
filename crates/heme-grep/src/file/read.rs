@@ -167,7 +167,7 @@ pub fn transcode_win1252_chunk(src: &[u8], dst: &mut Vec<u8>) {
         dst.extend_from_slice(src);
         return;
     }
-    dst.reserve(src.len() + (src.len() / 4) + 8);
+    reserve(dst, src.len() + (src.len() / 4) + 8);
     let mut run_start: usize = 0;
     for i in 0..src.len() {
         let b = src[i];
@@ -317,7 +317,7 @@ pub fn transcode_utf8_strict_chunk(st: &mut Utf16State, src: &[u8], eof: bool, d
             dst.extend_from_slice(src);
             return;
         }
-        dst.reserve(src.len() + 16);
+        reserve(dst, src.len() + 16);
         transcode_utf8_strict_body(src, eof, st, dst);
         return;
     }
@@ -341,7 +341,7 @@ pub fn transcode_utf8_strict_chunk(st: &mut Utf16State, src: &[u8], eof: bool, d
     }
     st.u8_len = 0;
     joined.extend_from_slice(src);
-    dst.reserve(joined.len() + 16);
+    reserve(dst, joined.len() + 16);
     transcode_utf8_strict_body(&joined[..], eof, st, dst);
 }
 
@@ -379,7 +379,7 @@ pub fn push_utf16_unit(st: &mut Utf16State, u: u16, dst: &mut Vec<u8>) {
 /// Transcodes raw UTF-16LE/BE bytes `src` into UTF-8 appended to `dst`, preserving odd bytes and
 /// unpaired high surrogates in `st` across chunk boundaries (`U+FFFD` on invalid units or odd EOF).
 pub fn transcode_utf16_chunk(st: &mut Utf16State, src: &[u8], eof: bool, dst: &mut Vec<u8>) {
-    dst.reserve((src.len() / 2) + 8);
+    reserve(dst, (src.len() / 2) + 8);
     let mut i: usize = 0;
     if st.has_odd && !src.is_empty() {
         let a = st.odd as u16;
@@ -1040,7 +1040,8 @@ pub fn read_lean_fd_body(
                     stream_non_reg = true;
                 } else if !done_fast && !done_step {
                     if target_len > into.len() {
-                        into.reserve(target_len - into.len());
+                        let more = target_len - into.len();
+                        reserve(into, more);
                     }
                     loop {
                         let prev = into.len();
@@ -1183,7 +1184,7 @@ pub fn read_append(
     if into.capacity() == 0 && spare == count {
         *into = Vec::with_capacity(count);
     } else {
-        into.reserve(spare);
+        reserve(into, spare);
     }
     let start = into.len();
     let free = into.capacity() - start;

@@ -258,6 +258,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "heme-alloc"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "heme-awk"
 version = "0.1.0"
 dependencies = [
@@ -388,6 +395,7 @@ name = "heme-grep"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "heme-alloc",
  "heme-regex",
  "heme-walk",
  "libc",
@@ -446,6 +454,7 @@ version = "0.1.0"
 name = "heme-md"
 version = "0.1.0"
 dependencies = [
+ "hashbrown",
  "heme-simd",
  "libc",
  "memchr",
@@ -506,7 +515,6 @@ dependencies = [
  "memmap2",
  "num-bigint",
  "proptest",
- "rayon",
  "tempfile",
 ]
 
@@ -541,6 +549,7 @@ dependencies = [
 name = "heme-toml"
 version = "0.1.0"
 dependencies = [
+ "heme-alloc",
  "heme-cli",
  "heme-simd",
  "libc",

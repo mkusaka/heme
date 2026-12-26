@@ -23,6 +23,6 @@ compare = "trim"                       # exact (default) / trim / sort / none
 # compare = "none" requires a reason
 ```
 
-- A workload whose outputs differ is recorded as a failure and not measured.
+- A workload where Heme and Blood differ is recorded as a failure and not measured. If only the original differs, it is left out and the row says so.
 - Keep results where Heme is slower. Take publishable measurements on an otherwise idle machine; never publish CI numbers.
 - System call counts, cold-cache runs, and multi-core scaling are not covered yet.

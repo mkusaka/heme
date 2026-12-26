@@ -683,7 +683,7 @@ pub fn render_subchunks(
                     };
                     let est = mult * fl * (path.len() + 200);
                     let cap: usize = if est > 262_144 { 262_144 } else { est };
-                    out.reserve(cap);
+                    reserve(&mut out, cap);
                 }
             }
             ml_sum += fl;
@@ -737,7 +737,7 @@ pub fn run_one_pread_job(
     let mut rout = reuse_out;
     buf.clear();
     if buf.capacity() < ask_first {
-        buf.reserve(ask_first);
+        reserve(&mut buf, ask_first);
     }
     let rerr = match (|| -> Result<i32, os::Errno> {
         let _ = os::read_at(&mut buf, job.raw_fd, job.nom_start, ask_first)?;
@@ -786,6 +786,7 @@ pub fn run_one_pread_job(
                     READ_BLOCK
                 };
                 let prev_len = buf.len();
+                reserve_rest(&mut buf, step, job.file_size - cur_abs);
                 let ext = match (|| -> Result<i32, os::Errno> {
                     if os::read_at(&mut buf, job.raw_fd, cur_abs, step)? == 0 {
                         Ok(-1)
@@ -1711,7 +1712,7 @@ pub fn has_nul_at(
     let n: usize = if size - off < len { size - off } else { len };
     buf.clear();
     if buf.capacity() < n {
-        buf.reserve(n);
+        reserve(buf, n);
     }
     let _got = os::read_at(buf, raw_fd, off, n)?;
     let hit = find_nul_range(&buf[..], 0, buf.len()) < buf.len();

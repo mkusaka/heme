@@ -147,11 +147,12 @@ fn say_fail(msg: &str, safe: bool) {
 }
 
 fn read_stdin(out: &mut Vec<u8>) -> std::io::Result<()> {
-    let mut buf = [0; 8192];
+    const CHUNK: usize = 8192;
     loop {
-        match sys::read_stdin(&mut buf) {
+        out.reserve(CHUNK);
+        match sys::read(0, out, CHUNK) {
             Ok(0) => return Ok(()),
-            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }

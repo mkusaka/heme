@@ -1,0 +1,17 @@
+[package]
+name = "heme-alloc"
+description = "The system allocator with the rules of Blood's runtime for large blocks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

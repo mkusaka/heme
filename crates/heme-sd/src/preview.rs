@@ -70,8 +70,23 @@ fn header_line(base: i64, count: u64) -> i64 {
     }
 }
 
+/// The parts of a diff that are put together before they are written, reused from one input to
+/// the next.
+#[derive(Default)]
+pub struct Parts {
+    body: Vec<u8>,
+    new: Vec<u8>,
+}
+
 /// Appends a unified diff of `d` with two lines of context.
-pub fn append_preview(out: &mut Vec<u8>, label: &[u8], d: &[u8], found: &Found, engine: &Engine) {
+pub fn append_preview(
+    out: &mut Vec<u8>,
+    label: &[u8],
+    d: &[u8],
+    found: &Found,
+    engine: &Engine,
+    parts: &mut Parts,
+) {
     let hits = &found.spans;
     if hits.is_empty() {
         return;
@@ -81,7 +96,7 @@ pub fn append_preview(out: &mut Vec<u8>, label: &[u8], d: &[u8], found: &Found, 
     out.extend_from_slice(b"\n+++ ");
     out.extend_from_slice(label);
     out.push(b'\n');
-    let (mut body, mut new) = (vec![], vec![]);
+    let Parts { body, new } = parts;
     let (mut counted, mut line, mut delta) = (0, 1i64, 0i64);
     let (mut i, mut previous_end) = (0, 0);
     while i < hits.len() {
@@ -107,7 +122,7 @@ pub fn append_preview(out: &mut Vec<u8>, label: &[u8], d: &[u8], found: &Found, 
                 line_start(d, lo, cursor)
             };
             if from > cursor {
-                let n = emit(&mut body, &d[cursor..from], b' ');
+                let n = emit(body, &d[cursor..from], b' ');
                 old_count += n;
                 new_count += n;
             }
@@ -125,7 +140,7 @@ pub fn append_preview(out: &mut Vec<u8>, label: &[u8], d: &[u8], found: &Found, 
                         to = to.max(hit_end(d, s));
                     }
                     new.extend_from_slice(&d[pos..s.lo]);
-                    engine.push_repl(d, found, j, &mut new);
+                    engine.push_repl(d, found, j, new);
                     pos = s.hi;
                     j += 1;
                 }
@@ -138,54 +153,52 @@ pub fn append_preview(out: &mut Vec<u8>, label: &[u8], d: &[u8], found: &Found, 
                     break;
                 }
             }
-            old_count += emit(&mut body, &d[from..to], b'-');
-            new_count += emit(&mut body, &new, b'+');
+            old_count += emit(body, &d[from..to], b'-');
+            new_count += emit(body, new, b'+');
             cursor = to;
             end = forward(d, cursor);
         }
         if end > cursor {
-            let n = emit(&mut body, &d[cursor..end], b' ');
+            let n = emit(body, &d[cursor..end], b' ');
             old_count += n;
             new_count += n;
         }
         let old_line = header_line(line, old_count);
         let new_line = header_line(line + delta, new_count);
         let _ = writeln!(out, "@@ -{old_line},{old_count} +{new_line},{new_count} @@");
-        out.extend_from_slice(&body);
+        out.extend_from_slice(body);
         delta += new_count as i64 - old_count as i64;
         previous_end = end;
         i = j;
     }
 }
 
-fn json_string(out: &mut Vec<u8>, mut s: &[u8]) {
+fn json_string(out: &mut Vec<u8>, s: &[u8]) {
     out.push(b'"');
-    while let Some(&b) = s.first() {
-        let short = match b {
-            b'"' => b'"',
-            b'\\' => b'\\',
-            b'\n' => b'n',
-            b'\r' => b'r',
-            b'\t' => b't',
-            8 => b'b',
-            12 => b'f',
-            _ => 0,
-        };
-        let mut n = 1;
-        if short != 0 {
-            out.extend_from_slice(&[b'\\', short]);
-        } else if b < b' ' {
-            let _ = write!(out, "\\u{b:04x}");
-        } else {
-            match heme_regex::utf8_step(s, 0) {
-                Ok(width) => {
-                    n = width;
-                    out.extend_from_slice(&s[..n]);
+    let mut i = 0;
+    while let Some(&b) = s.get(i) {
+        // Most bytes are pushed one at a time. A copy of a single byte would be a call of `memcpy`.
+        match b {
+            b'"' | b'\\' => out.extend_from_slice(&[b'\\', b]),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            8 => out.extend_from_slice(b"\\b"),
+            12 => out.extend_from_slice(b"\\f"),
+            0..b' ' => {
+                let _ = write!(out, "\\u{b:04x}");
+            }
+            b' '..128 => out.push(b),
+            128.. => {
+                if let Ok(width) = heme_regex::utf8_step(s, i) {
+                    out.extend_from_slice(&s[i..i + width]);
+                    i += width;
+                    continue;
                 }
-                Err(_) => out.extend_from_slice(b"\\ufffd"),
+                out.extend_from_slice(b"\\ufffd");
             }
         }
-        s = &s[n..];
+        i += 1;
     }
     out.push(b'"');
 }
@@ -196,10 +209,11 @@ pub fn format_json(
     replacements: u64,
     preview: Option<&[u8]>,
 ) -> Vec<u8> {
-    let mut out = format!(
+    let mut out = Vec::with_capacity(preview.map_or(80, |p| p.len() + 96));
+    let _ = write!(
+        out,
         "{{\"files_scanned\":{scanned},\"files_changed\":{changed},\"replacements\":{replacements}"
-    )
-    .into_bytes();
+    );
     if let Some(p) = preview {
         out.extend_from_slice(b",\"preview\":");
         json_string(&mut out, p);

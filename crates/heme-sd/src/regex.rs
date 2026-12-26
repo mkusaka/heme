@@ -334,10 +334,10 @@ impl Regex {
         w.finish()
     }
 
-    pub fn spans(&self, d: &[u8], max: u64) -> Vec<Span> {
-        let mut sc = ReplaceScratch::default();
-        self.collect_spans(d, max, &mut sc);
-        sc.spans
+    /// Leaves the matches in `out`, whose memory goes to `sc` for the next input.
+    pub fn spans(&self, d: &[u8], max: u64, sc: &mut ReplaceScratch, out: &mut Vec<Span>) {
+        self.collect_spans(d, max, sc);
+        std::mem::swap(&mut sc.spans, out);
     }
 
     pub fn push_repl(&self, d: &[u8], sp: Span, out: &mut Vec<u8>) {
@@ -455,19 +455,16 @@ impl RegexCap {
         w.finish()
     }
 
-    pub fn captures(&self, d: &[u8], max: u64) -> Found {
-        let mut found = Found::default();
+    pub fn captures(&self, d: &[u8], max: u64, sc: &mut ReplaceScratch, found: &mut Found) {
         let add = |sp, cap| {
             found.spans.push(sp);
             found.caps.push(cap);
         };
         if self.matcher.has_flat_dfa() {
-            let mut sc = ReplaceScratch::default();
-            self.each_resync(d, max, self.meta.span_local, &mut sc, add);
+            self.each_resync(d, max, self.meta.span_local, sc, add);
         } else {
             self.each_ordered(d, max, add);
         }
-        found
     }
 
     pub fn push_repl(&self, d: &[u8], cap: &Captures, out: &mut Vec<u8>) {

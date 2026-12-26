@@ -363,6 +363,7 @@ pub fn human_record(
         }
     }
     let line = &data[start..full_end];
+    reserve_record(&mut s.out, s.path.len() + 21 + s.sep.len() + line.len() + 1);
     if s.show_path {
         s.out.extend_from_slice(&s.path[..]);
     }
@@ -409,6 +410,7 @@ impl MatchSink for HumanSink {
             } else {
                 line_end
             };
+            reserve_record(&mut self.out, full_end - start + 1);
             self.out.extend_from_slice(&data[start..full_end]);
             if line_end >= data.len() {
                 self.out.push(NL);
@@ -537,6 +539,7 @@ pub struct OnlyMatchSink {
 
 #[inline]
 pub fn om_push_prefix(s: &mut OnlyMatchSink) {
+    reserve_record(&mut s.out, 0);
     if s.show_path {
         if !s.path_sep_added {
             s.path_sep_added = true;
@@ -618,6 +621,7 @@ pub fn om_regex_slice(
         if s.show_path || s.show_line {
             om_push_prefix(s);
         }
+        reserve_record(&mut s.out, sp.hi - sp.lo + 1);
         s.out.extend_from_slice(&slice[sp.lo..sp.hi]);
         s.out.push(NL);
     }
@@ -647,6 +651,7 @@ impl MatchSink for OnlyMatchSink {
             // Non-zero hit sentinel skips per-hit newline scans (is_direct_only_match excludes --stats/--json/-c/-l/-L/-q).
             self.matched_lines = 1;
             self.matches += 1;
+            reserve_record(&mut self.out, end - at + 1);
             self.out.extend_from_slice(&data[at..end]);
             self.out.push(NL);
             return end;
@@ -680,6 +685,7 @@ impl MatchSink for OnlyMatchSink {
             om_push_prefix(self);
         }
         self.matches += 1;
+        reserve_record(&mut self.out, end - at + 1);
         self.out.extend_from_slice(&data[at..end]);
         self.out.push(NL);
         end

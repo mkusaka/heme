@@ -55,6 +55,7 @@ values by path, and edits and formats documents without losing comments.
 | `toml/edit.blood`, `edit/*.blood` | `edit/*.rs` | same | |
 | `btoml/main.blood` | `options.rs`, `main.rs`, `save.rs` | same | |
 | `std/cli` | [`heme-cli`](heme-cli.md) | same | |
+| `std/rt`: large blocks | [`heme-alloc`](heme-alloc.md) | same | Keeps the memory for many files at that for the largest one |
 
 ## Test map
 

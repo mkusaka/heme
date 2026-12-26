@@ -96,8 +96,14 @@ CPU time and peak memory with `benchmarks/run.py`, ten runs on a loaded Apple M-
 | `captures-in-place` (pivot byte) | 13.9 ms, 3 MiB | 13.3 ms, 2 MiB |
 | `captures-in-place-general` (Pike VM) | 837 ms, 4 MiB | 760 ms, 3 MiB |
 | `preview` | 11.2 ms, 31 MiB | 10.7 ms, 30 MiB |
+| `preview-many-files-rss` (ten files, character class) | 610 ms, 370 MiB | 530 ms, 258 MiB |
+| `preview-many-files-captures-rss` (ten files, captures) | 553 ms, 145 MiB | 515 ms, 126 MiB |
 
 `captures-in-place-general` spends its time in the Pike VM of `heme-regex`, as Blood does.
 Candidate for later work: at commit `8a8676a`, on `regex-automata`, hsd took 153 ms of CPU for the same
 replacement (release build, same log on standard input, same machine under load, least user plus system time
 of five runs; `blood-sd` took 825 ms and the current hsd 755 ms in that setup).
+
+A preview keeps its memory from one file to the next: the input and the diff, as in Blood, and also the matches and the
+parts of a hunk. On macOS the pages of a large vector that grew in place are not used again after it is freed, so new
+vectors for every file took 924 MiB in `preview-many-files-rss`. With the memory reused, `heme-alloc` is not needed.

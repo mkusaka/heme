@@ -122,15 +122,13 @@ impl LitChain {
         count
     }
 
-    pub fn spans(&self, d: &[u8], max: u64) -> Vec<Span> {
-        let mut v = vec![];
+    pub fn spans(&self, d: &[u8], max: u64, out: &mut Vec<Span>) {
         self.each(d, max, |g| {
-            v.push(Span {
+            out.push(Span {
                 lo: g[0].0,
                 hi: g[0].1,
             });
         });
-        v
     }
 
     pub fn push_repl(&self, d: &[u8], sp: Span, out: &mut Vec<u8>) {

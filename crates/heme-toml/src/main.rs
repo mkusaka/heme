@@ -58,6 +58,10 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
 }
 
 /// Prints the message for `fault` and returns the exit code; `invalid` is the one for bad TOML.
+/// Every file builds a list of its tables. Without this, macOS keeps the pages of each long one.
+#[global_allocator]
+static HEAP: heme_alloc::Heap = heme_alloc::Heap;
+
 fn report(fault: Fault, invalid: c_int) -> c_int {
     let (text, code) = match fault {
         Fault::Closed => return 0,

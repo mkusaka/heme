@@ -116,15 +116,6 @@ pub struct Found {
     pub caps: Vec<Captures>,
 }
 
-impl From<Vec<Span>> for Found {
-    fn from(spans: Vec<Span>) -> Self {
-        Self {
-            spans,
-            caps: vec![],
-        }
-    }
-}
-
 #[inline(always)]
 pub fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
@@ -263,26 +254,31 @@ impl Engine {
         self.apply_into(d, max, work)
     }
 
-    pub fn preview(&self, d: &[u8], max: u64) -> Found {
+    /// Puts the matches in `found`, whose memory is reused from one input to the next.
+    pub fn preview(&self, d: &[u8], max: u64, work: &mut Scratch, found: &mut Found) {
+        let Scratch {
+            hits, regex: sc, ..
+        } = work;
+        found.caps.clear();
+        let spans = &mut found.spans;
+        spans.clear();
         match self {
             Self::Fixed(f) if f.needle.is_empty() => {
-                let mut spans = vec![];
-                replace_empty_needle(d, b"", max, None, &mut spans);
-                spans.into()
+                replace_empty_needle(d, b"", max, None, spans);
             }
-            Self::Fixed(f) => f.spans(d, max).into(),
+            Self::Fixed(f) => f.spans(d, max, hits, spans),
             Self::FixedCi { lit, fallback } => match fallback {
-                Some(r) if has_ks_utf8(d) => r.spans(d, max).into(),
-                _ => lit.spans(d, max).into(),
+                Some(r) if has_ks_utf8(d) => r.spans(d, max, sc, spans),
+                _ => lit.spans(d, max, hits, spans),
             },
-            Self::LineLit(l) => l.spans(d, max).into(),
-            Self::LitChain(l) => l.spans(d, max).into(),
-            Self::ClassRange(c) => c.spans(d, max).into(),
-            Self::ClassAscii(c) => c.spans(d, max).into(),
-            Self::PivotPair(p) => p.spans(d, max).into(),
-            Self::PivotAscii(p, _) if d.is_ascii() => p.spans(d, max).into(),
-            Self::PivotAscii(_, r) | Self::RegexCap(r) => r.captures(d, max),
-            Self::Regex(r) => r.spans(d, max).into(),
+            Self::LineLit(l) => l.spans(d, max, hits, spans),
+            Self::LitChain(l) => l.spans(d, max, spans),
+            Self::ClassRange(c) => c.spans(d, max, spans),
+            Self::ClassAscii(c) => c.spans(d, max, spans),
+            Self::PivotPair(p) => p.spans(d, max, spans),
+            Self::PivotAscii(p, _) if d.is_ascii() => p.spans(d, max, spans),
+            Self::PivotAscii(_, r) | Self::RegexCap(r) => r.captures(d, max, sc, found),
+            Self::Regex(r) => r.spans(d, max, sc, spans),
         }
     }
 

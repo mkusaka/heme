@@ -3,6 +3,7 @@ use crate::*;
 
 /// Appends the JSON `begin` record for a file that has at least one record to print.
 pub fn json_begin(out: &mut Vec<u8>, path: &[u8]) {
+    reserve_record(out, 0);
     out.extend_from_slice("{\"type\":\"begin\",\"data\":{\"path\":".as_bytes());
     json_data(out, path);
     out.extend_from_slice("}}\n".as_bytes());
@@ -21,6 +22,7 @@ pub fn json_line_record_impl(
     e: &Engine,
     whole_text: bool,
 ) {
+    reserve_record(out, 0);
     out.extend_from_slice("{\"type\":".as_bytes());
     let tag = if matches!(kind, LineKind::Match) {
         "\"match\"".to_string()

@@ -2,15 +2,15 @@
 use crate::cli::{Check, Fault, Options, Res, shown};
 use crate::compare::cmp_records;
 use crate::io::{Input, Sink, is_stdin, reason};
+use crate::pool::Pool;
 use crate::radix::{
     Rec, Sorted, Stripe, find_parallel, first_bad, plain_disorder, prev_start, split,
 };
-use crate::{stdio, sys};
+use crate::stdio;
 use memmap2::Mmap;
-use rayon::prelude::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Once, OnceLock};
+use std::sync::{Mutex, Once, OnceLock, PoisonError};
 
 static WORKERS: OnceLock<usize> = OnceLock::new();
 
@@ -27,27 +27,20 @@ pub fn set_workers(o: &Options) -> usize {
 /// Runs `f` once for each slot, on all workers when there are several slots.
 pub fn for_each_slot<T: Send>(slots: &mut [T], f: impl Fn(usize, &mut T) + Sync) {
     static START: Once = Once::new();
+    static POOL: Pool = Pool::new();
     if let [slot] = slots {
         return f(0, slot);
     }
-    START.call_once(|| {
-        // The calling thread takes part, so that a busy machine that is slow to
-        // wake the others does not stall the sort. This can only fail when a
-        // pool exists already, and then that one serves.
-        let workers = WORKERS.get().copied().unwrap_or(4);
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(workers)
-            .start_handler(|_| sys::prefer_fast_cores());
-        // Under `cargo test` every test has a thread of its own.
-        let pool = if cfg!(test) {
-            pool
-        } else {
-            pool.use_current_thread()
-        };
-        let _ = pool.build_global();
+    // The calling thread takes part.
+    START.call_once(|| POOL.start(WORKERS.get().copied().unwrap_or(4) - 1));
+    // Each lock is taken once, by the thread that begins the slot.
+    let slots: Vec<Mutex<&mut T>> = slots.iter_mut().map(Mutex::new).collect();
+    POOL.for_each(slots.len(), &|i| {
+        f(
+            i,
+            &mut slots[i].lock().unwrap_or_else(PoisonError::into_inner),
+        );
     });
-    let slots = slots.par_iter_mut().enumerate().with_max_len(1);
-    slots.for_each(|(i, slot)| f(i, slot));
 }
 
 /// Output gathered per task, and by a single thread at a time.

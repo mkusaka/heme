@@ -39,6 +39,16 @@ fn layout(cap: usize) -> Layout {
     Layout::from_size_align(HEADER + cap, align_of::<Header>()).expect("string layout")
 }
 
+/// The capacity after `cap` for a string of `need` bytes: twice as much until it fits
+/// (`next_grow_cap`).
+fn grown(mut cap: usize, need: usize) -> usize {
+    assert!(need <= u32::MAX as usize, "string capacity");
+    while cap < need {
+        cap *= 2;
+    }
+    cap.min(u32::MAX as usize)
+}
+
 impl Str {
     pub const EMPTY: Str = Str(None);
 
@@ -125,8 +135,7 @@ impl Str {
                 if need <= h.cap as usize {
                     p
                 } else {
-                    let cap = (need * 2).min(u32::MAX as usize).max(need);
-                    assert!(cap <= u32::MAX as usize, "string capacity");
+                    let cap = grown(h.cap as usize, need);
                     // SAFETY: `p` was allocated with `layout(h.cap)` and is uniquely owned;
                     // the new size is non-zero and does not overflow.
                     let q =
@@ -168,20 +177,32 @@ impl Str {
         }
     }
 
-    /// Replaces the contents, reusing a uniquely owned buffer of a reasonable size.
-    pub fn assign(&mut self, s: &[u8]) {
+    /// Empties the string and makes room for `n` bytes, with the same rules as `assign`.
+    pub fn restart(&mut self, n: usize) {
         if let (Some(p), Some(h)) = (self.0, self.header())
             && h.refs == 1
-            && h.cap as usize >= s.len()
-            && (h.cap as usize) <= REUSE_CAP
-            && !s.is_empty()
+            && h.cap as usize >= n
+            && (h.cap as usize <= REUSE_CAP || n > REUSE_CAP)
         {
-            // SAFETY: uniquely owned; `push` rewrites the bytes and the length.
+            // SAFETY: uniquely owned, and no byte has to be initialized for length 0.
             unsafe { (*p.as_ptr()).len = 0 };
-            self.push(s);
-        } else {
-            *self = Str::new(s);
+            return;
         }
+        // The old buffer goes first, so that there are never two large ones.
+        *self = Str::EMPTY;
+        if n > 0 {
+            *self = Str(Some(Str::with_cap(n)));
+        }
+    }
+
+    /// Replaces the contents, reusing a uniquely owned buffer unless it is large and `s` is not.
+    pub fn assign(&mut self, s: &[u8]) {
+        if s.is_empty() {
+            *self = Str::EMPTY;
+            return;
+        }
+        self.restart(s.len());
+        self.push(s);
     }
 }
 

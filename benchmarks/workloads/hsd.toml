@@ -2,6 +2,7 @@
 # rewritten, synced and renamed each time.
 setup = """
 awk 'BEGIN { srand(7); for (i = 0; i < 600000; i++) printf "%s user%d GET /item/%d status=%d ms=%d\\n", (i % 50 ? "INFO" : "ERROR"), int(rand() * 9999), i, 200 + (i % 7 == 0) * 300, int(rand() * 900) }' > app.log
+for i in 11 17 12 19 14 20 13 16 18 15; do head -n $((i * 30000)) app.log > part$i.log; done
 """
 
 [[workload]]
@@ -25,3 +26,18 @@ args = ["-p", "ERROR user1", "FATAL user1", "app.log"]
 [[workload]]
 name = "captures-in-place-general"
 args = ["--json", "([a-z]+)=([0-9]+)( |$)", "$1=$2$3", "app.log"]
+
+# Nearly everything is written as one JSON string.
+[[workload]]
+name = "preview-json"
+args = ["-p", "--json", "status=500", "F", "app.log"]
+
+# Peak memory is what counts in the last two: a preview must use the memory of one file again for
+# the next. The files differ in size on purpose.
+[[workload]]
+name = "preview-many-files-rss"
+args = ["-p", "[0-9]+", "N", "part11.log", "part17.log", "part12.log", "part19.log", "part14.log", "part20.log", "part13.log", "part16.log", "part18.log", "part15.log"]
+
+[[workload]]
+name = "preview-many-files-captures-rss"
+args = ["-p", "user([0-9]+)7 ([A-Z]+)", "$2 $1", "part11.log", "part17.log", "part12.log", "part19.log", "part14.log", "part20.log", "part13.log", "part16.log", "part18.log", "part15.log"]

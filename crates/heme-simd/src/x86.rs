@@ -23,6 +23,20 @@ macro_rules! lanes {
     )*};
 }
 
+/// The mask as a number that the compiler does not look into, as in Blood. LLVM otherwise sees one
+/// value for each bit and may carry those from block to block, each in a register of its own.
+#[inline(always)]
+fn settled(mask: i32) -> u32 {
+    #[cfg_attr(miri, expect(unused_mut, reason = "Miri has no assembly"))]
+    let mut mask = mask.cast_unsigned();
+    #[cfg(not(miri))]
+    // SAFETY: there are no instructions, and the register keeps its value.
+    unsafe {
+        std::arch::asm!("/* {0:e} */", inout(reg) mask, options(pure, nomem, nostack, preserves_flags));
+    }
+    mask
+}
+
 impl Raw for R16 {
     const N: usize = 16;
     type Bytes = [u8; 16];
@@ -162,7 +176,7 @@ impl Raw for R16 {
     #[inline(always)]
     fn bits(self) -> u64 {
         // SAFETY: SSE2 is part of the x86-64 baseline.
-        (unsafe { _mm_movemask_epi8(self.0) } as u32).into()
+        settled(unsafe { _mm_movemask_epi8(self.0) }).into()
     }
     #[inline(always)]
     fn any(self) -> bool {
@@ -299,7 +313,7 @@ impl Raw for R32 {
     #[inline(always)]
     fn bits(self) -> u64 {
         // SAFETY: the build has AVX2.
-        (unsafe { _mm256_movemask_epi8(self.0) } as u32).into()
+        settled(unsafe { _mm256_movemask_epi8(self.0) }).into()
     }
     #[inline(always)]
     fn any(self) -> bool {

@@ -303,7 +303,7 @@ pub fn push_heading(out: &mut Vec<u8>, path: &[u8], fmt: Format, show_name: bool
 /// or `{"bytes":"<base64>"}` for invalid UTF-8 so byte offsets in `submatches` stay in bounds.
 pub fn json_data(out: &mut Vec<u8>, data: &[u8]) {
     if std::str::from_utf8(data).is_ok() {
-        out.reserve(data.len() + 12);
+        reserve(out, data.len() + 12);
         out.extend_from_slice("{\"text\":".as_bytes());
         json::push_str_bytes(out, data);
         out.push(125);
@@ -333,7 +333,7 @@ pub fn stream_json_data(sink: &mut Vec<u8>, data: &[u8]) -> Result<usize, os::Er
         sink.extend_from_slice("{\"text\":\"".as_bytes());
         n += 9;
         // One reserve for the whole loop: `push_str` never reallocates while flushing.
-        sink.reserve(OUT_CHUNK + 64);
+        reserve(sink, OUT_CHUNK + 64);
         let mut i: usize = 0;
         while i < data.len() {
             let esc = json::find_escape(data, i);
@@ -669,6 +669,7 @@ pub fn push_prefix_at(
     } else {
         ctx_sep
     };
+    reserve_record(out, 0);
     if fmt.show_path {
         push_path_styled(out, path, fmt);
         if fmt.null_sep {

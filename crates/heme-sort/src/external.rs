@@ -9,6 +9,8 @@ use std::path::PathBuf;
 /// Ceiling for the bytes and index of one in-memory run.
 pub const MAX_RUN: usize = 512 << 20;
 const READ: usize = 1 << 18;
+/// The least room for a read into the window of a merge input, `READ_SPARE` of Blood.
+const SPARE: usize = 4_096;
 
 /// The memory budget of one run. `per_line` charges the index; with `-S` it is
 /// GNU's larger allowance, which decides when a sort starts to spill.
@@ -223,12 +225,20 @@ impl Reader {
     #[cold]
     fn refill(&mut self, delim: u8) -> Res<bool> {
         // The partial record moves at most once per refill, and only new bytes
-        // are searched.
-        self.buf.drain(..self.lo);
+        // are searched. A record wider than the window grows the buffer for as long as it
+        // is there.
+        if self.buf.capacity() > 2 * self.window && self.buf.len() - self.lo < self.window {
+            let mut fresh = Vec::with_capacity(self.window);
+            fresh.extend_from_slice(&self.buf[self.lo..]);
+            self.buf = fresh;
+        } else {
+            self.buf.drain(..self.lo);
+        }
         self.lo = 0;
         while let Some(input) = &mut self.input {
             let from = self.buf.len();
-            if input.read(&mut self.buf, self.window)? == 0 {
+            let room = (self.buf.capacity() - from).max(SPARE);
+            if input.read(&mut self.buf, room)? == 0 {
                 self.input = None;
             } else if let Some(at) = memchr::memchr(delim, &self.buf[from..]) {
                 self.hi = from + at;
@@ -274,6 +284,7 @@ fn merge(paths: &[PathBuf], o: &Options, sink: &mut Sink) -> Res<()> {
             } else {
                 Some(Input::open(path).map_err(|e| cannot_read(path, &e))?)
             },
+            buf: Vec::with_capacity(if repeated { 0 } else { window }),
             window,
             ..Reader::default()
         };
@@ -335,5 +346,41 @@ fn merge(paths: &[PathBuf], o: &Options, sink: &mut Sink) -> Res<()> {
             node /= 2;
         }
         tree[0] = cur;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A partial record at the end of each window must not double the buffer, and a wide
+    /// record only widens it while it is there.
+    #[test]
+    fn a_merge_input_keeps_the_size_of_its_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("in");
+        let short = "seven b\n".repeat(20_000);
+        let wide = "w".repeat(1_000_000);
+        std::fs::write(&path, format!("{short}{wide}\nx{short}")).unwrap();
+        let window = 65_536 + 3;
+        let mut r = Reader {
+            input: Some(Input::open(&path).unwrap()),
+            buf: Vec::with_capacity(window),
+            window,
+            ..Reader::default()
+        };
+        for i in 0..40_001 {
+            assert!(r.advance(b'\n').unwrap());
+            if i == 20_000 {
+                assert_eq!(r.line().len(), wide.len());
+            } else {
+                assert!(matches!(r.line(), b"seven b" | b"xseven b"), "record {i}");
+            }
+            if i < 20_000 {
+                assert_eq!(r.buf.capacity(), window);
+            }
+        }
+        assert_eq!(r.buf.capacity(), window);
+        assert!(!r.advance(b'\n').unwrap());
     }
 }

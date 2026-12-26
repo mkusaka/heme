@@ -249,6 +249,48 @@ pub fn push_u64(out: &mut Vec<u8>, x: usize) {
     out.extend_from_slice(&buf[at..]);
 }
 
+/// The capacity Blood's `Bytes` takes to hold `want` bytes: exactly that, but at least 64, for an
+/// empty buffer, and doublings of the present capacity for any other. Rust would take exactly
+/// `want` where one doubling is too little, and then double again for the next byte.
+pub fn grow_cap(cap: usize, want: usize) -> usize {
+    if cap == 0 {
+        return want.max(64);
+    }
+    let mut c = cap.saturating_mul(2);
+    while c < want {
+        c = c.saturating_mul(2);
+    }
+    c
+}
+/// Blood's `Bytes.reserve`: room for `spare` bytes past the end.
+#[inline]
+pub fn reserve(b: &mut Vec<u8>, spare: usize) {
+    let want = b.len() + spare;
+    if want > b.capacity() {
+        b.reserve_exact(grow_cap(b.capacity(), want) - b.len());
+    }
+}
+/// Makes room for `spare` bytes of a line that has no end yet, when `rest` bytes of the file are
+/// left. A line of more than 2 MiB moves to a block for all of them, whose unread part takes no
+/// memory, where Blood copies the line at every doubling.
+pub fn reserve_rest(b: &mut Vec<u8>, spare: usize, rest: usize) {
+    if b.capacity() - b.len() < spare
+        && (b.len() <= 2 << 20 || rest <= spare || b.try_reserve_exact(rest).is_err())
+    {
+        reserve(b, spare);
+    }
+}
+/// Makes room for a record of `n` bytes in a buffer that gets one record after another. It starts
+/// with 64 bytes and doubles, as Blood's `Bytes` does, so that its blocks have the sizes that
+/// others freed. A vector that starts with the length of its first piece never has those.
+#[inline]
+pub fn reserve_record(b: &mut Vec<u8>, n: usize) {
+    if b.capacity() == 0 {
+        b.reserve_exact(64);
+    }
+    reserve(b, n);
+}
+
 #[cfg(test)]
 pub mod test {
     use crate::os::{self, Fd};

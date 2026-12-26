@@ -1314,6 +1314,9 @@ pub fn huge_search_serial_from_core(
             }
         }
     }
+    // The capacity `carry` has in Blood. A line that outgrows it moves to a block for the rest of
+    // the file, whose unread part takes no memory; Blood copies the line at every doubling.
+    let mut cap = carry.capacity();
     loop {
         if let Some(left) = st.remaining {
             let passthru_on = opts.passthru && (matches!(opts.mode, Mode::Lines) || opts.json);
@@ -1409,14 +1412,14 @@ pub fn huge_search_serial_from_core(
         if st.done {
             break;
         }
-        if head > 0 && carry.capacity() - carry.len() < read_step {
+        if head > 0 && cap - carry.len() < read_step {
             carry.drain(..head);
             head = 0;
         }
         let mut prev = carry.len();
         let avail_pre = prev - head;
         let got: usize = if read_step > READ_BLOCK {
-            let spare: usize = if carry.capacity() > prev && carry.capacity() - prev >= READ_BLOCK {
+            let spare: usize = if cap > prev && cap - prev >= READ_BLOCK {
                 1
             } else if avail_pre >= read_step {
                 // Unbroken huge line: grow geometrically (up to remaining regular file size, cap 16 MiB)
@@ -1440,9 +1443,26 @@ pub fn huge_search_serial_from_core(
             } else {
                 read_step
             };
-            os::read_from_fd(carry, fd, spare)?
+            if prev + spare > cap {
+                cap = grow_cap(cap, prev + spare);
+                let more = cap - prev;
+                // One byte more than the rest of a regular file finds its end.
+                let rest = if size > 0 {
+                    size.saturating_sub(st.base + avail_pre) + 1
+                } else {
+                    more
+                };
+                if carry.capacity() - prev < rest.min(more)
+                    && (rest <= more || carry.try_reserve_exact(rest).is_err())
+                {
+                    carry.reserve_exact(more);
+                }
+            }
+            os::read_from_fd_upto(carry, fd, cap.min(carry.capacity()) - prev)?
         } else {
-            read_append(fd, carry, read_step, read_step)?
+            let got = read_append(fd, carry, read_step, read_step)?;
+            cap = cap.max(carry.capacity());
+            got
         };
         if got == 0 {
             if head > 0 {

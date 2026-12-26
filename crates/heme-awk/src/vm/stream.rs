@@ -903,7 +903,7 @@ impl Vm<'_> {
     }
 
     fn skip_to_hit(&mut self, plan: &Plan, sep: u8) -> Hit {
-        let (pos, end) = (self.c.rdr.pos, self.c.rdr.end);
+        let (pos, end) = (self.c.rdr.pos, self.c.rdr.buf.len());
         if pos >= end {
             return Hit::Unknown;
         }
@@ -927,7 +927,6 @@ impl Vm<'_> {
             return Ok(());
         };
         let text = &self.c.rdr.data()[lo..hi];
-        let out = &mut self.streams.out;
         let (mut at, mut run) = (0, 0..0);
         while let Some(hit) = plan.first_hit(&text[at..]) {
             let hit = at + hit;
@@ -936,12 +935,12 @@ impl Vm<'_> {
             if run.end == from {
                 run.end = to;
             } else {
-                out.extend_from_slice(&text[run]);
+                self.streams.put(&text[run])?;
                 run = from..to;
             }
             at = to;
         }
-        out.extend_from_slice(&text[run]);
+        self.streams.put(&text[run])?;
         let n = self.count_seps(sep, lo, hi);
         self.consume(hi, n);
         self.streams.check_out()

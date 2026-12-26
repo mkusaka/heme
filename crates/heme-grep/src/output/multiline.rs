@@ -1689,7 +1689,7 @@ pub fn search_multiline_fd(
     };
     if matches!(tc.bom, BomKind::None) && carry.is_empty() {
         if raw.capacity() < READ_BLOCK {
-            raw.reserve(READ_BLOCK);
+            reserve(&mut raw, READ_BLOCK);
         }
         let first = read_append(fd, &mut raw, READ_BLOCK, READ_BLOCK)?;
         if first > 0 {
@@ -1697,18 +1697,19 @@ pub fn search_multiline_fd(
             tc = sniffed;
             let rv = &raw[..];
             if !tc.needs_decode() && bskip == 0 && known > rv.len() {
-                raw.reserve(known - rv.len());
+                let more = known - rv.len();
+                reserve(&mut raw, more);
                 *carry = raw;
                 raw = Vec::new();
             } else if rv.len() > bskip {
                 if !tc.needs_decode() && known > bskip {
-                    carry.reserve(known - bskip);
+                    reserve(carry, known - bskip);
                 }
                 tc.decode_chunk(&rv[bskip..], false, carry);
             }
         }
     } else if !tc.needs_decode() && known > carry.len() {
-        carry.reserve(known - carry.len());
+        reserve(carry, known - carry.len());
     }
     let read_step: usize = if !tc.needs_decode() {
         CHUNK

@@ -192,10 +192,8 @@ impl Pivot {
         }
     }
 
-    pub fn spans(&self, d: &[u8], max: u64) -> Vec<Span> {
-        let mut v = vec![];
-        self.each(d, 0, max, |h| v.push(Span { lo: h.lo, hi: h.hi }));
-        v
+    pub fn spans(&self, d: &[u8], max: u64, out: &mut Vec<Span>) {
+        self.each(d, 0, max, |h| out.push(Span { lo: h.lo, hi: h.hi }));
     }
 
     /// Writes the replacement of a match found by `spans`.

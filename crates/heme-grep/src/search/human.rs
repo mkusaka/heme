@@ -26,6 +26,7 @@ pub fn emit_unmatched_gap(s: &mut InvertHumanSink, data: &[u8], from: usize, to:
         let nl_c = count_byte_avx2(seg, NL);
         let trailing = seg[seg.len() - 1] != NL;
         s.matched_lines += if trailing { nl_c + 1 } else { nl_c };
+        reserve_record(&mut s.out, seg.len() + 1);
         s.out.extend_from_slice(seg);
         if trailing {
             s.out.push(NL);
@@ -37,6 +38,7 @@ pub fn emit_unmatched_gap(s: &mut InvertHumanSink, data: &[u8], from: usize, to:
     while at < to {
         let nl = find_byte(data, at, to, NL);
         let full_end: usize = if nl < to { nl + 1 } else { to };
+        reserve_record(&mut s.out, 0);
         if s.show_path {
             let shown = &s.path[..];
             s.out.extend_from_slice(shown);
