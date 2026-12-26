@@ -194,3 +194,16 @@ fn srand_without_a_seed_uses_the_time() {
     let r = output(hawk(libc::SIG_DFL).arg("BEGIN { srand(); print (srand() > 1700000000) }"));
     assert_eq!(text(&r.stdout), "1\n");
 }
+
+/// The processor picks the sign of a NaN from an invalid operation, and Blood prints it as it is.
+/// `log` is the exception: its NaN is positive everywhere.
+#[test]
+fn nan_signs_follow_the_processor() {
+    let o = output(hawk(libc::SIG_DFL).arg("BEGIN{x=-1;i=2^1024;print log(x),sqrt(x),i%3}"));
+    let want = if cfg!(target_arch = "x86_64") {
+        "+nan -nan -nan\n"
+    } else {
+        "+nan +nan +nan\n"
+    };
+    assert_eq!(text(&o.stdout), want);
+}

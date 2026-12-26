@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compare the original, Blood, and Heme binaries. See benchmarks/README.md."""
-import argparse, json, os, platform, shlex, shutil, subprocess, sys, tempfile, tomllib
+import argparse, json, os, platform, shlex, shutil, statistics, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,6 +17,13 @@ def peak_rss(cmd, cwd):
     _, status, ru = os.wait4(p.pid, 0)
     p.returncode = os.waitstatus_to_exitcode(status)
     return ru.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+
+
+def stats(times):
+    # Computed here because the summary fields differ between hyperfine versions.
+    return {"median": statistics.median(times), "mean": statistics.fmean(times),
+            "stddev": statistics.stdev(times) if len(times) > 1 else 0.0,
+            "min": min(times), "max": max(times), "times": times}
 
 
 def normalize(out, mode):
@@ -88,7 +95,7 @@ def main():
                 for (k, c), r in zip(cmds.items(), json.loads(js.read_text())["results"]):
                     row["entries"][k] = {"version": version(c[0]), "binary_bytes": os.path.getsize(c[0]),
                                          "peak_rss_bytes": peak_rss(c, cwd),
-                                         **{f: r[f] for f in ("median", "mean", "stddev", "min", "max", "user", "system", "times")}}
+                                         **stats(r["times"]), "user": r["user"], "system": r["system"]}
                 js.unlink()
                 print(f"{tool}/{w['name']}: " + "  ".join(
                     f"{k} {e['median']*1000:.1f}ms/{e['peak_rss_bytes']/2**20:.0f}MiB" for k, e in row["entries"].items()))

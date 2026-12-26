@@ -1282,7 +1282,8 @@ impl<'p> Vm<'p> {
                 if x <= 0.0 {
                     Self::warn("log argument out of domain");
                 }
-                x.ln()
+                // The sign of this NaN is visible, and libm sets it on x86-64.
+                if x < 0.0 { f64::NAN } else { x.ln() }
             }
             Func::Sqrt => self.c.num(args[0]).sqrt(),
             // Adding zero turns -0 into 0.

@@ -1741,7 +1741,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "-inf\n+nan\n+inf\n+nan\n+inf 0\n"
+      "text": "-inf\n+nan\n+inf\n+inf 0\n"
     },
     "stderr": {
       "text": "hawk: warning: log argument out of domain\nhawk: warning: log argument out of domain\nhawk: warning: exp result out of range\n"
@@ -1811,7 +1811,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "0 1 0 0 0 t\n+inf -inf 0 +inf +nan 5\n"
+      "text": "0 1 0 0 0 t\n+inf -inf 0 +inf 5\n"
     },
     "stderr": {
       "text": "hawk: warning: log argument out of domain\n"

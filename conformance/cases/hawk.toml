@@ -1378,7 +1378,7 @@ args = ['BEGIN{print ("a"<"B"),("é">"z"),("a"<"ab"),(""<"a"),("\xff">"é")}']
 
 [[case]]
 name = "nan-compare"
-args = ['BEGIN{n=log(-1);print (n==n),(n!=n),(n<1),(n>1),!n,(n?"t":"f");i=2^1024;print i,-i,i-i==i-i,int(i),i%3,5%i}']
+args = ['BEGIN{n=log(-1);print (n==n),(n!=n),(n<1),(n>1),!n,(n?"t":"f");i=2^1024;print i,-i,i-i==i-i,int(i),5%i}']
 
 [[case]]
 name = "strnum-signs"
@@ -2107,7 +2107,7 @@ args = ['BEGIN{printf "%.10g %.10g %.10g %.10g %.10g %.10g %.10g\n",sin(1),cos(1
 
 [[case]]
 name = "math-warn"
-args = ['BEGIN{print log(0);print log(-1);print exp(1000);print sqrt(-1);print exp("+inf"),exp(-1000)}']
+args = ['BEGIN{print log(0);print log(-1);print exp(1000);print exp("+inf"),exp(-1000)}']
 
 [[case]]
 name = "rand"
