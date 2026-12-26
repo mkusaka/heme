@@ -14,6 +14,7 @@ const MAX_GAP: f64 = 0.10;
 const NOISY_MARGIN: f64 = 0.10;
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub enum Reason {
     InsufficientSamples,
     InvalidSamples,
@@ -25,6 +26,7 @@ pub enum Reason {
 
 /// `ratio` is `median(baseline / candidate)`, so above 1.0 the candidate is faster.
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub enum Verdict {
     Faster {
         ratio: f64,
@@ -126,7 +128,7 @@ fn bootstrap_ci(sorted: &[f64]) -> (f64, f64) {
     )
 }
 
-fn bimodal(sorted: &[f64], med: f64) -> bool {
+pub fn bimodal(sorted: &[f64], med: f64) -> bool {
     let n = sorted.len();
     // Only splits leaving at least three pairs on each side count, so one outlier is no population.
     n >= 6 && med > 0.0 && (2..n - 3).any(|i| (sorted[i + 1] - sorted[i]) / med > MAX_GAP)
@@ -163,7 +165,7 @@ fn classify(ratio: f64, ci_lo: f64, ci_hi: f64) -> Verdict {
 }
 
 /// Crowns a dispersed measurement only when the whole interval is decisive and the mean agrees.
-fn classify_dispersed(
+pub fn classify_dispersed(
     ratios: &[f64],
     ratio: f64,
     ci_lo: f64,

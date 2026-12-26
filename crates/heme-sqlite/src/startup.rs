@@ -31,3 +31,12 @@ pub fn check(fd: u8) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+/// Standard output as a plain file. `std::io::Stdout` reports success when the descriptor cannot be
+/// written, for example with `1</dev/null`, and the output would be lost silently.
+pub fn stdout() -> std::io::Result<std::fs::File> {
+    use std::os::fd::AsFd;
+    check(1)?;
+    let fd = std::io::stdout().as_fd().try_clone_to_owned()?;
+    Ok(std::fs::File::from(fd))
+}

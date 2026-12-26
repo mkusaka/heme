@@ -39,8 +39,7 @@ impl Output {
         if self.file.is_none() && self.buf.is_empty() {
             return Ok(());
         }
-        crate::startup::check(1)?;
-        let mut out = std::io::stdout().lock();
+        let mut out = crate::startup::stdout()?;
         if let Some(f) = &mut self.file {
             f.rewind()?;
             let mut chunk = vec![0; BATCH];
@@ -53,7 +52,6 @@ impl Output {
                 }
             }
         }
-        out.write_all(&self.buf)?;
-        Ok(out.flush()?)
+        Ok(out.write_all(&self.buf)?)
     }
 }

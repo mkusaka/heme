@@ -1,7 +1,7 @@
 //! The benchmark lifecycle: preflight gates, parity check, warmup, timed rounds, and the report.
 use crate::binary::{Target, inspect_command, os_text, resolve_exec};
 use crate::cli::Options;
-use crate::exec::{Error, Launch, Outcome, Stdout, now_ns};
+use crate::exec::{Error, Launch, Outcome, Stdout, now_ns, spawn_error};
 use crate::fmt::{bytes as fmt_bytes, exit_code, fixed};
 use crate::host::{self, Probe};
 use crate::hw::Counters;
@@ -11,12 +11,12 @@ use crate::lock::Lock;
 use crate::parity::{Digest, Hasher, hex};
 use crate::rng::Rng;
 use crate::schedule::{Order, build, effective_max_runs, round_order, should_continue};
-use crate::shell::{has_operators, is_known_shell};
+use crate::shell::is_known_shell;
 use crate::types::*;
 use crate::{compare, judge, stats, welch};
-use std::ffi::OsString;
+use std::ffi::CString;
 
-const DEFAULT_SEED: u64 = 0xb100_dbec_4200_0001;
+pub const DEFAULT_SEED: u64 = 0xb100_dbec_4200_0001;
 /// A 1-minute load above this makes timings suspect.
 pub const HIGH_LOAD: f64 = 1.0;
 
@@ -35,41 +35,45 @@ pub struct Command {
 }
 
 /// Where a command's peak RSS values came from.
-struct RssSource {
+pub struct RssSource {
     /// Our own peak, when it masked the child's and no better reading exists.
-    floor: Option<u64>,
-    probes: u64,
-    method: &'static str,
+    pub floor: Option<u64>,
+    pub probes: u64,
+    pub method: &'static str,
 }
 
 /// What one command contributes to the report.
-struct Arm {
-    name: String,
-    raw: String,
-    parity: Parity,
-    disqualified: bool,
-    binary: Option<BinaryMeta>,
-    samples: Vec<Sample>,
-    rss: RssSource,
-    bytes: Option<u64>,
-    coded_bytes: Option<u64>,
+pub struct Arm {
+    pub name: String,
+    pub raw: String,
+    pub parity: Parity,
+    pub disqualified: bool,
+    pub binary: Option<BinaryMeta>,
+    pub samples: Vec<Sample>,
+    pub rss: RssSource,
+    pub bytes: Option<u64>,
+    pub coded_bytes: Option<u64>,
 }
 
-fn verify_paths(o: &Options) -> Result<(), Failure> {
+pub fn verify_paths(o: &Options) -> Result<(), Failure> {
     if let Some(d) = &o.cwd
         && !std::fs::metadata(d).is_ok_and(|m| m.is_dir())
     {
-        return Err(gate(format!(
+        return Err(Kind::InvalidPath.because(format!(
             "--cwd '{d}': directory does not exist or is not accessible"
         )));
     }
     if let Some(f) = &o.stdin {
         match std::fs::metadata(f) {
             Ok(m) if m.is_dir() => {
-                return Err(gate(format!("--stdin '{f}': path is a directory")));
+                return Err(
+                    Kind::InvalidPath.because(format!("--stdin '{f}': path is a directory"))
+                );
             }
             Ok(_) => {}
-            Err(e) => return Err(gate(format!("--stdin '{f}': {}", os_text(&e)))),
+            Err(e) => {
+                return Err(Kind::InvalidPath.because(format!("--stdin '{f}': {}", os_text(&e))));
+            }
         }
     }
     Ok(())
@@ -78,27 +82,32 @@ fn verify_paths(o: &Options) -> Result<(), Failure> {
 /// Runs the suite. The second value is the exit code of a completed run.
 pub fn run(o: &Options) -> Result<(Report, u8), Failure> {
     if o.pin.is_some() && !cfg!(target_os = "linux") {
-        return Err(gate("--pin is only supported on Linux"));
+        return Err(Kind::Unsupported.because("--pin is only supported on Linux"));
     }
     verify_paths(o)?;
     // Input files are read before the lock is taken or anything is launched.
     let base = match &o.compare {
-        Some(p) => compare::load(p).map_err(gate)?.results,
+        Some(p) => {
+            compare::load(p)
+                .map_err(|m| Kind::InvalidBaseline.because(m))?
+                .results
+        }
         None => vec![],
     };
     let ingested = match &o.ingest {
         None => None,
         Some(p) => {
-            let fail = |why: &str| gate(format!("--ingest-jsonl '{p}': {why}"));
+            let bad = |m: String| Kind::InvalidIngest.because(m);
+            let fail = |why: &str| bad(format!("--ingest-jsonl '{p}': {why}"));
             let raw = std::fs::read(p).map_err(|_| fail("cannot read file"))?;
             let text = String::from_utf8(raw).map_err(|_| fail("file is not valid UTF-8"))?;
-            let (groups, pct) = ingest::parse(&text, p, o.strict_mux, &o.names).map_err(gate)?;
+            let (groups, pct) = ingest::parse(&text, p, o.strict_mux, &o.names).map_err(bad)?;
             for (what, n) in [
                 ("--bin paths", o.bins.len()),
                 ("--coded-bytes values", o.coded_bytes.len()),
             ] {
                 if n > groups.len() {
-                    return Err(gate(format!(
+                    return Err(bad(format!(
                         "more {what} ({n}) than ingested commands ({})",
                         groups.len()
                     )));
@@ -118,27 +127,32 @@ pub fn run(o: &Options) -> Result<(Report, u8), Failure> {
     if let Some(l) = lock {
         l.release()?;
     }
-    let ok = report.parity_ok && !report.comparison.as_ref().is_some_and(|c| c.failed);
-    Ok((report, u8::from(!ok)))
+    let code = exit_status(&report);
+    Ok((report, code))
 }
 
 /// Host load before the run, its peak, and the latest reading.
 #[derive(Default)]
-struct Load {
-    before: Option<f64>,
-    peak: Option<f64>,
-    after: Option<f64>,
+pub struct Load {
+    pub before: Option<f64>,
+    pub peak: Option<f64>,
+    pub after: Option<f64>,
 }
 
 impl Load {
     fn sample(&mut self, limit: Option<f64>, phase: &str) -> Result<(), Failure> {
         let now = host::load_1m();
-        if let Some(v) = now {
-            self.before = self.before.or(now);
-            self.after = now;
-            self.peak = Some(self.peak.map_or(v, |p| p.max(v)));
-        }
+        self.record(now);
         check_load(now, limit, phase)
+    }
+
+    /// Unreadable and impossible values are skipped, and replaced where one was stored.
+    pub fn record(&mut self, now: Option<f64>) {
+        let valid = |v: &f64| v.is_finite() && *v >= 0.0;
+        let Some(v) = now.filter(valid) else { return };
+        self.before = self.before.filter(valid).or(now);
+        self.peak = Some(self.peak.filter(valid).map_or(v, |p| p.max(v)));
+        self.after = now;
     }
 }
 
@@ -147,29 +161,36 @@ fn load_decimals(limit: f64) -> usize {
     if limit > 0.0 && limit < 0.01 { 4 } else { 2 }
 }
 
-fn check_load(now: Option<f64>, limit: Option<f64>, phase: &str) -> Result<(), Failure> {
+pub fn check_load(now: Option<f64>, limit: Option<f64>, phase: &str) -> Result<(), Failure> {
     let Some(limit) = limit else { return Ok(()) };
+    if !limit.is_finite() || limit < 0.0 {
+        return Err(Kind::LoadTooHigh.because("--max-load must be a non-negative finite number"));
+    }
+    let limit = if limit == 0.0 { 0.0 } else { limit };
     let mut dec = load_decimals(limit);
     let Some(cur) = now else {
         let l = fixed(limit, dec);
-        return Err(gate(format!(
+        return Err(Kind::LoadTooHigh.because(format!(
             "unable to read host 1-minute load average on this platform (--max-load {l}) ({phase})"
         )));
     };
-    if cur <= limit {
+    if cur.is_finite() && cur <= limit {
         return Ok(());
     }
     // Widen until the message does not claim that a number exceeds itself.
     while dec < 18 && fixed(cur, dec) == fixed(limit, dec) {
         dec += 1;
     }
-    let (c, l) = (fixed(cur, dec), fixed(limit, dec));
-    Err(gate(format!(
+    let (mut c, mut l) = (fixed(cur, dec), fixed(limit, dec));
+    if c == l {
+        (c, l) = (format!("{cur:?}"), format!("{limit:?}"));
+    }
+    Err(Kind::LoadTooHigh.because(format!(
         "host 1-minute load average {c} exceeds --max-load {l} ({phase})"
     )))
 }
 
-fn skipped(sorted: bool) -> Parity {
+pub fn skipped(sorted: bool) -> Parity {
     Parity {
         status: "SKIPPED".into(),
         matches_baseline: true,
@@ -186,14 +207,14 @@ pub fn algorithm_label(sha256: bool) -> &'static str {
 }
 
 #[derive(Clone, Copy)]
-struct Capture {
-    exit: i32,
-    bytes: u64,
-    digest: Digest,
+pub struct Capture {
+    pub exit: i32,
+    pub bytes: u64,
+    pub digest: Digest,
 }
 
 /// Parity record of a candidate; the baseline is compared with itself.
-fn judge_parity(base: Capture, cand: Capture, sorted: bool, sha256: bool) -> Parity {
+pub fn judge_parity(base: Capture, cand: Capture, sorted: bool, sha256: bool) -> Parity {
     let (ch, bh) = (hex(&cand.digest), hex(&base.digest));
     let mut why = vec![];
     if cand.exit != base.exit {
@@ -231,21 +252,36 @@ fn judge_parity(base: Capture, cand: Capture, sorted: bool, sha256: bool) -> Par
     }
 }
 
-fn merge_env(mut env: Vec<String>, overrides: &[String]) -> Vec<String> {
+/// Applies `--env`: an override replaces the first entry with its key, a new key goes to the end.
+pub fn merge_env(mut env: Vec<Vec<u8>>, overrides: &[String]) -> Vec<Vec<u8>> {
     for kv in overrides {
-        let key = &kv[..=kv.find('=').expect("validated by the CLI")];
+        let key = &kv.as_bytes()[..=kv.find('=').expect("validated by the CLI")];
         match env.iter_mut().find(|e| e.starts_with(key)) {
-            Some(e) => *e = kv.clone(),
-            None => env.push(kv.clone()),
+            Some(e) => *e = kv.clone().into(),
+            None => env.push(kv.clone().into()),
         }
     }
     env
 }
 
+/// `PATH` as the child sees it.
+pub fn child_path<'a>(env: &'a [String], fallback: &'a str) -> &'a str {
+    let set = env.iter().rev().find_map(|e| e.strip_prefix("PATH="));
+    set.unwrap_or(fallback)
+}
+
+/// The entries as text, for the code that only looks up variables.
+fn env_text(env: &[Vec<u8>]) -> Vec<String> {
+    env.iter()
+        .map(|e| String::from_utf8_lossy(e).into_owned())
+        .collect()
+}
+
 /// A live run.
 struct Runner<'a> {
     o: &'a Options,
-    env: Vec<(OsString, OsString)>,
+    /// The child's environment.
+    env: Vec<CString>,
     /// Program per command, resolved once so launches never search `PATH`.
     programs: Vec<String>,
     binaries: Vec<Option<BinaryMeta>>,
@@ -265,20 +301,22 @@ struct Runner<'a> {
 impl<'a> Runner<'a> {
     fn new(o: &'a Options) -> Result<Runner<'a>, Failure> {
         let n = o.commands.len();
-        let env = merge_env(crate::exec::inherited_env(), &o.env);
+        let raw_env = merge_env(crate::exec::inherited_env(), &o.env);
+        let env = env_text(&raw_env);
         let path = std::env::var("PATH").unwrap_or("/usr/local/bin:/usr/bin:/bin".into());
-        let child_path = env.iter().rev().find_map(|e| e.strip_prefix("PATH="));
         let mut r = Runner {
             o,
-            // Raw OS values survive for everything --env did not touch.
-            env: std::env::vars_os().collect(),
+            env: raw_env
+                .into_iter()
+                .map(|e| CString::new(e).expect("the CLI rejects embedded NULs"))
+                .collect(),
             programs: vec![],
             binaries: vec![],
             targets: vec![],
             // A shell searches with the child's PATH, a direct launch with ours.
             lookup: match &o.shell {
                 None => path.clone(),
-                Some(_) => child_path.unwrap_or(&path).to_string(),
+                Some(_) => child_path(&env, &path).into(),
             },
             notes: vec![],
             load: Load::default(),
@@ -287,11 +325,6 @@ impl<'a> Runner<'a> {
             min_pct: None,
             last: None,
         };
-        for kv in &o.env {
-            let (k, v) = kv.split_once('=').expect("validated by the CLI");
-            r.env.retain(|e| e.0 != k);
-            r.env.push((k.into(), v.into()));
-        }
         r.load.sample(o.max_load, "before run")?;
         if o.strict_mux && !o.hw {
             r.notes
@@ -302,7 +335,7 @@ impl<'a> Runner<'a> {
             r.programs.push(match &o.shell {
                 Some(_) => prog.clone(),
                 None => resolve_exec(prog, &path).map_err(|e| {
-                    gate(format!(
+                    Kind::InvalidPath.because(format!(
                         "failed to resolve executable '{prog}' from PATH: {e}"
                     ))
                 })?,
@@ -316,7 +349,8 @@ impl<'a> Runner<'a> {
             let found = if opaque && c.bin.is_none() {
                 None
             } else {
-                inspect_command(c, r.direct(i), o.cwd.as_deref(), &r.lookup).map_err(gate)?
+                inspect_command(c, r.direct(i), o.cwd.as_deref(), &r.lookup)
+                    .map_err(|m| Kind::InvalidBinary.because(m))?
             };
             let (b, t) = found.unzip();
             r.binaries.push(b);
@@ -357,17 +391,22 @@ impl<'a> Runner<'a> {
         let l = self.launch(&h.argv[0], &h.argv, "/dev/null");
         match l.run(Stdout::Null, None) {
             Ok(r) if r.usage.exit_code == 0 => Ok(()),
-            Ok(r) => Err(broken(format!(
+            Ok(r) => Err(Kind::Process.because(format!(
                 "{flag} command '{}' failed with exit {}",
                 h.raw,
                 exit_code(r.usage.exit_code)
             ))),
-            Err(Error::Setup(e) | Error::Spawn(e, _)) => Err(broken(format!(
-                "{flag}: failed to spawn '{}': {e}",
-                h.argv[0]
+            // A hook always runs through a shell.
+            Err(Error::Init(e) | Error::Spawn(e)) => Err(Kind::Process.because(format!(
+                "{flag}: {}",
+                spawn_error(&h.raw, &h.argv[0], &e, false)
             ))),
-            Err(Error::Wait(e)) => Err(broken(format!("{flag}: wait4 failed: {e}"))),
-            Err(Error::Read(e)) => Err(broken(format!("{flag}: {e}"))),
+            Err(Error::Wait(e)) => {
+                Err(Kind::Process.because(format!("{flag}: wait4 failed: {}", os_text(&e))))
+            }
+            Err(Error::Pipe(e) | Error::Read(e)) => {
+                Err(Kind::Process.because(format!("{flag}: {}", os_text(&e))))
+            }
         }
     }
 
@@ -392,15 +431,12 @@ impl<'a> Runner<'a> {
 
     /// Notices that a scanned binary changed since. Fatal only under `--forbid-avx512`.
     fn recheck(&mut self, i: usize) -> Result<(), Failure> {
-        let (Some(t), Some(b)) = (&self.targets[i], &self.binaries[i]) else {
+        let (meta, target) = (self.binaries[i].as_ref(), self.targets[i].as_ref());
+        let Some((t, shown)) = isa::recheck_target(self.o.isa, meta, target) else {
             return Ok(());
         };
-        let unverified = |n: &String| n.starts_with("unverified:");
-        if self.o.isa == Mode::Off || b.isa_note.as_ref().is_some_and(unverified) {
-            return Ok(());
-        }
         let (c, cwd) = (&self.o.commands[i], self.o.cwd.as_deref());
-        let res = isa::recheck(c, t, &b.path, self.direct(i), cwd, &self.lookup);
+        let res = isa::recheck(c, t, shown, self.direct(i), cwd, &self.lookup);
         match res {
             Ok(()) => Ok(()),
             Err(e) if self.o.isa == Mode::Forbid => Err(e),
@@ -418,20 +454,28 @@ impl<'a> Runner<'a> {
     fn launch_failure(&self, i: usize, e: Error, parity: bool) -> Failure {
         let c = &self.o.commands[i];
         let (label, prog) = (&c.label, &self.programs[i]);
-        broken(match e {
-            Error::Setup(m) => format!("failed to configure spawn actions for '{label}': {m}"),
-            Error::Spawn(m, true) if self.o.shell.is_none() && has_operators(&c.raw) => format!(
-                "failed to spawn '{prog}' ({m}) — hint: pass `--shell sh` to run shell pipelines or redirections"
+        Kind::Process.because(match e {
+            Error::Init(e) => format!(
+                "failed to configure spawn actions for '{label}': {}",
+                os_text(&e)
             ),
-            Error::Spawn(m, _) => format!("failed to spawn '{prog}': {m}"),
-            Error::Read(m) if parity => {
-                format!("failed reading stdout during parity check for '{label}': {m}")
+            Error::Spawn(e) => spawn_error(&c.raw, prog, &e, self.o.shell.is_none()),
+            Error::Pipe(e) if parity => {
+                format!("pipe failed for parity check: {}", os_text(&e))
             }
-            Error::Read(m) => format!("failed reading stdout pipe for '{label}': {m}"),
-            Error::Wait(m) if parity => {
-                format!("wait4 failed during parity check for '{label}': {m}")
+            Error::Pipe(e) => format!("pipe failed for '{label}': {}", os_text(&e)),
+            Error::Read(e) if parity => format!(
+                "failed reading stdout during parity check for '{label}': {}",
+                os_text(&e)
+            ),
+            Error::Read(e) => {
+                format!("failed reading stdout pipe for '{label}': {}", os_text(&e))
             }
-            Error::Wait(m) => format!("wait4 failed for '{label}': {m}"),
+            Error::Wait(e) if parity => format!(
+                "wait4 failed during parity check for '{label}': {}",
+                os_text(&e)
+            ),
+            Error::Wait(e) => format!("wait4 failed for '{label}': {}", os_text(&e)),
         })
     }
 
@@ -476,7 +520,7 @@ impl<'a> Runner<'a> {
         let u = r.usage;
         let label = &self.o.commands[i].label;
         if u.exit_code != 0 && !self.o.ignore_failure && !disqualified[i] {
-            return Err(broken(format!(
+            return Err(Kind::CommandFailed.because(format!(
                 "command '{label}' failed on run {} with exit {} (pass -i/--ignore-failure to ignore)",
                 round + 1,
                 exit_code(u.exit_code)
@@ -486,11 +530,12 @@ impl<'a> Runner<'a> {
             r.hw.map_or((None, None), |h| (h.time_enabled, h.time_running));
         if hw.is_some() {
             let src = format!("live sample '{label}' (round {round}, seq {seq})");
-            check_mux(&src, true, en, run, self.o.strict_mux, &mut self.min_pct).map_err(gate)?;
+            check_mux(&src, true, en, run, self.o.strict_mux, &mut self.min_pct)
+                .map_err(|m| Kind::HwMuxFailed.because(m))?;
         }
         let mut rss = u.peak_rss;
         let floor = host::rss_floor();
-        if rss <= floor {
+        if rss_is_floored(rss, floor) {
             rss = 0;
             self.floors[i] = self.floors[i].max(floor);
         }
@@ -530,7 +575,7 @@ impl<'a> Runner<'a> {
         for i in 0..n {
             let c = self.capture(i)?;
             if i == 0 && c.exit != 0 && !o.ignore_failure {
-                return Err(broken(format!(
+                return Err(Kind::CommandFailed.because(format!(
                     "baseline command '{}' failed with exit {} (pass -i/--ignore-failure if non-zero exit is expected)",
                     o.commands[0].label,
                     exit_code(c.exit)
@@ -556,7 +601,7 @@ impl<'a> Runner<'a> {
             for i in round_order(dq.len(), w, Order::Abba, &mut Rng::seeded(0)) {
                 let code = self.time(i, None)?.usage.exit_code;
                 if code != 0 && !self.o.ignore_failure && !dq[i] {
-                    return Err(broken(format!(
+                    return Err(Kind::CommandFailed.because(format!(
                         "command '{}' failed during warmup with exit {} (pass -i/--ignore-failure to ignore)",
                         self.o.commands[i].label,
                         exit_code(code)
@@ -580,7 +625,7 @@ impl<'a> Runner<'a> {
                 "hardware PMU counters for child processes require Linux (perf_event_open)"
             };
             if o.strict_mux {
-                return Err(gate(format!("--strict-hw-mux: {why}")));
+                return Err(Kind::HwMuxFailed.because(format!("--strict-hw-mux: {why}")));
             }
             self.notes.push(format!("--hw: {why}"));
         }
@@ -648,11 +693,7 @@ impl<'a> Runner<'a> {
                 p
             };
             if let Probe::Measured(b) = probe {
-                for s in &mut self.samples[i] {
-                    if s.peak_rss_bytes == 0 {
-                        s.peak_rss_bytes = b;
-                    }
-                }
+                fill_floored_rss(&mut self.samples[i], b);
                 let method = if real > 0 { "mixed" } else { "ptrace_vmhwm" };
                 out.push(RssSource {
                     floor: None,
@@ -744,6 +785,18 @@ impl<'a> Runner<'a> {
     }
 }
 
+/// Whether a child's peak cannot be told from ours. `floor` is our own peak on Linux and zero where
+/// a child is measured alone.
+pub fn rss_is_floored(child: u64, floor: u64) -> bool {
+    floor > 0 && child > 0 && child <= floor
+}
+
+pub fn fill_floored_rss(samples: &mut [Sample], measured: u64) {
+    for s in samples.iter_mut().filter(|s| s.peak_rss_bytes == 0) {
+        s.peak_rss_bytes = measured;
+    }
+}
+
 fn renew(lock: &mut Option<Lock>) -> Result<(), Failure> {
     lock.as_mut().map_or(Ok(()), Lock::renew_if_due)
 }
@@ -759,8 +812,8 @@ fn base_config(o: &Options) -> ConfigSummary {
         pinned_cpu: o.pin,
         isa_mode: match o.isa {
             Mode::Off => None,
-            Mode::Check => Some("check"),
-            Mode::Forbid => Some("forbid-avx512"),
+            Mode::Check => Some("check".into()),
+            Mode::Forbid => Some("forbid-avx512".into()),
         },
         isa_deps: (o.isa != Mode::Off).then_some(o.isa_deps),
         tier: o.tier.clone(),
@@ -772,7 +825,7 @@ fn base_config(o: &Options) -> ConfigSummary {
 }
 
 /// Why a run does not qualify as publishable; empty when it does.
-fn tier_reasons(c: &ConfigSummary) -> Vec<String> {
+pub fn tier_reasons(c: &ConfigSummary) -> Vec<String> {
     let mut why = vec![];
     match c.max_load {
         None => why.push("missing --max-load (requires <= 0.5)".into()),
@@ -808,7 +861,51 @@ pub fn unpaired(a: &[Sample], b: &[Sample]) -> welch::Welch {
     welch::welch(&wall_ns(a), &wall_ns(b))
 }
 
-fn assemble(
+/// 1 when a command was disqualified or the regression gate tripped.
+pub fn exit_status(r: &Report) -> u8 {
+    let ok = r.parity_ok && !r.comparison.as_ref().is_some_and(|c| c.failed);
+    u8::from(!ok)
+}
+
+/// Baseline over candidate, like the speedup ratio.
+pub fn instructions_ratio(base: Option<u64>, cand: Option<u64>) -> Option<f64> {
+    let (b, c) = (base?, cand.filter(|c| *c > 0)?);
+    Some(b as f64 / c as f64)
+}
+
+/// `(MiB/s, MB/s)` for an input of `bytes`.
+pub fn throughput(bytes: Option<u64>, median_s: f64) -> (Option<f64>, Option<f64>) {
+    let rate = |unit: f64| {
+        let b = bytes.filter(|b| *b > 0 && median_s > 0.0)?;
+        Some(b as f64 / unit / median_s).filter(|r| r.is_finite())
+    };
+    (rate(1_048_576.0), rate(1_000_000.0))
+}
+
+/// Output size over input size, and the size change against the baseline in percent.
+pub fn coded_metrics(
+    bytes: Option<u64>,
+    coded: Option<u64>,
+    base_coded: Option<u64>,
+    index: usize,
+) -> (Option<f64>, Option<f64>) {
+    let c = coded.map(|c| c as f64);
+    let ratio = c.zip(bytes.filter(|b| *b > 0)).map(|(c, b)| c / b as f64);
+    let delta = c
+        .zip(base_coded.filter(|b| index > 0 && *b > 0))
+        .map(|(c, b)| (c - b as f64) / b as f64 * 100.0);
+    (ratio, delta)
+}
+
+/// The least trustworthy counter reading of any sample.
+pub fn worst_mux<'a>(samples: impl Iterator<Item = &'a Sample> + Clone) -> MuxStatus {
+    [MuxStatus::Scaled, MuxStatus::Resident]
+        .into_iter()
+        .find(|s| samples.clone().any(|x| x.hw_mux_status == *s))
+        .unwrap_or_default()
+}
+
+pub fn assemble(
     o: &Options,
     host: HostInfo,
     mut config: ConfigSummary,
@@ -817,15 +914,12 @@ fn assemble(
     notes: Vec<String>,
     base_rows: &[BaselineRow],
 ) -> Report {
-    let base_bad = arms[0].disqualified;
-    let base_samples = arms[0].samples.clone();
-    let base_coded = arms[0].coded_bytes;
+    let base_bad = arms.first().is_some_and(|a| a.disqualified);
+    let base_samples = arms.first().map_or(vec![], |a| a.samples.clone());
+    let base_coded = arms.first().and_then(|a| a.coded_bytes);
     let mut base_ins = None;
     let parity_ok = arms.iter().all(|a| !a.disqualified);
-    let mux: Vec<MuxStatus> = arms
-        .iter()
-        .flat_map(|a| a.samples.iter().map(|s| s.hw_mux_status))
-        .collect();
+    let mux_status = worst_mux(arms.iter().flat_map(|a| &a.samples));
     let mut rows = vec![];
     let mut results = vec![];
     for (i, a) in arms.into_iter().enumerate() {
@@ -842,10 +936,8 @@ fn assemble(
             if i == 0 && !base_bad {
                 base_ins = h.instructions_median;
             }
-            h.instructions_ratio = match (base_ins, h.instructions_median) {
-                (Some(b), Some(c)) if scored && c > 0 => Some(b as f64 / c as f64),
-                _ => None,
-            };
+            let ratio = instructions_ratio(base_ins, h.instructions_median);
+            h.instructions_ratio = ratio.filter(|_| scored);
         }
         if res.peak_rss_median_bytes == 0 {
             res.peak_rss_floor_bytes = a.rss.floor;
@@ -863,11 +955,8 @@ fn assemble(
                 base_rows,
             ));
         }
-        let rate = |unit: f64| {
-            let b = a.bytes.filter(|_| stats.median_s > 0.0)?;
-            Some(b as f64 / unit / stats.median_s).filter(|r| r.is_finite())
-        };
-        let coded = a.coded_bytes.map(|c| c as f64);
+        let (mib_per_sec, mb_per_sec) = throughput(a.bytes, stats.median_s);
+        let (ratio, size_delta_pct) = coded_metrics(a.bytes, a.coded_bytes, base_coded, i);
         results.push(CommandReport {
             index: i as u64,
             command: a.raw,
@@ -882,23 +971,21 @@ fn assemble(
             welch: scored.then(|| unpaired(&base_samples, &a.samples)),
             warnings,
             bytes: a.bytes,
-            mib_per_sec: rate(1_048_576.0),
-            mb_per_sec: rate(1_000_000.0),
+            mib_per_sec,
+            mb_per_sec,
             coded_bytes: a.coded_bytes,
-            ratio: coded.zip(a.bytes).map(|(c, b)| c / b as f64),
-            size_delta_pct: coded
-                .zip(base_coded.filter(|b| i > 0 && *b > 0))
-                .map(|(c, b)| (c - b as f64) / b as f64 * 100.0),
+            ratio,
+            size_delta_pct,
             samples: a.samples,
             samples_s,
             name: a.name,
         });
     }
-    config.parity_hash = config.verify.then_some(algorithm(o.sha256));
+    config.parity_hash = config.verify.then(|| algorithm(o.sha256).into());
     let reasons = tier_reasons(&config);
     Report {
-        schema: SCHEMA,
-        version: VERSION,
+        schema: SCHEMA.into(),
+        version: VERSION.into(),
         host,
         parity_checked: config.verify,
         config,
@@ -910,27 +997,25 @@ fn assemble(
             .map(|p| compare::finish(rows, p, o.fail_on_regression)),
         caveats: o.caveats.clone(),
         hw_mux_min_pct: min_pct,
-        hw_mux_status: [MuxStatus::Scaled, MuxStatus::Resident]
-            .into_iter()
-            .find(|s| mux.contains(s))
-            .unwrap_or_default(),
+        hw_mux_status: mux_status,
         publication_tier: if reasons.is_empty() {
             "publishable"
         } else {
             "exploratory"
-        },
+        }
+        .into(),
         tier_reasons: reasons,
         notes,
     }
 }
 
 /// Parity of ingested groups, from the exit codes and digests their records claim.
-fn ingested_parity(o: &Options, groups: &[Group]) -> Result<Vec<Parity>, Failure> {
+pub fn ingested_parity(o: &Options, groups: &[Group]) -> Result<Vec<Parity>, Failure> {
     let base = &groups[0];
     let has = |g: &Group| g.all_digests && g.digest.is_some();
     let base_bad = !base.conflict.is_empty();
     if !base_bad && base.exit != 0 && !o.ignore_failure {
-        return Err(broken(format!(
+        return Err(Kind::CommandFailed.because(format!(
             "baseline command '{}' failed with exit {} (pass -i/--ignore-failure if non-zero exit is expected)",
             base.name,
             exit_code(base.exit)
@@ -1038,10 +1123,11 @@ fn run_ingested(
             prepare: None,
             cleanup: None,
         };
-        let found = inspect_command(&c, None, o.cwd.as_deref(), &path).map_err(gate)?;
+        let found = inspect_command(&c, None, o.cwd.as_deref(), &path)
+            .map_err(|m| Kind::InvalidBinary.because(m))?;
         (binaries[i], targets[i]) = found.unzip();
     }
-    let env = merge_env(crate::exec::inherited_env(), &o.env);
+    let env = env_text(&merge_env(crate::exec::inherited_env(), &o.env));
     let scan = isa::Env {
         path: &path,
         cwd: o.cwd.as_deref(),
@@ -1071,7 +1157,7 @@ fn run_ingested(
             .filter(|x| x.1.matches_baseline)
         {
             if let Some(s) = g.samples.iter().find(|s| s.exit_code != 0) {
-                return Err(broken(format!(
+                return Err(Kind::CommandFailed.because(format!(
                     "command '{}' failed in round {} with exit {} (pass -i/--ignore-failure to ignore)",
                     g.name,
                     s.round,
@@ -1124,11 +1210,9 @@ mod tests {
 
     #[test]
     fn overrides_replace_in_place() {
-        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            merge_env(s(&["A=1", "AB=2"]), &s(&["A=x=y", "C="])),
-            ["A=x=y", "AB=2", "C="]
-        );
+        let env = vec![b"A=1".to_vec(), b"AB=2".to_vec()];
+        let merged = merge_env(env, &["A=x=y".into(), "C=".into()]);
+        assert_eq!(env_text(&merged), ["A=x=y", "AB=2", "C="]);
     }
 
     #[test]
@@ -1136,7 +1220,7 @@ mod tests {
         assert!(check_load(Some(0.5), Some(0.5), "x").is_ok());
         assert!(check_load(None, None, "x").is_ok());
         let m = check_load(Some(0.500_1), Some(0.5), "before run").unwrap_err();
-        assert_eq!(m.code, 2);
+        assert_eq!(m.exit_code(), 2);
         assert_eq!(
             m.message,
             "host 1-minute load average 0.5001 exceeds --max-load 0.5000 (before run)"

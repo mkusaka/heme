@@ -1,11 +1,16 @@
 //! Digest of a command's stdout, optionally with its lines sorted first.
+#[cfg(target_arch = "aarch64")]
+use crate::blake::Hasher as Blake3;
+#[cfg(not(target_arch = "aarch64"))]
+use blake3::Hasher as Blake3;
 use sha2::{Digest as _, Sha256};
 
 pub type Digest = [u8; 32];
 
 pub struct Hasher {
     sha: Option<Sha256>,
-    b3: blake3::Hasher,
+    b3: Blake3,
+    finished: bool,
     /// Sorting needs the whole output; otherwise hashing streams.
     lines: Option<Vec<u8>>,
 }
@@ -14,7 +19,8 @@ impl Hasher {
     pub fn new(sha256: bool, sorted: bool) -> Hasher {
         Hasher {
             sha: sha256.then(Sha256::new),
-            b3: blake3::Hasher::new(),
+            b3: Blake3::new(),
+            finished: false,
             lines: sorted.then(Vec::new),
         }
     }
@@ -32,7 +38,11 @@ impl Hasher {
             None => self.update(b),
         }
     }
+    /// The digest; a second call answers zeroes.
     pub fn finish(&mut self) -> Digest {
+        if std::mem::replace(&mut self.finished, true) {
+            return [0; 32];
+        }
         if let Some(all) = self.lines.take().filter(|v| !v.is_empty()) {
             // Whether the last line ends in a newline is preserved, so sorted input hashes as is.
             let body = all.strip_suffix(b"\n").unwrap_or(&all);

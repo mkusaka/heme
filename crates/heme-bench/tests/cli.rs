@@ -419,6 +419,18 @@ fn closed_stdout_is_a_quiet_success() {
 }
 
 #[test]
+fn unwritable_stdout_is_an_error_not_lost_output() {
+    let d = tmp();
+    let read_only = std::fs::File::open("/dev/null").unwrap();
+    let o = hbench(d.path(), &["--version"])
+        .stdout(read_only)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(text(&o.stderr), "hbench: <stdout>: Bad file descriptor\n");
+}
+
+#[test]
 fn color_follows_the_terminal_and_environment() {
     let d = tmp();
     let args = ["-q", "-r1", "-w0", "true"];

@@ -1,5 +1,5 @@
 //! Finds the file a command executes and inspects it while guarding against replacement.
-use crate::binfmt::{header_only, inspect};
+use crate::inspect::{header_only, inspect};
 use crate::shell::{is_dispatcher, is_shell_call, program_of};
 use crate::suite::Command;
 use crate::types::BinaryMeta;
@@ -72,6 +72,19 @@ pub fn on_path(prog: &str, path_env: &str) -> Option<String> {
 /// Resolves a bare name once, before timing, so launches never walk `PATH` inside the measurement.
 /// Relative `PATH` entries become absolute because the child may run in another directory.
 pub fn resolve_exec(prog: &str, path_env: &str) -> Result<String, String> {
+    let real = |p: &str| {
+        let text = std::fs::canonicalize(p)?.into_os_string().into_string();
+        text.map_err(|_| std::io::ErrorKind::InvalidData.into())
+    };
+    resolve_exec_with(prog, path_env, &real)
+}
+
+/// `real` answers the canonical path of a file.
+pub fn resolve_exec_with(
+    prog: &str,
+    path_env: &str,
+    real: &dyn Fn(&str) -> std::io::Result<String>,
+) -> Result<String, String> {
     if prog.is_empty() || prog.contains('/') {
         return Ok(prog.into());
     }
@@ -81,24 +94,22 @@ pub fn resolve_exec(prog: &str, path_env: &str) -> Result<String, String> {
     if full.starts_with('/') {
         return Ok(full);
     }
-    if let Some(abs) = canonical(&full) {
-        return Ok(abs);
-    }
-    match std::env::current_dir() {
-        Ok(d) => Ok(in_dir(&d.to_string_lossy(), &full)),
-        Err(e) => Err(os_text(&e)),
-    }
+    // A match that has no canonical spelling still gets an absolute one from our directory.
+    real(&full).or_else(|e| match real(".") {
+        Ok(d) => Ok(in_dir(&d, &full)),
+        Err(_) => Err(os_text(&e)),
+    })
 }
 
 /// Stat identity of an inspected file, used to notice that it was replaced later.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Target {
     pub path: String,
-    dev: u64,
-    ino: u64,
+    pub dev: u64,
+    pub ino: u64,
     pub len: u64,
-    mtime: (i64, i64),
-    ctime: (i64, i64),
+    pub mtime: (i64, i64),
+    pub ctime: (i64, i64),
 }
 
 impl Target {

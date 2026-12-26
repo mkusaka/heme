@@ -1,6 +1,8 @@
 //! hbench: a Rust port of Blood's bbench, a statistical benchmark runner for command lines.
 mod binary;
 mod binfmt;
+#[cfg(target_arch = "aarch64")]
+mod blake;
 mod cli;
 mod compare;
 mod exec;
@@ -8,6 +10,7 @@ mod fmt;
 mod host;
 mod hw;
 mod ingest;
+mod inspect;
 mod isa;
 mod judge;
 mod ldd;
@@ -21,6 +24,8 @@ mod shell;
 mod startup;
 mod stats;
 mod suite;
+#[cfg(test)]
+mod tests;
 mod types;
 mod welch;
 
@@ -58,11 +63,7 @@ fn words() -> Result<Vec<String>, String> {
 
 /// Writes to stdout. A reader that hung up is a quiet success.
 fn print(text: &str) -> Result<(), u8> {
-    let mut o = std::io::stdout().lock();
-    let wrote = startup::check(1)
-        .and_then(|()| o.write_all(text.as_bytes()))
-        .and_then(|()| o.flush());
-    match wrote {
+    match startup::stdout().and_then(|mut o| o.write_all(text.as_bytes())) {
         Err(e) if e.kind() != ErrorKind::BrokenPipe => {
             eprintln!("hbench: <stdout>: {}", os_text(&e));
             Err(2)
@@ -112,18 +113,22 @@ fn use_color(c: Color) -> bool {
     }
 }
 
-fn run() -> Result<u8, u8> {
+/// Runs one command line and returns its exit code.
+fn exec_words(words: &[String]) -> u8 {
+    run(words).unwrap_or_else(|code| code)
+}
+
+fn run(words: &[String]) -> Result<u8, u8> {
     let fail = |code: u8, msg: &str| {
         eprintln!("hbench: {msg}");
         code
     };
-    let words = words().map_err(|m| fail(2, &m))?;
-    let o = match cli::parse(&words) {
+    let o = match cli::parse(words) {
         Ok(o) => o,
         Err(Stop::Info(t)) => return print(&t).map(|()| 0),
         Err(Stop::Error(m)) => return Err(fail(2, &m)),
     };
-    let (r, code) = suite::run(&o).map_err(|e| fail(e.code, &e.message))?;
+    let (r, code) = suite::run(&o).map_err(|e| fail(e.exit_code(), &e.message))?;
     for n in r.notes.iter().filter(|n| n.starts_with("--hw:")) {
         eprintln!("hbench: {n}");
     }
@@ -139,7 +144,11 @@ fn run() -> Result<u8, u8> {
 }
 
 fn main() -> ExitCode {
-    match run() {
-        Ok(c) | Err(c) => ExitCode::from(c),
-    }
+    ExitCode::from(match words() {
+        Ok(w) => exec_words(&w),
+        Err(m) => {
+            eprintln!("hbench: {m}");
+            2
+        }
+    })
 }

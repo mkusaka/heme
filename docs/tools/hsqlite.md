@@ -35,6 +35,27 @@ Consequences:
 
 Also set to match: double-quoted text is always a name, foreign keys start off, `'localtime'` is UTC, there is no busy timeout, and names starting with `file:` are ordinary files.
 
+## Port map
+
+| Blood | Heme | State | Notes |
+|---|---|---|---|
+| `apps/bsqlite/main.blood` | `main.rs`, `output.rs`, `startup.rs`, `completions/` | same | The 64 KiB answer buffer and the spill file, which Blood keeps in the engine, are in `output.rs` |
+| `pkg/bsqlite` | `rusqlite` (C SQLite), `engine.rs`, `lex.rs`, `admit.rs`, `pragma.rs`, `plan.rs`, `error.rs`, `math.rs` | replaced | Not a port, see above. `crates/heme-sqlite-engine` is to take its place |
+
+## Test map
+
+| Blood | Tests | Heme | Ported | Not ported |
+|---|---:|---|---:|---|
+| `apps/bsqlite/main_tests.blood` | 28 | `tests/main_tests.rs` | 25 | 3, see below |
+
+The tests run the binary on real files instead of Blood's in-memory services. They use the same database image, `tests/fixtures/basic.db`. Where there is no `/dev/full`, a descriptor that is not open for writing stands for a full standard output.
+
+Not ported:
+
+- "SQL dates use the time each run starts" sets the clock and counts how often it is read. C SQLite reads the time itself, once per statement.
+- "the public typed and descriptor APIs agree on binary binds and descriptor ownership" tests the library interface of `pkg/bsqlite`, not the command line.
+- "a full disk prints database or disk is full" needs Blood's simulated disk. The mapping of SQLite's error to that message is part of `error.rs`.
+
 ## Differences from Blood
 
 Dialect:

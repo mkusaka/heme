@@ -55,7 +55,7 @@ pub fn check_mux(
         return refuse("has hw_time_enabled=0 (residency 0.0%)".into());
     }
     let pct = residency(e, r);
-    if min_pct.is_none_or(|p| pct < p) {
+    if min_pct.is_none_or(|p| p.is_nan() || pct < p) {
         *min_pct = Some(pct);
     }
     if r < e {
@@ -65,6 +65,23 @@ pub fn check_mux(
         ));
     }
     Ok(())
+}
+
+fn has_counters(row: &IngestLine) -> bool {
+    row.instructions.is_some() || row.cycles.is_some() || row.branch_misses.is_some()
+}
+
+/// `check_mux` for line `no` of the ingested file.
+pub fn record_mux(
+    row: &IngestLine,
+    path: &str,
+    no: usize,
+    strict: bool,
+    min_pct: &mut Option<f64>,
+) -> Result<(), String> {
+    let source = format!("sample '{}' at '{path}':{no}", row.name);
+    let (en, run) = (row.hw_time_enabled, row.hw_time_running);
+    check_mux(&source, has_counters(row), en, run, strict, min_pct)
 }
 
 /// The first way `row` contradicts the group's first sample.
@@ -111,16 +128,24 @@ fn reorder(raw: Vec<Group>, names: &[String]) -> Result<Vec<Group>, String> {
 }
 
 /// Paired analysis needs the same, duplicate-free rounds for every command.
-fn check_rounds(groups: &[Group], path: &str) -> Result<(), String> {
+pub fn check_rounds(groups: &[Group], path: &str) -> Result<(), String> {
     if groups.len() < 2 {
         return Ok(());
     }
     for g in groups {
-        if let Some(w) = g.samples.windows(2).find(|w| w[0].round == w[1].round) {
-            return Err(format!(
-                "--ingest-jsonl '{path}': duplicate round {} for command '{}'",
-                w[0].round, g.name
-            ));
+        if let Some(w) = g.samples.windows(2).find(|w| w[1].round <= w[0].round) {
+            let (a, b) = (w[0].round, w[1].round);
+            return Err(if a == b {
+                format!(
+                    "--ingest-jsonl '{path}': duplicate round {b} for command '{}'",
+                    g.name
+                )
+            } else {
+                format!(
+                    "--ingest-jsonl '{path}': unsorted round {b} after {a} for command '{}'",
+                    g.name
+                )
+            });
         }
     }
     let base = &groups[0];
@@ -197,11 +222,9 @@ pub fn parse(
                 }
             },
         };
-        let has_hw =
-            row.instructions.is_some() || row.cycles.is_some() || row.branch_misses.is_some();
-        let source = format!("sample '{}' at '{path}':{no}", row.name);
+        let has_hw = has_counters(&row);
         let (en, run) = (row.hw_time_enabled, row.hw_time_running);
-        check_mux(&source, has_hw, en, run, strict, &mut min_pct)?;
+        record_mux(&row, path, no, strict, &mut min_pct)?;
         let exit = row.exit_code.unwrap_or(0);
         let at = groups
             .iter()

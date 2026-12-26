@@ -297,16 +297,10 @@ fn main() -> ExitCode {
             eprintln!("{m}");
             2
         }
-        Err(Stop::Info(t)) => {
-            let mut o = std::io::stdout().lock();
-            let wrote = startup::check(1)
-                .and_then(|()| o.write_all(t.as_bytes()))
-                .and_then(|()| o.flush());
-            match wrote {
-                Err(e) if e.kind() != ErrorKind::BrokenPipe => 1,
-                _ => 0,
-            }
-        }
+        Err(Stop::Info(t)) => match startup::stdout().and_then(|mut o| o.write_all(t.as_bytes())) {
+            Err(e) if e.kind() != ErrorKind::BrokenPipe => 1,
+            _ => 0,
+        },
         Ok(c) => match run(c) {
             Ok(code) => code,
             Err(Error::BrokenPipe) => 0,

@@ -94,7 +94,7 @@ pub fn is_dispatcher(path: &str) -> bool {
 }
 
 /// Bare words a POSIX shell runs itself instead of looking them up on `PATH`.
-const BUILTINS: &[&str] = &[
+pub const BUILTINS: &[&str] = &[
     ":",
     "[",
     "echo",
@@ -181,7 +181,7 @@ const CMD_BUILTINS: &[&str] = &[
 
 /// The program of a plain single command: one unquoted word, then plain or quoted arguments and
 /// simple redirections. Anything a shell could expand or chain answers `None`.
-fn plain_program(expr: &str) -> Option<&str> {
+pub fn plain_program(expr: &str) -> Option<&str> {
     enum State {
         Command,
         Args,

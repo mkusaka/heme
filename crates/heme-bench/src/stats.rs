@@ -3,7 +3,7 @@ use crate::fmt::fixed;
 use crate::judge::analyze;
 use crate::types::{HwStats, ResourceStats, Sample, TimeStats};
 
-fn midpoint(a: u64, b: u64) -> u64 {
+pub fn midpoint(a: u64, b: u64) -> u64 {
     (a & b) + ((a ^ b) >> 1)
 }
 

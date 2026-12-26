@@ -1,7 +1,8 @@
 //! `--compare`: judges this run against a saved report, whose samples have no pairing with ours.
 use crate::fmt::{p_value, ratio as fmt_ratio};
 use crate::types::{
-    BaselineDoc, BaselineRow, Comparison, ComparisonRow, Direction, SCHEMA, decode_object,
+    BaselineDoc, BaselineRow, Comparison, ComparisonRow, ComparisonStatus, Direction, SCHEMA,
+    decode_object,
 };
 use crate::welch::{Welch, median_ratio_ci, welch};
 
@@ -88,7 +89,7 @@ pub fn row(
     let mut out = ComparisonRow {
         index: index as u64,
         name: name.into(),
-        status: "missing baseline",
+        status: ComparisonStatus::MissingBaseline,
         baseline_median_s: 0.0,
         current_median_s: median_s,
         ratio: 1.0,
@@ -108,7 +109,7 @@ pub fn row(
     };
     out.baseline_median_s = b.stats.median_s;
     if disqualified || b.disqualified {
-        out.status = "disqualified";
+        out.status = ComparisonStatus::Disqualified;
         out.verdict = match (disqualified, b.disqualified) {
             (true, true) => "baseline and current parity DIFFER: not scored",
             (false, true) => "baseline parity DIFFER: not scored",
@@ -117,24 +118,25 @@ pub fn row(
         .into();
         return out;
     }
-    if !usable(median_s) {
-        out.status = "no samples";
+    if !usable(median_s) || !usable(b.stats.median_s) {
+        out.status = ComparisonStatus::NoSamples;
         out.verdict = "zero-duration run: no honest ratio".into();
         return out;
     }
     let ratio = b.stats.median_s / median_s;
-    let judged = b.samples_s.len() >= 2 && samples_s.len() >= 2;
+    let judged =
+        b.samples_s.len() >= 2 && samples_s.len() >= 2 && b.samples_s.iter().all(|s| usable(*s));
     let (lo, hi) = if judged {
         median_ratio_ci(samples_s, &b.samples_s)
     } else {
         (ratio, ratio)
     };
-    // `welch` itself answers p = 1 for fewer than two samples.
-    let w = welch(&b.samples_s, samples_s);
+    // `welch` answers p = 1 for fewer than two samples.
+    let w = welch(if judged { &b.samples_s } else { &[] }, samples_s);
     out.status = if judged {
-        "compared"
+        ComparisonStatus::Compared
     } else {
-        "no baseline samples"
+        ComparisonStatus::NoBaselineSamples
     };
     out.ratio = ratio;
     (out.ci_lo, out.ci_hi) = (lo.min(ratio), hi.max(ratio));
@@ -187,7 +189,11 @@ mod tests {
     fn regressions_trip_the_gate_and_improvements_never_do() {
         let slow: Vec<f64> = BASE.iter().map(|x| x * 2.0).collect();
         let r = row(0, "tool", false, 0.1, &slow, &base(&BASE, 0.05));
-        assert!(r.regression && r.status == "compared" && r.verdict.starts_with("2.00x slower"));
+        assert!(
+            r.regression
+                && r.status == ComparisonStatus::Compared
+                && r.verdict.starts_with("2.00x slower")
+        );
         assert!(finish(vec![r.clone()], "b", Some(50.0)).failed);
         assert!(!finish(vec![r.clone()], "b", Some(150.0)).failed);
         assert!(!finish(vec![r], "b", None).failed);
@@ -218,12 +224,24 @@ mod tests {
         let b = base(&BASE, 0.05);
         assert_eq!(
             row(1, "x", false, 0.1, &BASE, &b).status,
-            "missing baseline"
+            ComparisonStatus::MissingBaseline
         );
-        assert_eq!(row(0, "x", false, 0.05, &BASE, &b).status, "compared");
-        assert_eq!(row(0, "x", true, 0.1, &BASE, &b).status, "disqualified");
-        assert_eq!(row(0, "x", false, 0.0, &BASE, &b).status, "no samples");
+        assert_eq!(
+            row(0, "x", false, 0.05, &BASE, &b).status,
+            ComparisonStatus::Compared
+        );
+        assert_eq!(
+            row(0, "x", true, 0.1, &BASE, &b).status,
+            ComparisonStatus::Disqualified
+        );
+        assert_eq!(
+            row(0, "x", false, 0.0, &BASE, &b).status,
+            ComparisonStatus::NoSamples
+        );
         let one = row(0, "x", false, 0.1, &[0.1], &b);
-        assert_eq!((one.status, one.p_value), ("no baseline samples", 1.0));
+        assert_eq!(
+            (one.status, one.p_value),
+            (ComparisonStatus::NoBaselineSamples, 1.0)
+        );
     }
 }

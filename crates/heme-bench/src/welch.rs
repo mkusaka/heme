@@ -22,6 +22,7 @@ const LANCZOS: [f64; 9] = [
 ];
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub struct Welch {
     pub t_stat: f64,
     pub df: f64,
@@ -100,7 +101,7 @@ fn inc_beta(x: f64, a: f64, b: f64) -> f64 {
 }
 
 /// `P(|T_df| >= |t|)`.
-fn student_p(t: f64, df: f64) -> f64 {
+pub fn student_p(t: f64, df: f64) -> f64 {
     let denom = df + t * t;
     if df.is_nan() || df <= 0.0 || t.is_nan() || denom <= 0.0 {
         return 1.0;
@@ -139,7 +140,7 @@ pub fn welch(a: &[f64], b: &[f64]) -> Welch {
     make(t, df, student_p(t, df))
 }
 
-fn median_ratio(cur: &[f64], base: &[f64]) -> f64 {
+pub fn median_ratio(cur: &[f64], base: &[f64]) -> f64 {
     if cur.is_empty() || base.is_empty() {
         return 1.0;
     }

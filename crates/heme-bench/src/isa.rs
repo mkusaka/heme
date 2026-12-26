@@ -1,12 +1,14 @@
 //! `--check-isa` / `--forbid-avx512`: counts instructions touching `%zmm` / `%ymm` registers in
 //! `objdump` output, for the benchmarked binaries and (on Linux) their shared libraries.
-use crate::binary::{MAX_INSPECT, Target, basename, on_path, os_text, resolve, resolve_exec};
+use crate::binary::{
+    MAX_INSPECT, Target, basename, canonical, on_path, os_text, resolve, resolve_exec,
+};
 use crate::fmt::exit_code;
 use crate::ldd;
 use crate::shell::{is_dispatcher, is_shell_call};
 use crate::suite::Command;
-use crate::types::{BinaryMeta, Failure, broken, gate};
-use std::io::{BufRead, BufReader};
+use crate::types::{BinaryMeta, Failure, Kind};
+use std::io::{ErrorKind, Read};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, Stdio};
 
@@ -26,64 +28,175 @@ pub struct Counts {
     pub lines: u64,
 }
 
+/// Where the scanner is on a line of the form `  addr:<tab>insn  # comment`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    LeadWs,
+    AddrHex,
+    AfterColon,
+    Body,
+    Comment,
+    /// Not an instruction line.
+    Skip,
+}
+
+/// How much of a register name has been read.
+#[derive(Clone, Copy)]
+enum Token {
+    Idle,
+    Percent,
+    /// `%z` or `%y` and the number of `m`s after it.
+    Family {
+        zmm: bool,
+        ms: u8,
+    },
+    Index {
+        zmm: bool,
+        index: u8,
+    },
+}
+
+/// Counts instructions in AT&T-syntax `objdump -d --no-show-raw-insn` output, in constant space
+/// and from chunks cut anywhere. Comments and `<symbol+off>` annotations do not count as uses.
+pub struct Scanner {
+    phase: Phase,
+    token: Token,
+    has_mnemonic: bool,
+    zmm: bool,
+    ymm: bool,
+    prev_ident: bool,
+    angle_depth: u32,
+    counts: Counts,
+}
+
+/// Appends a decimal digit, saturating above every register number.
+pub fn push_digit(index: u8, digit: u8) -> u8 {
+    if index < 20 && digit <= 9 {
+        index * 10 + digit
+    } else {
+        255
+    }
+}
+
 fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'%'
 }
 
-/// Whether `s` starts with `%<c>mm0..31` followed by a non-identifier byte.
-fn register(s: &[u8], c: u8) -> bool {
-    let named = s.len() > 4
-        && s[0] == b'%'
-        && s[1].eq_ignore_ascii_case(&c)
-        && s[2..4].eq_ignore_ascii_case(b"mm");
-    if !named {
-        return false;
-    }
-    let digits = s[4..].iter().take_while(|b| b.is_ascii_digit()).count();
-    let end = 4 + digits;
-    let index = std::str::from_utf8(&s[4..end])
-        .ok()
-        .and_then(|d| d.parse::<u32>().ok());
-    index.is_some_and(|i| i < 32) && s.get(end).is_none_or(|b| !is_ident(*b))
-}
-
-impl Counts {
-    /// Adds one AT&T-syntax line, `  addr:<tab>insn`. Comments and `<symbol+off>` are ignored.
-    fn line(&mut self, line: &[u8]) {
-        let addr = line.trim_ascii_start();
-        let hex = addr.iter().take_while(|b| b.is_ascii_hexdigit()).count();
-        let body = match addr[hex..] {
-            [b':', b' ' | b'\t', ref rest @ ..] if hex > 0 => rest,
-            _ => return,
-        };
-        let (mut insn, mut zmm, mut ymm, mut depth, mut prev) = (false, false, false, 0u32, false);
-        for (i, &b) in body.iter().enumerate() {
-            match b {
-                // Ends the line even inside a symbol annotation, as upstream does.
-                b'#' => break,
-                b'<' => {
-                    depth += 1;
-                    insn = true;
-                    prev = false;
-                }
-                b'>' if depth > 0 => {
-                    depth -= 1;
-                    prev = false;
-                }
-                _ if depth > 0 => {}
-                _ => {
-                    insn |= !b.is_ascii_whitespace();
-                    if b == b'%' && !prev {
-                        zmm |= register(&body[i..], b'z');
-                        ymm |= register(&body[i..], b'y');
-                    }
-                    prev = is_ident(b);
-                }
-            }
+impl Scanner {
+    pub fn new() -> Scanner {
+        Scanner {
+            phase: Phase::LeadWs,
+            token: Token::Idle,
+            has_mnemonic: false,
+            zmm: false,
+            ymm: false,
+            prev_ident: false,
+            angle_depth: 0,
+            counts: Counts::default(),
         }
-        self.lines += u64::from(insn);
-        self.zmm += u64::from(insn && zmm);
-        self.ymm += u64::from(insn && ymm);
+    }
+
+    /// The token ended on a boundary: `%zmm0` to `%zmm31` and their `%ymm` halves count.
+    fn commit(&mut self) {
+        if let Token::Index { zmm, index: 0..32 } = self.token {
+            self.zmm |= zmm;
+            self.ymm |= !zmm;
+        }
+        self.token = Token::Idle;
+    }
+
+    fn flush_line(&mut self) {
+        self.commit();
+        if self.has_mnemonic && matches!(self.phase, Phase::Body | Phase::Comment) {
+            self.counts.lines += 1;
+            self.counts.zmm += u64::from(self.zmm);
+            self.counts.ymm += u64::from(self.ymm);
+        }
+        *self = Scanner {
+            counts: self.counts,
+            ..Scanner::new()
+        };
+    }
+
+    fn body_byte(&mut self, b: u8) {
+        match b {
+            b'#' => {
+                self.commit();
+                self.phase = Phase::Comment;
+                return;
+            }
+            b'<' => {
+                if self.angle_depth == 0 {
+                    self.commit();
+                    self.prev_ident = false;
+                    self.has_mnemonic = true;
+                }
+                self.angle_depth = self.angle_depth.saturating_add(1);
+                return;
+            }
+            _ if self.angle_depth > 0 => {
+                if b == b'>' {
+                    self.angle_depth -= 1;
+                    self.prev_ident = false;
+                }
+                return;
+            }
+            b' ' | b'\t' => {}
+            _ => self.has_mnemonic = true,
+        }
+        let ident = is_ident(b);
+        self.token = match (self.token, b.to_ascii_lowercase()) {
+            (Token::Idle, b'%') if !self.prev_ident => Token::Percent,
+            (Token::Percent, c @ (b'z' | b'y')) => Token::Family {
+                zmm: c == b'z',
+                ms: 0,
+            },
+            (Token::Family { zmm, ms: ms @ 0..2 }, b'm') => Token::Family { zmm, ms: ms + 1 },
+            (Token::Family { zmm, ms: 2 }, b'0'..=b'9') => Token::Index {
+                zmm,
+                index: b - b'0',
+            },
+            (Token::Index { zmm, index }, b'0'..=b'9') => Token::Index {
+                zmm,
+                index: push_digit(index, b - b'0'),
+            },
+            (Token::Index { .. }, _) if !ident => {
+                self.commit();
+                Token::Idle
+            }
+            _ => Token::Idle,
+        };
+        self.prev_ident = ident;
+    }
+
+    pub fn feed(&mut self, chunk: &[u8]) {
+        for &b in chunk {
+            if b == b'\n' {
+                self.flush_line();
+                continue;
+            }
+            if b == b'\r' {
+                continue;
+            }
+            self.phase = match (self.phase, b) {
+                (Phase::Body, _) => {
+                    self.body_byte(b);
+                    continue;
+                }
+                (Phase::Comment | Phase::Skip, _) => continue,
+                (Phase::LeadWs, b' ' | b'\t') => Phase::LeadWs,
+                (Phase::LeadWs | Phase::AddrHex, _) if b.is_ascii_hexdigit() => Phase::AddrHex,
+                (Phase::AddrHex, b':') => Phase::AfterColon,
+                (Phase::AfterColon, b' ' | b'\t') => Phase::Body,
+                _ => Phase::Skip,
+            };
+        }
+    }
+
+    /// Totals, counting a last line without a newline.
+    pub fn finish(mut self) -> Counts {
+        self.flush_line();
+        self.counts
     }
 }
 
@@ -101,13 +214,13 @@ pub fn safe_operand(path: &str) -> String {
     }
 }
 
-struct Objdump {
+pub struct Objdump {
     path: String,
-    llvm: bool,
+    pub llvm: bool,
 }
 
 impl Objdump {
-    fn find(path_env: &str) -> Option<Objdump> {
+    pub fn find(path_env: &str) -> Option<Objdump> {
         [("llvm-objdump", true), ("objdump", false)]
             .into_iter()
             .find_map(|(n, llvm)| on_path(n, path_env).map(|path| Objdump { path, llvm }))
@@ -134,14 +247,14 @@ impl Objdump {
                 os_text(&e)
             )
         })?;
-        let mut out = BufReader::with_capacity(1 << 16, child.stdout.take().unwrap());
-        let mut counts = Counts::default();
-        let mut buf = vec![];
+        let mut out = child.stdout.take().expect("stdout is piped");
+        let mut scanner = Scanner::new();
+        let mut buf = vec![0u8; 1 << 16];
         let read = loop {
-            buf.clear();
-            match out.read_until(b'\n', &mut buf) {
+            match out.read(&mut buf) {
                 Ok(0) => break Ok(()),
-                Ok(_) => counts.line(&buf),
+                Ok(n) => scanner.feed(&buf[..n]),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) => break Err(e),
             }
         };
@@ -160,7 +273,7 @@ impl Objdump {
             )
         })?;
         match status_code(st) {
-            0 => Ok(counts),
+            0 => Ok(scanner.finish()),
             c => Err(format!(
                 "--check-isa: {tool} exited with {} on '{bin}'",
                 exit_code(c)
@@ -169,29 +282,43 @@ impl Objdump {
     }
 }
 
-fn check_identity(shown: &str, t: &Target, when: &str) -> Result<(), Failure> {
+pub fn check_identity(shown: &str, t: &Target, when: &str) -> Result<(), Failure> {
     match t.unchanged() {
         Some(true) => Ok(()),
-        Some(false) => Err(gate(format!("--check-isa: '{shown}' changed {when}"))),
-        None => Err(gate(format!(
-            "--check-isa: '{shown}' could not be stat'd {when}"
-        ))),
+        Some(false) => {
+            Err(Kind::IsaScanFailed.because(format!("--check-isa: '{shown}' changed {when}")))
+        }
+        None => Err(Kind::IsaScanFailed
+            .because(format!("--check-isa: '{shown}' could not be stat'd {when}"))),
     }
 }
 
+/// `phase` is `before` or `during`.
+pub fn check_scan_target(shown: &str, t: &Target, phase: &str) -> Result<(), Failure> {
+    if t.len > MAX_INSPECT {
+        return Err(Kind::IsaScanFailed.because(format!(
+            "--check-isa: '{shown}' exceeds 256 MiB inspection limit {phase} disassembly"
+        )));
+    }
+    check_identity(shown, t, &format!("{phase} disassembly"))
+}
+
 /// Scans each distinct file once.
-struct Scanner {
+struct ScanCache {
     tool: Objdump,
     cache: Vec<(Target, Counts)>,
 }
 
-impl Scanner {
+impl ScanCache {
     fn scan(&mut self, shown: &str, t: &Target) -> Result<Counts, Failure> {
         if let Some((_, c)) = self.cache.iter().find(|(k, _)| k == t) {
             return Ok(*c);
         }
-        let c = self.tool.scan(&t.path).map_err(gate)?;
-        check_identity(shown, t, "during disassembly")?;
+        let c = self
+            .tool
+            .scan(&t.path)
+            .map_err(|m| Kind::IsaScanFailed.because(m))?;
+        check_scan_target(shown, t, "during")?;
         self.cache.push((t.clone(), c));
         Ok(c)
     }
@@ -222,7 +349,7 @@ pub fn apply(
         let n = i + 1;
         let Some(m) = slot else {
             if forbid {
-                return Err(gate(format!(
+                return Err(Kind::IsaScanFailed.because(format!(
                     "--forbid-avx512: command #{n} has no resolved binary to scan (pass --bin <PATH>)"
                 )));
             }
@@ -260,7 +387,7 @@ pub fn apply(
             }
         };
         if forbid {
-            return Err(gate(format!("--forbid-avx512: {refusal}")));
+            return Err(Kind::IsaScanFailed.because(format!("--forbid-avx512: {refusal}")));
         }
         notes.push(format!("--check-isa: {note}"));
         m.isa_note = Some(mark.into());
@@ -268,15 +395,16 @@ pub fn apply(
     let mut scanner = None;
     if need_tool {
         let tool = Objdump::find(env.path).ok_or_else(|| {
-            gate("--check-isa: neither llvm-objdump nor objdump was found on PATH")
+            Kind::IsaScanFailed
+                .because("--check-isa: neither llvm-objdump nor objdump was found on PATH")
         })?;
-        scanner = Some(Scanner {
+        scanner = Some(ScanCache {
             tool,
             cache: vec![],
         });
     }
-    for (m, t) in bins.iter_mut().zip(targets) {
-        let (Some(m), Some(t)) = (m, t) else { continue };
+    for (i, slot) in bins.iter_mut().enumerate() {
+        let Some(m) = slot else { continue };
         if !is_native(m) {
             continue;
         }
@@ -288,12 +416,27 @@ pub fn apply(
             .as_mut()
             .expect("an x86-64 binary requires the tool");
         let tool = sc.tool.name();
-        check_identity(&m.path, t, "before disassembly")?;
+        let found;
+        let t = match targets.get(i).and_then(Option::as_ref) {
+            Some(t) => t,
+            None => {
+                let real = canonical(&m.path).unwrap_or_else(|| m.path.clone());
+                let meta = std::fs::metadata(&real).map_err(|_| {
+                    Kind::IsaScanFailed.because(format!(
+                        "--check-isa: '{}' could not be stat'd before disassembly",
+                        m.path
+                    ))
+                })?;
+                found = Target::new(&real, &meta);
+                &found
+            }
+        };
+        check_scan_target(&m.path, t, "before")?;
         let c = sc.scan(&m.path, t)?;
         m.isa_tool = Some(tool.into());
         if c.lines == 0 {
             if forbid {
-                return Err(gate(format!(
+                return Err(Kind::IsaScanFailed.because(format!(
                     "--forbid-avx512: '{}' produced no disassembled instructions (scanned with {tool})",
                     m.path
                 )));
@@ -306,7 +449,7 @@ pub fn apply(
             continue;
         }
         if forbid && c.zmm > 0 {
-            return Err(broken(format!(
+            return Err(Kind::IsaForbidden.because(format!(
                 "--forbid-avx512: '{}' contains {} %zmm instruction(s) (scanned with {tool})",
                 m.path, c.zmm
             )));
@@ -330,7 +473,7 @@ fn scan_deps(
     m: &mut BinaryMeta,
     t: &Target,
     forbid: bool,
-    sc: &mut Scanner,
+    sc: &mut ScanCache,
     env: &Env,
     notes: &mut Vec<String>,
 ) -> Result<(), Failure> {
@@ -339,7 +482,7 @@ fn scan_deps(
     let libs = match ldd::resolve_deps(&t.path, &m.needed_libs, env) {
         Ok(d) => d,
         Err(why) if forbid => {
-            return Err(gate(format!(
+            return Err(Kind::IsaScanFailed.because(format!(
                 "--forbid-avx512: failed resolving DT_NEEDED libraries for '{bin}': {why} (pass --no-isa-deps to skip)"
             )));
         }
@@ -354,7 +497,7 @@ fn scan_deps(
     let mut report = |finding: String, refusal: String, note: String| {
         m.dep_isa_findings.push(finding);
         if forbid {
-            return Err(gate(format!("--forbid-avx512: {refusal}")));
+            return Err(Kind::IsaScanFailed.because(format!("--forbid-avx512: {refusal}")));
         }
         notes.push(format!("--check-isa: '{bin}' {note}"));
         Ok(())
@@ -394,7 +537,7 @@ fn scan_deps(
         } else if c.zmm > 0 {
             let z = c.zmm;
             if forbid {
-                return Err(broken(format!(
+                return Err(Kind::IsaForbidden.because(format!(
                     "--forbid-avx512: '{bin}' dependency '{base}' contains {z} %zmm instruction(s) (scanned with {tool}; may include IFUNC/CPUID runtime dispatch; pass --no-isa-deps to skip)"
                 )));
             }
@@ -430,6 +573,22 @@ fn scan_deps(
     Ok(())
 }
 
+/// The file to confirm before a launch, and the name to show for it. A binary that is already noted
+/// as unverified has nothing left to protect.
+pub fn recheck_target<'a>(
+    mode: Mode,
+    meta: Option<&'a BinaryMeta>,
+    target: Option<&'a Target>,
+) -> Option<(&'a Target, &'a str)> {
+    let t = target.filter(|_| mode != Mode::Off)?;
+    let unverified = |n: &String| n.starts_with("unverified:");
+    match meta {
+        Some(m) if m.isa_note.as_ref().is_some_and(unverified) => None,
+        Some(m) => Some((t, &m.path)),
+        None => Some((t, &t.path)),
+    }
+}
+
 /// Confirms right before a launch that `cmd` still resolves to the scanned, unmodified file.
 pub fn recheck(
     cmd: &Command,
@@ -439,7 +598,8 @@ pub fn recheck(
     cwd: Option<&str>,
     path_env: &str,
 ) -> Result<(), Failure> {
-    let fail = |why: String| Err(gate(format!("--check-isa: '{shown}' {why}")));
+    let fail =
+        |why: String| Err(Kind::IsaScanFailed.because(format!("--check-isa: '{shown}' {why}")));
     if let (None, Some(orig)) = (&cmd.bin, exec) {
         match resolve_exec(&cmd.argv[0], path_env) {
             Ok(p) if p == orig => {}
@@ -477,9 +637,9 @@ mod tests {
     use super::*;
 
     fn count(text: &str) -> Counts {
-        let mut c = Counts::default();
-        text.lines().for_each(|l| c.line(l.as_bytes()));
-        c
+        let mut s = Scanner::new();
+        s.feed(text.as_bytes());
+        s.finish()
     }
 
     #[test]

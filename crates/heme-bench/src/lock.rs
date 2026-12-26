@@ -5,25 +5,28 @@
 //! fully written claim file to its name: exactly one contender wins, and nobody reads a partial
 //! record. A holder that stops renewing goes stale and is reclaimed by the next epoch.
 use crate::binary::os_text;
-use crate::types::{Failure, gate};
+use crate::types::{Failure, Kind};
 use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
+/// How long a holder may go without renewing before another owner may take over.
 const STALE_NS: u64 = 600_000_000_000;
+/// Claim names tried when other contenders hold them.
+const CLAIM_ATTEMPTS: u64 = 64;
 
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
-enum State {
+pub enum State {
     Held,
     Released,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
-struct Record {
-    epoch: u64,
-    owner: String,
-    since_ns: u64,
-    state: State,
+pub struct Record {
+    pub epoch: u64,
+    pub owner: String,
+    pub since_ns: u64,
+    pub state: State,
 }
 
 enum Fault {
@@ -44,6 +47,8 @@ pub struct Lock {
     epoch: u64,
     renewed_ns: u64,
     held: bool,
+    stale_ns: u64,
+    clock: fn() -> u64,
 }
 
 /// The epoch of a `<20 digits>.lock` name, or of a claim file when `claims` is set.
@@ -53,8 +58,10 @@ fn epoch_of(name: &str, claims: bool) -> Option<u64> {
         return None;
     }
     let is_claim = || {
+        // Only the spelling that `publish` writes: no signs or leading zeros.
         let (pid, nonce) = rest.strip_prefix(".claim-")?.rsplit_once('-')?;
-        Some(pid.parse::<i32>().is_ok() && nonce.parse::<u64>().is_ok())
+        let plain_pid = pid.parse::<i32>().is_ok_and(|p| p.to_string() == pid);
+        Some(plain_pid && nonce.parse::<u64>().is_ok_and(|n| n.to_string() == nonce))
     };
     (rest == ".lock" || (claims && is_claim() == Some(true)))
         .then(|| digits.parse().ok())
@@ -96,7 +103,7 @@ impl Lock {
         let r = Record {
             epoch,
             owner: self.owner.clone(),
-            since_ns: crate::exec::now_ns(),
+            since_ns: (self.clock)(),
             state,
         };
         serde_json::to_vec(&r).expect("a record always serializes")
@@ -106,8 +113,12 @@ impl Lock {
     fn publish(&self, epoch: u64) -> std::io::Result<bool> {
         let bytes = self.record(epoch, State::Held);
         let pid = std::process::id();
-        let mut nonce = crate::exec::now_ns();
+        let seed = crate::exec::now_ns();
+        let mut tries = (0..CLAIM_ATTEMPTS).map(|i| seed.wrapping_add(i));
         let claim = loop {
+            let Some(nonce) = tries.next() else {
+                return Err(ErrorKind::AlreadyExists.into());
+            };
             let p = PathBuf::from(&self.dir).join(format!("{epoch:020}.claim-{pid}-{nonce}"));
             match std::fs::File::create_new(&p) {
                 Ok(mut f) => {
@@ -117,7 +128,7 @@ impl Lock {
                     }
                     break p;
                 }
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => nonce = nonce.wrapping_add(1),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }
         };
@@ -143,7 +154,7 @@ impl Lock {
     fn won(&mut self, epoch: u64) {
         self.epoch = epoch;
         self.held = true;
-        self.renewed_ns = crate::exec::now_ns();
+        self.renewed_ns = (self.clock)();
         for n in self.entries().unwrap_or_default() {
             if epoch_of(&n, true).is_some_and(|e| e < epoch) {
                 let _ = std::fs::remove_file(PathBuf::from(&self.dir).join(n));
@@ -161,8 +172,8 @@ impl Lock {
                         None => continue,
                         Some(Some(r)) if r.state == State::Held => {
                             // A reading ahead of the clock predates a reboot.
-                            let now = crate::exec::now_ns();
-                            if now >= r.since_ns && now - r.since_ns < STALE_NS {
+                            let now = (self.clock)();
+                            if now >= r.since_ns && now - r.since_ns < self.stale_ns {
                                 return Err(Fault::Busy(r));
                             }
                         }
@@ -214,7 +225,7 @@ impl Lock {
 
     fn failure(&self, f: Fault, step: &str) -> Failure {
         let dir = &self.dir;
-        gate(match f {
+        Kind::LockFailed.because(match f {
             Fault::Io(e) => format!("--lock '{dir}': {step}{}", os_text(&e)),
             Fault::Busy(r) => format!(
                 "--lock '{dir}': lock is held by '{}' (epoch {})",
@@ -234,9 +245,22 @@ impl Lock {
     }
 
     pub fn acquire(dir: &str) -> Result<Lock, Failure> {
+        let owner = format!("hbench-{}", std::process::id());
+        Lock::acquire_as(dir, owner, STALE_NS, crate::exec::now_ns)
+    }
+
+    /// `clock` answers monotonic nanoseconds.
+    pub fn acquire_as(
+        dir: &str,
+        owner: String,
+        stale_ns: u64,
+        clock: fn() -> u64,
+    ) -> Result<Lock, Failure> {
         let mut l = Lock {
             dir: dir.into(),
-            owner: format!("hbench-{}", std::process::id()),
+            owner,
+            stale_ns,
+            clock,
             epoch: 0,
             renewed_ns: 0,
             held: false,
@@ -248,7 +272,8 @@ impl Lock {
     }
 
     pub fn renew_if_due(&mut self) -> Result<(), Failure> {
-        if crate::exec::now_ns().saturating_sub(self.renewed_ns) < STALE_NS / 4 {
+        let since = (self.clock)().checked_sub(self.renewed_ns);
+        if since.is_some_and(|t| t < (self.stale_ns / 4).max(1)) {
             return Ok(());
         }
         self.renew().map_err(|f| self.failure(f, "renew failed: "))
@@ -269,6 +294,21 @@ impl Drop for Lock {
     }
 }
 
+/// The record of the current epoch in `dir`.
+#[cfg(test)]
+pub fn peek(dir: &str) -> Option<Record> {
+    let l = Lock {
+        dir: dir.into(),
+        owner: String::new(),
+        epoch: 0,
+        renewed_ns: 0,
+        held: false,
+        stale_ns: STALE_NS,
+        clock: crate::exec::now_ns,
+    };
+    l.read(l.top().ok()??).ok()??
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,7 +321,7 @@ mod tests {
         let mut a = Lock::acquire(d).ok().unwrap();
         assert_eq!(a.epoch, 1);
         let busy = Lock::acquire(d).err().unwrap();
-        assert!(busy.message.contains("lock is held by 'hbench-") && busy.code == 2);
+        assert!(busy.message.contains("lock is held by 'hbench-") && busy.exit_code() == 2);
         assert!(a.renew().is_ok());
         assert_eq!((a.epoch, a.entries().unwrap().len()), (2, 1));
         assert!(a.release().is_ok());

@@ -62,7 +62,7 @@ fn opt<T>(v: Option<T>, f: impl Fn(T) -> String) -> String {
     v.map_or("n/a".into(), f)
 }
 
-fn reason(r: Reason) -> &'static str {
+pub fn reason(r: Reason) -> &'static str {
     match r {
         Reason::InsufficientSamples => "too few pairs",
         Reason::InvalidSamples => "invalid pairs",
@@ -97,7 +97,7 @@ fn welch_cell(r: &CommandReport) -> String {
     }
 }
 
-fn rss(r: &ResourceStats) -> String {
+pub fn rss(r: &ResourceStats) -> String {
     match (r.peak_rss_median_bytes, r.peak_rss_floor_bytes) {
         (0, Some(f)) if f > 0 => format!("<= {}", bytes(f)),
         (0, _) => "n/a".into(),
@@ -110,7 +110,7 @@ fn cpu(r: &ResourceStats) -> String {
     format!("{} / {} ms", f(r.user_median_ms), f(r.sys_median_ms))
 }
 
-fn binary(b: &Option<BinaryMeta>) -> String {
+pub fn binary(b: &Option<BinaryMeta>) -> String {
     let Some(b) = b else { return "n/a".into() };
     let isa = match (b.zmm_insns, &b.isa_note) {
         (Some(z), _) => format!(" zmm={z}"),
@@ -245,12 +245,19 @@ fn is_sha256(r: &Report) -> bool {
     let h = r
         .config
         .parity_hash
+        .as_deref()
         .or(r.results[0].parity.parity_hash.as_deref());
     h == Some("sha256")
 }
 
 fn digest(p: &Parity) -> &str {
     p.digest.as_deref().unwrap_or(&p.stdout_blake3)
+}
+
+/// At most 16 bytes, cut at a character boundary.
+pub fn short_digest(d: &str) -> &str {
+    let end = (0..=d.len().min(16)).rev().find(|i| d.is_char_boundary(*i));
+    &d[..end.unwrap_or(0)]
 }
 
 fn has_digest(r: &Report) -> bool {
@@ -267,7 +274,7 @@ fn fastest(r: &Report) -> Option<usize> {
     best
 }
 
-fn os_counters(r: &ResourceStats) -> String {
+pub fn os_counters(r: &ResourceStats) -> String {
     let n = |v: Option<u64>| opt(v, |x| x.to_string());
     let (min, maj) = (r.minor_faults_median, r.major_faults_median);
     let faults = match (min, maj, r.page_faults_median) {
@@ -284,15 +291,28 @@ fn os_counters(r: &ResourceStats) -> String {
     format!("faults {faults} · csw {csw}")
 }
 
-/// Before / peak / after, and whether the peak was high.
-fn load(h: &HostInfo) -> Option<(String, bool)> {
-    let (b, p, a) = (
-        h.loadavg_before_1m?,
-        h.loadavg_peak_1m?,
-        h.loadavg_after_1m?,
-    );
-    let text = [b, p, a].map(|v| fixed(v, 2)).join("/");
-    Some((text, p > HIGH_LOAD))
+/// The host load as a label, its values, and whether it was high. Reports that never sampled the
+/// load during the run have one value.
+struct LoadText {
+    label: &'static str,
+    values: String,
+    noisy: bool,
+}
+
+fn load(h: &HostInfo) -> Option<LoadText> {
+    let all = [h.loadavg_before_1m, h.loadavg_peak_1m, h.loadavg_after_1m];
+    if let [Some(before), Some(peak), Some(after)] = all {
+        return Some(LoadText {
+            label: "load before/peak/after",
+            values: [before, peak, after].map(|v| fixed(v, 2)).join("/"),
+            noisy: peak > HIGH_LOAD,
+        });
+    }
+    h.load_1m.map(|l| LoadText {
+        label: "load",
+        values: fixed(l, 2),
+        noisy: l > HIGH_LOAD,
+    })
 }
 
 fn banner(out: &mut String, r: &Report, p: Colors) {
@@ -308,14 +328,15 @@ fn banner(out: &mut String, r: &Report, p: Colors) {
         h.arch,
         h.cores
     );
-    match load(h) {
-        Some((t, true)) => put!(
-            out,
-            " · {}load before/peak/after {t} NOISY (> 1.0){off}",
-            p.yellow
-        ),
-        Some((t, false)) => put!(out, " {dim}· load before/peak/after {t}{off}"),
-        None => {}
+    if let Some(l) = load(h) {
+        let (label, v) = (l.label, l.values);
+        // The word marks a peak seen during the run.
+        let mark = if label == "load" { "" } else { " NOISY" };
+        if l.noisy {
+            put!(out, " · {}{label} {v}{mark} (> 1.0){off}", p.yellow);
+        } else {
+            put!(out, " {dim}· {label} {v}{off}");
+        }
     }
     out.push('\n');
     let sha = is_sha256(r);
@@ -364,7 +385,7 @@ fn banner(out: &mut String, r: &Report, p: Colors) {
     if let Some(m) = r.hw_mux_min_pct {
         meta.push(("HW residency", mux(m, r)));
     }
-    meta.push(("Publication", r.publication_tier.into()));
+    meta.push(("Publication", r.publication_tier.clone().into_owned()));
     let meta: Vec<String> = meta
         .iter()
         .map(|(k, v)| format!("{dim}{k}:{off} {v}"))
@@ -382,7 +403,7 @@ fn banner(out: &mut String, r: &Report, p: Colors) {
             let d = match d {
                 "" => "digest=none".into(),
                 _ if sha => format!("sha256={d}"),
-                _ => format!("blake3={}", &d[..16]),
+                _ => format!("blake3={}", short_digest(d)),
             };
             put!(
                 out,
@@ -635,13 +656,17 @@ pub fn markdown(r: &Report) -> String {
         md(&h.arch),
         h.cores
     );
-    match load(h) {
-        Some((t, true)) => put!(
-            out,
-            " · **Load (before/peak/after):** **{t}** **NOISY** (> 1.0)"
-        ),
-        Some((t, false)) => put!(out, " · **Load (before/peak/after):** {t}"),
-        None => {}
+    if let Some(l) = load(h) {
+        let v = l.values;
+        let (label, mark) = match l.label {
+            "load" => ("Load", ""),
+            _ => ("Load (before/peak/after)", " **NOISY**"),
+        };
+        if l.noisy {
+            put!(out, " · **{label}:** **{v}**{mark} (> 1.0)");
+        } else {
+            put!(out, " · **{label}:** {v}");
+        }
     }
     if let Some(n) = c.pinned_cpu {
         put!(out, " · **Pin:** CPU {n}");
@@ -712,7 +737,8 @@ pub fn markdown(r: &Report) -> String {
         let d = match d {
             "" => "no digest (exit only)".into(),
             _ if sha => format!("SHA-256 `{d}`"),
-            _ => format!("BLAKE3 `{}…`", &d[..16]),
+            _ if d.len() > 16 => format!("BLAKE3 `{}…`", md(short_digest(d))),
+            _ => format!("BLAKE3 `{}`", md(d)),
         };
         bullets.push(format!(
             "**Baseline output:** exit `{}`, `{}` bytes (`{}`), {d}",

@@ -25,9 +25,18 @@ extern "C" fn record() {
 static RECORD: extern "C" fn() = record;
 
 /// `EBADF` if standard descriptor `fd` was closed at startup.
-pub fn check(fd: u8) -> std::io::Result<()> {
+fn check(fd: u8) -> std::io::Result<()> {
     if CLOSED.load(Ordering::Relaxed) & (1 << fd) != 0 {
         return Err(std::io::Error::from_raw_os_error(libc::EBADF));
     }
     Ok(())
+}
+
+/// Standard output as a plain file. `std::io::Stdout` reports success when the descriptor cannot be
+/// written, for example with `1</dev/null`, and the output would be lost silently.
+pub fn stdout() -> std::io::Result<std::fs::File> {
+    use std::os::fd::AsFd;
+    check(1)?;
+    let fd = std::io::stdout().as_fd().try_clone_to_owned()?;
+    Ok(std::fs::File::from(fd))
 }

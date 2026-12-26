@@ -1,6 +1,6 @@
 //! Host facts recorded with a report, plus Linux-only CPU pinning and the exact RSS probe.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
-use crate::types::{Failure, HostInfo, POLICY_VERSION, gate};
+use crate::types::{Failure, HostInfo, Kind, POLICY_VERSION};
 
 pub fn load_1m() -> Option<f64> {
     let mut v = [0f64; 1];
@@ -25,7 +25,7 @@ fn uname() -> [String; 3] {
     [text(&u.sysname), text(&u.release), text(&u.machine)]
 }
 
-fn cpu_model(cpuinfo: &str) -> Option<String> {
+pub fn cpu_model(cpuinfo: &str) -> Option<String> {
     cpuinfo.lines().map(str::trim).find_map(|l| {
         let known = ["model name", "Model", "Processor"];
         let v = l.split_once(':')?.1.trim();
@@ -34,13 +34,21 @@ fn cpu_model(cpuinfo: &str) -> Option<String> {
 }
 
 /// The bracketed choice of `always [madvise] never`, or the whole text.
-fn active_thp(text: &str) -> Option<String> {
+pub fn active_thp(text: &str) -> Option<String> {
     let t = text.trim();
     let inner = t
         .split_once('[')
         .and_then(|(_, r)| Some(r.split_once(']')?.0.trim()))
         .filter(|s| !s.is_empty());
     (!t.is_empty()).then(|| inner.unwrap_or(t).into())
+}
+
+pub fn smt_active(text: &str) -> Option<bool> {
+    match text.trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
 }
 
 fn read(path: &str) -> String {
@@ -56,7 +64,7 @@ pub fn detect() -> HostInfo {
             "Apple x86_64".into()
         },
         cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u64),
-        runner_policy_version: POLICY_VERSION,
+        runner_policy_version: POLICY_VERSION.into(),
         ..Default::default()
     };
     if cfg!(target_os = "linux") {
@@ -64,11 +72,7 @@ pub fn detect() -> HostInfo {
         h.cpu = cpu_model(&read("/proc/cpuinfo")).unwrap_or_else(|| format!("Linux {arch}"));
         let gov = read(&format!("{sys}/cpu0/cpufreq/scaling_governor"));
         h.cpu_governor = Some(gov.trim().to_string()).filter(|s| !s.is_empty());
-        h.smt_active = match read(&format!("{sys}/smt/active")).trim() {
-            "1" => Some(true),
-            "0" => Some(false),
-            _ => None,
-        };
+        h.smt_active = smt_active(&read(&format!("{sys}/smt/active")));
         h.thp = active_thp(&read("/sys/kernel/mm/transparent_hugepage/enabled"));
     }
     (h.os, h.kernel, h.arch) = (os, kernel, arch);
@@ -76,7 +80,7 @@ pub fn detect() -> HostInfo {
 }
 
 /// `(total, steal)` jiffies of the aggregate `cpu` row.
-fn parse_stat(text: &str) -> Option<(u64, u64)> {
+pub fn parse_stat(text: &str) -> Option<(u64, u64)> {
     let row = text
         .lines()
         .find_map(|l| l.strip_prefix("cpu").filter(|r| r.starts_with([' ', '\t'])))?;
@@ -122,7 +126,7 @@ pub fn pin(cpu: u64) -> Result<Pin, Failure> {
     let size = std::mem::size_of::<libc::cpu_set_t>();
     let fail = |f: &str| {
         let e = std::io::Error::last_os_error();
-        gate(format!("--pin {cpu}: {f} failed: {}", os_text(&e)))
+        Kind::Unsupported.because(format!("--pin {cpu}: {f} failed: {}", os_text(&e)))
     };
     // SAFETY: an all-zero cpu_set_t is the empty set.
     let (mut saved, mut want): (libc::cpu_set_t, libc::cpu_set_t) = unsafe { std::mem::zeroed() };
@@ -155,7 +159,7 @@ impl Drop for Pin {
 
 #[cfg(not(target_os = "linux"))]
 pub fn pin(_cpu: u64) -> Result<Pin, Failure> {
-    Err(gate("--pin is only supported on Linux"))
+    Err(Kind::Unsupported.because("--pin is only supported on Linux"))
 }
 
 pub enum Probe {
@@ -175,7 +179,7 @@ pub fn rss_floor() -> u64 {
     }
 }
 
-fn parse_hwm(status: &str) -> Option<u64> {
+pub fn parse_hwm(status: &str) -> Option<u64> {
     let v = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
     let kib: u64 = v.trim().strip_suffix("kB")?.trim().parse().ok()?;
     kib.checked_mul(1024).filter(|b| *b > 0)
@@ -186,30 +190,81 @@ pub fn probe_rss(_l: &crate::exec::Launch) -> Probe {
     Probe::Unavailable
 }
 
+/// Exit codes of a probe child that never reached the program.
+#[cfg(target_os = "linux")]
+const PROBE_DENIED: i32 = 125;
+#[cfg(target_os = "linux")]
+const PROBE_SETUP: i32 = 126;
+#[cfg(target_os = "linux")]
+const PROBE_EXEC: i32 = 127;
+
+/// The probe child between `fork` and `exec`. It must not allocate, so every string and table is
+/// built by the parent.
+#[cfg(target_os = "linux")]
+fn probe_child(
+    program: &std::ffi::CStr,
+    argv: &[*mut libc::c_char],
+    envp: &[*mut libc::c_char],
+    stdin: &std::ffi::CStr,
+    cwd: Option<&std::ffi::CStr>,
+) -> ! {
+    // SAFETY: only async-signal-safe calls, with valid NUL-terminated strings and NULL-terminated
+    // tables. `_exit` skips the parent's destructors.
+    unsafe {
+        let input = libc::open(stdin.as_ptr(), libc::O_RDONLY);
+        if input < 0 || (input != 0 && libc::dup2(input, 0) < 0) {
+            libc::_exit(PROBE_SETUP);
+        }
+        if input != 0 {
+            libc::close(input);
+        }
+        let null = libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY);
+        if null < 0
+            || (null != 1 && libc::dup2(null, 1) < 0)
+            || (null != 2 && libc::dup2(null, 2) < 0)
+        {
+            libc::_exit(PROBE_SETUP);
+        }
+        if null > 2 {
+            libc::close(null);
+        }
+        if cwd.is_some_and(|d| libc::chdir(d.as_ptr()) != 0) {
+            libc::_exit(PROBE_SETUP);
+        }
+        if libc::ptrace(libc::PTRACE_TRACEME, 0, 0, 0) < 0 {
+            libc::_exit(PROBE_DENIED);
+        }
+        libc::kill(libc::getpid(), libc::SIGSTOP);
+        libc::execvpe(program.as_ptr(), argv.as_ptr().cast(), envp.as_ptr().cast());
+        libc::_exit(PROBE_EXEC)
+    }
+}
+
 /// Runs the command once under ptrace and reads each process's peak RSS just before it exits.
+/// `exec` replaces the address space, so unlike `ru_maxrss` this excludes our own peak.
 #[cfg(target_os = "linux")]
 pub fn probe_rss(l: &crate::exec::Launch) -> Probe {
-    use std::os::unix::process::CommandExt;
+    use crate::exec::{c_string, pointers};
     let none = std::ptr::null_mut::<libc::c_void>();
-    let Ok(mut cmd) = l.command() else {
+    let strings = || {
+        let cwd = l.cwd.map(c_string).transpose()?;
+        std::io::Result::Ok((c_string(l.program)?, c_string(l.stdin)?, cwd, l.args()?))
+    };
+    let Ok((program, stdin, cwd, args)) = strings() else {
         return Probe::Unavailable;
     };
-    // SAFETY: PTRACE_TRACEME is a single async-signal-safe system call without pointers.
-    unsafe {
-        cmd.pre_exec(|| match libc::ptrace(libc::PTRACE_TRACEME, 0, 0, 0) {
-            -1 => Err(std::io::Error::from_raw_os_error(libc::EPERM)),
-            _ => Ok(()),
-        });
+    let (argv, envp) = (pointers(&args), pointers(l.env));
+    // SAFETY: this process is single-threaded, and the child only runs `probe_child`.
+    let root = unsafe { libc::fork() };
+    if root == 0 {
+        probe_child(&program, &argv, &envp, &stdin, cwd.as_deref());
     }
-    // The tracee stops with SIGTRAP right after a successful exec.
-    let root = match cmd.spawn() {
-        Ok(c) => c.id() as i32,
-        Err(e) if e.raw_os_error() == Some(libc::EPERM) => return Probe::Denied,
-        Err(_) => return Probe::Unavailable,
-    };
-    let wait = |pid: i32, st: &mut i32| loop {
+    if root < 0 {
+        return Probe::Unavailable;
+    }
+    let wait = |pid: i32, options: i32, st: &mut i32| loop {
         // SAFETY: `st` is a valid out-pointer.
-        let r = unsafe { libc::waitpid(pid, st, libc::__WALL) };
+        let r = unsafe { libc::waitpid(pid, st, options) };
         if r >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
             return r;
         }
@@ -223,8 +278,15 @@ pub fn probe_rss(l: &crate::exec::Launch) -> Probe {
         unsafe { libc::kill(pid, libc::SIGKILL) };
     };
     let mut st = 0;
-    if wait(root, &mut st) != root || !libc::WIFSTOPPED(st) {
+    if wait(root, 0, &mut st) < 0 {
         return Probe::Unavailable;
+    }
+    if !libc::WIFSTOPPED(st) {
+        return if libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == PROBE_DENIED {
+            Probe::Denied
+        } else {
+            Probe::Unavailable
+        };
     }
     let opts = libc::PTRACE_O_TRACEEXIT
         | libc::PTRACE_O_TRACEEXEC
@@ -235,14 +297,14 @@ pub fn probe_rss(l: &crate::exec::Launch) -> Probe {
     // SAFETY: PTRACE_SETOPTIONS takes a flag word, no pointers.
     if unsafe { libc::ptrace(libc::PTRACE_SETOPTIONS, root, none, opts as libc::c_long) } < 0 {
         kill(root);
-        wait(root, &mut st);
+        wait(root, 0, &mut st);
         return Probe::Denied;
     }
     let mut seen = vec![root];
-    let mut peak = 0;
+    let (mut peak, mut root_execed) = (0, false);
     resume(root, 0);
     loop {
-        let pid = wait(-1, &mut st);
+        let pid = wait(-1, libc::__WALL, &mut st);
         if pid <= 0 {
             break;
         }
@@ -254,7 +316,9 @@ pub fn probe_rss(l: &crate::exec::Launch) -> Probe {
             continue;
         }
         let event = st >> 16;
-        if event == libc::PTRACE_EVENT_EXIT {
+        root_execed |= event == libc::PTRACE_EVENT_EXEC && pid == root;
+        // Before its exec the root still has our address space.
+        if event == libc::PTRACE_EVENT_EXIT && (pid != root || root_execed) {
             let status = read(&format!("/proc/{pid}/status"));
             peak = parse_hwm(&status).unwrap_or(0).max(peak);
         }
@@ -269,7 +333,7 @@ pub fn probe_rss(l: &crate::exec::Launch) -> Probe {
     // Do not leave a daemonized descendant stopped or unreaped.
     seen.iter().copied().for_each(kill);
     loop {
-        let pid = wait(-1, &mut st);
+        let pid = wait(-1, libc::__WALL, &mut st);
         if pid <= 0 {
             break;
         }

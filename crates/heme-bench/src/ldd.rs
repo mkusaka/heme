@@ -54,15 +54,15 @@ fn is_virtual(name: &str) -> bool {
 }
 
 #[derive(Default, Debug)]
-struct Parsed {
+pub struct Parsed {
     paths: Vec<String>,
     /// `(name, relative path)`.
     relative: Vec<(String, String)>,
     matched: Vec<String>,
-    unresolved: Vec<String>,
+    pub unresolved: Vec<String>,
 }
 
-fn parse(text: &str) -> Parsed {
+pub fn parse(text: &str) -> Parsed {
     let mut o = Parsed::default();
     for t in text.lines().map(str::trim) {
         if t.is_empty()
@@ -105,7 +105,7 @@ fn parse(text: &str) -> Parsed {
 }
 
 /// Resolves relative paths against `cwd` and reports every expected library `ldd` left out.
-fn reconcile(text: &str, cwd: Option<&str>, expected: &[String]) -> Deps {
+pub fn reconcile(text: &str, cwd: Option<&str>, expected: &[String]) -> Deps {
     let mut p = parse(text);
     for (name, rel) in std::mem::take(&mut p.relative) {
         let abs = cwd.and_then(|d| canonical(&join_cwd(Some(d), &rel)));
@@ -154,11 +154,16 @@ fn dedup(raw: Vec<String>, unresolved: Vec<String>) -> Deps {
 }
 
 /// The last value of `key`, or an empty string.
-fn value<'a>(env: &'a [String], key: &str) -> &'a str {
+pub fn value<'a>(env: &'a [String], key: &str) -> &'a str {
     env.iter()
         .rev()
         .find_map(|e| e.strip_prefix(key)?.strip_prefix('='))
         .unwrap_or("")
+}
+
+/// Whether anything steers the loader away from its defaults.
+pub fn has_loader_env(child: &[String]) -> bool {
+    LOADER_KEYS.iter().any(|k| !value(child, k).is_empty())
 }
 
 /// Splits a loader list, where `LD_PRELOAD` also separates on blanks.
@@ -169,7 +174,7 @@ fn list(raw: &str, blanks: bool) -> impl Iterator<Item = &str> {
 
 /// Our own environment with the child's loader variables. `ldd` ignores audit modules, so
 /// `LD_AUDIT` is dropped here and reported as unresolved by the caller.
-fn ldd_env(inherited: &[String], child: &[String]) -> Vec<String> {
+pub fn ldd_env(inherited: &[String], child: &[String]) -> Vec<String> {
     let key = |e: &String| e.split('=').next().unwrap().to_string();
     let mut out: Vec<String> = inherited
         .iter()
@@ -205,7 +210,7 @@ fn run(cmd: &mut Command) -> Result<(i32, String), String> {
     Ok((status_code(st), String::from_utf8_lossy(&out).into_owned()))
 }
 
-fn parse_readelf(text: &str) -> Vec<String> {
+pub fn parse_readelf(text: &str) -> Vec<String> {
     let mut out = vec![];
     for l in text.lines().filter(|l| l.contains("(NEEDED)")) {
         let name = l
@@ -244,7 +249,10 @@ fn in_standard_dirs(name: &str) -> Option<String> {
 
 pub fn resolve_deps(path: &str, needed: &[String], env: &Env) -> Result<Deps, String> {
     let bin = safe_operand(&canonical(path).unwrap_or_else(|| path.into()));
-    let inherited = crate::exec::inherited_env();
+    let inherited: Vec<String> = crate::exec::inherited_env()
+        .iter()
+        .map(|e| String::from_utf8_lossy(e).into_owned())
+        .collect();
     let child = env.child.unwrap_or(&inherited);
     let mut names = needed.to_vec();
     let mut ldd_error = None;
@@ -279,7 +287,7 @@ pub fn resolve_deps(path: &str, needed: &[String], env: &Env) -> Result<Deps, St
         }
     }
     // Guessing at library locations would be wrong when the loader was told to look elsewhere.
-    if LOADER_KEYS.iter().any(|k| !value(child, k).is_empty()) {
+    if has_loader_env(child) {
         return Err(format!(
             "ldd unavailable or failed with active loader environment ({})",
             LOADER_KEYS.join("/")
