@@ -12,13 +12,16 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
+          # Like Blood, x86-64 comes twice: for CPUs with AVX2, and a baseline for older ones.
+          - { os: ubuntu-latest, name: x86_64-unknown-linux-gnu, cpu: x86-64-v3 }
+          - { os: ubuntu-latest, name: x86_64-unknown-linux-gnu-baseline, cpu: x86-64 }
+          - { os: ubuntu-24.04-arm, name: aarch64-unknown-linux-gnu, cpu: generic }
+          - { os: macos-latest, name: aarch64-apple-darwin, cpu: apple-m1 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      TARGET: ${{ matrix.target }}
+      NAME: ${{ matrix.name }}
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -37,10 +40,10 @@ jobs:
           target/release/heme-conformance "$bin"
           mkdir dist
           cp "target/release/$bin" LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt dist/
-          tar -C dist -czf "$bin-$version-$TARGET.tar.gz" .
+          tar -C dist -czf "$bin-$version-$NAME.tar.gz" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target }}
+          name: ${{ matrix.name }}
           path: "*.tar.gz"
           if-no-files-found: error
   draft:

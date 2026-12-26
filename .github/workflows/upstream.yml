@@ -22,6 +22,8 @@ jobs:
     env:
       TOOLS: ${{ inputs.tools }}
       HEME_BLOOD_BIN: ${{ github.workspace }}/.blood/bin
+      # Blood builds for x86-64-v3 by default, so compare like with like.
+      RUSTFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-C target-cpu=x86-64-v3' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
