@@ -97,6 +97,8 @@ pub trait Raw: Copy {
 
     /// The highest bit of every byte.
     fn bits(self) -> u64;
+    /// One bit for every 32-bit lane of a mask.
+    fn bits32(self) -> u32;
     /// Those of two registers, of at most 32 bytes each.
     #[inline(always)]
     fn bits2(a: Self, b: Self) -> u64 {
@@ -240,6 +242,10 @@ impl<R: Double> Raw for Two<R> {
     #[inline(always)]
     fn bits(self) -> u64 {
         R::bits2(self.0, self.1)
+    }
+    #[inline(always)]
+    fn bits32(self) -> u32 {
+        self.0.bits32() | self.1.bits32() << (R::N / 4)
     }
     #[inline(always)]
     fn bits2(a: Self, b: Self) -> u64 {

@@ -117,6 +117,11 @@ fn agree<A: Raw, B: Raw>(mut t: Tape) {
         for m in [mask, [0; 64], [255; 64]] {
             let (x, y) = (load::<A>(&m), load::<B>(&m));
             assert_eq!(x.bits(), y.bits());
+            // Whole lanes of 32 bits.
+            let words: [u8; 64] = std::array::from_fn(|i| m[i & !3]);
+            let bits = |r: u64| (0..A::N / 4).fold(0, |b, i| b | (r >> (4 * i) & 1) << i) as u32;
+            assert_eq!(load::<A>(&words).bits32(), bits(load::<A>(&words).bits()));
+            assert_eq!(load::<B>(&words).bits32(), bits(load::<A>(&words).bits()));
             assert_eq!((x.any(), x.all(), x.count()), (y.any(), y.all(), y.count()));
             assert_eq!(x.first().min(A::N), y.first().min(B::N));
             if A::N <= 32 {
@@ -157,6 +162,10 @@ fn two_registers_become_one() {
             bytes(scalar::widen8(load(&a)))
         );
         assert_eq!(bytes(scalar::low(load(&want))), a);
+        let mask = a.map(|b| if b < 128 { 0 } else { 255 });
+        let each: Vec<u8> = mask.iter().flat_map(|b| [*b, *b]).collect();
+        assert_eq!(bytes(arch::widen_mask8(load(&mask))), each);
+        assert_eq!(bytes(scalar::widen_mask8(load(&mask))), each);
     });
 }
 #[test]
@@ -219,6 +228,10 @@ fn unsigned_16_bit_lanes_wrap_and_shift_in_zeros() {
         let mut both = signed(v);
         both += signed(w);
         assert_eq!(both.to_array(), signed(v + w).to_array());
+        let same = v.eq(U32x8::from_array(std::array::from_fn(|i| {
+            v.lane(i) ^ (i as u32 & 1)
+        })));
+        assert_eq!(same.bitmask(), 0b0101_0101);
         assert_eq!(both.reduce_add(), (v + w).reduce_add().cast_signed());
     });
 }

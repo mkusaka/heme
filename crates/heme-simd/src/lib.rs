@@ -622,6 +622,13 @@ words! {
     I32 M32 i32, splat_i32 eq32 4: I32x4 4 I32x8 8 I32x16 16;
 }
 
+impl<R: Raw> M32<R> {
+    /// Bit `i` is set if lane `i` is.
+    #[inline(always)]
+    pub fn bitmask(self) -> u32 {
+        self.0.bits32()
+    }
+}
 impl<R: Raw> U32<R> {
     /// The lanes from the bytes at `at`, in the byte order of the target. Panics if they run past
     /// the end of `d`.
@@ -816,6 +823,13 @@ widen! {
     I16x16 16;
 }
 
+impl M8x16 {
+    /// The same lanes as a comparison of 16-bit lanes.
+    #[inline(always)]
+    pub fn widen(self) -> M16x16 {
+        M16(arch::widen_mask8(self.0))
+    }
+}
 impl I16x16 {
     /// The bytes of `v` as lanes of 16 bits, `std.simd.i16x16.widen_u8` in Blood.
     /// [`widen_u8`](Self::widen_u8) reads them from an array.

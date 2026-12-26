@@ -182,6 +182,11 @@ impl Raw for R16 {
         settled(unsafe { _mm_movemask_epi8(self.0) }).into()
     }
     #[inline(always)]
+    fn bits32(self) -> u32 {
+        // SAFETY: SSE2 is part of the x86-64 baseline.
+        settled(unsafe { _mm_movemask_ps(_mm_castsi128_ps(self.0)) })
+    }
+    #[inline(always)]
     fn any(self) -> bool {
         self.bits() != 0
     }
@@ -325,6 +330,11 @@ impl Raw for R32 {
         settled(unsafe { _mm256_movemask_epi8(self.0) }).into()
     }
     #[inline(always)]
+    fn bits32(self) -> u32 {
+        // SAFETY: the build has AVX2.
+        settled(unsafe { _mm256_movemask_ps(_mm256_castsi256_ps(self.0)) })
+    }
+    #[inline(always)]
     fn any(self) -> bool {
         self.bits() != 0
     }
@@ -396,6 +406,22 @@ pub fn widen8(v: R16) -> R32 {
         crate::raw::Two(
             R16(_mm_unpacklo_epi8(v.0, zero)),
             R16(_mm_unpackhi_epi8(v.0, zero)),
+        )
+    }
+}
+
+/// The mask of every byte as the mask of a lane of 16 bits.
+#[inline(always)]
+pub fn widen_mask8(v: R16) -> R32 {
+    #[cfg(target_feature = "avx2")]
+    // SAFETY: the build has AVX2.
+    return R32(unsafe { _mm256_cvtepi8_epi16(v.0) });
+    #[cfg(not(target_feature = "avx2"))]
+    // SAFETY: SSE2 is part of the x86-64 baseline.
+    unsafe {
+        crate::raw::Two(
+            R16(_mm_unpacklo_epi8(v.0, v.0)),
+            R16(_mm_unpackhi_epi8(v.0, v.0)),
         )
     }
 }

@@ -144,6 +144,17 @@ impl Raw for R16 {
         }
     }
     #[inline(always)]
+    fn bits32(self) -> u32 {
+        const BITS: [u32; 4] = [1, 2, 4, 8];
+        // SAFETY: NEON is part of the aarch64 baseline, and `BITS` holds 16 bytes.
+        unsafe {
+            vaddvq_u32(vandq_u32(
+                vreinterpretq_u32_u8(self.0),
+                vld1q_u32(BITS.as_ptr()),
+            ))
+        }
+    }
+    #[inline(always)]
     fn bits2(a: R16, b: R16) -> u64 {
         // SAFETY: NEON is part of the aarch64 baseline.
         unsafe {
@@ -241,4 +252,11 @@ pub fn widen8(v: R16) -> R32 {
     let (a, b) = unsafe { (vmovl_u8(vget_low_u8(v.0)), vmovl_high_u8(v.0)) };
     // SAFETY: as above.
     unsafe { Two(R16(vreinterpretq_u8_u16(a)), R16(vreinterpretq_u8_u16(b))) }
+}
+
+/// The mask of every byte as the mask of a lane of 16 bits.
+#[inline(always)]
+pub fn widen_mask8(v: R16) -> R32 {
+    // SAFETY: NEON is part of the aarch64 baseline.
+    unsafe { Two(R16(vzip1q_u8(v.0, v.0)), R16(vzip2q_u8(v.0, v.0))) }
 }

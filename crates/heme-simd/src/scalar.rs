@@ -142,6 +142,9 @@ impl Raw for R16 {
     fn bits(self) -> u64 {
         (0..16).fold(0, |m, i| m | u64::from(self.0[i] >> 7) << i)
     }
+    fn bits32(self) -> u32 {
+        (0..4).fold(0, |m, i| m | (self.word(i) >> 31) << i)
+    }
     fn any(self) -> bool {
         self.0 != [0; 16]
     }
@@ -178,4 +181,12 @@ pub fn halves(a: &[u8; 8], b: &[u8; 8]) -> R16 {
 pub fn widen8(v: R16) -> R32 {
     let lane = |i: usize| u16::from(v.0[i / 2]).to_ne_bytes()[i % 2];
     Two(R16(from_fn(lane)), R16(from_fn(|i| lane(16 + i))))
+}
+
+/// The mask of every byte as the mask of a lane of 16 bits.
+pub fn widen_mask8(v: R16) -> R32 {
+    Two(
+        R16(from_fn(|i| v.0[i / 2])),
+        R16(from_fn(|i| v.0[8 + i / 2])),
+    )
 }
