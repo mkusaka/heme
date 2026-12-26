@@ -1,0 +1,4570 @@
+# Cases taken from the tables in Blood's bsed tests, plus command-line, file and byte cases.
+
+[[case]]
+name = "bre-01"
+args = ["s/^\\(ab\\)\\+$/X/"]
+stdin = "abab\n"
+
+[[case]]
+name = "bre-02"
+args = ["s/ab\\?c/X/"]
+stdin = "ac\n"
+
+[[case]]
+name = "bre-03"
+args = ["s/a\\|b/X/g"]
+stdin = "ab\n"
+
+[[case]]
+name = "bre-04"
+args = ["s/\\(ab\\)\\{2\\}/X/"]
+stdin = "ababab\n"
+
+[[case]]
+name = "bre-05"
+args = ["s/a+/X/g"]
+stdin = "a+b+c\n"
+
+[[case]]
+name = "bre-06"
+args = ["s/(a)/[X]/"]
+stdin = "(a)\n"
+
+[[case]]
+name = "bre-07"
+args = ["s/a|b/X/g"]
+stdin = "a|b\n"
+
+[[case]]
+name = "bre-08"
+args = ["s/a{2}/X/"]
+stdin = "a{2}\n"
+
+[[case]]
+name = "bre-09"
+args = ["s/a\\{2,3\\}/X/"]
+stdin = "aaaaa\n"
+
+[[case]]
+name = "bre-10"
+args = ["s/a\\{2,\\}/X/"]
+stdin = "aaaa\n"
+
+[[case]]
+name = "bre-11"
+args = ["s/\\(^a\\)/X/"]
+stdin = "aa\n"
+
+[[case]]
+name = "bre-12"
+args = ["s/\\(b$\\)/X/"]
+stdin = "ab\n"
+
+[[case]]
+name = "bre-13"
+args = ["s/\\(a^b\\)/X/"]
+stdin = "a^b\n"
+
+[[case]]
+name = "bre-14"
+args = ["s/^b/X/"]
+stdin = "ab\n"
+
+[[case]]
+name = "bre-15"
+args = ["s/[]a]/X/g"]
+stdin = "a]b\n"
+
+[[case]]
+name = "bre-16"
+args = ["s/[^]a]/X/g"]
+stdin = "a]b\n"
+
+[[case]]
+name = "bre-17"
+args = ["-E", "s/a^b/X/"]
+stdin = "a^b\n"
+
+[[case]]
+name = "bre-18"
+args = ["-E", "s/a$b/X/"]
+stdin = "a$b\n"
+
+[[case]]
+name = "bre-19"
+args = ["-E", "s/x^y/X/"]
+stdin = "x^y\n"
+
+[[case]]
+name = "bre-20"
+args = ["-E", "s/x$y/X/"]
+stdin = "x$y\n"
+
+[[case]]
+name = "bre-21"
+args = ["-E", "s/^^/X/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-22"
+args = ["-E", "s/$$/X/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-23"
+args = ["s/a^b/X/"]
+stdin = "a^b\n"
+
+[[case]]
+name = "bre-24"
+args = ["s/a$b/X/"]
+stdin = "a$b\n"
+
+[[case]]
+name = "bre-25"
+args = ["s/a\\{,\\}/X/"]
+stdin = "aaaaa\n"
+
+[[case]]
+name = "bre-26"
+args = ["s/a\\{,3\\}/X/"]
+stdin = "aaaaa\n"
+
+[[case]]
+name = "bre-27"
+args = ["-E", "s/a{,}/X/g"]
+stdin = "aaaaa\n"
+
+[[case]]
+name = "bre-28"
+args = ["-E", "s/a{,3}/X/g"]
+stdin = "aaaaa\n"
+
+[[case]]
+name = "bre-29"
+args = ["s/*a/X/"]
+stdin = "*a\n"
+
+[[case]]
+name = "star-bracket-01"
+args = ["s/b\\*$/X/g"]
+stdin = "ab.\n"
+
+[[case]]
+name = "star-bracket-02"
+args = ["s/b\\*$/X/"]
+stdin = "ab*\n"
+
+[[case]]
+name = "star-bracket-03"
+args = ["s/[ab]b\\*/[&]/g"]
+stdin = "bba.xxcaca\n"
+
+[[case]]
+name = "star-bracket-04"
+args = ["s/[ab]b\\*/[&]/g"]
+stdin = "ab*bb*x\n"
+
+[[case]]
+name = "star-bracket-05"
+args = ["s/\\(c\\)\\*\\*$/[&]/"]
+stdin = "c**\n"
+
+[[case]]
+name = "star-bracket-06"
+args = ["s/\\*/X/g"]
+stdin = "a*b*c\n"
+
+[[case]]
+name = "star-bracket-07"
+args = ["/a\\*b/s/.*/HIT/"]
+stdin = "a*b\nab\n"
+
+[[case]]
+name = "star-bracket-08"
+args = ["s/a\\*\\*/X/"]
+stdin = "a**b\nab\n"
+
+[[case]]
+name = "star-bracket-09"
+args = ["/^\\*/s/.*/STAR/"]
+stdin = "*hi\nhi\n"
+
+[[case]]
+name = "star-bracket-10"
+args = ["s/a\\*\\+/X/"]
+stdin = "a***b\nab\n"
+
+[[case]]
+name = "star-bracket-11"
+args = ["s/a\\**/X/"]
+stdin = "a**b\nab\n"
+
+[[case]]
+name = "star-bracket-12"
+args = ["s/b\\+/X/"]
+stdin = "abb\n"
+
+[[case]]
+name = "star-bracket-13"
+args = ["s/b\\?/X/"]
+stdin = "ab\n"
+
+[[case]]
+name = "star-bracket-14"
+args = ["s/[\\]/X/"]
+stdin = "a\\b\n"
+
+[[case]]
+name = "star-bracket-15"
+args = ["s/[\\\\]/X/"]
+stdin = "a\\b\n"
+
+[[case]]
+name = "star-bracket-16"
+args = ["s/[\\]]/X/"]
+stdin = "a\\]b\n"
+
+[[case]]
+name = "star-bracket-17"
+args = ["s/[\\]]/X/"]
+stdin = "a]b\n"
+
+[[case]]
+name = "star-bracket-18"
+args = ["s/[\\\\]]/X/"]
+stdin = "a\\]b\n"
+
+[[case]]
+name = "star-bracket-19"
+args = ["s/[^^]/X/g"]
+stdin = "a^b\n"
+
+[[case]]
+name = "star-bracket-20"
+args = ["s/[^^]]/X/"]
+stdin = "a]b\n"
+
+[[case]]
+name = "star-bracket-21"
+args = ["s/[^^]]/X/"]
+stdin = "a^]b\n"
+
+[[case]]
+name = "star-bracket-22"
+args = ["s/[^]]/X/g"]
+stdin = "a]b\n"
+
+[[case]]
+name = "star-bracket-23"
+args = ["s/[]]/X/g"]
+stdin = "a]b\n"
+
+[[case]]
+name = "star-bracket-24"
+args = ["s/[\\^]/X/g"]
+stdin = "a\\^b\n"
+
+[[case]]
+name = "star-bracket-25"
+args = ["s/[\\/]/X/g"]
+stdin = "a\\/b\n"
+
+[[case]]
+name = "star-bracket-26"
+args = ["N;s/[\\n]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "star-bracket-27"
+args = ["s/[\\c]]/X/"]
+stdin = "a\u001db\n"
+
+[[case]]
+name = "star-bracket-28"
+args = ["/[\\]/d"]
+stdin = "a\\b\ncd\n"
+
+[[case]]
+name = "star-bracket-29"
+args = ["/[^^]/d"]
+stdin = "^\na\n"
+
+[[case]]
+name = "star-bracket-30"
+args = ["s/$*a/X/"]
+stdin = "a\n$$a\n$*a\n"
+
+[[case]]
+name = "star-bracket-31"
+args = ["s/^$*a/X/"]
+stdin = "a\n$$a\n$*a\n"
+
+[[case]]
+name = "stacked-01"
+args = ["-E", "s/(ab)+?/X/"]
+stdin = "abab\n"
+
+[[case]]
+name = "stacked-02"
+args = ["-E", "s/(ab)+?/X/"]
+stdin = "abb\n"
+
+[[case]]
+name = "stacked-03"
+args = ["-E", "s/(ab)+?/X/"]
+stdin = "cd\n"
+
+[[case]]
+name = "stacked-04"
+args = ["-E", "s/(ab)+?/[\\1]/"]
+stdin = "abab\n"
+
+[[case]]
+name = "stacked-05"
+args = ["-E", "s/(ab)+?/[\\1]/"]
+stdin = "a\n"
+
+[[case]]
+name = "stacked-06"
+args = ["s/\\(ab\\)\\+\\?/X/"]
+stdin = "abab\n"
+
+[[case]]
+name = "stacked-07"
+args = ["s/\\(ab\\)\\+\\?/X/"]
+stdin = "abb\n"
+
+[[case]]
+name = "stacked-08"
+args = ["s/\\(ab\\)\\+\\?/X/"]
+stdin = "cd\n"
+
+[[case]]
+name = "stacked-09"
+args = ["-E", "s/(a(b))+?/X/"]
+stdin = "abab\n"
+
+[[case]]
+name = "stacked-10"
+args = ["-E", "s/(a(b))+?/X/"]
+stdin = "abb\n"
+
+[[case]]
+name = "stacked-11"
+args = ["-E", "s/(a(b))+?/[\\1,\\2]/"]
+stdin = "abab\n"
+
+[[case]]
+name = "stacked-12"
+args = ["-E", "s/((ab)+)+?/X/"]
+stdin = "abab\n"
+
+[[case]]
+name = "stacked-13"
+args = ["-E", "s/((ab)+)+?/X/"]
+stdin = "cd\n"
+
+[[case]]
+name = "stacked-14"
+args = ["-E", "s/(ab){2}?/X/"]
+stdin = "abab\n"
+
+[[case]]
+name = "stacked-15"
+args = ["-E", "s/(ab){2}?/X/"]
+stdin = "ab\n"
+
+[[case]]
+name = "subst-01"
+args = ["s/a/b/"]
+stdin = "aaa\n"
+
+[[case]]
+name = "subst-02"
+args = ["s/a/b/"]
+stdin = "bbb\n"
+
+[[case]]
+name = "subst-03"
+args = ["s/a/b/g"]
+stdin = "aaa\n"
+
+[[case]]
+name = "subst-04"
+args = ["s/a/b/g"]
+stdin = "banana\n"
+
+[[case]]
+name = "subst-05"
+args = ["s/a/X/2"]
+stdin = "aaaa\n"
+
+[[case]]
+name = "subst-06"
+args = ["s/a/X/2g"]
+stdin = "aaaa\n"
+
+[[case]]
+name = "subst-07"
+args = ["s/a/X/3"]
+stdin = "aaaa\n"
+
+[[case]]
+name = "subst-08"
+args = ["s/a/X/2g"]
+stdin = "a\n"
+
+[[case]]
+name = "subst-09"
+args = ["-n", "s/a/X/p"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-10"
+args = ["s/a/X/p"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-11"
+args = ["s/a/X/I"]
+stdin = "A\n"
+
+[[case]]
+name = "subst-12"
+args = ["s/A/x/i"]
+stdin = "a\n"
+
+[[case]]
+name = "subst-13"
+args = ["N;s/^b/X/M"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-14"
+args = ["N;s/^b/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-15"
+args = ["N;s/a$/X/M"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-16"
+args = ["s/b/[&]/"]
+stdin = "abc\n"
+
+[[case]]
+name = "subst-17"
+args = ["s/b/[\\0]/"]
+stdin = "abc\n"
+
+[[case]]
+name = "subst-18"
+args = ["s/\\(a\\)\\(b\\)/[&=\\1\\2]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "subst-19"
+args = ["s/x/\\u\\LFOO/"]
+stdin = "x\n"
+
+[[case]]
+name = "subst-20"
+args = ["s/.*/\\Ufoo\\lbar\\Ebaz/"]
+stdin = "x\n"
+
+[[case]]
+name = "subst-21"
+args = ["s/abc/\\u&/"]
+stdin = "abc\n"
+
+[[case]]
+name = "subst-22"
+args = ["s/.*/\\L&/"]
+stdin = "HeLLo\n"
+
+[[case]]
+name = "subst-23"
+args = ["s/\\(a\\)\\(b\\)/\\U\\1\\E\\2/"]
+stdin = "ab\n"
+
+[[case]]
+name = "subst-24"
+args = ["s/^/X/g"]
+stdin = "abc\n"
+
+[[case]]
+name = "subst-25"
+args = ["s/a*/X/g"]
+stdin = "bbb\n"
+
+[[case]]
+name = "subst-26"
+args = ["s/a*/X/g"]
+stdin = "baaac\n"
+
+[[case]]
+name = "subst-27"
+args = ["s/$/X/g"]
+stdin = "abc\n"
+
+[[case]]
+name = "subst-28"
+args = ["s|a|b|"]
+stdin = "a|a\n"
+
+[[case]]
+name = "subst-29"
+args = ["s/[a/b]/x/"]
+stdin = "a/b\n"
+
+[[case]]
+name = "subst-30"
+args = ["s#/usr/bin#/bin#"]
+stdin = "/usr/bin/x\n"
+
+[[case]]
+name = "subst-31"
+args = ["s/x/\\x41/"]
+stdin = "x\n"
+
+[[case]]
+name = "subst-32"
+args = ["s/x/\\o101/"]
+stdin = "x\n"
+
+[[case]]
+name = "subst-33"
+args = ["s/x/\\d65/"]
+stdin = "x\n"
+
+[[case]]
+name = "subst-34"
+args = ["s/x/\\cA/"]
+stdin = "x\n"
+
+[[case]]
+name = "subst-35"
+args = ["s/a/X/4294967296"]
+stdin = "a\n"
+
+[[case]]
+name = "subst-36"
+args = ["s/a/X/4294967297"]
+stdin = "a\n"
+
+[[case]]
+name = "subst-37"
+args = ["s/a/X/4294967296g"]
+stdin = "aaa\n"
+
+[[case]]
+name = "subst-38"
+args = ["N;s/a.b/X/M"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-39"
+args = ["N;s/a.b/X/m"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-40"
+args = ["N;s/a.b/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-41"
+args = ["N;/a.b/M s/.*/HIT/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-42"
+args = ["N;/a.b/ s/.*/HIT/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-43"
+args = ["N;s/a[^x]b/X/M"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-44"
+args = ["N;s/a[^x]b/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-45"
+args = ["-E", "N;s/(a).(b)/\\1_\\2/M"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-46"
+args = ["-E", "N;s/(a).(b)/\\1_\\2/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "subst-47"
+args = ["N;s/\\(a\\).\\1/X/M"]
+stdin = "a\na\n"
+
+[[case]]
+name = "subst-48"
+args = ["N;s/\\(a\\).\\1/X/"]
+stdin = "a\na\n"
+
+[[case]]
+name = "subst-49"
+args = ["-E", "N;s/[^x]+/Y/M"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "alternation-01"
+args = ["-E", "s/(a|ab)/\\1/"]
+stdin = "ab\n"
+
+[[case]]
+name = "alternation-02"
+args = ["-E", "s/(a|ab)/[&][\\1]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "alternation-03"
+args = ["-E", "s/(a|ab)/[&][\\1]/g"]
+stdin = "ab a ab\n"
+
+[[case]]
+name = "alternation-04"
+args = ["-E", "s/(a|ab)/[&][\\1]/2"]
+stdin = "ab ab\n"
+
+[[case]]
+name = "alternation-05"
+args = ["-E", "s/((a|ab))/[&][\\1][\\2]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "alternation-06"
+args = ["-E", "s/(a|ab|abc)/[&][\\1]/"]
+stdin = "abc\n"
+
+[[case]]
+name = "alternation-07"
+args = ["-E", "s/(a|ab)(b|c)/[&][\\1][\\2]/"]
+stdin = "abc\n"
+
+[[case]]
+name = "alternation-08"
+args = ["-E", "s/(a|ab)(b|bc)/[&][\\1][\\2]/"]
+stdin = "abc\n"
+
+[[case]]
+name = "alternation-09"
+args = ["-E", "s/(a|ab)(b?)/[&][\\1][\\2]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "alternation-10"
+args = ["-E", "s/^(a|ab)$/[&][\\1]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "alternation-11"
+args = ["s/\\(a\\|ab\\)/[&][\\1]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "alternation-12"
+args = ["-E", "s/(a|ab)/X/"]
+stdin = "ab\n"
+
+[[case]]
+name = "alternation-13"
+args = ["-E", "s/.|.../X/"]
+stdin = "abc\n"
+
+[[case]]
+name = "alternation-14"
+args = ["-E", "s/.|.../X/g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-15"
+args = ["-E", "s/.|.../X/g"]
+stdin = "ab\na\n\nabcd\n"
+
+[[case]]
+name = "alternation-16"
+args = ["-E", "s/..|....|./[&]/g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-17"
+args = ["-E", "s/.|.../X/2"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-18"
+args = ["-E", "s/.|.../X/2g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-19"
+args = ["s/.\\|.../X/g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-20"
+args = ["-E", "s/.|.../X/gi"]
+stdin = "aBcDeFg\n"
+
+[[case]]
+name = "alternation-21"
+args = ["-E", "s/a.|bcde/[&]/"]
+stdin = "abcde\n"
+
+[[case]]
+name = "alternation-22"
+args = ["-E", "s/..|.bcd/[&]/"]
+stdin = "abcd\n"
+
+[[case]]
+name = "alternation-23"
+args = ["-E", "s/[^x]|[^x][^x][^x]/[&]/g"]
+stdin = "abcxdefg\n"
+
+[[case]]
+name = "alternation-24"
+args = ["-E", "s/|.../[&]/"]
+stdin = "abc\n"
+
+[[case]]
+name = "alternation-25"
+args = ["-E", "s/|.../[&]/g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-26"
+args = ["-E", "s/()|(...)/[&][\\1][\\2]/g"]
+stdin = "abcd\n"
+
+[[case]]
+name = "alternation-27"
+args = ["-E", "N;s/.|.../[&]/g"]
+stdin = "ab\ncdef\n"
+
+[[case]]
+name = "alternation-28"
+args = ["-E", "N;s/.|.../[&]/gm"]
+stdin = "ab\ncdef\n"
+
+[[case]]
+name = "alternation-29"
+args = ["-E", "N;s/a|ab/X/gm"]
+stdin = "ab\nab\n"
+
+[[case]]
+name = "alternation-30"
+args = ["-E", "N;s/(a)|(ab)/[&][\\1][\\2]/gm"]
+stdin = "ab\na\n"
+
+[[case]]
+name = "alternation-31"
+args = ["-E", "s/^a|^ab|zz/[&]/g"]
+stdin = "abzz\n"
+
+[[case]]
+name = "alternation-32"
+args = ["-E", "s/(^a)|(^ab)|(zz)/[&][\\1][\\2][\\3]/g"]
+stdin = "abzz\n"
+
+[[case]]
+name = "alternation-33"
+args = ["-E", "s/(.|...)/[&][\\1]/g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-34"
+args = ["-E", "s/(.|...)/\\1/g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-35"
+args = ["-E", "s/a(.|...)z/[\\1]/"]
+stdin = "abbbz\n"
+
+[[case]]
+name = "alternation-36"
+args = ["-E", "s/(.)|(...)/[&][\\1][\\2]/g"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-37"
+args = ["-E", "s/(.)|(...)/[&][\\1][\\2]/2"]
+stdin = "abcdefg\n"
+
+[[case]]
+name = "alternation-38"
+args = ["-E", "s/((.|...))/[&][\\1][\\2]/g"]
+stdin = "abcd\n"
+
+[[case]]
+name = "alternation-39"
+args = ["-E", "s/(.|...)(.)/[&][\\1][\\2]/"]
+stdin = "abcde\n"
+
+[[case]]
+name = "alternation-40"
+args = ["-E", "s/(.|...)(x?)/[&][\\1][\\2]/"]
+stdin = "abc\n"
+
+[[case]]
+name = "alternation-41"
+args = ["-E", "s/([0-9])|([0-9]..)/[&][\\1][\\2]/"]
+stdin = "zz123ww\n"
+
+[[case]]
+name = "alternation-42"
+args = ["-E", "s/((.)|(...))\\b/[&][\\1][\\2][\\3]/"]
+stdin = "abc d\n"
+
+[[case]]
+name = "alternation-43"
+args = ["s/\\(.\\)\\|\\(...\\)/[&][\\1][\\2]/g"]
+stdin = "abcd\n"
+
+[[case]]
+name = "alternation-44"
+args = ["-E", "/(.)|(...)/s//[\\2:\\1]/g"]
+stdin = "abcd\n"
+
+[[case]]
+name = "alternation-45"
+args = ["-E", "s/(.)|(...)/\\U\\2\\1/g"]
+stdin = "abcd\n"
+
+[[case]]
+name = "empty-regex-01"
+args = ["s/foo/foo/;s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-02"
+args = ["--posix", "s/foo/foo/;s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-03"
+args = ["s/foo/foo/;s//\\9/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-04"
+args = ["s/foo/foo/;s//\\1/"]
+stdin = "bar\n"
+
+[[case]]
+name = "empty-regex-05"
+args = ["s/zzz/zzz/;s//\\1/"]
+stdin = "zzz\n"
+
+[[case]]
+name = "empty-regex-06"
+args = ["s/zzz/zzz/;s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-07"
+args = ["s/foo/foo/;//p;s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-08"
+args = ["s/\\(a\\)b/ab/;s//[\\1,\\2]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "empty-regex-09"
+args = ["-E", "s/(foo)/x/;s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-10"
+args = ["-E", "s/(foo)/foo/;s//[\\1]/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-11"
+args = ["-E", "s/(foo)/foo/;s//[\\1]/"]
+stdin = "x\n"
+
+[[case]]
+name = "empty-regex-12"
+args = ["-E", "s/(foo)/foo/;s//[\\2]/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-13"
+args = ["/foo/{s/foo/x/;s//\\1/;}"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-14"
+args = ["/foo/{s/foo/foo/;s//\\1/;}"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-15"
+args = ["s/foo/foo/;/bar/s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-16"
+args = ["/foo/p;s//foo/;s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-17"
+args = ["/foo/{1s//foo/;2s//\\1/;}"]
+stdin = "foo\nfoo\n"
+
+[[case]]
+name = "empty-regex-18"
+args = ["/foo/p;1s//foo/;2s//\\1/"]
+stdin = "bar\nfoo\n"
+
+[[case]]
+name = "empty-regex-19"
+args = ["/foo/p;1s//x/;1s/b/b/;2s//\\1/"]
+stdin = "bar\nfoo\n"
+
+[[case]]
+name = "empty-regex-20"
+args = ["/\\(a\\)/p;s//\\1/;s//[\\2]/"]
+stdin = "a\n"
+
+[[case]]
+name = "empty-regex-21"
+args = ["/foo/s//\\1/"]
+stdin = "bar\n"
+
+[[case]]
+name = "empty-regex-22"
+args = ["/\\(foo\\)/s//[\\1]/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-23"
+args = ["-E", "/(foo)/s//[\\1]/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-24"
+args = ["-E", "/(a)(b)/s//[\\2\\1]/"]
+stdin = "ab\n"
+
+[[case]]
+name = "empty-regex-25"
+args = ["--posix", "/foo/s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-26"
+args = ["--posix", "/foo/s//\\1/"]
+stdin = "bar\n"
+
+[[case]]
+name = "empty-regex-27"
+args = ["--posix", "/foo/p;s//\\1/"]
+stdin = "foo\n"
+
+[[case]]
+name = "empty-regex-28"
+args = ["--posix", "/foo/p;s//\\1/"]
+stdin = "bar\n"
+
+[[case]]
+name = "empty-regex-29"
+args = ["--posix", "s/foo/foo/;/bar/s//\\1/"]
+stdin = "bar\n"
+
+[[case]]
+name = "escape-01"
+args = ["1a\\\\x41"]
+stdin = "1\n"
+
+[[case]]
+name = "escape-02"
+args = ["1i\\\\o101"]
+stdin = "1\n"
+
+[[case]]
+name = "escape-03"
+args = ["2a\\\\d65"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "escape-04"
+args = ["1a\\\\cA"]
+stdin = "1\n"
+
+[[case]]
+name = "escape-05"
+args = ["s/\\f//g"]
+stdin = "coffee\fflag\n"
+
+[[case]]
+name = "escape-06"
+args = ["s/\\a//g"]
+stdin = "a\u0007b\u0007c\n"
+
+[[case]]
+name = "escape-07"
+args = ["s/\\v//g"]
+stdin = "a\u000bb\u000bc\n"
+
+[[case]]
+name = "escape-08"
+args = ["-E", "s/(\\a|\\f|\\v)//g"]
+stdin = "a\u0007f\fv\u000b\n"
+
+[[case]]
+name = "escape-09"
+args = ["/\\f/d"]
+stdin = "keep\nform\ffeed\nlast\n"
+
+[[case]]
+name = "escape-10"
+args = ["\\fa\\ffd"]
+stdin = "af\na\f\n"
+
+[[case]]
+name = "escape-11"
+args = ["\\fa\\x0cfd"]
+stdin = "af\na\f\n"
+
+[[case]]
+name = "escape-12"
+args = ["-E", "/(\\a|\\v)/d"]
+stdin = "bell\u0007\nkeep\nvertical\u000b\n"
+
+[[case]]
+name = "escape-13"
+args = ["s/[\\a\\f\\v]//g"]
+stdin = "a\u0007f\fv\u000b\n"
+
+[[case]]
+name = "escape-14"
+args = ["-E", "s/[\\a\\f\\v]+//g"]
+stdin = "a\u0007f\fv\u000b\n"
+
+[[case]]
+name = "escape-15"
+args = ["s/[\\f-\\r]//g"]
+stdin = "f\u000bv\fr\r\n"
+
+[[case]]
+name = "escape-16"
+args = ["s/[\\x41\\o102\\d065\\cC]//g"]
+stdin = "ABC\u0003abc\n"
+
+[[case]]
+name = "escape-17"
+args = ["s/X/\\a\\f\\v/"]
+stdin = "X\n"
+
+[[case]]
+name = "escape-18"
+args = ["y/\\a\\f\\v/AFV/"]
+stdin = "\u0007\f\u000b\n"
+
+[[case]]
+name = "escape-19"
+args = ["y/AFV/\\a\\f\\v/"]
+stdin = "AFV\n"
+
+[[case]]
+name = "escape-20"
+args = ["y/b/\\x41/"]
+stdin = "b\n"
+
+[[case]]
+name = "escape-21"
+args = ["y/abc/\\d065\\o102\\cC/"]
+stdin = "abc\n"
+
+[[case]]
+name = "escape-22"
+args = ["y/\\\\/\\x41/"]
+stdin = "\\\n"
+
+[[case]]
+name = "escape-23"
+args = ["1a\\\\a\\f\\v"]
+stdin = "row\n"
+
+[[case]]
+name = "escape-24"
+args = ["1i\\\\a\\f\\v"]
+stdin = "row\n"
+
+[[case]]
+name = "escape-25"
+args = ["1c\\\\a\\f\\v"]
+stdin = "row\n"
+
+[[case]]
+name = "escape-26"
+args = ["N;y/\\x0a/Z/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "escape-27"
+args = ["sfa\\ffbXf"]
+stdin = "af\n"
+
+[[case]]
+name = "escape-28"
+args = ["yfafbf"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-29"
+args = ["yf\\ffbf"]
+stdin = "f\n"
+
+[[case]]
+name = "escape-30"
+args = ["s/\\\\f/X/"]
+stdin = "\\f\n"
+
+[[case]]
+name = "escape-31"
+args = ["s/\\\\f/X/"]
+stdin = "\ff\n"
+
+[[case]]
+name = "escape-32"
+args = ["s&a&\\&&"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-33"
+args = ["y1a1\\x41"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-34"
+args = ["y4\\x14Z4"]
+stdin = "\u0001\n"
+
+[[case]]
+name = "escape-35"
+args = ["s4a4\\x14"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-36"
+args = ["y9a9\\d69"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-37"
+args = ["y7a7\\o17"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-38"
+args = ["s/a/\\c?/"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-39"
+args = ["s/a/\\c0/"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-40"
+args = ["y/a/\\c\\\\/"]
+stdin = "a\n"
+
+[[case]]
+name = "escape-41"
+args = ["y/ab/\\c\\\\f/"]
+stdin = "ab\n"
+
+[[case]]
+name = "escape-42"
+args = ["y/ab/\\c\\\\\\f/"]
+stdin = "ab\n"
+
+[[case]]
+name = "address-01"
+args = ["y/abc/xyz/"]
+stdin = "abcabc\n"
+
+[[case]]
+name = "address-02"
+args = ["y/abcdefghijklmnopqrstuvwxyz/ABCDEFGHIJKLMNOPQRSTUVWXYZ/"]
+stdin = "hello world\n"
+
+[[case]]
+name = "address-03"
+args = ["N;y/\\n/ /"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "address-04"
+args = ["y/ab/\\n\\t/"]
+stdin = "ab\n"
+
+[[case]]
+name = "address-05"
+args = ["y/\\\\/X/"]
+stdin = "a\\b\n"
+
+[[case]]
+name = "address-06"
+args = ["y/ab/AB/"]
+stdin = "ab\n"
+
+[[case]]
+name = "address-07"
+args = ["2d"]
+stdin = "1\n2\n3\n4\n"
+
+[[case]]
+name = "address-08"
+args = ["$d"]
+stdin = "1\n2\n3\n4\n"
+
+[[case]]
+name = "address-09"
+args = ["2~2d"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "address-10"
+args = ["0~2d"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "address-11"
+args = ["-n", "1~0p"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "address-12"
+args = ["-n", "2~3p"]
+stdin = "1\n2\n3\n4\n5\n6\n7\n"
+
+[[case]]
+name = "address-13"
+args = ["/b/d"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "address-14"
+args = ["\\,b,d"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "address-15"
+args = ["-n", "/^b$/p"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "address-16"
+args = ["/b/d;//d"]
+stdin = "a\nb\nc\nb\n"
+
+[[case]]
+name = "address-17"
+args = ["-n", "/b/p;//p"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "address-18"
+args = ["2,3d"]
+stdin = "1\n2\n3\n4\n"
+
+[[case]]
+name = "address-19"
+args = ["-n", "5,2p"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "address-20"
+args = ["0,/b/d"]
+stdin = "a\nb\nc\nb\n"
+
+[[case]]
+name = "address-21"
+args = ["-n", "0,/a/p"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "address-22"
+args = ["2,+1d"]
+stdin = "1\n2\n3\n4\n"
+
+[[case]]
+name = "address-23"
+args = ["2,~3d"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "address-24"
+args = ["2!d"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "address-25"
+args = ["1,3{2d}"]
+stdin = "1\n2\n3\n4\n"
+
+[[case]]
+name = "address-26"
+args = ["1,2!d"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "address-27"
+args = ["-n", "/b/{s/b/B/;p}"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "address-28"
+args = ["2,3d;2,3d"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "address-29"
+args = ["-n", "2d;2,3p"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "address-30"
+args = ["-n", "2,3d;2,3p"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "address-31"
+args = ["s/a/X/99999999999999999999"]
+stdin = "a\n"
+
+[[case]]
+name = "address-32"
+args = ["s/a/X/99999999999999999999g"]
+stdin = "a\n"
+
+[[case]]
+name = "address-33"
+args = ["99999999999999999999p"]
+stdin = "a\n"
+
+[[case]]
+name = "address-34"
+args = ["-n", "99999999999999999999p"]
+stdin = "a\n"
+
+[[case]]
+name = "address-35"
+args = ["0~99999999999999999999p"]
+stdin = "a\n"
+
+[[case]]
+name = "address-36"
+args = ["1,+99999999999999999999p"]
+stdin = "a\n"
+
+[[case]]
+name = "address-37"
+args = ["1,~99999999999999999999p"]
+stdin = "a\n"
+
+[[case]]
+name = "command-01"
+args = ["d"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-02"
+args = ["1d"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-03"
+args = ["2D"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "command-04"
+args = ["N;D"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "command-05"
+args = ["-n", "1D;p"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-06"
+args = ["-n", "p"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-07"
+args = ["-n", "N;P"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-08"
+args = ["P"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-09"
+args = ["-n", "n;p"]
+stdin = "a\nb"
+
+[[case]]
+name = "command-10"
+args = ["N;s/\\n/ /"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "command-11"
+args = ["--posix", "N;s/\\n/ /"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "command-12"
+args = ["="]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-13"
+args = ["-n", "="]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-14"
+args = ["-n", "l"]
+stdin = "a\tb\n"
+
+[[case]]
+name = "command-15"
+args = ["-n", "l"]
+stdin = "a\u0001b\n"
+
+[[case]]
+name = "command-16"
+args = ["-n", "l"]
+stdin = "a\\b\n"
+
+[[case]]
+name = "command-17"
+args = ["2a\\X"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "command-18"
+args = ["1i\\X"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "command-19"
+args = ["2,3i\\X"]
+stdin = "1\n2\n3\n4\n"
+
+[[case]]
+name = "command-20"
+args = ["2c\\X"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "command-21"
+args = ["2,3c\\X"]
+stdin = "1\n2\n3\n4\n"
+
+[[case]]
+name = "command-22"
+args = ["5,2c\\X"]
+stdin = "1\n2\n3\n4\n5\n"
+
+[[case]]
+name = "command-23"
+args = ["#n\np"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-24"
+args = ["#n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-25"
+args = ["#n\n="]
+stdin = "a\nb\n"
+
+[[case]]
+name = "command-26"
+args = ["s/a/b/"]
+stdin = "a"
+
+[[case]]
+name = "command-27"
+args = ["-n", "p"]
+stdin = "a"
+
+[[case]]
+name = "command-28"
+args = ["p"]
+stdin = "a"
+
+[[case]]
+name = "command-29"
+args = ["-n", "$p"]
+stdin = "a\nb"
+
+[[case]]
+name = "command-30"
+args = ["s/a/A/"]
+stdin = "a\nb"
+
+[[case]]
+name = "command-31"
+args = ["="]
+stdin = "a"
+
+[[case]]
+name = "command-32"
+args = ["a\\X"]
+stdin = "a"
+
+[[case]]
+name = "command-33"
+args = ["i\\X"]
+stdin = "a"
+
+[[case]]
+name = "command-34"
+args = ["c\\X"]
+stdin = "a"
+
+[[case]]
+name = "command-35"
+args = ["N;a\\X"]
+stdin = "1\n2\n"
+
+[[case]]
+name = "command-36"
+args = ["N;a\\X"]
+stdin = "1\n2\n3\n"
+
+[[case]]
+name = "command-37"
+args = ["N;a\\X"]
+stdin = "1\n2"
+
+[[case]]
+name = "command-38"
+args = ["a\\"]
+stdin = "1\n2\n"
+
+[[case]]
+name = "command-39"
+args = ["i\\"]
+stdin = "1\n2\n"
+
+[[case]]
+name = "command-40"
+args = ["c\\"]
+stdin = "1\n2\n"
+
+[[case]]
+name = "command-41"
+args = ["c\\"]
+stdin = "1\n2"
+
+[[case]]
+name = "command-42"
+args = ["l 99999999999999999999"]
+stdin = "a\n"
+
+[[case]]
+name = "pattern-space-01"
+args = ["1{N;D};y/abc/XYZ/"]
+stdin = "skip\nabc\n"
+
+[[case]]
+name = "pattern-space-02"
+args = ["1{N;D};y/abc/XYZ/"]
+stdin = "abc\nabc"
+
+[[case]]
+name = "pattern-space-03"
+args = ["-n", "1{N;D};l"]
+stdin = "skip\ta\na\tb\\c\n"
+
+[[case]]
+name = "pattern-space-04"
+args = ["-n", "1{N;D};N;l"]
+stdin = "skip\na\nb\n"
+
+[[case]]
+name = "pattern-space-05"
+args = ["1{N;D};/abc/s/b/B/"]
+stdin = "abc\nabc\n"
+
+[[case]]
+name = "pattern-space-06"
+args = ["1{N;D};/abc/s/y/Y/"]
+stdin = "abc\nxyz\n"
+
+[[case]]
+name = "pattern-space-07"
+args = ["1{N;D};s/abc/NO/"]
+stdin = "abc\nxyz\n"
+
+[[case]]
+name = "pattern-space-08"
+args = ["1{N;D};/^xyz$/s/y/Y/"]
+stdin = "abc\nxyz\n"
+
+[[case]]
+name = "pattern-space-09"
+args = ["1{N;D};s/y/Y/"]
+stdin = "abc\nxyz"
+
+[[case]]
+name = "pattern-space-10"
+args = ["-n", "1{N;D};2{s/a/A/;N;D};p"]
+stdin = "x\na\nb\n"
+
+[[case]]
+name = "pattern-space-11"
+args = ["1{N;D};2z"]
+stdin = "skip\nhello\n"
+
+[[case]]
+name = "pattern-space-12"
+args = ["-n", "1{N;D};P;l"]
+stdin = "a\n\n"
+
+[[case]]
+name = "pattern-space-13"
+args = ["-n", "1{N;D};y/a/A/;p"]
+stdin = "a\n\n"
+
+[[case]]
+name = "pattern-space-14"
+args = ["-n", "1{N;D};D"]
+stdin = "a\n\n"
+
+[[case]]
+name = "word-boundary-01"
+args = ["s/\\bfoo/bar/2"]
+stdin = "foobar foo\n"
+
+[[case]]
+name = "word-boundary-02"
+args = ["s/\\bfoo/bar/2"]
+stdin = "xfoo foo\n"
+
+[[case]]
+name = "word-boundary-03"
+args = ["s/\\bfoo/bar/2"]
+stdin = "foo xfoo foo\n"
+
+[[case]]
+name = "word-boundary-04"
+args = ["s/\\bfoo/bar/g"]
+stdin = "foobar foo\n"
+
+[[case]]
+name = "word-boundary-05"
+args = ["s/\\bfoo/bar/g"]
+stdin = "xfoo foo\n"
+
+[[case]]
+name = "word-boundary-06"
+args = ["s/^foo/bar/g"]
+stdin = "foo foo\n"
+
+[[case]]
+name = "word-boundary-07"
+args = ["s/^foo/bar/g"]
+stdin = "foofoo\n"
+
+[[case]]
+name = "word-boundary-08"
+args = ["s/^/X/g"]
+stdin = "abc\n"
+
+[[case]]
+name = "word-boundary-09"
+args = ["s/\\Bfoo/bar/g"]
+stdin = "afoo bfoo\n"
+
+[[case]]
+name = "word-boundary-10"
+args = ["s/\\Bfoo/bar/2"]
+stdin = "afoo foo bfoo\n"
+
+[[case]]
+name = "word-boundary-11"
+args = ["s/\\<foo/bar/2"]
+stdin = "xfoo foo foo\n"
+
+[[case]]
+name = "word-boundary-12"
+args = ["s/\\b/X/g"]
+stdin = "ab cd\n"
+
+[[case]]
+name = "word-boundary-13"
+args = ["N;s/^foo/bar/mg"]
+stdin = "foo\nfoo\n"
+
+[[case]]
+name = "trailing-c-01"
+args = ["1a\\\nfoo\\c\np\n"]
+stdin = "line\n"
+
+[[case]]
+name = "trailing-c-02"
+args = ["1a\\\nfoo\\c\nd\n"]
+stdin = "line\n"
+
+[[case]]
+name = "trailing-c-03"
+args = ["1a\\\nfoo\\c\n"]
+stdin = "line\n"
+
+[[case]]
+name = "trailing-c-04"
+args = ["1a\\\nfoo\\c"]
+stdin = "line\n"
+
+[[case]]
+name = "trailing-c-05"
+args = ["1a\\\nfoo\\\nbar\\c\np\n"]
+stdin = "line\n"
+
+[[case]]
+name = "trailing-c-06"
+args = ["1i\\\nfoo\\c\np\n"]
+stdin = "line\n"
+
+[[case]]
+name = "trailing-c-07"
+args = ["1c\\\nfoo\\c\n2s/2/TWO/\n"]
+stdin = "1\n2\n"
+
+[[case]]
+name = "trailing-c-08"
+args = ["1a\\\nfoo\\cA\np\n"]
+stdin = "line\n"
+
+[[case]]
+name = "trailing-c-09"
+args = ["1a\\\nfoo\\c\\\\\np\n"]
+stdin = "line\n"
+
+[[case]]
+name = "control-escape-01"
+args = ["s/a/\\c\\\n/"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-02"
+args = ["s/a/\\c\\\n\\\n/"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-03"
+args = ["y/a/\\c\\\n/"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-04"
+args = ["s/\\c\\\n/X/"]
+stdin = "J\n"
+
+[[case]]
+name = "control-escape-05"
+args = ["/\\c\\\n/s/J/X/"]
+stdin = "J\n"
+
+[[case]]
+name = "control-escape-06"
+args = ["s/^\\c\\\n/X/"]
+stdin = "J\n"
+
+[[case]]
+name = "control-escape-07"
+args = ["s/a/\\c\\\\/"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-08"
+args = ["s/a/\\c\\\\\\\n/"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-09"
+args = ["s/a/\\c\\//"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-10"
+args = ["y/a/\\c\\//"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-11"
+args = ["s&\\c\\&&X&"]
+stdin = "f\n"
+
+[[case]]
+name = "control-escape-12"
+args = ["s&a&foo\\&bar&"]
+stdin = "a\n"
+
+[[case]]
+name = "control-escape-13"
+args = ["y&\\&&X&"]
+stdin = "&\n"
+
+[[case]]
+name = "control-escape-14"
+args = ["1a\\\nfoo\\c\\\\\n"]
+stdin = "x\n"
+
+[[case]]
+name = "control-escape-15"
+args = ["1a\\\nfoo\\c\\\\\\\nbar\n"]
+stdin = "x\n"
+
+[[case]]
+name = "range-change-01"
+args = ["2,5c\\X"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "range-change-02"
+args = ["2,5c\\X"]
+stdin = "a\nb\nc\n"
+
+[[case]]
+name = "range-change-03"
+args = ["/b/,/z/c\\X"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "range-change-04"
+args = ["1,3c\\X"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "range-change-05"
+args = ["2,5c\\X"]
+stdin = "a\nb"
+
+[[case]]
+name = "range-change-06"
+args = ["2,$c\\X"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "range-change-07"
+args = ["2,+1c\\X"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "range-change-08"
+args = ["/b/,/z/c\\X"]
+stdin = "a\nb\nz\n"
+
+[[case]]
+name = "label-01"
+args = [":lbl p"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-02"
+args = [":a\tp"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-03"
+args = [":a s/x//;ta"]
+stdin = "x\n"
+
+[[case]]
+name = "label-04"
+args = [":a s/x//;ta"]
+stdin = "xxx\n"
+
+[[case]]
+name = "label-05"
+args = [":a"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-06"
+args = [":a;p"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-07"
+args = ["{:a p}"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-08"
+args = [":foo;q;b foo p"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-09"
+args = ["b foo p;:foo;i\\\nHIT"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-10"
+args = [":foo;q;b foo x"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-11"
+args = ["t foo p;:foo;q"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-12"
+args = ["s/h/H/;t foo p;:foo;q"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-13"
+args = ["b p;d;:p"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-14"
+args = [":foo;q;b foo # comment\n"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-15"
+args = [":a # comment\np"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-16"
+args = [":a#c\np"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-17"
+args = [":a\np"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-18"
+args = ["b;p"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-19"
+args = ["{:lbl}"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-20"
+args = ["b"]
+stdin = "hi\n"
+
+[[case]]
+name = "label-21"
+args = ["b a b;d;:a;s/h/A/;:b"]
+stdin = "hi\n"
+
+[[case]]
+name = "duplicate-label-01"
+args = ["b a;:a d;:a"]
+stdin = "hello\n"
+
+[[case]]
+name = "duplicate-label-02"
+args = ["b a;:a s/x/1/;:a s/x/2/"]
+stdin = "x\n"
+
+[[case]]
+name = "duplicate-label-03"
+args = ["b a;:a s/x/1/;:a s/x/2/;:a s/x/3/"]
+stdin = "x\n"
+
+[[case]]
+name = "duplicate-label-04"
+args = [":a d;:a"]
+stdin = "hello\n"
+
+[[case]]
+name = "duplicate-label-05"
+args = [":a s/h/H/;:a s/e/E/"]
+stdin = "hello\n"
+
+[[case]]
+name = "duplicate-label-06"
+args = [":a s/1/2/;t a;:a s/2/3/"]
+stdin = "1\n"
+
+[[case]]
+name = "duplicate-label-07"
+args = [":a s/1/2/;b a;:a s/2/3/"]
+stdin = "1\n"
+
+[[case]]
+name = "duplicate-label-08"
+args = ["b a;{:a s/x/1/;};{:a s/x/2/;}"]
+stdin = "x\n"
+
+[[case]]
+name = "posix-escape-01"
+args = ["--posix", "s/X/\\a\\f\\v\\t\\r\\x41\\o101\\d065\\cA/"]
+stdin = "X\n"
+
+[[case]]
+name = "posix-escape-02"
+args = ["--posix", "s/X/\\n/"]
+stdin = "X\n"
+
+[[case]]
+name = "posix-escape-03"
+args = ["--posix", "y/\\a\\f\\v/AFV/"]
+stdin = "afv\u0007\f\u000b\n"
+
+[[case]]
+name = "posix-escape-04"
+args = ["--posix", "1a\\\\a\\f\\v"]
+stdin = "row\n"
+
+[[case]]
+name = "posix-escape-05"
+args = ["--posix", "s/\\f//g"]
+stdin = "f\f\n"
+
+[[case]]
+name = "posix-escape-06"
+args = ["--posix", "s/[\\f]//g"]
+stdin = "\\f\f\n"
+
+[[case]]
+name = "posix-escape-07"
+args = ["--posix", "s/\\x41//g"]
+stdin = "x41A\n"
+
+[[case]]
+name = "posix-escape-08"
+args = ["--posix", "N;s/[\\n]/Z/g"]
+stdin = "a\nn\n"
+
+[[case]]
+name = "posix-escape-09"
+args = ["--posix", "N;s/\\n/Z/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "posix-escape-10"
+args = ["--posix", "s/a/\\uX/"]
+stdin = "a\n"
+
+[[case]]
+name = "posix-escape-11"
+args = ["--posix", "s/a/\\UX/"]
+stdin = "a\n"
+
+[[case]]
+name = "posix-escape-12"
+args = ["--posix", "s/a/\\LX/"]
+stdin = "a\n"
+
+[[case]]
+name = "posix-escape-13"
+args = ["--posix", "s/a/\\lX/"]
+stdin = "a\n"
+
+[[case]]
+name = "posix-escape-14"
+args = ["--posix", "s/a/\\EX/"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-01"
+args = ["s/a/b"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-02"
+args = ["s"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-03"
+args = ["y/a/b"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-04"
+args = ["y/ab/c/"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-05"
+args = ["s/a/b/0"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-06"
+args = ["s/a/b/gg"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-07"
+args = ["s/a/b/1 2"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-08"
+args = ["s/a/b/2g3"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-09"
+args = ["s/a/b/Z"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-10"
+args = ["s//b/I"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-11"
+args = ["//Ip"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-12"
+args = ["s/a/\\1/"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-13"
+args = ["/abc"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-14"
+args = ["\\"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-15"
+args = ["0p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-16"
+args = ["0,2p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-17"
+args = ["0~0p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-18"
+args = ["1,"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-19"
+args = ["1,+p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-20"
+args = ["1,~p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-21"
+args = ["1!!p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-22"
+args = ["1"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-23"
+args = ["1#comment"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-24"
+args = ["1:lbl"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-25"
+args = [":"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-26"
+args = ["1,2q"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-27"
+args = ["{p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-28"
+args = ["}"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-29"
+args = ["{p;1}"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-30"
+args = ["p extra"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-31"
+args = ["a"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-32"
+args = ["r"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-33"
+args = ["w"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-34"
+args = ["s/a/b/w"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-35"
+args = ["X"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-36"
+args = ["//p"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-37"
+args = ["s//x/"]
+stdin = "a\n"
+
+[[case]]
+name = "syntax-error-38"
+args = ["s//x/g"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-01"
+args = ["s/a\\{3,1\\}/X/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-02"
+args = ["s/a\\{2,1\\}/X/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-03"
+args = ["s/a/\\1/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-04"
+args = ["s/\\(a\\)/\\2/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-05"
+args = ["s/a/b/0"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-06"
+args = ["s/a/b/q"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-07"
+args = ["s/a"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-08"
+args = ["s/a/b"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-09"
+args = ["y/ab/c/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-10"
+args = ["y/a/ab/"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-11"
+args = ["0p"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-12"
+args = ["0,5d"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-13"
+args = ["0,2d"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-14"
+args = ["0,2~0p"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-15"
+args = ["0~0,2p"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-16"
+args = ["1{p}2{p}"]
+stdin = "a\n"
+
+[[case]]
+name = "bre-error-17"
+args = ["1{p} 2{p}"]
+stdin = "a\n"
+
+[[case]]
+name = "control-recursive-01"
+args = ["s/a/\\c\\n/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-02"
+args = ["y/a/\\c\\n/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-03"
+args = ["s/\\c\\n/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-04"
+args = ["s/^\\c\\n/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-05"
+args = ["s&a&\\c\\&&"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-06"
+args = ["y&a&\\c\\&&"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-07"
+args = ["s/a/\\c\\&/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-08"
+args = ["s/a/\\c\\0/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-09"
+args = ["s/a/\\c\\1/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-10"
+args = ["s/a/\\c\\x41/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-11"
+args = ["1a\\\nfoo\\c\\\nbar\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-12"
+args = ["1a\\\nfoo\\c\\\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-13"
+args = ["1a\\\nfoo\\c\\n\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-recursive-14"
+args = ["1a\\\nfoo\\c\\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-bracket-01"
+args = ["s/[\\c\\a]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-bracket-02"
+args = ["s/[\\c\\n]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-bracket-03"
+args = ["s/[\\c\\]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-bracket-04"
+args = ["s/[\\c\\]]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-bracket-05"
+args = ["s/[\\c\\c]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-bracket-06"
+args = ["s/[\\c\\c]]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-bracket-07"
+args = ["s/[\\c\\/]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-unterminated-01"
+args = ["s/[\\c\\\n]/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-unterminated-02"
+args = ["s/[\\c\\a"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-unterminated-03"
+args = ["s/[\\c\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "control-unterminated-04"
+args = ["s/[\\c\\/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-01"
+args = ["1a\\\nfoo\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-01-posix"
+args = ["--posix", "1a\\\nfoo\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-02"
+args = ["1a\\\nfoo\\c\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-02-posix"
+args = ["--posix", "1a\\\nfoo\\c\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-03"
+args = ["1a\\\nfoo\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-03-posix"
+args = ["--posix", "1a\\\nfoo\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-04"
+args = ["1a\\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-04-posix"
+args = ["--posix", "1a\\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-05"
+args = ["1a\\\nfoo\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-05-posix"
+args = ["--posix", "1a\\\nfoo\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-06"
+args = ["1a\\\nfoo\\a\\\nbar\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-06-posix"
+args = ["--posix", "1a\\\nfoo\\a\\\nbar\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-07"
+args = ["1a\\\nfoo\\c\\n\\\nbar\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-07-posix"
+args = ["--posix", "1a\\\nfoo\\c\\n\\\nbar\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-08"
+args = ["1a\\\n\\c\\J\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-08-posix"
+args = ["--posix", "1a\\\n\\c\\J\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-09"
+args = ["1i\\\nfoo\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-09-posix"
+args = ["--posix", "1i\\\nfoo\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-10"
+args = ["1c\\\nfoo\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-10-posix"
+args = ["--posix", "1c\\\nfoo\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-11"
+args = ["1a\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-11-posix"
+args = ["--posix", "1a\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-12"
+args = ["1a\\\\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-12-posix"
+args = ["--posix", "1a\\\\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-13"
+args = ["1a \\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-13-posix"
+args = ["--posix", "1a \\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-14"
+args = ["1a\\\\x\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-14-posix"
+args = ["--posix", "1a\\\\x\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-15"
+args = ["1a\\\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-15-posix"
+args = ["--posix", "1a\\\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-16"
+args = ["1a\\\\\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-16-posix"
+args = ["--posix", "1a\\\\\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-17"
+args = ["1a\\\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-17-posix"
+args = ["--posix", "1a\\\\c\\n\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-18"
+args = ["1a\\x\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-18-posix"
+args = ["--posix", "1a\\x\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-19"
+args = ["1a\\x\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "unpaired-backslash-19-posix"
+args = ["--posix", "1a\\x\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-01"
+args = ["1a\\\nfoo\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-01-posix"
+args = ["--posix", "1a\\\nfoo\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-02"
+args = ["1a\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-02-posix"
+args = ["--posix", "1a\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-03"
+args = ["1i\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-03-posix"
+args = ["--posix", "1i\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-04"
+args = ["1c\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-04-posix"
+args = ["--posix", "1c\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-05"
+args = ["1a \\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-05-posix"
+args = ["--posix", "1a \\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-06"
+args = ["1a\\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-06-posix"
+args = ["--posix", "1a\\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-07"
+args = ["1a \\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-07-posix"
+args = ["--posix", "1a \\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-08"
+args = ["1a\\\\\\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-08-posix"
+args = ["--posix", "1a\\\\\\\\\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-09"
+args = ["1a\\\\\np\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-09-posix"
+args = ["--posix", "1a\\\\\np\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-10"
+args = ["1a\\\\\\\nbar"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-10-posix"
+args = ["--posix", "1a\\\\\\\nbar"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-11"
+args = ["1a\\\\\\\\\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-11-posix"
+args = ["--posix", "1a\\\\\\\\\n"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-12"
+args = ["1a\\\\x"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-12-posix"
+args = ["--posix", "1a\\\\x"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-13"
+args = ["1a\\x\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "paired-backslash-13-posix"
+args = ["--posix", "1a\\x\\\\"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "expression-boundary-01"
+args = ["-e", "N;s/a\\", "-e", "b/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "expression-boundary-02"
+args = ["-e", "N;/a\\", "-e", "b/d"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "expression-boundary-03"
+args = ["-e", "s/\\c\\", "-e", "/X/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "expression-boundary-04"
+args = ["-e", "y/a/\\c\\", "-e", "/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "expression-boundary-05"
+args = ["-e", "s/a/\\c\\", "-e", "/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "expression-boundary-06"
+args = ["-e", "s/x/b\\", "-e", "c/"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "file-boundary-01"
+args = ["-f", "1.sed", "-f", "2.sed"]
+stdin = "a\nb\n"
+files = { "1.sed" = "N;s/a\\", "2.sed" = "b/X/" }
+
+[[case]]
+name = "file-boundary-02"
+args = ["-f", "1.sed", "-f", "2.sed"]
+stdin = "a\nb\n"
+files = { "1.sed" = "N;s/a\\\n", "2.sed" = "b/X/" }
+
+[[case]]
+name = "file-boundary-03"
+args = ["-f", "1.sed", "-f", "2.sed"]
+stdin = "a\nb\n"
+files = { "1.sed" = "N;/a\\\n", "2.sed" = "b/p" }
+
+[[case]]
+name = "file-boundary-04"
+args = ["-f", "1.sed", "-f", "2.sed"]
+stdin = "a\nb\n"
+files = { "1.sed" = "y/a/\\c\\\n", "2.sed" = "/" }
+
+[[case]]
+name = "file-boundary-05"
+args = ["-f", "1.sed", "-f", "2.sed"]
+stdin = "a\nb\n"
+files = { "1.sed" = "s/a/foo\\\n", "2.sed" = "bar/" }
+
+[[case]]
+name = "icase-literal-01"
+args = ["s/a/Z/I"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-02"
+args = ["s/a/Z/gI"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-03"
+args = ["s/ab/XY/I"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-04"
+args = ["s/foo/bar/I"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-05"
+args = ["s/foo/foo/I"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-06"
+args = ["s/foo/bar/gI"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-07"
+args = ["s/abcd/W/gI"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-08"
+args = ["s/abcdefgh/Z/I"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-09"
+args = ["s/abcdefghij/Q/gI"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-10"
+args = ["s/_\\[a/X/gI"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-11"
+args = ["s/foo/bar/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-12"
+args = ["s/foo/x/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-13"
+args = ["s/foo/longer/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-14"
+args = ["s/foo//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-15"
+args = ["s/foo/foo/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-16"
+args = ["s/a/b/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-17"
+args = ["s/^/P:/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-18"
+args = ["s/^//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-19"
+args = ["s/$/!/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-20"
+args = ["s/$//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-21"
+args = ["s/^[ \t]*//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-22"
+args = ["s/^[ \t]\\+//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-23"
+args = ["s/[ \t]*$//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-24"
+args = ["s/[ \t]\\+$//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-25"
+args = ["s/^[^a\\n]*//"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-26"
+args = ["y/aeiou/AEIOU/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-27"
+args = ["y/ab/ba/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-28"
+args = ["y/abc/abc/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-29"
+args = ["y/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "icase-literal-30"
+args = ["y/abcdefghijkl/1234567890xy/"]
+stdin = "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+
+[[case]]
+name = "line-length-01"
+args = ["-l", "", "p"]
+
+[[case]]
+name = "line-length-02"
+args = ["-l", "abc", "p"]
+
+[[case]]
+name = "line-length-03"
+args = ["-l", "10abc", "p"]
+
+[[case]]
+name = "line-length-04"
+args = ["-l", "12abc", "p"]
+
+[[case]]
+name = "line-length-05"
+args = ["-l", "-1", "p"]
+
+[[case]]
+name = "line-length-06"
+args = ["-l", "+10", "p"]
+
+[[case]]
+name = "line-length-07"
+args = ["-l", " 10", "p"]
+
+[[case]]
+name = "line-length-08"
+args = ["-l", "10 ", "p"]
+
+[[case]]
+name = "line-length-attached-01"
+args = ["--line-length=", "p"]
+
+[[case]]
+name = "line-length-attached-02"
+args = ["-labc", "p"]
+
+[[case]]
+name = "line-length-attached-03"
+args = ["--line-length=abc", "p"]
+
+[[case]]
+name = "line-length-attached-04"
+args = ["-l12abc", "p"]
+
+[[case]]
+name = "line-length-attached-05"
+args = ["-l10x", "p"]
+
+[[case]]
+name = "line-length-attached-06"
+args = ["--line-length=70px", "p"]
+
+[[case]]
+name = "line-length-attached-07"
+args = ["--line-length=-5", "p"]
+
+[[case]]
+name = "line-length-attached-08"
+args = ["--line-length=+70", "p"]
+
+[[case]]
+name = "line-length-attached-09"
+args = ["--line-length=12.5", "p"]
+
+[[case]]
+name = "addressed-subst-01"
+args = ["-E", "/foo/s/a/X/g"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "addressed-subst-02"
+args = ["-E", "/foo/s/a/X/"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "addressed-subst-03"
+args = ["-E", "/foo/s/a/X/2"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "addressed-subst-04"
+args = ["-E", "/foo/!s/a/X/g"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "addressed-subst-05"
+args = ["-E", "/f/s/abcdef/X/g"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "addressed-subst-06"
+args = ["-E", "/foo/Is/bar/X/I"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "addressed-subst-07"
+args = ["-E", "/^[0-9]+/s/[0-9]+/N/g"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "addressed-subst-08"
+args = ["-E", "/foo/s/foo//"]
+stdin = "foo bar\nbar foo\nfoo foo\nbaz"
+
+[[case]]
+name = "usage-01"
+args = []
+
+[[case]]
+name = "usage-02"
+args = ["-n"]
+
+[[case]]
+name = "usage-03"
+args = ["--"]
+
+[[case]]
+name = "usage-04"
+args = ["-e"]
+
+[[case]]
+name = "usage-05"
+args = ["-ne"]
+
+[[case]]
+name = "usage-06"
+args = ["-f"]
+
+[[case]]
+name = "usage-07"
+args = ["-l"]
+
+[[case]]
+name = "usage-08"
+args = ["--expression"]
+
+[[case]]
+name = "usage-09"
+args = ["--file"]
+
+[[case]]
+name = "usage-10"
+args = ["--line-length"]
+
+[[case]]
+name = "usage-11"
+args = ["--help=1"]
+
+[[case]]
+name = "usage-12"
+args = ["--version=1"]
+
+[[case]]
+name = "usage-13"
+args = ["-i", "p"]
+
+[[case]]
+name = "usage-14"
+args = ["-i.bak", "p"]
+
+[[case]]
+name = "usage-15"
+args = ["--in-place", "-e", "p"]
+
+[[case]]
+name = "usage-16"
+args = ["-Q", "p"]
+
+[[case]]
+name = "usage-17"
+args = ["-nQ", "p"]
+
+[[case]]
+name = "usage-18"
+args = ["--bogus", "p"]
+
+[[case]]
+name = "usage-19"
+args = ["--quiet=1", "p"]
+
+[[case]]
+name = "usage-20"
+args = ["-i", "p", "-"]
+
+[[case]]
+name = "usage-21"
+args = ["--debug", "p"]
+
+[[case]]
+name = "usage-22"
+args = ["-l", "18446744073709551616", "p"]
+
+[[case]]
+name = "usage-23"
+args = ["-é", "p"]
+
+[[case]]
+name = "usage-24"
+args = ["-l", "99999999999999999999", "p"]
+
+[[case]]
+name = "help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "help-wins-after-options"
+args = ["-n", "--help"]
+rename_stdout = true
+
+[[case]]
+name = "silent"
+args = ["--silent", "2p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "long-expression"
+args = ["--expression=s/o/0/", "--expression", "s/t/T/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "long-ere"
+args = ["--regexp-extended", "s/(o)/[\\1]/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "dash-r"
+args = ["-r", "s/(o)/[\\1]/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "line-length-zero"
+args = ["-n", "-l", "0", "l"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "line-length-one"
+args = ["-n", "-l1", "l"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "line-length-two"
+args = ["-n", "-l2", "l"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "list-width"
+args = ["-n", "l 5"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "separate-long"
+args = ["--separate", "$="]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "unbuffered"
+args = ["-u", "2q"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "null-data"
+args = ["--null-data", "s/\\n/,/g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "line-length-max"
+args = ["-n", "--line-length=18446744073709551615", "l"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "bundle"
+args = ["-nEe", "s/(t)/<\\1>/p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "operand-dashdash"
+args = ["--", "2d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "quit-status"
+args = ["2q7"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "quit-status-wraps"
+args = ["q 300"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "quit-silent"
+args = ["2Q9"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "comment-only"
+args = ["# nothing"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "empty"
+args = [""]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "number-lines"
+args = ["="]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "reverse"
+args = ["-n", "1!G;h;$p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "reverse-delete"
+args = ["1!G;h;$!d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "join-all"
+args = [":a;N;$!ba;s/\\n/+/g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "pair-join"
+args = ["N;s/\\n/-/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "pair-join-posix"
+args = ["--posix", "N;s/\\n/-/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "last-two"
+args = ["$!N;$!D"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "delete-last"
+args = ["$d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "dedupe"
+args = ["$!N;/^\\(.*\\)\\n\\1$/!P;D"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "slice"
+args = ["-n", "2,3p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "slice-delete"
+args = ["2,3d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "slice-plus"
+args = ["-n", "2,+1p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "slice-huge"
+args = ["-n", "2,99999999999p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "quit-at"
+args = ["3q"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "literal-chain"
+args = ["s/o/0/g;s/e/3/g;s/t/7/g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "chain-newline"
+args = ["s/o/\\n/g;s/^/>/g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "chain-newline-start"
+args = ["s/e/\\n/g;s/^w/W/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "translit-newline"
+args = ["y/o/\\n/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "filter"
+args = ["/o/d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "filter-not"
+args = ["/o/!d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "filter-print"
+args = ["-n", "/t.*e/p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "filter-print-not"
+args = ["-n", "/t.*e/!p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "filter-empty"
+args = ["-n", "/^$/p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "range-literal"
+args = ["/two/,/four/d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "range-same-line"
+args = ["-n", "/t/,/t/p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "addressed"
+args = ["/t/s/o/0/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "addressed-not"
+args = ["/t/!s/o/0/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "duplicate"
+args = ["p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "copy"
+args = ["-n", "p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "fold-append"
+args = ["a\\\nx\\\ny"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "one-line-append"
+args = ["1a  hello"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "one-line-append-bs"
+args = ["1a\\  hello"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "insert-last"
+args = ["$i\\\nend"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "change-negated"
+args = ["2!c\\\nX"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "change-dollar-range"
+args = ["2,$c\\\nX"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "block-nested"
+args = ["2,3{/t/{s/t/T/;b};s/$/!/}"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "block-unmatched"
+args = ["{p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "branch-if"
+args = [":a;s/o/0/;ta;s/$/./"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "branch-unless"
+args = ["s/t/T/;Tz;s/$/+/;:z"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "exchange"
+args = ["x;$G"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "hold-append"
+args = ["-n", "H;${x;s/\\n/,/g;p}"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "zap"
+args = ["2z"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "next-print"
+args = ["-n", "n;p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "next-quit"
+args = ["$!n;s/$/#/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "filename"
+args = ["1F"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "write-stdout"
+args = ["-n", "w /dev/stdout"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "write-stdout-subst"
+args = ["s/o/0/w /dev/stdout"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "write-stderr"
+args = ["-n", "2w /dev/stderr"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "semicolon-in-filename"
+args = ["r a;p"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "close-brace-label"
+args = ["{:a;s|o|0|;ta}"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "zero-regex"
+args = ["0,/o/d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "one-regex"
+args = ["1,/o/d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "step"
+args = ["1~2d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "multiple"
+args = ["2,~2d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "case-convert"
+args = ["s/\\(.\\)\\(.*\\)/\\u\\1\\U\\2\\E-\\l&/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "nth-global"
+args = ["s/[a-z]/X/2g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "print-flag-twice"
+args = ["-n", "s/o/0/pp"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "subst-empty-match"
+args = ["s/x*/-/g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "subst-word"
+args = ["s/\\b/|/g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "subst-eol"
+args = ["s/$/$/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "subst-bol-g"
+args = ["s/^/^/g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "multiline"
+args = ["N;s/^/>/Mg;s/$/</Mg"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "multiline-dot"
+args = ["N;s/.*/X/M"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "multiline-buffer"
+args = ["N;s/\\`./A/M;s/.\\'/Z/M"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "icase-class"
+args = ["s/[O]/0/Ig"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "icase-backref"
+args = ["s/\\(T\\).*\\1/X/I"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "backref"
+args = ["/\\(.\\).*\\1/!d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "undefined-label"
+args = ["b nowhere"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "undefined-labels"
+args = ["b foo bar"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "delimiter"
+args = ["s|o|/|g"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "delimiter-regex-special"
+args = ["s.o\\.x.X."]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "custom-address"
+args = ["\\#two#d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "custom-address-escaped"
+args = ["\\ot\\oo,$d"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "unicode-bytes"
+args = ["s/./X/g"]
+stdin = "é\n"
+
+[[case]]
+name = "interval-huge"
+args = ["-E", "s/a{1000000000}/X/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "interval-large"
+args = ["-E", "s/(t{0,1000}h)/<\\1>/"]
+stdin = "one\ntwo\nthree\nfour\n"
+
+[[case]]
+name = "nesting-limit"
+args = ["-E", "s/(((((((((((((((((((((((((((((((a)))))))))))))))))))))))))))))))/X/"]
+stdin = "a\n"
+
+[[case]]
+name = "nesting-too-deep"
+args = ["-E", "s/((((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))))/X/"]
+stdin = "a\n"
+
+[[case]]
+name = "chomped-print"
+args = ["p"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-quit"
+args = ["$q"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-append"
+args = ["$a\\\nX"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-insert"
+args = ["i\\\nX"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-read"
+args = ["r f"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-read-missing"
+args = ["r nofile"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-readline"
+args = ["R f"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-equals"
+args = ["$="]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-translit"
+args = ["y/ab/\\nx/"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-subst"
+args = ["s/b/\\n/"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-hold"
+args = ["G;H;x"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-filter"
+args = ["/a/p"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-delete"
+args = ["/b/d"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "chomped-write"
+args = ["w out"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+check_files = ["out"]
+
+[[case]]
+name = "chomped-twice"
+args = ["w out\nw out"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+check_files = ["out"]
+
+[[case]]
+name = "chomped-first"
+args = ["W out"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+check_files = ["out"]
+
+[[case]]
+name = "chomped-list"
+args = ["l"]
+stdin = "a\nb"
+files = { "f" = "F1\nF2" }
+
+[[case]]
+name = "files"
+args = ["$p", "a", "b", "c"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-missing"
+args = ["p", "a", "nofile", "c"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-only-missing"
+args = ["p", "nofile"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-directory"
+args = ["p", ".", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-dash"
+args = ["s/^/>/", "a", "-", "c"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-empty-last"
+args = ["$s/$/ last/", "a", "e"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-empty-only"
+args = ["$s/$/ last/", "e"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-separate"
+args = ["-s", "$s/$/ last/", "a", "b", "c"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-line-numbers"
+args = ["-n", "$=", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-separate-numbers"
+args = ["-sn", "$=", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-next-across"
+args = ["N;N;s/\\n/,/g", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-separate-next"
+args = ["-s", "N;N;s/\\n/,/g", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-filename"
+args = ["F", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-hold-separate"
+args = ["-s", "G;h", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-range"
+args = ["2,3d", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-range-separate"
+args = ["-s", "2,3d", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-slice"
+args = ["-n", "3p", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-filter-chomped"
+args = ["/1/d", "b", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-copy-chomped"
+args = ["", "b", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-translit-chomped"
+args = ["y/b/B/", "b", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-subst-chomped"
+args = ["s/b/B/g", "b", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-quit"
+args = ["1q", "a", "nofile"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "files-quit-last"
+args = ["$q", "a", "nofile"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-file"
+args = ["-f", "s.sed", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-files"
+args = ["-f", "s.sed", "-e", "p", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-quiet"
+args = ["-f", "n.sed", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-quiet-second"
+args = ["-e", "p", "-f", "n.sed", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-text"
+args = ["-f", "t.sed", "-e", "p", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-missing"
+args = ["-f", "nofile", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-stdin"
+args = ["-f", "-", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "script-directory"
+args = ["-f", ".", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "read-file"
+args = ["1r c", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "read-stdin-name"
+args = ["r /dev/null", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "read-lines"
+args = ["R b", "a", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "read-lines-separate"
+args = ["-s", "R b", "a", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "read-lines-exhausted"
+args = ["R c\nR c", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "append-order"
+args = ["a\\\nX\nr c\nR b\ni\\\nY", "a"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "posix-files"
+args = ["--posix", "$!N;P;D", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "null-files"
+args = ["-z", "s/^/>/", "a", "b"]
+stdin = "s/^/stdin /\n"
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "write"
+args = ["w out", "a"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["out"]
+
+[[case]]
+name = "write-two"
+args = ["/1/w x\n/2/w y", "a", "b"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "write-shared"
+args = ["-n", "/1/w out\ns/2/TWO/w out", "a", "b"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["out"]
+
+[[case]]
+name = "write-never"
+args = ["/zzz/w out", "a"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["out"]
+
+[[case]]
+name = "write-first-line"
+args = ["N;W out", "a", "b"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["out"]
+
+[[case]]
+name = "write-bad-directory"
+args = ["w no/such/out", "a"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "write-directory"
+args = ["w .", "a"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+
+[[case]]
+name = "write-truncates"
+args = ["5w c", "a"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["c"]
+
+[[case]]
+name = "write-null"
+args = ["-z", "w out", "a", "b"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["out"]
+
+[[case]]
+name = "write-order-error"
+args = ["w out\nX", "a"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["out"]
+
+[[case]]
+name = "write-then-runtime-error"
+args = ["w out\n//p", "a"]
+files = { "a" = "a1\na2\n", "b" = "b1\nb2", "c" = "c1\n", "e" = "", "s.sed" = "s/1/ONE/\n", "n.sed" = "#n\n2p\n", "t.sed" = "a\\\nfrom file" }
+check_files = ["out"]
+
+[[case]]
+name = "in-place"
+args = ["-i", "s/1/ONE/", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-backup"
+args = ["-i.bak", "s/1/ONE/", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "x.bak"]
+
+[[case]]
+name = "in-place-backup-star"
+args = ["--in-place=old-*", "s/1/ONE/", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "old-x"]
+
+[[case]]
+name = "in-place-backup-star-dir"
+args = ["-iz.d/*.b", "s/1/ONE/", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "z.d/x.b"]
+
+[[case]]
+name = "in-place-quit"
+args = ["-i", "1q", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-quit-status"
+args = ["-i", "1q5", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-quiet"
+args = ["-ni", "2p", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-empty"
+args = ["-i", "s/^/a/", "z", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["z", "x"]
+
+[[case]]
+name = "in-place-missing"
+args = ["-i", "s/1/ONE/", "nofile", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-missing-status"
+args = ["-i", "1q7", "nofile", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-directory"
+args = ["-i", "p", "."]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+
+[[case]]
+name = "in-place-directory-first"
+args = ["-i", "s/1/ONE/", ".", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-trailing-slash"
+args = ["-i", "p", "x/"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-write"
+args = ["-i", "w out", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y", "out"]
+
+[[case]]
+name = "in-place-write-stdout"
+args = ["-i", "w /dev/stdout", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-write-stderr"
+args = ["-i", "w /dev/stderr", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-runtime-error"
+args = ["-i", "2//p", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-syntax-error"
+args = ["-i", "X", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-line-numbers"
+args = ["-i", "=", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-hold"
+args = ["-i", "H;$!d;x", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-last-regex"
+args = ["-i", "1{/x/p};/2/{//p}", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "in-place-unchanged"
+args = ["-i", "s/q/Q/", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-filename"
+args = ["-i", "F", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-backup-missing-dir"
+args = ["-ino/*", "s/1/ONE/", "x"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x"]
+
+[[case]]
+name = "in-place-next"
+args = ["-i", "N;N;s/\\n/,/g", "x", "y"]
+files = { "x" = "x1\nx2\n", "y" = "y1\ny2", "z" = "", "z.d/" = "" }
+check_files = ["x", "y"]
+
+[[case]]
+name = "posix-env-stops-options"
+args = ["p", "-n"]
+stdin = "aa+\n"
+files = { "-n" = "hi\n" }
+env = { POSIXLY_CORRECT = "1" }
+
+[[case]]
+name = "posix-env-mode"
+args = ["s/a\\+/X/"]
+stdin = "aa+\n"
+files = { "-n" = "hi\n" }
+env = { POSIXLY_CORRECT = "1" }
+
+[[case]]
+name = "posix-env-dash"
+args = ["-n", "p", "-", "-n"]
+stdin = "aa+\n"
+files = { "-n" = "hi\n" }
+env = { POSIXLY_CORRECT = "1" }
+
+[[case]]
+name = "posix-q"
+args = ["--posix", "Q"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-t"
+args = ["--posix", "T"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-r-f"
+args = ["--posix", "R f"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-w-f"
+args = ["--posix", "W f"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-f"
+args = ["--posix", "F"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-z"
+args = ["--posix", "z"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-l-40"
+args = ["--posix", "l 40"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-q-5"
+args = ["--posix", "q 5"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-1-2p"
+args = ["--posix", "1~2p"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-1-2p-2"
+args = ["--posix", "1,+2p"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-1-2p-3"
+args = ["--posix", "1,~2p"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-0-a-d"
+args = ["--posix", "0,/a/d"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-s-a-b-i"
+args = ["--posix", "s/a/b/I"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-s-a-b-m"
+args = ["--posix", "s/a/b/M"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-a-id"
+args = ["--posix", "/a/Id"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-s-a-u"
+args = ["--posix", "s/a/\\U&/"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-s-a-b-x"
+args = ["--posix", "s/a\\|b/X/"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-s-n-x-g"
+args = ["--posix", "s/[\\n]/X/g"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-a-foo"
+args = ["--posix", "a foo"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-1a-foo"
+args = ["--posix", "1a\\foo"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "posix-a-b-ba"
+args = ["--posix", ":a b;ba"]
+stdin = "an\nb\n"
+
+[[case]]
+name = "bytes-dot"
+args = ["s/./X/g"]
+stdin = "\\xff\\xfea\n"
+escape = true
+
+[[case]]
+name = "bytes-class"
+args = ["s/[^a]/X/g"]
+stdin = "\\xffa\\x80\n"
+escape = true
+
+[[case]]
+name = "bytes-script"
+args = ["s/\\xff/\\xfe/g"]
+stdin = "a\\xffb\n"
+escape = true
+
+[[case]]
+name = "bytes-escape"
+args = ["s/\\\\xff/\\\\xfe/g"]
+stdin = "a\\xffb\n"
+escape = true
+
+[[case]]
+name = "bytes-list"
+args = ["-n", "l"]
+stdin = "\\x00\\x01\\x7f\\x80\\xff\\x1b\n"
+escape = true
+
+[[case]]
+name = "bytes-translit"
+args = ["y/\\xff/z/"]
+stdin = "a\\xffb\n"
+escape = true
+
+[[case]]
+name = "bytes-word"
+args = ["s/\\\\bfoo/bar/g"]
+stdin = "\\xfffoo xfoo foo\n"
+escape = true
+
+[[case]]
+name = "bytes-nul-line"
+args = ["s/a/b/g"]
+stdin = "a\\x00a\n"
+escape = true
+
+[[case]]
+name = "nul-records"
+args = ["-z", "s/^a/b/"]
+stdin = "a1\\x00a2\na3\\x00"
+escape = true
+
+[[case]]
+name = "nul-multiline"
+args = ["-z", "s/^./X/Mg"]
+stdin = "ab\ncd\\x00ef\ngh"
+escape = true
+
+[[case]]
+name = "nul-multiline-end"
+args = ["-z", "N;s/.$/X/Mg"]
+stdin = "ab\ncd\\x00ef\ngh"
+escape = true
+
+[[case]]
+name = "nul-append"
+args = ["-z", "a x"]
+stdin = "1\\x002\\x00"
+escape = true
+
+[[case]]
+name = "nul-list"
+args = ["-zn", "l"]
+stdin = "a\nb\\x00"
+escape = true
+
+[[case]]
+name = "nul-equals"
+args = ["-z", "="]
+stdin = "a\\x00b"
+escape = true
+
+[[case]]
+name = "nul-literal"
+args = ["-z", "N;s/\\\\x00/-/"]
+stdin = "a\\x00b\\x00"
+escape = true
+
+[[case]]
+name = "nul-filter"
+args = ["-z", "/^b/d"]
+stdin = "a\nb\\x00b\\x00"
+escape = true
+
+[[case]]
+name = "bytes-filename"
+args = ["p", "\\xff"]
+escape = true
+
+[[case]]
+name = "bytes-in-place-suffix"
+args = ["-i\\xff", "p", "x"]
+escape = true
+
+[[case]]
+name = "bytes-option"
+args = ["-\\xff", "p"]
+escape = true
+
+[[case]]
+name = "unicode-literal"
+args = ["s/日本/にほん/g"]
+stdin = "日本語 日本\n"
+
+[[case]]
+name = "unicode-case"
+args = ["s/.*/\\U&/"]
+stdin = "é a\n"
+
+[[case]]
+name = "step-limit-under"
+args = ["s/\\(a\\|a\\)*\\(b\\|b\\)*\\(c\\)\\3/<<MATCH>>/"]
+stdin = "aaaaaaaabbbbbbbbxcc\n"
+
+[[case]]
+name = "step-limit-over"
+args = ["s/\\(a\\|a\\)*\\(b\\|b\\)*\\(c\\)\\3/<<MATCH>>/"]
+stdin = "aaaaaaaaaaaabbbbbbbbbbbbxcc\n"
+timeout_ms = 60000
+
+[[case]]
+name = "large-subst"
+args = ["s/[0-9]\\+/N/g"]
+stdin = "lorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\n"
+
+[[case]]
+name = "large-filter"
+args = ["/sit/d"]
+stdin = "lorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\n"
+
+[[case]]
+name = "large-slice"
+args = ["-n", "150,151p"]
+stdin = "lorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\n"
+
+[[case]]
+name = "large-long-line"
+args = [":a;$!{N;ba};s/\\n/,/g;s/.*\\(.\\{40\\}\\)$/\\1/"]
+stdin = "lorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\n"

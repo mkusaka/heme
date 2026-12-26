@@ -1,0 +1,23 @@
+setup = """
+awk 'BEGIN { srand(7); for (i = 0; i < 600000; i++) printf "%s user%d GET /item/%d status=%d ms=%d\\n", (i % 50 ? "INFO" : "ERROR"), int(rand() * 9999), i, 200 + (i % 7 == 0) * 300, int(rand() * 900) }' > app.log
+"""
+
+[[workload]]
+name = "literal-global"
+args = ["s/status=500/status=FAIL/g", "app.log"]
+original = ["sed", "s/status=500/status=FAIL/g", "app.log"]
+
+[[workload]]
+name = "regex-captures"
+args = ["-E", "s/([a-z]+)=([0-9]+)/\\2:\\1/g", "app.log"]
+original = ["sed", "-E", "s/([a-z]+)=([0-9]+)/\\2:\\1/g", "app.log"]
+
+[[workload]]
+name = "filter"
+args = ["-n", "/ERROR.*status=5/p", "app.log"]
+original = ["sed", "-n", "/ERROR.*status=5/p", "app.log"]
+
+[[workload]]
+name = "general-path"
+args = ["-n", "/ERROR/{h;n;G;s/\\n/ <- /p;}", "app.log"]
+original = ["sed", "-n", "/ERROR/{h;n;G;s/\\n/ <- /p;}", "app.log"]

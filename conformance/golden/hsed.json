@@ -1,0 +1,9214 @@
+{
+  "address-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xyzxyz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "HELLO WORLD\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\t\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "AB\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n3\n4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n3\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n3\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n4\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n3\n4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n4\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-31": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-32": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-33": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-34": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-35": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-36": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "address-37": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntw0\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-not": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0ne\ntwo\nthree\nf0ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bXr\nbXr foo\nfoo foo\nbaz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bXr\nbXr foo\nfoo foo\nbaz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar\nbar foo\nfoo foo\nbaz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar\nbar foo\nfoo foo\nbXz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar\nbar foo\nfoo foo\nbaz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo X\nX foo\nfoo foo\nbaz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar\nbar foo\nfoo foo\nbaz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "addressed-subst-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " bar\nbar \n foo\nbaz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][ab] [a][a] [ab][ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ab [ab][ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][ab][ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][abc]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][ab][c]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][a][bc]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][a][b]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XX\nX\n\nXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abcd][ef][g]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abcXg\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abcXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab]cde\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abcd]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc]x[def][g]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][def]g[]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][][abc]d[][][]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab\n][cde][f]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[a][b]\n[cde][f]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][][ab]\n[a][a][]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-31": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][zz]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-32": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab][][ab][][zz][][][zz]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-33": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][abc][def][def][g][g]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-34": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abcdefg\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-35": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[bbb]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-36": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][][abc][def][][def][g][g][]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-37": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abc[def][][def]g\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-38": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][abc][abc][d][d][d]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-39": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abcd][abc][d]e\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-40": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][abc][]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-41": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "zz[123][][123]ww\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-42": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][abc][][abc] d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-43": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc][][abc][d][d][]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-44": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[abc:][:d]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "alternation-45": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ABCD\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "append-order": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Y\na1\nX\nc1\nb1\nY\na2\nX\nc1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "backref": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "three\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "block-nested": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nTwo\nThree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "block-unmatched": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unmatched `{'\n"
+    }
+  },
+  "branch-if": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0ne.\ntw0.\nthree.\nf0ur.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "branch-unless": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nTwo+\nThree+\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb+c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[X]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xaa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a]X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a^b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a$b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x^y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x$y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xaa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bre-error-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: Invalid content of \\{\\}\n"
+    }
+  },
+  "bre-error-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: Invalid content of \\{\\}\n"
+    }
+  },
+  "bre-error-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid reference on `s' command's RHS\n"
+    }
+  },
+  "bre-error-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid reference on `s' command's RHS\n"
+    }
+  },
+  "bre-error-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: number option to `s' command may not be zero\n"
+    }
+  },
+  "bre-error-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown option to `s'\n"
+    }
+  },
+  "bre-error-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "bre-error-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "bre-error-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: strings for `y' command are different lengths\n"
+    }
+  },
+  "bre-error-10": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: strings for `y' command are different lengths\n"
+    }
+  },
+  "bre-error-11": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "bre-error-12": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "bre-error-13": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "bre-error-14": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "bre-error-15": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "bre-error-16": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: extra characters after command\n"
+    }
+  },
+  "bre-error-17": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: extra characters after command\n"
+    }
+  },
+  "bundle": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<t>wo\n<t>hree\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-class": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XaX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-escape": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "61fe620a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-filename": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid UTF-8 byte sequence in argument\n"
+    }
+  },
+  "bytes-in-place-suffix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid UTF-8 byte sequence in argument\n"
+    }
+  },
+  "bytes-list": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\000\\001\\177\\200\\377\\033$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-nul-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\u0000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid option -- '�'\n"
+    }
+  },
+  "bytes-script": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "61fe620a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-translit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "azb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-word": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "ff6261722078666f6f206261720a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case-convert": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ONE-one\nTWO-two\nTHREE-three\nFOUR-four\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chain-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ">\nne\n>tw\n\n>three\n>f\nur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chain-newline-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "on\n\ntwo\nthr\n\n\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "change-dollar-range": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "change-negated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\ntwo\nX\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-delete": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-equals": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n2\nb"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\nb"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-first": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a\nb"
+      }
+    }
+  },
+  "chomped-hold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\na\n\na\n\nb\na\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-insert": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\na\nX\nb"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-list": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a$\na\nb$\nb"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-print": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\nb\nb"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-quit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-read": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nF1\nF2b\nF1\nF2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-read-missing": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-readline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nF1\nb\nF2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-subst": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-translit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\nx"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "chomped-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a\na\nb\nb"
+      }
+    }
+  },
+  "chomped-write": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a\nb"
+      }
+    }
+  },
+  "close-brace-label": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0ne\ntw0\nthree\nf0ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\nb\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a b\nc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\na\n2\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\tb$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\001b$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\\\b$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\nX\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n1\n2\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\nX\n2\nX\n3\n4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\nX\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\nX\n4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\n3\n4\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "A\nb"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-31": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\na"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-32": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-33": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\na"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-34": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-35": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-36": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\nX\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-37": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-38": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-39": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-40": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-41": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command-42": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a$\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment-only": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-bracket-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-bracket-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-bracket-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-bracket-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-bracket-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-bracket-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-bracket-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-escape-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "J\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "J\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "J\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001c\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "o\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "o\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo&bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x\nfoo\u001c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-escape-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x\nfoo\u001c\nbar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-recursive-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-10": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-11": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-12": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-13": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-recursive-14": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: recursive escaping after \\c not allowed\n"
+    }
+  },
+  "control-unterminated-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "control-unterminated-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "control-unterminated-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "control-unterminated-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "copy": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "custom-address": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "custom-address-escaped": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dash-r": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[o]ne\ntw[o]\nthree\nf[o]ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dedupe": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "delete-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "delimiter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "/ne\ntw/\nthree\nf/ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "delimiter-regex-special": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\none\ntwo\ntwo\nthree\nthree\nfour\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hello\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "HEllo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "duplicate-label-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[a,]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[foo]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar\nfoo\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar\nfoo\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n[]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[foo]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[foo]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ba]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-regex-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\nA\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "A\n1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n2\nA\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n\u0001\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "coffeeflag\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "afv\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "keep\nlast\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "af\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "keep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "afv\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "afv\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f\u000bvr\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Cabc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0007\f\u000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "AFV\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0007\f\u000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "A\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "AB\u0003\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "A\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "row\n\u0007\f\u000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0007\f\u000b\nrow\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0007\f\u000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aZb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-31": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\ff\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-32": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "&\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-33": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0004\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-34": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-35": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0001\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-36": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0006\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-37": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0001\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-38": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-39": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "p\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-40": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-41": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001cf\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "escape-42": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001c\f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exchange": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\none\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "expression-boundary-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "expression-boundary-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated address regex\n"
+    }
+  },
+  "expression-boundary-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "expression-boundary-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `y' command\n"
+    }
+  },
+  "expression-boundary-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "expression-boundary-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "file-boundary-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "file-boundary-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "file-boundary-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated address regex\n"
+    }
+  },
+  "file-boundary-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `y' command\n"
+    }
+  },
+  "file-boundary-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "filename": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-\none\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\nb1\nb2\nc1\nc1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-copy-chomped": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b1\nb2\na1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ">a1\n>a2\n>s/^/stdin /\n>c1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na1\na2\na2\n"
+    },
+    "stderr": {
+      "text": "hsed: can't read .: Is a directory\n"
+    }
+  },
+  "files-empty-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2 last\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-empty-only": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-filename": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na1\na\na2\nb\nb1\nb\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-filter-chomped": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b2\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-hold-separate": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\n\na2\na1\n\nb1\n\nb2\nb1\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-line-numbers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na1\na2\na2\nc1\nc1\n"
+    },
+    "stderr": {
+      "text": "hsed: can't read nofile: No such file or directory\n"
+    }
+  },
+  "files-next-across": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1,a2,b1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-only-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: can't read nofile: No such file or directory\n"
+    }
+  },
+  "files-quit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-quit-last": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\n"
+    },
+    "stderr": {
+      "text": "hsed: can't read nofile: No such file or directory\n"
+    }
+  },
+  "files-range": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-range-separate": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\nb1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-separate": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2 last\nb1\nb2 last\nc1 last\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-separate-next": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\nb1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-separate-numbers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-subst-chomped": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B1\nB2\na1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-translit-chomped": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B1\nB2\na1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "three\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-not": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-print": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "three\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-print-not": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fold-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nx\ny\ntwo\nx\ny\nthree\nx\ny\nfour\nx\ny\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsed [OPTION]... [SCRIPT] [FILE]...\nInterpret a script of editing commands for each FILE.\n\n  -n, --quiet, --silent           suppress automatic printing of pattern space\n  -e SCRIPT, --expression=SCRIPT  add SCRIPT to the program\n  -f FILE, --file=FILE            add the script read from FILE to the program\n  -E, -r, --regexp-extended       use extended regular expressions\n  -i[SUFFIX], --in-place[=SUFFIX]  edit files in place, backing up with SUFFIX\n  -s, --separate                  treat each FILE as a separate stream\n  -z, --null-data                 separate lines with NUL bytes\n  -u, --unbuffered                flush output after every line\n  -l N, --line-length=N           wrap the l command at N characters (default 70)\n      --posix                     disable GNU extensions\n      --help                      show this help and exit\n      --version                   show the version and exit\n\nIf no -e or -f is given, the first operand is the script. With no FILE, or\nwhen FILE is -, read standard input.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-wins-after-options": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsed [OPTION]... [SCRIPT] [FILE]...\nInterpret a script of editing commands for each FILE.\n\n  -n, --quiet, --silent           suppress automatic printing of pattern space\n  -e SCRIPT, --expression=SCRIPT  add SCRIPT to the program\n  -f FILE, --file=FILE            add the script read from FILE to the program\n  -E, -r, --regexp-extended       use extended regular expressions\n  -i[SUFFIX], --in-place[=SUFFIX]  edit files in place, backing up with SUFFIX\n  -s, --separate                  treat each FILE as a separate stream\n  -z, --null-data                 separate lines with NUL bytes\n  -u, --unbuffered                flush output after every line\n  -l N, --line-length=N           wrap the l command at N characters (default 70)\n      --posix                     disable GNU extensions\n      --help                      show this help and exit\n      --version                   show the version and exit\n\nIf no -e or -f is given, the first operand is the script. With no FILE, or\nwhen FILE is -, read standard input.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "hold-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",one,two,three,four\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-backref": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-class": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0ne\ntw0\nthree\nf0ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bZr  \nZbc abcabc\n\nxyzZBC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bZr  \nZbc ZbcZbc\n\nxyzZBC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nXYc abcabc\n\nxyzXYC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  bar Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  bar bar bar bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  bar Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  x Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  longer Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "   Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bbr  \nbbc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "P:  foo Foo FOO bar  \nP:abc abcabc\nP:\nP:xyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  !\nabc abcabc!\n!\nxyzABC123 !"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar\nabc abcabc\n\nxyzABC123"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar\nabc abcabc\n\nxyzABC123"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ar  \nabc abcabc\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  fOO FOO FOO bAr  \nAbc AbcAbc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO abr  \nbac bacbac\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  foo Foo FOO bar  \nabc abcabc\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  FOO fOO foo BAR  \nABC ABCABC\n\nXYZabc123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "icase-literal-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  6oo Foo FOO 21r  \n123 123123\n\nxyzABC123 "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "in-place": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "xONE\nx2\n"
+      },
+      "y": {
+        "text": "yONE\ny2"
+      }
+    }
+  },
+  "in-place-backup": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "xONE\nx2\n"
+      },
+      "x.bak": {
+        "text": "x1\nx2\n"
+      }
+    }
+  },
+  "in-place-backup-missing-dir": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: cannot rename file\n"
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      }
+    }
+  },
+  "in-place-backup-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "old-x": {
+        "text": "x1\nx2\n"
+      },
+      "x": {
+        "text": "xONE\nx2\n"
+      }
+    }
+  },
+  "in-place-backup-star-dir": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "xONE\nx2\n"
+      },
+      "z.d/x.b": {
+        "text": "x1\nx2\n"
+      }
+    }
+  },
+  "in-place-directory": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: couldn't edit .: cannot edit a directory\n"
+    }
+  },
+  "in-place-directory-first": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: couldn't edit .: cannot edit a directory\n"
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      }
+    }
+  },
+  "in-place-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "ax1\nax2\n"
+      },
+      "z": {
+        "text": ""
+      }
+    }
+  },
+  "in-place-filename": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x\nx1\nx\nx2\n"
+      }
+    }
+  },
+  "in-place-hold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "\nx1\nx2\n"
+      },
+      "y": {
+        "text": "\ny1\ny2"
+      }
+    }
+  },
+  "in-place-last-regex": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx1\nx2\nx2\n"
+      },
+      "y": {
+        "text": "y1\ny2\ny2"
+      }
+    }
+  },
+  "in-place-line-numbers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "1\nx1\n2\nx2\n"
+      },
+      "y": {
+        "text": "1\ny1\n2\ny2"
+      }
+    }
+  },
+  "in-place-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: can't read nofile: cannot stat input file\n"
+    },
+    "files": {
+      "x": {
+        "text": "xONE\nx2\n"
+      }
+    }
+  },
+  "in-place-missing-status": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: can't read nofile: cannot stat input file\n"
+    },
+    "files": {
+      "x": {
+        "text": "x1\n"
+      }
+    }
+  },
+  "in-place-next": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      },
+      "y": {
+        "text": "y1\ny2"
+      }
+    }
+  },
+  "in-place-quiet": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x2\n"
+      },
+      "y": {
+        "text": "y2"
+      }
+    }
+  },
+  "in-place-quit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x1\n"
+      },
+      "y": {
+        "text": "y1\ny2"
+      }
+    }
+  },
+  "in-place-quit-status": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x1\n"
+      },
+      "y": {
+        "text": "y1\ny2"
+      }
+    }
+  },
+  "in-place-runtime-error": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `/'\n"
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      },
+      "y": {
+        "text": "y1\ny2"
+      }
+    }
+  },
+  "in-place-syntax-error": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `X'\n"
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      }
+    }
+  },
+  "in-place-trailing-slash": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: couldn't edit x/: cannot edit a directory\n"
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      }
+    }
+  },
+  "in-place-unchanged": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      }
+    }
+  },
+  "in-place-write": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "x1\nx2\ny1\ny2"
+      },
+      "x": {
+        "text": "x1\nx2\n"
+      },
+      "y": {
+        "text": "y1\ny2"
+      }
+    }
+  },
+  "in-place-write-stderr": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "x1\nx2\ny1\ny2"
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      },
+      "y": {
+        "text": "y1\ny2"
+      }
+    }
+  },
+  "in-place-write-stdout": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x1\nx2\ny1\ny2"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "x1\nx2\n"
+      },
+      "y": {
+        "text": "y1\ny2"
+      }
+    }
+  },
+  "insert-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nend\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "interval-huge": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: Invalid regular expression\n"
+    }
+  },
+  "interval-large": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\n<th>ree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "join-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one+two+three+four\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "HIT\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Ai\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "large-filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "large-long-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "t 12345,lorem ipsum dolor sit amet 12345\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "large-slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "lorem ipsum dolor sit amet 12345\nlorem ipsum dolor sit amet 12345\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "large-subst": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "lorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\nlorem ipsum dolor sit amet N\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "last-two": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "three\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "line-length-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: ''\n"
+    }
+  },
+  "line-length-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: 'abc'\n"
+    }
+  },
+  "line-length-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '10abc'\n"
+    }
+  },
+  "line-length-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '12abc'\n"
+    }
+  },
+  "line-length-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '-1'\n"
+    }
+  },
+  "line-length-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '+10'\n"
+    }
+  },
+  "line-length-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: ' 10'\n"
+    }
+  },
+  "line-length-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '10 '\n"
+    }
+  },
+  "line-length-attached-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: ''\n"
+    }
+  },
+  "line-length-attached-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: 'abc'\n"
+    }
+  },
+  "line-length-attached-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: 'abc'\n"
+    }
+  },
+  "line-length-attached-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '12abc'\n"
+    }
+  },
+  "line-length-attached-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '10x'\n"
+    }
+  },
+  "line-length-attached-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '70px'\n"
+    }
+  },
+  "line-length-attached-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '-5'\n"
+    }
+  },
+  "line-length-attached-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '+70'\n"
+    }
+  },
+  "line-length-attached-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid line-length argument: '12.5'\n"
+    }
+  },
+  "line-length-max": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one$\ntwo$\nthree$\nfour$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "line-length-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\\no\\\nn\\\ne$\n\\\nt\\\nw\\\no$\n\\\nt\\\nh\\\nr\\\ne\\\ne$\n\\\nf\\\no\\\nu\\\nr$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "line-length-two": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "o\\\nn\\\ne$\nt\\\nw\\\no$\nt\\\nh\\\nr\\\ne\\\ne$\nf\\\no\\\nu\\\nr$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "line-length-zero": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one$\ntwo$\nthree$\nfour$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "list-width": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one$\ntwo$\nthre\\\ne$\nfour$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "literal-chain": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0n3\n7w0\n7hr33\nf0ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-ere": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[o]ne\ntw[o]\nthree\nf[o]ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-expression": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0ne\nTw0\nThree\nf0ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "multiline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ">one<\n>two<\n>three<\n>four<\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "multiline-buffer": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Ane\ntwZ\nAhree\nfouZ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "multiline-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\ntwo\nX\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "multiple": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nesting-limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nesting-too-deep": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: Invalid regular expression\n"
+    }
+  },
+  "next-print": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "next-quit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo#\nthree\nfour#\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nth-global": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "oXX\ntXX\ntXXXX\nfXXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\u0000x\n2\u0000x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-equals": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\u0000a\u00002\u0000b"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-list": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\nb$\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a-b\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-multiline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\ncd\u0000Xf\ngh"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-multiline-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ab\ncX\u0000ef\ngX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-records": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b1\u0000b2\na3\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "null-data": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one,two,three,four,"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "null-files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ">a1\na2\n\u0000>b1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "number-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\none\n2\ntwo\n3\nthree\n4\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "one-line-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nhello\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "one-line-append-bs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\n  hello\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "one-regex": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "three\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "operand-dashdash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pair-join": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one-two\nthree-four\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pair-join-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one-two\nthree-four\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-01-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-02-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\na\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-03-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\na\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-04-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-05-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-06-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-07-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-08-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\n\nb\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-09-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\n\nb\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nbar\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-10-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nbar\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-11-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nx\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-12-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nx\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nx\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "paired-backslash-13-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nx\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XYZ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XYZ"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\tb\\\\c$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\nb$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aBc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xyz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xyz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xYz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xYz"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-space-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-0-a-d": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "posix-1-2p": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of ~ in --posix mode\n"
+    }
+  },
+  "posix-1-2p-2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of +N in --posix mode\n"
+    }
+  },
+  "posix-1-2p-3": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of ~N in --posix mode\n"
+    }
+  },
+  "posix-1a-foo": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "an\nfoo\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-a-b-ba": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "an\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-a-foo": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: expected \\ after `a', `c' or `i'\n"
+    }
+  },
+  "posix-a-id": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `I'\n"
+    }
+  },
+  "posix-env-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aa+\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-env-mode": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-env-stops-options": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hi\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0007\f\u000b\t\rAAA\u0001\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "afvAFV\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "row\n\u0007\f\u000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x41\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nZ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aZb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "uX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "UX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "LX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "lX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-escape-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "EX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `F'\n"
+    }
+  },
+  "posix-files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\nb1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-l-40": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: extra characters after command\n"
+    }
+  },
+  "posix-q": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `Q'\n"
+    }
+  },
+  "posix-q-5": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: extra characters after command\n"
+    }
+  },
+  "posix-r-f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `R'\n"
+    }
+  },
+  "posix-s-a-b-i": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown option to `s'\n"
+    }
+  },
+  "posix-s-a-b-m": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown option to `s'\n"
+    }
+  },
+  "posix-s-a-b-x": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "an\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-s-a-u": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Uan\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-s-n-x-g": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aX\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "posix-t": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `T'\n"
+    }
+  },
+  "posix-w-f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `W'\n"
+    }
+  },
+  "posix-z": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `z'\n"
+    }
+  },
+  "print-flag-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0ne\ntw0\nf0ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "quit-at": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "quit-silent": {
+    "exit": 9,
+    "signal": null,
+    "stdout": {
+      "text": "one\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "quit-status": {
+    "exit": 7,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "quit-status-wraps": {
+    "exit": 44,
+    "signal": null,
+    "stdout": {
+      "text": "one\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-change-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "range-same-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\nthree\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\nc1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\nb1\na2\nb2a1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read-lines-exhausted": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\nc1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read-lines-separate": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\nb1\na2\nb2a1\nb1\na2\nb2"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read-stdin-name": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "four\nthree\ntwo\none\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "reverse-delete": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "four\nthree\ntwo\none\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script-directory": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: couldn't open file .: Is a directory\n"
+    }
+  },
+  "script-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aONE\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script-files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aONE\naONE\na2\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script-missing": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: couldn't open file nofile: No such file or directory\n"
+    }
+  },
+  "script-quiet": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script-quiet-second": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na1\na2\na2\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script-stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "stdin a1\nstdin a2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script-text": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na1\nfrom file\na2\na2\nfrom file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon-in-filename": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "separate-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\n4\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "silent": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\nthree\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-delete": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-huge": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-plus": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\nthree\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xcd\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[]a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xcd\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab,b]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xcd\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stacked-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ab.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bba.xxcaca\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab*][bb*]x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[c**]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXbXc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "HIT\nab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\nab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "STAR\nhi\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\nab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\nXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a]b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X^X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a^]b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X]X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "cd\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "^\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\n$*X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "star-bracket-31": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\n$*a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "step": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "step-limit-over": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: regex match step limit exceeded\n"
+    }
+  },
+  "step-limit-under": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aaaaaaaabbbbbbbbx<<MATCH>>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "baa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bbb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bbb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bbnbnb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXaa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aXXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aaXa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a[b]c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a[b]c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[ab=ab]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "FOObARbaz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Abc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hello\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Ab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xabc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XbXbXbX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XbXcX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abcX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b|a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x/b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "/bin/x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-31": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "A\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-32": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "A\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-33": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "A\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-34": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0001\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-35": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-36": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-37": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "aaa\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-38": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-39": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-40": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-41": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-42": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "HIT\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-43": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-44": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-45": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-46": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a_b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-47": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-48": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-49": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Y\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-bol-g": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "^one\n^two\n^three\n^four\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-empty-match": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-o-n-e-\n-t-w-o-\n-t-h-r-e-e-\n-f-o-u-r-\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-eol": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one$\ntwo$\nthree$\nfour$\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "subst-word": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "|one|\n|two|\n|three|\n|four|\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "syntax-error-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "syntax-error-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `s' command\n"
+    }
+  },
+  "syntax-error-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated `y' command\n"
+    }
+  },
+  "syntax-error-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: strings for `y' command are different lengths\n"
+    }
+  },
+  "syntax-error-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: number option to `s' command may not be zero\n"
+    }
+  },
+  "syntax-error-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: multiple `g' options to `s' command\n"
+    }
+  },
+  "syntax-error-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: multiple number options to `s' command\n"
+    }
+  },
+  "syntax-error-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: multiple number options to `s' command\n"
+    }
+  },
+  "syntax-error-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown option to `s'\n"
+    }
+  },
+  "syntax-error-10": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: cannot specify modifiers on empty regexp\n"
+    }
+  },
+  "syntax-error-11": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: cannot specify modifiers on empty regexp\n"
+    }
+  },
+  "syntax-error-12": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid reference on `s' command's RHS\n"
+    }
+  },
+  "syntax-error-13": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated address regex\n"
+    }
+  },
+  "syntax-error-14": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unterminated address regex\n"
+    }
+  },
+  "syntax-error-15": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "syntax-error-16": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "syntax-error-17": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid usage of line address 0\n"
+    }
+  },
+  "syntax-error-18": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unexpected `,'\n"
+    }
+  },
+  "syntax-error-19": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unexpected `,'\n"
+    }
+  },
+  "syntax-error-20": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unexpected `,'\n"
+    }
+  },
+  "syntax-error-21": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: multiple `!'s\n"
+    }
+  },
+  "syntax-error-22": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: missing command\n"
+    }
+  },
+  "syntax-error-23": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: comments don't accept any addresses\n"
+    }
+  },
+  "syntax-error-24": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: : doesn't want any addresses\n"
+    }
+  },
+  "syntax-error-25": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: \":\" lacks a label\n"
+    }
+  },
+  "syntax-error-26": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: command only uses one address\n"
+    }
+  },
+  "syntax-error-27": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unmatched `{'\n"
+    }
+  },
+  "syntax-error-28": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unexpected `}'\n"
+    }
+  },
+  "syntax-error-29": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unexpected `}'\n"
+    }
+  },
+  "syntax-error-30": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: extra characters after command\n"
+    }
+  },
+  "syntax-error-31": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: expected \\ after `a', `c' or `i'\n"
+    }
+  },
+  "syntax-error-32": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: missing filename in r/R/w/W commands\n"
+    }
+  },
+  "syntax-error-33": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: missing filename in r/R/w/W commands\n"
+    }
+  },
+  "syntax-error-34": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: missing filename in r/R/w/W commands\n"
+    }
+  },
+  "syntax-error-35": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `X'\n"
+    }
+  },
+  "syntax-error-36": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no previous regular expression\n"
+    }
+  },
+  "syntax-error-37": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no previous regular expression\n"
+    }
+  },
+  "syntax-error-38": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no previous regular expression\n"
+    }
+  },
+  "trailing-c-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "line\nline\nfooc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "line\nfooc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "line\nfooc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "line\nline\nfoo\nbarc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooc\nline\nline\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooc\nTWO\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "line\nline\nfoo\u0001\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trailing-c-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "line\nline\nfoo\u001c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "translit-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\nne\ntw\n\nthree\nf\nur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unbuffered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "undefined-label": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: can't find label for jump to `nowhere'\n"
+    }
+  },
+  "undefined-labels": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: can't find label for jump to `ar'\n"
+    }
+  },
+  "unicode-bytes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-case": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "é A\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "にほん語 にほん\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\\c\\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-01-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\\c\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-02-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-03-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-04-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\\\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-05-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\\a\\\nbar\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-06-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nfoo\\c\\n\\\nbar\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-07-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\c\\J\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-08-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\\c\\n\na\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-09-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\\c\\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-10-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-11-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\\\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-12-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-13-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\x\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-14-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-15-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\\\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-16-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\\c\\n\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-17-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nx\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-18-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "unpaired-backslash-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nx\\\\\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unpaired-backslash-19-posix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: incomplete command\n"
+    }
+  },
+  "usage-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no script specified\n"
+    }
+  },
+  "usage-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no script specified\n"
+    }
+  },
+  "usage-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no script specified\n"
+    }
+  },
+  "usage-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: option requires an argument -- 'e'\n"
+    }
+  },
+  "usage-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: option requires an argument -- 'e'\n"
+    }
+  },
+  "usage-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: option requires an argument -- 'f'\n"
+    }
+  },
+  "usage-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: option requires an argument -- 'l'\n"
+    }
+  },
+  "usage-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: option '--expression' requires an argument\n"
+    }
+  },
+  "usage-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: option '--file' requires an argument\n"
+    }
+  },
+  "usage-10": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: option '--line-length' requires an argument\n"
+    }
+  },
+  "usage-11": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unrecognized option '--help=1'\n"
+    }
+  },
+  "usage-12": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unrecognized option '--version=1'\n"
+    }
+  },
+  "usage-13": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no input files\n"
+    }
+  },
+  "usage-14": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no input files\n"
+    }
+  },
+  "usage-15": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no input files\n"
+    }
+  },
+  "usage-16": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid option -- 'Q'\n"
+    }
+  },
+  "usage-17": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid option -- 'Q'\n"
+    }
+  },
+  "usage-18": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unrecognized option '--bogus'\n"
+    }
+  },
+  "usage-19": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unrecognized option '--quiet=1'\n"
+    }
+  },
+  "usage-20": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: cannot use -i with standard input\n"
+    }
+  },
+  "usage-21": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unrecognized option '--debug'\n"
+    }
+  },
+  "usage-22": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: line-length argument out of range: '18446744073709551616'\n"
+    }
+  },
+  "usage-23": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: invalid option -- '�'\n"
+    }
+  },
+  "usage-24": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: line-length argument out of range: '99999999999999999999'\n"
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsed <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foobar bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xfoo foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo xfoo bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "barbar bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xfoo bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "barfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xabc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abar bbar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "afoo foo bbar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "xfoo foo bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XabX XcdX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word-boundary-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bar\nbar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "write": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a1\na2\n"
+      }
+    }
+  },
+  "write-bad-directory": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: couldn't open file no/such/out: No such file or directory\n"
+    }
+  },
+  "write-directory": {
+    "exit": 4,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: couldn't open file .: Is a directory\n"
+    }
+  },
+  "write-first-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\nb1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a1\nb1\n"
+      }
+    }
+  },
+  "write-never": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": ""
+      }
+    }
+  },
+  "write-null": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\n\u0000b1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a1\na2\n\u0000b1\nb2"
+      }
+    }
+  },
+  "write-order-error": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: unknown command: `X'\n"
+    },
+    "files": {
+      "out": "missing"
+    }
+  },
+  "write-shared": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a1\naTWO\nb1\nbTWO"
+      }
+    }
+  },
+  "write-stderr": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "two\n"
+    }
+  },
+  "write-stdout": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "write-stdout-subst": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0ne\n0ne\ntw0\ntw0\nthree\nf0ur\nf0ur\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "write-then-runtime-error": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsed: no previous regular expression\n"
+    },
+    "files": {
+      "out": {
+        "text": ""
+      }
+    }
+  },
+  "write-truncates": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "c": {
+        "text": ""
+      }
+    }
+  },
+  "write-two": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a1\na2\nb1\nb2"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "x": {
+        "text": "a1\nb1\n"
+      },
+      "y": {
+        "text": "a2\nb2"
+      }
+    }
+  },
+  "zap": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\n\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "zero-regex": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "two\nthree\nfour\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}
