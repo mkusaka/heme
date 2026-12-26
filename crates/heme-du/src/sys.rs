@@ -225,6 +225,7 @@ impl Stdio {
 
 /// Stand-ins for the standard streams of one test thread.
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 pub mod capture {
     use std::cell::RefCell;
 

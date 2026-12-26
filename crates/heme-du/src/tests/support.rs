@@ -132,11 +132,12 @@ impl<F: FnMut()> Drop for Defer<F> {
     }
 }
 
-/// Runs a scenario whose result says whether it kept its time limit, and accepts the best of three
-/// runs, because other processes may take the processor at the wrong moment.
+/// Runs a scenario whose result says whether it kept its time limit, and accepts the best of
+/// eight runs, because other processes may take the processor at the wrong moment. Shared CI machines
+/// have missed a limit three times in a row.
 pub(super) fn within_time(scenario: impl Fn() -> bool) {
     assert!(
-        (0..3).any(|_| scenario()),
-        "over the time limit three times"
+        (0..8).any(|_| scenario()),
+        "over the time limit eight times"
     );
 }
