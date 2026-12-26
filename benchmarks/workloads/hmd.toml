@@ -1,0 +1,53 @@
+# A mixed document (about 7 MB), a prose-only one, and one whose first paragraph waits for a
+# definition on the last line.
+setup = """
+cat > part.md <<'EOF'
+# Section *one* with `code`
+
+Some **bold** text with a [link](https://example.org/path?a=1&b=2), an image ![alt](pic.png "t"),
+inline `code <b>` & entities &copy; plus "quotes".  \nA hard break, then _more_ ~~struck~~ text and 日本語の文章.
+
+- item one
+- item *two*
+  1. nested [x](/y)
+  2. nested
+
+> A quote with **strong *nested* text**
+> over two lines.
+
+| Name | Value | Note |
+|:-----|------:|:----:|
+| a    | 1     | `x`  |
+| b    | 22    | **y** |
+
+```rust
+fn main() { println!("<hello> & {}", 1); }
+```
+
+EOF
+cat > prose.part <<'EOF'
+The quick brown fox jumps over the lazy dog and keeps running through the long grass until
+the evening comes, while nobody on the farm notices anything unusual about the whole affair.
+
+EOF
+i=0; : > mixed.md; while [ $i -lt 14 ]; do cat part.md >> mixed.md; i=$((i+1)); done
+i=0; while [ $i -lt 10 ]; do cat mixed.md mixed.md > t; mv t mixed.md; i=$((i+1)); done
+i=0; cp prose.part prose.md; while [ $i -lt 16 ]; do cat prose.md prose.md > t; mv t prose.md; i=$((i+1)); done
+{ printf '[top]\\n\\n'; cat mixed.md; printf '[top]: /t\\n'; } > late.md
+"""
+
+[[workload]]
+name = "mixed-gfm-html"
+args = ["--gfm", "mixed.md"]
+
+[[workload]]
+name = "mixed-ansi"
+args = ["--width", "72", "mixed.md"]
+
+[[workload]]
+name = "prose-html"
+args = ["--html", "prose.md"]
+
+[[workload]]
+name = "late-definition-html"
+args = ["--html", "late.md"]

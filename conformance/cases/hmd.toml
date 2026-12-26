@@ -1,0 +1,1674 @@
+# Cases follow the CommonMark 0.31.2 and GFM sections, then the safety, terminal and CLI behavior
+# of bmd. Expected output always comes from the Blood binary.
+
+[[case]]
+name = "tabs-commonmark"
+args = ["--commonmark"]
+stdin = "\tfoo\tbar\n\n  - foo\n\n\tbar\n\n- foo\n\n\t\tbar\n\n>\t\tfoo\n\n-\t\tfoo\n\n    foo\n\tbar\n\n #\tFoo\n\n*\t*\t*\t\n"
+
+[[case]]
+name = "tabs-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "\tfoo\tbar\n\n  - foo\n\n\tbar\n\n- foo\n\n\t\tbar\n\n>\t\tfoo\n\n-\t\tfoo\n\n    foo\n\tbar\n\n #\tFoo\n\n*\t*\t*\t\n"
+
+[[case]]
+name = "tabs-document"
+args = ["--html"]
+stdin = "\tfoo\tbar\n\n  - foo\n\n\tbar\n\n- foo\n\n\t\tbar\n\n>\t\tfoo\n\n-\t\tfoo\n\n    foo\n\tbar\n\n #\tFoo\n\n*\t*\t*\t\n"
+
+[[case]]
+name = "tabs-ansi"
+stdin = "\tfoo\tbar\n\n  - foo\n\n\tbar\n\n- foo\n\n\t\tbar\n\n>\t\tfoo\n\n-\t\tfoo\n\n    foo\n\tbar\n\n #\tFoo\n\n*\t*\t*\t\n"
+
+[[case]]
+name = "thematic-breaks-commonmark"
+args = ["--commonmark"]
+stdin = "***\n---\n___\n\n+++\n\n===\n\n--\n**\n__\n\n - - -\n\n **  * ** * ** * **\n\n_ _ _ _ a\n\na------\n\n---a---\n\n *-*\n\n- foo\n***\n- bar\n\nFoo\n***\nbar\n\n* Foo\n* * *\n* Bar\n\n- Foo\n- * * *\n\n    ***\n"
+
+[[case]]
+name = "thematic-breaks-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "***\n---\n___\n\n+++\n\n===\n\n--\n**\n__\n\n - - -\n\n **  * ** * ** * **\n\n_ _ _ _ a\n\na------\n\n---a---\n\n *-*\n\n- foo\n***\n- bar\n\nFoo\n***\nbar\n\n* Foo\n* * *\n* Bar\n\n- Foo\n- * * *\n\n    ***\n"
+
+[[case]]
+name = "thematic-breaks-document"
+args = ["--html"]
+stdin = "***\n---\n___\n\n+++\n\n===\n\n--\n**\n__\n\n - - -\n\n **  * ** * ** * **\n\n_ _ _ _ a\n\na------\n\n---a---\n\n *-*\n\n- foo\n***\n- bar\n\nFoo\n***\nbar\n\n* Foo\n* * *\n* Bar\n\n- Foo\n- * * *\n\n    ***\n"
+
+[[case]]
+name = "thematic-breaks-ansi"
+stdin = "***\n---\n___\n\n+++\n\n===\n\n--\n**\n__\n\n - - -\n\n **  * ** * ** * **\n\n_ _ _ _ a\n\na------\n\n---a---\n\n *-*\n\n- foo\n***\n- bar\n\nFoo\n***\nbar\n\n* Foo\n* * *\n* Bar\n\n- Foo\n- * * *\n\n    ***\n"
+
+[[case]]
+name = "atx-headings-commonmark"
+args = ["--commonmark"]
+stdin = "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n\n####### foo\n\n#5 bolt\n\n#hashtag\n\n\\## foo\n\n# foo *bar* \\*baz\\*\n\n#                  foo                     \n\n ### foo\n  ## foo\n   # foo\n\n    # foo\n\nfoo\n    # bar\n\n## foo ##\n  ###   bar    ###\n\n### foo ###     \n\n### foo ### b\n\n# foo#\n\n### foo \\###\n## foo #\\##\n# foo \\#\n\nFoo bar\n# baz\nBar foo\n\n## \n#\n### ###\n"
+
+[[case]]
+name = "atx-headings-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n\n####### foo\n\n#5 bolt\n\n#hashtag\n\n\\## foo\n\n# foo *bar* \\*baz\\*\n\n#                  foo                     \n\n ### foo\n  ## foo\n   # foo\n\n    # foo\n\nfoo\n    # bar\n\n## foo ##\n  ###   bar    ###\n\n### foo ###     \n\n### foo ### b\n\n# foo#\n\n### foo \\###\n## foo #\\##\n# foo \\#\n\nFoo bar\n# baz\nBar foo\n\n## \n#\n### ###\n"
+
+[[case]]
+name = "atx-headings-document"
+args = ["--html"]
+stdin = "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n\n####### foo\n\n#5 bolt\n\n#hashtag\n\n\\## foo\n\n# foo *bar* \\*baz\\*\n\n#                  foo                     \n\n ### foo\n  ## foo\n   # foo\n\n    # foo\n\nfoo\n    # bar\n\n## foo ##\n  ###   bar    ###\n\n### foo ###     \n\n### foo ### b\n\n# foo#\n\n### foo \\###\n## foo #\\##\n# foo \\#\n\nFoo bar\n# baz\nBar foo\n\n## \n#\n### ###\n"
+
+[[case]]
+name = "atx-headings-ansi"
+stdin = "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo\n\n####### foo\n\n#5 bolt\n\n#hashtag\n\n\\## foo\n\n# foo *bar* \\*baz\\*\n\n#                  foo                     \n\n ### foo\n  ## foo\n   # foo\n\n    # foo\n\nfoo\n    # bar\n\n## foo ##\n  ###   bar    ###\n\n### foo ###     \n\n### foo ### b\n\n# foo#\n\n### foo \\###\n## foo #\\##\n# foo \\#\n\nFoo bar\n# baz\nBar foo\n\n## \n#\n### ###\n"
+
+[[case]]
+name = "setext-headings-commonmark"
+args = ["--commonmark"]
+stdin = "Foo *bar*\n=========\n\nFoo *bar*\n---------\n\nFoo *bar\nbaz*\n====\n\n  Foo *bar\nbaz*\t\n====\n\nFoo\n-------------------------\n\nFoo\n=\n\n   Foo\n---\n\n    Foo\n    ---\n\nFoo\n   ----      \n\nFoo\n    ---\n\nFoo\n= =\n\nFoo\n--- -\n\nFoo  \n-----\n\nFoo\\\n----\n\n`Foo\n----\n`\n\n> Foo\n---\n\n> foo\nbar\n===\n\n- Foo\n---\n\nFoo\nBar\n---\n\n---\nFoo\n---\n\n\n====\n\n- foo\n-----\n\n\\> foo\n------\n"
+
+[[case]]
+name = "setext-headings-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "Foo *bar*\n=========\n\nFoo *bar*\n---------\n\nFoo *bar\nbaz*\n====\n\n  Foo *bar\nbaz*\t\n====\n\nFoo\n-------------------------\n\nFoo\n=\n\n   Foo\n---\n\n    Foo\n    ---\n\nFoo\n   ----      \n\nFoo\n    ---\n\nFoo\n= =\n\nFoo\n--- -\n\nFoo  \n-----\n\nFoo\\\n----\n\n`Foo\n----\n`\n\n> Foo\n---\n\n> foo\nbar\n===\n\n- Foo\n---\n\nFoo\nBar\n---\n\n---\nFoo\n---\n\n\n====\n\n- foo\n-----\n\n\\> foo\n------\n"
+
+[[case]]
+name = "setext-headings-document"
+args = ["--html"]
+stdin = "Foo *bar*\n=========\n\nFoo *bar*\n---------\n\nFoo *bar\nbaz*\n====\n\n  Foo *bar\nbaz*\t\n====\n\nFoo\n-------------------------\n\nFoo\n=\n\n   Foo\n---\n\n    Foo\n    ---\n\nFoo\n   ----      \n\nFoo\n    ---\n\nFoo\n= =\n\nFoo\n--- -\n\nFoo  \n-----\n\nFoo\\\n----\n\n`Foo\n----\n`\n\n> Foo\n---\n\n> foo\nbar\n===\n\n- Foo\n---\n\nFoo\nBar\n---\n\n---\nFoo\n---\n\n\n====\n\n- foo\n-----\n\n\\> foo\n------\n"
+
+[[case]]
+name = "setext-headings-ansi"
+stdin = "Foo *bar*\n=========\n\nFoo *bar*\n---------\n\nFoo *bar\nbaz*\n====\n\n  Foo *bar\nbaz*\t\n====\n\nFoo\n-------------------------\n\nFoo\n=\n\n   Foo\n---\n\n    Foo\n    ---\n\nFoo\n   ----      \n\nFoo\n    ---\n\nFoo\n= =\n\nFoo\n--- -\n\nFoo  \n-----\n\nFoo\\\n----\n\n`Foo\n----\n`\n\n> Foo\n---\n\n> foo\nbar\n===\n\n- Foo\n---\n\nFoo\nBar\n---\n\n---\nFoo\n---\n\n\n====\n\n- foo\n-----\n\n\\> foo\n------\n"
+
+[[case]]
+name = "indented-code-commonmark"
+args = ["--commonmark"]
+stdin = "    a simple\n      indented code block\n\n  - foo\n\n    bar\n\n1.  foo\n\n    - bar\n\n    <a/>\n    *hi*\n\n    - one\n\n    chunk1\n\n    chunk2\n  \n \n \n    chunk3\n\n    chunk1\n      \n      chunk2\n\nFoo\n    bar\n\n    foo\nbar\n\n        foo\n    bar\n\n    foo  \n"
+
+[[case]]
+name = "indented-code-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "    a simple\n      indented code block\n\n  - foo\n\n    bar\n\n1.  foo\n\n    - bar\n\n    <a/>\n    *hi*\n\n    - one\n\n    chunk1\n\n    chunk2\n  \n \n \n    chunk3\n\n    chunk1\n      \n      chunk2\n\nFoo\n    bar\n\n    foo\nbar\n\n        foo\n    bar\n\n    foo  \n"
+
+[[case]]
+name = "indented-code-document"
+args = ["--html"]
+stdin = "    a simple\n      indented code block\n\n  - foo\n\n    bar\n\n1.  foo\n\n    - bar\n\n    <a/>\n    *hi*\n\n    - one\n\n    chunk1\n\n    chunk2\n  \n \n \n    chunk3\n\n    chunk1\n      \n      chunk2\n\nFoo\n    bar\n\n    foo\nbar\n\n        foo\n    bar\n\n    foo  \n"
+
+[[case]]
+name = "indented-code-ansi"
+stdin = "    a simple\n      indented code block\n\n  - foo\n\n    bar\n\n1.  foo\n\n    - bar\n\n    <a/>\n    *hi*\n\n    - one\n\n    chunk1\n\n    chunk2\n  \n \n \n    chunk3\n\n    chunk1\n      \n      chunk2\n\nFoo\n    bar\n\n    foo\nbar\n\n        foo\n    bar\n\n    foo  \n"
+
+[[case]]
+name = "fenced-code-commonmark"
+args = ["--commonmark"]
+stdin = "```\n<\n >\n```\n\n~~~\n<\n >\n~~~\n\n``\nfoo\n``\n\n```\naaa\n~~~\n```\n\n````\naaa\n```\n``````\n\n> ```\n> aaa\n\nbbb\n\n```\n\n  \n```\n\n```\n```\n\n ```\n aaa\naaa\n```\n\n   ```\n   aaa\n    aaa\n  aaa\n   ```\n\n    ```\n    aaa\n    ```\n\n```\naaa\n  ```\n\n```\naaa\n    ```\n```\n\n``` ```\naaa\n\n~~~~~~\naaa\n~~~ ~~\n~~~~~~\n\nfoo\n```\nbar\n```\nbaz\n"
+
+[[case]]
+name = "fenced-code-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "```\n<\n >\n```\n\n~~~\n<\n >\n~~~\n\n``\nfoo\n``\n\n```\naaa\n~~~\n```\n\n````\naaa\n```\n``````\n\n> ```\n> aaa\n\nbbb\n\n```\n\n  \n```\n\n```\n```\n\n ```\n aaa\naaa\n```\n\n   ```\n   aaa\n    aaa\n  aaa\n   ```\n\n    ```\n    aaa\n    ```\n\n```\naaa\n  ```\n\n```\naaa\n    ```\n```\n\n``` ```\naaa\n\n~~~~~~\naaa\n~~~ ~~\n~~~~~~\n\nfoo\n```\nbar\n```\nbaz\n"
+
+[[case]]
+name = "fenced-code-document"
+args = ["--html"]
+stdin = "```\n<\n >\n```\n\n~~~\n<\n >\n~~~\n\n``\nfoo\n``\n\n```\naaa\n~~~\n```\n\n````\naaa\n```\n``````\n\n> ```\n> aaa\n\nbbb\n\n```\n\n  \n```\n\n```\n```\n\n ```\n aaa\naaa\n```\n\n   ```\n   aaa\n    aaa\n  aaa\n   ```\n\n    ```\n    aaa\n    ```\n\n```\naaa\n  ```\n\n```\naaa\n    ```\n```\n\n``` ```\naaa\n\n~~~~~~\naaa\n~~~ ~~\n~~~~~~\n\nfoo\n```\nbar\n```\nbaz\n"
+
+[[case]]
+name = "fenced-code-ansi"
+stdin = "```\n<\n >\n```\n\n~~~\n<\n >\n~~~\n\n``\nfoo\n``\n\n```\naaa\n~~~\n```\n\n````\naaa\n```\n``````\n\n> ```\n> aaa\n\nbbb\n\n```\n\n  \n```\n\n```\n```\n\n ```\n aaa\naaa\n```\n\n   ```\n   aaa\n    aaa\n  aaa\n   ```\n\n    ```\n    aaa\n    ```\n\n```\naaa\n  ```\n\n```\naaa\n    ```\n```\n\n``` ```\naaa\n\n~~~~~~\naaa\n~~~ ~~\n~~~~~~\n\nfoo\n```\nbar\n```\nbaz\n"
+
+[[case]]
+name = "fence-info-commonmark"
+args = ["--commonmark"]
+stdin = "```ruby\ndef foo(x)\n```\n\n~~~~    ruby startline=3 $%@#$\nx\n~~~~~~~\n\n````;\n````\n\n~~~ aa ``` ~~~\nfoo\n~~~\n\n```\n``` aaa\n```\n\n``` c\\+\\+ &amp;x\n```\n\n``` &#32;föö&quot; bar\n```\n\n```  \n```\n"
+
+[[case]]
+name = "fence-info-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "```ruby\ndef foo(x)\n```\n\n~~~~    ruby startline=3 $%@#$\nx\n~~~~~~~\n\n````;\n````\n\n~~~ aa ``` ~~~\nfoo\n~~~\n\n```\n``` aaa\n```\n\n``` c\\+\\+ &amp;x\n```\n\n``` &#32;föö&quot; bar\n```\n\n```  \n```\n"
+
+[[case]]
+name = "fence-info-document"
+args = ["--html"]
+stdin = "```ruby\ndef foo(x)\n```\n\n~~~~    ruby startline=3 $%@#$\nx\n~~~~~~~\n\n````;\n````\n\n~~~ aa ``` ~~~\nfoo\n~~~\n\n```\n``` aaa\n```\n\n``` c\\+\\+ &amp;x\n```\n\n``` &#32;föö&quot; bar\n```\n\n```  \n```\n"
+
+[[case]]
+name = "fence-info-ansi"
+stdin = "```ruby\ndef foo(x)\n```\n\n~~~~    ruby startline=3 $%@#$\nx\n~~~~~~~\n\n````;\n````\n\n~~~ aa ``` ~~~\nfoo\n~~~\n\n```\n``` aaa\n```\n\n``` c\\+\\+ &amp;x\n```\n\n``` &#32;föö&quot; bar\n```\n\n```  \n```\n"
+
+[[case]]
+name = "unclosed-fence-commonmark"
+args = ["--commonmark"]
+stdin = "```\n\n```\naaa\n\n`````\n\n```\nend\n"
+
+[[case]]
+name = "unclosed-fence-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "```\n\n```\naaa\n\n`````\n\n```\nend\n"
+
+[[case]]
+name = "unclosed-fence-document"
+args = ["--html"]
+stdin = "```\n\n```\naaa\n\n`````\n\n```\nend\n"
+
+[[case]]
+name = "unclosed-fence-ansi"
+stdin = "```\n\n```\naaa\n\n`````\n\n```\nend\n"
+
+[[case]]
+name = "html-blocks-by-name-commonmark"
+args = ["--commonmark"]
+stdin = "<table><tr><td>\n<pre>\n**Hello**,\n\n_world_.\n</pre>\n</td></tr></table>\n\n <div>\n  *hello*\n         <foo><a>\n\n</div>\n*foo*\n\n<DIV CLASS=\"foo\">\n\n*Markdown*\n\n</DIV>\n\n<div id=\"foo\"\n*hi*\n\n<div class\nfoo\n\n<div *???-&&&-<---\n*foo*\n\nFoo\n<div>\nbar\n</div>\n\n<div/>x\n\n<divx>\n"
+
+[[case]]
+name = "html-blocks-by-name-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<table><tr><td>\n<pre>\n**Hello**,\n\n_world_.\n</pre>\n</td></tr></table>\n\n <div>\n  *hello*\n         <foo><a>\n\n</div>\n*foo*\n\n<DIV CLASS=\"foo\">\n\n*Markdown*\n\n</DIV>\n\n<div id=\"foo\"\n*hi*\n\n<div class\nfoo\n\n<div *???-&&&-<---\n*foo*\n\nFoo\n<div>\nbar\n</div>\n\n<div/>x\n\n<divx>\n"
+
+[[case]]
+name = "html-blocks-by-name-document"
+args = ["--html"]
+stdin = "<table><tr><td>\n<pre>\n**Hello**,\n\n_world_.\n</pre>\n</td></tr></table>\n\n <div>\n  *hello*\n         <foo><a>\n\n</div>\n*foo*\n\n<DIV CLASS=\"foo\">\n\n*Markdown*\n\n</DIV>\n\n<div id=\"foo\"\n*hi*\n\n<div class\nfoo\n\n<div *???-&&&-<---\n*foo*\n\nFoo\n<div>\nbar\n</div>\n\n<div/>x\n\n<divx>\n"
+
+[[case]]
+name = "html-blocks-by-name-ansi"
+stdin = "<table><tr><td>\n<pre>\n**Hello**,\n\n_world_.\n</pre>\n</td></tr></table>\n\n <div>\n  *hello*\n         <foo><a>\n\n</div>\n*foo*\n\n<DIV CLASS=\"foo\">\n\n*Markdown*\n\n</DIV>\n\n<div id=\"foo\"\n*hi*\n\n<div class\nfoo\n\n<div *???-&&&-<---\n*foo*\n\nFoo\n<div>\nbar\n</div>\n\n<div/>x\n\n<divx>\n"
+
+[[case]]
+name = "html-block-type-1-commonmark"
+args = ["--commonmark"]
+stdin = "<pre language=\"haskell\"><code>\nimport X\n\nmain = 1\n</code></pre>\nokay\n\n<script type=\"text/javascript\">\n// x\n\ndocument.y(\"z\");\n</script>\nokay\n\n<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n\n<style>p{color:red;}</style>\n*foo*\n\n<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n"
+
+[[case]]
+name = "html-block-type-1-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<pre language=\"haskell\"><code>\nimport X\n\nmain = 1\n</code></pre>\nokay\n\n<script type=\"text/javascript\">\n// x\n\ndocument.y(\"z\");\n</script>\nokay\n\n<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n\n<style>p{color:red;}</style>\n*foo*\n\n<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n"
+
+[[case]]
+name = "html-block-type-1-document"
+args = ["--html"]
+stdin = "<pre language=\"haskell\"><code>\nimport X\n\nmain = 1\n</code></pre>\nokay\n\n<script type=\"text/javascript\">\n// x\n\ndocument.y(\"z\");\n</script>\nokay\n\n<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n\n<style>p{color:red;}</style>\n*foo*\n\n<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n"
+
+[[case]]
+name = "html-block-type-1-ansi"
+stdin = "<pre language=\"haskell\"><code>\nimport X\n\nmain = 1\n</code></pre>\nokay\n\n<script type=\"text/javascript\">\n// x\n\ndocument.y(\"z\");\n</script>\nokay\n\n<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n\n<style>p{color:red;}</style>\n*foo*\n\n<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n"
+
+[[case]]
+name = "html-blocks-2-to-5-commonmark"
+args = ["--commonmark"]
+stdin = "<!-- Foo\n\nbar\n   baz -->\nokay\n\n<!-- foo -->*bar*\n*baz*\n\n<?php\n\n  echo '>';\n\n?>\nokay\n\n<!DOCTYPE html>\n\n<!x\n\ny>\n\n<![CDATA[\nfunction matchwo(a,b)\n{\n\n  x < 1\n}\n]]>\nokay\n"
+
+[[case]]
+name = "html-blocks-2-to-5-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<!-- Foo\n\nbar\n   baz -->\nokay\n\n<!-- foo -->*bar*\n*baz*\n\n<?php\n\n  echo '>';\n\n?>\nokay\n\n<!DOCTYPE html>\n\n<!x\n\ny>\n\n<![CDATA[\nfunction matchwo(a,b)\n{\n\n  x < 1\n}\n]]>\nokay\n"
+
+[[case]]
+name = "html-blocks-2-to-5-document"
+args = ["--html"]
+stdin = "<!-- Foo\n\nbar\n   baz -->\nokay\n\n<!-- foo -->*bar*\n*baz*\n\n<?php\n\n  echo '>';\n\n?>\nokay\n\n<!DOCTYPE html>\n\n<!x\n\ny>\n\n<![CDATA[\nfunction matchwo(a,b)\n{\n\n  x < 1\n}\n]]>\nokay\n"
+
+[[case]]
+name = "html-blocks-2-to-5-ansi"
+stdin = "<!-- Foo\n\nbar\n   baz -->\nokay\n\n<!-- foo -->*bar*\n*baz*\n\n<?php\n\n  echo '>';\n\n?>\nokay\n\n<!DOCTYPE html>\n\n<!x\n\ny>\n\n<![CDATA[\nfunction matchwo(a,b)\n{\n\n  x < 1\n}\n]]>\nokay\n"
+
+[[case]]
+name = "html-block-type-7-commonmark"
+args = ["--commonmark"]
+stdin = "<a href=\"foo\">\n*bar*\n</a>\n\n<Warning>\n*bar*\n</Warning>\n\n<i class=\"foo\">\n*bar*\n</i>\n\n</ins>\n*bar*\n\n<del>*foo*</del>\n\nFoo\n<a href=\"bar\">\nbaz\n\n<a b='c>\n"
+
+[[case]]
+name = "html-block-type-7-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<a href=\"foo\">\n*bar*\n</a>\n\n<Warning>\n*bar*\n</Warning>\n\n<i class=\"foo\">\n*bar*\n</i>\n\n</ins>\n*bar*\n\n<del>*foo*</del>\n\nFoo\n<a href=\"bar\">\nbaz\n\n<a b='c>\n"
+
+[[case]]
+name = "html-block-type-7-document"
+args = ["--html"]
+stdin = "<a href=\"foo\">\n*bar*\n</a>\n\n<Warning>\n*bar*\n</Warning>\n\n<i class=\"foo\">\n*bar*\n</i>\n\n</ins>\n*bar*\n\n<del>*foo*</del>\n\nFoo\n<a href=\"bar\">\nbaz\n\n<a b='c>\n"
+
+[[case]]
+name = "html-block-type-7-ansi"
+stdin = "<a href=\"foo\">\n*bar*\n</a>\n\n<Warning>\n*bar*\n</Warning>\n\n<i class=\"foo\">\n*bar*\n</i>\n\n</ins>\n*bar*\n\n<del>*foo*</del>\n\nFoo\n<a href=\"bar\">\nbaz\n\n<a b='c>\n"
+
+[[case]]
+name = "link-definitions-commonmark"
+args = ["--commonmark"]
+stdin = "[foo]: /url \"title\"\n\n[foo]\n\n   [foo2]: \n      /url  \n           'the title'  \n\n[foo2]\n\n[Foo*bar\\]]:my_(url) 'title (with parens)'\n\n[Foo*bar\\]]\n\n[Foo bar]:\n<my url>\n'title'\n\n[Foo bar]\n\n[t]: /url '\ntitle\nline1\nline2\n'\n\n[t]\n\n[u]: /url 'title\n\nwith blank line'\n\n[u]\n\n[v]:\n\n[v]\n\n[e]: <>\n\n[e]\n\n[w]: <bar>(baz)\n\n[w]\n\n[x]: /url\\bar\\*baz \"foo\\\"bar\\baz\"\n\n[x]\n"
+
+[[case]]
+name = "link-definitions-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "[foo]: /url \"title\"\n\n[foo]\n\n   [foo2]: \n      /url  \n           'the title'  \n\n[foo2]\n\n[Foo*bar\\]]:my_(url) 'title (with parens)'\n\n[Foo*bar\\]]\n\n[Foo bar]:\n<my url>\n'title'\n\n[Foo bar]\n\n[t]: /url '\ntitle\nline1\nline2\n'\n\n[t]\n\n[u]: /url 'title\n\nwith blank line'\n\n[u]\n\n[v]:\n\n[v]\n\n[e]: <>\n\n[e]\n\n[w]: <bar>(baz)\n\n[w]\n\n[x]: /url\\bar\\*baz \"foo\\\"bar\\baz\"\n\n[x]\n"
+
+[[case]]
+name = "link-definitions-document"
+args = ["--html"]
+stdin = "[foo]: /url \"title\"\n\n[foo]\n\n   [foo2]: \n      /url  \n           'the title'  \n\n[foo2]\n\n[Foo*bar\\]]:my_(url) 'title (with parens)'\n\n[Foo*bar\\]]\n\n[Foo bar]:\n<my url>\n'title'\n\n[Foo bar]\n\n[t]: /url '\ntitle\nline1\nline2\n'\n\n[t]\n\n[u]: /url 'title\n\nwith blank line'\n\n[u]\n\n[v]:\n\n[v]\n\n[e]: <>\n\n[e]\n\n[w]: <bar>(baz)\n\n[w]\n\n[x]: /url\\bar\\*baz \"foo\\\"bar\\baz\"\n\n[x]\n"
+
+[[case]]
+name = "link-definitions-ansi"
+stdin = "[foo]: /url \"title\"\n\n[foo]\n\n   [foo2]: \n      /url  \n           'the title'  \n\n[foo2]\n\n[Foo*bar\\]]:my_(url) 'title (with parens)'\n\n[Foo*bar\\]]\n\n[Foo bar]:\n<my url>\n'title'\n\n[Foo bar]\n\n[t]: /url '\ntitle\nline1\nline2\n'\n\n[t]\n\n[u]: /url 'title\n\nwith blank line'\n\n[u]\n\n[v]:\n\n[v]\n\n[e]: <>\n\n[e]\n\n[w]: <bar>(baz)\n\n[w]\n\n[x]: /url\\bar\\*baz \"foo\\\"bar\\baz\"\n\n[x]\n"
+
+[[case]]
+name = "definition-placement-commonmark"
+args = ["--commonmark"]
+stdin = "[foo]\n\n[foo]: first\n[foo]: second\n\n[FOO]: /url\n\n[Foo]\n\n[ΑΓΩ]: /φου\n\n[αγω]\n\n[\nbar\n]: /url\nbar\n\n[a]: /url \"title\" ok\n\n[b]: /url\n\"title\" ok\n\n[b]\n\n    [c]: /url \"title\"\n\n[c]\n\nFoo\n[d]: /bar\n\n[d]\n\n# [Foo]\n[h]: /url\n> bar\n\n[i]: /url\nbar\n===\n[i]\n\n[j]: /url\n===\n[j]\n\n[k]\n\n> [k]: /url\n\n- [l]: /l\n\n[l]\n"
+
+[[case]]
+name = "definition-placement-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "[foo]\n\n[foo]: first\n[foo]: second\n\n[FOO]: /url\n\n[Foo]\n\n[ΑΓΩ]: /φου\n\n[αγω]\n\n[\nbar\n]: /url\nbar\n\n[a]: /url \"title\" ok\n\n[b]: /url\n\"title\" ok\n\n[b]\n\n    [c]: /url \"title\"\n\n[c]\n\nFoo\n[d]: /bar\n\n[d]\n\n# [Foo]\n[h]: /url\n> bar\n\n[i]: /url\nbar\n===\n[i]\n\n[j]: /url\n===\n[j]\n\n[k]\n\n> [k]: /url\n\n- [l]: /l\n\n[l]\n"
+
+[[case]]
+name = "definition-placement-document"
+args = ["--html"]
+stdin = "[foo]\n\n[foo]: first\n[foo]: second\n\n[FOO]: /url\n\n[Foo]\n\n[ΑΓΩ]: /φου\n\n[αγω]\n\n[\nbar\n]: /url\nbar\n\n[a]: /url \"title\" ok\n\n[b]: /url\n\"title\" ok\n\n[b]\n\n    [c]: /url \"title\"\n\n[c]\n\nFoo\n[d]: /bar\n\n[d]\n\n# [Foo]\n[h]: /url\n> bar\n\n[i]: /url\nbar\n===\n[i]\n\n[j]: /url\n===\n[j]\n\n[k]\n\n> [k]: /url\n\n- [l]: /l\n\n[l]\n"
+
+[[case]]
+name = "definition-placement-ansi"
+stdin = "[foo]\n\n[foo]: first\n[foo]: second\n\n[FOO]: /url\n\n[Foo]\n\n[ΑΓΩ]: /φου\n\n[αγω]\n\n[\nbar\n]: /url\nbar\n\n[a]: /url \"title\" ok\n\n[b]: /url\n\"title\" ok\n\n[b]\n\n    [c]: /url \"title\"\n\n[c]\n\nFoo\n[d]: /bar\n\n[d]\n\n# [Foo]\n[h]: /url\n> bar\n\n[i]: /url\nbar\n===\n[i]\n\n[j]: /url\n===\n[j]\n\n[k]\n\n> [k]: /url\n\n- [l]: /l\n\n[l]\n"
+
+[[case]]
+name = "definition-only-before-rule-commonmark"
+args = ["--commonmark"]
+stdin = "[a]: /a\n---\n\n[b]: /b\n-\n\n[c]: /c\n===\n[a][b][c]\n"
+
+[[case]]
+name = "definition-only-before-rule-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "[a]: /a\n---\n\n[b]: /b\n-\n\n[c]: /c\n===\n[a][b][c]\n"
+
+[[case]]
+name = "definition-only-before-rule-document"
+args = ["--html"]
+stdin = "[a]: /a\n---\n\n[b]: /b\n-\n\n[c]: /c\n===\n[a][b][c]\n"
+
+[[case]]
+name = "definition-only-before-rule-ansi"
+stdin = "[a]: /a\n---\n\n[b]: /b\n-\n\n[c]: /c\n===\n[a][b][c]\n"
+
+[[case]]
+name = "paragraphs-commonmark"
+args = ["--commonmark"]
+stdin = "aaa\n\nbbb\n\naaa\nbbb\n\nccc\nddd\n\n\naaa\n\n  aaa\n bbb\n\naaa\n             bbb\n                                       ccc\n\n   aaa\nbbb\n\n    aaa\nbbb\n\naaa     \nbbb     \n"
+
+[[case]]
+name = "paragraphs-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "aaa\n\nbbb\n\naaa\nbbb\n\nccc\nddd\n\n\naaa\n\n  aaa\n bbb\n\naaa\n             bbb\n                                       ccc\n\n   aaa\nbbb\n\n    aaa\nbbb\n\naaa     \nbbb     \n"
+
+[[case]]
+name = "paragraphs-document"
+args = ["--html"]
+stdin = "aaa\n\nbbb\n\naaa\nbbb\n\nccc\nddd\n\n\naaa\n\n  aaa\n bbb\n\naaa\n             bbb\n                                       ccc\n\n   aaa\nbbb\n\n    aaa\nbbb\n\naaa     \nbbb     \n"
+
+[[case]]
+name = "paragraphs-ansi"
+stdin = "aaa\n\nbbb\n\naaa\nbbb\n\nccc\nddd\n\n\naaa\n\n  aaa\n bbb\n\naaa\n             bbb\n                                       ccc\n\n   aaa\nbbb\n\n    aaa\nbbb\n\naaa     \nbbb     \n"
+
+[[case]]
+name = "block-quotes-commonmark"
+args = ["--commonmark"]
+stdin = "> # Foo\n> bar\n> baz\n\n># Foo\n>bar\n> baz\n\n   > # Foo\n   > bar\n\n    > # Foo\n\n> bar\nbaz\n> foo\n\n> foo\n---\n\n> - foo\n- bar\n\n>     foo\n    bar\n\n> ```\nfoo\n```\n\n> foo\n    - bar\n\n>\n\n>\n>  \n> \n\n>\n> foo\n>  \n\n> foo\n\n> bar\n\n> foo\n>\n> bar\n\nfoo\n> bar\n\n> aaa\n***\n> bbb\n"
+
+[[case]]
+name = "block-quotes-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "> # Foo\n> bar\n> baz\n\n># Foo\n>bar\n> baz\n\n   > # Foo\n   > bar\n\n    > # Foo\n\n> bar\nbaz\n> foo\n\n> foo\n---\n\n> - foo\n- bar\n\n>     foo\n    bar\n\n> ```\nfoo\n```\n\n> foo\n    - bar\n\n>\n\n>\n>  \n> \n\n>\n> foo\n>  \n\n> foo\n\n> bar\n\n> foo\n>\n> bar\n\nfoo\n> bar\n\n> aaa\n***\n> bbb\n"
+
+[[case]]
+name = "block-quotes-document"
+args = ["--html"]
+stdin = "> # Foo\n> bar\n> baz\n\n># Foo\n>bar\n> baz\n\n   > # Foo\n   > bar\n\n    > # Foo\n\n> bar\nbaz\n> foo\n\n> foo\n---\n\n> - foo\n- bar\n\n>     foo\n    bar\n\n> ```\nfoo\n```\n\n> foo\n    - bar\n\n>\n\n>\n>  \n> \n\n>\n> foo\n>  \n\n> foo\n\n> bar\n\n> foo\n>\n> bar\n\nfoo\n> bar\n\n> aaa\n***\n> bbb\n"
+
+[[case]]
+name = "block-quotes-ansi"
+stdin = "> # Foo\n> bar\n> baz\n\n># Foo\n>bar\n> baz\n\n   > # Foo\n   > bar\n\n    > # Foo\n\n> bar\nbaz\n> foo\n\n> foo\n---\n\n> - foo\n- bar\n\n>     foo\n    bar\n\n> ```\nfoo\n```\n\n> foo\n    - bar\n\n>\n\n>\n>  \n> \n\n>\n> foo\n>  \n\n> foo\n\n> bar\n\n> foo\n>\n> bar\n\nfoo\n> bar\n\n> aaa\n***\n> bbb\n"
+
+[[case]]
+name = "nested-quotes-commonmark"
+args = ["--commonmark"]
+stdin = "> > > foo\nbar\n\n>>> foo\n> bar\n>>baz\n\n>     code\n\n>    not code\n\n> > a\n>\n> > b\n\n> 1. > Blockquote\ncontinued here.\n\n> 1. > Blockquote\n> continued here.\n"
+
+[[case]]
+name = "nested-quotes-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "> > > foo\nbar\n\n>>> foo\n> bar\n>>baz\n\n>     code\n\n>    not code\n\n> > a\n>\n> > b\n\n> 1. > Blockquote\ncontinued here.\n\n> 1. > Blockquote\n> continued here.\n"
+
+[[case]]
+name = "nested-quotes-document"
+args = ["--html"]
+stdin = "> > > foo\nbar\n\n>>> foo\n> bar\n>>baz\n\n>     code\n\n>    not code\n\n> > a\n>\n> > b\n\n> 1. > Blockquote\ncontinued here.\n\n> 1. > Blockquote\n> continued here.\n"
+
+[[case]]
+name = "nested-quotes-ansi"
+stdin = "> > > foo\nbar\n\n>>> foo\n> bar\n>>baz\n\n>     code\n\n>    not code\n\n> > a\n>\n> > b\n\n> 1. > Blockquote\ncontinued here.\n\n> 1. > Blockquote\n> continued here.\n"
+
+[[case]]
+name = "list-items-commonmark"
+args = ["--commonmark"]
+stdin = "A paragraph\nwith two lines.\n\n    code\n\n> quote\n\n1.  A paragraph\n    with two lines.\n\n        code\n\n    > quote\n\n- one\n\n two\n\n- one\n\n  two\n\n -    one\n\n     two\n\n   > > 1.  one\n>>\n>>     two\n\n>>- one\n>>\n  >  > two\n\n-one\n\n2.two\n\n- foo\n\n\n  bar\n"
+
+[[case]]
+name = "list-items-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "A paragraph\nwith two lines.\n\n    code\n\n> quote\n\n1.  A paragraph\n    with two lines.\n\n        code\n\n    > quote\n\n- one\n\n two\n\n- one\n\n  two\n\n -    one\n\n     two\n\n   > > 1.  one\n>>\n>>     two\n\n>>- one\n>>\n  >  > two\n\n-one\n\n2.two\n\n- foo\n\n\n  bar\n"
+
+[[case]]
+name = "list-items-document"
+args = ["--html"]
+stdin = "A paragraph\nwith two lines.\n\n    code\n\n> quote\n\n1.  A paragraph\n    with two lines.\n\n        code\n\n    > quote\n\n- one\n\n two\n\n- one\n\n  two\n\n -    one\n\n     two\n\n   > > 1.  one\n>>\n>>     two\n\n>>- one\n>>\n  >  > two\n\n-one\n\n2.two\n\n- foo\n\n\n  bar\n"
+
+[[case]]
+name = "list-items-ansi"
+stdin = "A paragraph\nwith two lines.\n\n    code\n\n> quote\n\n1.  A paragraph\n    with two lines.\n\n        code\n\n    > quote\n\n- one\n\n two\n\n- one\n\n  two\n\n -    one\n\n     two\n\n   > > 1.  one\n>>\n>>     two\n\n>>- one\n>>\n  >  > two\n\n-one\n\n2.two\n\n- foo\n\n\n  bar\n"
+
+[[case]]
+name = "ordered-lists-commonmark"
+args = ["--commonmark"]
+stdin = "123456789. ok\n\n1234567890. not ok\n\n0. ok\n\n003. ok\n\n-1. not ok\n\n1. a\n2. b\n3) c\n4) d\n\nThe number is\n14.  6 doors.\n\nThe number is\n1.  6 doors.\n"
+
+[[case]]
+name = "ordered-lists-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "123456789. ok\n\n1234567890. not ok\n\n0. ok\n\n003. ok\n\n-1. not ok\n\n1. a\n2. b\n3) c\n4) d\n\nThe number is\n14.  6 doors.\n\nThe number is\n1.  6 doors.\n"
+
+[[case]]
+name = "ordered-lists-document"
+args = ["--html"]
+stdin = "123456789. ok\n\n1234567890. not ok\n\n0. ok\n\n003. ok\n\n-1. not ok\n\n1. a\n2. b\n3) c\n4) d\n\nThe number is\n14.  6 doors.\n\nThe number is\n1.  6 doors.\n"
+
+[[case]]
+name = "ordered-lists-ansi"
+stdin = "123456789. ok\n\n1234567890. not ok\n\n0. ok\n\n003. ok\n\n-1. not ok\n\n1. a\n2. b\n3) c\n4) d\n\nThe number is\n14.  6 doors.\n\nThe number is\n1.  6 doors.\n"
+
+[[case]]
+name = "item-indentation-commonmark"
+args = ["--commonmark"]
+stdin = "- foo\n\n      bar\n\n  10.  foo\n\n           bar\n\n1.     indented code\n\n   paragraph\n\n       more code\n\n1.      indented code\n\n-    foo\n\n  bar\n\n-  foo\n\n   bar\n\n- foo\n  - bar\n    - baz\n      - boo\n\n- foo\n - bar\n  - baz\n   - boo\n\n10) foo\n    - bar\n\n10) foo\n   - bar\n\n- - foo\n\n1. - 2. foo\n\n- # Foo\n- Bar\n  ---\n  baz\n"
+
+[[case]]
+name = "item-indentation-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "- foo\n\n      bar\n\n  10.  foo\n\n           bar\n\n1.     indented code\n\n   paragraph\n\n       more code\n\n1.      indented code\n\n-    foo\n\n  bar\n\n-  foo\n\n   bar\n\n- foo\n  - bar\n    - baz\n      - boo\n\n- foo\n - bar\n  - baz\n   - boo\n\n10) foo\n    - bar\n\n10) foo\n   - bar\n\n- - foo\n\n1. - 2. foo\n\n- # Foo\n- Bar\n  ---\n  baz\n"
+
+[[case]]
+name = "item-indentation-document"
+args = ["--html"]
+stdin = "- foo\n\n      bar\n\n  10.  foo\n\n           bar\n\n1.     indented code\n\n   paragraph\n\n       more code\n\n1.      indented code\n\n-    foo\n\n  bar\n\n-  foo\n\n   bar\n\n- foo\n  - bar\n    - baz\n      - boo\n\n- foo\n - bar\n  - baz\n   - boo\n\n10) foo\n    - bar\n\n10) foo\n   - bar\n\n- - foo\n\n1. - 2. foo\n\n- # Foo\n- Bar\n  ---\n  baz\n"
+
+[[case]]
+name = "item-indentation-ansi"
+stdin = "- foo\n\n      bar\n\n  10.  foo\n\n           bar\n\n1.     indented code\n\n   paragraph\n\n       more code\n\n1.      indented code\n\n-    foo\n\n  bar\n\n-  foo\n\n   bar\n\n- foo\n  - bar\n    - baz\n      - boo\n\n- foo\n - bar\n  - baz\n   - boo\n\n10) foo\n    - bar\n\n10) foo\n   - bar\n\n- - foo\n\n1. - 2. foo\n\n- # Foo\n- Bar\n  ---\n  baz\n"
+
+[[case]]
+name = "empty-items-commonmark"
+args = ["--commonmark"]
+stdin = "-\n  foo\n-\n  ```\n  bar\n  ```\n-\n      baz\n\n-   \n  foo\n\n-\n\n  foo\n\n- foo\n-\n- bar\n\n1. foo\n2.\n3. bar\n\n*\n\nfoo\n*\n\nfoo\n1.\n"
+
+[[case]]
+name = "empty-items-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "-\n  foo\n-\n  ```\n  bar\n  ```\n-\n      baz\n\n-   \n  foo\n\n-\n\n  foo\n\n- foo\n-\n- bar\n\n1. foo\n2.\n3. bar\n\n*\n\nfoo\n*\n\nfoo\n1.\n"
+
+[[case]]
+name = "empty-items-document"
+args = ["--html"]
+stdin = "-\n  foo\n-\n  ```\n  bar\n  ```\n-\n      baz\n\n-   \n  foo\n\n-\n\n  foo\n\n- foo\n-\n- bar\n\n1. foo\n2.\n3. bar\n\n*\n\nfoo\n*\n\nfoo\n1.\n"
+
+[[case]]
+name = "empty-items-ansi"
+stdin = "-\n  foo\n-\n  ```\n  bar\n  ```\n-\n      baz\n\n-   \n  foo\n\n-\n\n  foo\n\n- foo\n-\n- bar\n\n1. foo\n2.\n3. bar\n\n*\n\nfoo\n*\n\nfoo\n1.\n"
+
+[[case]]
+name = "loose-and-tight-commonmark"
+args = ["--commonmark"]
+stdin = "- a\n- b\n\n- c\n\n* a\n*\n\n* c\n\n- a\n- b\n\n  c\n- d\n\n- a\n- b\n\n  [ref]: /url\n- d\n\n- a\n- ```\n  b\n\n\n  ```\n- c\n\n- a\n  - b\n\n    c\n- d\n\n* a\n  > b\n  >\n* c\n\n- a\n  > b\n  ```\n  c\n  ```\n- d\n\n1. ```\n   foo\n   ```\n\n   bar\n\n* foo\n  * bar\n\n  baz\n\n- a\n  - b\n  - c\n\n- d\n  - e\n  - f\n"
+
+[[case]]
+name = "loose-and-tight-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "- a\n- b\n\n- c\n\n* a\n*\n\n* c\n\n- a\n- b\n\n  c\n- d\n\n- a\n- b\n\n  [ref]: /url\n- d\n\n- a\n- ```\n  b\n\n\n  ```\n- c\n\n- a\n  - b\n\n    c\n- d\n\n* a\n  > b\n  >\n* c\n\n- a\n  > b\n  ```\n  c\n  ```\n- d\n\n1. ```\n   foo\n   ```\n\n   bar\n\n* foo\n  * bar\n\n  baz\n\n- a\n  - b\n  - c\n\n- d\n  - e\n  - f\n"
+
+[[case]]
+name = "loose-and-tight-document"
+args = ["--html"]
+stdin = "- a\n- b\n\n- c\n\n* a\n*\n\n* c\n\n- a\n- b\n\n  c\n- d\n\n- a\n- b\n\n  [ref]: /url\n- d\n\n- a\n- ```\n  b\n\n\n  ```\n- c\n\n- a\n  - b\n\n    c\n- d\n\n* a\n  > b\n  >\n* c\n\n- a\n  > b\n  ```\n  c\n  ```\n- d\n\n1. ```\n   foo\n   ```\n\n   bar\n\n* foo\n  * bar\n\n  baz\n\n- a\n  - b\n  - c\n\n- d\n  - e\n  - f\n"
+
+[[case]]
+name = "loose-and-tight-ansi"
+stdin = "- a\n- b\n\n- c\n\n* a\n*\n\n* c\n\n- a\n- b\n\n  c\n- d\n\n- a\n- b\n\n  [ref]: /url\n- d\n\n- a\n- ```\n  b\n\n\n  ```\n- c\n\n- a\n  - b\n\n    c\n- d\n\n* a\n  > b\n  >\n* c\n\n- a\n  > b\n  ```\n  c\n  ```\n- d\n\n1. ```\n   foo\n   ```\n\n   bar\n\n* foo\n  * bar\n\n  baz\n\n- a\n  - b\n  - c\n\n- d\n  - e\n  - f\n"
+
+[[case]]
+name = "list-interruptions-commonmark"
+args = ["--commonmark"]
+stdin = "- foo\n- bar\n+ baz\n\nFoo\n- bar\n- baz\n\n- foo\n- bar\n\n<!-- -->\n\n- baz\n- bim\n\n- a\n - b\n  - c\n   - d\n    - e\n\n1. a\n\n  2. b\n\n   3. c\n\n1. a\n\n  2. b\n\n    3. c\n"
+
+[[case]]
+name = "list-interruptions-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "- foo\n- bar\n+ baz\n\nFoo\n- bar\n- baz\n\n- foo\n- bar\n\n<!-- -->\n\n- baz\n- bim\n\n- a\n - b\n  - c\n   - d\n    - e\n\n1. a\n\n  2. b\n\n   3. c\n\n1. a\n\n  2. b\n\n    3. c\n"
+
+[[case]]
+name = "list-interruptions-document"
+args = ["--html"]
+stdin = "- foo\n- bar\n+ baz\n\nFoo\n- bar\n- baz\n\n- foo\n- bar\n\n<!-- -->\n\n- baz\n- bim\n\n- a\n - b\n  - c\n   - d\n    - e\n\n1. a\n\n  2. b\n\n   3. c\n\n1. a\n\n  2. b\n\n    3. c\n"
+
+[[case]]
+name = "list-interruptions-ansi"
+stdin = "- foo\n- bar\n+ baz\n\nFoo\n- bar\n- baz\n\n- foo\n- bar\n\n<!-- -->\n\n- baz\n- bim\n\n- a\n - b\n  - c\n   - d\n    - e\n\n1. a\n\n  2. b\n\n   3. c\n\n1. a\n\n  2. b\n\n    3. c\n"
+
+[[case]]
+name = "backslash-escapes-commonmark"
+args = ["--commonmark"]
+stdin = "\\!\\\"\\#\\$\\%\\&\\'\\(\\)\\*\\+\\,\\-\\.\\/\\:\\;\\<\\=\\>\\?\\@\\[\\\\\\]\\^\\_\\`\\{\\|\\}\\~\n\n\\\t\\A\\a\\ \\3\\φ\\«\n\n\\*not emphasized*\n\\<br/> not a tag\n\\[not a link](/foo)\n\\`not code`\n1\\. not a list\n\\* not a list\n\\# not a heading\n\\[foo]: /url \"not a reference\"\n\\&ouml; not a character entity\n\n\\\\*emphasis*\n\nfoo\\\nbar\n\n`` \\[\\` ``\n\n    \\[\\]\n\n<https://example.com?find=\\*>\n\n<a href=\"/bar\\/)\">\n\n[foo](/bar\\* \"ti\\*tle\")\n"
+
+[[case]]
+name = "backslash-escapes-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "\\!\\\"\\#\\$\\%\\&\\'\\(\\)\\*\\+\\,\\-\\.\\/\\:\\;\\<\\=\\>\\?\\@\\[\\\\\\]\\^\\_\\`\\{\\|\\}\\~\n\n\\\t\\A\\a\\ \\3\\φ\\«\n\n\\*not emphasized*\n\\<br/> not a tag\n\\[not a link](/foo)\n\\`not code`\n1\\. not a list\n\\* not a list\n\\# not a heading\n\\[foo]: /url \"not a reference\"\n\\&ouml; not a character entity\n\n\\\\*emphasis*\n\nfoo\\\nbar\n\n`` \\[\\` ``\n\n    \\[\\]\n\n<https://example.com?find=\\*>\n\n<a href=\"/bar\\/)\">\n\n[foo](/bar\\* \"ti\\*tle\")\n"
+
+[[case]]
+name = "backslash-escapes-document"
+args = ["--html"]
+stdin = "\\!\\\"\\#\\$\\%\\&\\'\\(\\)\\*\\+\\,\\-\\.\\/\\:\\;\\<\\=\\>\\?\\@\\[\\\\\\]\\^\\_\\`\\{\\|\\}\\~\n\n\\\t\\A\\a\\ \\3\\φ\\«\n\n\\*not emphasized*\n\\<br/> not a tag\n\\[not a link](/foo)\n\\`not code`\n1\\. not a list\n\\* not a list\n\\# not a heading\n\\[foo]: /url \"not a reference\"\n\\&ouml; not a character entity\n\n\\\\*emphasis*\n\nfoo\\\nbar\n\n`` \\[\\` ``\n\n    \\[\\]\n\n<https://example.com?find=\\*>\n\n<a href=\"/bar\\/)\">\n\n[foo](/bar\\* \"ti\\*tle\")\n"
+
+[[case]]
+name = "backslash-escapes-ansi"
+stdin = "\\!\\\"\\#\\$\\%\\&\\'\\(\\)\\*\\+\\,\\-\\.\\/\\:\\;\\<\\=\\>\\?\\@\\[\\\\\\]\\^\\_\\`\\{\\|\\}\\~\n\n\\\t\\A\\a\\ \\3\\φ\\«\n\n\\*not emphasized*\n\\<br/> not a tag\n\\[not a link](/foo)\n\\`not code`\n1\\. not a list\n\\* not a list\n\\# not a heading\n\\[foo]: /url \"not a reference\"\n\\&ouml; not a character entity\n\n\\\\*emphasis*\n\nfoo\\\nbar\n\n`` \\[\\` ``\n\n    \\[\\]\n\n<https://example.com?find=\\*>\n\n<a href=\"/bar\\/)\">\n\n[foo](/bar\\* \"ti\\*tle\")\n"
+
+[[case]]
+name = "entities-commonmark"
+args = ["--commonmark"]
+stdin = "&nbsp; &amp; &copy; &AElig; &Dcaron;\n&frac34; &HilbertSpace; &DifferentialD;\n&ClockwiseContourIntegral; &ngE;\n\n&#35; &#1234; &#992; &#0;\n\n&#X22; &#XD06; &#xcab;\n\n&nbsp &x; &#; &#x;\n&#87654321;\n&#abcdef0;\n&ThisIsNotDefined; &hi?;\n\n&copy\n\n&MadeUpEntity;\n\n[foo](/f&ouml;&ouml; \"f&ouml;&ouml;\")\n\n`f&ouml;&ouml;`\n\n&#42;foo&#42;\n*foo*\n\n&#42; foo\n\nfoo&#10;&#10;bar\n\n&#9;foo\n\n[a](url &quot;tit&quot;)\n\n&#xD800; &#x110000; &#x10FFFF; &#1114112; &#x80; &#127;\n"
+
+[[case]]
+name = "entities-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "&nbsp; &amp; &copy; &AElig; &Dcaron;\n&frac34; &HilbertSpace; &DifferentialD;\n&ClockwiseContourIntegral; &ngE;\n\n&#35; &#1234; &#992; &#0;\n\n&#X22; &#XD06; &#xcab;\n\n&nbsp &x; &#; &#x;\n&#87654321;\n&#abcdef0;\n&ThisIsNotDefined; &hi?;\n\n&copy\n\n&MadeUpEntity;\n\n[foo](/f&ouml;&ouml; \"f&ouml;&ouml;\")\n\n`f&ouml;&ouml;`\n\n&#42;foo&#42;\n*foo*\n\n&#42; foo\n\nfoo&#10;&#10;bar\n\n&#9;foo\n\n[a](url &quot;tit&quot;)\n\n&#xD800; &#x110000; &#x10FFFF; &#1114112; &#x80; &#127;\n"
+
+[[case]]
+name = "entities-document"
+args = ["--html"]
+stdin = "&nbsp; &amp; &copy; &AElig; &Dcaron;\n&frac34; &HilbertSpace; &DifferentialD;\n&ClockwiseContourIntegral; &ngE;\n\n&#35; &#1234; &#992; &#0;\n\n&#X22; &#XD06; &#xcab;\n\n&nbsp &x; &#; &#x;\n&#87654321;\n&#abcdef0;\n&ThisIsNotDefined; &hi?;\n\n&copy\n\n&MadeUpEntity;\n\n[foo](/f&ouml;&ouml; \"f&ouml;&ouml;\")\n\n`f&ouml;&ouml;`\n\n&#42;foo&#42;\n*foo*\n\n&#42; foo\n\nfoo&#10;&#10;bar\n\n&#9;foo\n\n[a](url &quot;tit&quot;)\n\n&#xD800; &#x110000; &#x10FFFF; &#1114112; &#x80; &#127;\n"
+
+[[case]]
+name = "entities-ansi"
+stdin = "&nbsp; &amp; &copy; &AElig; &Dcaron;\n&frac34; &HilbertSpace; &DifferentialD;\n&ClockwiseContourIntegral; &ngE;\n\n&#35; &#1234; &#992; &#0;\n\n&#X22; &#XD06; &#xcab;\n\n&nbsp &x; &#; &#x;\n&#87654321;\n&#abcdef0;\n&ThisIsNotDefined; &hi?;\n\n&copy\n\n&MadeUpEntity;\n\n[foo](/f&ouml;&ouml; \"f&ouml;&ouml;\")\n\n`f&ouml;&ouml;`\n\n&#42;foo&#42;\n*foo*\n\n&#42; foo\n\nfoo&#10;&#10;bar\n\n&#9;foo\n\n[a](url &quot;tit&quot;)\n\n&#xD800; &#x110000; &#x10FFFF; &#1114112; &#x80; &#127;\n"
+
+[[case]]
+name = "code-spans-commonmark"
+args = ["--commonmark"]
+stdin = "`foo`\n\n`` foo ` bar ``\n\n` `` `\n\n`  ``  `\n\n` a`\n\n` b `\n\n` `\n`  `\n\n``\nfoo\nbar  \nbaz\n``\n\n``\nfoo \n``\n\n`foo   bar \nbaz`\n\n`foo\\`bar`\n\n``foo`bar``\n\n*foo`*`\n\n[not a `link](/foo`)\n\n`<a href=\"`\">`\n\n<a href=\"`\">`\n\n`<https://foo.bar.`baz>`\n\n<https://foo.bar.`baz>`\n\n```foo``\n\n`foo\n\n`foo``bar``\n"
+
+[[case]]
+name = "code-spans-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "`foo`\n\n`` foo ` bar ``\n\n` `` `\n\n`  ``  `\n\n` a`\n\n` b `\n\n` `\n`  `\n\n``\nfoo\nbar  \nbaz\n``\n\n``\nfoo \n``\n\n`foo   bar \nbaz`\n\n`foo\\`bar`\n\n``foo`bar``\n\n*foo`*`\n\n[not a `link](/foo`)\n\n`<a href=\"`\">`\n\n<a href=\"`\">`\n\n`<https://foo.bar.`baz>`\n\n<https://foo.bar.`baz>`\n\n```foo``\n\n`foo\n\n`foo``bar``\n"
+
+[[case]]
+name = "code-spans-document"
+args = ["--html"]
+stdin = "`foo`\n\n`` foo ` bar ``\n\n` `` `\n\n`  ``  `\n\n` a`\n\n` b `\n\n` `\n`  `\n\n``\nfoo\nbar  \nbaz\n``\n\n``\nfoo \n``\n\n`foo   bar \nbaz`\n\n`foo\\`bar`\n\n``foo`bar``\n\n*foo`*`\n\n[not a `link](/foo`)\n\n`<a href=\"`\">`\n\n<a href=\"`\">`\n\n`<https://foo.bar.`baz>`\n\n<https://foo.bar.`baz>`\n\n```foo``\n\n`foo\n\n`foo``bar``\n"
+
+[[case]]
+name = "code-spans-ansi"
+stdin = "`foo`\n\n`` foo ` bar ``\n\n` `` `\n\n`  ``  `\n\n` a`\n\n` b `\n\n` `\n`  `\n\n``\nfoo\nbar  \nbaz\n``\n\n``\nfoo \n``\n\n`foo   bar \nbaz`\n\n`foo\\`bar`\n\n``foo`bar``\n\n*foo`*`\n\n[not a `link](/foo`)\n\n`<a href=\"`\">`\n\n<a href=\"`\">`\n\n`<https://foo.bar.`baz>`\n\n<https://foo.bar.`baz>`\n\n```foo``\n\n`foo\n\n`foo``bar``\n"
+
+[[case]]
+name = "emphasis-asterisk-commonmark"
+args = ["--commonmark"]
+stdin = "*foo bar*\n\na * foo bar*\n\na*\"foo\"*\n\n* a *\n\n*$*alpha.\n\n*£*bravo.\n\n*€*charlie.\n\nfoo*bar*\n\n5*6*78\n\n*foo bar *\n\n*foo bar\n*\n\n*(*foo)\n\n*(*foo*)*\n\n*foo*bar\n\n**foo bar**\n\n** foo bar**\n\na**\"foo\"**\n\nfoo**bar**\n\n**foo bar **\n\n**(**foo)\n\n*(**foo**)*\n\n**foo \"*bar*\" foo**\n\n**foo**bar\n"
+
+[[case]]
+name = "emphasis-asterisk-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "*foo bar*\n\na * foo bar*\n\na*\"foo\"*\n\n* a *\n\n*$*alpha.\n\n*£*bravo.\n\n*€*charlie.\n\nfoo*bar*\n\n5*6*78\n\n*foo bar *\n\n*foo bar\n*\n\n*(*foo)\n\n*(*foo*)*\n\n*foo*bar\n\n**foo bar**\n\n** foo bar**\n\na**\"foo\"**\n\nfoo**bar**\n\n**foo bar **\n\n**(**foo)\n\n*(**foo**)*\n\n**foo \"*bar*\" foo**\n\n**foo**bar\n"
+
+[[case]]
+name = "emphasis-asterisk-document"
+args = ["--html"]
+stdin = "*foo bar*\n\na * foo bar*\n\na*\"foo\"*\n\n* a *\n\n*$*alpha.\n\n*£*bravo.\n\n*€*charlie.\n\nfoo*bar*\n\n5*6*78\n\n*foo bar *\n\n*foo bar\n*\n\n*(*foo)\n\n*(*foo*)*\n\n*foo*bar\n\n**foo bar**\n\n** foo bar**\n\na**\"foo\"**\n\nfoo**bar**\n\n**foo bar **\n\n**(**foo)\n\n*(**foo**)*\n\n**foo \"*bar*\" foo**\n\n**foo**bar\n"
+
+[[case]]
+name = "emphasis-asterisk-ansi"
+stdin = "*foo bar*\n\na * foo bar*\n\na*\"foo\"*\n\n* a *\n\n*$*alpha.\n\n*£*bravo.\n\n*€*charlie.\n\nfoo*bar*\n\n5*6*78\n\n*foo bar *\n\n*foo bar\n*\n\n*(*foo)\n\n*(*foo*)*\n\n*foo*bar\n\n**foo bar**\n\n** foo bar**\n\na**\"foo\"**\n\nfoo**bar**\n\n**foo bar **\n\n**(**foo)\n\n*(**foo**)*\n\n**foo \"*bar*\" foo**\n\n**foo**bar\n"
+
+[[case]]
+name = "emphasis-underscore-commonmark"
+args = ["--commonmark"]
+stdin = "_foo bar_\n\n_ foo bar_\n\na_\"foo\"_\n\nfoo_bar_\n\n5_6_78\n\nпристаням_стремятся_\n\naa_\"bb\"_cc\n\nfoo-_(bar)_\n\n_foo*\n\n_foo bar _\n\n_(_foo)\n\n_(_foo_)_\n\n_foo_bar\n\n_пристаням_стремятся\n\n_foo_bar_baz_\n\n_(bar)_.\n\n__foo bar__\n\n__foo, __bar__, baz__\n\nfoo-__(bar)__\n\n__foo__bar__baz__\n"
+
+[[case]]
+name = "emphasis-underscore-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "_foo bar_\n\n_ foo bar_\n\na_\"foo\"_\n\nfoo_bar_\n\n5_6_78\n\nпристаням_стремятся_\n\naa_\"bb\"_cc\n\nfoo-_(bar)_\n\n_foo*\n\n_foo bar _\n\n_(_foo)\n\n_(_foo_)_\n\n_foo_bar\n\n_пристаням_стремятся\n\n_foo_bar_baz_\n\n_(bar)_.\n\n__foo bar__\n\n__foo, __bar__, baz__\n\nfoo-__(bar)__\n\n__foo__bar__baz__\n"
+
+[[case]]
+name = "emphasis-underscore-document"
+args = ["--html"]
+stdin = "_foo bar_\n\n_ foo bar_\n\na_\"foo\"_\n\nfoo_bar_\n\n5_6_78\n\nпристаням_стремятся_\n\naa_\"bb\"_cc\n\nfoo-_(bar)_\n\n_foo*\n\n_foo bar _\n\n_(_foo)\n\n_(_foo_)_\n\n_foo_bar\n\n_пристаням_стремятся\n\n_foo_bar_baz_\n\n_(bar)_.\n\n__foo bar__\n\n__foo, __bar__, baz__\n\nfoo-__(bar)__\n\n__foo__bar__baz__\n"
+
+[[case]]
+name = "emphasis-underscore-ansi"
+stdin = "_foo bar_\n\n_ foo bar_\n\na_\"foo\"_\n\nfoo_bar_\n\n5_6_78\n\nпристаням_стремятся_\n\naa_\"bb\"_cc\n\nfoo-_(bar)_\n\n_foo*\n\n_foo bar _\n\n_(_foo)\n\n_(_foo_)_\n\n_foo_bar\n\n_пристаням_стремятся\n\n_foo_bar_baz_\n\n_(bar)_.\n\n__foo bar__\n\n__foo, __bar__, baz__\n\nfoo-__(bar)__\n\n__foo__bar__baz__\n"
+
+[[case]]
+name = "emphasis-nesting-commonmark"
+args = ["--commonmark"]
+stdin = "*foo [bar](/url)*\n\n*foo\nbar*\n\n_foo __bar__ baz_\n\n*foo **bar** baz*\n\n*foo**bar**baz*\n\n*foo**bar*\n\n***foo** bar*\n\n*foo **bar***\n\n*foo**bar***\n\nfoo***bar***baz\n\nfoo******bar*********baz\n\n*foo **bar *baz* bim** bop*\n\n** is not an empty emphasis\n\n**** is not an empty strong emphasis\n\n**foo*bar*baz**\n\n***foo* bar**\n\n**foo *bar***\n"
+
+[[case]]
+name = "emphasis-nesting-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "*foo [bar](/url)*\n\n*foo\nbar*\n\n_foo __bar__ baz_\n\n*foo **bar** baz*\n\n*foo**bar**baz*\n\n*foo**bar*\n\n***foo** bar*\n\n*foo **bar***\n\n*foo**bar***\n\nfoo***bar***baz\n\nfoo******bar*********baz\n\n*foo **bar *baz* bim** bop*\n\n** is not an empty emphasis\n\n**** is not an empty strong emphasis\n\n**foo*bar*baz**\n\n***foo* bar**\n\n**foo *bar***\n"
+
+[[case]]
+name = "emphasis-nesting-document"
+args = ["--html"]
+stdin = "*foo [bar](/url)*\n\n*foo\nbar*\n\n_foo __bar__ baz_\n\n*foo **bar** baz*\n\n*foo**bar**baz*\n\n*foo**bar*\n\n***foo** bar*\n\n*foo **bar***\n\n*foo**bar***\n\nfoo***bar***baz\n\nfoo******bar*********baz\n\n*foo **bar *baz* bim** bop*\n\n** is not an empty emphasis\n\n**** is not an empty strong emphasis\n\n**foo*bar*baz**\n\n***foo* bar**\n\n**foo *bar***\n"
+
+[[case]]
+name = "emphasis-nesting-ansi"
+stdin = "*foo [bar](/url)*\n\n*foo\nbar*\n\n_foo __bar__ baz_\n\n*foo **bar** baz*\n\n*foo**bar**baz*\n\n*foo**bar*\n\n***foo** bar*\n\n*foo **bar***\n\n*foo**bar***\n\nfoo***bar***baz\n\nfoo******bar*********baz\n\n*foo **bar *baz* bim** bop*\n\n** is not an empty emphasis\n\n**** is not an empty strong emphasis\n\n**foo*bar*baz**\n\n***foo* bar**\n\n**foo *bar***\n"
+
+[[case]]
+name = "emphasis-literals-commonmark"
+args = ["--commonmark"]
+stdin = "foo ***\n\nfoo *\\**\n\nfoo *_*\n\nfoo *****\n\nfoo **\\***\n\n**foo*\n\n*foo**\n\n***foo**\n\n****foo*\n\n**foo***\n\n*foo****\n\nfoo ___\n\nfoo _\\__\n\n__foo_\n\n_foo__\n\n****foo****\n\n______foo______\n\n***foo***\n\n_____foo_____\n\n*foo _bar* baz_\n\n*foo __bar *baz bim__ bam*\n\n**foo **bar baz**\n\n*[bar*](/url)\n\n*<img src=\"foo\" title=\"*\"/>\n\n**<a href=\"**\">\n\n*a `*`*\n\n**a<https://foo.bar/?q=**>\n"
+
+[[case]]
+name = "emphasis-literals-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "foo ***\n\nfoo *\\**\n\nfoo *_*\n\nfoo *****\n\nfoo **\\***\n\n**foo*\n\n*foo**\n\n***foo**\n\n****foo*\n\n**foo***\n\n*foo****\n\nfoo ___\n\nfoo _\\__\n\n__foo_\n\n_foo__\n\n****foo****\n\n______foo______\n\n***foo***\n\n_____foo_____\n\n*foo _bar* baz_\n\n*foo __bar *baz bim__ bam*\n\n**foo **bar baz**\n\n*[bar*](/url)\n\n*<img src=\"foo\" title=\"*\"/>\n\n**<a href=\"**\">\n\n*a `*`*\n\n**a<https://foo.bar/?q=**>\n"
+
+[[case]]
+name = "emphasis-literals-document"
+args = ["--html"]
+stdin = "foo ***\n\nfoo *\\**\n\nfoo *_*\n\nfoo *****\n\nfoo **\\***\n\n**foo*\n\n*foo**\n\n***foo**\n\n****foo*\n\n**foo***\n\n*foo****\n\nfoo ___\n\nfoo _\\__\n\n__foo_\n\n_foo__\n\n****foo****\n\n______foo______\n\n***foo***\n\n_____foo_____\n\n*foo _bar* baz_\n\n*foo __bar *baz bim__ bam*\n\n**foo **bar baz**\n\n*[bar*](/url)\n\n*<img src=\"foo\" title=\"*\"/>\n\n**<a href=\"**\">\n\n*a `*`*\n\n**a<https://foo.bar/?q=**>\n"
+
+[[case]]
+name = "emphasis-literals-ansi"
+stdin = "foo ***\n\nfoo *\\**\n\nfoo *_*\n\nfoo *****\n\nfoo **\\***\n\n**foo*\n\n*foo**\n\n***foo**\n\n****foo*\n\n**foo***\n\n*foo****\n\nfoo ___\n\nfoo _\\__\n\n__foo_\n\n_foo__\n\n****foo****\n\n______foo______\n\n***foo***\n\n_____foo_____\n\n*foo _bar* baz_\n\n*foo __bar *baz bim__ bam*\n\n**foo **bar baz**\n\n*[bar*](/url)\n\n*<img src=\"foo\" title=\"*\"/>\n\n**<a href=\"**\">\n\n*a `*`*\n\n**a<https://foo.bar/?q=**>\n"
+
+[[case]]
+name = "inline-links-commonmark"
+args = ["--commonmark"]
+stdin = "[link](/uri \"title\")\n[link](/uri)\n[](./target.md)\n[link]()\n[link](<>)\n[link](/my uri)\n[link](</my uri>)\n[link](foo\nbar)\n[link](<foo\nbar>)\n[a](<b)c>)\n[link](<foo\\>)\n[a](<b)c\n[a](<b>c)\n[link](\\(foo\\))\n[link](foo(and(bar)))\n[link](foo(and(bar))\n[link](foo\\(and\\(bar\\))\n[link](<foo(and(bar)>)\n[link](foo\\)\\:)\n[link](#fragment)\n[link](foo\\bar)\n[link](foo%20b&auml;)\n[link](\"title\")\n[link](/url 'title')\n[link](/url (title))\n[link](/url \"title \\\"&quot;\")\n[link](/url \"title \"and\" title\")\n[link](/url 'title \"and\" title')\n[link](   /uri\n  \"title\"  )\n[link] (/uri)\n"
+
+[[case]]
+name = "inline-links-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "[link](/uri \"title\")\n[link](/uri)\n[](./target.md)\n[link]()\n[link](<>)\n[link](/my uri)\n[link](</my uri>)\n[link](foo\nbar)\n[link](<foo\nbar>)\n[a](<b)c>)\n[link](<foo\\>)\n[a](<b)c\n[a](<b>c)\n[link](\\(foo\\))\n[link](foo(and(bar)))\n[link](foo(and(bar))\n[link](foo\\(and\\(bar\\))\n[link](<foo(and(bar)>)\n[link](foo\\)\\:)\n[link](#fragment)\n[link](foo\\bar)\n[link](foo%20b&auml;)\n[link](\"title\")\n[link](/url 'title')\n[link](/url (title))\n[link](/url \"title \\\"&quot;\")\n[link](/url \"title \"and\" title\")\n[link](/url 'title \"and\" title')\n[link](   /uri\n  \"title\"  )\n[link] (/uri)\n"
+
+[[case]]
+name = "inline-links-document"
+args = ["--html"]
+stdin = "[link](/uri \"title\")\n[link](/uri)\n[](./target.md)\n[link]()\n[link](<>)\n[link](/my uri)\n[link](</my uri>)\n[link](foo\nbar)\n[link](<foo\nbar>)\n[a](<b)c>)\n[link](<foo\\>)\n[a](<b)c\n[a](<b>c)\n[link](\\(foo\\))\n[link](foo(and(bar)))\n[link](foo(and(bar))\n[link](foo\\(and\\(bar\\))\n[link](<foo(and(bar)>)\n[link](foo\\)\\:)\n[link](#fragment)\n[link](foo\\bar)\n[link](foo%20b&auml;)\n[link](\"title\")\n[link](/url 'title')\n[link](/url (title))\n[link](/url \"title \\\"&quot;\")\n[link](/url \"title \"and\" title\")\n[link](/url 'title \"and\" title')\n[link](   /uri\n  \"title\"  )\n[link] (/uri)\n"
+
+[[case]]
+name = "inline-links-ansi"
+stdin = "[link](/uri \"title\")\n[link](/uri)\n[](./target.md)\n[link]()\n[link](<>)\n[link](/my uri)\n[link](</my uri>)\n[link](foo\nbar)\n[link](<foo\nbar>)\n[a](<b)c>)\n[link](<foo\\>)\n[a](<b)c\n[a](<b>c)\n[link](\\(foo\\))\n[link](foo(and(bar)))\n[link](foo(and(bar))\n[link](foo\\(and\\(bar\\))\n[link](<foo(and(bar)>)\n[link](foo\\)\\:)\n[link](#fragment)\n[link](foo\\bar)\n[link](foo%20b&auml;)\n[link](\"title\")\n[link](/url 'title')\n[link](/url (title))\n[link](/url \"title \\\"&quot;\")\n[link](/url \"title \"and\" title\")\n[link](/url 'title \"and\" title')\n[link](   /uri\n  \"title\"  )\n[link] (/uri)\n"
+
+[[case]]
+name = "link-text-commonmark"
+args = ["--commonmark"]
+stdin = "[link [foo [bar]]](/uri)\n\n[link] bar](/uri)\n\n[link [bar](/uri)\n\n[link \\[bar](/uri)\n\n[link *foo **bar** `#`*](/uri)\n\n[![moon](moon.jpg)](/uri)\n\n[foo [bar](/uri)](/uri)\n\n[foo *[bar [baz](/uri)](/uri)*](/uri)\n\n![[[foo](uri1)](uri2)](uri3)\n\n*[foo*](/uri)\n\n[foo *bar](baz*)\n\n*foo [bar* baz]\n\n[foo <bar attr=\"](baz)\">\n\n[foo`](/uri)`\n\n[foo<https://example.com/?search=](uri)>\n"
+
+[[case]]
+name = "link-text-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "[link [foo [bar]]](/uri)\n\n[link] bar](/uri)\n\n[link [bar](/uri)\n\n[link \\[bar](/uri)\n\n[link *foo **bar** `#`*](/uri)\n\n[![moon](moon.jpg)](/uri)\n\n[foo [bar](/uri)](/uri)\n\n[foo *[bar [baz](/uri)](/uri)*](/uri)\n\n![[[foo](uri1)](uri2)](uri3)\n\n*[foo*](/uri)\n\n[foo *bar](baz*)\n\n*foo [bar* baz]\n\n[foo <bar attr=\"](baz)\">\n\n[foo`](/uri)`\n\n[foo<https://example.com/?search=](uri)>\n"
+
+[[case]]
+name = "link-text-document"
+args = ["--html"]
+stdin = "[link [foo [bar]]](/uri)\n\n[link] bar](/uri)\n\n[link [bar](/uri)\n\n[link \\[bar](/uri)\n\n[link *foo **bar** `#`*](/uri)\n\n[![moon](moon.jpg)](/uri)\n\n[foo [bar](/uri)](/uri)\n\n[foo *[bar [baz](/uri)](/uri)*](/uri)\n\n![[[foo](uri1)](uri2)](uri3)\n\n*[foo*](/uri)\n\n[foo *bar](baz*)\n\n*foo [bar* baz]\n\n[foo <bar attr=\"](baz)\">\n\n[foo`](/uri)`\n\n[foo<https://example.com/?search=](uri)>\n"
+
+[[case]]
+name = "link-text-ansi"
+stdin = "[link [foo [bar]]](/uri)\n\n[link] bar](/uri)\n\n[link [bar](/uri)\n\n[link \\[bar](/uri)\n\n[link *foo **bar** `#`*](/uri)\n\n[![moon](moon.jpg)](/uri)\n\n[foo [bar](/uri)](/uri)\n\n[foo *[bar [baz](/uri)](/uri)*](/uri)\n\n![[[foo](uri1)](uri2)](uri3)\n\n*[foo*](/uri)\n\n[foo *bar](baz*)\n\n*foo [bar* baz]\n\n[foo <bar attr=\"](baz)\">\n\n[foo`](/uri)`\n\n[foo<https://example.com/?search=](uri)>\n"
+
+[[case]]
+name = "reference-links-commonmark"
+args = ["--commonmark"]
+stdin = "[foo][bar]\n\n[link [foo [bar]]][ref]\n\n[link \\[bar][ref]\n\n[![moon](moon.jpg)][ref]\n\n[foo [bar](/uri)][ref]\n\n*[foo*][ref]\n\n[foo *bar][ref]*\n\n[foo][BaR]\n\n[ẞ]\n\n[foo] [bar]\n\n[bar][foo\\!]\n\n[foo][ref[]\n\n[foo][ref\\[]\n\n[bar\\\\]\n\n[]\n\n[\n ]\n\n[*foo* bar][]\n\n[foo] \n[]\n\n[[*foo* bar]]\n\n[[bar [foo]\n\n[foo] bar\n\n\\[foo]\n\n*[foo*]\n\n[foo](not a link)\n\n[foo][bar][baz]\n\n[bar]: /url \"title\"\n[ref]: /uri\n[SS]: /ss\n[foo!]: /no\n[ref\\[]: /uri2\n[bar\\\\]: /uri3\n[]: /uri\n[foo]: /url \"title\"\n[*foo* bar]: /url \"title\"\n[baz]: /url2\n"
+
+[[case]]
+name = "reference-links-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "[foo][bar]\n\n[link [foo [bar]]][ref]\n\n[link \\[bar][ref]\n\n[![moon](moon.jpg)][ref]\n\n[foo [bar](/uri)][ref]\n\n*[foo*][ref]\n\n[foo *bar][ref]*\n\n[foo][BaR]\n\n[ẞ]\n\n[foo] [bar]\n\n[bar][foo\\!]\n\n[foo][ref[]\n\n[foo][ref\\[]\n\n[bar\\\\]\n\n[]\n\n[\n ]\n\n[*foo* bar][]\n\n[foo] \n[]\n\n[[*foo* bar]]\n\n[[bar [foo]\n\n[foo] bar\n\n\\[foo]\n\n*[foo*]\n\n[foo](not a link)\n\n[foo][bar][baz]\n\n[bar]: /url \"title\"\n[ref]: /uri\n[SS]: /ss\n[foo!]: /no\n[ref\\[]: /uri2\n[bar\\\\]: /uri3\n[]: /uri\n[foo]: /url \"title\"\n[*foo* bar]: /url \"title\"\n[baz]: /url2\n"
+
+[[case]]
+name = "reference-links-document"
+args = ["--html"]
+stdin = "[foo][bar]\n\n[link [foo [bar]]][ref]\n\n[link \\[bar][ref]\n\n[![moon](moon.jpg)][ref]\n\n[foo [bar](/uri)][ref]\n\n*[foo*][ref]\n\n[foo *bar][ref]*\n\n[foo][BaR]\n\n[ẞ]\n\n[foo] [bar]\n\n[bar][foo\\!]\n\n[foo][ref[]\n\n[foo][ref\\[]\n\n[bar\\\\]\n\n[]\n\n[\n ]\n\n[*foo* bar][]\n\n[foo] \n[]\n\n[[*foo* bar]]\n\n[[bar [foo]\n\n[foo] bar\n\n\\[foo]\n\n*[foo*]\n\n[foo](not a link)\n\n[foo][bar][baz]\n\n[bar]: /url \"title\"\n[ref]: /uri\n[SS]: /ss\n[foo!]: /no\n[ref\\[]: /uri2\n[bar\\\\]: /uri3\n[]: /uri\n[foo]: /url \"title\"\n[*foo* bar]: /url \"title\"\n[baz]: /url2\n"
+
+[[case]]
+name = "reference-links-ansi"
+stdin = "[foo][bar]\n\n[link [foo [bar]]][ref]\n\n[link \\[bar][ref]\n\n[![moon](moon.jpg)][ref]\n\n[foo [bar](/uri)][ref]\n\n*[foo*][ref]\n\n[foo *bar][ref]*\n\n[foo][BaR]\n\n[ẞ]\n\n[foo] [bar]\n\n[bar][foo\\!]\n\n[foo][ref[]\n\n[foo][ref\\[]\n\n[bar\\\\]\n\n[]\n\n[\n ]\n\n[*foo* bar][]\n\n[foo] \n[]\n\n[[*foo* bar]]\n\n[[bar [foo]\n\n[foo] bar\n\n\\[foo]\n\n*[foo*]\n\n[foo](not a link)\n\n[foo][bar][baz]\n\n[bar]: /url \"title\"\n[ref]: /uri\n[SS]: /ss\n[foo!]: /no\n[ref\\[]: /uri2\n[bar\\\\]: /uri3\n[]: /uri\n[foo]: /url \"title\"\n[*foo* bar]: /url \"title\"\n[baz]: /url2\n"
+
+[[case]]
+name = "images-commonmark"
+args = ["--commonmark"]
+stdin = "![foo](/url \"title\")\n\n![foo *bar*]\n\n![foo ![bar](/url)](/url2)\n\n![foo [bar](/url)](/url2)\n\n![foo *bar*][]\n\n![foo](train.jpg)\n\nMy ![foo bar](/path/to/train.jpg  \"title\"   )\n\n![foo](<url>)\n\n![](/url)\n\n![[foo]]\n\n\\![foo]\n\n!\\[foo]\n\n![a `b` <i>c</i> \\* &lt; **d**\ne  \nf](/x)\n\n![![a](u)](v)\n\n[foo *bar*]: train.jpg \"train & tracks\"\n[foo]: /url \"title\"\n"
+
+[[case]]
+name = "images-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "![foo](/url \"title\")\n\n![foo *bar*]\n\n![foo ![bar](/url)](/url2)\n\n![foo [bar](/url)](/url2)\n\n![foo *bar*][]\n\n![foo](train.jpg)\n\nMy ![foo bar](/path/to/train.jpg  \"title\"   )\n\n![foo](<url>)\n\n![](/url)\n\n![[foo]]\n\n\\![foo]\n\n!\\[foo]\n\n![a `b` <i>c</i> \\* &lt; **d**\ne  \nf](/x)\n\n![![a](u)](v)\n\n[foo *bar*]: train.jpg \"train & tracks\"\n[foo]: /url \"title\"\n"
+
+[[case]]
+name = "images-document"
+args = ["--html"]
+stdin = "![foo](/url \"title\")\n\n![foo *bar*]\n\n![foo ![bar](/url)](/url2)\n\n![foo [bar](/url)](/url2)\n\n![foo *bar*][]\n\n![foo](train.jpg)\n\nMy ![foo bar](/path/to/train.jpg  \"title\"   )\n\n![foo](<url>)\n\n![](/url)\n\n![[foo]]\n\n\\![foo]\n\n!\\[foo]\n\n![a `b` <i>c</i> \\* &lt; **d**\ne  \nf](/x)\n\n![![a](u)](v)\n\n[foo *bar*]: train.jpg \"train & tracks\"\n[foo]: /url \"title\"\n"
+
+[[case]]
+name = "images-ansi"
+stdin = "![foo](/url \"title\")\n\n![foo *bar*]\n\n![foo ![bar](/url)](/url2)\n\n![foo [bar](/url)](/url2)\n\n![foo *bar*][]\n\n![foo](train.jpg)\n\nMy ![foo bar](/path/to/train.jpg  \"title\"   )\n\n![foo](<url>)\n\n![](/url)\n\n![[foo]]\n\n\\![foo]\n\n!\\[foo]\n\n![a `b` <i>c</i> \\* &lt; **d**\ne  \nf](/x)\n\n![![a](u)](v)\n\n[foo *bar*]: train.jpg \"train & tracks\"\n[foo]: /url \"title\"\n"
+
+[[case]]
+name = "autolinks-commonmark"
+args = ["--commonmark"]
+stdin = "<http://foo.bar.baz>\n<https://foo.bar.baz/test?q=hello&id=22&boolean>\n<irc://foo.bar:2233/baz>\n<MAILTO:FOO@BAR.BAZ>\n<a+b+c:d>\n<made-up-scheme://foo,bar>\n<https://../>\n<localhost:5001/foo>\n<https://foo.bar/baz bim>\n<https://example.com/\\[\\>\n<foo@bar.example.com>\n<foo+special@Bar.baz-bar0.com>\n<foo\\+@bar.example.com>\n<>\n< https://foo.bar >\n<m:abc>\n<foo.bar.baz>\nhttps://example.com\nfoo@bar.example.com\n<https://>\n<http://a.b/&amp;c&quot;>\n"
+
+[[case]]
+name = "autolinks-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<http://foo.bar.baz>\n<https://foo.bar.baz/test?q=hello&id=22&boolean>\n<irc://foo.bar:2233/baz>\n<MAILTO:FOO@BAR.BAZ>\n<a+b+c:d>\n<made-up-scheme://foo,bar>\n<https://../>\n<localhost:5001/foo>\n<https://foo.bar/baz bim>\n<https://example.com/\\[\\>\n<foo@bar.example.com>\n<foo+special@Bar.baz-bar0.com>\n<foo\\+@bar.example.com>\n<>\n< https://foo.bar >\n<m:abc>\n<foo.bar.baz>\nhttps://example.com\nfoo@bar.example.com\n<https://>\n<http://a.b/&amp;c&quot;>\n"
+
+[[case]]
+name = "autolinks-document"
+args = ["--html"]
+stdin = "<http://foo.bar.baz>\n<https://foo.bar.baz/test?q=hello&id=22&boolean>\n<irc://foo.bar:2233/baz>\n<MAILTO:FOO@BAR.BAZ>\n<a+b+c:d>\n<made-up-scheme://foo,bar>\n<https://../>\n<localhost:5001/foo>\n<https://foo.bar/baz bim>\n<https://example.com/\\[\\>\n<foo@bar.example.com>\n<foo+special@Bar.baz-bar0.com>\n<foo\\+@bar.example.com>\n<>\n< https://foo.bar >\n<m:abc>\n<foo.bar.baz>\nhttps://example.com\nfoo@bar.example.com\n<https://>\n<http://a.b/&amp;c&quot;>\n"
+
+[[case]]
+name = "autolinks-ansi"
+stdin = "<http://foo.bar.baz>\n<https://foo.bar.baz/test?q=hello&id=22&boolean>\n<irc://foo.bar:2233/baz>\n<MAILTO:FOO@BAR.BAZ>\n<a+b+c:d>\n<made-up-scheme://foo,bar>\n<https://../>\n<localhost:5001/foo>\n<https://foo.bar/baz bim>\n<https://example.com/\\[\\>\n<foo@bar.example.com>\n<foo+special@Bar.baz-bar0.com>\n<foo\\+@bar.example.com>\n<>\n< https://foo.bar >\n<m:abc>\n<foo.bar.baz>\nhttps://example.com\nfoo@bar.example.com\n<https://>\n<http://a.b/&amp;c&quot;>\n"
+
+[[case]]
+name = "inline-html-commonmark"
+args = ["--commonmark"]
+stdin = "<a><bab><c2c>\n<a/><b2/>\n<a  /><b2\ndata=\"foo\" >\n<a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 />\nFoo <responsive-image src=\"foo.jpg\" />\n<33> <__>\n<a h*#ref=\"hi\">\n<a href=\"hi'> <a href=hi'>\n< a><\nfoo><bar/ >\n<foo bar=baz\nbim!bop />\n<a href='bar'title=title>\n</a></foo >\n</a href=\"foo\">\nfoo <!-- this is a --\ncomment - with hyphens -->\nfoo <!--> foo -->\nfoo <!---> foo -->\nfoo <?php echo $a; ?>\nfoo <!ELEMENT br EMPTY>\nfoo <![CDATA[>&<]]>\nfoo <a href=\"&ouml;\">\nfoo <a href=\"\\*\">\n<a href=\"\\\"\">\n"
+
+[[case]]
+name = "inline-html-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<a><bab><c2c>\n<a/><b2/>\n<a  /><b2\ndata=\"foo\" >\n<a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 />\nFoo <responsive-image src=\"foo.jpg\" />\n<33> <__>\n<a h*#ref=\"hi\">\n<a href=\"hi'> <a href=hi'>\n< a><\nfoo><bar/ >\n<foo bar=baz\nbim!bop />\n<a href='bar'title=title>\n</a></foo >\n</a href=\"foo\">\nfoo <!-- this is a --\ncomment - with hyphens -->\nfoo <!--> foo -->\nfoo <!---> foo -->\nfoo <?php echo $a; ?>\nfoo <!ELEMENT br EMPTY>\nfoo <![CDATA[>&<]]>\nfoo <a href=\"&ouml;\">\nfoo <a href=\"\\*\">\n<a href=\"\\\"\">\n"
+
+[[case]]
+name = "inline-html-document"
+args = ["--html"]
+stdin = "<a><bab><c2c>\n<a/><b2/>\n<a  /><b2\ndata=\"foo\" >\n<a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 />\nFoo <responsive-image src=\"foo.jpg\" />\n<33> <__>\n<a h*#ref=\"hi\">\n<a href=\"hi'> <a href=hi'>\n< a><\nfoo><bar/ >\n<foo bar=baz\nbim!bop />\n<a href='bar'title=title>\n</a></foo >\n</a href=\"foo\">\nfoo <!-- this is a --\ncomment - with hyphens -->\nfoo <!--> foo -->\nfoo <!---> foo -->\nfoo <?php echo $a; ?>\nfoo <!ELEMENT br EMPTY>\nfoo <![CDATA[>&<]]>\nfoo <a href=\"&ouml;\">\nfoo <a href=\"\\*\">\n<a href=\"\\\"\">\n"
+
+[[case]]
+name = "inline-html-ansi"
+stdin = "<a><bab><c2c>\n<a/><b2/>\n<a  /><b2\ndata=\"foo\" >\n<a foo=\"bar\" bam = 'baz <em>\"</em>'\n_boolean zoop:33=zoop:33 />\nFoo <responsive-image src=\"foo.jpg\" />\n<33> <__>\n<a h*#ref=\"hi\">\n<a href=\"hi'> <a href=hi'>\n< a><\nfoo><bar/ >\n<foo bar=baz\nbim!bop />\n<a href='bar'title=title>\n</a></foo >\n</a href=\"foo\">\nfoo <!-- this is a --\ncomment - with hyphens -->\nfoo <!--> foo -->\nfoo <!---> foo -->\nfoo <?php echo $a; ?>\nfoo <!ELEMENT br EMPTY>\nfoo <![CDATA[>&<]]>\nfoo <a href=\"&ouml;\">\nfoo <a href=\"\\*\">\n<a href=\"\\\"\">\n"
+
+[[case]]
+name = "line-breaks-commonmark"
+args = ["--commonmark"]
+stdin = "foo  \nbaz\n\nfoo\\\nbaz\n\nfoo       \nbaz\n\nfoo  \n     bar\n\n*foo  \nbar*\n\n`code  \nspan`\n\n`code\\\nspan`\n\n<a href=\"foo  \nbar\">\n\nfoo\\\n\nfoo  \n\n### foo\\\n\n### foo  \n\nfoo\nbaz\n\nfoo \n baz\n\nx&#32;&#32;\ny\n"
+
+[[case]]
+name = "line-breaks-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "foo  \nbaz\n\nfoo\\\nbaz\n\nfoo       \nbaz\n\nfoo  \n     bar\n\n*foo  \nbar*\n\n`code  \nspan`\n\n`code\\\nspan`\n\n<a href=\"foo  \nbar\">\n\nfoo\\\n\nfoo  \n\n### foo\\\n\n### foo  \n\nfoo\nbaz\n\nfoo \n baz\n\nx&#32;&#32;\ny\n"
+
+[[case]]
+name = "line-breaks-document"
+args = ["--html"]
+stdin = "foo  \nbaz\n\nfoo\\\nbaz\n\nfoo       \nbaz\n\nfoo  \n     bar\n\n*foo  \nbar*\n\n`code  \nspan`\n\n`code\\\nspan`\n\n<a href=\"foo  \nbar\">\n\nfoo\\\n\nfoo  \n\n### foo\\\n\n### foo  \n\nfoo\nbaz\n\nfoo \n baz\n\nx&#32;&#32;\ny\n"
+
+[[case]]
+name = "line-breaks-ansi"
+stdin = "foo  \nbaz\n\nfoo\\\nbaz\n\nfoo       \nbaz\n\nfoo  \n     bar\n\n*foo  \nbar*\n\n`code  \nspan`\n\n`code\\\nspan`\n\n<a href=\"foo  \nbar\">\n\nfoo\\\n\nfoo  \n\n### foo\\\n\n### foo  \n\nfoo\nbaz\n\nfoo \n baz\n\nx&#32;&#32;\ny\n"
+
+[[case]]
+name = "unicode-text-commonmark"
+args = ["--commonmark"]
+stdin = "hello $.;'there\n\nFoo χρῆν\n\nMultiple     spaces\n\n**あ**い **“引用”**です 漢*字*。*x*\n\n* a *\n\n*a*　*b*\n\n**€10** a**€10**\n"
+
+[[case]]
+name = "unicode-text-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "hello $.;'there\n\nFoo χρῆν\n\nMultiple     spaces\n\n**あ**い **“引用”**です 漢*字*。*x*\n\n* a *\n\n*a*　*b*\n\n**€10** a**€10**\n"
+
+[[case]]
+name = "unicode-text-document"
+args = ["--html"]
+stdin = "hello $.;'there\n\nFoo χρῆν\n\nMultiple     spaces\n\n**あ**い **“引用”**です 漢*字*。*x*\n\n* a *\n\n*a*　*b*\n\n**€10** a**€10**\n"
+
+[[case]]
+name = "unicode-text-ansi"
+stdin = "hello $.;'there\n\nFoo χρῆν\n\nMultiple     spaces\n\n**あ**い **“引用”**です 漢*字*。*x*\n\n* a *\n\n*a*　*b*\n\n**€10** a**€10**\n"
+
+[[case]]
+name = "tables-gfm"
+args = ["--gfm"]
+stdin = "| foo | bar |\n| --- | --- |\n| baz | bim |\n\n| abc | defghi |\n:-: | -----------:\nbar | baz\n\n| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n\n| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n\n| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n\n| abc | def |\n| --- |\n| bar |\n\n| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n\n| abc | def |\n| --- | --- |\n"
+
+[[case]]
+name = "tables-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "| foo | bar |\n| --- | --- |\n| baz | bim |\n\n| abc | defghi |\n:-: | -----------:\nbar | baz\n\n| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n\n| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n\n| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n\n| abc | def |\n| --- |\n| bar |\n\n| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n\n| abc | def |\n| --- | --- |\n"
+
+[[case]]
+name = "tables-document"
+args = ["--html"]
+stdin = "| foo | bar |\n| --- | --- |\n| baz | bim |\n\n| abc | defghi |\n:-: | -----------:\nbar | baz\n\n| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n\n| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n\n| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n\n| abc | def |\n| --- |\n| bar |\n\n| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n\n| abc | def |\n| --- | --- |\n"
+
+[[case]]
+name = "tables-ansi"
+stdin = "| foo | bar |\n| --- | --- |\n| baz | bim |\n\n| abc | defghi |\n:-: | -----------:\nbar | baz\n\n| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n\n| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n\n| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n\n| abc | def |\n| --- |\n| bar |\n\n| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n\n| abc | def |\n| --- | --- |\n"
+
+[[case]]
+name = "table-edges-gfm"
+args = ["--gfm"]
+stdin = "text\n| a | b |\n|:--|--:|\n| `x|y` | \\\\| |\n||\n|\n\n| a |\n| - |\n\na | b\n- | -\n\na|b\n:|-\n\n- | a | b |\n  | - | - |\n  | 1 | 2 |\n\n> | a |\n> | :-: |\n> | *q* |\n\n| a | b |\n|---|---|\n| [x](/y) | <b>z</b> |\n| www.a.b | ``a`b`` |\n    | c | d |\n# h\n"
+
+[[case]]
+name = "table-edges-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "text\n| a | b |\n|:--|--:|\n| `x|y` | \\\\| |\n||\n|\n\n| a |\n| - |\n\na | b\n- | -\n\na|b\n:|-\n\n- | a | b |\n  | - | - |\n  | 1 | 2 |\n\n> | a |\n> | :-: |\n> | *q* |\n\n| a | b |\n|---|---|\n| [x](/y) | <b>z</b> |\n| www.a.b | ``a`b`` |\n    | c | d |\n# h\n"
+
+[[case]]
+name = "table-edges-document"
+args = ["--html"]
+stdin = "text\n| a | b |\n|:--|--:|\n| `x|y` | \\\\| |\n||\n|\n\n| a |\n| - |\n\na | b\n- | -\n\na|b\n:|-\n\n- | a | b |\n  | - | - |\n  | 1 | 2 |\n\n> | a |\n> | :-: |\n> | *q* |\n\n| a | b |\n|---|---|\n| [x](/y) | <b>z</b> |\n| www.a.b | ``a`b`` |\n    | c | d |\n# h\n"
+
+[[case]]
+name = "table-edges-ansi"
+stdin = "text\n| a | b |\n|:--|--:|\n| `x|y` | \\\\| |\n||\n|\n\n| a |\n| - |\n\na | b\n- | -\n\na|b\n:|-\n\n- | a | b |\n  | - | - |\n  | 1 | 2 |\n\n> | a |\n> | :-: |\n> | *q* |\n\n| a | b |\n|---|---|\n| [x](/y) | <b>z</b> |\n| www.a.b | ``a`b`` |\n    | c | d |\n# h\n"
+
+[[case]]
+name = "table-wide-ragged-gfm"
+args = ["--gfm"]
+stdin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|b|c\n-|-|-\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n"
+
+[[case]]
+name = "table-wide-ragged-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|b|c\n-|-|-\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n"
+
+[[case]]
+name = "table-wide-ragged-document"
+args = ["--html"]
+stdin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|b|c\n-|-|-\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n"
+
+[[case]]
+name = "table-wide-ragged-ansi"
+stdin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|b|c\n-|-|-\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n"
+
+[[case]]
+name = "task-lists-gfm"
+args = ["--gfm"]
+stdin = "- [ ] foo\n- [x] bar\n- [X] baz\n- [ ]\n- [ ]no\n- [y] no\n\n1. [x] foo\n   - [ ] bar\n\n[ ] not in a list\n\n- [ ]\tx\n\n- a\n\n  [x] second paragraph\n\n- [x] loose\n\n- [ ] loose\n"
+
+[[case]]
+name = "task-lists-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "- [ ] foo\n- [x] bar\n- [X] baz\n- [ ]\n- [ ]no\n- [y] no\n\n1. [x] foo\n   - [ ] bar\n\n[ ] not in a list\n\n- [ ]\tx\n\n- a\n\n  [x] second paragraph\n\n- [x] loose\n\n- [ ] loose\n"
+
+[[case]]
+name = "task-lists-document"
+args = ["--html"]
+stdin = "- [ ] foo\n- [x] bar\n- [X] baz\n- [ ]\n- [ ]no\n- [y] no\n\n1. [x] foo\n   - [ ] bar\n\n[ ] not in a list\n\n- [ ]\tx\n\n- a\n\n  [x] second paragraph\n\n- [x] loose\n\n- [ ] loose\n"
+
+[[case]]
+name = "task-lists-ansi"
+stdin = "- [ ] foo\n- [x] bar\n- [X] baz\n- [ ]\n- [ ]no\n- [y] no\n\n1. [x] foo\n   - [ ] bar\n\n[ ] not in a list\n\n- [ ]\tx\n\n- a\n\n  [x] second paragraph\n\n- [x] loose\n\n- [ ] loose\n"
+
+[[case]]
+name = "strikethrough-gfm"
+args = ["--gfm"]
+stdin = "~~Hi~~ Hello, ~there~ world!\n\nThis ~~has a\n\nnew paragraph~~.\n\nThis will ~~~not~~~ strike.\n\n~~a ~b~ c~~ ~~~~d~~~~ ~e~~\n\n~~*a*~~ *~~b~~*\n"
+
+[[case]]
+name = "strikethrough-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "~~Hi~~ Hello, ~there~ world!\n\nThis ~~has a\n\nnew paragraph~~.\n\nThis will ~~~not~~~ strike.\n\n~~a ~b~ c~~ ~~~~d~~~~ ~e~~\n\n~~*a*~~ *~~b~~*\n"
+
+[[case]]
+name = "strikethrough-document"
+args = ["--html"]
+stdin = "~~Hi~~ Hello, ~there~ world!\n\nThis ~~has a\n\nnew paragraph~~.\n\nThis will ~~~not~~~ strike.\n\n~~a ~b~ c~~ ~~~~d~~~~ ~e~~\n\n~~*a*~~ *~~b~~*\n"
+
+[[case]]
+name = "strikethrough-ansi"
+stdin = "~~Hi~~ Hello, ~there~ world!\n\nThis ~~has a\n\nnew paragraph~~.\n\nThis will ~~~not~~~ strike.\n\n~~a ~b~ c~~ ~~~~d~~~~ ~e~~\n\n~~*a*~~ *~~b~~*\n"
+
+[[case]]
+name = "extended-autolinks-gfm"
+args = ["--gfm"]
+stdin = "www.commonmark.org\n\nVisit www.commonmark.org/help for more.\n\nVisit www.commonmark.org.\n\nwww.google.com/search?q=Markup+(business)\n\nwww.google.com/search?q=Markup+(business)))\n\n(www.google.com/search?q=Markup+(business))\n\nwww.google.com/search?q=(business))+ok\n\nwww.google.com/search?q=commonmark&hl=en\n\nwww.google.com/search?q=commonmark&hl;\n\nwww.commonmark.org/he<lp\n\nhttp://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n\nftp://a.b.c xhttp://no.x\n\nwww.a_b.c www.a.b_ _www.a.b_\n\nhttps://intranet/x \"https://q.r\"\n"
+
+[[case]]
+name = "extended-autolinks-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "www.commonmark.org\n\nVisit www.commonmark.org/help for more.\n\nVisit www.commonmark.org.\n\nwww.google.com/search?q=Markup+(business)\n\nwww.google.com/search?q=Markup+(business)))\n\n(www.google.com/search?q=Markup+(business))\n\nwww.google.com/search?q=(business))+ok\n\nwww.google.com/search?q=commonmark&hl=en\n\nwww.google.com/search?q=commonmark&hl;\n\nwww.commonmark.org/he<lp\n\nhttp://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n\nftp://a.b.c xhttp://no.x\n\nwww.a_b.c www.a.b_ _www.a.b_\n\nhttps://intranet/x \"https://q.r\"\n"
+
+[[case]]
+name = "extended-autolinks-document"
+args = ["--html"]
+stdin = "www.commonmark.org\n\nVisit www.commonmark.org/help for more.\n\nVisit www.commonmark.org.\n\nwww.google.com/search?q=Markup+(business)\n\nwww.google.com/search?q=Markup+(business)))\n\n(www.google.com/search?q=Markup+(business))\n\nwww.google.com/search?q=(business))+ok\n\nwww.google.com/search?q=commonmark&hl=en\n\nwww.google.com/search?q=commonmark&hl;\n\nwww.commonmark.org/he<lp\n\nhttp://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n\nftp://a.b.c xhttp://no.x\n\nwww.a_b.c www.a.b_ _www.a.b_\n\nhttps://intranet/x \"https://q.r\"\n"
+
+[[case]]
+name = "extended-autolinks-ansi"
+stdin = "www.commonmark.org\n\nVisit www.commonmark.org/help for more.\n\nVisit www.commonmark.org.\n\nwww.google.com/search?q=Markup+(business)\n\nwww.google.com/search?q=Markup+(business)))\n\n(www.google.com/search?q=Markup+(business))\n\nwww.google.com/search?q=(business))+ok\n\nwww.google.com/search?q=commonmark&hl=en\n\nwww.google.com/search?q=commonmark&hl;\n\nwww.commonmark.org/he<lp\n\nhttp://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n\nftp://a.b.c xhttp://no.x\n\nwww.a_b.c www.a.b_ _www.a.b_\n\nhttps://intranet/x \"https://q.r\"\n"
+
+[[case]]
+name = "extended-emails-gfm"
+args = ["--gfm"]
+stdin = "foo@bar.baz\n\nhello@mail+xyz.example isn't valid, but hello+xyz@mail.example is.\n\na.b-c_d@a.b\n\na.b-c_d@a.b.\n\na.b-c_d@a.b-\n\na.b-c_d@a.b_\n\nmailto:foo@bar.baz\n\nmailto:a.b-c_d@a.b.\n\nmailto:a.b-c_d@a.b/\n\nnotmailto:a@b.c\n\nxmpp:foo@bar.baz\n\nxmpp:foo@bar.baz/txt@bin.com\n\nxmpp:foo@bar.baz/txt/bin\n"
+
+[[case]]
+name = "extended-emails-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "foo@bar.baz\n\nhello@mail+xyz.example isn't valid, but hello+xyz@mail.example is.\n\na.b-c_d@a.b\n\na.b-c_d@a.b.\n\na.b-c_d@a.b-\n\na.b-c_d@a.b_\n\nmailto:foo@bar.baz\n\nmailto:a.b-c_d@a.b.\n\nmailto:a.b-c_d@a.b/\n\nnotmailto:a@b.c\n\nxmpp:foo@bar.baz\n\nxmpp:foo@bar.baz/txt@bin.com\n\nxmpp:foo@bar.baz/txt/bin\n"
+
+[[case]]
+name = "extended-emails-document"
+args = ["--html"]
+stdin = "foo@bar.baz\n\nhello@mail+xyz.example isn't valid, but hello+xyz@mail.example is.\n\na.b-c_d@a.b\n\na.b-c_d@a.b.\n\na.b-c_d@a.b-\n\na.b-c_d@a.b_\n\nmailto:foo@bar.baz\n\nmailto:a.b-c_d@a.b.\n\nmailto:a.b-c_d@a.b/\n\nnotmailto:a@b.c\n\nxmpp:foo@bar.baz\n\nxmpp:foo@bar.baz/txt@bin.com\n\nxmpp:foo@bar.baz/txt/bin\n"
+
+[[case]]
+name = "extended-emails-ansi"
+stdin = "foo@bar.baz\n\nhello@mail+xyz.example isn't valid, but hello+xyz@mail.example is.\n\na.b-c_d@a.b\n\na.b-c_d@a.b.\n\na.b-c_d@a.b-\n\na.b-c_d@a.b_\n\nmailto:foo@bar.baz\n\nmailto:a.b-c_d@a.b.\n\nmailto:a.b-c_d@a.b/\n\nnotmailto:a@b.c\n\nxmpp:foo@bar.baz\n\nxmpp:foo@bar.baz/txt@bin.com\n\nxmpp:foo@bar.baz/txt/bin\n"
+
+[[case]]
+name = "autolinks-in-context-gfm"
+args = ["--gfm"]
+stdin = "[www.a.b](/x) `www.a.b` [x https://a.b/c y](/z) [www.a.b\n\n**www.a.b** https://a.b/*c* <b>www.a.b</b>\n\n![www.a.b](/i)\n"
+
+[[case]]
+name = "autolinks-in-context-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "[www.a.b](/x) `www.a.b` [x https://a.b/c y](/z) [www.a.b\n\n**www.a.b** https://a.b/*c* <b>www.a.b</b>\n\n![www.a.b](/i)\n"
+
+[[case]]
+name = "autolinks-in-context-document"
+args = ["--html"]
+stdin = "[www.a.b](/x) `www.a.b` [x https://a.b/c y](/z) [www.a.b\n\n**www.a.b** https://a.b/*c* <b>www.a.b</b>\n\n![www.a.b](/i)\n"
+
+[[case]]
+name = "autolinks-in-context-ansi"
+stdin = "[www.a.b](/x) `www.a.b` [x https://a.b/c y](/z) [www.a.b\n\n**www.a.b** https://a.b/*c* <b>www.a.b</b>\n\n![www.a.b](/i)\n"
+
+[[case]]
+name = "tag-filter-gfm"
+args = ["--gfm"]
+stdin = "<strong> <title> <style> <em>\n\n<blockquote>\n  <xmp> is disallowed.  <XMP> is also disallowed.\n</blockquote>\n\nx <iframe src=\"y\"></iframe> <noembed> <noframes> <plaintext> <script>a</script> <textarea/> <scriptx> <titles>\n"
+
+[[case]]
+name = "tag-filter-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "<strong> <title> <style> <em>\n\n<blockquote>\n  <xmp> is disallowed.  <XMP> is also disallowed.\n</blockquote>\n\nx <iframe src=\"y\"></iframe> <noembed> <noframes> <plaintext> <script>a</script> <textarea/> <scriptx> <titles>\n"
+
+[[case]]
+name = "tag-filter-document"
+args = ["--html"]
+stdin = "<strong> <title> <style> <em>\n\n<blockquote>\n  <xmp> is disallowed.  <XMP> is also disallowed.\n</blockquote>\n\nx <iframe src=\"y\"></iframe> <noembed> <noframes> <plaintext> <script>a</script> <textarea/> <scriptx> <titles>\n"
+
+[[case]]
+name = "tag-filter-ansi"
+stdin = "<strong> <title> <style> <em>\n\n<blockquote>\n  <xmp> is disallowed.  <XMP> is also disallowed.\n</blockquote>\n\nx <iframe src=\"y\"></iframe> <noembed> <noframes> <plaintext> <script>a</script> <textarea/> <scriptx> <titles>\n"
+
+[[case]]
+name = "nested-strong-gfm"
+args = ["--gfm"]
+stdin = "**a **b** c** __**x**__ **[**y**](/z)** ****w****\n"
+
+[[case]]
+name = "nested-strong-gfm-unsafe"
+args = ["--gfm", "--unsafe-html"]
+stdin = "**a **b** c** __**x**__ **[**y**](/z)** ****w****\n"
+
+[[case]]
+name = "nested-strong-document"
+args = ["--html"]
+stdin = "**a **b** c** __**x**__ **[**y**](/z)** ****w****\n"
+
+[[case]]
+name = "nested-strong-ansi"
+stdin = "**a **b** c** __**x**__ **[**y**](/z)** ****w****\n"
+
+[[case]]
+name = "gfm-ansi"
+args = ["--gfm", "--ansi"]
+stdin = "| foo | bar |\n| --- | --- |\n| baz | bim |\n\n| abc | defghi |\n:-: | -----------:\nbar | baz\n\n| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n\n| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n\n| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n\n| abc | def |\n| --- |\n| bar |\n\n| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n\n| abc | def |\n| --- | --- |\n\nwww.commonmark.org\n\nVisit www.commonmark.org/help for more.\n\nVisit www.commonmark.org.\n\nwww.google.com/search?q=Markup+(business)\n\nwww.google.com/search?q=Markup+(business)))\n\n(www.google.com/search?q=Markup+(business))\n\nwww.google.com/search?q=(business))+ok\n\nwww.google.com/search?q=commonmark&hl=en\n\nwww.google.com/search?q=commonmark&hl;\n\nwww.commonmark.org/he<lp\n\nhttp://commonmark.org\n\n(Visit https://encrypted.google.com/search?q=Markup+(business))\n\nftp://a.b.c xhttp://no.x\n\nwww.a_b.c www.a.b_ _www.a.b_\n\nhttps://intranet/x \"https://q.r\"\n"
+
+[[case]]
+name = "commonmark-ansi"
+args = ["--commonmark", "--ansi"]
+stdin = "| foo | bar |\n| --- | --- |\n| baz | bim |\n\n| abc | defghi |\n:-: | -----------:\nbar | baz\n\n| f\\|oo  |\n| ------ |\n| b `\\|` az |\n| b **\\|** im |\n\n| abc | def |\n| --- | --- |\n| bar | baz |\n> bar\n\n| abc | def |\n| --- | --- |\n| bar | baz |\nbar\n\nbar\n\n| abc | def |\n| --- |\n| bar |\n\n| abc | def |\n| --- | --- |\n| bar |\n| bar | baz | boo |\n\n| abc | def |\n| --- | --- |\n\n- [ ] foo\n- [x] bar\n- [X] baz\n- [ ]\n- [ ]no\n- [y] no\n\n1. [x] foo\n   - [ ] bar\n\n[ ] not in a list\n\n- [ ]\tx\n\n- a\n\n  [x] second paragraph\n\n- [x] loose\n\n- [ ] loose\n"
+
+[[case]]
+name = "url-policy-links-document"
+args = ["--html"]
+stdin = "[l0](javascript:alert(1)) ![i0](javascript:alert(1) \"t0\")\n\n[l1](JaVaScRiPt:alert(1)) ![i1](JaVaScRiPt:alert(1) \"t1\")\n\n[l2](javascript&colon;alert(1)) ![i2](javascript&colon;alert(1) \"t2\")\n\n[l3](java&#10;script:alert(1)) ![i3](java&#10;script:alert(1) \"t3\")\n\n[l4](java&#0;script:x) ![i4](java&#0;script:x \"t4\")\n\n[l5](&#106;avascript:x) ![i5](&#106;avascript:x \"t5\")\n\n[l6](\\javascript:x) ![i6](\\javascript:x \"t6\")\n\n[l7](j\\avascript:x) ![i7](j\\avascript:x \"t7\")\n\n[l8](data:text/html,<b>) ![i8](data:text/html,<b> \"t8\")\n\n[l9](vbscript:x) ![i9](vbscript:x \"t9\")\n\n[l10](file:///etc/passwd) ![i10](file:///etc/passwd \"t10\")\n\n[l11](ftp://x/y) ![i11](ftp://x/y \"t11\")\n\n[l12](http:x) ![i12](http:x \"t12\")\n\n[l13](HTTPS://X/) ![i13](HTTPS://X/ \"t13\")\n\n[l14](mailto:a@b) ![i14](mailto:a@b \"t14\")\n\n[l15](//host/p) ![i15](//host/p \"t15\")\n\n[l16](/a:b) ![i16](/a:b \"t16\")\n\n[l17](a/b:c) ![i17](a/b:c \"t17\")\n\n[l18](?q=a:b) ![i18](?q=a:b \"t18\")\n\n[l19](#f:g) ![i19](#f:g \"t19\")\n\n[l20](1a:b) ![i20](1a:b \"t20\")\n\n[l21](a.b:c) ![i21](a.b:c \"t21\")\n\n[l22](x+y:z) ![i22](x+y:z \"t22\")\n\n[l23](tel:1) ![i23](tel:1 \"t23\")\n\n[l24](<java script:x>) ![i24](<java script:x> \"t24\")\n\n[l25](<\tjavascript:x>) ![i25](<\tjavascript:x> \"t25\")\n\n[l26](é:x) ![i26](é:x \"t26\")\n\n[l27](http&#58;//a.b) ![i27](http&#58;//a.b \"t27\")\n\n[l28](%6Aavascript:x) ![i28](%6Aavascript:x \"t28\")\n\n[l29](a&b\"c'd<e>f) ![i29](a&b\"c'd<e>f \"t29\")\n\n[l30](`{}[]^|) ![i30](`{}[]^| \"t30\")\n\n[l31](a%20b%zz) ![i31](a%20b%zz \"t31\")\n"
+
+[[case]]
+name = "url-policy-autolinks-document"
+args = ["--html"]
+stdin = "<javascript:alert(1)>\n\n<data:x>\n\n<FTP://a>\n\n<x-y:z>\n\n<https://a.b/?q=\"'&c>\n\n<http://é.x/ü>\n\n[r] ![r] [s]\n\n[r]: javascript:x \"t\"\n[s]: java&Tab;script:x\n"
+
+[[case]]
+name = "url-policy-links-unsafe-document"
+args = ["--html", "--unsafe-html"]
+stdin = "[l0](javascript:alert(1)) ![i0](javascript:alert(1) \"t0\")\n\n[l1](JaVaScRiPt:alert(1)) ![i1](JaVaScRiPt:alert(1) \"t1\")\n\n[l2](javascript&colon;alert(1)) ![i2](javascript&colon;alert(1) \"t2\")\n\n[l3](java&#10;script:alert(1)) ![i3](java&#10;script:alert(1) \"t3\")\n\n[l4](java&#0;script:x) ![i4](java&#0;script:x \"t4\")\n\n[l5](&#106;avascript:x) ![i5](&#106;avascript:x \"t5\")\n\n[l6](\\javascript:x) ![i6](\\javascript:x \"t6\")\n\n[l7](j\\avascript:x) ![i7](j\\avascript:x \"t7\")\n\n[l8](data:text/html,<b>) ![i8](data:text/html,<b> \"t8\")\n\n[l9](vbscript:x) ![i9](vbscript:x \"t9\")\n\n[l10](file:///etc/passwd) ![i10](file:///etc/passwd \"t10\")\n\n[l11](ftp://x/y) ![i11](ftp://x/y \"t11\")\n\n[l12](http:x) ![i12](http:x \"t12\")\n\n[l13](HTTPS://X/) ![i13](HTTPS://X/ \"t13\")\n\n[l14](mailto:a@b) ![i14](mailto:a@b \"t14\")\n\n[l15](//host/p) ![i15](//host/p \"t15\")\n\n[l16](/a:b) ![i16](/a:b \"t16\")\n\n[l17](a/b:c) ![i17](a/b:c \"t17\")\n\n[l18](?q=a:b) ![i18](?q=a:b \"t18\")\n\n[l19](#f:g) ![i19](#f:g \"t19\")\n\n[l20](1a:b) ![i20](1a:b \"t20\")\n\n[l21](a.b:c) ![i21](a.b:c \"t21\")\n\n[l22](x+y:z) ![i22](x+y:z \"t22\")\n\n[l23](tel:1) ![i23](tel:1 \"t23\")\n\n[l24](<java script:x>) ![i24](<java script:x> \"t24\")\n\n[l25](<\tjavascript:x>) ![i25](<\tjavascript:x> \"t25\")\n\n[l26](é:x) ![i26](é:x \"t26\")\n\n[l27](http&#58;//a.b) ![i27](http&#58;//a.b \"t27\")\n\n[l28](%6Aavascript:x) ![i28](%6Aavascript:x \"t28\")\n\n[l29](a&b\"c'd<e>f) ![i29](a&b\"c'd<e>f \"t29\")\n\n[l30](`{}[]^|) ![i30](`{}[]^| \"t30\")\n\n[l31](a%20b%zz) ![i31](a%20b%zz \"t31\")\n"
+
+[[case]]
+name = "url-policy-autolinks-unsafe-document"
+args = ["--html", "--unsafe-html"]
+stdin = "<javascript:alert(1)>\n\n<data:x>\n\n<FTP://a>\n\n<x-y:z>\n\n<https://a.b/?q=\"'&c>\n\n<http://é.x/ü>\n\n[r] ![r] [s]\n\n[r]: javascript:x \"t\"\n[s]: java&Tab;script:x\n"
+
+[[case]]
+name = "url-policy-links-commonmark"
+args = ["--commonmark"]
+stdin = "[l0](javascript:alert(1)) ![i0](javascript:alert(1) \"t0\")\n\n[l1](JaVaScRiPt:alert(1)) ![i1](JaVaScRiPt:alert(1) \"t1\")\n\n[l2](javascript&colon;alert(1)) ![i2](javascript&colon;alert(1) \"t2\")\n\n[l3](java&#10;script:alert(1)) ![i3](java&#10;script:alert(1) \"t3\")\n\n[l4](java&#0;script:x) ![i4](java&#0;script:x \"t4\")\n\n[l5](&#106;avascript:x) ![i5](&#106;avascript:x \"t5\")\n\n[l6](\\javascript:x) ![i6](\\javascript:x \"t6\")\n\n[l7](j\\avascript:x) ![i7](j\\avascript:x \"t7\")\n\n[l8](data:text/html,<b>) ![i8](data:text/html,<b> \"t8\")\n\n[l9](vbscript:x) ![i9](vbscript:x \"t9\")\n\n[l10](file:///etc/passwd) ![i10](file:///etc/passwd \"t10\")\n\n[l11](ftp://x/y) ![i11](ftp://x/y \"t11\")\n\n[l12](http:x) ![i12](http:x \"t12\")\n\n[l13](HTTPS://X/) ![i13](HTTPS://X/ \"t13\")\n\n[l14](mailto:a@b) ![i14](mailto:a@b \"t14\")\n\n[l15](//host/p) ![i15](//host/p \"t15\")\n\n[l16](/a:b) ![i16](/a:b \"t16\")\n\n[l17](a/b:c) ![i17](a/b:c \"t17\")\n\n[l18](?q=a:b) ![i18](?q=a:b \"t18\")\n\n[l19](#f:g) ![i19](#f:g \"t19\")\n\n[l20](1a:b) ![i20](1a:b \"t20\")\n\n[l21](a.b:c) ![i21](a.b:c \"t21\")\n\n[l22](x+y:z) ![i22](x+y:z \"t22\")\n\n[l23](tel:1) ![i23](tel:1 \"t23\")\n\n[l24](<java script:x>) ![i24](<java script:x> \"t24\")\n\n[l25](<\tjavascript:x>) ![i25](<\tjavascript:x> \"t25\")\n\n[l26](é:x) ![i26](é:x \"t26\")\n\n[l27](http&#58;//a.b) ![i27](http&#58;//a.b \"t27\")\n\n[l28](%6Aavascript:x) ![i28](%6Aavascript:x \"t28\")\n\n[l29](a&b\"c'd<e>f) ![i29](a&b\"c'd<e>f \"t29\")\n\n[l30](`{}[]^|) ![i30](`{}[]^| \"t30\")\n\n[l31](a%20b%zz) ![i31](a%20b%zz \"t31\")\n"
+
+[[case]]
+name = "url-policy-autolinks-commonmark"
+args = ["--commonmark"]
+stdin = "<javascript:alert(1)>\n\n<data:x>\n\n<FTP://a>\n\n<x-y:z>\n\n<https://a.b/?q=\"'&c>\n\n<http://é.x/ü>\n\n[r] ![r] [s]\n\n[r]: javascript:x \"t\"\n[s]: java&Tab;script:x\n"
+
+[[case]]
+name = "url-policy-links-unsafe-commonmark"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "[l0](javascript:alert(1)) ![i0](javascript:alert(1) \"t0\")\n\n[l1](JaVaScRiPt:alert(1)) ![i1](JaVaScRiPt:alert(1) \"t1\")\n\n[l2](javascript&colon;alert(1)) ![i2](javascript&colon;alert(1) \"t2\")\n\n[l3](java&#10;script:alert(1)) ![i3](java&#10;script:alert(1) \"t3\")\n\n[l4](java&#0;script:x) ![i4](java&#0;script:x \"t4\")\n\n[l5](&#106;avascript:x) ![i5](&#106;avascript:x \"t5\")\n\n[l6](\\javascript:x) ![i6](\\javascript:x \"t6\")\n\n[l7](j\\avascript:x) ![i7](j\\avascript:x \"t7\")\n\n[l8](data:text/html,<b>) ![i8](data:text/html,<b> \"t8\")\n\n[l9](vbscript:x) ![i9](vbscript:x \"t9\")\n\n[l10](file:///etc/passwd) ![i10](file:///etc/passwd \"t10\")\n\n[l11](ftp://x/y) ![i11](ftp://x/y \"t11\")\n\n[l12](http:x) ![i12](http:x \"t12\")\n\n[l13](HTTPS://X/) ![i13](HTTPS://X/ \"t13\")\n\n[l14](mailto:a@b) ![i14](mailto:a@b \"t14\")\n\n[l15](//host/p) ![i15](//host/p \"t15\")\n\n[l16](/a:b) ![i16](/a:b \"t16\")\n\n[l17](a/b:c) ![i17](a/b:c \"t17\")\n\n[l18](?q=a:b) ![i18](?q=a:b \"t18\")\n\n[l19](#f:g) ![i19](#f:g \"t19\")\n\n[l20](1a:b) ![i20](1a:b \"t20\")\n\n[l21](a.b:c) ![i21](a.b:c \"t21\")\n\n[l22](x+y:z) ![i22](x+y:z \"t22\")\n\n[l23](tel:1) ![i23](tel:1 \"t23\")\n\n[l24](<java script:x>) ![i24](<java script:x> \"t24\")\n\n[l25](<\tjavascript:x>) ![i25](<\tjavascript:x> \"t25\")\n\n[l26](é:x) ![i26](é:x \"t26\")\n\n[l27](http&#58;//a.b) ![i27](http&#58;//a.b \"t27\")\n\n[l28](%6Aavascript:x) ![i28](%6Aavascript:x \"t28\")\n\n[l29](a&b\"c'd<e>f) ![i29](a&b\"c'd<e>f \"t29\")\n\n[l30](`{}[]^|) ![i30](`{}[]^| \"t30\")\n\n[l31](a%20b%zz) ![i31](a%20b%zz \"t31\")\n"
+
+[[case]]
+name = "url-policy-autolinks-unsafe-commonmark"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<javascript:alert(1)>\n\n<data:x>\n\n<FTP://a>\n\n<x-y:z>\n\n<https://a.b/?q=\"'&c>\n\n<http://é.x/ü>\n\n[r] ![r] [s]\n\n[r]: javascript:x \"t\"\n[s]: java&Tab;script:x\n"
+
+[[case]]
+name = "url-policy-links-gfm"
+args = ["--gfm"]
+stdin = "[l0](javascript:alert(1)) ![i0](javascript:alert(1) \"t0\")\n\n[l1](JaVaScRiPt:alert(1)) ![i1](JaVaScRiPt:alert(1) \"t1\")\n\n[l2](javascript&colon;alert(1)) ![i2](javascript&colon;alert(1) \"t2\")\n\n[l3](java&#10;script:alert(1)) ![i3](java&#10;script:alert(1) \"t3\")\n\n[l4](java&#0;script:x) ![i4](java&#0;script:x \"t4\")\n\n[l5](&#106;avascript:x) ![i5](&#106;avascript:x \"t5\")\n\n[l6](\\javascript:x) ![i6](\\javascript:x \"t6\")\n\n[l7](j\\avascript:x) ![i7](j\\avascript:x \"t7\")\n\n[l8](data:text/html,<b>) ![i8](data:text/html,<b> \"t8\")\n\n[l9](vbscript:x) ![i9](vbscript:x \"t9\")\n\n[l10](file:///etc/passwd) ![i10](file:///etc/passwd \"t10\")\n\n[l11](ftp://x/y) ![i11](ftp://x/y \"t11\")\n\n[l12](http:x) ![i12](http:x \"t12\")\n\n[l13](HTTPS://X/) ![i13](HTTPS://X/ \"t13\")\n\n[l14](mailto:a@b) ![i14](mailto:a@b \"t14\")\n\n[l15](//host/p) ![i15](//host/p \"t15\")\n\n[l16](/a:b) ![i16](/a:b \"t16\")\n\n[l17](a/b:c) ![i17](a/b:c \"t17\")\n\n[l18](?q=a:b) ![i18](?q=a:b \"t18\")\n\n[l19](#f:g) ![i19](#f:g \"t19\")\n\n[l20](1a:b) ![i20](1a:b \"t20\")\n\n[l21](a.b:c) ![i21](a.b:c \"t21\")\n\n[l22](x+y:z) ![i22](x+y:z \"t22\")\n\n[l23](tel:1) ![i23](tel:1 \"t23\")\n\n[l24](<java script:x>) ![i24](<java script:x> \"t24\")\n\n[l25](<\tjavascript:x>) ![i25](<\tjavascript:x> \"t25\")\n\n[l26](é:x) ![i26](é:x \"t26\")\n\n[l27](http&#58;//a.b) ![i27](http&#58;//a.b \"t27\")\n\n[l28](%6Aavascript:x) ![i28](%6Aavascript:x \"t28\")\n\n[l29](a&b\"c'd<e>f) ![i29](a&b\"c'd<e>f \"t29\")\n\n[l30](`{}[]^|) ![i30](`{}[]^| \"t30\")\n\n[l31](a%20b%zz) ![i31](a%20b%zz \"t31\")\n"
+
+[[case]]
+name = "url-policy-autolinks-gfm"
+args = ["--gfm"]
+stdin = "<javascript:alert(1)>\n\n<data:x>\n\n<FTP://a>\n\n<x-y:z>\n\n<https://a.b/?q=\"'&c>\n\n<http://é.x/ü>\n\n[r] ![r] [s]\n\n[r]: javascript:x \"t\"\n[s]: java&Tab;script:x\n"
+
+[[case]]
+name = "url-policy-links-unsafe-gfm"
+args = ["--gfm", "--unsafe-html"]
+stdin = "[l0](javascript:alert(1)) ![i0](javascript:alert(1) \"t0\")\n\n[l1](JaVaScRiPt:alert(1)) ![i1](JaVaScRiPt:alert(1) \"t1\")\n\n[l2](javascript&colon;alert(1)) ![i2](javascript&colon;alert(1) \"t2\")\n\n[l3](java&#10;script:alert(1)) ![i3](java&#10;script:alert(1) \"t3\")\n\n[l4](java&#0;script:x) ![i4](java&#0;script:x \"t4\")\n\n[l5](&#106;avascript:x) ![i5](&#106;avascript:x \"t5\")\n\n[l6](\\javascript:x) ![i6](\\javascript:x \"t6\")\n\n[l7](j\\avascript:x) ![i7](j\\avascript:x \"t7\")\n\n[l8](data:text/html,<b>) ![i8](data:text/html,<b> \"t8\")\n\n[l9](vbscript:x) ![i9](vbscript:x \"t9\")\n\n[l10](file:///etc/passwd) ![i10](file:///etc/passwd \"t10\")\n\n[l11](ftp://x/y) ![i11](ftp://x/y \"t11\")\n\n[l12](http:x) ![i12](http:x \"t12\")\n\n[l13](HTTPS://X/) ![i13](HTTPS://X/ \"t13\")\n\n[l14](mailto:a@b) ![i14](mailto:a@b \"t14\")\n\n[l15](//host/p) ![i15](//host/p \"t15\")\n\n[l16](/a:b) ![i16](/a:b \"t16\")\n\n[l17](a/b:c) ![i17](a/b:c \"t17\")\n\n[l18](?q=a:b) ![i18](?q=a:b \"t18\")\n\n[l19](#f:g) ![i19](#f:g \"t19\")\n\n[l20](1a:b) ![i20](1a:b \"t20\")\n\n[l21](a.b:c) ![i21](a.b:c \"t21\")\n\n[l22](x+y:z) ![i22](x+y:z \"t22\")\n\n[l23](tel:1) ![i23](tel:1 \"t23\")\n\n[l24](<java script:x>) ![i24](<java script:x> \"t24\")\n\n[l25](<\tjavascript:x>) ![i25](<\tjavascript:x> \"t25\")\n\n[l26](é:x) ![i26](é:x \"t26\")\n\n[l27](http&#58;//a.b) ![i27](http&#58;//a.b \"t27\")\n\n[l28](%6Aavascript:x) ![i28](%6Aavascript:x \"t28\")\n\n[l29](a&b\"c'd<e>f) ![i29](a&b\"c'd<e>f \"t29\")\n\n[l30](`{}[]^|) ![i30](`{}[]^| \"t30\")\n\n[l31](a%20b%zz) ![i31](a%20b%zz \"t31\")\n"
+
+[[case]]
+name = "url-policy-autolinks-unsafe-gfm"
+args = ["--gfm", "--unsafe-html"]
+stdin = "<javascript:alert(1)>\n\n<data:x>\n\n<FTP://a>\n\n<x-y:z>\n\n<https://a.b/?q=\"'&c>\n\n<http://é.x/ü>\n\n[r] ![r] [s]\n\n[r]: javascript:x \"t\"\n[s]: java&Tab;script:x\n"
+
+[[case]]
+name = "url-policy-links-ansi"
+stdin = "[l0](javascript:alert(1)) ![i0](javascript:alert(1) \"t0\")\n\n[l1](JaVaScRiPt:alert(1)) ![i1](JaVaScRiPt:alert(1) \"t1\")\n\n[l2](javascript&colon;alert(1)) ![i2](javascript&colon;alert(1) \"t2\")\n\n[l3](java&#10;script:alert(1)) ![i3](java&#10;script:alert(1) \"t3\")\n\n[l4](java&#0;script:x) ![i4](java&#0;script:x \"t4\")\n\n[l5](&#106;avascript:x) ![i5](&#106;avascript:x \"t5\")\n\n[l6](\\javascript:x) ![i6](\\javascript:x \"t6\")\n\n[l7](j\\avascript:x) ![i7](j\\avascript:x \"t7\")\n\n[l8](data:text/html,<b>) ![i8](data:text/html,<b> \"t8\")\n\n[l9](vbscript:x) ![i9](vbscript:x \"t9\")\n\n[l10](file:///etc/passwd) ![i10](file:///etc/passwd \"t10\")\n\n[l11](ftp://x/y) ![i11](ftp://x/y \"t11\")\n\n[l12](http:x) ![i12](http:x \"t12\")\n\n[l13](HTTPS://X/) ![i13](HTTPS://X/ \"t13\")\n\n[l14](mailto:a@b) ![i14](mailto:a@b \"t14\")\n\n[l15](//host/p) ![i15](//host/p \"t15\")\n\n[l16](/a:b) ![i16](/a:b \"t16\")\n\n[l17](a/b:c) ![i17](a/b:c \"t17\")\n\n[l18](?q=a:b) ![i18](?q=a:b \"t18\")\n\n[l19](#f:g) ![i19](#f:g \"t19\")\n\n[l20](1a:b) ![i20](1a:b \"t20\")\n\n[l21](a.b:c) ![i21](a.b:c \"t21\")\n\n[l22](x+y:z) ![i22](x+y:z \"t22\")\n\n[l23](tel:1) ![i23](tel:1 \"t23\")\n\n[l24](<java script:x>) ![i24](<java script:x> \"t24\")\n\n[l25](<\tjavascript:x>) ![i25](<\tjavascript:x> \"t25\")\n\n[l26](é:x) ![i26](é:x \"t26\")\n\n[l27](http&#58;//a.b) ![i27](http&#58;//a.b \"t27\")\n\n[l28](%6Aavascript:x) ![i28](%6Aavascript:x \"t28\")\n\n[l29](a&b\"c'd<e>f) ![i29](a&b\"c'd<e>f \"t29\")\n\n[l30](`{}[]^|) ![i30](`{}[]^| \"t30\")\n\n[l31](a%20b%zz) ![i31](a%20b%zz \"t31\")\n"
+
+[[case]]
+name = "url-policy-autolinks-ansi"
+stdin = "<javascript:alert(1)>\n\n<data:x>\n\n<FTP://a>\n\n<x-y:z>\n\n<https://a.b/?q=\"'&c>\n\n<http://é.x/ü>\n\n[r] ![r] [s]\n\n[r]: javascript:x \"t\"\n[s]: java&Tab;script:x\n"
+
+[[case]]
+name = "escaping-document"
+args = ["--html"]
+stdin = "<script>alert(\"1\")</script>\n\na <img src=x onerror='alert(1)'> & < > \" '\n\n`<b>&\"'` \n\n    <i>&\"'\n\n```a\"b'<c>&\n&lt;\n```\n\n# <x> & \"y\" 'z'\n\n[<b>](/a\"b'c&d \"t\\\"'<&>\")\n\n![<b>&\"'](/i)\n\n|<b>|\n|-|\n|&\"'|\n"
+
+[[case]]
+name = "escaping-unsafe-document"
+args = ["--html", "--unsafe-html"]
+stdin = "<script>alert(\"1\")</script>\n\na <img src=x onerror='alert(1)'> & < > \" '\n\n`<b>&\"'` \n\n    <i>&\"'\n\n```a\"b'<c>&\n&lt;\n```\n\n# <x> & \"y\" 'z'\n\n[<b>](/a\"b'c&d \"t\\\"'<&>\")\n\n![<b>&\"'](/i)\n\n|<b>|\n|-|\n|&\"'|\n"
+
+[[case]]
+name = "escaping-commonmark"
+args = ["--commonmark"]
+stdin = "<script>alert(\"1\")</script>\n\na <img src=x onerror='alert(1)'> & < > \" '\n\n`<b>&\"'` \n\n    <i>&\"'\n\n```a\"b'<c>&\n&lt;\n```\n\n# <x> & \"y\" 'z'\n\n[<b>](/a\"b'c&d \"t\\\"'<&>\")\n\n![<b>&\"'](/i)\n\n|<b>|\n|-|\n|&\"'|\n"
+
+[[case]]
+name = "escaping-unsafe-commonmark"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<script>alert(\"1\")</script>\n\na <img src=x onerror='alert(1)'> & < > \" '\n\n`<b>&\"'` \n\n    <i>&\"'\n\n```a\"b'<c>&\n&lt;\n```\n\n# <x> & \"y\" 'z'\n\n[<b>](/a\"b'c&d \"t\\\"'<&>\")\n\n![<b>&\"'](/i)\n\n|<b>|\n|-|\n|&\"'|\n"
+
+[[case]]
+name = "escaping-gfm"
+args = ["--gfm"]
+stdin = "<script>alert(\"1\")</script>\n\na <img src=x onerror='alert(1)'> & < > \" '\n\n`<b>&\"'` \n\n    <i>&\"'\n\n```a\"b'<c>&\n&lt;\n```\n\n# <x> & \"y\" 'z'\n\n[<b>](/a\"b'c&d \"t\\\"'<&>\")\n\n![<b>&\"'](/i)\n\n|<b>|\n|-|\n|&\"'|\n"
+
+[[case]]
+name = "escaping-unsafe-gfm"
+args = ["--gfm", "--unsafe-html"]
+stdin = "<script>alert(\"1\")</script>\n\na <img src=x onerror='alert(1)'> & < > \" '\n\n`<b>&\"'` \n\n    <i>&\"'\n\n```a\"b'<c>&\n&lt;\n```\n\n# <x> & \"y\" 'z'\n\n[<b>](/a\"b'c&d \"t\\\"'<&>\")\n\n![<b>&\"'](/i)\n\n|<b>|\n|-|\n|&\"'|\n"
+
+[[case]]
+name = "heading-ids"
+args = ["--html"]
+stdin = "# A b\n# a B\n# A-b-1\n# a b 1\n# !!!\n# -x-\n# é a_b\n# *Em* `code`\n# a\tb  c\n# a b\n#\n# long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long \n# x-01\n# x\n# x\n# x-18446744073709551616\n"
+
+[[case]]
+name = "no-heading-ids-in-dialects"
+args = ["--gfm"]
+stdin = "# A b\n"
+
+[[case]]
+name = "nul-document"
+args = ["--html"]
+stdin = "a\\x00b `c\\x00d` [l](/x\\x00y \"t\\x00\")\n\n<b\\x00>\n\n<div>\\x00\n\n```\\x00i\n\\x00\n```\n\n# \\x00\n"
+escape = true
+
+[[case]]
+name = "bom-document"
+args = ["--html"]
+stdin = "\\xef\\xbb\\xbf# Title\n\n\\xef\\xbb\\xbfx\n"
+escape = true
+
+[[case]]
+name = "crlf-document"
+args = ["--html"]
+stdin = "# A\\x0d\n\\x0d\nb  \\x0d\nc\\\\\\x0d\nd\\x0d\n\\x0d\n```\\x0d\ne\\x0d\n\\x0d\n```\\x0d\n\\x0d\n|a|\\x0d\n|-|\\x0d\n|b|\\x0d\n\\x0d\n[x]\\x0d\n\\x0d\n[x]:\\x0d\n/u\\x0d\n"
+escape = true
+
+[[case]]
+name = "lone-cr-document"
+args = ["--html"]
+stdin = "# A\\x0d\\x0db\\x0dc\\x0d\\x0d- d\\x0d- e\\x0d\\x0d```\\x0df\\x0d```\\x0d"
+escape = true
+
+[[case]]
+name = "controls-document"
+args = ["--html"]
+stdin = "a\\x07b\\x08c\\x0bd\\x0ce\\x7ff\\x1bg\n\\x0b\n\\x0c\nh\n\n\\x0ci\n"
+escape = true
+
+[[case]]
+name = "no-final-newline-document"
+args = ["--html"]
+stdin = "- a\n\n      b"
+
+[[case]]
+name = "blank-document"
+args = ["--html"]
+stdin = "  \n\t\n\\x0d\n"
+escape = true
+
+[[case]]
+name = "empty-document"
+args = ["--html"]
+stdin = ""
+
+[[case]]
+name = "nul-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "a\\x00b `c\\x00d` [l](/x\\x00y \"t\\x00\")\n\n<b\\x00>\n\n<div>\\x00\n\n```\\x00i\n\\x00\n```\n\n# \\x00\n"
+escape = true
+
+[[case]]
+name = "bom-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "\\xef\\xbb\\xbf# Title\n\n\\xef\\xbb\\xbfx\n"
+escape = true
+
+[[case]]
+name = "crlf-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "# A\\x0d\n\\x0d\nb  \\x0d\nc\\\\\\x0d\nd\\x0d\n\\x0d\n```\\x0d\ne\\x0d\n\\x0d\n```\\x0d\n\\x0d\n|a|\\x0d\n|-|\\x0d\n|b|\\x0d\n\\x0d\n[x]\\x0d\n\\x0d\n[x]:\\x0d\n/u\\x0d\n"
+escape = true
+
+[[case]]
+name = "lone-cr-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "# A\\x0d\\x0db\\x0dc\\x0d\\x0d- d\\x0d- e\\x0d\\x0d```\\x0df\\x0d```\\x0d"
+escape = true
+
+[[case]]
+name = "controls-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "a\\x07b\\x08c\\x0bd\\x0ce\\x7ff\\x1bg\n\\x0b\n\\x0c\nh\n\n\\x0ci\n"
+escape = true
+
+[[case]]
+name = "no-final-newline-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "- a\n\n      b"
+
+[[case]]
+name = "blank-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "  \n\t\n\\x0d\n"
+escape = true
+
+[[case]]
+name = "empty-commonmark-unsafe"
+args = ["--commonmark", "--unsafe-html"]
+stdin = ""
+
+[[case]]
+name = "nul-ansi"
+stdin = "a\\x00b `c\\x00d` [l](/x\\x00y \"t\\x00\")\n\n<b\\x00>\n\n<div>\\x00\n\n```\\x00i\n\\x00\n```\n\n# \\x00\n"
+escape = true
+
+[[case]]
+name = "bom-ansi"
+stdin = "\\xef\\xbb\\xbf# Title\n\n\\xef\\xbb\\xbfx\n"
+escape = true
+
+[[case]]
+name = "crlf-ansi"
+stdin = "# A\\x0d\n\\x0d\nb  \\x0d\nc\\\\\\x0d\nd\\x0d\n\\x0d\n```\\x0d\ne\\x0d\n\\x0d\n```\\x0d\n\\x0d\n|a|\\x0d\n|-|\\x0d\n|b|\\x0d\n\\x0d\n[x]\\x0d\n\\x0d\n[x]:\\x0d\n/u\\x0d\n"
+escape = true
+
+[[case]]
+name = "lone-cr-ansi"
+stdin = "# A\\x0d\\x0db\\x0dc\\x0d\\x0d- d\\x0d- e\\x0d\\x0d```\\x0df\\x0d```\\x0d"
+escape = true
+
+[[case]]
+name = "controls-ansi"
+stdin = "a\\x07b\\x08c\\x0bd\\x0ce\\x7ff\\x1bg\n\\x0b\n\\x0c\nh\n\n\\x0ci\n"
+escape = true
+
+[[case]]
+name = "no-final-newline-ansi"
+stdin = "- a\n\n      b"
+
+[[case]]
+name = "blank-ansi"
+stdin = "  \n\t\n\\x0d\n"
+escape = true
+
+[[case]]
+name = "empty-ansi"
+stdin = ""
+
+[[case]]
+name = "utf8-invalid-byte"
+args = ["--html"]
+stdin = "ok\\x0a\\x0a\\xff\\x0a"
+escape = true
+
+[[case]]
+name = "utf8-truncated-scalar"
+args = ["--html"]
+stdin = "ok\\x0a\\x0a\\xe3\\x81"
+escape = true
+
+[[case]]
+name = "utf8-overlong"
+args = ["--html"]
+stdin = "\\xc0\\x80"
+escape = true
+
+[[case]]
+name = "utf8-surrogate"
+args = ["--html"]
+stdin = "\\xed\\xa0\\x80"
+escape = true
+
+[[case]]
+name = "ansi-strips-escapes"
+stdin = "\\x1b[31mred\\x1b[0m \\x1b]0;title\\x07 \\x1b]8;;http://x\\x1b\\\\link\\x1b]8;;\\x1b\\\\ \\x1bPq\n\nstill\n\n\\x1b\\\\end \\xc2\\x9b1mc1\\xc2\\x85 \\xe2\\x80\\xaebidi\\xd8\\x9c \\xe2\\x80\\xa8ls\n\n[a\\x1b](/u) \\x1b)x &#27;[31m &#x9b;1m `\\x1b[1m`\n\n```\n\\x1b[2Jx\n```\n\n[t](/u&#27;[1m \"x\")\n"
+escape = true
+
+[[case]]
+name = "html-keeps-escapes"
+args = ["--html"]
+stdin = "\\x1b[31mred\\x1b[0m\n"
+escape = true
+
+[[case]]
+name = "ansi-styles"
+stdin = "# **B** *i* `c`\n\n## u [l](/x)\n\n### **a *b* c** ~~s~~\n\n**b [l](/y) b** ![i](/z) **![j](/z)**\n\n[/same](/same) [f](#frag) <https://a.b> <a@b.c> [](/e)\n\n---\n\n<div>\nraw\n</div>\n"
+
+[[case]]
+name = "wrap-1"
+args = ["--width", "1"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "wrap-nested-1"
+args = ["--width=1"]
+stdin = "> The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n> Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n> \n\n- The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n  Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n  \n  1. The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n     Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n     \n     > deep **bold text that wraps across several lines** end\n\n> - # Heading that is long enough to wrap\n>   > q\n>   ```\n>   code\n>   ```\n"
+
+[[case]]
+name = "wrap-5"
+args = ["--width", "5"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "wrap-nested-5"
+args = ["--width=5"]
+stdin = "> The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n> Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n> \n\n- The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n  Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n  \n  1. The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n     Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n     \n     > deep **bold text that wraps across several lines** end\n\n> - # Heading that is long enough to wrap\n>   > q\n>   ```\n>   code\n>   ```\n"
+
+[[case]]
+name = "wrap-20"
+args = ["--width", "20"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "wrap-nested-20"
+args = ["--width=20"]
+stdin = "> The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n> Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n> \n\n- The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n  Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n  \n  1. The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n     Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n     \n     > deep **bold text that wraps across several lines** end\n\n> - # Heading that is long enough to wrap\n>   > q\n>   ```\n>   code\n>   ```\n"
+
+[[case]]
+name = "wrap-24"
+args = ["--width", "24"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "wrap-nested-24"
+args = ["--width=24"]
+stdin = "> The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n> Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n> \n\n- The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n  Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n  \n  1. The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n     Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n     \n     > deep **bold text that wraps across several lines** end\n\n> - # Heading that is long enough to wrap\n>   > q\n>   ```\n>   code\n>   ```\n"
+
+[[case]]
+name = "wrap-40"
+args = ["--width", "40"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "wrap-nested-40"
+args = ["--width=40"]
+stdin = "> The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n> Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n> \n\n- The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n  Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n  \n  1. The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n     Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n     \n     > deep **bold text that wraps across several lines** end\n\n> - # Heading that is long enough to wrap\n>   > q\n>   ```\n>   code\n>   ```\n"
+
+[[case]]
+name = "wrap-80"
+args = ["--width", "80"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "wrap-nested-80"
+args = ["--width=80"]
+stdin = "> The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n> Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n> \n\n- The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n  Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n  \n  1. The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n     Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n     \n     > deep **bold text that wraps across several lines** end\n\n> - # Heading that is long enough to wrap\n>   > q\n>   ```\n>   code\n>   ```\n"
+
+[[case]]
+name = "wrap-18446744073709551615"
+args = ["--width", "18446744073709551615"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "wrap-nested-18446744073709551615"
+args = ["--width=18446744073709551615"]
+stdin = "> The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n> Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n> \n\n- The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n  Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n  \n  1. The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \n     Hard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n     \n     > deep **bold text that wraps across several lines** end\n\n> - # Heading that is long enough to wrap\n>   > q\n>   ```\n>   code\n>   ```\n"
+
+[[case]]
+name = "table-width-1"
+args = ["--width", "1"]
+stdin = "| Name | 説明 | Right |\n|:--|:-:|--:|\n| a **bold** | 日本語の長い説明文がここに入ります | 1 |\n| `code` [l](https://example.org) | 👩‍👩‍👧 | 12345678901234567890 |\n| x\n"
+
+[[case]]
+name = "table-width-10"
+args = ["--width", "10"]
+stdin = "| Name | 説明 | Right |\n|:--|:-:|--:|\n| a **bold** | 日本語の長い説明文がここに入ります | 1 |\n| `code` [l](https://example.org) | 👩‍👩‍👧 | 12345678901234567890 |\n| x\n"
+
+[[case]]
+name = "table-width-20"
+args = ["--width", "20"]
+stdin = "| Name | 説明 | Right |\n|:--|:-:|--:|\n| a **bold** | 日本語の長い説明文がここに入ります | 1 |\n| `code` [l](https://example.org) | 👩‍👩‍👧 | 12345678901234567890 |\n| x\n"
+
+[[case]]
+name = "table-width-30"
+args = ["--width", "30"]
+stdin = "| Name | 説明 | Right |\n|:--|:-:|--:|\n| a **bold** | 日本語の長い説明文がここに入ります | 1 |\n| `code` [l](https://example.org) | 👩‍👩‍👧 | 12345678901234567890 |\n| x\n"
+
+[[case]]
+name = "table-width-60"
+args = ["--width", "60"]
+stdin = "| Name | 説明 | Right |\n|:--|:-:|--:|\n| a **bold** | 日本語の長い説明文がここに入ります | 1 |\n| `code` [l](https://example.org) | 👩‍👩‍👧 | 12345678901234567890 |\n| x\n"
+
+[[case]]
+name = "table-width-200"
+args = ["--width", "200"]
+stdin = "| Name | 説明 | Right |\n|:--|:-:|--:|\n| a **bold** | 日本語の長い説明文がここに入ります | 1 |\n| `code` [l](https://example.org) | 👩‍👩‍👧 | 12345678901234567890 |\n| x\n"
+
+[[case]]
+name = "ansi-nested-lists"
+stdin = "1. a\n   - b\n     - c\n\n       d\n2. e\n\n   > f\n   > g\n10. h\n\n- [x] i\n- [ ] j\n-\n- ```\n  k\n  ```\n\n> a\n>\n> > b\n> c\n\n- > q\n  > r\n"
+
+[[case]]
+name = "ansi-deep-prefix-cap"
+stdin = "> > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > > a\n\n- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - b\n"
+
+[[case]]
+name = "deep-quotes"
+args = ["--html"]
+stdin = ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>a\n"
+
+[[case]]
+name = "deep-lists"
+args = ["--commonmark"]
+stdin = "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - a\n"
+
+[[case]]
+name = "deep-brackets"
+args = ["--commonmark"]
+stdin = "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[a]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]](/x)\n"
+
+[[case]]
+name = "deep-emphasis"
+args = ["--commonmark"]
+stdin = "*a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b *a **b c** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** *\n"
+
+[[case]]
+name = "many-unclosed"
+args = ["--commonmark", "--unsafe-html"]
+stdin = "<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!--<!-- ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ` ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a ``a <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \" <a \"\n"
+
+[[case]]
+name = "paren-depth"
+args = ["--commonmark"]
+stdin = "[a]((((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))) [b](((((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))))\n"
+
+[[case]]
+name = "label-limit"
+args = ["--commonmark"]
+stdin = "[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]\n\n[bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]\n\n[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]: /a\n\n[bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]: /b\n"
+
+[[case]]
+name = "alternating-list-markers"
+args = ["--html"]
+stdin = "- + * - + * a\n- + * - + * a\n- + * - + * a\n"
+
+[[case]]
+name = "late-definition-document"
+args = ["--html"]
+stdin = "Ready\n\n[guide]\n\n- [x][guide]\n\n[guide]: /start \"T\"\n"
+
+[[case]]
+name = "late-definition-ansi"
+stdin = "Ready\n\n[guide]\n\n- [x][guide]\n\n[guide]: /start \"T\"\n"
+
+[[case]]
+name = "late-definition-gfm"
+args = ["--gfm"]
+stdin = "Ready\n\n[guide]\n\n- [x][guide]\n\n[guide]: /start \"T\"\n"
+
+[[case]]
+name = "file"
+args = ["--html", "a.md"]
+files = { "a.md" = "# File\n" }
+
+[[case]]
+name = "file-dash"
+args = ["--html", "-"]
+stdin = "x\n"
+
+[[case]]
+name = "file-literal-dash"
+args = ["--html", "--", "-"]
+stdin = "no\n"
+files = { "-" = "yes\n" }
+
+[[case]]
+name = "file-dash-prefix"
+args = ["--html", "--", "-n.md"]
+files = { "-n.md" = "yes\n" }
+
+[[case]]
+name = "file-missing"
+args = ["nope.md"]
+
+[[case]]
+name = "file-directory"
+args = ["d"]
+files = { "d/" = "" }
+
+[[case]]
+name = "file-empty-name"
+args = [""]
+
+[[case]]
+name = "file-under-file"
+args = ["a/b"]
+files = { "a" = "x" }
+
+[[case]]
+name = "file-non-utf8-missing"
+args = ["x\\xff\\x01.md"]
+escape = true
+
+[[case]]
+name = "last-flag-wins-0"
+args = ["--ansi", "--html"]
+stdin = "~~a~~ <b>c</b> www.a.b\n"
+
+[[case]]
+name = "last-flag-wins-1"
+args = ["--html", "--ansi"]
+stdin = "~~a~~ <b>c</b> www.a.b\n"
+
+[[case]]
+name = "last-flag-wins-2"
+args = ["--commonmark", "--gfm"]
+stdin = "~~a~~ <b>c</b> www.a.b\n"
+
+[[case]]
+name = "last-flag-wins-3"
+args = ["--gfm", "--commonmark"]
+stdin = "~~a~~ <b>c</b> www.a.b\n"
+
+[[case]]
+name = "last-flag-wins-4"
+args = ["--unsafe-html", "--unsafe-html", "--html"]
+stdin = "~~a~~ <b>c</b> www.a.b\n"
+
+[[case]]
+name = "version-short"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "version-long"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "version-before-bad-width"
+args = ["--version", "--width", "0"]
+rename_stdout = true
+
+[[case]]
+name = "version-with-missing-value"
+args = ["-V", "--width"]
+rename_stdout = true
+
+[[case]]
+name = "version-with-unknown"
+args = ["-V", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "version-cluster-unknown"
+args = ["-Vx"]
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "help-long"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "help-all"
+args = ["--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "help-cluster"
+args = ["-Vh"]
+rename_stdout = true
+
+[[case]]
+name = "help-then-unknown"
+args = ["--help", "--bogus", "a", "b"]
+rename_stdout = true
+
+[[case]]
+name = "help-after-unknown"
+args = ["--bogus", "--help"]
+rename_stdout = true
+
+[[case]]
+name = "help-with-value"
+args = ["--help=1"]
+rename_stdout = true
+
+[[case]]
+name = "help-then-bad-utf8"
+args = ["--help", "--x", "\\xff"]
+escape = true
+rename_stdout = true
+
+[[case]]
+name = "help-cluster-truncated"
+args = ["-h\\xe3"]
+escape = true
+rename_stdout = true
+
+[[case]]
+name = "completions-fish"
+args = ["--completions=fish"]
+rename_stdout = true
+
+[[case]]
+name = "completions-bash"
+args = ["--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "completions-zsh"
+args = ["--completions", "zsh"]
+rename_stdout = true
+
+[[case]]
+name = "completions-unknown"
+args = ["--completions", "tcsh"]
+
+[[case]]
+name = "completions-missing"
+args = ["--completions"]
+
+[[case]]
+name = "unknown-bogus"
+args = ["--bogus"]
+
+[[case]]
+name = "unknown-short"
+args = ["-x"]
+
+[[case]]
+name = "unknown-typo"
+args = ["--widht", "3"]
+
+[[case]]
+name = "unknown-typo-gfm"
+args = ["--gmf"]
+
+[[case]]
+name = "unknown-negated"
+args = ["--no-html"]
+
+[[case]]
+name = "unknown-short-name"
+args = ["--wi"]
+
+[[case]]
+name = "unknown-three-dashes"
+args = ["---gfm"]
+
+[[case]]
+name = "unknown-empty-name"
+args = ["--=x"]
+
+[[case]]
+name = "unknown-value"
+args = ["--html=true"]
+
+[[case]]
+name = "unknown-operand"
+args = ["a", "b"]
+
+[[case]]
+name = "unknown-operand-after-dashes"
+args = ["--", "a", "b"]
+
+[[case]]
+name = "unknown-non-ascii"
+args = ["-é"]
+
+[[case]]
+name = "unknown-raw-long"
+args = ["--a\\xffb"]
+escape = true
+
+[[case]]
+name = "unknown-raw-truncated"
+args = ["--a\\xe3\\x81"]
+escape = true
+
+[[case]]
+name = "unknown-raw-short"
+args = ["-\\xff"]
+escape = true
+
+[[case]]
+name = "unknown-raw-value"
+args = ["--html=\\xff"]
+escape = true
+
+[[case]]
+name = "width-zero"
+args = ["--width", "0"]
+stdin = "x\n"
+
+[[case]]
+name = "width-empty"
+args = ["--width", ""]
+stdin = "x\n"
+
+[[case]]
+name = "width-sign"
+args = ["--width", "+5"]
+stdin = "x\n"
+
+[[case]]
+name = "width-unit"
+args = ["--width", "12px"]
+stdin = "x\n"
+
+[[case]]
+name = "width-text"
+args = ["--width", "nope"]
+stdin = "x\n"
+
+[[case]]
+name = "width-overflow"
+args = ["--width", "18446744073709551616"]
+stdin = "x\n"
+
+[[case]]
+name = "width-raw"
+args = ["--width", "1\\xff2"]
+stdin = "x\n"
+escape = true
+
+[[case]]
+name = "width-missing"
+args = ["--width"]
+
+[[case]]
+name = "width-last-wins"
+args = ["--width", "5", "--width=30"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "width-any-invalid"
+args = ["--width", "0", "--width=30"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
+
+[[case]]
+name = "width-leading-zero"
+args = ["--width", "0030"]
+stdin = "The quick brown fox jumps over the lazy dog, then *rests under a tree* with `inline code` and [a link](https://example.org/a/long/path) for a while.  \nHard break. 日本語の文章は空白がないので折り返されません。 Then 👩‍👩‍👧 é ❤️ wide 漢字 text continues here.\n"
