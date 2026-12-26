@@ -4,7 +4,7 @@ use crate::options::Options;
 use crate::render::Out;
 use crate::rows::{GREEN, PLAIN, RED, colored};
 use crate::script::Lines;
-use crate::simd::{V32, load};
+use heme_simd::U8x32;
 use std::mem::MaybeUninit;
 use std::ops::Range;
 
@@ -161,16 +161,16 @@ pub fn printable(d: &[u8]) -> bool {
     if n < 32 {
         return d.iter().all(|b| (b' '..=b'~').contains(b));
     }
-    let ok = |at| load(d, at).range(b' ', b'~').all();
+    let ok = |at| U8x32::load(d, at).in_range(b' ', b'~').all();
     (0..n - 32).step_by(32).all(ok) && ok(n - 32)
 }
 
 /// `printable` for the first `n` bytes at `at`, in one step when 32 bytes can be read there.
 #[inline(always)]
 fn printable_at(data: &[u8], at: usize, n: usize) -> bool {
-    match data[at..].first_chunk() {
+    match data[at..].first_chunk::<32>() {
         Some(block) if n <= 32 => {
-            let other = !V32::load(block).range(b' ', b'~').mask();
+            let other = !U8x32::load(block, 0).in_range(b' ', b'~').bitmask();
             u64::from(other) & ((1 << n) - 1) == 0
         }
         _ => printable(&data[at..at + n]),

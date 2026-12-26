@@ -1,0 +1,163 @@
+use super::*;
+
+doubles! {
+    scalar::R16: 32;
+    scalar::R32: 64;
+}
+
+fn load<R: Raw>(b: &[u8]) -> R {
+    assert!(b.len() >= R::N);
+    // SAFETY: there are at least `N` bytes.
+    unsafe { R::load(b.as_ptr()) }
+}
+fn bytes<R: Raw>(v: R) -> Vec<u8> {
+    let mut b = vec![0; R::N];
+    // SAFETY: there are `N` bytes.
+    unsafe { v.store(b.as_mut_ptr()) };
+    b
+}
+
+/// Compares the registers `A` and `B`, which have the same size, in every operation.
+fn agree<A: Raw, B: Raw>(mut t: Tape) {
+    assert_eq!(A::N, B::N);
+    for _ in 0..300 {
+        let (a, b, c): ([u8; 64], [u8; 64], [u8; 64]) = (t.bytes(), t.bytes(), t.bytes());
+        let mask = c.map(|b| if b < 128 { 0 } else { 255 });
+        let small = b.map(|b| b & 15);
+        macro_rules! same {
+            ($($f:ident($($arg:expr),*);)*) => {$(
+                assert_eq!(
+                    bytes(load::<A>(&a).$f($(load($arg)),*)),
+                    bytes(load::<B>(&a).$f($(load($arg)),*)),
+                    concat!(stringify!($f), " {:?} {:?}"), a, b
+                );
+            )*};
+        }
+        same! {
+            and(&b);
+            or(&b);
+            xor(&b);
+            and_not(&b);
+            not();
+            add8(&b);
+            sub8(&b);
+            sat_add8(&b);
+            sat_sub8(&b);
+            min8(&b);
+            max8(&b);
+            eq8(&b);
+            ge8(&b);
+            gt8(&b);
+            gt_i8(&b);
+            popcount8();
+            add16(&b);
+            sub16(&b);
+            min16(&b);
+            max16(&b);
+            eq16(&b);
+            gt16(&b);
+            eq32(&b);
+            swizzle(&b);
+            swizzle_low(&small);
+        }
+        // Equal lanes are rare in two random texts.
+        let near: [u8; 64] = std::array::from_fn(|i| if c[i] < 200 { a[i] } else { b[i] });
+        same! {
+            eq8(&near);
+            eq16(&near);
+            eq32(&near);
+        }
+        let selected = |v: Vec<u8>, w: Vec<u8>| assert_eq!(v, w, "select");
+        selected(
+            bytes(load::<A>(&mask).select(load(&a), load(&b))),
+            bytes(load::<B>(&mask).select(load(&a), load(&b))),
+        );
+        macro_rules! shifts {
+            ($($k:literal)*) => {$(
+                let want = bytes(load::<B>(&a).shr8::<$k>());
+                assert_eq!(bytes(load::<A>(&a).shr8::<$k>()), want);
+                assert_eq!(bytes(load::<A>(&a).shr8_by(A::splat8($k))), want);
+                assert_eq!(bytes(load::<B>(&a).shr8_by(B::splat8($k))), want);
+            )*};
+        }
+        shifts!(0 1 2 3 4 5 6 7);
+        if A::N <= 32 {
+            for k in 0..=A::N as i32 {
+                let of = (
+                    shift::<A>(load(&a), load(&b), k),
+                    shift::<B>(load(&a), load(&b), k),
+                );
+                assert_eq!(bytes(of.0), bytes(of.1), "alignr {k}");
+            }
+        }
+        assert_eq!(bytes(A::splat8(a[0])), bytes(B::splat8(a[0])));
+        let wide = i16::from_le_bytes([a[1], a[2]]);
+        assert_eq!(bytes(A::splat16(wide)), bytes(B::splat16(wide)));
+        let word = u32::from_le_bytes([a[3], a[4], a[5], a[6]]);
+        assert_eq!(bytes(A::splat32(word)), bytes(B::splat32(word)));
+        assert_eq!(load::<A>(&a).sum8(), load::<B>(&a).sum8());
+        let ascii = a.map(|b| b & 0x7f);
+        for v in [a, ascii] {
+            assert_eq!(load::<A>(&v).any_high(), load::<B>(&v).any_high());
+        }
+        // From here on lanes are all ones or all zeros.
+        for m in [mask, [0; 64], [255; 64]] {
+            let (x, y) = (load::<A>(&m), load::<B>(&m));
+            assert_eq!(x.bits(), y.bits());
+            assert_eq!((x.any(), x.all(), x.count()), (y.any(), y.all(), y.count()));
+            assert_eq!(x.first().min(A::N), y.first().min(B::N));
+            if A::N <= 32 {
+                assert_eq!(A::bits2(x, load(&mask)), B::bits2(y, load(&mask)));
+            }
+            if A::N <= 16 {
+                let parts = |i: usize| &mask[16 * i..];
+                assert_eq!(
+                    A::bits4([load(parts(0)), load(parts(1)), x, load(parts(3))]),
+                    B::bits4([load(parts(0)), load(parts(1)), y, load(parts(3))]),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn registers_of_16_bytes_agree_with_a_loop() {
+    seeded(agree::<R16, scalar::R16>);
+}
+#[test]
+fn registers_of_32_bytes_agree_with_a_loop() {
+    seeded(agree::<R32, scalar::R32>);
+}
+#[test]
+fn two_registers_become_one() {
+    seeded(|mut t| {
+        let (a, b): ([u8; 16], [u8; 16]) = (t.bytes(), t.bytes());
+        let want = bytes(scalar::join(load(&a), load(&b)));
+        let both = arch::join(load(&a), load(&b));
+        assert_eq!(bytes(both), want);
+        assert_eq!(bytes(arch::low(both)), a);
+        assert_eq!(bytes(scalar::low(load(&want))), a);
+    });
+}
+#[test]
+fn registers_of_64_bytes_agree_with_a_loop() {
+    seeded(agree::<Two<R32>, Two<scalar::R32>>);
+}
+
+/// This fails if a build for a newer processor falls back to the old registers.
+#[test]
+fn avx2_is_used_if_the_build_has_it() {
+    let one = std::mem::size_of::<U8x32>() == 32 && std::mem::align_of::<U8x32>() == 32;
+    assert_eq!(one, cfg!(target_feature = "avx2"));
+}
+
+#[test]
+fn neighbors_and_joined_masks_keep_their_order() {
+    let text: [u8; 64] = std::array::from_fn(|i| i as u8);
+    let (a, b) = (U8x32::load(&text, 0), U8x32::load(&text, 32));
+    assert_eq!(b.after1(a).to_array(), text[31..63]);
+    assert_eq!(b.after2(a).to_array(), text[30..62]);
+    for at in 0..64u8 {
+        assert_eq!(a.eq(at).join(b.eq(at)).bitmask(), 1 << at);
+    }
+}

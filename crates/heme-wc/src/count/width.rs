@@ -1,7 +1,7 @@
 //! Display widths (`count/width.blood`): the current line's column after a block, and the widths of
 //! the scalars that start in it.
-use crate::simd::{Block, load};
 use crate::width_table::WIDTHS;
+use heme_simd::U8x64;
 
 /// What the current line and the longest one are, in columns.
 #[derive(Clone, Copy)]
@@ -267,7 +267,7 @@ pub fn columns_beyond(w: u32) -> u64 {
 
 /// Sorts out the lead bytes after which every scalar has the same width. Returns the others.
 #[inline(always)]
-pub fn uniform_leads(v: Block, leads: u64, one: &mut u64, two: &mut u64) -> u64 {
+pub fn uniform_leads(v: U8x64, leads: u64, one: &mut u64, two: &mut u64) -> u64 {
     const HIGH: [u8; 16] = [
         0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0, 0, 0, 0, 0x21, 0x02, 0x14, 0x08,
     ];
@@ -275,10 +275,10 @@ pub fn uniform_leads(v: Block, leads: u64, one: &mut u64, two: &mut u64) -> u64 
         0x82, 0x8a, 0x88, 0x83, 0x9b, 0x93, 0x91, 0x91, 0x91, 0x91, 0x83, 0x91, 0xb0, 0x80, 0x85,
         0x81,
     ];
-    let class = v.high(&HIGH).and(v.low(&LOW));
-    *one |= leads & !class.has(0x20).mask();
-    *two |= class.has(0x10).mask() & leads;
-    leads & !class.set().mask()
+    let class = v.high_nibbles(U8x64::table(&HIGH)) & v.low_nibbles(U8x64::table(&LOW));
+    *one |= leads & !class.has(0x20).bitmask();
+    *two |= class.has(0x10).bitmask() & leads;
+    leads & class.eq(0).bitmask()
 }
 
 /// Six tables for the nibbles of the first three bytes of a scalar. Their entries share a bit if
@@ -337,17 +337,19 @@ const MIXED: Classes = Classes([
 
 impl Classes {
     #[inline(always)]
-    fn of(&self, b: [Block; 3]) -> Block {
-        let [t0, t1, t2, t3, t4, t5] = &self.0;
-        let first = b[0].high(t0).and(b[0].low(t1));
-        let second = b[1].high(t2).and(b[1].low(t3));
-        first.and(second).and(b[2].high(t4)).and(b[2].low(t5))
+    fn of(&self, b: [U8x64; 3]) -> U8x64 {
+        let [t0, t1, t2, t3, t4, t5] = self.0.each_ref().map(U8x64::table);
+        let first = b[0].high_nibbles(t0) & b[0].low_nibbles(t1);
+        let second = b[1].high_nibbles(t2) & b[1].low_nibbles(t3);
+        first & second & b[2].high_nibbles(t4) & b[2].low_nibbles(t5)
     }
 }
 
 /// Adds the widths of the valid scalars whose lead bytes `hard` marks in the block at `at`. Reads
 /// 3 bytes past the block, and does nothing when they are missing.
-#[inline(always)]
+// Its tables need all registers of x86-64, and few blocks get here.
+#[cfg_attr(not(target_arch = "x86_64"), inline(always))]
+#[cfg_attr(target_arch = "x86_64", inline(never))]
 pub fn other_leads(d: &[u8], at: usize, hard: u64, one: &mut u64, two: &mut u64) {
     if hard == 0 || d.len().saturating_sub(at) < 67 {
         return;
@@ -364,17 +366,17 @@ pub fn other_leads(d: &[u8], at: usize, hard: u64, one: &mut u64, two: &mut u64)
     };
     let mut rest = hard;
     if !few(rest) {
-        let b = [load(d, at), load(d, at + 1), load(d, at + 2)];
-        let wide = WIDE.of(b).set().mask() & rest;
+        let b = [0, 1, 2].map(|i| U8x64::load(d, at + i));
+        let wide = !WIDE.of(b).eq(0).bitmask() & rest;
         *one |= wide;
         *two |= wide;
         rest &= !wide;
         if rest != 0 && !few(rest) {
             let (narrow, mixed) = (NARROW.of(b), MIXED.of(b));
-            let known = narrow.or(mixed).set().mask() & rest;
-            let none = narrow.has(0xc0).or(mixed.has(0x80)).mask();
+            let known = !(narrow | mixed).eq(0).bitmask() & rest;
+            let none = (narrow.has(0xc0) | mixed.high()).bitmask();
             *one |= known & !none;
-            *two |= mixed.has(0x60).mask() & known;
+            *two |= mixed.has(0x60).bitmask() & known;
             rest &= !known;
         }
     }

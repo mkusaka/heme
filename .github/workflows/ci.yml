@@ -45,6 +45,13 @@ jobs:
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with: { tool: nextest }
       - run: cargo nextest run --workspace --locked --profile ci
+      # Releases for x86-64 are also built for x86-64-v3, which selects other SIMD code.
+      - name: SIMD tests with AVX2
+        if: runner.arch == 'X64'
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+          CARGO_TARGET_DIR: target/v3
+        run: cargo nextest run -p heme-simd -p heme-wc --locked --profile ci
       - run: cargo build --release --workspace --locked
       - name: Conformance against recorded Blood output
         run: target/release/heme-conformance

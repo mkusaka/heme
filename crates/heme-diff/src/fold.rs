@@ -1,7 +1,7 @@
 //! Comparison under the white-space and case rules: equality in one pass without copies, and the
 //! folded text whose lines are compared when there is a difference.
 use crate::compare::{Rules, Space};
-use crate::simd::{V32, load, lower, store};
+use heme_simd::U8x32;
 use memchr::memchr;
 
 /// White space within a line.
@@ -16,8 +16,9 @@ fn equal_ignoring_case(a: &[u8], b: &[u8]) -> bool {
     }
     let mut at = 0;
     while a.len() - at >= 64 {
-        let e = |i: usize| lower(load(a, at + i)).eq(lower(load(b, at + i)));
-        if !e(0).and(e(32)).all() {
+        let low = |d: &[u8], i: usize| U8x32::load(d, at + i).to_ascii_lower();
+        let e = |i: usize| low(a, i).eq(low(b, i));
+        if !(e(0) & e(32)).all() {
             return false;
         }
         at += 64;
@@ -63,7 +64,7 @@ fn step(a: &[u8], i: &mut usize, b: &[u8], j: &mut usize, space: Space, after_wh
 }
 
 fn same_with_space<const CASE: bool>(a: &[u8], b: &[u8], space: Space) -> bool {
-    let fold = |v: V32| if CASE { lower(v) } else { v };
+    let fold = |v: U8x32| if CASE { v.to_ascii_lower() } else { v };
     let one = |x: u8, y: u8| x == y || CASE && x.eq_ignore_ascii_case(&y);
     let (mut i, mut j) = (0, 0);
     let mut line_start = true;
@@ -72,7 +73,9 @@ fn same_with_space<const CASE: bool>(a: &[u8], b: &[u8], space: Space) -> bool {
         let from = i;
         loop {
             if a.len() - i >= 32 && b.len() - j >= 32 {
-                let d = !fold(load(a, i)).eq(fold(load(b, j))).mask();
+                let d = !fold(U8x32::load(a, i))
+                    .eq(fold(U8x32::load(b, j)))
+                    .bitmask();
                 let n = d.trailing_zeros() as usize;
                 i += n;
                 j += n;
@@ -126,8 +129,8 @@ pub fn same_lines(a: &[u8], b: &[u8], r: Rules) -> bool {
 pub fn find_upper(d: &[u8]) -> usize {
     let mut at = 0;
     while d.len() - at >= 64 {
-        let u = |i: usize| load(d, at + i).range(b'A', b'Z');
-        if u(0).or(u(32)).any() {
+        let u = |i: usize| U8x32::load(d, at + i).in_range(b'A', b'Z');
+        if (u(0) | u(32)).any() {
             break;
         }
         at += 64;
@@ -179,8 +182,8 @@ impl Squeezed<'_> {
     }
     /// Writes 32 bytes, of which only `n` count. The others are overwritten or cut off later.
     #[inline(always)]
-    fn wide(&mut self, v: V32, n: usize) {
-        store(&mut self.out, self.at, v);
+    fn wide(&mut self, v: U8x32, n: usize) {
+        v.store(&mut self.out, self.at);
         self.at += n;
     }
     /// One byte that is no plain text.
@@ -209,13 +212,13 @@ fn squeeze<const COLLAPSE: bool>(d: &[u8], starts: &mut Vec<usize>) -> Vec<u8> {
     let mut base = 0;
     // The output never gets ahead of the input, so 32 bytes always fit.
     while d.len() - base >= 64 {
-        let v = load(d, base);
-        let low = v.range(0, b' ').mask();
+        let v = U8x32::load(d, base);
+        let low = v.le(b' ').bitmask();
         let mut special = low;
         if COLLAPSE {
             // A single space between two other bytes of this block stays as it is.
             let before = low << 1 | u32::from(w.pending);
-            let spaces = v.eq(V32::splat(b' ')).mask();
+            let spaces = v.eq(b' ').bitmask();
             special &= !(spaces & 0x7fff_fffe & !before & !(low >> 1));
         }
         let mut from = 0;
@@ -223,7 +226,7 @@ fn squeeze<const COLLAPSE: bool>(d: &[u8], starts: &mut Vec<usize>) -> Vec<u8> {
             let at = special.trailing_zeros() as usize;
             if at > from {
                 w.text();
-                w.wide(load(d, base + from), at - from);
+                w.wide(U8x32::load(d, base + from), at - from);
             }
             w.other::<COLLAPSE>(d[base + at]);
             from = at + 1;
@@ -231,7 +234,14 @@ fn squeeze<const COLLAPSE: bool>(d: &[u8], starts: &mut Vec<usize>) -> Vec<u8> {
         }
         if from < 32 {
             w.text();
-            w.wide(if from == 0 { v } else { load(d, base + from) }, 32 - from);
+            w.wide(
+                if from == 0 {
+                    v
+                } else {
+                    U8x32::load(d, base + from)
+                },
+                32 - from,
+            );
         }
         base += 32;
     }

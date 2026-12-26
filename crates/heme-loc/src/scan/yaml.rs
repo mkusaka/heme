@@ -1,6 +1,7 @@
 //! YAML: quotes open strings only where a node starts, and `#` needs white space before it.
 use super::{Cursor, Kind, Phase, Step, Str, find, is_ws};
-use crate::simd::{Block, WIDTH};
+use crate::simd::{WIDTH, any_of, text};
+use heme_simd::U8x64;
 
 /// Where the cursor is within the current node.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -182,12 +183,12 @@ impl Cursor<'_> {
         let mut i = from;
         let mut open = u64::from(self.st.kind == Kind::Code);
         while i + WIDTH <= d.len() {
-            let b = Block::load(d, i);
-            let tokens = b.any(*b"\"'[{]}");
-            if b.has_nul() {
+            let b = U8x64::load(d, i);
+            let tokens = any_of(b, b"\"'[{]}".map(U8x64::splat)).bitmask();
+            if b.eq(0).any() {
                 return false;
             }
-            let mut ends = b.eq(b'\n');
+            let mut ends = b.eq(b'\n').bitmask();
             if tokens != 0 {
                 ends &= (tokens & tokens.wrapping_neg()) - 1;
             }
@@ -196,8 +197,8 @@ impl Cursor<'_> {
             }
             let len = WIDTH - ends.leading_zeros() as usize;
             let keep = u64::MAX >> (WIDTH - len);
-            let hashes = b.eq(b'#') & keep;
-            let sum = (b.text() & keep).wrapping_add(!ends).wrapping_add(open);
+            let hashes = b.eq(b'#').bitmask() & keep;
+            let sum = (text(b) & keep).wrapping_add(!ends).wrapping_add(open);
             let filled = u64::from((sum & ends).count_ones());
             // No carry has come to a `#` that is the first text of its line.
             let comments = u64::from((hashes & !sum).count_ones());

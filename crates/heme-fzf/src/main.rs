@@ -7,7 +7,6 @@ mod output;
 mod plan;
 mod query;
 mod records;
-mod simd;
 mod sys;
 mod tables;
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! Where a byte occurs in a short text, as bits. Bit `i` stands for byte `i`.
-use crate::simd::{V32, load};
+use heme_simd::{U8x16, U8x32};
 
 /// A byte to look for. `alpha` accepts both cases of a letter, which is given in lower case.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,28 +93,23 @@ pub trait Masks: Copy {
 /// Vectors with their bytes in lower case, more or less: the bit that tells the case is set.
 #[derive(Clone, Copy)]
 struct Lanes {
-    raw: V32,
-    low: V32,
+    raw: U8x32,
+    low: U8x32,
 }
 
 impl Lanes {
     #[inline(always)]
-    fn new(raw: V32) -> Lanes {
+    fn new(raw: U8x32) -> Lanes {
         Lanes {
             raw,
-            low: raw.or(V32::splat(0x20)),
+            low: raw | U8x32::splat(0x20),
         }
     }
     #[inline(always)]
     fn of(&self, k: Key) -> u32 {
         let v = if k.alpha { self.low } else { self.raw };
-        v.eq(V32::splat(k.byte)).mask()
+        v.eq(k.byte).bitmask()
     }
-}
-
-#[inline(always)]
-fn high(v: V32) -> V32 {
-    v.range(0x80, 0xff)
 }
 
 /// 32 to 64 bytes, as two vectors that may overlap.
@@ -130,8 +125,8 @@ impl Wide {
     pub fn new(d: &[u8]) -> Wide {
         let shift = d.len() - 32;
         Wide {
-            a: Lanes::new(load(d, 0)),
-            b: Lanes::new(load(d, shift)),
+            a: Lanes::new(U8x32::load(d, 0)),
+            b: Lanes::new(U8x32::load(d, shift)),
             shift: shift as u32,
         }
     }
@@ -142,7 +137,7 @@ impl Wide {
     }
     #[inline(always)]
     pub fn range(&self, lo: u8, hi: u8) -> u64 {
-        let m = |v: V32| u64::from(v.range(lo, hi).mask());
+        let m = |v: U8x32| u64::from(v.in_range(lo, hi).bitmask());
         m(self.a.raw) | m(self.b.raw) << self.shift
     }
     /// Whether any byte at one of these positions is not ASCII.
@@ -165,7 +160,7 @@ impl Masks for Wide {
     }
     #[inline(always)]
     fn non_ascii(&self) -> bool {
-        high(self.a.raw.or(self.b.raw)).any()
+        (self.a.raw | self.b.raw).any_high()
     }
 }
 
@@ -199,19 +194,17 @@ pub struct Narrow {
 impl Narrow {
     #[inline(always)]
     pub fn new(d: &[u8]) -> Narrow {
-        let half = |d: &[u8]| -> [u8; 16] { d.try_into().expect("a slice of 16") };
         let n = d.len();
         if n < 16 {
-            let mut b = [0; 16];
-            b[..n].copy_from_slice(d);
+            let half = U8x16::load_tail(d, 0, 0);
             return Narrow {
-                v: Lanes::new(V32::halves(&b, &b)),
+                v: Lanes::new(half.join(half)),
                 shift: 0,
                 valid: (1 << n) - 1,
             };
         }
         Narrow {
-            v: Lanes::new(V32::halves(&half(&d[..16]), &half(&d[n - 16..]))),
+            v: Lanes::new(U8x16::load(d, 0).join(U8x16::load(d, n - 16))),
             shift: n as u32 - 16,
             valid: u64::MAX,
         }
@@ -227,7 +220,7 @@ impl Masks for Narrow {
     }
     #[inline(always)]
     fn non_ascii(&self) -> bool {
-        high(self.v.raw).any()
+        self.v.raw.any_high()
     }
 }
 
@@ -270,7 +263,7 @@ pub fn find(d: &[u8], from: usize, to: usize, k: Key) -> Option<usize> {
     let mut at = from;
     if to.saturating_sub(from) < 256 {
         while to - at.min(to) >= 32 {
-            let m = Lanes::new(load(d, at)).of(k);
+            let m = Lanes::new(U8x32::load(d, at)).of(k);
             if m != 0 {
                 return Some(at + m.trailing_zeros() as usize);
             }

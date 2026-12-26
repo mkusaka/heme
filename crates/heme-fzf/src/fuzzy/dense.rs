@@ -1,7 +1,7 @@
 //! The alignment of a wide window by whole rows of 16-bit lanes. Without the bytes that match.
 use super::{ADJACENT, GAP, MATCH, Needle};
-use crate::simd::{I16, V32, load, store};
 use crate::units::{bonus, bonus_after};
+use heme_simd::{I16x16, U8x32};
 
 /// The part of a line that every match is in: the first byte is at `first` or up to `start`, and
 /// the last one between `end - 1` and `last`.
@@ -24,16 +24,6 @@ pub struct Rows {
     rows: [Vec<i16>; 2],
     /// The bonus of each byte, plus `JUMP`.
     jump: Vec<u8>,
-}
-
-#[inline(always)]
-fn row(d: &[i16], at: usize) -> I16 {
-    I16::load(d[at..at + 8].try_into().expect("a slice of 8"))
-}
-
-#[inline(always)]
-fn wide(d: &[u8], at: usize) -> I16 {
-    I16::widen(d[at..at + 8].try_into().expect("a slice of 8"))
 }
 
 impl Rows {
@@ -73,23 +63,21 @@ impl Rows {
         let base = JUMP as u8;
         let jump = &mut self.jump[..window.len()];
         jump[0] = base + bonus(line, first) as u8;
-        let each = |v: u8| V32::splat(v);
         let mut at = 1;
         while window.len() - at >= 32 {
-            let (before, here) = (load(window, at - 1), load(window, at));
-            if before.or(here).range(0x80, 0xff).any() {
+            let (before, here) = (U8x32::load(window, at - 1), U8x32::load(window, at));
+            if (before | here).any_high() {
                 for (i, j) in (at..).zip(&mut jump[at..at + 32]) {
                     *j = base + bonus(line, first + i) as u8;
                 }
             } else {
-                let is = |b: u8| before.eq(each(b));
-                let path = is(b'/').or(is(b'\\'));
-                let word = is(b'_').or(is(b'-')).or(is(b'.'));
-                let word = word.or(is(b':')).or(is(b' ')).or(is(b'\t'));
-                let camel = before.range(b'a', b'z').and(here.range(b'A', b'Z'));
+                let is = |b: u8| before.eq(b);
+                let path = is(b'/') | is(b'\\');
+                let word = is(b'_') | is(b'-') | is(b'.') | is(b':') | is(b' ') | is(b'\t');
+                let camel = before.in_range(b'a', b'z') & here.in_range(b'A', b'Z');
                 // No byte is in two of these classes.
-                let add = path.and(each(10)).or(word.and(each(8)));
-                store(jump, at, each(base).add(add.or(camel.and(each(9)))));
+                let add = path.select_u8(10, 0) | word.select_u8(8, 0) | camel.select_u8(9, 0);
+                (U8x32::splat(base) + add).store(jump, at);
             }
             at += 32;
         }
@@ -127,37 +115,38 @@ fn advance(
         }
     };
     current[k] = hit(k, previous[k - 1] + STEP);
-    let ramp = I16::load(&[0, 1, 2, 3, 4, 5, 6, 7]);
-    let next = I16::load(&[1, 2, 3, 4, 5, 6, 7, 8]);
-    let never = I16::splat(NEVER);
-    let floor = I16::splat(NEVER - 4000);
-    let each = |b: u8| I16::splat(i16::from(b));
+    // Everything about a lane that depends on its place.
+    let ramp = I16x16::from_array(std::array::from_fn(|i| i as i16));
+    let next = ramp + I16x16::splat(1);
+    let never = I16x16::splat(NEVER);
+    let floor = I16x16::splat(NEVER - 4000);
+    let each = |b: u8| I16x16::splat(i16::from(b));
+    let wide = |d: &[u8], at: usize| I16x16::widen_u8(d[at..].first_chunk().expect("16 bytes"));
     let (want, same) = (each(key.byte), each(raw));
-    let bit = I16::splat(if key.alpha { 0x20 } else { 0 });
+    let bit = I16x16::splat(if key.alpha { 0x20 } else { 0 });
     // The best place to come from over a gap, minus the length of the gap so far.
     let mut run = never;
     let mut at = k + 1;
-    while end - at.min(end) >= 8 {
-        // The maximum over all lanes below, in three steps, with one point less for each step up.
-        let x = row(previous, at - 2).add(ramp);
-        let x = x.max(x.up1(floor));
-        let x = x.max(x.up2(floor));
-        let x = x.max(x.up4(floor)).sub(ramp);
-        let from = x.max(run.sub(next));
-        run = run.sub(I16::splat(8)).max(x.last()).max(never);
-        let gap = from.add(wide(jump, at));
-        let best = gap.max(row(previous, at - 1).add(I16::splat(STEP)));
+    while end - at.min(end) >= 16 {
+        // The maximum over all lanes below, in four steps, with one point less for each step up.
+        let x = I16x16::load(previous, at - 2) + ramp;
+        let x = x.max(I16x16::alignr::<30>(floor, x));
+        let x = x.max(I16x16::alignr::<28>(floor, x));
+        let x = x.max(I16x16::alignr::<24>(floor, x));
+        let x = x.max(I16x16::alignr::<16>(floor, x)) - ramp;
+        let from = x.max(run - next);
+        let last = I16x16::splat(x.to_array()[15]);
+        run = (run - I16x16::splat(16)).max(last).max(never);
+        let gap = from + wide(jump, at);
+        let best = gap.max(I16x16::load(previous, at - 1) + I16x16::splat(STEP));
         let text = wide(window, at);
-        // The case costs one point, which is what an all-ones lane adds when it is not equal.
-        let case = I16::splat(1).add(text.eq(same));
-        let hits = text.or(bit).eq(want);
-        let out = hits.pick(best.sub(case), never);
-        out.store((&mut current[at..at + 8]).try_into().expect("a slice of 8"));
-        at += 8;
+        let one = I16x16::splat(1);
+        let case = text.eq(same).select(I16x16::splat(0), one);
+        let hits = (text | bit).eq(want);
+        hits.select(best - case, never).store(current, at);
+        at += 16;
     }
-    let mut lanes = [0; 8];
-    run.store(&mut lanes);
-    let mut run = lanes[0];
+    let mut run = run.to_array()[0];
     for at in at..end {
         run = previous[at - 2].max(run - 1);
         let best = (run + i16::from(jump[at])).max(previous[at - 1] + STEP);

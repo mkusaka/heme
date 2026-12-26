@@ -1,6 +1,6 @@
 //! Words and characters (`count/words.blood`).
 use super::{Counts, Encoding, Wants, newlines, skip_ascii};
-use crate::simd::{Block, load};
+use heme_simd::{M8x64, U8x64};
 
 /// The most bytes checked at once: 255 blocks, so that the lanes that count do not overflow.
 pub const SPAN: usize = 255 * 64;
@@ -19,21 +19,22 @@ pub fn check_span(d: &[u8], at: usize, len: usize) -> Option<u64> {
     ];
     const SECOND_HIGH: [u8; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 0xe6, 0xae, 0xba, 0xba, 1, 1, 1, 1];
     debug_assert!(at >= 3 && len <= SPAN && len.is_multiple_of(64));
-    let mut wrong = Block::splat(0);
-    let mut starts = Block::splat(0);
-    for at in (at..at + len).step_by(64) {
-        let before = |n: usize| load(d, at - n);
-        let second = load(d, at).high(&SECOND_HIGH);
-        let first = before(1);
-        let special = first
-            .high(&FIRST_HIGH)
-            .and(first.low(&FIRST_LOW))
-            .and(second);
-        let third = before(2).minus(0xdf).or(before(3).minus(0xef)).set();
-        wrong = wrong.or(special.xor(third.and(Block::splat(0x80))));
-        starts = starts.add(second.and(Block::splat(1)));
+    let [first_high, first_low, second_high] =
+        [&FIRST_HIGH, &FIRST_LOW, &SECOND_HIGH].map(U8x64::table);
+    let mut wrong = U8x64::splat(0);
+    let mut starts = U8x64::splat(0);
+    // Every window starts with the three bytes before its block.
+    for w in d[at - 3..at + len].windows(67).step_by(64) {
+        let w: &[u8; 67] = w.try_into().expect("a window of 67");
+        let second = U8x64::load(w, 3).high_nibbles(second_high);
+        let first = U8x64::load(w, 2);
+        let special = first.high_nibbles(first_high) & first.low_nibbles(first_low) & second;
+        let long = U8x64::load(w, 1).sat_sub(U8x64::splat(0xdf))
+            | U8x64::load(w, 0).sat_sub(U8x64::splat(0xef));
+        wrong |= special ^ (!long.eq(0)).select_u8(0x80, 0);
+        starts += second & U8x64::splat(1);
     }
-    (wrong.set().mask() == 0).then(|| starts.sum())
+    wrong.eq(0).all().then(|| starts.sum())
 }
 
 /// Tables that classify the first two bytes of a scalar. A class survives if the scalar is
@@ -51,16 +52,16 @@ const START_LOW_GLIBC: [u8; 16] = [
 ];
 const START_SECOND: [u8; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 0xf5, 0xed, 0xeb, 0xeb, 1, 1, 1, 1];
 
-/// The classes of the complete scalars that start in the block at `at`. Reads 3 bytes past it.
+/// The classes of the complete scalars that start in the first 64 bytes of `w`.
 #[inline(always)]
-pub fn starts(d: &[u8], at: usize, low: &[u8; 16]) -> Block {
-    let v = load(d, at);
-    let continues = |n: usize| load(d, at + n).range(0x80, 0xbf);
-    v.high(&START_HIGH)
-        .and(v.low(low))
-        .and(load(d, at + 1).high(&START_SECOND))
-        .and(continues(2).or(Block::splat(0x61)))
-        .and(continues(3).or(Block::splat(0x67)))
+pub fn starts(w: &[u8; 67], low: &[u8; 16]) -> U8x64 {
+    let v = U8x64::load(w, 0);
+    let continues = |n: usize| U8x64::load(w, n).in_range(0x80, 0xbf).to_u8();
+    v.high_nibbles(U8x64::table(&START_HIGH))
+        & v.low_nibbles(U8x64::table(low))
+        & U8x64::load(w, 1).high_nibbles(U8x64::table(&START_SECOND))
+        & (continues(2) | U8x64::splat(0x61))
+        & (continues(3) | U8x64::splat(0x67))
 }
 
 /// Counts the complete scalars in blocks from `at` to about `stop`, whatever is between them: a
@@ -78,21 +79,24 @@ pub fn count_chars(d: &[u8], at: usize, stop: usize) -> (usize, u64) {
     let mut cur = at;
     while cur < end {
         let next = (cur + SPAN).min(end);
-        let mut none = Block::splat(0);
+        let mut none = U8x64::splat(0);
         let mut unfit = 0;
-        for at in (cur..next).step_by(64) {
-            let ok = starts(d, at, low);
-            none = none.add(ok.set().and(Block::splat(1)));
+        // Every window goes on behind its block, as far as a scalar can.
+        for w in d[cur..next + 5].windows(69).step_by(64) {
+            let w: &[u8; 69] = w.try_into().expect("a window of 69");
+            let ok = starts(w.first_chunk().expect("it is longer"), low);
+            // A lane that is set counts as -1.
+            none -= ok.eq(0).to_u8();
             if GLIBC && ok.any_high() {
-                let mut long = ok.has(0x80).mask();
+                let mut long = ok.high().bitmask();
                 while long != 0 {
-                    let i = at + long.trailing_zeros() as usize;
+                    let i = long.trailing_zeros() as usize;
                     long &= long - 1;
-                    unfit += u64::from(!is_long(&d[i..i + 6]));
+                    unfit += u64::from(!is_long(&w[i..i + 6]));
                 }
             }
         }
-        chars += none.sum() - unfit;
+        chars += (next - cur) as u64 - none.sum() - unfit;
         cur = next;
     }
     // The last scalar may go on behind the last block.
@@ -125,7 +129,7 @@ const ONLY_CHARS: Wants = Wants {
 
 /// UTF-8 characters, and maybe lines. ASCII is skipped; the spans between grow while there is
 /// none, so that sparse text goes back to skipping soon.
-#[inline(always)]
+#[inline(never)]
 pub fn scan_chars(c: &mut Counts, d: &[u8], lines: bool) {
     if lines {
         c.lines = c.lines.saturating_add(newlines(d));
@@ -140,7 +144,7 @@ pub fn scan_chars(c: &mut Counts, d: &[u8], lines: bool) {
     at = first;
     let mut span = 256;
     while d.len() - at >= 72 {
-        if !load(d, at).any_high() {
+        if !U8x64::load(d, at).any_high() {
             let next = skip_ascii(d, at + 64);
             chars += (next - at) as u64;
             at = next;
@@ -161,8 +165,8 @@ pub fn scan_chars(c: &mut Counts, d: &[u8], lines: bool) {
 const ASCII_SPACE: [u8; 16] = [0x20, 0, 0, 0, 0, 0, 0, 0, 0, 9, 10, 11, 12, 13, 0, 0];
 
 #[inline(always)]
-pub fn ascii_space(v: Block) -> Block {
-    v.low(&ASCII_SPACE).eq(v)
+pub fn ascii_space(v: U8x64) -> M8x64 {
+    v.low_nibbles(U8x64::table(&ASCII_SPACE)).eq(v)
 }
 
 /// The number of runs that start in `word`, given whether the byte before it is part of one.
@@ -175,7 +179,7 @@ pub fn word_starts(word: u64, before: &mut u64) -> u64 {
 
 /// Newlines counted in lanes, which are summed before they overflow.
 pub struct Lines {
-    lanes: Block,
+    lanes: U8x64,
     blocks: u32,
     pub total: u64,
 }
@@ -183,14 +187,15 @@ pub struct Lines {
 impl Lines {
     pub fn new() -> Lines {
         Lines {
-            lanes: Block::splat(0),
+            lanes: U8x64::splat(0),
             blocks: 0,
             total: 0,
         }
     }
     #[inline(always)]
-    fn add(&mut self, v: Block) {
-        self.lanes = self.lanes.add(v.is(b'\n').and(Block::splat(1)));
+    fn add(&mut self, v: U8x64) {
+        // A lane that is set counts as -1.
+        self.lanes -= v.eq(b'\n').to_u8();
         self.blocks += 1;
         if self.blocks == 255 {
             self.flush();
@@ -198,7 +203,7 @@ impl Lines {
     }
     pub fn flush(&mut self) {
         self.total += self.lanes.sum();
-        self.lanes = Block::splat(0);
+        self.lanes = U8x64::splat(0);
         self.blocks = 0;
     }
 }
@@ -233,17 +238,17 @@ const ONLY_WORDS: Wants = Wants {
 };
 
 /// Words where a byte is a character, and maybe lines.
-#[inline(always)]
+#[inline(never)]
 pub fn scan_single(c: &mut Counts, d: &[u8], lines: bool) {
     let (mut words, mut before) = (0, u64::from(c.in_word));
     let mut found = Lines::new();
     let (blocks, tail) = d.as_chunks::<64>();
     for b in blocks {
-        let v = Block::load(b);
+        let v = U8x64::load(b, 0);
         if lines {
             found.add(v);
         }
-        words += word_starts(!ascii_space(v).or(v.is(0xa0)).mask(), &mut before);
+        words += word_starts(!(ascii_space(v) | v.eq(0xa0)).bitmask(), &mut before);
     }
     found.flush();
     c.lines = c.lines.saturating_add(found.total);
@@ -263,7 +268,7 @@ pub fn scan_single(c: &mut Counts, d: &[u8], lines: bool) {
 /// Everything but white space is part of a word, broken sequences too, and the lead byte of white
 /// space always starts a new sequence, so nothing has to be decoded. The last 6 bytes are left to
 /// `step`, which notes a scalar that goes on in the next chunk.
-#[inline(always)]
+#[inline(never)]
 pub fn scan_utf8(c: &mut Counts, d: &[u8], lines: bool) {
     let w = Wants {
         lines,
@@ -278,16 +283,25 @@ pub fn scan_utf8(c: &mut Counts, d: &[u8], lines: bool) {
     let (mut words, mut before) = (0, u64::from(c.in_word));
     let mut found = Lines::new();
     while at + 64 <= end {
-        let v = load(d, at);
+        let v = U8x64::load(d, at);
         // Only these lead bytes start white space: C2 and E1 to E3.
-        if v.any_high() && v.is(0xc2).or(v.range(0xe1, 0xe3)).any_high() {
-            at = scan_wide(d, at, end, lines, &mut words, &mut before, &mut found);
+        if v.any_high() && (v.eq(0xc2) | v.in_range(0xe1, 0xe3)).any() {
+            let wide = if lines {
+                scan_wide::<true>
+            } else {
+                scan_wide::<false>
+            };
+            // Copies, or the loop here would have to keep its own state in memory.
+            let mut state = (words, before, 0);
+            at = wide(d, at, end, &mut state.0, &mut state.1, &mut state.2);
+            (words, before) = (state.0, state.1);
+            found.total += state.2;
             continue;
         }
         if lines {
             found.add(v);
         }
-        words += word_starts(!ascii_space(v).mask(), &mut before);
+        words += word_starts(!ascii_space(v).bitmask(), &mut before);
         at += 64;
     }
     found.flush();
@@ -298,22 +312,23 @@ pub fn scan_utf8(c: &mut Counts, d: &[u8], lines: bool) {
 }
 
 /// Marks the lead bytes of the 19 kinds of white space outside ASCII, by three table steps: those
-/// of two bytes (`C2 A0`) and of three.
+/// of two bytes (`C2 A0`) and of three. `w` is the block with the two bytes behind it.
 #[inline(always)]
-pub fn wide_space(d: &[u8], at: usize, v: Block) -> (u64, u64) {
+pub fn wide_space(w: &[u8; 66]) -> (u64, u64) {
     const FIRST_HIGH: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0x3f, 0];
     const FIRST_LOW: [u8; 16] = [0, 0x20, 0x9e, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     const SECOND_HIGH: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0x1f, 0x20, 0x80, 0, 0, 0, 0, 0];
     const SECOND_LOW: [u8; 16] = [0x93, 0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0, 0, 0, 0, 0];
     const THIRD_HIGH: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0x23, 0x04, 0x18, 0, 0, 0, 0, 0];
     const THIRD_LOW: [u8; 16] = [0x2b, 2, 2, 2, 2, 2, 2, 2, 0x12, 0x12, 2, 0, 0, 0, 0, 0x14];
-    let (second, third) = (load(d, at + 1), load(d, at + 2));
-    let pair = v.high(&FIRST_HIGH).and(v.low(&FIRST_LOW));
-    let pair = pair
-        .and(second.high(&SECOND_HIGH))
-        .and(second.low(&SECOND_LOW));
-    let triple = pair.and(third.high(&THIRD_HIGH)).and(third.low(&THIRD_LOW));
-    (pair.has(0x80).mask(), triple.set().mask())
+    let class = |v: U8x64, high: &[u8; 16], low: &[u8; 16]| {
+        v.high_nibbles(U8x64::table(high)) & v.low_nibbles(U8x64::table(low))
+    };
+    let (second, third) = (U8x64::load(w, 1), U8x64::load(w, 2));
+    let pair = class(U8x64::load(w, 0), &FIRST_HIGH, &FIRST_LOW)
+        & class(second, &SECOND_HIGH, &SECOND_LOW);
+    let triple = pair & class(third, &THIRD_HIGH, &THIRD_LOW);
+    (pair.high().bitmask(), !triple.eq(0).bitmask())
 }
 
 /// All bytes of the white space whose lead bytes `two` and `three` mark, in this block and in the
@@ -327,33 +342,39 @@ pub fn wide_bytes(two: u64, three: u64) -> (u64, u64) {
 }
 
 /// The loop for blocks with white space outside ASCII. It goes on until a block is all ASCII.
-#[cfg_attr(not(target_arch = "x86_64"), inline(never))]
-#[cfg_attr(target_arch = "x86_64", inline(always))]
-pub fn scan_wide(
+#[inline(never)]
+pub fn scan_wide<const LINES: bool>(
     d: &[u8],
     mut at: usize,
     end: usize,
-    lines: bool,
     words: &mut u64,
     before: &mut u64,
-    found: &mut Lines,
+    lines: &mut u64,
 ) -> usize {
     // The bytes of white space that began in the block before.
     let mut carry = 0;
-    while at + 64 <= end {
-        let v = load(d, at);
+    let (mut n, mut last) = (*words, *before);
+    let mut found = Lines::new();
+    // Every window goes on behind its block, as far as white space can.
+    let part = d.get(at..end + 2).unwrap_or_default();
+    for w in part.windows(66).step_by(64) {
+        let w: &[u8; 66] = w.try_into().expect("a window of 66");
+        let v = U8x64::load(w, 0);
         if carry == 0 && !v.any_high() {
-            return at;
+            break;
         }
-        if lines {
+        if LINES {
             found.add(v);
         }
-        let (two, three) = wide_space(d, at, v);
+        let (two, three) = wide_space(w);
         let (wide, next) = wide_bytes(two, three);
-        *words += word_starts(!(ascii_space(v).mask() | carry | wide), before);
+        n += word_starts(!(ascii_space(v).bitmask() | carry | wide), &mut last);
         carry = next;
         at += 64;
     }
+    found.flush();
+    (*words, *before) = (n, last);
+    *lines += found.total;
     // `step` must not start inside of it.
     at + carry.count_ones() as usize
 }

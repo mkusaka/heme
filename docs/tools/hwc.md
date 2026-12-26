@@ -15,8 +15,8 @@ Port of Blood `bwc` 0.1.0 (`apps/bwc`): newline, word, character, byte and displ
 ## How hwc works
 
 - `count.rs` reads blocks of 64 bytes once and keeps what the options ask for: newlines, sequence starts, words and
-  the widest line. `count/words.rs`, `width.rs` and `max_line.rs` hold the parts. On x86-64 the same code runs with
-  AVX2 when the processor has it.
+  the widest line. `count/words.rs`, `width.rs` and `max_line.rs` hold the parts. The vectors are
+  those of [`heme-simd`](heme-simd.md).
 - A chunk never ends inside a UTF-8 sequence: the unfinished tail moves to the next read.
 - `input.rs` splits regular files of 8 MiB or more into up to four stripes that are read with `pread`. A size change
   during the scan falls back to reading in order.
@@ -35,7 +35,7 @@ width, `--files0-from`, `--total` and `--debug` are rejected, and `POSIXLY_CORRE
 
 | Blood | Heme | State | Reason |
 |---|---|---|---|
-| `count.blood`, `count/*.blood` | `count.rs`, `count/*.rs`, `simd.rs` | same | Blood's masks for wide characters are built from `width_table.rs` |
+| `count.blood`, `count/*.blood` | `count.rs`, `count/*.rs`, `heme-simd` | same | Blood's masks for wide characters are built from `width_table.rs` |
 | `main.blood`: stripes, `fstat` answers, locale | `input.rs`, `main.rs` | same | |
 | `count.blood`: `fstatfs` check on Linux | `input.rs`: `is_pseudo` | same | |
 | `std/cli` | [`heme-cli`](heme-cli.md) | same | |

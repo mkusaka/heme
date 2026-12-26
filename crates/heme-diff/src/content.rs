@@ -5,8 +5,8 @@ use crate::fold::same_lines;
 use crate::lines::{Window, advance, count_newlines, line_count, rewind};
 use crate::options::{Options, Style};
 use crate::render::{Out, render};
-use crate::simd::{V32, load as lanes};
 use crate::sys;
+use heme_simd::U8x32;
 use std::borrow::Cow;
 use std::os::fd::{AsRawFd, OwnedFd};
 
@@ -146,27 +146,26 @@ pub fn equal_lines(a: &[u8], b: &[u8]) -> Option<usize> {
     if a.len() != b.len() {
         return None;
     }
-    let nl = V32::splat(b'\n');
     let mut total = 0;
     // A lane counts up to 255 newlines.
     for (a, b) in a.chunks(255 * 128).zip(b.chunks(255 * 128)) {
-        let mut sums = [V32::splat(0); 4];
+        let mut sums = [U8x32::splat(0); 4];
         let mut at = 0;
         while a.len() - at >= 128 {
-            let v = [0, 32, 64, 96].map(|i| lanes(a, at + i));
-            let e = |k: usize| v[k].eq(lanes(b, at + 32 * k));
-            if !e(0).and(e(1)).and(e(2).and(e(3))).all() {
+            let v = [0, 32, 64, 96].map(|i| U8x32::load(a, at + i));
+            let e = |k: usize| v[k].eq(U8x32::load(b, at + 32 * k));
+            if !(e(0) & e(1) & e(2) & e(3)).all() {
                 return None;
             }
             for (l, v) in sums.iter_mut().zip(v) {
-                *l = l.sub(v.eq(nl));
+                *l -= v.eq(b'\n').to_u8();
             }
             at += 128;
         }
         if a[at..] != b[at..] {
             return None;
         }
-        total += sums.iter().map(|l| l.sum()).sum::<usize>() + count_newlines(&a[at..]);
+        total += sums.iter().map(|l| l.sum()).sum::<u64>() as usize + count_newlines(&a[at..]);
     }
     Some(total)
 }

@@ -312,6 +312,7 @@ name = "heme-diff"
 version = "0.1.0"
 dependencies = [
  "heme-cli",
+ "heme-simd",
  "libc",
  "memchr",
  "memmap2",
@@ -348,6 +349,7 @@ name = "heme-fzf"
 version = "0.1.0"
 dependencies = [
  "heme-cli",
+ "heme-simd",
  "libc",
  "memchr",
  "tempfile",
@@ -398,6 +400,7 @@ name = "heme-loc"
 version = "0.1.0"
 dependencies = [
  "heme-cli",
+ "heme-simd",
  "heme-walk",
  "libc",
  "memchr",
@@ -450,6 +453,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "heme-simd"
+version = "0.1.0"
+
+[[package]]
 name = "heme-sort"
 version = "0.1.0"
 dependencies = [
@@ -490,6 +497,7 @@ name = "heme-toml"
 version = "0.1.0"
 dependencies = [
  "heme-cli",
+ "heme-simd",
  "libc",
  "memchr",
  "tempfile",
@@ -509,6 +517,7 @@ name = "heme-wc"
 version = "0.1.0"
 dependencies = [
  "heme-cli",
+ "heme-simd",
  "libc",
  "memchr",
  "tempfile",

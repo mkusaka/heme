@@ -3,8 +3,8 @@ use crate::fuzzy::{Hit, Matcher};
 use crate::options::Options;
 use crate::print;
 use crate::query::Query;
-use crate::simd::{V32, load, store};
 use crate::units::unit;
+use heme_simd::U8x32;
 
 /// The size of the buffer.
 const STAGE: usize = 256 * 1024;
@@ -54,9 +54,9 @@ impl Stage {
         }
         if n <= 64 && from + 64 <= text.len() {
             // Whole vectors: what is too much gets overwritten.
-            store(&mut self.bytes, self.len, load(text, from));
+            U8x32::load(text, from).store(&mut self.bytes, self.len);
             if n > 32 {
-                store(&mut self.bytes, self.len + 32, load(text, from + 32));
+                U8x32::load(text, from + 32).store(&mut self.bytes, self.len + 32);
             }
         } else {
             self.bytes[self.len..self.len + n].copy_from_slice(&text[from..to]);
@@ -94,17 +94,17 @@ impl<'a> Output<'a> {
             return self.flush();
         }
         // Neighbors mostly have the same score.
-        let mut score = (None, V32::splat(0), 0);
+        let mut score = (None, U8x32::splat(0), 0);
         for h in hits {
             if self.o.score {
                 if score.0 != Some(h.score) {
                     let text = format!("{}\t", h.score);
                     let mut wide = [0; 32];
                     wide[..text.len()].copy_from_slice(text.as_bytes());
-                    score = (Some(h.score), V32::load(&wide), text.len());
+                    score = (Some(h.score), U8x32::from_array(wide), text.len());
                 }
                 if self.stage.reserve(score.2 + h.raw_len() + 1)? {
-                    store(&mut self.stage.bytes, self.stage.len, score.1);
+                    score.1.store(&mut self.stage.bytes, self.stage.len);
                     self.stage.len += score.2;
                 } else {
                     print(format!("{}\t", h.score).as_bytes())?;

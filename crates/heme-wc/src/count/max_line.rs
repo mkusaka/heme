@@ -2,7 +2,7 @@
 use super::width::{Line, other_leads, uniform_leads};
 use super::words::{self, SPAN, START_LOW, ascii_space, check_span, starts, word_starts};
 use super::{Counts, Encoding, Wants, line_ends, newlines, printable};
-use crate::simd::load;
+use heme_simd::U8x64;
 
 #[inline(always)]
 pub fn scan(c: &mut Counts, d: &[u8], w: Wants) {
@@ -53,17 +53,17 @@ const NO_TABS: u32 = 16;
 fn scan_tabs(d: &[u8], mut at: usize, l: &mut Line) -> usize {
     let mut without = 0;
     while d.len() - at >= 64 && without < NO_TABS {
-        let v = load(d, at);
-        let (ends, tabs) = (line_ends(v), v.is(b'\t'));
-        if !printable(v).or(ends).or(tabs).all() {
+        let v = U8x64::load(d, at);
+        let (ends, tabs) = (line_ends(v), v.eq(b'\t'));
+        if !(printable(v) | ends | tabs).all() {
             break;
         }
-        let tabs = tabs.mask();
+        let tabs = tabs.bitmask();
         if tabs == 0 {
-            l.plain(ends.mask());
+            l.plain(ends.bitmask());
             without += 1;
         } else {
-            l.plain_tabs(ends.mask(), tabs);
+            l.plain_tabs(ends.bitmask(), tabs);
             without = 0;
         }
         at += 64;
@@ -72,26 +72,26 @@ fn scan_tabs(d: &[u8], mut at: usize, l: &mut Line) -> usize {
 }
 
 /// Where a byte is a character, with lines and words in the same pass.
-#[inline(always)]
+#[inline(never)]
 fn scan_single(c: &mut Counts, d: &[u8], lines: bool, want_words: bool) {
     let mut l = line_of(c);
     let (mut n, mut words, mut before) = (0, 0, u64::from(c.in_word));
     let mut at = 0;
     while d.len() - at >= 64 {
-        let v = load(d, at);
+        let v = U8x64::load(d, at);
         let (ends, plain) = (line_ends(v), printable(v));
         if lines {
-            n += u64::from(v.is(b'\n').mask().count_ones());
+            n += u64::from(v.eq(b'\n').bitmask().count_ones());
         }
         if want_words {
-            words += word_starts(!ascii_space(v).or(v.is(0xa0)).mask(), &mut before);
+            words += word_starts(!(ascii_space(v) | v.eq(0xa0)).bitmask(), &mut before);
         }
         at += 64;
-        if plain.or(ends).all() {
-            l.plain(ends.mask());
+        if (plain | ends).all() {
+            l.plain(ends.bitmask());
             continue;
         }
-        let (one, ends, tabs) = (plain.mask(), ends.mask(), v.is(b'\t').mask());
+        let (one, ends, tabs) = (plain.bitmask(), ends.bitmask(), v.eq(b'\t').bitmask());
         l.ascii(one, ends, tabs);
         if tabs != 0 && one | ends | tabs == u64::MAX && !lines && !want_words {
             at = scan_tabs(d, at, &mut l);
@@ -136,7 +136,7 @@ fn skip_rest(d: &[u8], at: usize, most: usize) -> usize {
 }
 
 /// Widths of a span that is known to be valid. It stops at a block that is all ASCII.
-#[inline(always)]
+#[inline(never)]
 pub fn scan_valid(
     d: &[u8],
     mut at: usize,
@@ -149,18 +149,18 @@ pub fn scan_valid(
     }
     let mut n = 0;
     while at + 67 <= end {
-        let v = load(d, at);
+        let v = U8x64::load(d, at);
         if !v.any_high() {
             break;
         }
-        let leads = v.range(0xc0, 0xff).mask();
-        n += (leads | !v.range(0x80, 0xff).mask()).count_ones();
-        let (mut one, mut two) = (printable(v).mask(), 0);
+        let leads = v.ge(0xc0).bitmask();
+        n += (leads | !v.high().bitmask()).count_ones();
+        let (mut one, mut two) = (printable(v).bitmask(), 0);
         let hard = uniform_leads(v, leads, &mut one, &mut two);
         if hard != 0 {
             other_leads(d, at, hard, &mut one, &mut two);
         }
-        l.any(one, two, line_ends(v).mask(), v.is(b'\t').mask());
+        l.any(one, two, line_ends(v).bitmask(), v.eq(b'\t').bitmask());
         at += 64;
     }
     if let Some(chars) = chars {
@@ -170,18 +170,19 @@ pub fn scan_valid(
 }
 
 /// Widths of anything. Only ASCII and complete scalars take columns: what is broken takes none.
-#[inline(always)]
+#[inline(never)]
 pub fn scan_broken(d: &[u8], from: usize, stop: usize, l: &mut Line) -> usize {
     let stop = stop.min(d.len().saturating_sub(8));
     let mut at = from;
     while at + 64 <= stop {
-        let v = load(d, at);
-        let ends = line_ends(v).mask();
-        let mut one = printable(v).mask();
-        let tabs = v.is(b'\t').mask();
+        let v = U8x64::load(d, at);
+        let ends = line_ends(v).bitmask();
+        let mut one = printable(v).bitmask();
+        let tabs = v.eq(b'\t').bitmask();
         if v.any_high() {
             let mut two = 0;
-            let leads = starts(d, at, &START_LOW).has(0x7e).mask();
+            let window = d[at..].first_chunk().expect("67 bytes");
+            let leads = starts(window, &START_LOW).has(0x7e).bitmask();
             let hard = uniform_leads(v, leads, &mut one, &mut two);
             if hard != 0 {
                 other_leads(d, at, hard, &mut one, &mut two);
@@ -220,7 +221,7 @@ pub fn scan_other(
     w: Wants,
 ) -> usize {
     while d.len().saturating_sub(at) >= 64 {
-        if !load(d, at).any_high() {
+        if !U8x64::load(d, at).any_high() {
             break;
         }
         let mut chars = 0;
@@ -276,7 +277,7 @@ pub fn scan_other(
 }
 
 /// UTF-8 text, with characters in the same pass if they are wanted.
-#[inline(always)]
+#[inline(never)]
 fn scan_utf8(c: &mut Counts, d: &[u8], want_chars: bool) {
     let w = Wants {
         chars: want_chars,
@@ -296,17 +297,17 @@ fn scan_utf8(c: &mut Counts, d: &[u8], want_chars: bool) {
     };
     let mut chars = 0;
     while d.len() - at >= 64 && c.pending.need == 0 {
-        let v = load(d, at);
+        let v = U8x64::load(d, at);
         let (ends, plain) = (line_ends(v), printable(v));
-        if plain.or(ends).all() {
-            l.plain(ends.mask());
+        if (plain | ends).all() {
+            l.plain(ends.bitmask());
             chars += 64;
             at += 64;
             continue;
         }
         if !v.any_high() {
             let from = at;
-            let (one, ends, tabs) = (plain.mask(), ends.mask(), v.is(b'\t').mask());
+            let (one, ends, tabs) = (plain.bitmask(), ends.bitmask(), v.eq(b'\t').bitmask());
             l.ascii(one, ends, tabs);
             at += 64;
             if tabs != 0 && one | ends | tabs == u64::MAX {

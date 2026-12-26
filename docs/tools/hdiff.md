@@ -53,7 +53,7 @@ formats, and `--apply` for unified patches.
 | `bdiff/directory.blood`, `file.blood`, `title.blood` | `files.rs` | same | |
 | `bdiff/options.blood`, `main.blood` | `options.rs`, `main.rs` | same | |
 | `std/cli` | [`heme-cli`](heme-cli.md) | same | |
-| `diff/lines.blood` | `lines.rs`, `simd.rs` | same | |
+| `diff/lines.blood` | `lines.rs`, `simd.rs` | same | On [`heme-simd`](heme-simd.md) |
 | `diff/compare.blood` | `compare.rs`, `fold.rs` | same | |
 | `diff/classes.blood` | `script/classes.rs` | same | |
 | `diff/align.blood` | `script/mod.rs`, `script/sync.rs` | same | |

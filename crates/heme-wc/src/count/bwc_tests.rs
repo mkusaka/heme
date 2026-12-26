@@ -7,9 +7,8 @@
     reason = "the loops follow the original, so that both can be compared line by line"
 )]
 use super::width::{self, Line};
-use super::words::{self, Lines};
+use super::words;
 use super::{Encoding, max_line};
-use crate::simd::load;
 
 pub use super::Wants;
 
@@ -127,19 +126,15 @@ fn scan_words_utf8_wide(
     l: &mut usize,
     before: &mut usize,
 ) -> usize {
-    let (mut found, mut words, mut open) = (Lines::new(), 0, *before as u64);
-    let at = words::scan_wide(
-        d.as_ref(),
-        at,
-        end,
-        lines,
-        &mut words,
-        &mut open,
-        &mut found,
-    );
-    found.flush();
+    let (mut found, mut words, mut open) = (0, 0, *before as u64);
+    let wide = if lines {
+        words::scan_wide::<true>
+    } else {
+        words::scan_wide::<false>
+    };
+    let at = wide(d.as_ref(), at, end, &mut words, &mut open, &mut found);
     *w = w.saturating_add(words as usize);
-    *l = l.saturating_add(found.total as usize);
+    *l = l.saturating_add(found as usize);
     *before = open as usize;
     at
 }
@@ -248,7 +243,7 @@ fn wide_space_nibble32(first: u8, second: u8, third: u8) -> (u32, u32) {
     for at in 0..64 {
         let mut d = [b' '; 66];
         d[at..at + 3].copy_from_slice(&[first, second, third]);
-        let found = words::wide_space(&d, 0, load(&d, 0));
+        let found = words::wide_space(&d);
         two |= found.0;
         three |= found.1;
     }

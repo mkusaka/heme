@@ -3,7 +3,6 @@
 
 mod count;
 mod input;
-mod simd;
 mod sys;
 mod width_table;
 

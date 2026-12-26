@@ -1,5 +1,6 @@
 //! Line starts, and the edges two texts share.
-use crate::simd::{V32, common_prefix, differs, load};
+use crate::simd::{common_prefix, differs};
+use heme_simd::{M8x32, U8x32};
 use memchr::{memchr, memchr_iter, memrchr};
 
 /// Sizes the index of a large text from its first 16 KiB instead of reading it twice.
@@ -23,19 +24,18 @@ pub fn split_starts(d: &[u8]) -> Vec<usize> {
             mask &= mask - 1;
         }
     };
-    let nl = V32::splat(b'\n');
     let mut base = 0;
     while d.len() - base >= 128 {
-        let c = [0, 32, 64, 96].map(|i| load(d, base + i).eq(nl));
-        if c[0].or(c[1]).or(c[2].or(c[3])).any() {
-            let two = |a: V32, b: V32| u64::from(a.mask()) | u64::from(b.mask()) << 32;
+        let c = [0, 32, 64, 96].map(|i| U8x32::load(d, base + i).eq(b'\n'));
+        if (c[0] | c[1] | c[2] | c[3]).any() {
+            let two = |a: M8x32, b: M8x32| u64::from(a.bitmask()) | u64::from(b.bitmask()) << 32;
             push(base, two(c[0], c[1]));
             push(base + 64, two(c[2], c[3]));
         }
         base += 128;
     }
     while d.len() - base >= 32 {
-        push(base, u64::from(load(d, base).eq(nl).mask()));
+        push(base, u64::from(U8x32::load(d, base).eq(b'\n').bitmask()));
         base += 32;
     }
     for (i, b) in d.iter().enumerate().skip(base) {
@@ -60,7 +60,7 @@ pub fn snap_prefix(a: &[u8], p: usize) -> usize {
 
 /// Newlines among equal bytes, counted in lanes that hold up to 255.
 struct Tally {
-    lanes: V32,
+    lanes: U8x32,
     blocks: usize,
     lines: usize,
 }
@@ -68,7 +68,7 @@ struct Tally {
 impl Tally {
     fn new() -> Tally {
         Tally {
-            lanes: V32::splat(0),
+            lanes: U8x32::splat(0),
             blocks: 0,
             lines: 0,
         }
@@ -76,14 +76,13 @@ impl Tally {
     /// Compares 128 bytes, and counts them when all are equal.
     #[inline(always)]
     fn block(&mut self, a: &[u8], i: usize, b: &[u8], j: usize) -> bool {
-        let nl = V32::splat(b'\n');
-        let v = [0, 32, 64, 96].map(|k| load(a, i + k));
-        let e = |k: usize| v[k].eq(load(b, j + k * 32));
-        if !e(0).and(e(1)).and(e(2).and(e(3))).all() {
+        let v = [0, 32, 64, 96].map(|k| U8x32::load(a, i + k));
+        let e = |k: usize| v[k].eq(U8x32::load(b, j + k * 32));
+        if !(e(0) & e(1) & e(2) & e(3)).all() {
             return false;
         }
         for v in v {
-            self.lanes = self.lanes.sub(v.eq(nl));
+            self.lanes -= v.eq(b'\n').to_u8();
         }
         self.blocks += 1;
         if self.blocks == 63 {
@@ -92,8 +91,8 @@ impl Tally {
         true
     }
     fn settle(&mut self) {
-        self.lines += self.lanes.sum();
-        self.lanes = V32::splat(0);
+        self.lines += self.lanes.sum() as usize;
+        self.lanes = U8x32::splat(0);
         self.blocks = 0;
     }
 }
@@ -163,9 +162,8 @@ pub fn rewind(d: &[u8], mut at: usize, mut lines: usize) -> usize {
 /// Up to `lines` lines forward from `at`.
 pub fn advance(d: &[u8], mut at: usize, mut lines: usize) -> usize {
     if lines >= 4 {
-        let nl = V32::splat(b'\n');
         while d.len() - at >= 32 {
-            let mut mask = load(d, at).eq(nl).mask();
+            let mut mask = U8x32::load(d, at).eq(b'\n').bitmask();
             let n = mask.count_ones() as usize;
             if n < lines {
                 lines -= n;

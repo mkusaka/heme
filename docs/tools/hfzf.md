@@ -48,7 +48,7 @@ standard output, with the extended query syntax of fzf.
 | `fuzzy.blood`: `scan_32_64`, `scan_16_31`, `scan_cached_*`, `swar_mask16` | `fuzzy/masks.rs`, `Matcher::fill` | same | Lines below 16 bytes use one vector instead of two words |
 | `fuzzy.blood`: needle cache (`nc_*`), `prepare_matchers` | `Needle` | replaced | A needle is prepared once and passed along, so there is nothing to look up |
 | `fuzzy.blood`: `dp_masks_64`, `dp_masks_128`, `dp_score_sparse_64` | `Matcher::align`, `sweep` | same | One generic version for both sizes |
-| `fuzzy.blood`: `dp_score_row_i16`, `fill_bonus_simd` | `fuzzy/dense.rs` | same | Eight lanes at a time instead of sixteen |
+| `fuzzy.blood`: `dp_score_row_i16`, `fill_bonus_simd` | `fuzzy/dense.rs` | same | On [`heme-simd`](heme-simd.md) |
 | `fuzzy.blood`: `score_single*`, `score_pair*` | `fuzzy/pair.rs` | same | |
 | `fuzzy.blood`: `dp_positions` for lines above 128 bytes | `fuzzy/aligned.rs` | replaced | Only the hits, never whole rows. It runs only for lines that are printed in color |
 | `fuzzy.blood`: `score_unicode_from`, `greedy` | `fuzzy/aligned.rs` | replaced | Only the hits, never whole rows. Speed not compared |

@@ -9,7 +9,7 @@ mod max_line;
 mod width;
 mod words;
 
-use crate::simd::{Block, load};
+use heme_simd::{M8x64, U8x64};
 use width::char_width;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -273,27 +273,6 @@ impl Counts {
         if !w.words && !w.chars && !w.max_line && !w.lines {
             return;
         }
-        #[cfg(target_arch = "x86_64")]
-        {
-            if std::arch::is_x86_feature_detected!("avx2") {
-                // SAFETY: the processor has the feature.
-                unsafe { self.scan_avx2(d, w) }
-            } else {
-                self.steps(d, w);
-            }
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        self.scan_blocks(d, w);
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    #[target_feature(enable = "avx2,popcnt,bmi1,bmi2")]
-    fn scan_avx2(&mut self, d: &[u8], w: Wants) {
-        self.scan_blocks(d, w);
-    }
-
-    #[inline(always)]
-    fn scan_blocks(&mut self, d: &[u8], w: Wants) {
         match (w.max_line, w.words) {
             (true, _) => max_line::scan(self, d, w),
             (false, true) => words::scan(self, d, w),
@@ -319,9 +298,10 @@ fn newlines(d: &[u8]) -> u64 {
     let (blocks, tail) = d.as_chunks::<64>();
     let mut total = tail.iter().filter(|b| **b == b'\n').count() as u64;
     for part in blocks.chunks(255) {
-        let mut lanes = Block::splat(0);
+        let mut lanes = U8x64::splat(0);
         for b in part {
-            lanes = lanes.add(Block::load(b).is(b'\n').and(Block::splat(1)));
+            // A lane that is set counts as -1.
+            lanes -= U8x64::load(b, 0).eq(b'\n').to_u8();
         }
         total += lanes.sum();
     }
@@ -351,7 +331,7 @@ fn is_word_space(cp: u32) -> bool {
 /// Finds the first block that is not all ASCII.
 #[inline(always)]
 fn skip_ascii(d: &[u8], mut at: usize) -> usize {
-    while d.len() - at >= 64 && !load(d, at).any_high() {
+    while d.len() - at >= 64 && !U8x64::load(d, at).any_high() {
         at += 64;
     }
     while at < d.len() && d[at] < 0x80 {
@@ -361,14 +341,14 @@ fn skip_ascii(d: &[u8], mut at: usize) -> usize {
 }
 
 #[inline(always)]
-fn printable(v: Block) -> Block {
-    v.range(b' ', b'~')
+fn printable(v: U8x64) -> M8x64 {
+    v.in_range(b' ', b'~')
 }
 
 /// `\n`, `\f` and `\r`.
 #[inline(always)]
-fn line_ends(v: Block) -> Block {
-    v.is(b'\n').or(v.range(12, 13))
+fn line_ends(v: U8x64) -> M8x64 {
+    v.eq(b'\n') | v.in_range(12, 13)
 }
 
 #[cfg(test)]

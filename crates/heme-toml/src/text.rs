@@ -1,5 +1,6 @@
 //! Positions, line endings and the byte scans every other module uses.
-use crate::simd;
+use crate::simd::{self, Stops};
+use heme_simd::{M8, Raw, U8};
 use std::borrow::Cow;
 
 /// The version of the specification to follow.
@@ -71,21 +72,25 @@ pub fn is_bare(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'-' || b == b'_'
 }
 
+/// What cannot be in a bare key.
+struct NotBare;
+
+impl Stops for NotBare {
+    #[inline(always)]
+    fn lanes<R: Raw>(&self, v: U8<R>) -> M8<R> {
+        let letter = (v | U8::splat(0x20)).in_range(b'a', b'z');
+        !(letter | v.in_range(b'0', b'9') | v.eq(b'-') | v.eq(b'_'))
+    }
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        !is_bare(b)
+    }
+}
+
 /// The end of the bare key that starts at `at`.
 #[inline]
 pub fn bare_end(s: &[u8], at: usize) -> usize {
-    simd::find(
-        s,
-        at,
-        |v| {
-            let word = v
-                .with_bits(0x20)
-                .within(b'a', b'z')
-                .or(v.within(b'0', b'9'));
-            word.or(v.eq(b'-')).or(v.eq(b'_')).eq(0)
-        },
-        |b| !is_bare(b),
-    )
+    simd::find(s, at, NotBare)
 }
 
 #[inline]
@@ -96,15 +101,24 @@ pub fn skip_ws(s: &[u8], mut at: usize) -> usize {
     at
 }
 
+/// One of two bytes, or a control character.
+struct Either(u8, u8);
+
+impl Stops for Either {
+    #[inline(always)]
+    fn lanes<R: Raw>(&self, v: U8<R>) -> M8<R> {
+        v.lt(0x20) | v.eq(0x7f) | v.eq(self.0) | v.eq(self.1)
+    }
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        b < 0x20 || b == 0x7f || b == self.0 || b == self.1
+    }
+}
+
 /// The first `a`, `b` or control character from `at`, or the length.
 #[inline]
 pub fn stop(s: &[u8], at: usize, a: u8, b: u8) -> usize {
-    simd::find(
-        s,
-        at,
-        |v| v.within(0, 0x1f).or(v.eq(0x7f)).or(v.eq(a)).or(v.eq(b)),
-        |c| c < 0x20 || c == 0x7f || c == a || c == b,
-    )
+    simd::find(s, at, Either(a, b))
 }
 
 /// Whether there is a byte above 0x7f and whether there is a carriage return, in one pass.

@@ -1,8 +1,9 @@
 //! A lossless view of a valid document: every key, value, comment and blank line as byte spans of
 //! the original text, line endings included.
 use crate::lex::key;
-use crate::simd;
+use crate::simd::{self, Stops};
 use crate::text::{Spec, newline, skip_ws, stop};
+use heme_simd::{M8, Raw, U8};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -329,17 +330,23 @@ pub fn quoted_end(s: &[u8], at: usize) -> usize {
     }
 }
 
+/// What ends a value without quotes.
+struct ScalarEnd;
+
+impl Stops for ScalarEnd {
+    #[inline(always)]
+    fn lanes<R: Raw>(&self, v: U8<R>) -> M8<R> {
+        v.eq(b',') | v.eq(b']') | v.eq(b'}') | v.eq(b'#') | v.eq(b'\n') | v.eq(b'\r')
+    }
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        matches!(b, b',' | b']' | b'}' | b'#' | b'\n' | b'\r')
+    }
+}
+
 #[inline]
 pub fn bare_scalar_end(s: &[u8], at: usize) -> usize {
-    let mut end = simd::find(
-        s,
-        at,
-        |v| {
-            let closing = v.eq(b',').or(v.eq(b']')).or(v.eq(b'}'));
-            closing.or(v.eq(b'#')).or(v.eq(b'\n')).or(v.eq(b'\r'))
-        },
-        |c| matches!(c, b',' | b']' | b'}' | b'#' | b'\n' | b'\r'),
-    );
+    let mut end = simd::find(s, at, ScalarEnd);
     while matches!(s[end - 1], b' ' | b'\t') {
         end -= 1;
     }

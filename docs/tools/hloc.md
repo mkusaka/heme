@@ -52,7 +52,7 @@ languages.
 | `scan.blood`: `scan_js_fast`, `JsRegex` | `scan/js.rs` | changed | One byte per scope and not four bits. The innermost scope is kept apart, so that it stays in a register |
 | `scan.blood`: `count_file`, `count_fd`, `step_stream_buf` | `scan/stream.rs` | same | One function reads both kinds of files |
 | `scan.blood`: `find_nn1` to `find_nn4`, `find_nl_or_nul` | `simd.rs`: `find` | same | One generic function |
-| `std.simd.u8x32`, `build_tok_lut` | `simd.rs` | same | On x86-64 a set of bytes is found by comparisons, because the baseline has no table lookup |
+| `std.simd.u8x32`, `build_tok_lut` | `simd.rs` | same | On [`heme-simd`](heme-simd.md). In a default x86-64 build a set of bytes is found by comparisons, because SSE2 has no table lookup |
 | `lang.blood`, `report.blood`, `main.blood` | `lang.rs`, `report.rs`, `main.rs` | same | |
 | `std/cli` | [`heme-cli`](heme-cli.md) | same | |
 

@@ -1,8 +1,9 @@
 //! Strings, keys, numbers and dates, in text whose line endings are LF.
 use crate::json;
 use crate::out::put;
-use crate::simd;
+use crate::simd::{self, Stops};
 use crate::text::{Fault, Spec, bare_end, fault, is_bare, skip_ws, stop};
+use heme_simd::{M8, Raw, U8};
 use std::borrow::Cow;
 
 /// One key or string, borrowed when it holds no escape. Returns the text and its end.
@@ -237,18 +238,24 @@ pub fn string_to_json(
     }
 }
 
+/// What JSON writes differently in a literal string, or what ends it.
+struct LiteralStop;
+
+impl Stops for LiteralStop {
+    #[inline(always)]
+    fn lanes<R: Raw>(&self, v: U8<R>) -> M8<R> {
+        v.eq(b'\'') | v.eq(b'"') | v.eq(b'\\') | v.lt(0x20) | v.eq(0x7f)
+    }
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        b < 0x20 || matches!(b, 0x7f | b'\'' | b'"' | b'\\')
+    }
+}
+
 /// The first byte of a literal string that JSON writes differently or that ends it.
 #[inline]
 fn literal_stop(s: &[u8], at: usize) -> usize {
-    simd::find(
-        s,
-        at,
-        |v| {
-            let quotes = v.eq(b'\'').or(v.eq(b'"')).or(v.eq(b'\\'));
-            quotes.or(v.within(0, 0x1f)).or(v.eq(0x7f))
-        },
-        |c| c < 0x20 || matches!(c, 0x7f | b'\'' | b'"' | b'\\'),
-    )
+    simd::find(s, at, LiteralStop)
 }
 
 /// Which RFC 3339 shape a date or time has.

@@ -1,7 +1,8 @@
 //! HTML and XML: quotes matter only inside tags, and scripts and styles are raw text.
 use super::code::Lines;
 use super::{Cursor, Kind, Phase, Step, Str, byte_before, find, has_text, is_ws};
-use crate::simd::{Block, WIDTH, since};
+use crate::simd::{WIDTH, any_of, since};
+use heme_simd::U8x64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Markup {
@@ -161,18 +162,18 @@ impl Cursor<'_> {
         let mut i = self.i;
         let mut in_tag = self.st.markup == Markup::Tag;
         'blocks: while i + WIDTH <= d.len() {
-            let b = Block::load(d, i);
-            let tokens = b.any([0, b'<', b'>', b'"', b'\'']);
-            let l = Lines::new(&b, i);
+            let b = U8x64::load(d, i);
+            let tokens = any_of(b, [0, b'<', b'>', b'"', b'\''].map(U8x64::splat)).bitmask();
+            let l = Lines::new(b, i);
             if tokens == 0 {
                 t.span::<false>(&l, 0, WIDTH);
                 i += WIDTH;
                 continue;
             }
-            if b.has_nul() {
+            if b.eq(0).any() {
                 return Step::Binary;
             }
-            let starts = b.eq(b'<');
+            let starts = b.eq(b'<').bitmask();
             let others = tokens & !starts;
             let mut at = 0;
             loop {
@@ -188,7 +189,7 @@ impl Cursor<'_> {
                 if !in_tag {
                     let close = match after {
                         [] => None,
-                        [b'!', b'-', b'-', ..] => comment_end(d, &b, i, from),
+                        [b'!', b'-', b'-', ..] => comment_end(d, b, i, from),
                         [b'!', ..] | [b's' | b'S'] | [b's' | b'S', _] => None,
                         [b's' | b'S', x, y, ..]
                             if matches!([x | 32, y | 32], [b'c', b'r'] | [b't', b'y']) =>
@@ -229,7 +230,7 @@ impl Cursor<'_> {
                     at = from + 1;
                     continue;
                 }
-                let quotes = since(b.eq(q), from + 1);
+                let quotes = since(b.eq(q).bitmask(), from + 1);
                 let ends = since(l.ends, from + 1);
                 if quotes == 0 || ends.trailing_zeros() < quotes.trailing_zeros() {
                     i = hit;
@@ -343,8 +344,8 @@ impl Cursor<'_> {
 }
 
 /// Where the `>` of the comment is that starts at `from` in the block `b` at `base`.
-fn comment_end(d: &[u8], b: &Block, base: usize, from: usize) -> Option<usize> {
-    let mut ends = since(b.eq(b'>'), from + 6);
+fn comment_end(d: &[u8], b: U8x64, base: usize, from: usize) -> Option<usize> {
+    let mut ends = since(b.eq(b'>').bitmask(), from + 6);
     while ends != 0 {
         let end = ends.trailing_zeros() as usize;
         if d[base + end - 2..].starts_with(b"--") {

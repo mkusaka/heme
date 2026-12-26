@@ -2,7 +2,8 @@
 use crate::lex::Kind;
 use crate::out::{put, put_all};
 use crate::parse::Value;
-use crate::simd;
+use crate::simd::{self, Stops};
+use heme_simd::{M8, Raw, U8};
 use std::io::Write;
 
 pub const TAG_STRING: &[u8] = b"{\"type\":\"string\",\"value\":";
@@ -11,15 +12,24 @@ pub const TAG_FLOAT: &[u8] = b"{\"type\":\"float\",\"value\":\"";
 pub const TAG_TRUE: &[u8] = b"{\"type\":\"bool\",\"value\":\"true\"}";
 pub const TAG_FALSE: &[u8] = b"{\"type\":\"bool\",\"value\":\"false\"}";
 
+/// What JSON escapes.
+struct Escaped;
+
+impl Stops for Escaped {
+    #[inline(always)]
+    fn lanes<R: Raw>(&self, v: U8<R>) -> M8<R> {
+        v.lt(0x20) | v.eq(b'"') | v.eq(b'\\')
+    }
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        b < 0x20 || b == b'"' || b == b'\\'
+    }
+}
+
 /// The first byte that JSON escapes, or the length.
 #[inline]
 pub fn find_escape(s: &[u8], at: usize) -> usize {
-    simd::find(
-        s,
-        at,
-        |v| v.within(0, 0x1f).or(v.eq(b'"')).or(v.eq(b'\\')),
-        |b| b < 0x20 || b == b'"' || b == b'\\',
-    )
+    simd::find(s, at, Escaped)
 }
 
 /// The inside of a JSON string.

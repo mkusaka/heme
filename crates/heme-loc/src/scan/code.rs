@@ -8,7 +8,8 @@ use super::{
 };
 use crate::lang::flag::*;
 use crate::lang::{Block as Comment, Line};
-use crate::simd::{Block, Set, WIDTH, since};
+use crate::simd::{Set, WIDTH, since, text};
+use heme_simd::U8x64;
 
 /// The counts and the current line during the blocks, apart from the cursor so that they stay in
 /// registers.
@@ -34,11 +35,11 @@ pub(super) struct Lines {
 
 impl Lines {
     #[inline(always)]
-    pub fn new(b: &Block, base: usize) -> Lines {
+    pub fn new(b: U8x64, base: usize) -> Lines {
         Lines {
             base,
-            ends: b.eq(b'\n'),
-            text: b.text(),
+            ends: b.eq(b'\n').bitmask(),
+            text: text(b),
         }
     }
 }
@@ -137,11 +138,11 @@ enum Quoted {
 
 /// Follows the text after the quote `q` at `at` in the block up to its end on the same line.
 #[inline(always)]
-fn quoted(d: &[u8], b: &Block, l: &Lines, at: usize, q: u8, escapes: bool) -> Quoted {
+fn quoted(d: &[u8], b: U8x64, l: &Lines, at: usize, q: u8, escapes: bool) -> Quoted {
     let mut next = l.base + WIDTH;
     if at + 1 < WIDTH {
-        let quotes = b.eq(q);
-        let slashes = if escapes { b.eq(b'\\') } else { 0 };
+        let quotes = b.eq(q).bitmask();
+        let slashes = if escapes { b.eq(b'\\').bitmask() } else { 0 };
         let all = quotes | slashes | l.ends;
         let mut from = at + 1;
         loop {
@@ -216,13 +217,13 @@ impl Cursor<'_> {
         let mut t = self.tallies();
         let mut i = self.i;
         while i + WIDTH <= d.len() {
-            let b = Block::load(d, i);
-            if b.has_nul() {
+            let b = U8x64::load(d, i);
+            if b.eq(0).any() {
                 return Step::Binary;
             }
-            let ends = b.eq(b'\n');
+            let ends = b.eq(b'\n').bitmask();
             if ends != 0 || t.kind != Kind::Code {
-                let text = b.text();
+                let text = text(b);
                 t.span::<false>(
                     &Lines {
                         base: i,
@@ -255,11 +256,11 @@ impl Cursor<'_> {
         let mut i = self.i;
         let mut closed = false;
         'blocks: while i + WIDTH <= d.len() {
-            let b = Block::load(d, i);
-            if b.has_nul() {
+            let b = U8x64::load(d, i);
+            if b.eq(0).any() {
                 return Step::Binary;
             }
-            let (stars, slashes) = (b.eq(b'*'), b.eq(b'/'));
+            let (stars, slashes) = (b.eq(b'*').bitmask(), b.eq(b'/').bitmask());
             let next = d.get(i + WIDTH);
             let last = 1 << (WIDTH - 1);
             let then = |set: u64, b: u8| set >> 1 | if next == Some(&b) { last } else { 0 };
@@ -274,7 +275,7 @@ impl Cursor<'_> {
                 // It can be the first half of something.
                 tokens |= (stars | if nested { slashes } else { 0 }) & last;
             }
-            let ends = b.eq(b'\n');
+            let ends = b.eq(b'\n').bitmask();
             if tokens == 0 && ends == 0 && t.kind >= Kind::Comment {
                 i += WIDTH;
                 continue;
@@ -282,7 +283,7 @@ impl Cursor<'_> {
             let l = Lines {
                 base: i,
                 ends,
-                text: b.text(),
+                text: text(b),
             };
             let mut at = 0;
             let mut rest = tokens;
@@ -335,15 +336,15 @@ impl Cursor<'_> {
         let mut i = self.i;
         let mut next = None;
         'blocks: while i + WIDTH <= limit {
-            let b = Block::load(d, i);
-            let tokens = b.hits(stops);
-            let l = Lines::new(&b, i);
+            let b = U8x64::load(d, i);
+            let tokens = stops.hits(b);
+            let l = Lines::new(b, i);
             if tokens == 0 {
                 t.span::<false>(&l, 0, WIDTH);
                 i += WIDTH;
                 continue;
             }
-            if b.has_nul() {
+            if b.eq(0).any() {
                 return Step::Binary;
             }
             let mut at = 0;
@@ -375,7 +376,7 @@ impl Cursor<'_> {
                     if c.spec.block == Comment::SlashStar && star {
                         t.mark_comment();
                         if !c.has(NEST) {
-                            let closes = b.eq(b'*') & b.eq(b'/') >> 1;
+                            let closes = b.eq(b'*').bitmask() & b.eq(b'/').bitmask() >> 1;
                             let closes = since(closes, from + 2);
                             if closes != 0 {
                                 let close = closes.trailing_zeros() as usize;
@@ -516,7 +517,7 @@ impl Cursor<'_> {
                     }
                 }
                 t.mark_code();
-                match quoted(d, &b, &l, from, byte, escapes) {
+                match quoted(d, b, &l, from, byte, escapes) {
                     Quoted::Block(close) => {
                         at = close;
                         t.seg_lo = i + at;
