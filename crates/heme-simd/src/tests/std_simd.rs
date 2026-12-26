@@ -193,6 +193,9 @@ fn unaligned_byte_and_typed_slice_simd_loads_and_stores_preserve_untouched_neigh
             U32x8::load(&words, 0).store(&mut buf, at);
             assert_eq!(buf[at..at + 8], words);
             assert_eq!(U32x4::load(&buf, at).to_array(), words[..4]);
+            let raw = words.map(u32::to_ne_bytes);
+            let from = U32x4::load_bytes(raw.as_flattened(), 12);
+            assert_eq!(from.to_array(), words[3..7]);
             assert!(
                 buf[..at]
                     .iter()
@@ -366,4 +369,37 @@ fn integer_and_mask_simd_loads_stores_and_lanes_trap_bounds_check_on_oob_and_wra
         traps(move || U32x8::load(&vec![0; len], at));
         traps(move || U32x8::splat(1).store(&mut vec![0; len], at));
     }
+}
+
+#[test]
+fn u32x4_8_i8x16_32_64_i16x8_16_and_i32x4_8_16_companions_cover_min_max_sat_wrap_and_edges() {
+    assert_eq!(U32x4::from_array([1, 2, 3, 4]).reduce_add(), 10);
+    assert_eq!(U32x4::splat(9).to_array()[3], 9);
+    assert_eq!(U32x8::splat(11).to_array()[7], 11);
+    let of = U32x8::splat;
+    let one = of(1);
+    assert_eq!((of(u32::MAX) + one).to_array(), [0; 8]);
+    assert_eq!((of(0) - one).to_array(), [u32::MAX; 8]);
+    assert_eq!((of(0x7fff_ffff) + one).to_array(), [0x8000_0000; 8]);
+    assert_eq!((of(0x8000_0000) - one).to_array(), [0x7fff_ffff; 8]);
+    // Not in Blood's test: products, and sums that wrap.
+    let a = [
+        0,
+        1,
+        3,
+        0x1_0000,
+        0x1_0001,
+        0x7fff_ffff,
+        0x8000_0000,
+        u32::MAX,
+    ];
+    for b in a {
+        let product = U32x8::from_array(a) * of(b);
+        assert_eq!(product.to_array(), a.map(|a| a.wrapping_mul(b)));
+        let half = U32x4::load(&a, 4) * U32x4::splat(b);
+        assert_eq!(half.to_array(), product.to_array()[4..]);
+    }
+    let sum = a.into_iter().fold(0, u32::wrapping_add);
+    assert_eq!(U32x8::from_array(a).reduce_add(), sum);
+    assert_eq!(U32x16::splat(0x1000_0001).reduce_add(), 16);
 }

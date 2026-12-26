@@ -57,9 +57,13 @@ fn agree<A: Raw, B: Raw>(mut t: Tape) {
             eq16(&b);
             gt16(&b);
             eq32(&b);
+            add32(&b);
+            sub32(&b);
+            mul32(&b);
             swizzle(&b);
             swizzle_low(&small);
         }
+        assert_eq!(load::<A>(&a).sum32(), load::<B>(&a).sum32());
         // Equal lanes are rare in two random texts.
         let near: [u8; 64] = std::array::from_fn(|i| if c[i] < 200 { a[i] } else { b[i] });
         same! {
@@ -136,6 +140,9 @@ fn two_registers_become_one() {
         let both = arch::join(load(&a), load(&b));
         assert_eq!(bytes(both), want);
         assert_eq!(bytes(arch::low(both)), a);
+        let (x, y) = (a.first_chunk().unwrap(), b.first_chunk().unwrap());
+        assert_eq!(bytes(arch::halves(x, y)), [*x, *y].concat());
+        assert_eq!(bytes(scalar::halves(x, y)), [*x, *y].concat());
         assert_eq!(bytes(scalar::low(load(&want))), a);
     });
 }

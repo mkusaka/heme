@@ -5,7 +5,7 @@ use crate::escape::{Unescape, emit_clamped};
 use crate::grammar::skip_cr;
 use crate::mode::{ALL, BATCH, Block, Plan, batch_full};
 use crate::scan::{crlf_mask, row_ends, scan_direct};
-use crate::simd::{V64, below};
+use crate::simd::{U8x64, below};
 use crate::types::{Error, FieldSink, FieldSpan, Options, Result, Row, RowSink, ScanStats};
 
 /// A pass over text without quotes and with bounded records. `CR` says that
@@ -45,9 +45,9 @@ pub(crate) fn scan_plain<S: FieldSink, const CR: bool>(
         }};
     }
     while base + 64 <= n {
-        let v = V64::load(data, base);
-        let (mut delims, lf) = (v.eq(o.delimiter).bits(), v.eq(b'\n').bits());
-        let cr = if CR { v.eq(b'\r').bits() } else { 0 };
+        let v = U8x64::load(data, base);
+        let (mut delims, lf) = (v.eq(o.delimiter).bitmask(), v.eq(b'\n').bitmask());
+        let cr = if CR { v.eq(b'\r').bitmask() } else { 0 };
         let mut ends = if CR { row_ends(lf, cr, prev_cr) } else { lf };
         let crlf = if CR { crlf_mask(data, base, lf, cr) } else { 0 };
         while ends != 0 {
@@ -304,11 +304,11 @@ impl<'a> Batches<'a> {
         let mut full = false;
         'blocks: while base + 64 <= n {
             let block = cached.take().unwrap_or_else(|| {
-                let v = V64::load(data, base);
+                let v = U8x64::load(data, base);
                 Block {
                     base,
-                    delim: v.eq(self.o.delimiter).bits(),
-                    lf: v.eq(b'\n').bits(),
+                    delim: v.eq(self.o.delimiter).bitmask(),
+                    lf: v.eq(b'\n').bitmask(),
                     ..Block::default()
                 }
             });

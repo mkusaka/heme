@@ -28,7 +28,7 @@ use arch::{R16, R32};
 pub use raw::Raw;
 use raw::{Double, Two};
 use std::ops::{
-    Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, Not, Shr, Sub, SubAssign,
+    Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, Mul, Not, Shr, Sub, SubAssign,
 };
 
 /// Whether [`U8x32`] is one register. Where it is two, a search that mostly ends early is better off
@@ -119,7 +119,7 @@ types! {
     I8: I8x16 I8x32 I8x64 16 32 64;
     /// Signed 16-bit lanes. Additions and subtractions wrap.
     I16: I16x8 I16x16 I16x32 8 16 32;
-    /// 32-bit lanes.
+    /// 32-bit lanes. Additions, subtractions and products wrap.
     U32: U32x4 U32x8 U32x16 4 8 16;
     /// The result of a comparison of bytes.
     M8: M8x16 M8x32 M8x64 16 32 64;
@@ -370,8 +370,10 @@ pub fn compress8(b: [u8; 8], keep: u8) -> [u8; 8] {
         }
         return *to.first_chunk().expect("nine bytes");
     }
-    let low = |b: [u8; 8]| U8x16::from_array(u128::from(u64::from_le_bytes(b)).to_le_bytes());
-    let kept = low(b).swizzle(low(COMPRESS[usize::from(keep)])).to_array();
+    let low = |b: &[u8; 8]| -> U8x16 { U8(arch::halves(b, &[0; 8])) };
+    let kept = low(&b)
+        .swizzle(low(&COMPRESS[usize::from(keep)]))
+        .to_array();
     *kept.first_chunk().expect("sixteen bytes")
 }
 
@@ -426,9 +428,9 @@ impl U8x16 {
         }
         let [low, high] = keep.to_le_bytes();
         // Every half by itself, then the upper one moves down behind the lower one.
-        let places = u64::from_le_bytes(COMPRESS[usize::from(high)]) + 0x0808_0808_0808_0808;
-        let places = [COMPRESS[usize::from(low)], places.to_le_bytes()];
-        let halves = self.swizzle(U8x16::load(places.as_flattened(), 0));
+        let places = arch::halves(&COMPRESS[usize::from(low)], &COMPRESS[usize::from(high)]);
+        let upper = U8x16::from_array(0x0808_0808_0808_0808_u128.rotate_left(64).to_le_bytes());
+        let halves = self.swizzle(U8(places) + upper);
         halves.swizzle(U8x16::from_array(CLOSE_GAP[low.count_ones() as usize]))
     }
 }
@@ -602,6 +604,41 @@ macro_rules! words {
 words! {
     I16 M16 i16, splat16 eq16 2: I16x8 8 I16x16 16 I16x32 32;
     U32 M32 u32, splat32 eq32 4: U32x4 4 U32x8 8 U32x16 16;
+}
+
+impl<R: Raw> U32<R> {
+    /// The lanes from the bytes at `at`, in the byte order of the target. Panics if they run past
+    /// the end of `d`.
+    #[inline(always)]
+    pub fn load_bytes(d: &[u8], at: usize) -> Self {
+        U32(load(d, at))
+    }
+    /// The sum of all lanes. It wraps.
+    #[inline(always)]
+    pub fn reduce_add(self) -> u32 {
+        self.0.sum32()
+    }
+}
+impl<R: Raw> Add for U32<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn add(self, o: Self) -> Self {
+        U32(self.0.add32(o.0))
+    }
+}
+impl<R: Raw> Sub for U32<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn sub(self, o: Self) -> Self {
+        U32(self.0.sub32(o.0))
+    }
+}
+impl<R: Raw> Mul for U32<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn mul(self, o: Self) -> Self {
+        U32(self.0.mul32(o.0))
+    }
 }
 
 impl<R: Raw> I16<R> {

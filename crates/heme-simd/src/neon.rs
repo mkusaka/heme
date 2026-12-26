@@ -24,6 +24,11 @@ macro_rules! wide {
         vreinterpretq_u8_s16($f(vreinterpretq_s16_u8($a), vreinterpretq_s16_u8($b)))
     };
 }
+macro_rules! words {
+    ($f:ident, $a:expr, $b:expr) => {
+        vreinterpretq_u8_u32($f(vreinterpretq_u32_u8($a), vreinterpretq_u32_u8($b)))
+    };
+}
 macro_rules! wide_test {
     ($f:ident, $a:ident, $b:ident) => {
         vreinterpretq_u8_u16($f(vreinterpretq_s16_u8($a), vreinterpretq_s16_u8($b)))
@@ -94,6 +99,9 @@ impl Raw for R16 {
         eq16(a, b) = wide_test!(vceqq_s16, a, b);
         gt16(a, b) = wide_test!(vcgtq_s16, a, b);
         eq32(a, b) = vreinterpretq_u8_u32(vceqq_u32(vreinterpretq_u32_u8(a), vreinterpretq_u32_u8(b)));
+        add32(a, b) = words!(vaddq_u32, a, b);
+        sub32(a, b) = words!(vsubq_u32, a, b);
+        mul32(a, b) = words!(vmulq_u32, a, b);
         swizzle(t, i) = vqtbl1q_u8(t, i);
     }
     #[inline(always)]
@@ -177,10 +185,23 @@ impl Raw for R16 {
         unsafe { vaddlvq_u8(self.0) }.into()
     }
     #[inline(always)]
+    fn sum32(self) -> u32 {
+        // SAFETY: NEON is part of the aarch64 baseline.
+        unsafe { vaddvq_u32(vreinterpretq_u32_u8(self.0)) }
+    }
+    #[inline(always)]
     fn count(self) -> usize {
         // A lane that is set counts as -1.
         // SAFETY: NEON is part of the aarch64 baseline.
         usize::from(unsafe { vaddvq_u8(self.0) }.wrapping_neg())
+    }
+    #[inline(always)]
+    fn count2(a: R16, b: R16) -> usize {
+        a.add8(b).count()
+    }
+    #[inline(always)]
+    fn count4([a, b, c, d]: [R16; 4]) -> usize {
+        a.add8(b).add8(c.add8(d)).count()
     }
 }
 
@@ -194,4 +215,11 @@ pub fn join(a: R16, b: R16) -> R32 {
 #[inline(always)]
 pub fn low(v: R32) -> R16 {
     v.0
+}
+
+/// Eight bytes, and eight more behind them.
+#[inline(always)]
+pub fn halves(a: &[u8; 8], b: &[u8; 8]) -> R16 {
+    // SAFETY: NEON is part of the aarch64 baseline, and both references have 8 bytes.
+    R16(unsafe { vcombine_u8(vld1_u8(a.as_ptr()), vld1_u8(b.as_ptr())) })
 }

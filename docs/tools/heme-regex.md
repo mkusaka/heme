@@ -161,19 +161,22 @@ and then corrected and formatted by hand, so the functions, their order and thei
 | `std/bytes/set.blood` | `bytes/set.rs` | same |
 | `std/bytes/ops.blood` | `bytes/ops.rs` | same, only the searches the engine uses |
 | other `std` helpers | `bytes.rs` | replaced by Rust's `core` and `std` |
-| `std.simd` | `simd.rs` | same operations on NEON or SSE2, including those that only `hgrep` uses |
+| `std.simd` | [`heme-simd`](heme-simd.md) | same; its byte vectors are exported again, for `hgrep` |
 
 Differences that follow from the language:
 
 - `requires` clauses are debug assertions. Blood checks them in every build.
 - Arithmetic that Blood checks for overflow is checked here only in debug builds.
+- Functions that Blood marks `@overflow(wrap)` use `wrapping_*` where a value is meant to wrap. Their other
+  arithmetic is plain: it wraps in release builds, as in Blood, and stops in debug builds.
+- `lead_exact_eq` is `#[inline(always)]`, not `@inline`, because rustc did not inline it.
 - Lowercasing and whitespace of a single scalar use Rust's Unicode version. The engine's own tables are the
   ported UCD 16.0.0 ones.
 
 ## Test map
 
 All 410 of Blood's tests are ported, one Rust test each, with the same inputs and expectations and a name made
-from the original one. `simd.rs` has one more of its own.
+from the original one.
 
 | Blood | Tests | Rust | Ported |
 | --- | --- | --- | --- |
@@ -201,7 +204,8 @@ from the original one. `simd.rs` has one more of its own.
 | `v017_issue250_tests.blood` | 4 | `tests/v017_issue250.rs` | 4 |
 | `v018_regex_fix_tests.blood` | 14 | `tests/v018_regex_fix.rs` | 14 |
 
-- Allocation limits are checked with a counting allocator, so the numbers refer to Rust's allocations.
+- Allocation limits are checked with a counting allocator, so the numbers refer to Rust's allocations. The
+  five helpers that Blood marks `@budget(max_heap_allocs: 0)` run in `heap_budget(0, ..)`.
 - `teddy differential fuzz parity ..` draws its inputs from the same generator family but not the same tape as
   Blood's `verify.property`, and does not shrink a failure.
 - `pcre2 paren nesting cap ..` runs on an 8 MiB stack, as a program's main thread would, because unoptimized

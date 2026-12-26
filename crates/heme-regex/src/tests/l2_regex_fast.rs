@@ -1260,9 +1260,11 @@ fn l2_fat_non_inline_teddy_prefilter_simd_scan_matches_oracle_across_32_64_128_b
 }
 
 pub(crate) fn l2_zero_alloc_find_all(m: &Matcher, hay: &[u8], out: &mut Vec<Span>) -> usize {
-    out.clear();
-    m.find_all_bytes_into(hay, out);
-    out.len()
+    heap_budget(0, || {
+        out.clear();
+        m.find_all_bytes_into(hay, out);
+        out.len()
+    })
 }
 
 pub(crate) fn l2_write_bytes(dst: &mut Vec<u8>, off: usize, src: &[u8]) {
@@ -1514,7 +1516,7 @@ fn l2_find_all_bytes_into_dead_tail_cache_allocates_zero_and_keeps_adv_ab_exact_
 }
 
 pub(crate) fn l2_zero_alloc_un_window(m: &Matcher, d: &[u8], from: usize) -> FwdStep {
-    str_un_window(m, d, from)
+    heap_budget(0, || str_un_window(m, d, from))
 }
 
 #[test]

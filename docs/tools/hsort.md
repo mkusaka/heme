@@ -16,7 +16,7 @@ Port of Blood `bsort` 0.1.1 (`apps/bsort`): GNU-style `sort` with `LC_ALL=C` sem
 
 The same way. hsort is a file-by-file port of bsort's algorithms, not only of its output:
 
-- `radix/index.rs`: one SIMD pass (NEON or SSE2) finds the records and packs their first words. Line counts are
+- `radix/index.rs`: one SIMD pass finds the records and packs their first words. Line counts are
   estimated from four samples unless a budget needs them exactly.
 - `radix/check.rs`: input in plain byte order, or exactly backwards, is detected before anything is indexed.
 - `radix/msd.rs`: stripes exchange buckets, a bucket with more than 3/8 of the rows is split again, and each
@@ -37,7 +37,7 @@ The same way. hsort is a file-by-file port of bsort's algorithms, not only of it
 | `cli.blood`, `types.blood` | `cli.rs` | same | Windows rules for arguments are left out |
 | `main.blood` | `main.rs`, `sys.rs` | same | |
 | `io.blood` | `io.rs`, `stdio.rs` | same | `-o` is not preallocated, a hint for ext4 without visible effect |
-| `key.blood` | `key.rs`, `simd.rs` | same | SSE2 instead of AVX2 on x86-64 |
+| `key.blood` | `key.rs`, `simd.rs` | same | On [`heme-simd`](heme-simd.md) |
 | `compare.blood` | `compare.rs` | same | |
 | `general.blood` | `general.rs`, `pow5.rs` | replaced in part | `num-bigint` for `std.bigint`; 128-bit division replaces the bit-by-bit loop for short ratios |
 | `engine.blood` | `engine.rs` | same | `rayon` for `std.tasks`, with its scheduling class on macOS |

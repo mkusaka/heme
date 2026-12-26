@@ -1,294 +1,90 @@
 //! 64 bytes compared at once: bit `i` of a mask describes byte `i` of the block.
+use heme_simd::{HAS_SWIZZLE, U8x32, U8x64};
 
+#[inline(always)]
+pub fn eq(block: &[u8; 64], byte: u8) -> u64 {
+    U8x64::from_array(*block).eq(byte).bitmask()
+}
+
+/// The bytes from `lo` to `lo + span`.
+#[inline(always)]
+pub fn range(block: &[u8; 64], lo: u8, span: u8) -> u64 {
+    U8x64::from_array(*block).in_range(lo, lo + span).bitmask()
+}
+
+/// The same for half a block.
+#[inline(always)]
+pub fn range32(block: &[u8; 32], lo: u8, span: u8) -> u32 {
+    U8x32::from_array(*block).in_range(lo, lo + span).bitmask()
+}
+
+/// Whether any byte `b` of the block has `b | fold == byte`.
+#[inline(always)]
+pub fn has(block: &[u8; 64], byte: u8, fold: u8) -> bool {
+    (U8x64::from_array(*block) | U8x64::splat(fold))
+        .eq(byte)
+        .any()
+}
+
+/// Positions where both blocks match their own byte. The mask is only built for a hit.
+#[inline(always)]
+pub fn pair(a: &[u8; 64], b: &[u8; 64], bytes: [u8; 2], folds: [u8; 2]) -> u64 {
+    let hits =
+        |d: &[u8; 64], i: usize| (U8x64::from_array(*d) | U8x64::splat(folds[i])).eq(bytes[i]);
+    let both = hits(a, 0) & hits(b, 1);
+    if both.any() { both.bitmask() } else { 0 }
+}
+
+/// Replaces every byte by its entry in the table. Four registers of NEON are a table of 64 entries,
+/// which `std.simd` has nothing for.
 #[cfg(target_arch = "aarch64")]
-mod arch {
+#[inline(always)]
+pub fn translate(block: &mut [u8; 64], lut: &[u8; 256]) {
     use std::arch::aarch64::*;
-
-    /// Gathers the top bit of 64 lanes that are all ones or all zeros.
-    #[inline(always)]
-    fn mask(m: [uint8x16_t; 4]) -> u64 {
-        const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
-        // SAFETY: NEON is part of the aarch64 baseline; the only load reads the 16 bytes of `BITS`.
-        unsafe {
-            let bits = vld1q_u8(BITS.as_ptr());
-            let lo = vpaddq_u8(vandq_u8(m[0], bits), vandq_u8(m[1], bits));
-            let hi = vpaddq_u8(vandq_u8(m[2], bits), vandq_u8(m[3], bits));
-            let all = vpaddq_u8(lo, hi);
-            vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(all, all)))
-        }
-    }
-
-    #[inline(always)]
-    fn load(block: &[u8; 64]) -> [uint8x16_t; 4] {
-        let p = block.as_ptr();
-        // SAFETY: the loads cover exactly the 64 bytes of `block`.
-        unsafe {
-            [
-                vld1q_u8(p),
-                vld1q_u8(p.add(16)),
-                vld1q_u8(p.add(32)),
-                vld1q_u8(p.add(48)),
-            ]
-        }
-    }
-
-    #[inline(always)]
-    pub fn eq(block: &[u8; 64], byte: u8) -> u64 {
-        // SAFETY: NEON is part of the aarch64 baseline; nothing is dereferenced.
-        unsafe {
-            let n = vdupq_n_u8(byte);
-            mask(load(block).map(|v| vceqq_u8(v, n)))
-        }
-    }
-
-    #[inline(always)]
-    pub fn range(block: &[u8; 64], lo: u8, span: u8) -> u64 {
-        // SAFETY: as in `eq`.
-        unsafe {
-            let (lo, span) = (vdupq_n_u8(lo), vdupq_n_u8(span));
-            mask(load(block).map(|v| vcleq_u8(vsubq_u8(v, lo), span)))
-        }
-    }
-
-    #[inline(always)]
-    pub fn range32(block: &[u8; 32], lo: u8, span: u8) -> u32 {
-        const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
-        let p = block.as_ptr();
-        // SAFETY: NEON is part of the aarch64 baseline; the loads read the 32 bytes of `block`
-        // and the 16 bytes of `BITS`.
-        unsafe {
-            let (lo, span, bits) = (vdupq_n_u8(lo), vdupq_n_u8(span), vld1q_u8(BITS.as_ptr()));
-            let lane = |v| vandq_u8(vcleq_u8(vsubq_u8(v, lo), span), bits);
-            let m = vpaddq_u8(lane(vld1q_u8(p)), lane(vld1q_u8(p.add(16))));
-            let m = vpaddq_u8(m, m);
-            vgetq_lane_u32::<0>(vreinterpretq_u32_u8(vpaddq_u8(m, m)))
-        }
-    }
-
-    #[inline(always)]
-    fn any(m: [uint8x16_t; 4]) -> bool {
-        // SAFETY: NEON is part of the aarch64 baseline; nothing is dereferenced.
-        unsafe {
-            let m = vorrq_u8(vorrq_u8(m[0], m[1]), vorrq_u8(m[2], m[3]));
-            vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpmaxq_u8(m, m))) != 0
-        }
-    }
-
-    /// Whether any byte `b` of the block has `b | fold == byte`.
-    #[inline(always)]
-    pub fn has(block: &[u8; 64], byte: u8, fold: u8) -> bool {
-        // SAFETY: as in `eq`.
-        unsafe {
-            let (n, f) = (vdupq_n_u8(byte), vdupq_n_u8(fold));
-            any(load(block).map(|v| vceqq_u8(vorrq_u8(v, f), n)))
-        }
-    }
-
-    /// Positions where both blocks match their own byte. The mask is only built for a hit.
-    #[inline(always)]
-    pub fn pair(a: &[u8; 64], b: &[u8; 64], bytes: [u8; 2], folds: [u8; 2]) -> u64 {
-        // SAFETY: as in `eq`.
-        unsafe {
-            let hits = |d, i: usize| {
-                let (n, f) = (vdupq_n_u8(bytes[i]), vdupq_n_u8(folds[i]));
-                load(d).map(|v| vceqq_u8(vorrq_u8(v, f), n))
-            };
-            let (a, b) = (hits(a, 0), hits(b, 1));
-            let both = [
-                vandq_u8(a[0], b[0]),
-                vandq_u8(a[1], b[1]),
-                vandq_u8(a[2], b[2]),
-                vandq_u8(a[3], b[3]),
-            ];
-            if any(both) { mask(both) } else { 0 }
-        }
-    }
-
-    /// Replaces every byte by its entry in the table.
-    #[inline(always)]
-    pub fn translate(block: &mut [u8; 64], lut: &[u8; 256]) {
-        // SAFETY: the loads and stores cover the 256 bytes of `lut` and the 64 of `block`.
-        unsafe {
-            let part = |i: usize| vld1q_u8_x4(lut.as_ptr().add(64 * i));
-            let parts = [part(0), part(1), part(2), part(3)];
-            let step = vdupq_n_u8(64);
-            for i in 0..4 {
-                let p = block.as_mut_ptr().add(16 * i);
-                let mut v = vld1q_u8(p);
-                let mut out = vqtbl4q_u8(parts[0], v);
-                // An index outside the 64 bytes of a part leaves the lane alone.
-                for t in &parts[1..] {
-                    v = vsubq_u8(v, step);
-                    out = vqtbx4q_u8(out, *t, v);
-                }
-                vst1q_u8(p, out);
-            }
-        }
-    }
-
-    /// `low[b & 15] & high[b >> 4]`, the two-table lookup of an ASCII class.
-    #[inline(always)]
-    pub fn class(block: &[u8; 64], class: &super::AsciiClass) -> u64 {
-        const HIGH: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
-        // SAFETY: as in `eq`; the two table loads read 16 bytes each.
-        unsafe {
-            let low = vld1q_u8(class.low.as_ptr());
-            let high = vld1q_u8(HIGH.as_ptr());
-            let nibble = vdupq_n_u8(15);
-            mask(load(block).map(|v| {
-                let l = vqtbl1q_u8(low, vandq_u8(v, nibble));
-                let h = vqtbl1q_u8(high, vshrq_n_u8::<4>(v));
-                vtstq_u8(l, h)
-            }))
-        }
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-mod arch {
-    use std::arch::x86_64::*;
-
-    /// Applies a comparison to the four 16-byte lanes of a block.
-    #[inline(always)]
-    fn mask(block: &[u8; 64], f: impl Fn(__m128i) -> __m128i) -> u64 {
-        let mut out = 0;
+    // SAFETY: the loads and stores cover the 256 bytes of `lut` and the 64 of `block`.
+    unsafe {
+        let part = |i: usize| vld1q_u8_x4(lut.as_ptr().add(64 * i));
+        let parts = [part(0), part(1), part(2), part(3)];
+        let step = vdupq_n_u8(64);
         for i in 0..4 {
-            // SAFETY: SSE2 is part of the x86-64 baseline, and the unaligned load reads 16 bytes
-            // at an offset of at most 48.
-            let m = unsafe {
-                let v = _mm_loadu_si128(block.as_ptr().add(16 * i).cast());
-                _mm_movemask_epi8(f(v))
-            };
-            out |= u64::from(m as u32) << (16 * i);
+            let p = block.as_mut_ptr().add(16 * i);
+            let mut v = vld1q_u8(p);
+            let mut out = vqtbl4q_u8(parts[0], v);
+            // An index outside the 64 bytes of a part leaves the lane alone.
+            for t in &parts[1..] {
+                v = vsubq_u8(v, step);
+                out = vqtbx4q_u8(out, *t, v);
+            }
+            vst1q_u8(p, out);
         }
-        out
-    }
-
-    #[inline(always)]
-    pub fn eq(block: &[u8; 64], byte: u8) -> u64 {
-        // SAFETY: SSE2 is part of the x86-64 baseline; nothing is dereferenced.
-        unsafe {
-            let n = _mm_set1_epi8(byte as i8);
-            mask(block, |v| _mm_cmpeq_epi8(v, n))
-        }
-    }
-
-    #[inline(always)]
-    pub fn range(block: &[u8; 64], lo: u8, span: u8) -> u64 {
-        // SAFETY: as in `eq`.
-        unsafe {
-            let (lo, span) = (_mm_set1_epi8(lo as i8), _mm_set1_epi8(span as i8));
-            mask(block, |v| {
-                let d = _mm_sub_epi8(v, lo);
-                _mm_cmpeq_epi8(_mm_min_epu8(d, span), d)
-            })
-        }
-    }
-
-    #[inline(always)]
-    pub fn range32(block: &[u8; 32], lo: u8, span: u8) -> u32 {
-        let mut out = 0;
-        for i in 0..2 {
-            // SAFETY: SSE2 is part of the x86-64 baseline, and the unaligned load reads 16 bytes
-            // at an offset of at most 16.
-            let m = unsafe {
-                let v = _mm_loadu_si128(block.as_ptr().add(16 * i).cast());
-                let d = _mm_sub_epi8(v, _mm_set1_epi8(lo as i8));
-                _mm_movemask_epi8(_mm_cmpeq_epi8(
-                    _mm_min_epu8(d, _mm_set1_epi8(span as i8)),
-                    d,
-                ))
-            };
-            out |= (m as u32) << (16 * i);
-        }
-        out
-    }
-
-    #[inline(always)]
-    fn folded(block: &[u8; 64], byte: u8, fold: u8) -> u64 {
-        // SAFETY: as in `eq`.
-        unsafe {
-            let (n, f) = (_mm_set1_epi8(byte as i8), _mm_set1_epi8(fold as i8));
-            mask(block, |v| _mm_cmpeq_epi8(_mm_or_si128(v, f), n))
-        }
-    }
-
-    /// Whether any byte `b` of the block has `b | fold == byte`.
-    #[inline(always)]
-    pub fn has(block: &[u8; 64], byte: u8, fold: u8) -> bool {
-        folded(block, byte, fold) != 0
-    }
-
-    /// Positions where both blocks match their own byte.
-    #[inline(always)]
-    pub fn pair(a: &[u8; 64], b: &[u8; 64], bytes: [u8; 2], folds: [u8; 2]) -> u64 {
-        match folded(a, bytes[0], folds[0]) {
-            0 => 0,
-            m => m & folded(b, bytes[1], folds[1]),
-        }
-    }
-
-    /// The byte shuffle of the two-table lookup is not in SSE2, so test each range instead.
-    #[inline(always)]
-    pub fn class(block: &[u8; 64], class: &super::AsciiClass) -> u64 {
-        class
-            .ranges
-            .iter()
-            .fold(0, |m, &(lo, span)| m | range(block, lo, span))
     }
 }
 
-#[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-mod arch {
-    #[inline(always)]
-    fn mask(block: &[u8; 64], f: impl Fn(u8) -> bool) -> u64 {
-        (block.iter().enumerate()).fold(0, |m, (i, b)| m | (u64::from(f(*b)) << i))
-    }
-
-    pub fn eq(block: &[u8; 64], byte: u8) -> u64 {
-        mask(block, |b| b == byte)
-    }
-
-    pub fn range(block: &[u8; 64], lo: u8, span: u8) -> u64 {
-        mask(block, |b| b.wrapping_sub(lo) <= span)
-    }
-
-    pub fn range32(block: &[u8; 32], lo: u8, span: u8) -> u32 {
-        (block.iter().enumerate()).fold(0, |m, (i, b)| {
-            m | (u32::from(b.wrapping_sub(lo) <= span) << i)
-        })
-    }
-
-    pub fn has(block: &[u8; 64], byte: u8, fold: u8) -> bool {
-        mask(block, |b| b | fold == byte) != 0
-    }
-
-    pub fn pair(a: &[u8; 64], b: &[u8; 64], bytes: [u8; 2], folds: [u8; 2]) -> u64 {
-        mask(a, |b| b | folds[0] == bytes[0]) & mask(b, |b| b | folds[1] == bytes[1])
-    }
-
-    pub fn class(block: &[u8; 64], class: &super::AsciiClass) -> u64 {
-        (class.ranges.iter()).fold(0, |m, &(lo, span)| m | range(block, lo, span))
-    }
-}
-
-/// Replaces every byte by its entry in the table. SSE2 has no byte shuffle to do this with.
 #[cfg(not(target_arch = "aarch64"))]
 pub fn translate(block: &mut [u8; 64], lut: &[u8; 256]) {
     block.iter_mut().for_each(|b| *b = lut[usize::from(*b)]);
 }
 
-#[cfg(target_arch = "aarch64")]
-pub use arch::translate;
-pub use arch::{class, eq, has, pair, range, range32};
+/// `low[b & 15] & high[b >> 4]`, the two-table lookup of an ASCII class. Without lookups every run
+/// of its members is tested instead.
+#[inline(always)]
+pub fn class(block: &[u8; 64], class: &AsciiClass) -> u64 {
+    const HIGH: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
+    if !HAS_SWIZZLE {
+        let runs = class.ranges.iter();
+        return runs.fold(0, |m, &(lo, span)| m | range(block, lo, span));
+    }
+    let v = U8x64::from_array(*block);
+    let low = v.low_nibbles(U8x64::table(&class.low));
+    let high = v.high_nibbles(U8x64::table(&HIGH));
+    !(low & high).eq(0).bitmask()
+}
 
 /// A set of ASCII bytes, prepared for `class`.
 pub struct AsciiClass {
     /// Bit `h` of entry `l` says whether byte `h << 4 | l` is a member.
-    #[cfg(target_arch = "aarch64")]
     low: [u8; 16],
     /// The runs of members as `(first, length - 1)`.
-    #[cfg(not(target_arch = "aarch64"))]
     ranges: Vec<(u8, u8)>,
 }
 
@@ -298,25 +94,16 @@ impl AsciiClass {
         if table[128..].contains(&true) {
             return None;
         }
-        #[cfg(target_arch = "aarch64")]
-        {
-            let mut low = [0; 16];
-            for b in (0..128).filter(|b| table[*b]) {
-                low[b & 15] |= 1 << (b >> 4);
+        let mut low = [0; 16];
+        let mut ranges: Vec<(u8, u8)> = vec![];
+        for b in (0..128u8).filter(|b| table[usize::from(*b)]) {
+            low[usize::from(b & 15)] |= 1 << (b >> 4);
+            match ranges.last_mut() {
+                Some((lo, span)) if *lo + *span + 1 == b => *span += 1,
+                _ => ranges.push((b, 0)),
             }
-            Some(Self { low })
         }
-        #[cfg(not(target_arch = "aarch64"))]
-        {
-            let mut ranges: Vec<(u8, u8)> = vec![];
-            for b in (0..128u8).filter(|b| table[usize::from(*b)]) {
-                match ranges.last_mut() {
-                    Some((lo, span)) if *lo + *span + 1 == b => *span += 1,
-                    _ => ranges.push((b, 0)),
-                }
-            }
-            Some(Self { ranges })
-        }
+        Some(Self { low, ranges })
     }
 }
 

@@ -1,7 +1,7 @@
 //! The exact record grammar, one field at a time. It drives the incremental
 //! probe of split records and everything the block scanner hands over.
 use crate::escape::{Unescape, emit_quoted, emit_raw};
-use crate::simd::{V16, V64, below, prefix_xor};
+use crate::simd::{U8x16, U8x64, below, prefix_xor};
 use crate::types::{Error, FieldSink, Options, Problem, Quoting, Result, Row, find, find3};
 
 /// Line breaks in `data[from..to]`: LF, CRLF or a lone CR.
@@ -82,8 +82,8 @@ fn plain_run(data: &[u8], from: usize, remaining: usize, o: &Options) -> (usize,
 
 /// Line breaks among the lanes of `mask` in the block at `base`.
 #[inline(always)]
-fn block_breaks(v: V64, mask: u64, data: &[u8], base: usize) -> usize {
-    let (lf, cr) = (v.eq(b'\n').bits(), v.eq(b'\r').bits() & mask);
+fn block_breaks(v: U8x64, mask: u64, data: &[u8], base: usize) -> usize {
+    let (lf, cr) = (v.eq(b'\n').bitmask(), v.eq(b'\r').bitmask() & mask);
     let next = u64::from(cr >> 63 != 0 && data.get(base + 64) == Some(&b'\n')) << 63;
     ((lf & mask) | (cr & !((lf >> 1) | next))).count_ones() as usize
 }
@@ -154,12 +154,12 @@ fn quoted_blocks(data: &[u8], from: usize, remaining: usize, quote: u8) -> Run {
         closed: false,
     };
     while run.end <= last && run.end - from <= remaining {
-        let v = V64::load(data, run.end);
+        let v = U8x64::load(data, run.end);
         if !(v.eq(quote) | v.eq(b'\n') | v.eq(b'\r')).any() {
             run.end += 64;
             continue;
         }
-        let q = v.eq(quote).bits();
+        let q = v.eq(quote).bitmask();
         let parity = prefix_xor(q);
         let past = parity & !q;
         // An odd quote in the last lane waits for the byte after it.
@@ -203,8 +203,8 @@ fn quoted_run(data: &[u8], from: usize, remaining: usize, quote: u8) -> Run {
     }
     let mut at = run.end;
     while at + 16 <= len {
-        let v = V16::load(data, at);
-        if v.eq(quote) | v.eq(b'\n') | v.eq(b'\r') != 0 {
+        let v = U8x16::load(data, at);
+        if (v.eq(quote) | v.eq(b'\n') | v.eq(b'\r')).any() {
             break;
         }
         at += 16;

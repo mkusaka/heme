@@ -1,6 +1,7 @@
 //! URL policy and the percent-encoding used by the CommonMark and GFM serializers.
 use crate::bytes::not_ascii;
-use crate::simd::{ByteSet, V16, find_first};
+use crate::simd::{ByteSet, find_first};
+use heme_simd::{M8x32, U8x32};
 
 /// Whether `u` is relative, a fragment, or an `http`, `https` or `mailto` URL. Leading
 /// whitespace and embedded control bytes are skipped, so `java\0script:` is refused too.
@@ -52,14 +53,14 @@ pub fn is_verbatim(b: u8) -> bool {
 
 /// Lanes holding printable ASCII that needs encoding. Other bytes are not flagged.
 #[inline(always)]
-pub fn unsafe_lanes(v: V16) -> V16 {
+pub fn unsafe_lanes(v: U8x32) -> M8x32 {
     Unsafe::test(v)
 }
 
 /// First byte of `s[from..]` that `encode_into` replaces, or `s.len()`.
 #[inline]
 pub fn find_unsafe(s: &[u8], from: usize) -> usize {
-    let lanes = |v| not_ascii(v, 33).or(Unsafe::test(v));
+    let lanes = |v| not_ascii(v, 33) | Unsafe::test(v);
     find_first(s, from, lanes, |b| !is_verbatim(b))
 }
 

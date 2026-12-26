@@ -1,6 +1,8 @@
 //! Collapsing doubled quotes. Vector paths copy more than they need, so their
 //! output buffers have spare room at the end.
-use crate::simd::{V16, V64, compress16, prefix_xor};
+use heme_simd::U8x32;
+
+use crate::simd::{U8x16, U8x64, compress16, prefix_xor};
 use crate::types::{FieldSink, FieldSpan, Options, Quoting};
 
 /// The fixed scratch buffer: 4 KiB of text, and room for one more block.
@@ -50,8 +52,8 @@ fn unescape_16(src: &[u8], quote: u8, out: &mut [u8], mut p: usize, mut dst: usi
     }
     let (last, out_last) = (n - 16, out.len() - 16);
     while p <= last && dst <= out_last {
-        let v = V16::load(src, p);
-        let Some((drop, odd)) = second_quotes(v.eq(quote), 15) else {
+        let v = U8x16::load(src, p);
+        let Some((drop, odd)) = second_quotes(v.eq(quote).bitmask().into(), 15) else {
             break;
         };
         // An odd quote in the last lane waits for the next chunk.
@@ -63,9 +65,9 @@ fn unescape_16(src: &[u8], quote: u8, out: &mut [u8], mut p: usize, mut dst: usi
     }
     let rest = n - p.min(n);
     if (1..16).contains(&rest) && dst <= out_last {
-        let v = V16::load(src, last);
+        let v = U8x16::load(src, last);
         let live = 0xffff << (16 - rest) & 0xffff;
-        if let Some((drop, false)) = second_quotes(v.eq(quote) & live, 15) {
+        if let Some((drop, false)) = second_quotes(u64::from(v.eq(quote).bitmask()) & live, 15) {
             let (v, kept) = compress16(v, !drop & live);
             v.store(out, dst);
             return dst + kept;
@@ -100,7 +102,7 @@ fn unescape_block(block: &[u8], m: u64, out: &mut [u8], mut dst: usize) -> (usiz
     let odd = usize::from(odd);
     let keep = !drop & (u64::MAX >> odd);
     for lane in 0..4 {
-        let (v, kept) = compress16(V16::load(block, 16 * lane), keep >> (16 * lane));
+        let (v, kept) = compress16(U8x16::load(block, 16 * lane), keep >> (16 * lane));
         v.store(out, dst);
         dst += kept;
     }
@@ -113,8 +115,8 @@ fn unescape_long(src: &[u8], quote: u8, out: &mut [u8]) -> usize {
     let (mut p, mut dst) = (0, 0);
     let (last, out_last) = (src.len() - 64, out.len() - 64);
     while p <= last && dst <= out_last {
-        let v = V64::load(src, p);
-        let m = v.eq(quote).bits();
+        let v = U8x64::load(src, p);
+        let m = v.eq(quote).bitmask();
         if m == 0 {
             v.store(out, dst);
             (p, dst) = (p + 64, dst + 64);
@@ -181,7 +183,7 @@ pub(crate) fn unescape_short_pairs(
     {
         return None;
     }
-    let m = V64::load(data, start).eq(quote).bits() & ((1 << len) - 1);
+    let m = U8x64::load(data, start).eq(quote).bitmask() & ((1 << len) - 1);
     let parity = prefix_xor(m);
     if parity & !m != 0 || parity >> (len - 1) & 1 != 0 {
         return None;
@@ -235,7 +237,7 @@ pub(crate) fn unescape_drop64(
     let (mut p, mut dst) = (0, 0);
     while p < len {
         let live = 0xffff >> (16 - (len - p).min(16));
-        let (v, kept) = compress16(V16::load(src, p), !(drop >> p) & live);
+        let (v, kept) = compress16(U8x16::load(src, p), !(drop >> p) & live);
         v.store(out, dst & 63);
         dst += kept;
         p += 16;
@@ -268,8 +270,7 @@ pub(crate) fn unescape_straddle(
     if len <= 32 && start <= data.len() && data.len() - start >= 64 && out.len() >= 64 {
         let src = &data[start..start + 64];
         let live = 0xffff_ffffu64 >> (32 - len.max(1));
-        let hits = |at| V16::load(src, at).eq(quote);
-        let m = (hits(0) | hits(16) << 16) & live;
+        let m = u64::from(U8x32::load(src, 0).eq(quote).bitmask()) & live;
         let k = m.trailing_zeros() as usize & 31;
         let rest = m ^ (3 << k);
         if rest == 0 {
@@ -285,12 +286,12 @@ pub(crate) fn unescape_straddle(
             return len - 2;
         }
         let keep = !(m & !prefix_xor(m)) & live;
-        let (v, n) = compress16(V16::load(src, 0), keep);
+        let (v, n) = compress16(U8x16::load(src, 0), keep);
         v.store(out, 0);
         if len <= 16 {
             return n;
         }
-        let (v, more) = compress16(V16::load(src, 16), keep >> 16);
+        let (v, more) = compress16(U8x16::load(src, 16), keep >> 16);
         v.store(out, n & 31);
         return n + more;
     }
@@ -303,9 +304,9 @@ pub(crate) fn unescape_straddle(
     let src = &data[start..end + 16];
     let (mut p, mut dst, mut open) = (0, 0, 0);
     while p < len {
-        let v = V16::load(src, p);
+        let v = U8x16::load(src, p);
         let live = 0xffff >> (16 - (len - p).min(16));
-        let m = v.eq(quote) & live;
+        let m = u64::from(v.eq(quote).bitmask()) & live;
         // `open` says that the previous chunk ended inside a pair.
         let parity = prefix_xor(m) & 0xffff ^ open;
         open = if parity >> 15 & 1 != 0 { 0xffff } else { 0 };

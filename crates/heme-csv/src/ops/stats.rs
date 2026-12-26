@@ -2,7 +2,7 @@
 use super::filter::parse_f64;
 use super::moments::Moments;
 use super::plain::{crlf_only, target_field};
-use heme_csv::simd::{V64, below};
+use heme_csv::simd::{U8x64, below};
 use heme_csv::{FieldSink, FieldSpan, Options, PlainSink, QuotedSink, Quoting, Row};
 
 /// Adds up one column.
@@ -56,16 +56,16 @@ impl Stats {
             }};
         }
         while base + 64 <= end {
-            let v = V64::load(data, base);
+            let v = U8x64::load(data, base);
             let (quotes, cr) = (v.eq(self.quote), v.eq(b'\r'));
-            let mut ends = v.eq(b'\n').bits();
+            let mut ends = v.eq(b'\n').bitmask();
             if (quotes | cr).any() {
-                if quotes.any() || !crlf_only(data, base + 64, cr.bits(), ends) {
+                if quotes.any() || !crlf_only(data, base + 64, cr.bitmask(), ends) {
                     return None;
                 }
                 crlf = true;
             }
-            let mut delims = v.eq(delim).bits();
+            let mut delims = v.eq(delim).bitmask();
             while ends != 0 {
                 let bit = ends.trailing_zeros() as usize;
                 ends &= ends - 1;

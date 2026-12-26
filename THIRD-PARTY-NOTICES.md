@@ -33,7 +33,7 @@ Licensed under the Unicode License V3; see [UNICODE-LICENSE.txt](UNICODE-LICENSE
 
 ## FDLIBM
 
-Math argument reductions and coefficients in `heme-jq` (`src/libm.rs`) derive in part from FDLIBM
+Math argument reductions and coefficients in `heme-math` derive in part from FDLIBM
 (<https://www.netlib.org/fdlibm/>).
 
 ```text

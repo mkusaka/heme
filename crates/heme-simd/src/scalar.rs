@@ -11,6 +11,14 @@ fn lane(on: bool) -> u8 {
 }
 
 impl R16 {
+    fn word(self, i: usize) -> u32 {
+        u32::from_ne_bytes(self.0.as_chunks().0[i])
+    }
+    fn pair32(self, o: R16, f: impl Fn(u32, u32) -> u32) -> R16 {
+        R16(from_fn(|i| {
+            f(self.word(i / 4), o.word(i / 4)).to_ne_bytes()[i % 4]
+        }))
+    }
     fn pair(self, o: R16, f: impl Fn(u8, u8) -> u8) -> R16 {
         R16(from_fn(|i| f(self.0[i], o.0[i])))
     }
@@ -93,6 +101,15 @@ impl Raw for R16 {
     fn shr8<const K: i32>(self) -> R16 {
         R16(self.0.map(|b| b >> K))
     }
+    fn add32(self, o: R16) -> R16 {
+        self.pair32(o, u32::wrapping_add)
+    }
+    fn sub32(self, o: R16) -> R16 {
+        self.pair32(o, u32::wrapping_sub)
+    }
+    fn mul32(self, o: R16) -> R16 {
+        self.pair32(o, u32::wrapping_mul)
+    }
     fn eq32(self, o: R16) -> R16 {
         let same = |i: usize| self.0[i & !3..][..4] == o.0[i & !3..][..4];
         R16(from_fn(|i| lane(same(i))))
@@ -121,6 +138,9 @@ impl Raw for R16 {
     fn all(self) -> bool {
         !self.0.contains(&0)
     }
+    fn sum32(self) -> u32 {
+        (0..4).fold(0, |sum, i| sum.wrapping_add(self.word(i)))
+    }
     fn sum8(self) -> u64 {
         self.0.iter().map(|b| u64::from(*b)).sum()
     }
@@ -137,4 +157,9 @@ pub fn join(a: R16, b: R16) -> R32 {
 /// The first 16 bytes.
 pub fn low(v: R32) -> R16 {
     v.0
+}
+
+/// Eight bytes, and eight more behind them.
+pub fn halves(a: &[u8; 8], b: &[u8; 8]) -> R16 {
+    R16(from_fn(|i| if i < 8 { a[i] } else { b[i - 8] }))
 }

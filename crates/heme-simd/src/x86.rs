@@ -83,6 +83,8 @@ impl Raw for R16 {
         eq16(a, b) = _mm_cmpeq_epi16(a, b);
         gt16(a, b) = _mm_cmpgt_epi16(a, b);
         eq32(a, b) = _mm_cmpeq_epi32(a, b);
+        add32(a, b) = _mm_add_epi32(a, b);
+        sub32(a, b) = _mm_sub_epi32(a, b);
     }
     #[inline(always)]
     fn swizzle(self, index: R16) -> R16 {
@@ -107,6 +109,25 @@ impl Raw for R16 {
         return R16(unsafe { _mm_shuffle_epi8(self.0, index.0) });
         #[cfg(not(target_feature = "ssse3"))]
         self.swizzle(index)
+    }
+    #[inline(always)]
+    fn mul32(self, o: R16) -> R16 {
+        #[cfg(target_feature = "sse4.1")]
+        // SAFETY: the build has SSE4.1.
+        return R16(unsafe { _mm_mullo_epi32(self.0, o.0) });
+        // The baseline only multiplies every other lane, to 64 bits.
+        #[cfg(not(target_feature = "sse4.1"))]
+        // SAFETY: SSE2 is part of the x86-64 baseline.
+        unsafe {
+            let odd = |v| _mm_srli_epi64::<32>(v);
+            let (a, b) = (
+                _mm_mul_epu32(self.0, o.0),
+                _mm_mul_epu32(odd(self.0), odd(o.0)),
+            );
+            // The lower halves of the products, to the front.
+            let low = |v| _mm_shuffle_epi32::<0b10_00>(v);
+            R16(_mm_unpacklo_epi32(low(a), low(b)))
+        }
     }
     #[inline(always)]
     fn shr8_by(self, by: R16) -> R16 {
@@ -157,6 +178,15 @@ impl Raw for R16 {
         unsafe {
             let s = _mm_sad_epu8(self.0, _mm_setzero_si128());
             _mm_cvtsi128_si64(_mm_add_epi64(s, _mm_unpackhi_epi64(s, s))) as u64
+        }
+    }
+    #[inline(always)]
+    fn sum32(self) -> u32 {
+        // SAFETY: SSE2 is part of the x86-64 baseline.
+        unsafe {
+            let v = _mm_add_epi32(self.0, _mm_shuffle_epi32::<0b01_00_11_10>(self.0));
+            let v = _mm_add_epi32(v, _mm_shuffle_epi32::<0b10_11_00_01>(v));
+            _mm_cvtsi128_si32(v).cast_unsigned()
         }
     }
     #[inline(always)]
@@ -225,6 +255,9 @@ impl Raw for R32 {
         eq16(a, b) = _mm256_cmpeq_epi16(a, b);
         gt16(a, b) = _mm256_cmpgt_epi16(a, b);
         eq32(a, b) = _mm256_cmpeq_epi32(a, b);
+        add32(a, b) = _mm256_add_epi32(a, b);
+        sub32(a, b) = _mm256_sub_epi32(a, b);
+        mul32(a, b) = _mm256_mullo_epi32(a, b);
         swizzle(t, i) = _mm256_shuffle_epi8(t, _mm256_adds_epu8(i, _mm256_set1_epi8(0x70)));
         swizzle_low(t, i) = _mm256_shuffle_epi8(t, i);
     }
@@ -286,6 +319,12 @@ impl Raw for R32 {
         }
     }
     #[inline(always)]
+    fn sum32(self) -> u32 {
+        // SAFETY: the build has AVX2.
+        let high = R16(unsafe { _mm256_extracti128_si256::<1>(self.0) });
+        low(self).add32(high).sum32()
+    }
+    #[inline(always)]
     fn count(self) -> usize {
         self.bits().count_ones() as usize
     }
@@ -309,4 +348,14 @@ pub fn low(v: R32) -> R16 {
     #[cfg(target_feature = "avx2")]
     // SAFETY: the build has AVX2.
     R16(unsafe { _mm256_castsi256_si128(v.0) })
+}
+
+/// Eight bytes, and eight more behind them.
+#[inline(always)]
+pub fn halves(a: &[u8; 8], b: &[u8; 8]) -> R16 {
+    // SAFETY: SSE2 is part of the x86-64 baseline, and both references have 8 bytes.
+    unsafe {
+        let load = |p: &[u8; 8]| _mm_loadl_epi64(p.as_ptr().cast());
+        R16(_mm_unpacklo_epi64(load(a), load(b)))
+    }
 }

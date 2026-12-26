@@ -123,7 +123,7 @@ list as excludes, `allowed` and `allowed_entry` as includes. `glob_at_bytes` and
 | `ignore.blood`, `ignore/*.blood` | `ignore.rs`, `ignore/*.rs` | same | The key maps are `HashMap` with a short hash. |
 | `std.os` (`DirFd`, `DirCursor`, `DirPinPool`) | `os.rs` | same, except below | The pool has no lock, because it belongs to one worker. |
 | `std.os.DirCursor.read_chunk` on macOS | `DirCursor::fill` | changed | The kernel says in the last word of the buffer that the directory has ended, which saves the empty read that Blood does for each directory. |
-| `std.simd`, `std.bytes` | `simd.rs` | same | NEON, SSE2 and scalar. |
+| `std.simd`, `std.bytes` | `simd.rs` | same | On [`heme-simd`](heme-simd.md). |
 | Windows paths (`PathFlavor.Windows`) | none | left out | Heme does not run on Windows. |
 
 ## Test map

@@ -5,7 +5,7 @@ use super::stream::CHUNK;
 use crate::fault::{Fault, Res, bad_utf8};
 use crate::host::Host;
 use crate::out::{CAP, Out, copy_into, has_any};
-use heme_csv::simd::V64;
+use heme_csv::simd::U8x64;
 use heme_csv::{FieldSink, FieldSpan, Options, PlainSink, QuotedSink, Quoting, Row};
 
 /// The keys of the objects, encoded once.
@@ -151,18 +151,17 @@ pub fn classify(data: &[u8], quote: u8) -> Text {
     let (mut quotes, mut crlf, mut high) = (false, false, false);
     let mut at = 0;
     while at + 64 <= data.len() {
-        let v = V64::load(data, at);
+        let v = U8x64::load(data, at);
         let (lf, cr) = (v.eq(b'\n'), v.eq(b'\r'));
-        let control = v.below(0x20);
         // LF and CR are the only control characters that are fine.
-        if v.eq(b'\\').any() || control.count() != (lf | cr).count() {
+        if (v.lt(0x20).and_not(lf | cr) | v.eq(b'\\')).any() {
             return Text::Other;
         }
-        high |= v.below(0x80).count() != 64;
+        high |= v.any_high();
         quotes |= v.eq(quote).any();
         if cr.any() {
             crlf = true;
-            if !crlf_only(data, at + 64, cr.bits(), lf.bits()) {
+            if !crlf_only(data, at + 64, cr.bitmask(), lf.bitmask()) {
                 return Text::Other;
             }
         }
@@ -518,9 +517,9 @@ impl PlainLines<'_> {
             }};
         }
         while base + 64 <= data.len() {
-            let v = V64::load(data, base);
-            let ends = v.eq(b'\n').bits();
-            let mut seps = ends | v.eq(self.delim).bits();
+            let v = U8x64::load(data, base);
+            let ends = v.eq(b'\n').bitmask();
+            let mut seps = ends | v.eq(self.delim).bitmask();
             while seps != 0 {
                 let bit = seps.trailing_zeros() as usize;
                 seps &= seps - 1;

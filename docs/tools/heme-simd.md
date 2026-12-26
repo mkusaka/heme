@@ -1,6 +1,6 @@
 # heme-simd
 
-Vectors of bytes and small integers as a library: a Rust port of the part of Blood's `std/simd.blood` that the ported tools use.
+Vectors of bytes and small integers as a library: a Rust port of the part of Blood's `std/simd.blood` that the ported tools and the SQL engine use.
 
 ## Usage
 
@@ -49,7 +49,7 @@ Blood builds for x86-64-v3 and its programs do not start on older processors. Th
 | Blood | Rust | Kind | Notes |
 |---|---|---|---|
 | `std.simd.u8x16`, `u8x32`, `u8x64` | `lib.rs`: `U8` | same | |
-| `std.simd.i8x*`, `i16x*`, `u32x*` | `lib.rs`: `I8`, `I16`, `U32` | partial | Only what the tools use |
+| `std.simd.i8x*`, `i16x*`, `u32x*` | `lib.rs`: `I8`, `I16`, `U32` | partial | Only what the tools and the SQL engine use. `U32` has `+`, `-`, `*` and `reduce_add`, which wrap. `load_slice` is `load`, and `load` from bytes is `load_bytes` |
 | `std.simd.boolx16`, `boolx32`, `boolx64` | `lib.rs`: `M8`, `M16`, `M32` | same | A type for each lane size |
 | `alignr`, `load_tail`, `compress` | the same names | same | `compress` is there for 16 bytes, and as `compress8` for 8 |
 | Code generation of `simd<T, N>` | `raw.rs`, `neon.rs`, `x86.rs`, `scalar.rs` | replaced | `core::arch`. LLVM splits a wide vector for Blood; here `Two` does it |
@@ -69,7 +69,7 @@ RUSTFLAGS="-C target-cpu=x86-64-v3" cargo nextest run -p heme-simd
 
 `avx2_is_used_if_the_build_has_it` fails if the second build falls back to SSE2.
 
-Of the 22 tests in `std/simd_tests.blood`, 8 are in `tests/std_simd.rs` under their own names, without the types that are not ported:
+Of the 22 tests in `std/simd_tests.blood`, 9 are in `tests/std_simd.rs` under their own names, without the types that are not ported:
 
 | Blood | Ported |
 |---|---|
@@ -82,7 +82,7 @@ Of the 22 tests in `std/simd_tests.blood`, 8 are in `tests/std_simd.rs` under th
 | u8x16, u8x32, and u8x64 usdot and compress … | `compress` only |
 | integer and mask SIMD loads, stores, and lanes trap bounds_check … | yes |
 | dot-product, madd, and compress …; sdot, udot, madd, and widening … | no: no dot products. `compress` is covered above |
-| u32x4/8, i8x16/32/64, … companions cover min, max, sat, wrap, popcount, rotate, and clamp edges | no: mostly operations that are not ported. `registers.rs` covers the others |
+| u32x4/8, i8x16/32/64, … companions cover min, max, sat, wrap, popcount, rotate, and clamp edges | the sums, differences and splats of `u32`. The others are not ported, or are in `registers.rs` |
 | Seven tests of floating-point vectors and conversions | no: no such vectors |
 | typed-slice and byte load/store round-trips … and fused DSP loops | no: floating-point loops |
 | clamp traps requires_violation … | no: no `clamp` |

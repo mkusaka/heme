@@ -10,7 +10,6 @@ pub mod format;
 pub mod input;
 pub mod json;
 pub mod jstr;
-pub mod libm;
 pub mod math;
 pub mod num;
 pub mod ops;

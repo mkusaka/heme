@@ -21,7 +21,7 @@ Port of Blood `bjq` 0.1.2 (`apps/bjq`, `pkg/regex`): the jq 1.8.2 language and c
 - `stream.rs`: cuts the input into documents and tries, in this order, a direct plan, a fold, and the evaluator.
 - `json.rs`: a strict parser handles whole documents; whatever it declines goes to the incremental `Reader`, which defines the loose syntax, the event streams, and the error positions.
 - `regex.rs`: jq's regular expression builtins on `heme-regex`, the port of `pkg/regex`.
-- `libm.rs`: bjq's math functions, transliterated, so that results are identical to the last bit.
+- `math.rs` calls `heme-math`, which holds bjq's math functions, transliterated, so that results are identical to the last bit.
 - `time.rs`: civil dates are computed; only local time zones call `localtime_r`.
 - The program runs on a thread with a large reserved stack because evaluation recurses natively.
 
@@ -59,7 +59,7 @@ Memory holds one 256 KiB buffer plus the current document. A regular file of up 
 | `builtins.blood`, `builtins/with_arg.blood`, `builtins/shapes.blood`, `builtins/events.blood` | `builtins.rs`, `eval.rs` | same |
 | `builtins/formats.blood` | `format.rs` | same |
 | `builtins/regex.blood` | `regex.rs` | same, including the cache of 32 patterns |
-| `builtins/elementary.blood`, `builtins/special.blood` | `math.rs`, `libm.rs` | same; also `std`'s software functions, bit for bit |
+| `builtins/elementary.blood`, `builtins/special.blood` | `math.rs`, `crates/heme-math` | same; also `std`'s software functions, bit for bit |
 | `builtins/dates.blood`, `builtins/zone.blood` | `time.rs` | same |
 | `stdlib.blood`, `stdlib/*`, `jq_stdlib.blood`, `jq_stdlib/*` | `eval.rs`, `builtins.rs`, `math.rs`, `time.rs` | same |
 | `value.blood`, `value/*` | `value.rs`, `jstr.rs`, `ops.rs` | replaced: reference counts instead of owned buffers that are cloned. Ordering, equality, object layout and messages are the same |

@@ -41,6 +41,17 @@ static ALLOCATOR: Counting = Counting;
 pub(super) fn heap_allocs() -> usize {
     ALLOCS.with(Cell::get)
 }
+/// Runs `f` under Blood's `@budget(max_heap_allocs: max)`: more allocations than that fail the test.
+pub(super) fn heap_budget<T>(max: usize, f: impl FnOnce() -> T) -> T {
+    let before = heap_allocs();
+    let out = f();
+    let made = heap_allocs() - before;
+    assert!(
+        made <= max,
+        "heap budget exceeded: {made} allocations, at most {max} allowed"
+    );
+    out
+}
 /// Bytes this thread has asked for so far.
 pub(super) fn heap_bytes() -> usize {
     BYTES.with(Cell::get)

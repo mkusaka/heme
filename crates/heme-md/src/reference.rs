@@ -3,7 +3,7 @@ use crate::bytes::*;
 use crate::entity;
 use crate::inline::is_punct;
 use crate::raw::skip_ws;
-use crate::simd::{V16, find_first};
+use crate::simd::find_first;
 use crate::unicode::{push_fold, scalar};
 use crate::url::{find_unsafe, is_safe};
 use std::collections::HashMap;
@@ -170,10 +170,7 @@ fn destination(s: &[u8], at: usize) -> Option<(Range<usize>, usize)> {
     i = find_first(
         s,
         i,
-        |v| {
-            v.le(V16::splat(b')'))
-                .or(v.eq(V16::splat(b'\\')).or(v.eq(V16::splat(127))))
-        },
+        |v| v.le(b')') | v.eq(b'\\') | v.eq(127),
         |b| b <= b')' || b == b'\\' || b == 127,
     );
     while i < s.len() {

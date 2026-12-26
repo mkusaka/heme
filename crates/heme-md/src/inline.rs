@@ -6,9 +6,10 @@ use crate::bytes::*;
 use crate::entity;
 use crate::raw::{self, RawScan};
 use crate::reference::{Origin, RefBook, Target, inline_target};
-use crate::simd::{V16, load32, tz};
+use crate::simd::tz;
 use crate::unicode::flank_byte;
 use crate::url;
+use heme_simd::U8x32;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -966,17 +967,12 @@ fn simple_dest(s: &[u8], from: usize) -> (usize, bool) {
     let mut i = from;
     let mut verbatim = true;
     while s.len() - i >= 32 {
-        let v = load32(s, i);
-        let stop = v
-            .map(|v| {
-                // `(` and `)` differ only in their lowest bit.
-                let paren = v.and(V16::splat(0xfe)).eq(V16::splat(b'('));
-                not_ascii(v, 33)
-                    .or(v.eq(V16::splat(b'&')).or(v.eq(V16::splat(b'\\'))))
-                    .or(paren)
-            })
-            .mask();
-        let bad = v.map(url::unsafe_lanes).mask();
+        let v = U8x32::load(s, i);
+        // `(` and `)` differ only in their lowest bit.
+        let paren = (v & U8x32::splat(0xfe)).eq(b'(');
+        let stop = not_ascii(v, 33) | v.eq(b'&') | v.eq(b'\\') | paren;
+        let stop = stop.bitmask();
+        let bad = url::unsafe_lanes(v).bitmask();
         if stop != 0 {
             let k = tz(stop);
             return (i + k, verbatim && bad & ((1 << k) - 1) == 0);

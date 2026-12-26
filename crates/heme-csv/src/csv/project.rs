@@ -2,7 +2,7 @@
 use crate::grammar::is_bad_opts;
 use crate::mode::Prefix;
 use crate::scan::{Carry, Flags, Masks, quote_block, quote_faults};
-use crate::simd::{V64, below};
+use crate::simd::{U8x64, below};
 use crate::types::{FieldSpan, Options, Quoting, Row};
 
 /// Takes LF records without quotes and CRs. `next_column` names the next
@@ -112,8 +112,8 @@ pub(crate) fn visit_plain<S: PlainSink>(
         }};
     }
     while base + 64 <= n {
-        let v = V64::load(data, base);
-        let (mut delims, mut ends) = (v.eq(delim).bits(), v.eq(b'\n').bits());
+        let v = U8x64::load(data, base);
+        let (mut delims, mut ends) = (v.eq(delim).bitmask(), v.eq(b'\n').bitmask());
         while ends != 0 {
             let bit = ends.trailing_zeros() as usize;
             ends &= ends - 1;
@@ -168,12 +168,12 @@ pub(crate) fn visit_quoted<S: QuotedSink>(
         if base > field && base - field > field_limit || col > fields_limit {
             break;
         }
-        let v = V64::load(data, base);
+        let v = U8x64::load(data, base);
         if v.eq(b'\r').any() {
             break;
         }
-        let (quotes, lf) = (v.eq(o.quote), v.eq(b'\n').bits());
-        let delim = v.eq(o.delimiter).bits();
+        let (quotes, lf) = (v.eq(o.quote), v.eq(b'\n').bitmask());
+        let delim = v.eq(o.delimiter).bitmask();
         if carry == Carry::Closed && !quotes.any() {
             let (mut delims, mut ends) = (delim, lf);
             macro_rules! delims {
@@ -236,7 +236,7 @@ pub(crate) fn visit_quoted<S: QuotedSink>(
             base += 64;
             continue;
         }
-        let quote = quotes.bits();
+        let quote = quotes.bitmask();
         let b = quote_block(
             Masks {
                 delim,

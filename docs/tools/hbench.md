@@ -53,7 +53,7 @@ Blood files are under `apps/bbench` unless noted, Heme files under `crates/heme-
 | `std/crypto` (SHA-256) | `sha2` crate | replaced | Same digest, 1% less CPU than Blood. Version 0.10 has no ARM64 instructions and was five times slower |
 | `schedule.blood` | `schedule.rs`, `rng.rs` | same | |
 | `stats.blood` | `stats.rs` | same | |
-| `welch.blood` | `welch.rs` | same | `ln` and `exp` come from the platform's math library |
+| `welch.blood` | `welch.rs` | same | `ln` and `exp` come from `heme-math` |
 | `std/perf/stats.blood` | `judge.rs` | same | Only the default policy |
 | `std/perf/epoch_lock.blood` | `lock.rs` | same | |
 | `std/perf` (counters) | `hw.rs` | condensed | Linux only |
@@ -86,7 +86,6 @@ Two test seams replace Blood's effect handlers: `resolve_exec_with` takes the pa
 ## Differences from Blood
 
 - The JSON `version` field says `hbench`. The schema name (`bbench.v1`) and the default lock directory (`bbench-epoch-lock`) are unchanged, so reports and locks work across both tools.
-- p-values can differ after about the 12th significant digit, because `ln` and `exp` come from the platform's math library.
 - Creating a lock directory below a non-directory reports `Not a directory`; Blood says `File exists`.
 - With both standard input and standard output closed, a command that reads its input fails under Blood, because its descriptors collide. It runs normally here.
 

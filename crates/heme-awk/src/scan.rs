@@ -1,86 +1,22 @@
 //! Byte scanning over 64-byte blocks, used to find field boundaries.
 
+use heme_simd::U8x64;
+
 /// Bit `i` is set when `block[i]` equals one of `set`.
-#[cfg(target_arch = "aarch64")]
+#[inline(always)]
 fn mask<const N: usize>(block: &[u8; 64], set: [u8; N]) -> u64 {
-    use std::arch::aarch64::*;
-    const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
-    // SAFETY: NEON is part of the aarch64 baseline and every load stays in `block`.
-    unsafe {
-        let bits = vld1q_u8(BITS.as_ptr());
-        let part = |i: usize| {
-            let v = vld1q_u8(block.as_ptr().add(16 * i));
-            let mut m = vdupq_n_u8(0);
-            for b in set {
-                m = vorrq_u8(m, vceqq_u8(v, vdupq_n_u8(b)));
-            }
-            vandq_u8(m, bits)
-        };
-        let ab = vpaddq_u8(part(0), part(1));
-        let cd = vpaddq_u8(part(2), part(3));
-        let all = vpaddq_u8(ab, cd);
-        vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(all, all)))
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-fn mask<const N: usize>(block: &[u8; 64], set: [u8; N]) -> u64 {
-    use std::arch::x86_64::*;
-    let mut out = 0u64;
-    for i in 0..4 {
-        // SAFETY: SSE2 is part of the x86-64 baseline and the load stays in `block`.
-        let m = unsafe {
-            let v = _mm_loadu_si128(block.as_ptr().add(16 * i).cast());
-            let mut m = _mm_setzero_si128();
-            for b in set {
-                m = _mm_or_si128(m, _mm_cmpeq_epi8(v, _mm_set1_epi8(b as i8)));
-            }
-            _mm_movemask_epi8(m)
-        };
-        out |= u64::from(m as u32) << (16 * i);
-    }
-    out
-}
-
-#[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-fn mask<const N: usize>(block: &[u8; 64], set: [u8; N]) -> u64 {
-    let hit = |b: &u8| u64::from(set.contains(b));
-    block
-        .iter()
-        .enumerate()
-        .fold(0, |m, (i, b)| m | hit(b) << i)
+    let v = U8x64::from_array(*block);
+    let hits = set.into_iter().map(|b| v.eq(b));
+    hits.reduce(|a, b| a | b).map_or(0, |m| m.bitmask())
 }
 
 /// Newlines, and blanks, tabs and newlines, in one block.
-#[cfg(target_arch = "aarch64")]
 #[inline(always)]
 pub fn line_masks(block: &[u8; 64]) -> (u64, u64) {
-    use std::arch::aarch64::*;
-    const BITS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
-    // SAFETY: NEON is part of the aarch64 baseline and every load stays in `block`.
-    unsafe {
-        let bits = vld1q_u8(BITS.as_ptr());
-        let part = |i: usize| {
-            let v = vld1q_u8(block.as_ptr().add(16 * i));
-            let nl = vceqq_u8(v, vdupq_n_u8(b'\n'));
-            let blank = vorrq_u8(
-                vceqq_u8(v, vdupq_n_u8(b' ')),
-                vceqq_u8(v, vdupq_n_u8(b'\t')),
-            );
-            (vandq_u8(nl, bits), vandq_u8(vorrq_u8(nl, blank), bits))
-        };
-        let (a, b, c, d) = (part(0), part(1), part(2), part(3));
-        let nl = vpaddq_u8(vpaddq_u8(a.0, b.0), vpaddq_u8(c.0, d.0));
-        let blank = vpaddq_u8(vpaddq_u8(a.1, b.1), vpaddq_u8(c.1, d.1));
-        let both = vreinterpretq_u64_u8(vpaddq_u8(nl, blank));
-        (vgetq_lane_u64::<0>(both), vgetq_lane_u64::<1>(both))
-    }
-}
-
-#[cfg(not(target_arch = "aarch64"))]
-pub fn line_masks(block: &[u8; 64]) -> (u64, u64) {
-    let nl = mask(block, *b"\n");
-    (nl, nl | mask(block, *b" \t"))
+    let v = U8x64::from_array(*block);
+    let nl = v.eq(b'\n');
+    let blank = nl | v.eq(b' ') | v.eq(b'\t');
+    (nl.bitmask(), blank.bitmask())
 }
 
 /// Compares texts that are mostly short: a call to compare a few bytes costs more than the

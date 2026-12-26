@@ -16,7 +16,9 @@ name = "hjq"
 path = "src/main.rs"
 
 [dependencies]
+heme-math = { path = "../heme-math", version = "0.1.0" }
 heme-regex = { path = "../heme-regex", version = "0.1.0" }
+heme-simd = { path = "../heme-simd", version = "0.1.0" }
 libc = "0.2"
 memchr = "2"
 unicode-segmentation = "1"

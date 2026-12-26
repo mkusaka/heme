@@ -33,7 +33,7 @@ those are public API rather than dead code.
 | `pkg/csv/escape.blood` | `csv/escape.rs` | same | On x86-64, moving selected bytes together is a loop: byte shuffles are not in the baseline |
 | `pkg/csv/count.blood` | `csv/count.rs` | same | |
 | `pkg/csv/stream.blood` | `csv/stream.rs`, `project.rs`, `count.rs` | same | |
-| `std.simd` | `csv/simd.rs` | replaced | NEON and SSE2 intrinsics, a scalar fallback elsewhere |
+| `std.simd` | [`heme-simd`](heme-simd.md), `csv/simd.rs` | same | `simd.rs` adds the running parity and masks by length |
 | `std.bytes` searches | | replaced | `memchr` |
 | `apps/bcsv/main.blood` | `main.rs`, `cli.rs`, `out.rs`, `host.rs`, `ops/stream.rs` | same | The option parser reproduces `std/cli` for these options |
 | `apps/bcsv/index.blood` | `index.rs`, `ops/parallel.rs` | same | XXH64 from `xxhash-rust` |

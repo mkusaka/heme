@@ -2,7 +2,7 @@
 use super::plain::{append_plain, target_field};
 use crate::fault::{Res, usage};
 use crate::out::{Out, copy_into, has_any};
-use heme_csv::simd::{V64, below};
+use heme_csv::simd::{U8x64, below};
 use heme_csv::{self as csv, Options};
 use memchr::memmem::Finder;
 use std::cmp::Ordering;
@@ -437,8 +437,8 @@ pub fn filter_plain(
         }};
     }
     while base + 64 <= end {
-        let v = V64::load(data, base);
-        let (mut delims, mut ends) = (v.eq(o.delimiter).bits(), v.eq(b'\n').bits());
+        let v = U8x64::load(data, base);
+        let (mut delims, mut ends) = (v.eq(o.delimiter).bitmask(), v.eq(b'\n').bitmask());
         while ends != 0 {
             let bit = ends.trailing_zeros() as usize;
             ends &= ends - 1;

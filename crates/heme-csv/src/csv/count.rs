@@ -6,7 +6,7 @@ use crate::scan::{
     Carry, Flags, Masks, after_break, last_base, plain_quotes, quote_block, quote_faults, row_ends,
     skip_quoted,
 };
-use crate::simd::{M64, V64, below, prefix_xor};
+use crate::simd::{M8x64, U8x64, below, prefix_xor};
 use crate::types::{CountResult, NoopSink, Options, Problem, Result, find, find2};
 
 /// Receives checkpoints. Only an index looks at single record starts, and only
@@ -137,15 +137,15 @@ fn count_quoted<const LINES: bool, const CR: bool, const CAPPED: bool>(
         let mut end = (0, 0u64, 0, 0, 0u64, 0);
         let mut bailed = false;
         while base <= burst {
-            let v = V64::load(data, base);
+            let v = U8x64::load(data, base);
             let cr = v.eq(b'\r');
             if !CR && cr.any() {
                 bailed = true;
                 break;
             }
-            let (q, lf) = (v.eq(o.quote).bits(), v.eq(b'\n').bits());
-            let delim = v.eq(o.delimiter).bits();
-            let cr = if CR { cr.bits() } else { 0 };
+            let (q, lf) = (v.eq(o.quote).bitmask(), v.eq(b'\n').bitmask());
+            let delim = v.eq(o.delimiter).bitmask();
+            let cr = if CR { cr.bitmask() } else { 0 };
             let quoted = prefix_xor(q) ^ inside;
             let (real_lf, real_cr) = (lf & !quoted, cr & !quoted);
             let seps = delim & !quoted | real_lf | real_cr;
@@ -272,9 +272,9 @@ fn count_core<I: Checkpoints, const LINES: bool>(
             && max_field > 320
             && base - field <= max_field - 320
         {
-            let v: [V64; 4] = std::array::from_fn(|i| V64::load(data, base + 64 * i));
-            let odd = |v: V64| v.eq(o.quote) | v.eq(b'\r');
-            let lf: [M64; 4] = v.map(|v| v.eq(b'\n'));
+            let v: [U8x64; 4] = std::array::from_fn(|i| U8x64::load(data, base + 64 * i));
+            let odd = |v: U8x64| v.eq(o.quote) | v.eq(b'\r');
+            let lf: [M8x64; 4] = v.map(|v| v.eq(b'\n'));
             if !(odd(v[0]) | odd(v[1]) | odd(v[2]) | odd(v[3])).any() {
                 let add = lf.iter().map(|m| m.count()).sum::<usize>();
                 if !I::ENABLED || next.row >= rows + add {
@@ -285,7 +285,7 @@ fn count_core<I: Checkpoints, const LINES: bool>(
                         row_line = lines;
                         let found = |i: &usize| lf[*i].any();
                         let i = (0..4).rev().find(found).expect("some line break");
-                        row = base + 64 * i + top_bit(lf[i].bits()) + 1;
+                        row = base + 64 * i + top_bit(lf[i].bitmask()) + 1;
                         field = row;
                         fields = base + 256 - row;
                     } else {
@@ -337,10 +337,10 @@ fn count_core<I: Checkpoints, const LINES: bool>(
                 continue;
             }
         }
-        let v = V64::load(data, base);
+        let v = U8x64::load(data, base);
         let (qv, crv) = (v.eq(o.quote), v.eq(b'\r'));
         let roomy = max_fields > 64 && fields < max_fields - 64 && base - field <= field_limit;
-        let lf = v.eq(b'\n').bits();
+        let lf = v.eq(b'\n').bitmask();
         if carry == Carry::Closed && flags.cr | flags.any_cr == 0 && roomy && !(qv | crv).any() {
             if lf != 0 {
                 next.block(out, data, base, (lf, 0, lf), rows, row);
@@ -366,10 +366,10 @@ fn count_core<I: Checkpoints, const LINES: bool>(
         }
         clean = false;
         let m = Masks {
-            delim: v.eq(o.delimiter).bits(),
-            quote: qv.bits(),
+            delim: v.eq(o.delimiter).bitmask(),
+            quote: qv.bitmask(),
             lf,
-            cr: crv.bits(),
+            cr: crv.bitmask(),
         };
         saw_quote |= m.quote != 0;
         let (mut delim, mut real_lf, mut cr) = (m.delim, m.lf, m.cr);
@@ -523,7 +523,7 @@ fn count_tail<const LINES: bool>(
     let field_limit = o.max_field_bytes - 64;
     let mut block = [0; 64];
     block[..rest].copy_from_slice(&data[t.base..]);
-    let m = Masks::of(V64::load(&block, 0), o.delimiter, o.quote);
+    let m = Masks::of(U8x64::load(&block, 0), o.delimiter, o.quote);
     let live = below(rest);
     let m = Masks {
         delim: m.delim & live,
@@ -703,24 +703,24 @@ pub(crate) fn plain_count<const CR: bool>(data: &[u8], quote: u8) -> PlainCount 
             whole: false,
         }
     };
-    let odd = |v: V64| {
+    let odd = |v: U8x64| {
         if CR {
             v.eq(quote)
         } else {
             v.eq(quote) | v.eq(b'\r')
         }
     };
-    let count = |v: V64, prev_cr: &mut u64| {
+    let count = |v: U8x64, prev_cr: &mut u64| {
         if !CR {
             return v.eq(b'\n').count();
         }
-        let cr = v.eq(b'\r').bits();
-        let ends = row_ends(v.eq(b'\n').bits(), cr, *prev_cr);
+        let cr = v.eq(b'\r').bitmask();
+        let ends = row_ends(v.eq(b'\n').bitmask(), cr, *prev_cr);
         *prev_cr = cr >> 63;
         ends.count_ones() as usize
     };
     while at + 256 <= n {
-        let v: [V64; 4] = std::array::from_fn(|i| V64::load(data, at + 64 * i));
+        let v: [U8x64; 4] = std::array::from_fn(|i| U8x64::load(data, at + 64 * i));
         if (odd(v[0]) | odd(v[1]) | odd(v[2]) | odd(v[3])).any() {
             return bail(at, rows);
         }
@@ -728,7 +728,7 @@ pub(crate) fn plain_count<const CR: bool>(data: &[u8], quote: u8) -> PlainCount 
         at += 256;
     }
     while at + 64 <= n {
-        let v = V64::load(data, at);
+        let v = U8x64::load(data, at);
         if odd(v).any() {
             return bail(at, rows);
         }

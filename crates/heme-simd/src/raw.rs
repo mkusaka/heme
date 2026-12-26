@@ -65,6 +65,10 @@ pub trait Raw: Copy {
     fn gt16(self, o: Self) -> Self;
 
     fn eq32(self, o: Self) -> Self;
+    fn add32(self, o: Self) -> Self;
+    fn sub32(self, o: Self) -> Self;
+    /// The lower 32 bits of every product.
+    fn mul32(self, o: Self) -> Self;
 
     /// Looks every byte of `index` up in the 16 bytes of `self` in the same block of 16. An index
     /// above 15 gives 0.
@@ -105,8 +109,20 @@ pub trait Raw: Copy {
     fn all(self) -> bool;
     /// The sum of all bytes.
     fn sum8(self) -> u64;
+    /// The sum of all 32-bit lanes. It wraps.
+    fn sum32(self) -> u32;
     /// The number of bytes of a mask that are set.
     fn count(self) -> usize;
+    /// Those of two registers.
+    #[inline(always)]
+    fn count2(a: Self, b: Self) -> usize {
+        a.count() + b.count()
+    }
+    /// Those of four registers, of at most 16 bytes each.
+    #[inline(always)]
+    fn count4(v: [Self; 4]) -> usize {
+        Self::count2(v[0], v[1]) + Self::count2(v[2], v[3])
+    }
 }
 
 /// Two registers side by side.
@@ -185,6 +201,9 @@ impl<R: Double> Raw for Two<R> {
         eq16(o);
         gt16(o);
         eq32(o);
+        add32(o);
+        sub32(o);
+        mul32(o);
         swizzle(index);
         swizzle_low(index);
     }
@@ -226,8 +245,16 @@ impl<R: Double> Raw for Two<R> {
         self.0.sum8() + self.1.sum8()
     }
     #[inline(always)]
+    fn sum32(self) -> u32 {
+        self.0.add32(self.1).sum32()
+    }
+    #[inline(always)]
     fn count(self) -> usize {
-        self.0.count() + self.1.count()
+        R::count2(self.0, self.1)
+    }
+    #[inline(always)]
+    fn count2(a: Self, b: Self) -> usize {
+        R::count4([a.0, a.1, b.0, b.1])
     }
 }
 

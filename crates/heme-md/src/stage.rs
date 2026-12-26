@@ -1,7 +1,8 @@
 //! Output staging on the stack (`stage_put` and friends in pkg/md/md.blood): short pieces gather in
 //! a small buffer with overlapping fixed-size copies, and only full buffers reach the `Vec`.
 use crate::bytes::{escape_lanes, find_escape, is_escape};
-use crate::simd::{load16, load32, tz};
+use crate::simd::tz;
+use heme_simd::{U8x16, U8x32};
 
 #[inline(always)]
 fn put8(buf: &mut [u8], at: usize, v: [u8; 8]) {
@@ -23,9 +24,9 @@ pub fn copy32(buf: &mut [u8], at: usize, s: &[u8]) {
             put8(buf, 0, get8(s, 0));
             put8(buf, n - 8, get8(s, n - 8));
         } else {
-            let (a, b) = (load16(s, 0), load16(s, n - 16));
-            a.store((&mut buf[..16]).try_into().unwrap());
-            b.store((&mut buf[n - 16..]).try_into().unwrap());
+            let (a, b) = (U8x16::load(s, 0), U8x16::load(s, n - 16));
+            a.store(buf, 0);
+            b.store(buf, n - 16);
         }
     } else if n >= 4 {
         let (a, b): ([u8; 4], [u8; 4]) =
@@ -50,11 +51,11 @@ fn copy(buf: &mut [u8], at: usize, s: &[u8]) {
     let buf = &mut buf[at..at + n];
     let mut k = 0;
     while n - k >= 32 {
-        load32(s, k).store(buf, k);
+        U8x32::load(s, k).store(buf, k);
         k += 32;
     }
     if k < n {
-        load32(s, n - 32).store(buf, n - 32);
+        U8x32::load(s, n - 32).store(buf, n - 32);
     }
 }
 
@@ -193,8 +194,8 @@ fn escape_from(out: &mut Vec<u8>, s: &[u8], first: usize, xhtml: bool) {
         if st.len > ROOM {
             st.flush(out);
         }
-        let v = load32(s, p);
-        let mut m = escape_lanes(v, xhtml).mask();
+        let v = U8x32::load(s, p);
+        let mut m = escape_lanes(v, xhtml).bitmask();
         if m == 0 {
             v.store(&mut st.buf, st.len);
             st.len += 32;

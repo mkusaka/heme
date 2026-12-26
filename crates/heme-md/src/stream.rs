@@ -10,7 +10,7 @@ use crate::events::{Batch, Inlines, Sink};
 use crate::html::{Html, Options};
 use crate::inline::Inline;
 use crate::reference::inline_target_spans;
-use crate::simd::{V16, load32, mask64};
+use heme_simd::U8x64;
 use std::mem::take;
 
 enum Output {
@@ -115,16 +115,13 @@ impl Lines {
     /// past it.
     #[inline(always)]
     fn refill(&mut self, s: &[u8]) -> bool {
-        let (lf, cr) = (V16::splat(b'\n'), V16::splat(b'\r'));
         while s.len() - self.ahead >= 64 {
-            let (a, b) = (load32(s, self.ahead), load32(s, self.ahead + 32));
-            let is_cr = a.map(|v| v.eq(cr)).or(b.map(|v| v.eq(cr)));
-            if is_cr.any() {
+            let v = U8x64::load(s, self.ahead);
+            if v.eq(b'\r').any() {
                 return false;
             }
-            let (a, b) = (a.map(|v| v.eq(lf)), b.map(|v| v.eq(lf)));
             self.base = self.ahead;
-            self.mask = mask64([a.0, a.1, b.0, b.1]);
+            self.mask = v.eq(b'\n').bitmask();
             if self.mask != 0 {
                 self.ahead += 64;
                 return true;

@@ -2,6 +2,7 @@
 use super::doc::Member;
 use super::plan::{Edge, FastPlan, TrieNode};
 use crate::json;
+use heme_simd::{I8, M8, ONE_REGISTER_OF_32, Raw, U8, U8x16, U8x32};
 use std::cmp::Ordering;
 
 /// How deep the byte-level paths follow containers before the general parser takes over.
@@ -56,50 +57,11 @@ pub fn digit(c: u8) -> bool {
     c.is_ascii_digit()
 }
 
-/// The offset of the first string stop in a block: a quote, a backslash, a control byte, or a
-/// byte above 127.
-#[cfg(target_arch = "aarch64")]
+/// The lanes at which a string stops: a quote, a backslash, a control byte, or a byte above 127.
 #[inline(always)]
-fn block_stop(b: &[u8; 16]) -> Option<usize> {
-    use std::arch::aarch64::*;
-    // SAFETY: NEON is part of the aarch64 baseline, and `b` holds the 16 bytes that are loaded.
-    let mask = unsafe {
-        let x = vld1q_u8(b.as_ptr());
-        let odd = vcgeq_u8(vsubq_u8(x, vdupq_n_u8(32)), vdupq_n_u8(96));
-        let hit = vorrq_u8(
-            odd,
-            vorrq_u8(
-                vceqq_u8(x, vdupq_n_u8(b'"')),
-                vceqq_u8(x, vdupq_n_u8(b'\\')),
-            ),
-        );
-        vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(
-            hit,
-        ))))
-    };
-    (mask != 0).then(|| mask.trailing_zeros() as usize / 4)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline(always)]
-fn block_stop(b: &[u8; 16]) -> Option<usize> {
-    use std::arch::x86_64::*;
-    // SAFETY: SSE2 is part of the x86-64 baseline, and `b` holds the 16 bytes that are loaded.
-    let mask = unsafe {
-        let x = _mm_loadu_si128(b.as_ptr().cast());
-        // As signed bytes, both control bytes and bytes above 127 are below 32.
-        let odd = _mm_cmplt_epi8(x, _mm_set1_epi8(32));
-        let quote = _mm_cmpeq_epi8(x, _mm_set1_epi8(b'"' as i8));
-        let slash = _mm_cmpeq_epi8(x, _mm_set1_epi8(b'\\' as i8));
-        _mm_movemask_epi8(_mm_or_si128(odd, _mm_or_si128(quote, slash)))
-    };
-    (mask != 0).then(|| mask.trailing_zeros() as usize)
-}
-
-#[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-#[inline(always)]
-fn block_stop(b: &[u8; 16]) -> Option<usize> {
-    b.iter().position(|c| is_stop(*c))
+fn stops<R: Raw>(v: U8<R>) -> M8<R> {
+    // As signed bytes, both control bytes and bytes above 127 are below 32.
+    I8::from_u8(v).lt(32) | v.eq(b'"') | v.eq(b'\\')
 }
 
 fn is_stop(c: u8) -> bool {
@@ -108,8 +70,14 @@ fn is_stop(c: u8) -> bool {
 
 #[inline(always)]
 pub fn stop_at(d: &[u8], mut i: usize) -> usize {
-    while let Some(Ok(b)) = d.get(i..i + 16).map(<&[u8; 16]>::try_from) {
-        if let Some(n) = block_stop(b) {
+    while ONE_REGISTER_OF_32 && i + 32 <= d.len() {
+        if let Some(n) = stops(U8x32::load(d, i)).first() {
+            return i + n;
+        }
+        i += 32;
+    }
+    while i + 16 <= d.len() {
+        if let Some(n) = stops(U8x16::load(d, i)).first() {
             return i + n;
         }
         i += 16;

@@ -1,6 +1,6 @@
 //! Writing fields and records with as few quotes as possible.
 use crate::record::OwnedRecord;
-use crate::simd::{V16, V64};
+use crate::simd::{U8x16, U8x64};
 use crate::types::{FieldSpan, Options, Quoting, find};
 
 /// The first byte of `field` that asks for quotes, or its length.
@@ -13,20 +13,20 @@ pub(crate) fn find_quote_need(field: &[u8], delim: u8, quote: u8) -> usize {
     }
     let mut at = 0;
     while at + 64 <= n {
-        let v = V64::load(field, at);
+        let v = U8x64::load(field, at);
         let hits = v.eq(delim) | v.eq(quote) | v.eq(b'\n') | v.eq(b'\r');
         if hits.any() {
-            return at + hits.bits().trailing_zeros() as usize;
+            return at + hits.bitmask().trailing_zeros() as usize;
         }
         at += 64;
     }
     while at < n {
         // The last load overlaps what was already seen.
         let from = at.min(n - 16);
-        let v = V16::load(field, from);
+        let v = U8x16::load(field, from);
         let hits = v.eq(delim) | v.eq(quote) | v.eq(b'\n') | v.eq(b'\r');
-        if hits != 0 {
-            return from + hits.trailing_zeros() as usize;
+        if let Some(i) = hits.first() {
+            return from + i;
         }
         at = from + 16;
     }
@@ -114,10 +114,10 @@ fn write_run(out: &mut Vec<u8>, run: &[u8], from: Option<u8>, delims: usize, o: 
     let clean = |b: u8| !breaks(b) && (same || b != delim);
     let (mut at, mut found) = (0, 0);
     while at + 64 <= run.len() {
-        let v = V64::load(run, at);
+        let v = U8x64::load(run, at);
         let mut bad = v.eq(quote) | v.eq(b'\n') | v.eq(b'\r');
         if !same {
-            bad = bad | v.eq(delim);
+            bad |= v.eq(delim);
         }
         if bad.any() {
             return false;

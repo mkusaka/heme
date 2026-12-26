@@ -5,7 +5,8 @@ use crate::bytes::*;
 use crate::inline::TickScan;
 use crate::raw::{self, RawBlock};
 use crate::reference::RefBook;
-use crate::simd::{V16, load32, tz};
+use crate::simd::tz;
+use heme_simd::U8x32;
 use std::ops::Range;
 
 pub type Span = Range<usize>;
@@ -1504,9 +1505,8 @@ pub fn split_row_at(s: &[u8], from: usize, to: usize, may_escape: bool, out: &mu
     let mut simple = true;
     'row: while p < en {
         let mut m = if en - p >= 32 {
-            let v = load32(row, p);
-            v.map(|v| v.eq(V16::splat(b'|')).or(v.eq(V16::splat(b'`'))))
-                .mask()
+            let v = U8x32::load(row, p);
+            (v.eq(b'|') | v.eq(b'`')).bitmask()
         } else {
             let tail = row[p..].iter().enumerate();
             tail.fold(0, |m, (i, b)| m | u32::from(matches!(b, b'|' | b'`')) << i)

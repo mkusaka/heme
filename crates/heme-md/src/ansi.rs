@@ -6,9 +6,10 @@ use crate::bytes::*;
 use crate::ctl::escape_end;
 use crate::html::push_number;
 use crate::inline::*;
-use crate::simd::{V16, is_utf8, load16, load32, tz};
+use crate::simd::{half, is_utf8, tz};
 use crate::stage::Stage;
 use crate::unicode::{Cluster, cluster_at};
+use heme_simd::{U8x16, U8x32};
 
 /// Nesting never narrows the text below this many columns.
 const MIN_NEST_WIDTH: usize = 20;
@@ -368,17 +369,16 @@ fn wrap_ascii(
     let n = s.len();
     let mut w = Wrap::new(width);
     let mut i = 0;
-    let (space, low) = (V16::splat(b' '), 32);
     while i < n {
         let room = width.saturating_sub(w.col).min(n - i);
         if room >= 16 {
             let (bad, spaces, step) = if room >= 32 {
-                let v = load32(s, i);
-                let bad = v.map(|v| not_ascii(v, low)).mask();
-                (bad, v.map(|v| v.eq(space)).mask(), 32)
+                let v = U8x32::load(s, i);
+                (not_ascii(v, 32).bitmask(), v.eq(b' ').bitmask(), 32)
             } else {
-                let v = load16(s, i);
-                (not_ascii(v, low).mask(), v.eq(space).mask(), 16)
+                let bad = half(s, i, |v| not_ascii(v, 32));
+                let spaces = U8x16::load(s, i).eq(b' ');
+                (bad.bitmask(), spaces.bitmask(), 16)
             };
             match w.vector(s, i, bad, spaces, step, stop_at_lf) {
                 Some(next) => i = next,
@@ -1222,13 +1222,12 @@ impl Ansi {
 
 /// `code_block` for text with nothing to remove, written through the stage.
 fn clean_code_block(out: &mut Vec<u8>, text: &[u8]) {
-    let lf = V16::splat(b'\n');
     let mut stage = Stage::<512>::new();
     stage.push(DIM);
     let (mut at, mut base, mut mask) = (0, 0, 0);
     while at < text.len() {
         while mask == 0 && text.len() - base >= 32 {
-            mask = load32(text, base).map(|v| v.eq(lf)).mask();
+            mask = U8x32::load(text, base).eq(b'\n').bitmask();
             base += 32;
         }
         let end = if mask != 0 {

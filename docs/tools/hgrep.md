@@ -113,7 +113,9 @@ language:
 
 - A `try` block is a closure that is called at once. A function that can fail in several ways returns an enum
   of those errors.
-- `requires` clauses are debug assertions, and overflow is checked only in debug builds.
+- `requires` clauses are debug assertions, and overflow is checked only in debug builds. Functions that Blood
+  marks `@overflow(wrap)` use `wrapping_*` where a value is meant to wrap and plain arithmetic elsewhere, which
+  wraps in release builds.
 - `sys.rs` records before `main` whether `SIGPIPE` was ignored and whether stdout was closed, since Rust's
   runtime changes both. A closed pipe then ends the process by signal, and a closed stdout stays an error.
 
@@ -149,7 +151,8 @@ Parts that differ:
 
 - Four tests of the parallel walk use Blood's model checker `pkg/verify`. `tests/verify.rs` has the parts they
   need: search of the whole state space, liveness under weak fairness, refinement against the real
-  `WalkState`, and seeded runs. It does not shrink a failing run.
+  `WalkState`, and seeded runs (seeds 0 to 7). It does not shrink a failing run, and its
+  state diagram leaves out the labels.
 - "walk skips per-dir exists/stat probes" and "explicit CLI root symlinks" run on a real directory. The first
   no longer counts file system calls, because `heme-walk` calls the system directly.
 - Blood's tests can run workers one after the other. `tasks.rs` does the same for tests that ask for it.

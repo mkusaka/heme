@@ -5,7 +5,7 @@ use crate::grammar::{is_bad_opts, line_at};
 use crate::mode::{Block, ONE, Origin, Plan};
 use crate::record::OwnedRecord;
 use crate::scan::scan_direct;
-use crate::simd::{V64, below};
+use crate::simd::{U8x64, below};
 use crate::types::{FieldSink, FieldSpan, Options, Result, Row, find3};
 
 /// The cached block belongs to one position and dialect.
@@ -109,12 +109,12 @@ impl Cursor {
             return None;
         }
         let load = |base: usize| {
-            let v = V64::load(data, base);
+            let v = U8x64::load(data, base);
             let odd = v.eq(o.quote) | v.eq(b'\r');
             (!odd.any()).then(|| Block {
                 base,
-                delim: v.eq(o.delimiter).bits(),
-                lf: v.eq(b'\n').bits(),
+                delim: v.eq(o.delimiter).bitmask(),
+                lf: v.eq(b'\n').bitmask(),
                 ..Block::default()
             })
         };
@@ -216,7 +216,7 @@ impl Cursor {
             while at < p.stop {
                 let end = p.stop.min(at + 64);
                 let mask = if at + 64 <= data.len() {
-                    V64::load(data, at).eq(o.delimiter).bits() & below(end - at)
+                    U8x64::load(data, at).eq(o.delimiter).bitmask() & below(end - at)
                 } else {
                     let tail = data[at..end].iter().enumerate();
                     tail.fold(0, |m, (i, b)| m | u64::from(*b == o.delimiter) << i)

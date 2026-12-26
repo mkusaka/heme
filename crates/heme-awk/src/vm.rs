@@ -1326,13 +1326,13 @@ impl<'p> Vm<'p> {
         Ok(match f {
             Func::Atan2 => {
                 let y = self.c.num(args[0]);
-                y.atan2(self.c.num(args[1]))
+                heme_math::atan2(y, self.c.num(args[1]))
             }
-            Func::Cos => self.c.num(args[0]).cos(),
-            Func::Sin => self.c.num(args[0]).sin(),
+            Func::Cos => heme_math::cos(self.c.num(args[0])),
+            Func::Sin => heme_math::sin(self.c.num(args[0])),
             Func::Exp => {
                 let x = self.c.num(args[0]);
-                let r = x.exp();
+                let r = heme_math::exp(x);
                 if x.is_finite() && r.is_infinite() {
                     Self::warn("exp result out of range");
                 }
@@ -1343,8 +1343,7 @@ impl<'p> Vm<'p> {
                 if x <= 0.0 {
                     Self::warn("log argument out of domain");
                 }
-                // The sign of this NaN is visible, and libm sets it on x86-64.
-                if x < 0.0 { f64::NAN } else { x.ln() }
+                heme_math::ln(x)
             }
             Func::Sqrt => self.c.num(args[0]).sqrt(),
             // Adding zero turns -0 into 0.

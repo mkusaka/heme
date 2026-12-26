@@ -580,7 +580,7 @@ pub fn pow(x: f64, y: f64) -> f64 {
             return 1.0 / acc;
         }
     }
-    x.powf(y)
+    heme_math::pow(x, y)
 }
 
 /// The BSD `random()` generator behind `rand()`.

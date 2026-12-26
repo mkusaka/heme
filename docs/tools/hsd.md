@@ -29,7 +29,7 @@ Port of `blood-sd` (`apps/blood-sd`, which uses `pkg/regex`). The reference is B
 | `pivot.blood`: literal chains | `litchain.rs` | same |
 | `regex.blood` | `regex.rs` | same |
 | `preview.blood` | `preview.rs` | same |
-| `std.simd` | `simd.rs` | NEON or SSE2, 64 bytes at a time (3) |
+| `std.simd` | [`heme-simd`](heme-simd.md), `simd.rs` | 64 bytes at a time (3) |
 | `pkg/regex` | `heme-regex` | same |
 | none | `entry.rs` | C entry point that keeps closed standard streams unusable |
 
@@ -37,7 +37,7 @@ Port of `blood-sd` (`apps/blood-sd`, which uses `pkg/regex`). The reference is B
    256 KiB only.
 2. Blood has separate loops for exact and case-insensitive needles, and for collecting, patching and
    writing. Here `Needle::walk` is the only one.
-3. SSE2 has no byte shuffle, so on x86-64 a class mask tests each range and deleting one byte works byte by
+3. SSE2 has no byte shuffle, so in a default x86-64 build a class mask tests each range and deleting one byte works byte by
    byte.
 
 ## Behaviour kept from Blood
@@ -97,5 +97,7 @@ CPU time and peak memory with `benchmarks/run.py`, ten runs on a loaded Apple M-
 | `captures-in-place-general` (Pike VM) | 837 ms, 4 MiB | 760 ms, 3 MiB |
 | `preview` | 11.2 ms, 31 MiB | 10.7 ms, 30 MiB |
 
-`captures-in-place-general` spends its time in the Pike VM of `heme-regex`, as Blood does. An earlier version
-of hsd on `regex-automata` took 153 ms for the same replacement.
+`captures-in-place-general` spends its time in the Pike VM of `heme-regex`, as Blood does.
+Candidate for later work: at commit `8a8676a`, on `regex-automata`, hsd took 153 ms of CPU for the same
+replacement (release build, same log on standard input, same machine under load, least user plus system time
+of five runs; `blood-sd` took 825 ms and the current hsd 755 ms in that setup).

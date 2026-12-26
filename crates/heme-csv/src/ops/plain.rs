@@ -4,7 +4,7 @@ use crate::fault::Res;
 use crate::host::Host;
 use crate::out::{CAP, FLUSH, Out, copy_into};
 use heme_csv::FieldSpan;
-use heme_csv::simd::{V64, below};
+use heme_csv::simd::{U8x64, below};
 
 /// How the lines of a chunk end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,14 +25,14 @@ pub fn crlf_only(data: &[u8], next: usize, cr: u64, lf: u64) -> bool {
 pub fn scan_lines(data: &[u8], quote: u8) -> Option<(Lines, usize)> {
     let (mut at, mut rows, mut lines) = (0, 0, Lines::Lf);
     while at + 64 <= data.len() {
-        let v = V64::load(data, at);
+        let v = U8x64::load(data, at);
         let (lf, cr) = (v.eq(b'\n'), v.eq(b'\r'));
         if v.eq(quote).any() {
             return None;
         }
         if cr.any() {
             lines = Lines::Crlf;
-            if !crlf_only(data, at + 64, cr.bits(), lf.bits()) {
+            if !crlf_only(data, at + 64, cr.bitmask(), lf.bitmask()) {
                 return None;
             }
         }
@@ -71,16 +71,16 @@ pub fn lines_range(data: &[u8], skip: usize, take: Option<usize>) -> (usize, usi
         m.trailing_zeros() as usize + 1
     };
     while at + 64 <= data.len() {
-        let lf = V64::load(data, at).eq(b'\n');
+        let lf = U8x64::load(data, at).eq(b'\n');
         let n = lf.count();
         if skip > rows && skip <= rows + n {
-            from = at + nth(lf.bits(), skip - rows);
+            from = at + nth(lf.bitmask(), skip - rows);
         }
         if let Some(last) = last
             && last > rows
             && last <= rows + n
         {
-            to = at + nth(lf.bits(), last - rows);
+            to = at + nth(lf.bitmask(), last - rows);
         }
         rows += n;
         at += 64;
@@ -110,20 +110,21 @@ pub fn append_plain(out: &mut Out, data: &[u8], crlf: bool, map: Option<(u8, u8)
     let to = &mut out.buf[out.len..];
     let (mut at, mut n) = (0, 0);
     while at + 64 <= data.len() {
-        let v = V64::load(data, at);
+        let v = U8x64::load(data, at);
         let cr = v.eq(b'\r');
-        v.replace(a, b).store(to, n);
+        v.eq(a).select(U8x64::splat(b), v).store(to, n);
         if !crlf || !cr.any() {
             n += 64;
         } else {
-            let mut left = cr.bits();
+            let mut left = cr.bitmask();
             let first = left.trailing_zeros() as usize;
             left &= left - 1;
             let after = at + first + 1;
             if left == 0 && after + 64 <= data.len() {
                 // Usually a line is longer than a block. What this writes too
                 // much is overwritten next.
-                V64::load(data, after).replace(a, b).store(to, n + first);
+                let v = U8x64::load(data, after);
+                v.eq(a).select(U8x64::splat(b), v).store(to, n + first);
                 n += 63;
             } else {
                 let mut end = n + first;
@@ -153,12 +154,13 @@ pub fn append_as_tsv(out: &mut Out, data: &[u8], delim: u8, quote: u8) -> Option
     let to = &mut out.buf[out.len..out.len + data.len()];
     let (mut at, mut rows) = (0, 0);
     while at + 64 <= data.len() {
-        let v = V64::load(data, at);
+        let v = U8x64::load(data, at);
         if (v.eq(quote) | v.eq(b'\r') | v.eq(b'\t')).any() {
             return None;
         }
         rows += v.eq(b'\n').count();
-        v.replace(delim, b'\t').store(to, at);
+        let tabs = U8x64::splat(b'\t');
+        v.eq(delim).select(tabs, v).store(to, at);
         at += 64;
     }
     for (b, to) in data.iter().zip(to).skip(at) {
@@ -406,8 +408,8 @@ impl Projection<'_> {
             }};
         }
         while base + 64 <= end {
-            let v = V64::load(self.data, base);
-            let (mut delims, mut ends) = (v.eq(self.delim).bits(), v.eq(b'\n').bits());
+            let v = U8x64::load(self.data, base);
+            let (mut delims, mut ends) = (v.eq(self.delim).bitmask(), v.eq(b'\n').bitmask());
             while ends != 0 {
                 let bit = ends.trailing_zeros() as usize;
                 ends &= ends - 1;

@@ -7,7 +7,7 @@
 use crate::escape::{Unescape, emit_clamped, emit_escaped_drop64, emit_escaped_straddle};
 use crate::grammar::{count_newlines, finish_row, is_bad_opts, line_at, row_is_complete, skip_cr};
 use crate::mode::{Block, Pending, Plan, Prefix, StreamState, batch_full, flush};
-use crate::simd::{V64, below, prefix_xor};
+use crate::simd::{U8x64, below, prefix_xor};
 use crate::types::{Error, FieldSink, FieldSpan, NoopSink, Options, Problem, Quoting, Result, Row};
 
 /// What the end of a block says about the next one.
@@ -30,12 +30,12 @@ pub(crate) struct Masks {
 
 impl Masks {
     #[inline(always)]
-    pub fn of(v: V64, delim: u8, quote: u8) -> Masks {
+    pub fn of(v: U8x64, delim: u8, quote: u8) -> Masks {
         Masks {
-            delim: v.eq(delim).bits(),
-            quote: v.eq(quote).bits(),
-            lf: v.eq(b'\n').bits(),
-            cr: v.eq(b'\r').bits(),
+            delim: v.eq(delim).bitmask(),
+            quote: v.eq(quote).bitmask(),
+            lf: v.eq(b'\n').bitmask(),
+            cr: v.eq(b'\r').bitmask(),
         }
     }
 }
@@ -129,10 +129,10 @@ pub(crate) fn crlf_mask(data: &[u8], base: usize, lf: u64, cr: u64) -> u64 {
 #[inline]
 fn skip_plain(data: &[u8], mut base: usize, last: usize, o: &Options) -> usize {
     while base <= last && base + 64 <= data.len() {
-        let v = V64::load(data, base);
+        let v = U8x64::load(data, base);
         let mut hits = v.eq(o.delimiter) | v.eq(b'\n') | v.eq(b'\r');
         if o.strict_quotes {
-            hits = hits | v.eq(o.quote);
+            hits |= v.eq(o.quote);
         }
         if hits.any() {
             break;
@@ -154,15 +154,15 @@ pub(crate) fn skip_quoted<const LINES: bool>(
 ) -> (usize, usize, u64) {
     let mut lines = 0;
     while base <= last && base + 64 <= data.len() {
-        let v = V64::load(data, base);
+        let v = U8x64::load(data, base);
         if v.eq(quote).any() {
             break;
         }
         if LINES {
             let (lf, cr) = (v.eq(b'\n'), v.eq(b'\r'));
             if (lf | cr).any() {
-                let cr = cr.bits();
-                lines += row_ends(lf.bits(), cr, prev_cr).count_ones() as usize;
+                let cr = cr.bitmask();
+                lines += row_ends(lf.bitmask(), cr, prev_cr).count_ones() as usize;
                 prev_cr = cr >> 63;
             } else {
                 prev_cr = 0;
@@ -570,9 +570,9 @@ fn scan_blocks<S: FieldSink, P: Pending, const LINES: bool, const LIMIT: usize>(
                     cr: b.cr & live,
                 }
             } else {
-                let v = V64::load(data, base);
+                let v = U8x64::load(data, base);
                 let (q, cr) = (v.eq(o.quote), v.eq(b'\r'));
-                let (delim, lf) = (v.eq(o.delimiter).bits(), v.eq(b'\n').bits());
+                let (delim, lf) = (v.eq(o.delimiter).bitmask(), v.eq(b'\n').bitmask());
                 if carry == Carry::Closed && flags.cr == 0 && !(q | cr).any() {
                     // Neither quotes nor CRs.
                     let m = Seps {
@@ -603,9 +603,9 @@ fn scan_blocks<S: FieldSink, P: Pending, const LINES: bool, const LIMIT: usize>(
                 }
                 let m = Masks {
                     delim,
-                    quote: q.bits(),
+                    quote: q.bitmask(),
                     lf,
-                    cr: cr.bits(),
+                    cr: cr.bitmask(),
                 };
                 if LIMIT != crate::mode::ALL {
                     let Masks {

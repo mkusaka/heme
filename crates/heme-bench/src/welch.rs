@@ -2,6 +2,7 @@
 //! medians. Used where samples have no pairing, such as `--compare` against an older report.
 use crate::judge::{RESAMPLES, median, quantile, resample_median};
 use crate::rng::Rng;
+use heme_math::{exp, ln};
 use serde::Serialize;
 
 const ALPHA: f64 = 0.05;
@@ -54,7 +55,7 @@ fn lgamma(z: f64) -> f64 {
         x += c / (z + i as f64);
     }
     let t = z + 7.5;
-    LN_SQRT_2PI + (z + 0.5) * t.ln() - t + x.ln()
+    LN_SQRT_2PI + (z + 0.5) * ln(t) - t + ln(x)
 }
 
 /// Continued fraction of the incomplete beta function (modified Lentz).
@@ -91,8 +92,8 @@ fn inc_beta(x: f64, a: f64, b: f64) -> f64 {
     if x >= 1.0 {
         return 1.0;
     }
-    let ln_bt = lgamma(a + b) - lgamma(a) - lgamma(b) + a * x.ln() + b * (1.0 - x).ln();
-    let bt = ln_bt.exp();
+    let ln_bt = lgamma(a + b) - lgamma(a) - lgamma(b) + a * ln(x) + b * ln(1.0 - x);
+    let bt = exp(ln_bt);
     if x < (a + 1.0) / (a + b + 2.0) {
         bt * beta_cf(a, b, x) / a
     } else {

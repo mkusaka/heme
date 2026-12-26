@@ -23,7 +23,6 @@ mod pcre;
 mod pike;
 mod prefilter;
 mod regex;
-mod simd;
 mod teddy;
 mod ucd;
 
@@ -32,6 +31,7 @@ pub use bytes::*;
 pub(crate) use engine::*;
 pub use fast_lit::*;
 pub(crate) use find::*;
+pub use heme_simd::{M8x16, M8x32, M8x64, U8x16, U8x32, U8x64};
 pub use matcher::*;
 pub use parse::*;
 pub use pattern::*;
@@ -39,7 +39,6 @@ pub use pcre::*;
 pub use pike::*;
 pub use prefilter::*;
 pub use regex::*;
-pub use simd::*;
 pub use teddy::*;
 pub use ucd::*;
 

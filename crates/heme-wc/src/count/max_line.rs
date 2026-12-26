@@ -22,7 +22,11 @@ pub fn scan(c: &mut Counts, d: &[u8], w: Wants) {
                 pending: c.pending,
                 ..Counts::new(c.enc)
             };
-            words::scan_utf8(&mut other, d, w.lines);
+            if w.lines {
+                words::scan_utf8::<true>(&mut other, d);
+            } else {
+                words::scan_utf8::<false>(&mut other, d);
+            }
             c.lines = c.lines.saturating_add(other.lines);
             c.words = c.words.saturating_add(other.words);
             c.in_word = other.in_word;

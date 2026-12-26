@@ -47,7 +47,7 @@ Port of Blood `bawk` 0.2.0 (`apps/bawk2`, with the runtime matcher of `pkg/regex
 - `bstr.rs`, `value.rs`: 16-byte values and a counted byte string in one allocation.
 - `array.rs`: insertion-ordered entries in pages of 65,536, key text in 1 MiB chunks, and a `hashbrown` table of
   positions. Arrays with keys 0.. or 1.. in order have no key text and no table.
-- `scan.rs`, `record.rs`, `input.rs`: lazy splitting with NEON or SSE2 block masks, and one pass over the whole
+- `scan.rs`, `record.rs`, `input.rs`: lazy splitting with block masks (`heme-simd`), and one pass over the whole
   input for the separators of a regex `RS`.
 - `regex.rs`: translates EREs for `heme-regex` and keeps literals, byte sets, prefixes and Teddy sets out of it.
   `lru.rs` bounds the caches of run-time regexes and formats to 256 entries and 8 MiB each.

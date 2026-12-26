@@ -1,5 +1,5 @@
-//! The few vector helpers that Blood takes from `std.simd` and `std.bytes`. Each has one
-//! implementation for AArch64, one for x86-64 where its baseline is enough, and a scalar one.
+//! The few vector helpers that Blood takes from `std.simd` and `std.bytes`.
+use heme_simd::{HAS_SWIZZLE, U8x16};
 
 /// The first index in `from..to` whose byte is selected by both nibble tables, or `to`.
 #[inline]
@@ -12,11 +12,12 @@ pub(crate) fn find_stop_nibble(
 ) -> usize {
     let window = &data[from..to];
     let mut at = 0;
-    #[cfg(target_arch = "aarch64")]
-    for chunk in window.as_chunks::<16>().0 {
-        let mask = neon::nibble_mask(chunk, lo, hi);
-        if mask != 0 {
-            return from + at + (mask.trailing_zeros() / 4) as usize;
+    while HAS_SWIZZLE && at + 16 <= window.len() {
+        let v = U8x16::load(window, at);
+        let low = v.low_nibbles(U8x16::from_array(*lo));
+        let high = v.high_nibbles(U8x16::from_array(*hi));
+        if let Some(n) = (!(low & high).eq(0)).first() {
+            return from + at + n;
         }
         at += 16;
     }
@@ -32,14 +33,10 @@ pub(crate) fn find_stop_nibble(
 
 /// Whether two slices of one length, of at least 16 bytes, are equal when ASCII case is folded.
 pub(crate) fn eq_ignore_ascii_case(a: &[u8], b: &[u8]) -> bool {
-    // Fixed-size arrays let the compiler turn the inner loop into vector instructions.
     #[inline(always)]
     fn chunk_eq(a: &[u8; 16], b: &[u8; 16]) -> bool {
-        let mut diff = 0;
-        for i in 0..16 {
-            diff |= a[i].to_ascii_lowercase() ^ b[i].to_ascii_lowercase();
-        }
-        diff == 0
+        let low = |b: &[u8; 16]| U8x16::from_array(*b).to_ascii_lower();
+        low(a).eq(low(b)).all()
     }
     let (a_chunks, b_chunks) = (a.as_chunks::<16>().0, b.as_chunks::<16>().0);
     a.len() == b.len()
@@ -55,21 +52,9 @@ pub(crate) fn eq_ignore_ascii_case(a: &[u8], b: &[u8]) -> bool {
 pub(crate) fn for_each_equal(hints: &[u8], needle: u8, mut hit: impl FnMut(usize)) {
     let (chunks, tail) = hints.as_chunks::<16>();
     for (block, chunk) in chunks.iter().enumerate() {
-        // Four bits per lane on AArch64, one elsewhere.
-        #[cfg(target_arch = "aarch64")]
-        let (mut mask, width) = (neon::eq_mask(chunk, needle) & 0x1111_1111_1111_1111, 4);
-        #[cfg(target_arch = "x86_64")]
-        let (mut mask, width) = (sse2::eq_mask(chunk, needle), 1);
-        #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-        let (mut mask, width) = {
-            let mut mask = 0u32;
-            for (i, &b) in chunk.iter().enumerate() {
-                mask |= u32::from(b == needle) << i;
-            }
-            (mask, 1)
-        };
+        let mut mask = U8x16::from_array(*chunk).eq(needle).bitmask();
         while mask != 0 {
-            hit(block * 16 + (mask.trailing_zeros() / width) as usize);
+            hit(block * 16 + mask.trailing_zeros() as usize);
             mask &= mask - 1;
         }
     }
@@ -99,57 +84,6 @@ pub(crate) fn for_each_subset(masks: &[u32], have: u32, mut hit: impl FnMut(usiz
     for (i, &mask) in tail.iter().enumerate() {
         if mask & missing == 0 {
             hit(base + i);
-        }
-    }
-}
-
-#[cfg(target_arch = "aarch64")]
-mod neon {
-    use std::arch::aarch64::{
-        uint8x16_t, vandq_u8, vceqq_u8, vdupq_n_u8, vget_lane_u64, vld1q_u8, vqtbl1q_u8,
-        vreinterpret_u64_u8, vreinterpretq_u16_u8, vshrn_n_u16, vshrq_n_u8, vtstq_u8,
-    };
-
-    /// Narrows a vector of all-ones and all-zeros lanes to four bits per lane.
-    #[inline(always)]
-    fn lane_mask(lanes: uint8x16_t) -> u64 {
-        // SAFETY: NEON is part of the AArch64 baseline.
-        unsafe {
-            vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(
-                lanes,
-            ))))
-        }
-    }
-
-    #[inline(always)]
-    pub(super) fn eq_mask(chunk: &[u8; 16], needle: u8) -> u64 {
-        // SAFETY: NEON is part of the AArch64 baseline and the load reads the 16 bytes of `chunk`.
-        lane_mask(unsafe { vceqq_u8(vld1q_u8(chunk.as_ptr()), vdupq_n_u8(needle)) })
-    }
-
-    #[inline(always)]
-    pub(super) fn nibble_mask(chunk: &[u8; 16], lo: &[u8; 16], hi: &[u8; 16]) -> u64 {
-        // SAFETY: NEON is part of the AArch64 baseline and every load reads a 16-byte array.
-        lane_mask(unsafe {
-            let bytes = vld1q_u8(chunk.as_ptr());
-            let low = vqtbl1q_u8(vld1q_u8(lo.as_ptr()), vandq_u8(bytes, vdupq_n_u8(15)));
-            let high = vqtbl1q_u8(vld1q_u8(hi.as_ptr()), vshrq_n_u8::<4>(bytes));
-            vtstq_u8(low, high)
-        })
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-mod sse2 {
-    use std::arch::x86_64::{_mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8};
-
-    #[inline(always)]
-    pub(super) fn eq_mask(chunk: &[u8; 16], needle: u8) -> u32 {
-        // SAFETY: SSE2 is part of the x86-64 baseline and the unaligned load reads the 16 bytes of
-        // `chunk`.
-        unsafe {
-            let bytes = _mm_loadu_si128(chunk.as_ptr().cast());
-            _mm_movemask_epi8(_mm_cmpeq_epi8(bytes, _mm_set1_epi8(needle as i8))) as u32
         }
     }
 }

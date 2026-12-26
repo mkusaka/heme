@@ -1,5 +1,6 @@
 //! Byte classes and the vector scans of pkg/md/md.blood that the parser and renderers share.
-use crate::simd::{ByteSet, V16, V32, find_first, load16, load32, mask64, tz};
+use crate::simd::{ByteSet, find_first, half, tz};
+use heme_simd::{M8x32, U8x16, U8x32};
 use memchr::memchr;
 
 /// First `needle` in `s[from..to]`, or `to`.
@@ -155,20 +156,20 @@ impl SpecialCursor {
     fn refill(&mut self, s: &[u8], from: usize) -> usize {
         let mut at = from;
         while at + 64 <= s.len() {
-            let a = load32(s, at).map(Special::test);
-            let b = load32(s, at + 32).map(Special::test);
-            if a.or(b).any() {
+            let a = Special::test(U8x32::load(s, at));
+            let m = a.join(Special::test(U8x32::load(s, at + 32)));
+            if m.any() {
                 self.base = at;
-                self.mask = mask64([a.0, a.1, b.0, b.1]);
+                self.mask = m.bitmask();
                 return at + self.mask.trailing_zeros() as usize;
             }
             at += 64;
         }
         if at + 32 <= s.len() {
-            let v = load32(s, at).map(Special::test);
+            let v = Special::test(U8x32::load(s, at));
             if v.any() {
                 // Place the 32 lanes in the upper half of a window that ends with them.
-                let m = v.mask();
+                let m = v.bitmask();
                 self.base = at.wrapping_sub(32);
                 self.mask = u64::from(m) << 32;
                 return at + tz(m);
@@ -199,12 +200,8 @@ pub fn find_escape_or_lf(s: &[u8], from: usize, xhtml: bool) -> usize {
 }
 
 #[inline(always)]
-pub fn escape_lanes(v: V32, xhtml: bool) -> V32 {
-    if xhtml {
-        v.map(Xhtml::test)
-    } else {
-        v.map(Html::test)
-    }
+pub fn escape_lanes(v: U8x32, xhtml: bool) -> M8x32 {
+    if xhtml { Xhtml::test(v) } else { Html::test(v) }
 }
 
 #[inline(always)]
@@ -221,16 +218,14 @@ fn none_of<S: ByteSet>(s: &[u8]) -> bool {
     let n = s.len();
     let mut at = 0;
     while n - at >= 64 {
-        let v = load32(s, at)
-            .map(S::test)
-            .or(load32(s, at + 32).map(S::test));
-        if v.any() {
+        let m = S::test(U8x32::load(s, at)) | S::test(U8x32::load(s, at + 32));
+        if m.any() {
             return false;
         }
         at += 64;
     }
     if n - at >= 32 {
-        if load32(s, at).map(S::test).any() {
+        if S::test(U8x32::load(s, at)).any() {
             return false;
         }
         at += 32;
@@ -251,16 +246,11 @@ pub fn is_plain_para(s: &[u8], xhtml: bool) -> bool {
 /// `is_plain_para` for GFM, which also rules out `:`, `@` and `ww`.
 pub fn is_plain_para_gfm(s: &[u8]) -> bool {
     let n = s.len();
-    let w = V16::splat(b'w');
     let mut at = 0;
     while n - at > 32 {
-        let here = load32(s, at);
-        let next = load32(s, at + 1);
-        let ww = V32(
-            here.0.eq(w).and(next.0.eq(w)),
-            here.1.eq(w).and(next.1.eq(w)),
-        );
-        if here.map(NotPlainGfm::test).or(ww).any() {
+        let here = U8x32::load(s, at);
+        let ww = here.eq(b'w') & U8x32::load(s, at + 1).eq(b'w');
+        if (NotPlainGfm::test(here) | ww).any() {
             return false;
         }
         at += 32;
@@ -293,11 +283,11 @@ pub fn is_plain_cell_byte(b: u8, xhtml: bool) -> bool {
 
 /// Lanes that keep a table row from being copied through (line feeds are never in a row).
 #[inline(always)]
-pub fn not_plain_lanes(v: V32, xhtml: bool) -> V32 {
+pub fn not_plain_lanes(v: U8x32, xhtml: bool) -> M8x32 {
     if xhtml {
-        v.map(NotPlainXhtml::test)
+        NotPlainXhtml::test(v)
     } else {
-        v.map(NotPlainHtml::test)
+        NotPlainHtml::test(v)
     }
 }
 
@@ -311,29 +301,23 @@ pub fn is_plain_code(s: &[u8], xhtml: bool) -> bool {
 /// First byte outside printable ASCII starting at `low`.
 #[inline]
 pub fn ascii_end(s: &[u8], from: usize, low: u8) -> usize {
-    let lanes = |v: V16| not_ascii(v, low);
-    find_first(s, from, lanes, |b| b < low || b >= 127)
+    find_first(s, from, |v| not_ascii(v, low), |b| b < low || b >= 127)
 }
 
 /// Lanes below `low` or from DEL up.
 #[inline(always)]
-pub fn not_ascii(v: V16, low: u8) -> V16 {
+pub fn not_ascii(v: U8x32, low: u8) -> M8x32 {
     // Shifting the range to zero needs a single unsigned comparison.
-    V16::splat(127 - low).le(v.sub(V16::splat(low)))
+    (v - U8x32::splat(low)).ge(127 - low)
 }
 
 /// First byte that may need removal from terminal output: C0 except tab (and, if allowed, line
 /// feeds), DEL, or the lead byte of a C1, bidi or line-separator scalar.
 pub fn find_unclean(s: &[u8], from: usize, allow_lf: bool) -> usize {
     let skip = if allow_lf { b'\n' } else { b'\t' };
-    let lanes = |v: V16| {
-        let eq = |b| v.eq(V16::splat(b));
-        let c0 = v.le(V16::splat(31));
-        // `x & !y` as `x ^ (x & y)`.
-        let kept = c0.and(eq(b'\t').or(eq(skip)));
-        c0.xor(kept)
-            .or(eq(127).or(eq(0xc2)))
-            .or(eq(0xd8).or(eq(0xe2)))
+    let lanes = |v: U8x32| {
+        let kept = v.eq(b'\t') | v.eq(skip);
+        v.le(31).and_not(kept) | v.eq(127) | v.eq(0xc2) | v.eq(0xd8) | v.eq(0xe2)
     };
     find_first(s, from, lanes, |b| {
         (b < 32 && b != b'\t' && b != skip) || matches!(b, 127 | 0xc2 | 0xd8 | 0xe2)
@@ -344,33 +328,27 @@ pub fn find_unclean(s: &[u8], from: usize, allow_lf: bool) -> usize {
 /// With `allow_lf`, line feeds pass too; `check_lf` then rejects one after a blank.
 pub fn is_plain_ascii(s: &[u8], gfm: bool, allow_lf: bool, check_lf: bool) -> bool {
     let n = s.len();
-    let (lf, w) = (V16::splat(b'\n'), V16::splat(b'w'));
     let mut at = 0;
     while n - at > 32 {
-        let v = load32(s, at);
+        let v = U8x32::load(s, at);
         let set = if gfm {
-            v.map(NotPlainGfm::test)
+            NotPlainGfm::test(v)
         } else {
-            v.map(Special::test)
+            Special::test(v)
         };
-        let is_lf = v.map(|v| v.eq(lf));
-        let mut bad = set.or(v.map(|v| not_ascii(v, 32)));
+        let is_lf = v.eq(b'\n');
+        let mut bad = set | not_ascii(v, 32);
         if allow_lf {
-            // A line feed is outside the ASCII range, so `bad` holds all of `is_lf`.
-            bad = V32(bad.0.sat_sub(is_lf.0), bad.1.sat_sub(is_lf.1));
+            bad = bad.and_not(is_lf);
         }
         if gfm {
-            let next = load32(s, at + 1);
-            bad = bad.or(V32(
-                v.0.eq(w).and(next.0.eq(w)),
-                v.1.eq(w).and(next.1.eq(w)),
-            ));
+            bad |= v.eq(b'w') & U8x32::load(s, at + 1).eq(b'w');
         }
         if bad.any() {
             return false;
         }
         if check_lf {
-            let mut m = is_lf.mask();
+            let mut m = is_lf.bitmask();
             while m != 0 {
                 let k = at + tz(m);
                 m &= m - 1;
@@ -401,19 +379,16 @@ pub fn is_plain_ascii(s: &[u8], gfm: bool, allow_lf: bool, check_lf: bool) -> bo
 /// First candidate for a bare GFM autolink: `@`, `ww` or `://`.
 pub fn find_auto(s: &[u8], from: usize) -> usize {
     let n = s.len();
-    let [at_sign, w, colon, slash] = (*b"@w:/").map(V16::splat);
-    let lanes = |i: usize| {
-        let (v, next) = (load16(s, i), load16(s, i + 1));
-        v.eq(at_sign)
-            .or(v.eq(w).and(next.eq(w)))
-            .or(v.eq(colon).and(next.eq(slash)))
+    let lanes = |v: U8x32, next: U8x32| {
+        v.eq(b'@') | (v.eq(b'w') & next.eq(b'w')) | (v.eq(b':') & next.eq(b'/'))
     };
+    let wide = |i: usize| lanes(U8x32::load(s, i), U8x32::load(s, i + 1));
     let mut i = from;
     'scan: loop {
         while n - i.min(n) > 64 {
-            let v = [lanes(i), lanes(i + 16), lanes(i + 32), lanes(i + 48)];
-            if v[0].or(v[1]).or(v[2].or(v[3])).any() {
-                i += mask64(v).trailing_zeros() as usize;
+            let m = wide(i).join(wide(i + 32));
+            if m.any() {
+                i += m.bitmask().trailing_zeros() as usize;
                 if s[i] == b':' && s.get(i + 2) != Some(&b'/') {
                     i += 1;
                     continue 'scan;
@@ -423,7 +398,8 @@ pub fn find_auto(s: &[u8], from: usize) -> usize {
             i += 64;
         }
         while n - i.min(n) > 16 {
-            let m = lanes(i).mask();
+            let next = U8x16::load(s, i + 1);
+            let m = half(s, i, |v| lanes(v, next.join(next))).bitmask();
             if m != 0 {
                 i += tz(m);
                 if s[i] == b':' && s.get(i + 2) != Some(&b'/') {

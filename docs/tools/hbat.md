@@ -53,7 +53,7 @@ algorithm, fast paths, buffer reuse and data layout.
 | `detect.blood` | `detect.rs` | same | |
 | `theme.blood` | `theme.rs` | same | |
 | `types.blood` | `types.rs`, `buf.rs` | same | The `emit: bool` argument of the lexers is a generic receiver (`Tokens`), so the state-only pass is compiled separately. |
-| `lut.blood` | `lut.rs`, `simd.rs` | same | `find_byte_fast` uses NEON or SSE2. Searches for two or three bytes use the `memchr` crate (replaced). |
+| `lut.blood` | `lut.rs`, `simd.rs` | same | `find_byte_fast` uses [`heme-simd`](heme-simd.md). Searches for two or three bytes use the `memchr` crate (replaced). |
 | `render.blood`, `render/chrome.blood` | `render/mod.rs` | same | |
 | `render/lines.blood` | `render/lines.rs` | same | Scratch slots, cached panel, plain, decorated and wrapped rows. |
 | `render/lines/emit.blood` | `render/emit.rs` | same | All combined emitters, with and without wrapping. |
@@ -126,5 +126,5 @@ Every upstream test is one Rust test with the same input and checks, named after
   of 1 MiB or more, without a difference. A second script compares terminal, pager, FIFO, closed-descriptor and git
   runs. These need the oracle, so they are not in the repo.
 
-Linux is only linted (`x86_64-unknown-linux-gnu`); the SSE2 search has not run. The golden file and all comparisons are
+Linux is only linted (`x86_64-unknown-linux-gnu`); the x86-64 search has not run. The golden file and all comparisons are
 from macOS ARM64.

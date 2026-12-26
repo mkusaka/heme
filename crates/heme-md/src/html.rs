@@ -6,9 +6,10 @@ use crate::bytes::*;
 use crate::inline::*;
 use crate::raw;
 use crate::reference::{KEEP_CAPACITY, unescape_into};
-use crate::simd::{V16, load32, tz};
+use crate::simd::tz;
 use crate::stage::{Stage, copy32, escape};
 use crate::{Flavor, url};
+use heme_simd::U8x32;
 use std::collections::HashMap;
 
 /// Settings of one document.
@@ -981,12 +982,12 @@ impl Html {
             stage.put(out, b"<tr>\n");
             let (mut col, mut seg, mut p, mut plain) = (0, st, st, true);
             while en - p >= 32 && col < heads.len() {
-                let v = load32(row, p);
+                let v = U8x32::load(row, p);
                 if not_plain_lanes(v, xhtml).any() {
                     plain = false;
                     break;
                 }
-                let mut m = v.map(|v| v.eq(V16::splat(b'|'))).mask();
+                let mut m = v.eq(b'|').bitmask();
                 while m != 0 && col < heads.len() {
                     let hit = p + tz(m);
                     m &= m - 1;

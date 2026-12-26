@@ -210,21 +210,27 @@ impl Lines {
 
 #[inline(always)]
 pub fn scan(c: &mut Counts, d: &[u8], w: Wants) {
+    type Scan = fn(&mut Counts, &[u8]);
+    let (single, utf8): (Scan, Scan) = if w.lines {
+        (scan_single::<true>, scan_utf8::<true>)
+    } else {
+        (scan_single::<false>, scan_utf8::<false>)
+    };
     if c.enc == Encoding::Single {
-        return scan_single(c, d, w.lines);
+        return single(c, d);
     }
     if !w.chars {
-        return scan_utf8(c, d, w.lines);
+        return utf8(c, d);
     }
     if c.pending.need == 0 && d.is_ascii() {
         c.chars = c.chars.saturating_add(d.len() as u64);
-        return scan_single(c, d, w.lines);
+        return single(c, d);
     }
     let mut chars = Counts {
         pending: c.pending,
         ..Counts::new(c.enc)
     };
-    scan_utf8(c, d, w.lines);
+    utf8(c, d);
     scan_chars(&mut chars, d, false);
     c.chars = c.chars.saturating_add(chars.chars);
 }
@@ -239,13 +245,13 @@ const ONLY_WORDS: Wants = Wants {
 
 /// Words where a byte is a character, and maybe lines.
 #[inline(never)]
-pub fn scan_single(c: &mut Counts, d: &[u8], lines: bool) {
+pub fn scan_single<const LINES: bool>(c: &mut Counts, d: &[u8]) {
     let (mut words, mut before) = (0, u64::from(c.in_word));
     let mut found = Lines::new();
     let (blocks, tail) = d.as_chunks::<64>();
     for b in blocks {
         let v = U8x64::load(b, 0);
-        if lines {
+        if LINES {
             found.add(v);
         }
         words += word_starts(!(ascii_space(v) | v.eq(0xa0)).bitmask(), &mut before);
@@ -257,7 +263,7 @@ pub fn scan_single(c: &mut Counts, d: &[u8], lines: bool) {
     c.steps(
         tail,
         Wants {
-            lines,
+            lines: LINES,
             ..ONLY_WORDS
         },
     );
@@ -269,9 +275,9 @@ pub fn scan_single(c: &mut Counts, d: &[u8], lines: bool) {
 /// space always starts a new sequence, so nothing has to be decoded. The last 6 bytes are left to
 /// `step`, which notes a scalar that goes on in the next chunk.
 #[inline(never)]
-pub fn scan_utf8(c: &mut Counts, d: &[u8], lines: bool) {
+pub fn scan_utf8<const LINES: bool>(c: &mut Counts, d: &[u8]) {
     let w = Wants {
-        lines,
+        lines: LINES,
         ..ONLY_WORDS
     };
     let mut at = 0;
@@ -286,19 +292,16 @@ pub fn scan_utf8(c: &mut Counts, d: &[u8], lines: bool) {
         let v = U8x64::load(d, at);
         // Only these lead bytes start white space: C2 and E1 to E3.
         if v.any_high() && (v.eq(0xc2) | v.in_range(0xe1, 0xe3)).any() {
-            let wide = if lines {
-                scan_wide::<true>
-            } else {
-                scan_wide::<false>
-            };
-            // Copies, or the loop here would have to keep its own state in memory.
+            // Vectors do not survive a call on x86-64. Counted now, the lanes need no copy in memory
+            // for the whole loop. The state is copied for the same reason.
+            found.flush();
             let mut state = (words, before, 0);
-            at = wide(d, at, end, &mut state.0, &mut state.1, &mut state.2);
+            at = scan_wide::<LINES>(d, at, end, &mut state.0, &mut state.1, &mut state.2);
             (words, before) = (state.0, state.1);
             found.total += state.2;
             continue;
         }
-        if lines {
+        if LINES {
             found.add(v);
         }
         words += word_starts(!ascii_space(v).bitmask(), &mut before);

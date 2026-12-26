@@ -27,7 +27,7 @@ The crate is a library, `heme_md` (Blood's `pkg/md`), and the binary `hmd` (`app
 | `inline` | one lexical pass to 24-byte tokens, then emphasis resolution with per-class opener stacks |
 | `reference`, `autolink`, `raw`, `entity`, `url` | grammar of links, autolinks, HTML, references and the URL policy |
 | `html`, `ansi` | renderers over the same events and tokens |
-| `simd`, `bytes`, `stage` | 16 and 32-byte vectors, byte scans, the stack buffer for small output pieces |
+| `simd`, `bytes`, `stage` | byte sets, searches, UTF-8 validation, byte scans, the stack buffer for small output pieces |
 | `ctl`, `unicode`, `tables` | escape sequence scanner, grapheme clusters and widths, generated tables |
 
 - **Streaming.** Complete top-level blocks are written after each 64 KiB read. A block that may use
@@ -43,7 +43,7 @@ The crate is a library, `heme_md` (Blood's `pkg/md`), and the binary `hmd` (`app
   input and skip the event queue. Byte classes are tested with nibble tables on NEON and SSSE3,
   with compares on baseline x86-64, and with arrays elsewhere. There is no parallelism, as in
   Blood.
-- **Unsafe.** Vector intrinsics and loads (`simd`) and the startup check (`startup`).
+- **Unsafe.** The startup check (`startup`). Vectors are in `heme-simd`.
 
 ## Safety
 
@@ -88,7 +88,7 @@ Blood files are under `apps/bmd`, `pkg/md`, `pkg/ansi`, `pkg/html` and `std`; He
 | `md/render_html.blood` | `html.rs`, `stage.rs` | same | 256-byte stack buffer, escape frontier, one-tag inline sentinels, plain table rows, heading ids. |
 | `md/render_ansi.blood` | `ansi.rs`, `stage.rs` | same | Vector wrapping of ASCII, scalar and cluster wrapping behind it, column shrinking, prefix cap of 32. |
 | `ansi/scan.blood` | `ctl.rs` | same | Control scan, sequence end, resumable stripping, kept link pairs. The parts only `bat` uses are in its crate. |
-| `std.simd` | `simd.rs` | replaced | `core::arch` on ARM64 and x86-64. Baseline x86-64 has no byte shuffle, so a set is tested by compares. |
+| `std.simd` | [`heme-simd`](heme-simd.md), `simd.rs` | same | Baseline x86-64 has no byte shuffle, so a set is tested by compares. |
 | `std.bytes.find_byte*`, `find` | `memchr` crate | replaced | Same results; picks AVX2 at run time on x86-64. |
 | `std.bytes` UTF-8 validation | `simd::is_utf8` | same | Vector validation. `str::from_utf8` handles short tails and baseline x86-64. |
 | `std.Map` | `std::collections::HashMap` | replaced | Swiss table with a randomly keyed hash, for references, heading ids and backtick runs. |

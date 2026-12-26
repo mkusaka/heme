@@ -350,9 +350,11 @@ fn find_bytes_at_handles_empty_matches_multi_byte_utf_8_and_all_fast_path_dispat
 }
 
 pub(crate) fn os_warm_find_all_into(m: &Matcher, hay: &[u8], out: &mut Vec<Span>) -> usize {
-    out.clear();
-    m.find_all_bytes_into(hay, out);
-    out.len()
+    heap_budget(0, || {
+        out.clear();
+        m.find_all_bytes_into(hay, out);
+        out.len()
+    })
 }
 
 pub(crate) fn os_warm_find_all_into_scratch(
@@ -361,9 +363,11 @@ pub(crate) fn os_warm_find_all_into_scratch(
     sc: &mut Scratch,
     out: &mut Vec<Span>,
 ) -> usize {
-    out.clear();
-    m.find_all_bytes_into_scratch(hay, sc, out);
-    out.len()
+    heap_budget(0, || {
+        out.clear();
+        m.find_all_bytes_into_scratch(hay, sc, out);
+        out.len()
+    })
 }
 
 pub(crate) fn os_warm_find_at_scratch(
@@ -372,7 +376,7 @@ pub(crate) fn os_warm_find_at_scratch(
     from: usize,
     sc: &mut Scratch,
 ) -> bool {
-    m.find_bytes_at_scratch(hay, from, sc).is_some()
+    heap_budget(0, || m.find_bytes_at_scratch(hay, from, sc).is_some())
 }
 
 #[test]
