@@ -721,13 +721,17 @@ pub(crate) fn pcre_next_word_start(d: &[u8], from: usize) -> usize {
         return n;
     }
     let mut at = from;
-    let mut prev_word: u32 = if at > 0 && is_ascii_word_byte(d[at - 1]) {
+    let mut prev_word: u32 = if at > 0 && is_ascii_word_byte(d[at.wrapping_sub(1)]) {
         1
     } else {
         0
     };
-    let mut prev_wide: u32 = if at > 0 && d[at - 1] >= 128 { 1 } else { 0 };
-    while n - at >= 32 {
+    let mut prev_wide: u32 = if at > 0 && d[at.wrapping_sub(1)] >= 128 {
+        1
+    } else {
+        0
+    };
+    while n.wrapping_sub(at) >= 32 {
         let v = U8x32::load(d, at);
         let alpha = ((v | U8x32::splat(32)) - U8x32::splat(97)).le(25);
         let digit = (v - U8x32::splat(48)).le(9);
@@ -738,11 +742,11 @@ pub(crate) fn pcre_next_word_start(d: &[u8], from: usize) -> usize {
         let prev_hi = (wide << 1) | prev_wide;
         let cand = (wm & !prev_w) | wide | prev_hi;
         if cand != 0 {
-            return at + (cand as usize).trailing_zeros() as usize;
+            return at.wrapping_add((cand as usize).trailing_zeros() as usize);
         }
         prev_word = wm >> 31;
         prev_wide = wide >> 31;
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         let b = d[at];
@@ -755,7 +759,7 @@ pub(crate) fn pcre_next_word_start(d: &[u8], from: usize) -> usize {
         }
         prev_word = if is_w { 1 } else { 0 };
         prev_wide = 0;
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }

@@ -178,7 +178,7 @@ pub(crate) fn pcre_lit_clone(lit: &PcreLitSpec) -> PcreLitSpec {
 
 #[inline]
 pub(crate) fn pcre_exact_holds(d: &[u8], at: usize, bv: &[u8]) -> bool {
-    at <= d.len() && d.len() - at >= bv.len() && lead_exact_eq(d, at, bv)
+    at <= d.len() && d.len().wrapping_sub(at) >= bv.len() && lead_exact_eq(d, at, bv)
 }
 
 pub(crate) fn pcre_next_byte256(a: &[u8], from: usize, c: u8) -> usize {
@@ -188,55 +188,61 @@ pub(crate) fn pcre_next_byte256(a: &[u8], from: usize, c: u8) -> usize {
     }
     let mut at = from;
     let vc = U8x32::splat(c);
-    if n - at >= 32 {
+    if n.wrapping_sub(at) >= 32 {
         let pm0 = U8x32::load(a, at).eq(vc).bitmask();
         if pm0 != 0 {
-            return at + (pm0 as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm0 as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
-    if n >= 256 && at <= n - 256 {
-        let lim256 = n - 256;
+    if n >= 256 && at <= n.wrapping_sub(256) {
+        let lim256 = n.wrapping_sub(256);
         while at <= lim256 {
             let h0 = U8x32::load(a, at).eq(vc);
-            let h1 = U8x32::load(a, at + 32).eq(vc);
-            let h2 = U8x32::load(a, at + 64).eq(vc);
-            let h3 = U8x32::load(a, at + 96).eq(vc);
-            let h4 = U8x32::load(a, at + 128).eq(vc);
-            let h5 = U8x32::load(a, at + 160).eq(vc);
-            let h6 = U8x32::load(a, at + 192).eq(vc);
-            let h7 = U8x32::load(a, at + 224).eq(vc);
+            let h1 = U8x32::load(a, at.wrapping_add(32)).eq(vc);
+            let h2 = U8x32::load(a, at.wrapping_add(64)).eq(vc);
+            let h3 = U8x32::load(a, at.wrapping_add(96)).eq(vc);
+            let h4 = U8x32::load(a, at.wrapping_add(128)).eq(vc);
+            let h5 = U8x32::load(a, at.wrapping_add(160)).eq(vc);
+            let h6 = U8x32::load(a, at.wrapping_add(192)).eq(vc);
+            let h7 = U8x32::load(a, at.wrapping_add(224)).eq(vc);
             if (((h0 | h1) | (h2 | h3)) | ((h4 | h5) | (h6 | h7))).any() {
                 let m01 = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                 if m01 != 0 {
-                    return at + m01.trailing_zeros() as usize;
+                    return at.wrapping_add(m01.trailing_zeros() as usize);
                 }
                 let m23 = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
                 if m23 != 0 {
-                    return at + 64 + m23.trailing_zeros() as usize;
+                    return at
+                        .wrapping_add(64)
+                        .wrapping_add(m23.trailing_zeros() as usize);
                 }
                 let m45 = h4.bitmask() as usize | ((h5.bitmask() as usize) << 32);
                 if m45 != 0 {
-                    return at + 128 + m45.trailing_zeros() as usize;
+                    return at
+                        .wrapping_add(128)
+                        .wrapping_add(m45.trailing_zeros() as usize);
                 }
                 let m67 = h6.bitmask() as usize | ((h7.bitmask() as usize) << 32);
-                return at + 192 + m67.trailing_zeros() as usize;
+                return at
+                    .wrapping_add(192)
+                    .wrapping_add(m67.trailing_zeros() as usize);
             }
-            at += 256;
+            at = at.wrapping_add(256);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let pm = U8x32::load(a, at).eq(vc).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         if a[at] == c {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }
@@ -249,43 +255,48 @@ pub(crate) fn pcre_next_pair128(a: &[u8], b: &[u8], from: usize, c1: u8, c2: u8)
     let mut at = from;
     let vc1 = U8x32::splat(c1);
     let vc2 = U8x32::splat(c2);
-    if n - at >= 32 {
+    if n.wrapping_sub(at) >= 32 {
         let pm0 = (U8x32::load(a, at).eq(vc1) & U8x32::load(b, at).eq(vc2)).bitmask();
         if pm0 != 0 {
-            return at + (pm0 as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm0 as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
-    if n >= 128 && at <= n - 128 {
-        let lim128 = n - 128;
+    if n >= 128 && at <= n.wrapping_sub(128) {
+        let lim128 = n.wrapping_sub(128);
         while at <= lim128 {
             let h0 = U8x32::load(a, at).eq(vc1) & U8x32::load(b, at).eq(vc2);
-            let h1 = U8x32::load(a, at + 32).eq(vc1) & U8x32::load(b, at + 32).eq(vc2);
-            let h2 = U8x32::load(a, at + 64).eq(vc1) & U8x32::load(b, at + 64).eq(vc2);
-            let h3 = U8x32::load(a, at + 96).eq(vc1) & U8x32::load(b, at + 96).eq(vc2);
+            let h1 = U8x32::load(a, at.wrapping_add(32)).eq(vc1)
+                & U8x32::load(b, at.wrapping_add(32)).eq(vc2);
+            let h2 = U8x32::load(a, at.wrapping_add(64)).eq(vc1)
+                & U8x32::load(b, at.wrapping_add(64)).eq(vc2);
+            let h3 = U8x32::load(a, at.wrapping_add(96)).eq(vc1)
+                & U8x32::load(b, at.wrapping_add(96)).eq(vc2);
             if ((h0 | h1) | (h2 | h3)).any() {
                 let lo = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                 if lo != 0 {
-                    return at + lo.trailing_zeros() as usize;
+                    return at.wrapping_add(lo.trailing_zeros() as usize);
                 }
                 let hi = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
-                return at + 64 + hi.trailing_zeros() as usize;
+                return at
+                    .wrapping_add(64)
+                    .wrapping_add(hi.trailing_zeros() as usize);
             }
-            at += 128;
+            at = at.wrapping_add(128);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let pm = (U8x32::load(a, at).eq(vc1) & U8x32::load(b, at).eq(vc2)).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         if a[at] == c1 && b[at] == c2 {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }
@@ -293,14 +304,14 @@ pub(crate) fn pcre_next_pair128(a: &[u8], b: &[u8], from: usize, c1: u8, c2: u8)
 pub(crate) fn pcre_exact_lit_find(lit: &PcreLitSpec, d: &[u8], from: usize) -> usize {
     let bv = &lit.bytes[..];
     let m = bv.len();
-    if from >= d.len() || d.len() - from < m {
+    if from >= d.len() || d.len().wrapping_sub(from) < m {
         return d.len();
     }
     if lit.o1 >= m || lit.o2 >= m {
         return find_run(d, from, d.len(), bv);
     }
-    let starts = d.len() - from - m + 1;
-    let a = &d[from + lit.o1..from + lit.o1 + starts];
+    let starts = d.len().wrapping_sub(from).wrapping_sub(m).wrapping_add(1);
+    let a = &d[from.wrapping_add(lit.o1)..from.wrapping_add(lit.o1).wrapping_add(starts)];
     if a.len() != starts {
         return find_run(d, from, d.len(), bv);
     }
@@ -312,12 +323,12 @@ pub(crate) fn pcre_exact_lit_find(lit: &PcreLitSpec, d: &[u8], from: usize) -> u
             if hit >= starts {
                 return d.len();
             }
-            if pcre_exact_holds(d, from + hit, bv) {
-                return from + hit;
+            if pcre_exact_holds(d, from.wrapping_add(hit), bv) {
+                return from.wrapping_add(hit);
             }
-            fp += 1;
-            at = hit + 1;
-            if fp >= 8 && at < fp * 2048 {
+            fp = fp.wrapping_add(1);
+            at = hit.wrapping_add(1);
+            if fp >= 8 && at < fp.wrapping_mul(2048) {
                 break;
             }
         }
@@ -328,14 +339,14 @@ pub(crate) fn pcre_exact_lit_find(lit: &PcreLitSpec, d: &[u8], from: usize) -> u
             if hit >= starts {
                 return d.len();
             }
-            if pcre_exact_holds(d, from + hit, bv) {
-                return from + hit;
+            if pcre_exact_holds(d, from.wrapping_add(hit), bv) {
+                return from.wrapping_add(hit);
             }
-            at = hit + 1;
+            at = hit.wrapping_add(1);
         }
         return d.len();
     }
-    let b = &d[from + lit.o2..from + lit.o2 + starts];
+    let b = &d[from.wrapping_add(lit.o2)..from.wrapping_add(lit.o2).wrapping_add(starts)];
     if b.len() != starts {
         return find_run(d, from, d.len(), bv);
     }
@@ -344,10 +355,10 @@ pub(crate) fn pcre_exact_lit_find(lit: &PcreLitSpec, d: &[u8], from: usize) -> u
         if hit >= starts {
             return d.len();
         }
-        if pcre_exact_holds(d, from + hit, bv) {
-            return from + hit;
+        if pcre_exact_holds(d, from.wrapping_add(hit), bv) {
+            return from.wrapping_add(hit);
         }
-        at = hit + 1;
+        at = hit.wrapping_add(1);
     }
     d.len()
 }

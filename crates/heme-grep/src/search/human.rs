@@ -104,7 +104,7 @@ pub fn scan_invert_byte_avx2(
     let mut matched_lines: usize = 0;
     let mut last_full_end: usize = 0;
     let mut pos: usize = 0;
-    while pos + 32 <= data.len() {
+    while pos.wrapping_add(32) <= data.len() {
         let v = U8x32::load(data, pos);
         let mut nl_m = v.eq(vnl).bitmask();
         let hit_m = (if fold_two {
@@ -116,17 +116,19 @@ pub fn scan_invert_byte_avx2(
             if hit_m != 0 {
                 line_has_hit = true;
             }
-            pos += 32;
+            pos = pos.wrapping_add(32);
             continue;
         }
         let mut prev_bit: usize = 0;
         while nl_m != 0 {
             let tz = nl_m.trailing_zeros() as usize;
-            let span_mask = (1 << tz) - (1 << prev_bit);
+            let span_mask = 1usize
+                .wrapping_shl(tz as u32)
+                .wrapping_sub(1usize.wrapping_shl(prev_bit as u32));
             let hit = line_has_hit || ((hit_m & span_mask) != 0);
-            let full_end = pos + tz + 1;
+            let full_end = pos.wrapping_add(tz).wrapping_add(1);
             if !hit {
-                matched_lines += 1;
+                matched_lines = matched_lines.wrapping_add(1);
                 last_full_end = full_end;
                 if plain_bulk {
                     if !in_run {
@@ -153,7 +155,7 @@ pub fn scan_invert_byte_avx2(
                             matched_lines,
                             last_full_end,
                             counted_at: full_end,
-                            number: line_no + 1,
+                            number: line_no.wrapping_add(1),
                             matches: 0,
                         },
                         out,
@@ -165,21 +167,21 @@ pub fn scan_invert_byte_avx2(
             }
             line_start = full_end;
             line_has_hit = false;
-            line_no += 1;
-            prev_bit = tz + 1;
+            line_no = line_no.wrapping_add(1);
+            prev_bit = tz.wrapping_add(1);
             nl_m = nl_m & nl_m.wrapping_sub(1);
         }
-        if prev_bit < 32 && (hit_m >> prev_bit) != 0 {
+        if prev_bit < 32 && hit_m.wrapping_shr(prev_bit as u32) != 0 {
             line_has_hit = true;
         }
-        pos += 32;
+        pos = pos.wrapping_add(32);
     }
     while pos < data.len() {
         let c = data[pos];
         if c == NL {
-            let full_end = pos + 1;
+            let full_end = pos.wrapping_add(1);
             if !line_has_hit {
-                matched_lines += 1;
+                matched_lines = matched_lines.wrapping_add(1);
                 last_full_end = full_end;
                 if plain_bulk {
                     if !in_run {
@@ -206,7 +208,7 @@ pub fn scan_invert_byte_avx2(
                             matched_lines,
                             last_full_end,
                             counted_at: full_end,
-                            number: line_no + 1,
+                            number: line_no.wrapping_add(1),
                             matches: 0,
                         },
                         out,
@@ -218,15 +220,15 @@ pub fn scan_invert_byte_avx2(
             }
             line_start = full_end;
             line_has_hit = false;
-            line_no += 1;
+            line_no = line_no.wrapping_add(1);
         } else if c == b0 || (fold_two && c == b1) {
             line_has_hit = true;
         }
-        pos += 1;
+        pos = pos.wrapping_add(1);
     }
     if line_start < data.len() {
         if !line_has_hit {
-            matched_lines += 1;
+            matched_lines = matched_lines.wrapping_add(1);
             last_full_end = data.len();
             if plain_bulk {
                 let rs: usize = if in_run { run_start } else { line_start };
@@ -275,7 +277,7 @@ pub fn count_invert_byte_avx2(data: &[u8], b0: u8, b1: u8) -> usize {
     let mut line_has_hit = false;
     let mut non_match: usize = 0;
     let mut pos: usize = 0;
-    while pos + 32 <= data.len() {
+    while pos.wrapping_add(32) <= data.len() {
         let v = U8x32::load(data, pos);
         let mut nl_m = v.eq(vnl).bitmask();
         let hit_m = (if fold_two {
@@ -287,41 +289,43 @@ pub fn count_invert_byte_avx2(data: &[u8], b0: u8, b1: u8) -> usize {
             if hit_m != 0 {
                 line_has_hit = true;
             }
-            pos += 32;
+            pos = pos.wrapping_add(32);
             continue;
         }
         let mut prev_bit: usize = 0;
         while nl_m != 0 {
             let tz = nl_m.trailing_zeros() as usize;
-            let span_mask = (1 << tz) - (1 << prev_bit);
+            let span_mask = 1usize
+                .wrapping_shl(tz as u32)
+                .wrapping_sub(1usize.wrapping_shl(prev_bit as u32));
             if !line_has_hit && (hit_m & span_mask) == 0 {
-                non_match += 1;
+                non_match = non_match.wrapping_add(1);
             }
-            line_start = pos + tz + 1;
+            line_start = pos.wrapping_add(tz).wrapping_add(1);
             line_has_hit = false;
-            prev_bit = tz + 1;
+            prev_bit = tz.wrapping_add(1);
             nl_m = nl_m & nl_m.wrapping_sub(1);
         }
-        if prev_bit < 32 && (hit_m >> prev_bit) != 0 {
+        if prev_bit < 32 && hit_m.wrapping_shr(prev_bit as u32) != 0 {
             line_has_hit = true;
         }
-        pos += 32;
+        pos = pos.wrapping_add(32);
     }
     while pos < data.len() {
         let c = data[pos];
         if c == NL {
             if !line_has_hit {
-                non_match += 1;
+                non_match = non_match.wrapping_add(1);
             }
-            line_start = pos + 1;
+            line_start = pos.wrapping_add(1);
             line_has_hit = false;
         } else if c == b0 || (fold_two && c == b1) {
             line_has_hit = true;
         }
-        pos += 1;
+        pos = pos.wrapping_add(1);
     }
     if line_start < data.len() && !line_has_hit {
-        non_match += 1;
+        non_match = non_match.wrapping_add(1);
     }
     non_match
 }

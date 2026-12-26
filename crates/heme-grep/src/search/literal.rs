@@ -51,36 +51,42 @@ pub fn find_nl_in(data: &[u8], from: usize, to: usize) -> usize {
     let len = s.len();
     let mut at: usize = 0;
     let vnl = U8x32::splat(NL);
-    while len - at >= 32 {
+    while len.wrapping_sub(at) >= 32 {
         let m = U8x32::load(s, at).eq(vnl).bitmask();
         if m != 0 {
-            return from + at + (m as usize).trailing_zeros() as usize;
+            return from
+                .wrapping_add(at)
+                .wrapping_add((m as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     if at < len {
         if len >= 32 {
-            let base = len - 32;
+            let base = len.wrapping_sub(32);
             let m = U8x32::load(s, base).eq(vnl).bitmask() as usize;
-            let bits = m >> (at - base);
+            let bits = m.wrapping_shr(at.wrapping_sub(base) as u32);
             if bits != 0 {
-                return from + at + bits.trailing_zeros() as usize;
+                return from
+                    .wrapping_add(at)
+                    .wrapping_add(bits.trailing_zeros() as usize);
             }
             return to;
         } else if to >= 32 {
-            let base = to - 32;
+            let base = to.wrapping_sub(32);
             let m = U8x32::load(data, base).eq(vnl).bitmask() as usize;
-            let bits = m >> (from + at - base);
+            let bits = m.wrapping_shr(from.wrapping_add(at).wrapping_sub(base) as u32);
             if bits != 0 {
-                return from + at + bits.trailing_zeros() as usize;
+                return from
+                    .wrapping_add(at)
+                    .wrapping_add(bits.trailing_zeros() as usize);
             }
             return to;
         }
         while at < len {
             if s[at] == NL {
-                return from + at;
+                return from.wrapping_add(at);
             }
-            at += 1;
+            at = at.wrapping_add(1);
         }
     }
     to
@@ -103,34 +109,38 @@ pub fn count_nl_between(data: &[u8], from: usize, to: usize) -> usize {
     let mut n: usize = 0;
     let vnl = U8x32::splat(NL);
     if len >= 64 {
-        let limit64 = len - 64;
+        let limit64 = len.wrapping_sub(64);
         while at <= limit64 {
             let m0 = U8x32::load(s, at).eq(vnl).bitmask();
-            let m1 = U8x32::load(s, at + 32).eq(vnl).bitmask();
-            n += (m0 as usize | ((m1 as usize) << 32)).count_ones() as usize;
-            at += 64;
+            let m1 = U8x32::load(s, at.wrapping_add(32)).eq(vnl).bitmask();
+            n = n.wrapping_add((m0 as usize | ((m1 as usize) << 32)).count_ones() as usize);
+            at = at.wrapping_add(64);
         }
     }
-    while len - at >= 32 {
+    while len.wrapping_sub(at) >= 32 {
         let m = U8x32::load(s, at).eq(vnl).bitmask();
-        n += m.count_ones() as usize;
-        at += 32;
+        n = n.wrapping_add(m.count_ones() as usize);
+        at = at.wrapping_add(32);
     }
     if at < len {
         if len >= 32 {
-            let base = len - 32;
+            let base = len.wrapping_sub(32);
             let m = U8x32::load(s, base).eq(vnl).bitmask() as usize;
-            n += (m >> (at - base)).count_ones() as usize;
+            n = n
+                .wrapping_add((m.wrapping_shr(at.wrapping_sub(base) as u32)).count_ones() as usize);
         } else if to >= 32 {
-            let base = to - 32;
+            let base = to.wrapping_sub(32);
             let m = U8x32::load(data, base).eq(vnl).bitmask() as usize;
-            n += (m >> (from + at - base)).count_ones() as usize;
+            n = n.wrapping_add(
+                (m.wrapping_shr(from.wrapping_add(at).wrapping_sub(base) as u32)).count_ones()
+                    as usize,
+            );
         } else {
             while at < len {
                 if s[at] == NL {
-                    n += 1;
+                    n = n.wrapping_add(1);
                 }
-                at += 1;
+                at = at.wrapping_add(1);
             }
         }
     }
@@ -244,8 +254,8 @@ pub fn push_u64_sep_direct(out: &mut Vec<u8>, x: usize, sep: u8, with_sep: bool)
         let mut v = x;
         loop {
             let q = v / 10;
-            w = (w << 8) | (48 + (v - q * 10));
-            n += 1;
+            w = (w << 8) | ((v.wrapping_sub(q.wrapping_mul(10))).wrapping_add(48));
+            n = n.wrapping_add(1);
             if q == 0 {
                 break;
             }
@@ -253,7 +263,7 @@ pub fn push_u64_sep_direct(out: &mut Vec<u8>, x: usize, sep: u8, with_sep: bool)
         }
         let base = out.len();
         out.extend_from_slice(&w.to_le_bytes());
-        out.truncate(base + n);
+        out.truncate(base.wrapping_add(n));
         return;
     }
     push_u64(out, x);

@@ -94,12 +94,12 @@ pub fn expand_template_into(tpl: &str, hay: &[u8], caps: &Captures, out: &mut Ve
     let mut name_map_ready = false;
     let mut at: usize = 0;
     while at < tb.len() {
-        let dollar: usize = if tb.len() - at >= 64 {
+        let dollar: usize = if tb.len().wrapping_sub(at) >= 64 {
             find_byte(tb, at, tb.len(), 36)
         } else {
             let mut p = at;
             while p < tb.len() && tb[p] != 36 {
-                p += 1;
+                p = p.wrapping_add(1);
             }
             p
         };
@@ -110,45 +110,47 @@ pub fn expand_template_into(tpl: &str, hay: &[u8], caps: &Captures, out: &mut Ve
                 break;
             }
         }
-        if at + 1 >= tb.len() {
+        if at.wrapping_add(1) >= tb.len() {
             out.push(36);
             break;
         }
-        let nb = tb[at + 1];
-        if (48..=57).contains(&nb) && (at + 2 >= tb.len() || !tpl_is_ident(tb[at + 2])) {
+        let nb = tb[at.wrapping_add(1)];
+        if (48..=57).contains(&nb)
+            && (at.wrapping_add(2) >= tb.len() || !tpl_is_ident(tb[at.wrapping_add(2)]))
+        {
             if let Some(sp) = caps.get(nb.wrapping_sub(48) as usize)
                 && sp.hi <= hay.len()
             {
                 out.extend_from_slice(&hay[sp.lo..sp.hi]);
             }
-            at += 2;
+            at = at.wrapping_add(2);
         } else if nb == 36 {
             out.push(36);
-            at += 2;
+            at = at.wrapping_add(2);
         } else if nb == b'{' {
-            let end = tpl_braced_end(tb, at + 2);
-            if end > at + 2 && end < tb.len() && tb[end] == b'}' {
+            let end = tpl_braced_end(tb, at.wrapping_add(2));
+            if end > at.wrapping_add(2) && end < tb.len() && tb[end] == b'}' {
                 tpl_push_ref(
                     out,
-                    &tpl[at + 2..end],
+                    &tpl[at.wrapping_add(2)..end],
                     hay,
                     caps,
                     &mut name_map,
                     &mut name_map_ready,
                 );
-                at = end + 1;
+                at = end.wrapping_add(1);
             } else {
                 out.push(b'$');
-                at += 1;
+                at = at.wrapping_add(1);
             }
         } else if tpl_is_ident(nb) {
-            let mut end = at + 2;
+            let mut end = at.wrapping_add(2);
             while end < tb.len() && tpl_is_ident(tb[end]) {
-                end += 1;
+                end = end.wrapping_add(1);
             }
             tpl_push_ref(
                 out,
-                &tpl[at + 1..end],
+                &tpl[at.wrapping_add(1)..end],
                 hay,
                 caps,
                 &mut name_map,
@@ -157,7 +159,7 @@ pub fn expand_template_into(tpl: &str, hay: &[u8], caps: &Captures, out: &mut Ve
             at = end;
         } else {
             out.push(36);
-            at += 1;
+            at = at.wrapping_add(1);
         }
     }
 }

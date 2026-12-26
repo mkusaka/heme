@@ -16,16 +16,16 @@ pub(crate) fn pcre_decode_utf8(hay: &[u8], pos: usize) -> (usize, usize) {
     if w < 2 {
         return (0, 0);
     }
-    let c1 = (hay[pos + 1] & 63) as usize;
+    let c1 = (hay[pos.wrapping_add(1)] & 63) as usize;
     let sc: usize = if w == 2 {
         (((b & 31) as usize) << 6) | c1
     } else if w == 3 {
-        (((b & 15) as usize) << 12) | (c1 << 6) | (hay[pos + 2] & 63) as usize
+        (((b & 15) as usize) << 12) | (c1 << 6) | (hay[pos.wrapping_add(2)] & 63) as usize
     } else {
         (((b & 7) as usize) << 18)
             | (c1 << 12)
-            | (((hay[pos + 2] & 63) as usize) << 6)
-            | (hay[pos + 3] & 63) as usize
+            | (((hay[pos.wrapping_add(2)] & 63) as usize) << 6)
+            | (hay[pos.wrapping_add(3)] & 63) as usize
     };
     (sc, w)
 }

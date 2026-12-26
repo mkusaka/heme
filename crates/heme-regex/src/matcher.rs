@@ -1029,34 +1029,34 @@ pub(crate) fn match_build_direct(
         return Vec::new();
     }
     let shift = dfa.shift as u32 & 31;
-    let row = 1 << shift as usize;
+    let row = 1usize.wrapping_shl((shift as usize) as u32);
     let mut cap: usize = 512;
-    while cap < states * 256 {
-        cap *= 2;
+    while cap < states.wrapping_mul(256) {
+        cap = cap.wrapping_mul(2);
     }
     let mut direct = vec![DWIDE_ENTRY; cap];
     let mut rmap: [u16; 64] = [0; 64];
     let mut s: usize = 1;
     while s < states {
-        let srow = s * row;
+        let srow = s.wrapping_mul(row);
         let mut k: usize = 0;
         while k < eof {
-            let e = trans[(srow + k) & tmask];
+            let e = trans[srow.wrapping_add(k) & tmask];
             rmap[k] = if e == 0 {
                 DDEAD_ENTRY
             } else {
-                let to = (e & STATE_MASK) >> shift;
+                let to = (e & STATE_MASK).wrapping_shr(shift as u32);
                 ((to << 8) | ((e >> 16) & 0xc000)) as u16
             };
-            k += 1;
+            k = k.wrapping_add(1);
         }
-        let base = s * 256;
+        let base = s.wrapping_mul(256);
         let mut b: usize = 0;
         while b < 128 {
-            direct[base + b] = rmap[alphabet.ascii[b] as usize & 63];
-            b += 1;
+            direct[base.wrapping_add(b)] = rmap[alphabet.ascii[b] as usize & 63];
+            b = b.wrapping_add(1);
         }
-        s += 1;
+        s = s.wrapping_add(1);
     }
     direct
 }

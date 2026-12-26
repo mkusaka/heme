@@ -4,7 +4,7 @@ use super::*;
 use crate::*;
 
 pub(crate) fn l2_rfind_nl_scalar(d: &[u8], floor: usize, hit: usize) -> usize {
-    debug_assert!(floor <= hit && hit <= d.len());
+    assert!(floor <= hit && hit <= d.len());
     let mut p = hit;
     while p > floor {
         p -= 1;

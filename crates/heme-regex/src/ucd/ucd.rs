@@ -163,13 +163,13 @@ pub fn ranges(s: &[u8]) -> Result<Vec<Range>, Malformed> {
 #[inline]
 pub(crate) fn ucd_vdigit(b: u8) -> usize {
     if b.is_ascii_digit() {
-        (b as usize - 48) << 1
+        ((b as usize).wrapping_sub(48)) << 1
     } else if (b'A'..=86).contains(&b) {
-        (b as usize - 55) << 1
+        ((b as usize).wrapping_sub(55)) << 1
     } else if b.is_ascii_lowercase() {
-        ((b as usize - 97) << 1) | 1
+        (((b as usize).wrapping_sub(97)) << 1) | 1
     } else if (87..=b'Z').contains(&b) {
-        ((b as usize - 61) << 1) | 1
+        (((b as usize).wrapping_sub(61)) << 1) | 1
     } else if b == b'+' {
         (30 << 1) | 1
     } else {
@@ -184,12 +184,12 @@ pub(crate) fn ucd_var_u(s: &str, at: &mut usize) -> usize {
     let mut shift: usize = 0;
     loop {
         let raw = ucd_vdigit(s.as_bytes()[*at]);
-        *at += 1;
-        val |= (raw >> 1) << shift;
+        *at = (*at).wrapping_add(1);
+        val |= (raw >> 1).wrapping_shl(shift as u32);
         if (raw & 1) == 0 {
             break val;
         }
-        shift += 5;
+        shift = shift.wrapping_add(5);
     }
 }
 
@@ -200,7 +200,7 @@ pub(crate) fn ucd_var_s(s: &str, at: &mut usize) -> i64 {
     if (z & 1) == 0 {
         (z >> 1) as i64
     } else {
-        0 - ((z >> 1) + 1) as i64
+        0i64.wrapping_sub((z >> 1).wrapping_add(1) as i64)
     }
 }
 
@@ -457,9 +457,9 @@ pub(crate) fn ucd_gc_mask(name: &str) -> usize {
 #[inline]
 pub(crate) fn ucd_push_range(out: &mut Vec<Chars>, lo: usize, hi: usize) {
     let n = out.len();
-    if n > 0 && lo <= out[n - 1].hi {
-        let last = out[n - 1];
-        out[n - 1] = Chars {
+    if n > 0 && lo <= out[n.wrapping_sub(1)].hi {
+        let last = out[n.wrapping_sub(1)];
+        out[n.wrapping_sub(1)] = Chars {
             lo: last.lo,
             hi: if hi > last.hi { hi } else { last.hi },
         };
@@ -898,9 +898,9 @@ pub fn decode_gc() -> Vec<usize> {
         let gap = ucd_var_u(UCD_GC, &mut at);
         let span = ucd_var_u(UCD_GC, &mut at);
         let cid = ucd_vdigit(UCD_GC.as_bytes()[at]) >> 1;
-        at += 1;
-        let lo = prev + gap;
-        let hi = lo + span + 1;
+        at = at.wrapping_add(1);
+        let lo = prev.wrapping_add(gap);
+        let hi = lo.wrapping_add(span).wrapping_add(1);
         out.push(lo | (hi << 21) | (cid << 42));
         prev = hi;
     }
@@ -914,7 +914,7 @@ pub fn general_ranges_from(table: &[usize], mask: usize) -> Vec<Chars> {
         return out;
     }
     let want_cn = (mask & (1 << 29)) != 0;
-    let cp_mask = (1 << 21) - 1;
+    let cp_mask = (1usize << 21).wrapping_sub(1);
     let mut prev: usize = 0;
     for i in 0..table.len() {
         let entry = table[i];
@@ -924,7 +924,7 @@ pub fn general_ranges_from(table: &[usize], mask: usize) -> Vec<Chars> {
         if want_cn && lo > prev {
             ucd_push_range(&mut out, prev, lo);
         }
-        if (mask & (1 << cid)) != 0 {
+        if (mask & 1usize.wrapping_shl(cid as u32)) != 0 {
             ucd_push_range(&mut out, lo, hi);
         }
         prev = hi;

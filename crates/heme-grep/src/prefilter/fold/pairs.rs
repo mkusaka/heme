@@ -162,15 +162,17 @@ pub fn confirm_anchor_blk64(
         let vspan = U8x32::splat(spec.p2);
         let vz = U8x32::splat(0);
         let r0 = (U8x32::load(adj, off) - vlo).sat_sub(vspan).eq(vz);
-        let r1 = (U8x32::load(adj, off + 32) - vlo).sat_sub(vspan).eq(vz);
+        let r1 = (U8x32::load(adj, off.wrapping_add(32)) - vlo)
+            .sat_sub(vspan)
+            .eq(vz);
         return ((e0 & r0) | (e1 & r1)).any();
     }
     let vc1 = U8x32::splat(spec.p1);
     let vm1 = U8x32::splat(spec.p2);
     let v80 = U8x32::splat(128);
     let a0 = U8x32::load(adj, off);
-    let a1 = U8x32::load(adj, off + 32);
-    let hi = (a0 | a1) | (U8x32::load(anc, off) | U8x32::load(anc, off + 32));
+    let a1 = U8x32::load(adj, off.wrapping_add(32));
+    let hi = (a0 | a1) | (U8x32::load(anc, off) | U8x32::load(anc, off.wrapping_add(32)));
     let pa = if spec.p2 != 0 {
         ((a0 | vm1).eq(vc1) & e0) | ((a1 | vm1).eq(vc1) & e1)
     } else {
@@ -182,7 +184,7 @@ pub fn confirm_anchor_blk64(
 #[inline(always)]
 pub fn next_blk_anchor(anc: &[u8], adj: &[u8], from: usize, spec: AnchorBlkSpec) -> usize {
     let n = anc.len();
-    if adj.len() != n || n < 64 || from > n - 64 {
+    if adj.len() != n || n < 64 || from > n.wrapping_sub(64) {
         return from;
     }
     let folded = spec.bm != 0;
@@ -190,7 +192,7 @@ pub fn next_blk_anchor(anc: &[u8], adj: &[u8], from: usize, spec: AnchorBlkSpec)
     let vbm = U8x32::splat(spec.bm);
     let mut at = from;
     if n >= 128 {
-        let limit128 = n - 128;
+        let limit128 = n.wrapping_sub(128);
         while at <= limit128 {
             let e0 = if folded {
                 (U8x32::load(anc, at) | vbm).eq(vbc)
@@ -198,19 +200,19 @@ pub fn next_blk_anchor(anc: &[u8], adj: &[u8], from: usize, spec: AnchorBlkSpec)
                 U8x32::load(anc, at).eq(vbc)
             };
             let e1 = if folded {
-                (U8x32::load(anc, at + 32) | vbm).eq(vbc)
+                (U8x32::load(anc, at.wrapping_add(32)) | vbm).eq(vbc)
             } else {
-                U8x32::load(anc, at + 32).eq(vbc)
+                U8x32::load(anc, at.wrapping_add(32)).eq(vbc)
             };
             let e2 = if folded {
-                (U8x32::load(anc, at + 64) | vbm).eq(vbc)
+                (U8x32::load(anc, at.wrapping_add(64)) | vbm).eq(vbc)
             } else {
-                U8x32::load(anc, at + 64).eq(vbc)
+                U8x32::load(anc, at.wrapping_add(64)).eq(vbc)
             };
             let e3 = if folded {
-                (U8x32::load(anc, at + 96) | vbm).eq(vbc)
+                (U8x32::load(anc, at.wrapping_add(96)) | vbm).eq(vbc)
             } else {
-                U8x32::load(anc, at + 96).eq(vbc)
+                U8x32::load(anc, at.wrapping_add(96)).eq(vbc)
             };
             let e_lo = e0 | e1;
             let e_hi = e2 | e3;
@@ -218,28 +220,28 @@ pub fn next_blk_anchor(anc: &[u8], adj: &[u8], from: usize, spec: AnchorBlkSpec)
                 if e_lo.any() && confirm_anchor_blk64(anc, adj, at, e0, e1, spec) {
                     return at;
                 }
-                if e_hi.any() && confirm_anchor_blk64(anc, adj, at + 64, e2, e3, spec) {
-                    return at + 64;
+                if e_hi.any() && confirm_anchor_blk64(anc, adj, at.wrapping_add(64), e2, e3, spec) {
+                    return at.wrapping_add(64);
                 }
             }
-            at += 128;
+            at = at.wrapping_add(128);
         }
     }
-    if at <= n - 64 {
+    if at <= n.wrapping_sub(64) {
         let e0 = if folded {
             (U8x32::load(anc, at) | vbm).eq(vbc)
         } else {
             U8x32::load(anc, at).eq(vbc)
         };
         let e1 = if folded {
-            (U8x32::load(anc, at + 32) | vbm).eq(vbc)
+            (U8x32::load(anc, at.wrapping_add(32)) | vbm).eq(vbc)
         } else {
-            U8x32::load(anc, at + 32).eq(vbc)
+            U8x32::load(anc, at.wrapping_add(32)).eq(vbc)
         };
         if (e0 | e1).any() && confirm_anchor_blk64(anc, adj, at, e0, e1, spec) {
             return at;
         }
-        at += 64;
+        at = at.wrapping_add(64);
     }
     at
 }
@@ -297,14 +299,19 @@ pub fn drain_dot_blk64(
     if dp.dots == 0 || dp.dots > 8 {
         return n;
     }
-    let gap = dp.dots + 1;
-    if a.len() != b.len() || at > a.len() || a.len() - at < 64 || n < gap || a.len() > n - gap {
+    let gap = dp.dots.wrapping_add(1);
+    if a.len() != b.len()
+        || at > a.len()
+        || a.len().wrapping_sub(at) < 64
+        || n < gap
+        || a.len() > n.wrapping_sub(gap)
+    {
         return n;
     }
     let a0 = U8x32::load(a, at);
-    let a1 = U8x32::load(a, at + 32);
+    let a1 = U8x32::load(a, at.wrapping_add(32));
     let b0 = U8x32::load(b, at);
-    let b1 = U8x32::load(b, at + 32);
+    let b1 = U8x32::load(b, at.wrapping_add(32));
     let hi = (a0 | a1) | (b0 | b1);
     let v80 = U8x32::splat(128);
     let vc1 = U8x32::splat(dp.b1);
@@ -325,21 +332,21 @@ pub fn drain_dot_blk64(
         };
         let mut pmask = p0 as usize | ((p1 as usize) << 32);
         while pmask != 0 {
-            let off = at + pmask.trailing_zeros() as usize;
-            let mut k = off + 1;
-            let end_k = off + gap;
+            let off = at.wrapping_add(pmask.trailing_zeros() as usize);
+            let mut k = off.wrapping_add(1);
+            let end_k = off.wrapping_add(gap);
             let mut ok_nl = true;
             while k < end_k {
                 if data[k] == NL {
                     ok_nl = false;
                     break;
                 }
-                k += 1;
+                k = k.wrapping_add(1);
             }
             if ok_nl {
                 return if anchor_second { end_k } else { off };
             }
-            pmask &= pmask - 1;
+            pmask &= pmask.wrapping_sub(1);
         }
         return n;
     }
@@ -367,16 +374,16 @@ pub fn drain_dot_blk64(
     };
     let mut mask = m0 as usize | ((m1 as usize) << 32);
     while mask != 0 {
-        let off = at + mask.trailing_zeros() as usize;
+        let off = at.wrapping_add(mask.trailing_zeros() as usize);
         if anchor_second {
-            let p2 = off + gap;
+            let p2 = off.wrapping_add(gap);
             if dot_pair_ok_back(data, p2, dp) {
                 return p2;
             }
         } else if dot_pair_ok_fwd(data, off, dp) {
             return off;
         }
-        mask &= mask - 1;
+        mask &= mask.wrapping_sub(1);
     }
     n
 }
@@ -386,17 +393,17 @@ pub fn scan_dot_pair_hit(data: &[u8], from: usize, dp: DotPair) -> usize {
     if dp.dots == 0 || dp.dots > 8 {
         return n;
     }
-    let gap = dp.dots + 1;
-    if n <= gap || from >= n - gap {
+    let gap = dp.dots.wrapping_add(1);
+    if n <= gap || from >= n.wrapping_sub(gap) {
         return n;
     }
-    let starts = n - gap;
+    let starts = n.wrapping_sub(gap);
     let a = &data[..starts];
     let b = &data[gap..n];
     let folded = dp.m1 != 0 || dp.m2 != 0;
     let mut at = from;
     if a.len() == starts && b.len() == starts && starts >= 64 {
-        let limit64 = starts - 64;
+        let limit64 = starts.wrapping_sub(64);
         while at <= limit64 {
             // Swapping (a, b) and (b1, b2) reuses the same anchor-second block scanners.
             let blk: usize = if !folded {
@@ -418,12 +425,12 @@ pub fn scan_dot_pair_hit(data: &[u8], from: usize, dp: DotPair) -> usize {
             if hit < n {
                 return hit;
             }
-            at = blk + 64;
+            at = blk.wrapping_add(64);
         }
     }
     while at < starts {
         if dp.anchor_second {
-            let p2 = at + gap;
+            let p2 = at.wrapping_add(gap);
             if (data[p2] | dp.m2) == dp.b2 && dot_pair_ok_back(data, p2, dp) {
                 return p2;
             }
@@ -432,7 +439,7 @@ pub fn scan_dot_pair_hit(data: &[u8], from: usize, dp: DotPair) -> usize {
                 return at;
             }
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }
@@ -553,9 +560,9 @@ pub fn drain_cp_blk64_range(
     let n = data.len();
     if anc.len() != adj.len()
         || at > anc.len()
-        || anc.len() - at < 64
+        || anc.len().wrapping_sub(at) < 64
         || anc_base > n
-        || n - anc_base < at + 64
+        || n.wrapping_sub(anc_base) < at.wrapping_add(64)
     {
         return (n, state_in);
     }
@@ -573,30 +580,32 @@ pub fn drain_cp_blk64_range(
         U8x32::load(anc, at).eq(vbc)
     };
     let e1 = if folded {
-        (U8x32::load(anc, at + 32) | vbm).eq(vbc)
+        (U8x32::load(anc, at.wrapping_add(32)) | vbm).eq(vbc)
     } else {
-        U8x32::load(anc, at + 32).eq(vbc)
+        U8x32::load(anc, at.wrapping_add(32)).eq(vbc)
     };
     let r0 = (U8x32::load(adj, at) - vlo).sat_sub(vspan).eq(vz);
-    let r1 = (U8x32::load(adj, at + 32) - vlo).sat_sub(vspan).eq(vz);
+    let r1 = (U8x32::load(adj, at.wrapping_add(32)) - vlo)
+        .sat_sub(vspan)
+        .eq(vz);
     let mut mask = (e0 & r0).bitmask() as usize | (((e1 & r1).bitmask() as usize) << 32);
     let min_r = cp.min_rep as usize;
-    let blk_start = anc_base + at;
-    let blk_end = blk_start + 64;
+    let blk_start = anc_base.wrapping_add(at);
+    let blk_end = blk_start.wrapping_add(64);
     let mut state = state_in;
     while mask != 0 {
-        let pos = blk_start + mask.trailing_zeros() as usize;
+        let pos = blk_start.wrapping_add(mask.trailing_zeros() as usize);
         if cp.anchor_second {
             if class_pair_ok_back(data, pos, state, cp) {
                 return (pos, state);
             }
             if pos > min_r {
-                let nf = pos - min_r;
+                let nf = pos.wrapping_sub(min_r);
                 if nf > state {
                     state = nf;
                 }
             }
-            mask &= mask - 1;
+            mask &= mask.wrapping_sub(1);
         } else {
             let (ok, fail_j) = class_pair_ok_fwd(data, pos, cp);
             if ok {
@@ -605,15 +614,22 @@ pub fn drain_cp_blk64_range(
             if fail_j >= blk_end {
                 return (n, fail_j);
             }
-            if fail_j > pos + 1 {
-                let skip_bit = fail_j - blk_start;
-                mask &= usize::MAX << skip_bit;
+            if fail_j > pos.wrapping_add(1) {
+                let skip_bit = fail_j.wrapping_sub(blk_start);
+                mask &= usize::MAX.wrapping_shl(skip_bit as u32);
             } else {
-                mask &= mask - 1;
+                mask &= mask.wrapping_sub(1);
             }
         }
     }
-    (n, if cp.anchor_second { state } else { at + 64 })
+    (
+        n,
+        if cp.anchor_second {
+            state
+        } else {
+            at.wrapping_add(64)
+        },
+    )
 }
 
 /// Scans `data` from `from` for the first exact `ClassPair` anchor byte offset, or `data.len()`.
@@ -624,8 +640,8 @@ pub fn scan_class_pair_hit(data: &[u8], from: usize, cp: ClassPair) -> usize {
         return n;
     }
     let min_r = cp.min_rep as usize;
-    let need = min_r + 1;
-    if n <= need || from >= n - need {
+    let need = min_r.wrapping_add(1);
+    if n <= need || from >= n.wrapping_sub(need) {
         return n;
     }
     let bc: u8 = if cp.anchor_second { cp.b2 } else { cp.b1 };
@@ -633,13 +649,13 @@ pub fn scan_class_pair_hit(data: &[u8], from: usize, cp: ClassPair) -> usize {
     let folded = bm != 0;
     if cp.anchor_second {
         let mut floor: usize = 0;
-        let mut at = from + min_r;
+        let mut at = from.wrapping_add(min_r);
         let anc = &data[1..n];
-        let adj = &data[..n - 1];
-        let span_n = n - 1;
+        let adj = &data[..n.wrapping_sub(1)];
+        let span_n = n.wrapping_sub(1);
         if cp.has_range && min_r >= 1 && anc.len() == span_n && adj.len() == span_n && span_n >= 64
         {
-            let limit64 = span_n - 64;
+            let limit64 = span_n.wrapping_sub(64);
             while at <= limit64 {
                 let blk = next_cp_blk_range(anc, adj, at, bc, bm, cp.cls_lo, cp.cls_span);
                 if blk > limit64 {
@@ -651,10 +667,10 @@ pub fn scan_class_pair_hit(data: &[u8], from: usize, cp: ClassPair) -> usize {
                     return hit;
                 }
                 floor = next_floor;
-                at = blk + 64;
+                at = blk.wrapping_add(64);
             }
         }
-        let mut p = at + 1;
+        let mut p = at.wrapping_add(1);
         while p < n {
             let q: usize = if folded {
                 find_byte2(data, p, n, bc, bc ^ bm)
@@ -668,21 +684,21 @@ pub fn scan_class_pair_hit(data: &[u8], from: usize, cp: ClassPair) -> usize {
                 return q;
             }
             if q > min_r {
-                let nf = q - min_r;
+                let nf = q.wrapping_sub(min_r);
                 if nf > floor {
                     floor = nf;
                 }
             }
-            p = q + 1;
+            p = q.wrapping_add(1);
         }
         return n;
     }
-    let end_ex = n - need;
+    let end_ex = n.wrapping_sub(need);
     let mut at = from;
     let anc = &data[..end_ex];
-    let adj = &data[1..end_ex + 1];
+    let adj = &data[1..end_ex.wrapping_add(1)];
     if cp.has_range && min_r >= 1 && anc.len() == end_ex && adj.len() == end_ex && end_ex >= 64 {
-        let limit64 = end_ex - 64;
+        let limit64 = end_ex.wrapping_sub(64);
         while at <= limit64 {
             let blk = next_cp_blk_range(anc, adj, at, bc, bm, cp.cls_lo, cp.cls_span);
             if blk > limit64 {
@@ -693,10 +709,10 @@ pub fn scan_class_pair_hit(data: &[u8], from: usize, cp: ClassPair) -> usize {
             if hit < n {
                 return hit;
             }
-            at = if next_at > blk + 64 {
+            at = if next_at > blk.wrapping_add(64) {
                 next_at
             } else {
-                blk + 64
+                blk.wrapping_add(64)
             };
         }
     }
@@ -714,7 +730,11 @@ pub fn scan_class_pair_hit(data: &[u8], from: usize, cp: ClassPair) -> usize {
         if ok {
             return q;
         }
-        p = if fail_j > q + 1 { fail_j } else { q + 1 };
+        p = if fail_j > q.wrapping_add(1) {
+            fail_j
+        } else {
+            q.wrapping_add(1)
+        };
     }
     n
 }

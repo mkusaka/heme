@@ -45,7 +45,7 @@ pub(crate) fn is_dead_word_start(
         && candidate > 0
         && lead < 128
         && matcher.fwd.direct.len() >= 1_024
-        && matcher.fwd.direct[512 + lead] == DDEAD_ENTRY
+        && matcher.fwd.direct[lead.wrapping_add(512)] == DDEAD_ENTRY
         && match_prev_word_bytes(matcher, data, candidate)
 }
 
@@ -68,14 +68,14 @@ pub(crate) fn drain_prefilter_cold(
     let mut mask = mask_in;
     let mut next_min = *min_start;
     while mask != 0 {
-        let candidate = base + mask.trailing_zeros() as usize;
-        mask = mask & (mask - 1);
+        let candidate = base.wrapping_add(mask.trailing_zeros() as usize);
+        mask = mask & mask.wrapping_sub(1);
         if candidate < next_min || candidate >= data.len() {
             continue;
         }
         let lead = data[candidate] as usize;
         let first = teddy.first_off[lead] as usize;
-        let last = teddy.first_off[lead + 1] as usize;
+        let last = teddy.first_off[lead.wrapping_add(1)] as usize;
         if first >= last || is_dead_word_start(matcher, data, candidate, lead) {
             continue;
         }
@@ -130,7 +130,7 @@ pub(crate) fn scan_prefilter_tail(
             }
             FwdStep::NoMatch => {
                 let width = match_utf8(data, found.lo);
-                at = found.lo + (if width == 0 { 1 } else { width });
+                at = found.lo.wrapping_add(if width == 0 { 1 } else { width });
             }
         }
     }

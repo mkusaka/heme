@@ -28,6 +28,12 @@ strip = true
 [profile.release.package.heme-sqlite-engine]
 overflow-checks = true
 
+[profile.release.package.heme-grep]
+overflow-checks = true
+
+[profile.release.package.heme-regex]
+overflow-checks = true
+
 # These crates have tests that move tens of megabytes or have a time limit. Overflow checks and debug
 # assertions stay on.
 [profile.dev.package.heme-sqlite-engine]

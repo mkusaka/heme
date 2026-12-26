@@ -13,11 +13,11 @@ pub(crate) fn teddy_eq_at(
     nlen: usize,
     fold: bool,
 ) -> bool {
-    debug_assert!(
+    assert!(
         at <= data.len()
-            && data.len() - at >= nlen
+            && data.len().wrapping_sub(at) >= nlen
             && off <= blob.len()
-            && blob.len() - off >= nlen
+            && blob.len().wrapping_sub(off) >= nlen
     );
     if !fold {
         if nlen >= 8 {
@@ -25,20 +25,23 @@ pub(crate) fn teddy_eq_at(
                 return false;
             }
             if nlen <= 16 {
-                return load_u64_le(data, at + nlen - 8) == load_u64_le(blob, off + nlen - 8);
+                return load_u64_le(data, at.wrapping_add(nlen).wrapping_sub(8))
+                    == load_u64_le(blob, off.wrapping_add(nlen).wrapping_sub(8));
             }
-            return data[at + 8..at + nlen] == blob[off + 8..off + nlen];
+            return data[at.wrapping_add(8)..at.wrapping_add(nlen)]
+                == blob[off.wrapping_add(8)..off.wrapping_add(nlen)];
         }
         if nlen >= 4 {
             return load_u32_le(data, at) == load_u32_le(blob, off)
-                && load_u32_le(data, at + nlen - 4) == load_u32_le(blob, off + nlen - 4);
+                && load_u32_le(data, at.wrapping_add(nlen).wrapping_sub(4))
+                    == load_u32_le(blob, off.wrapping_add(nlen).wrapping_sub(4));
         }
         let mut k: usize = 1;
         while k < nlen {
-            if data[at + k] != blob[off + k] {
+            if data[at.wrapping_add(k)] != blob[off.wrapping_add(k)] {
                 return false;
             }
-            k += 1;
+            k = k.wrapping_add(1);
         }
         true
     } else {
@@ -49,8 +52,8 @@ pub(crate) fn teddy_eq_at(
                 return false;
             }
             if nlen <= 16 {
-                let d1 = load_u64_le(data, at + nlen - 8);
-                let b1 = load_u64_le(blob, off + nlen - 8);
+                let d1 = load_u64_le(data, at.wrapping_add(nlen).wrapping_sub(8));
+                let b1 = load_u64_le(blob, off.wrapping_add(nlen).wrapping_sub(8));
                 if ((d1 ^ b1) & 0xdfdf_dfdf_dfdf_dfdf) != 0 {
                     return false;
                 }
@@ -61,8 +64,8 @@ pub(crate) fn teddy_eq_at(
         } else if nlen >= 4 {
             let d0 = load_u32_le(data, at);
             let b0 = load_u32_le(blob, off);
-            let d1 = load_u32_le(data, at + nlen - 4);
-            let b1 = load_u32_le(blob, off + nlen - 4);
+            let d1 = load_u32_le(data, at.wrapping_add(nlen).wrapping_sub(4));
+            let b1 = load_u32_le(blob, off.wrapping_add(nlen).wrapping_sub(4));
             if (((d0 ^ b0) | (d1 ^ b1)) & 0xdfdf_dfdf) != 0 {
                 return false;
             }
@@ -72,10 +75,10 @@ pub(crate) fn teddy_eq_at(
         }
         let mut k: usize = 1;
         while k < nlen {
-            if ascii_lower(data[at + k]) != blob[off + k] {
+            if ascii_lower(data[at.wrapping_add(k)]) != blob[off.wrapping_add(k)] {
                 return false;
             }
-            k += 1;
+            k = k.wrapping_add(1);
         }
         true
     }
@@ -87,10 +90,10 @@ pub(crate) fn teddy_verify_at(
     at: usize,
     longest: bool,
 ) -> Option<MultiMatch> {
-    debug_assert!(at < data.len());
+    assert!(at < data.len());
     let b0 = data[at] as usize;
     let lo_i = t.first_off[b0] as usize;
-    let hi_i = t.first_off[b0 + 1] as usize;
+    let hi_i = t.first_off[b0.wrapping_add(1)] as usize;
     if lo_i >= hi_i {
         return None;
     }
@@ -98,7 +101,7 @@ pub(crate) fn teddy_verify_at(
     let offs = &t.off[..];
     let lens = &t.len[..];
     let idxs = &t.first_idx[..];
-    let rem = data.len() - at;
+    let rem = data.len().wrapping_sub(at);
     if !longest {
         let mut j = lo_i;
         while j < hi_i {
@@ -108,10 +111,10 @@ pub(crate) fn teddy_verify_at(
                 return Some(MultiMatch {
                     pattern: pat,
                     lo: at,
-                    hi: at + nlen,
+                    hi: at.wrapping_add(nlen),
                 });
             }
-            j += 1;
+            j = j.wrapping_add(1);
         }
         None
     } else {
@@ -130,13 +133,13 @@ pub(crate) fn teddy_verify_at(
                 best_pat = pat;
                 best_len = nlen;
             }
-            j += 1;
+            j = j.wrapping_add(1);
         }
         if found {
             Some(MultiMatch {
                 pattern: best_pat,
                 lo: at,
-                hi: at + best_len,
+                hi: at.wrapping_add(best_len),
             })
         } else {
             None
@@ -154,14 +157,14 @@ pub(crate) fn teddy_drain_mask(
 ) -> Option<MultiMatch> {
     let mut mask = mask_in;
     while mask != 0 {
-        let cand = base + mask.trailing_zeros() as usize;
+        let cand = base.wrapping_add(mask.trailing_zeros() as usize);
         if cand < data.len()
             && t.first_mask[data[cand] as usize] != 0
             && let Some(mm) = teddy_verify_at(t, data, cand, longest)
         {
             return Some(mm);
         }
-        mask = mask & (mask - 1);
+        mask = mask & mask.wrapping_sub(1);
     }
     None
 }
@@ -173,7 +176,7 @@ pub(crate) fn teddy_scan_scalar(
     stop: usize,
     longest: bool,
 ) -> Option<MultiMatch> {
-    debug_assert!(from <= stop && stop <= data.len());
+    assert!(from <= stop && stop <= data.len());
     let mut p = from;
     while p < stop {
         if t.first_mask[data[p] as usize] != 0
@@ -181,7 +184,7 @@ pub(crate) fn teddy_scan_scalar(
         {
             return Some(mm);
         }
-        p += 1;
+        p = p.wrapping_add(1);
     }
     None
 }
@@ -192,16 +195,16 @@ pub(crate) fn lo16(a: &[u8; 32]) -> U8x16 {
 }
 
 pub(crate) fn slim_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> Option<MultiMatch> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     let lo0 = U8x32::from_array(t.tbl.lo0a);
     let hi0 = U8x32::from_array(t.tbl.hi0a);
     let m0f = U8x32::splat(15);
     let sh4 = U8x32::splat(4);
     let zero = U8x32::splat(0);
     let mut at = from;
-    while data.len() - at >= 64 {
+    while data.len().wrapping_sub(at) >= 64 {
         let va = U8x32::load(data, at);
-        let vb = U8x32::load(data, at + 32);
+        let vb = U8x32::load(data, at.wrapping_add(32));
         let ma = lo0.swizzle(va & m0f) & hi0.swizzle(va >> sh4);
         let mb = lo0.swizzle(vb & m0f) & hi0.swizzle(vb >> sh4);
         if (!(ma | mb).eq(zero)).any() {
@@ -211,9 +214,9 @@ pub(crate) fn slim_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
                 return Some(mm);
             }
         }
-        at += 64;
+        at = at.wrapping_add(64);
     }
-    if data.len() - at >= 32 {
+    if data.len().wrapping_sub(at) >= 32 {
         let v = U8x32::load(data, at);
         let m = lo0.swizzle(v & m0f) & hi0.swizzle(v >> sh4);
         let pm = (!m.eq(zero)).bitmask() as usize;
@@ -222,9 +225,9 @@ pub(crate) fn slim_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
         {
             return Some(mm);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
-    if data.len() - at >= 16 {
+    if data.len().wrapping_sub(at) >= 16 {
         let lo16_0 = lo16(&t.tbl.lo0a);
         let hi16_0 = lo16(&t.tbl.hi0a);
         let m0f16 = U8x16::splat(15);
@@ -238,7 +241,7 @@ pub(crate) fn slim_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
         {
             return Some(mm);
         }
-        at += 16;
+        at = at.wrapping_add(16);
     }
     teddy_scan_scalar(t, data, at, data.len(), longest)
 }
@@ -260,8 +263,8 @@ pub(crate) fn verify_slim_chunk64(
     if t.tbl.has_c2 {
         let lo2 = U8x32::from_array(t.tbl.lo2a);
         let hi2 = U8x32::from_array(t.tbl.hi2a);
-        let v2a = U8x32::load(data, base + t.tbl.c2);
-        let v2b = U8x32::load(data, base + t.tbl.c2 + 32);
+        let v2a = U8x32::load(data, base.wrapping_add(t.tbl.c2));
+        let v2b = U8x32::load(data, base.wrapping_add(t.tbl.c2).wrapping_add(32));
         ma = ma & lo2.swizzle(v2a & m0f) & hi2.swizzle(v2a >> sh4);
         mb = mb & lo2.swizzle(v2b & m0f) & hi2.swizzle(v2b >> sh4);
     }
@@ -273,13 +276,17 @@ pub(crate) fn verify_slim_chunk64(
 }
 
 pub(crate) fn slim_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> Option<MultiMatch> {
-    debug_assert!(from <= data.len());
-    if data.len() < t.min_len || from > data.len() - t.min_len {
+    assert!(from <= data.len());
+    if data.len() < t.min_len || from > data.len().wrapping_sub(t.min_len) {
         return None;
     }
-    let starts = data.len() - from - t.min_len + 1;
-    let a = &data[from + t.tbl.c0..from + t.tbl.c0 + starts];
-    let b = &data[from + t.tbl.c1..from + t.tbl.c1 + starts];
+    let starts = data
+        .len()
+        .wrapping_sub(from)
+        .wrapping_sub(t.min_len)
+        .wrapping_add(1);
+    let a = &data[from.wrapping_add(t.tbl.c0)..from.wrapping_add(t.tbl.c0).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(t.tbl.c1)..from.wrapping_add(t.tbl.c1).wrapping_add(starts)];
     let mut at: usize = 0;
     if a.len() == starts && b.len() == starts && starts >= 32 {
         let lo0 = U8x32::from_array(t.tbl.lo0a);
@@ -290,33 +297,37 @@ pub(crate) fn slim_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
         let sh4 = U8x32::splat(4);
         let zero = U8x32::splat(0);
         if starts >= 64 {
-            let limit64 = starts - 64;
+            let limit64 = starts.wrapping_sub(64);
             while at <= limit64 {
                 let v0a = U8x32::load(a, at);
                 let v1a = U8x32::load(b, at);
                 let ma = (lo0.swizzle(v0a & m0f) & hi0.swizzle(v0a >> sh4))
                     & (lo1.swizzle(v1a & m0f) & hi1.swizzle(v1a >> sh4));
-                let v0b = U8x32::load(a, at + 32);
-                let v1b = U8x32::load(b, at + 32);
+                let v0b = U8x32::load(a, at.wrapping_add(32));
+                let v1b = U8x32::load(b, at.wrapping_add(32));
                 let mb = (lo0.swizzle(v0b & m0f) & hi0.swizzle(v0b >> sh4))
                     & (lo1.swizzle(v1b & m0f) & hi1.swizzle(v1b >> sh4));
                 if (!(ma | mb).eq(zero)).any() {
                     if t.tbl.has_c2 {
-                        if let Some(mm) = verify_slim_chunk64(t, data, from + at, ma, mb, longest) {
+                        if let Some(mm) =
+                            verify_slim_chunk64(t, data, from.wrapping_add(at), ma, mb, longest)
+                        {
                             return Some(mm);
                         }
                     } else {
                         let pm = (!ma.eq(zero)).bitmask() as usize
                             | (((!mb.eq(zero)).bitmask() as usize) << 32);
-                        if let Some(mm) = teddy_drain_mask_cold(t, data, from + at, pm, longest) {
+                        if let Some(mm) =
+                            teddy_drain_mask_cold(t, data, from.wrapping_add(at), pm, longest)
+                        {
                             return Some(mm);
                         }
                     }
                 }
-                at += 64;
+                at = at.wrapping_add(64);
             }
         }
-        if starts - at >= 32 {
+        if starts.wrapping_sub(at) >= 32 {
             let v0 = U8x32::load(a, at);
             let v1 = U8x32::load(b, at);
             let mut m = (lo0.swizzle(v0 & m0f) & hi0.swizzle(v0 >> sh4))
@@ -325,23 +336,23 @@ pub(crate) fn slim_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
                 if t.tbl.has_c2 {
                     let lo2 = U8x32::from_array(t.tbl.lo2a);
                     let hi2 = U8x32::from_array(t.tbl.hi2a);
-                    let v2 = U8x32::load(data, from + at + t.tbl.c2);
+                    let v2 = U8x32::load(data, from.wrapping_add(at).wrapping_add(t.tbl.c2));
                     m = m & lo2.swizzle(v2 & m0f) & hi2.swizzle(v2 >> sh4);
                 }
                 let pm = (!m.eq(zero)).bitmask() as usize;
                 if pm != 0
-                    && let Some(mm) = teddy_drain_mask(t, data, from + at, pm, longest)
+                    && let Some(mm) = teddy_drain_mask(t, data, from.wrapping_add(at), pm, longest)
                 {
                     return Some(mm);
                 }
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
         if at < starts {
             // Overlap the final 32-byte window with already-scanned bytes and
             // mask out [tail_at, at) so false positives are not re-verified.
-            let tail_at = starts - 32;
-            let keep = 0xffff_ffff << (at - tail_at);
+            let tail_at = starts.wrapping_sub(32);
+            let keep = 0xffff_ffffusize.wrapping_shl(at.wrapping_sub(tail_at) as u32);
             let v0 = U8x32::load(a, tail_at);
             let v1 = U8x32::load(b, tail_at);
             let mut m = (lo0.swizzle(v0 & m0f) & hi0.swizzle(v0 >> sh4))
@@ -351,12 +362,13 @@ pub(crate) fn slim_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
                 if t.tbl.has_c2 {
                     let lo2 = U8x32::from_array(t.tbl.lo2a);
                     let hi2 = U8x32::from_array(t.tbl.hi2a);
-                    let v2 = U8x32::load(data, from + tail_at + t.tbl.c2);
+                    let v2 = U8x32::load(data, from.wrapping_add(tail_at).wrapping_add(t.tbl.c2));
                     m = m & lo2.swizzle(v2 & m0f) & hi2.swizzle(v2 >> sh4);
                     pm = (!m.eq(zero)).bitmask() as usize & keep;
                 }
                 if pm != 0
-                    && let Some(mm) = teddy_drain_mask(t, data, from + tail_at, pm, longest)
+                    && let Some(mm) =
+                        teddy_drain_mask(t, data, from.wrapping_add(tail_at), pm, longest)
                 {
                     return Some(mm);
                 }
@@ -364,7 +376,7 @@ pub(crate) fn slim_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
         }
         return None;
     }
-    if a.len() == starts && b.len() == starts && starts - at >= 16 {
+    if a.len() == starts && b.len() == starts && starts.wrapping_sub(at) >= 16 {
         let lo0 = lo16(&t.tbl.lo0a);
         let hi0 = lo16(&t.tbl.hi0a);
         let lo1 = lo16(&t.tbl.lo1a);
@@ -380,23 +392,29 @@ pub(crate) fn slim_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> 
             if t.tbl.has_c2 {
                 let lo2 = lo16(&t.tbl.lo2a);
                 let hi2 = lo16(&t.tbl.hi2a);
-                let v2 = U8x16::load(data, from + at + t.tbl.c2);
+                let v2 = U8x16::load(data, from.wrapping_add(at).wrapping_add(t.tbl.c2));
                 m = m & lo2.swizzle(v2 & m0f) & hi2.swizzle(v2 >> sh4);
             }
             let pm = (!m.eq(z16)).bitmask() as usize;
             if pm != 0
-                && let Some(mm) = teddy_drain_mask(t, data, from + at, pm, longest)
+                && let Some(mm) = teddy_drain_mask(t, data, from.wrapping_add(at), pm, longest)
             {
                 return Some(mm);
             }
         }
-        at += 16;
+        at = at.wrapping_add(16);
     }
-    teddy_scan_scalar(t, data, from + at, from + starts, longest)
+    teddy_scan_scalar(
+        t,
+        data,
+        from.wrapping_add(at),
+        from.wrapping_add(starts),
+        longest,
+    )
 }
 
 pub(crate) fn fat_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> Option<MultiMatch> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     let lo0a = U8x32::from_array(t.tbl.lo0a);
     let hi0a = U8x32::from_array(t.tbl.hi0a);
     let lo0b = U8x32::from_array(t.tbl.lo0b);
@@ -405,7 +423,7 @@ pub(crate) fn fat_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
     let sh4 = U8x32::splat(4);
     let zero = U8x32::splat(0);
     let mut at = from;
-    while data.len() - at >= 32 {
+    while data.len().wrapping_sub(at) >= 32 {
         let v0 = U8x32::load(data, at);
         let l0 = v0 & m0f;
         let h0 = v0 >> sh4;
@@ -417,9 +435,9 @@ pub(crate) fn fat_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
         {
             return Some(mm);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
-    if data.len() - at >= 16 {
+    if data.len().wrapping_sub(at) >= 16 {
         let lo0a16 = lo16(&t.tbl.lo0a);
         let hi0a16 = lo16(&t.tbl.hi0a);
         let lo0b16 = lo16(&t.tbl.lo0b);
@@ -438,7 +456,7 @@ pub(crate) fn fat_scan1(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
         {
             return Some(mm);
         }
-        at += 16;
+        at = at.wrapping_add(16);
     }
     teddy_scan_scalar(t, data, at, data.len(), longest)
 }
@@ -458,7 +476,7 @@ pub(crate) fn verify_fat_chunk32(
     let mut ma = ma_in;
     let mut mb = mb_in;
     if t.tbl.has_c2 && !t.tbl.inline_c2 {
-        let v2 = U8x32::load(data, base + t.tbl.c2);
+        let v2 = U8x32::load(data, base.wrapping_add(t.tbl.c2));
         let l2 = v2 & m0f;
         let h2 = v2 >> sh4;
         ma = ma
@@ -472,7 +490,7 @@ pub(crate) fn verify_fat_chunk32(
         }
     }
     if t.tbl.has_c3 {
-        let v3 = U8x32::load(data, base + t.tbl.c3);
+        let v3 = U8x32::load(data, base.wrapping_add(t.tbl.c3));
         let l3 = v3 & m0f;
         let h3 = v3 >> sh4;
         ma = ma
@@ -490,16 +508,20 @@ pub(crate) fn verify_fat_chunk32(
 }
 
 pub(crate) fn fat_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> Option<MultiMatch> {
-    debug_assert!(from <= data.len());
-    if data.len() < t.min_len || from > data.len() - t.min_len {
+    assert!(from <= data.len());
+    if data.len() < t.min_len || from > data.len().wrapping_sub(t.min_len) {
         return None;
     }
-    let starts = data.len() - from - t.min_len + 1;
-    let a = &data[from + t.tbl.c0..from + t.tbl.c0 + starts];
-    let b = &data[from + t.tbl.c1..from + t.tbl.c1 + starts];
+    let starts = data
+        .len()
+        .wrapping_sub(from)
+        .wrapping_sub(t.min_len)
+        .wrapping_add(1);
+    let a = &data[from.wrapping_add(t.tbl.c0)..from.wrapping_add(t.tbl.c0).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(t.tbl.c1)..from.wrapping_add(t.tbl.c1).wrapping_add(starts)];
     let mut at: usize = 0;
     if a.len() == starts && b.len() == starts && starts >= 32 {
-        let lim32 = starts - 32;
+        let lim32 = starts.wrapping_sub(32);
         let lo0a = U8x32::from_array(t.tbl.lo0a);
         let hi0a = U8x32::from_array(t.tbl.hi0a);
         let lo0b = U8x32::from_array(t.tbl.lo0b);
@@ -512,7 +534,8 @@ pub(crate) fn fat_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
         let sh4 = U8x32::splat(4);
         let zero = U8x32::splat(0);
         if t.tbl.inline_c2 {
-            let c = &data[from + t.tbl.c2..from + t.tbl.c2 + starts];
+            let c = &data
+                [from.wrapping_add(t.tbl.c2)..from.wrapping_add(t.tbl.c2).wrapping_add(starts)];
             let lo2a = U8x32::from_array(t.tbl.lo2a);
             let hi2a = U8x32::from_array(t.tbl.hi2a);
             let lo2b = U8x32::from_array(t.tbl.lo2b);
@@ -535,11 +558,12 @@ pub(crate) fn fat_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
                         & (lo1b.swizzle(l1) & hi1b.swizzle(h1))
                         & (lo2b.swizzle(l2) & hi2b.swizzle(h2));
                     if (!(ma | mb).eq(zero)).any()
-                        && let Some(mm) = verify_fat_chunk32(t, data, from + at, ma, mb, longest)
+                        && let Some(mm) =
+                            verify_fat_chunk32(t, data, from.wrapping_add(at), ma, mb, longest)
                     {
                         return Some(mm);
                     }
-                    at += 32;
+                    at = at.wrapping_add(32);
                 }
             }
         } else {
@@ -555,15 +579,16 @@ pub(crate) fn fat_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
                 let mb =
                     (lo0b.swizzle(l0) & hi0b.swizzle(h0)) & (lo1b.swizzle(l1) & hi1b.swizzle(h1));
                 if (!(ma | mb).eq(zero)).any()
-                    && let Some(mm) = verify_fat_chunk32(t, data, from + at, ma, mb, longest)
+                    && let Some(mm) =
+                        verify_fat_chunk32(t, data, from.wrapping_add(at), ma, mb, longest)
                 {
                     return Some(mm);
                 }
-                at += 32;
+                at = at.wrapping_add(32);
             }
         }
     }
-    if a.len() == starts && b.len() == starts && starts - at >= 16 {
+    if a.len() == starts && b.len() == starts && starts.wrapping_sub(at) >= 16 {
         let m0f = U8x16::splat(15);
         let sh4 = U8x16::splat(4);
         let z16 = U8x16::splat(0);
@@ -579,14 +604,14 @@ pub(crate) fn fat_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
             & (lo16(&t.tbl.lo1b).swizzle(l1) & lo16(&t.tbl.hi1b).swizzle(h1));
         if (!(ma | mb).eq(z16)).any() {
             if t.tbl.has_c2 {
-                let v2 = U8x16::load(data, from + at + t.tbl.c2);
+                let v2 = U8x16::load(data, from.wrapping_add(at).wrapping_add(t.tbl.c2));
                 let l2 = v2 & m0f;
                 let h2 = v2 >> sh4;
                 ma = ma & lo16(&t.tbl.lo2a).swizzle(l2) & lo16(&t.tbl.hi2a).swizzle(h2);
                 mb = mb & lo16(&t.tbl.lo2b).swizzle(l2) & lo16(&t.tbl.hi2b).swizzle(h2);
             }
             if t.tbl.has_c3 && (!(ma | mb).eq(z16)).any() {
-                let v3 = U8x16::load(data, from + at + t.tbl.c3);
+                let v3 = U8x16::load(data, from.wrapping_add(at).wrapping_add(t.tbl.c3));
                 let l3 = v3 & m0f;
                 let h3 = v3 >> sh4;
                 ma = ma & lo16(&t.tbl.lo3a).swizzle(l3) & lo16(&t.tbl.hi3a).swizzle(h3);
@@ -594,14 +619,20 @@ pub(crate) fn fat_scan2(t: &Teddy, data: &[u8], from: usize, longest: bool) -> O
             }
             let pm = (!(ma | mb).eq(z16)).bitmask() as usize;
             if pm != 0
-                && let Some(mm) = teddy_drain_mask(t, data, from + at, pm, longest)
+                && let Some(mm) = teddy_drain_mask(t, data, from.wrapping_add(at), pm, longest)
             {
                 return Some(mm);
             }
         }
-        at += 16;
+        at = at.wrapping_add(16);
     }
-    teddy_scan_scalar(t, data, from + at, from + starts, longest)
+    teddy_scan_scalar(
+        t,
+        data,
+        from.wrapping_add(at),
+        from.wrapping_add(starts),
+        longest,
+    )
 }
 
 #[inline]

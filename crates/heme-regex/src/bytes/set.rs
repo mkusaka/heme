@@ -95,13 +95,13 @@ pub(crate) fn find_bitmap_scalar(
     from: usize,
     invert: bool,
 ) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     let mut at = from;
     while at < data.len() {
         if bitmap_has(bitmap, data[at]) != invert {
             return Some(at);
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     None
 }
@@ -109,7 +109,7 @@ pub(crate) fn find_bitmap_scalar(
 /// Extracts the 16-bit low-nibble mask for high nibble `hi` (`0..16`).
 #[inline]
 pub(crate) fn bitmap_row(bitmap: &[usize; 4], hi: usize) -> usize {
-    debug_assert!(hi < 16);
+    assert!(hi < 16);
     let word = hi >> 2;
     let shift = (hi & 3) * 16;
     (bitmap[word] >> shift) & 0xffff
@@ -415,17 +415,17 @@ pub(crate) fn find_exact_lo(
     from: usize,
     invert: bool,
 ) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     let len = data.len();
     let mut at = from;
-    if len - at >= 32 {
+    if len.wrapping_sub(at) >= 32 {
         let lut32 = dup_lut32(exact_lo);
         let mask32 = U8x32::splat(15);
-        while len - at >= 128 {
+        while len.wrapping_sub(at) >= 128 {
             let v0 = U8x32::load(data, at);
-            let v1 = U8x32::load(data, at + 32);
-            let v2 = U8x32::load(data, at + 64);
-            let v3 = U8x32::load(data, at + 96);
+            let v1 = U8x32::load(data, at.wrapping_add(32));
+            let v2 = U8x32::load(data, at.wrapping_add(64));
+            let v3 = U8x32::load(data, at.wrapping_add(96));
             let m0 = if invert {
                 !lut32.swizzle(v0 & mask32).eq(v0)
             } else {
@@ -449,16 +449,19 @@ pub(crate) fn find_exact_lo(
             if ((m0 | m1) | (m2 | m3)).any() {
                 let lo = m0.bitmask() as usize | ((m1.bitmask() as usize) << 32);
                 if lo != 0 {
-                    return Some(at + lo.trailing_zeros() as usize);
+                    return Some(at.wrapping_add(lo.trailing_zeros() as usize));
                 }
                 let hi = m2.bitmask() as usize | ((m3.bitmask() as usize) << 32);
-                return Some(at + 64 + hi.trailing_zeros() as usize);
+                return Some(
+                    at.wrapping_add(64)
+                        .wrapping_add(hi.trailing_zeros() as usize),
+                );
             }
-            at += 128;
+            at = at.wrapping_add(128);
         }
-        if len - at >= 64 {
+        if len.wrapping_sub(at) >= 64 {
             let v0 = U8x32::load(data, at);
-            let v1 = U8x32::load(data, at + 32);
+            let v1 = U8x32::load(data, at.wrapping_add(32));
             let m0 = if invert {
                 !lut32.swizzle(v0 & mask32).eq(v0)
             } else {
@@ -471,11 +474,11 @@ pub(crate) fn find_exact_lo(
             };
             if (m0 | m1).any() {
                 let lo = m0.bitmask() as usize | ((m1.bitmask() as usize) << 32);
-                return Some(at + lo.trailing_zeros() as usize);
+                return Some(at.wrapping_add(lo.trailing_zeros() as usize));
             }
-            at += 64;
+            at = at.wrapping_add(64);
         }
-        if len - at >= 32 {
+        if len.wrapping_sub(at) >= 32 {
             let v = U8x32::load(data, at);
             let bm = (if invert {
                 !lut32.swizzle(v & mask32).eq(v)
@@ -484,12 +487,12 @@ pub(crate) fn find_exact_lo(
             })
             .bitmask();
             if bm != 0 {
-                return Some(at + bm.trailing_zeros() as usize);
+                return Some(at.wrapping_add(bm.trailing_zeros() as usize));
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
-    if len - at >= 16 {
+    if len.wrapping_sub(at) >= 16 {
         let lut16 = U8x16::from_array(*exact_lo);
         let mask16 = U8x16::splat(15);
         let v = U8x16::load(data, at);
@@ -500,9 +503,9 @@ pub(crate) fn find_exact_lo(
         })
         .bitmask();
         if bm != 0 {
-            return Some(at + bm.trailing_zeros() as usize);
+            return Some(at.wrapping_add(bm.trailing_zeros() as usize));
         }
-        at += 16;
+        at = at.wrapping_add(16);
     }
     find_bitmap_scalar(bitmap, data, at, invert)
 }
@@ -515,7 +518,7 @@ pub(crate) fn find_first_exact_lo(
     data: &[u8],
     from: usize,
 ) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     find_exact_lo(exact_lo, bitmap, data, from, false)
 }
 
@@ -526,7 +529,7 @@ pub(crate) fn find_first_not_exact_lo(
     data: &[u8],
     from: usize,
 ) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     find_exact_lo(exact_lo, bitmap, data, from, true)
 }
 
@@ -539,19 +542,19 @@ pub(crate) fn find_nibble_lut(
     from: usize,
     invert: bool,
 ) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     let len = data.len();
     let mut at = from;
-    if len - at >= 32 {
+    if len.wrapping_sub(at) >= 32 {
         let lo_v = dup_lut32(&set.lo_lut);
         let hi_v = dup_lut32(&set.hi_lut);
         let mask_0f = U8x32::splat(15);
         let sh4 = U8x32::splat(4);
         if len >= 64 {
-            let lim64 = len - 64;
+            let lim64 = len.wrapping_sub(64);
             while at <= lim64 {
                 let v0 = U8x32::load(data, at);
-                let v1 = U8x32::load(data, at + 32);
+                let v1 = U8x32::load(data, at.wrapping_add(32));
                 let r0 = lo_v.swizzle(v0 & mask_0f) & hi_v.swizzle(v0 >> sh4);
                 let r1 = lo_v.swizzle(v1 & mask_0f) & hi_v.swizzle(v1 >> sh4);
                 let hit: u32 = if invert {
@@ -566,19 +569,22 @@ pub(crate) fn find_nibble_lut(
                         (!r0.eq(0)).bitmask()
                     };
                     if b0 != 0 {
-                        return Some(at + b0.trailing_zeros() as usize);
+                        return Some(at.wrapping_add(b0.trailing_zeros() as usize));
                     }
                     let b1: u32 = if invert {
                         r1.eq(0).bitmask()
                     } else {
                         (!r1.eq(0)).bitmask()
                     };
-                    return Some(at + 32 + b1.trailing_zeros() as usize);
+                    return Some(
+                        at.wrapping_add(32)
+                            .wrapping_add(b1.trailing_zeros() as usize),
+                    );
                 }
-                at += 64;
+                at = at.wrapping_add(64);
             }
         }
-        if len - at >= 32 {
+        if len.wrapping_sub(at) >= 32 {
             let v = U8x32::load(data, at);
             let r = lo_v.swizzle(v & mask_0f) & hi_v.swizzle(v >> sh4);
             let m: u32 = if invert {
@@ -587,12 +593,12 @@ pub(crate) fn find_nibble_lut(
                 (!r.eq(0)).bitmask()
             };
             if m != 0 {
-                return Some(at + m.trailing_zeros() as usize);
+                return Some(at.wrapping_add(m.trailing_zeros() as usize));
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
-    if len - at >= 16 {
+    if len.wrapping_sub(at) >= 16 {
         let lo16 = U8x16::from_array(set.lo_lut);
         let hi16 = U8x16::from_array(set.hi_lut);
         let mask_0f16 = U8x16::splat(15);
@@ -605,22 +611,22 @@ pub(crate) fn find_nibble_lut(
             (!r.eq(0)).bitmask()
         };
         if m != 0 {
-            return Some(at + m.trailing_zeros() as usize);
+            return Some(at.wrapping_add(m.trailing_zeros() as usize));
         }
-        at += 16;
+        at = at.wrapping_add(16);
     }
     find_bitmap_scalar(&set.bitmap, data, at, invert)
 }
 
 /// Nibble-LUT SIMD scan for the first byte in `data[from..]` belonging to `set`.
 pub(crate) fn find_first_nibble_lut(set: ByteSet, data: &[u8], from: usize) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     find_nibble_lut(set, data, from, false)
 }
 
 /// Nibble-LUT SIMD scan for the first byte in `data[from..]` NOT belonging to `set`.
 pub(crate) fn find_first_not_nibble_lut(set: ByteSet, data: &[u8], from: usize) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     find_nibble_lut(set, data, from, true)
 }
 
@@ -628,83 +634,83 @@ pub(crate) fn find_first_not_nibble_lut(set: ByteSet, data: &[u8], from: usize) 
 /// Passing `a == b` specializes to a single-byte scan after inlining.
 #[inline(always)]
 pub(crate) fn find_not_dual(a: u8, b: u8, data: &[u8], from: usize) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     let len = data.len();
     let mut at = from;
     if len >= 64 {
-        let lim64 = len - 64;
+        let lim64 = len.wrapping_sub(64);
         while at <= lim64 {
             let v = U8x64::load(data, at);
             let m = ((!v.eq(a)) & (!v.eq(b))).bitmask();
             if m != 0 {
-                return Some(at + m.trailing_zeros() as usize);
+                return Some(at.wrapping_add(m.trailing_zeros() as usize));
             }
-            at += 64;
+            at = at.wrapping_add(64);
         }
     }
-    if len - at >= 32 {
+    if len.wrapping_sub(at) >= 32 {
         let v = U8x32::load(data, at);
         let m = ((!v.eq(a)) & (!v.eq(b))).bitmask();
         if m != 0 {
-            return Some(at + m.trailing_zeros() as usize);
+            return Some(at.wrapping_add(m.trailing_zeros() as usize));
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
-    if len - at >= 16 {
+    if len.wrapping_sub(at) >= 16 {
         let v = U8x16::load(data, at);
         let m = ((!v.eq(a)) & (!v.eq(b))).bitmask();
         if m != 0 {
-            return Some(at + m.trailing_zeros() as usize);
+            return Some(at.wrapping_add(m.trailing_zeros() as usize));
         }
-        at += 16;
+        at = at.wrapping_add(16);
     }
     while at < len {
         let x = data[at];
         if x != a && x != b {
             return Some(at);
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     None
 }
 
 /// SIMD scan for the first byte in `data[from..]` that is not equal to `c`.
 pub(crate) fn find_first_not_single(c: u8, data: &[u8], from: usize) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     find_not_dual(c, c, data, from)
 }
 
 /// SIMD scan for the first byte in `data[from..]` equal to neither `a` nor `b`.
 pub(crate) fn find_first_not_dual(a: u8, b: u8, data: &[u8], from: usize) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     find_not_dual(a, b, data, from)
 }
 
 /// 4x-unrolled 256-bit bitmap scan fallback for arbitrary >8-equivalence-class byte sets.
 pub(crate) fn find_first_bitmap(bitmap: &[usize; 4], data: &[u8], from: usize) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     let len = data.len();
     let mut at = from;
     if len >= 4 {
-        let lim = len - 4;
+        let lim = len.wrapping_sub(4);
         while at <= lim {
             let h0 = bitmap_has(bitmap, data[at]);
-            let h1 = bitmap_has(bitmap, data[at + 1]);
-            let h2 = bitmap_has(bitmap, data[at + 2]);
-            let h3 = bitmap_has(bitmap, data[at + 3]);
+            let h1 = bitmap_has(bitmap, data[at.wrapping_add(1)]);
+            let h2 = bitmap_has(bitmap, data[at.wrapping_add(2)]);
+            let h3 = bitmap_has(bitmap, data[at.wrapping_add(3)]);
             if h0 || h1 || h2 || h3 {
                 if h0 {
                     return Some(at);
                 }
                 if h1 {
-                    return Some(at + 1);
+                    return Some(at.wrapping_add(1));
                 }
                 if h2 {
-                    return Some(at + 2);
+                    return Some(at.wrapping_add(2));
                 }
-                return Some(at + 3);
+                return Some(at.wrapping_add(3));
             }
-            at += 4;
+            at = at.wrapping_add(4);
         }
     }
     find_bitmap_scalar(bitmap, data, at, false)
@@ -717,7 +723,7 @@ pub(crate) fn find_first_not_bitmap(
     data: &[u8],
     from: usize,
 ) -> Option<usize> {
-    debug_assert!(from <= data.len());
+    assert!(from <= data.len());
     find_first_bitmap(
         &[!bitmap[0], !bitmap[1], !bitmap[2], !bitmap[3]],
         data,

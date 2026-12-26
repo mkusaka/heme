@@ -42,8 +42,8 @@ pub(crate) fn teddy_col_weights(lo: &[u8; 32], hi: &[u8; 32]) -> [usize; 8] {
                 let f = BYTE_FREQ[base | ln] as usize;
                 while m != 0 {
                     let b = m.trailing_zeros() as usize;
-                    w[b] += f;
-                    m = m & (m - 1);
+                    w[b] = w[b].wrapping_add(f);
+                    m = m & m.wrapping_sub(1);
                 }
             }
         }
@@ -79,9 +79,9 @@ pub(crate) fn teddy_fat_add_byte(
     fold: bool,
 ) {
     if bucket < 8 {
-        teddy_add_byte(loa, hia, raw, (1 << bucket) as u8, fold);
+        teddy_add_byte(loa, hia, raw, (1usize << bucket) as u8, fold);
     } else {
-        teddy_add_byte(lob, hib, raw, (1 << (bucket - 8)) as u8, fold);
+        teddy_add_byte(lob, hib, raw, (1usize << (bucket - 8)) as u8, fold);
     }
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn build_slim_teddy(
         let mut lo0: [u8; 32] = [0; 32];
         let mut hi0: [u8; 32] = [0; 32];
         for i in 0..count {
-            let bit = (1 << (i & 7)) as u8;
+            let bit = (1usize << (i & 7)) as u8;
             teddy_add_byte(&mut lo0, &mut hi0, blob[off[i] as usize], bit, fold);
         }
         return TeddyTables {
@@ -144,7 +144,7 @@ pub(crate) fn build_slim_teddy(
             let mut hi1: [u8; 32] = [0; 32];
             for i in 0..count {
                 let base = off[i] as usize;
-                let bit = (1 << (i & 7)) as u8;
+                let bit = (1usize << (i & 7)) as u8;
                 teddy_add_byte(&mut lo0, &mut hi0, blob[base + c0], bit, fold);
                 teddy_add_byte(&mut lo1, &mut hi1, blob[base + c1], bit, fold);
             }
@@ -181,7 +181,7 @@ pub(crate) fn build_slim_teddy(
             let mut hi2: [u8; 32] = [0; 32];
             for i in 0..count {
                 let base = off[i] as usize;
-                let bit = (1 << (i & 7)) as u8;
+                let bit = (1usize << (i & 7)) as u8;
                 teddy_add_byte(&mut lo2, &mut hi2, blob[base + c2], bit, fold);
             }
             let w2 = teddy_col_weights(&lo2, &hi2);

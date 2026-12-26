@@ -445,13 +445,13 @@ pub fn drive_regex_prefix_anchored<S: MatchSink>(
     if !pr.has_pair {
         return;
     }
-    let starts = data.len() - mlen + 1;
+    let starts = data.len().wrapping_sub(mlen).wrapping_add(1);
     let mut k1 = pr.k1;
     let mut k2 = pr.k2;
     let mut c1 = pr.c1;
     let mut c2 = pr.c2;
-    let mut a = &data[k1..k1 + starts];
-    let mut b = &data[k2..k2 + starts];
+    let mut a = &data[k1..k1.wrapping_add(starts)];
+    let mut b = &data[k2..k2.wrapping_add(starts)];
     if a.len() != starts || b.len() != starts {
         return;
     }
@@ -471,43 +471,44 @@ pub fn drive_regex_prefix_anchored<S: MatchSink>(
             return;
         }
         if !lit_holds(data, hit, hint) {
-            lit_fp += 1;
+            lit_fp = lit_fp.wrapping_add(1);
             if mlen >= 3 && ((reprobes == 0 && lit_fp >= 16) || (reprobes == 1 && lit_fp >= 64)) {
                 for mm in 0..mlen {
-                    if mm != k1 && mm != k2 && data[hit + mm] != hint[mm] {
+                    if mm != k1 && mm != k2 && data[hit.wrapping_add(mm)] != hint[mm] {
                         if reprobes == 0 {
                             k2 = mm;
                             c2 = hint[mm];
-                            b = &data[k2..k2 + starts];
+                            b = &data[k2..k2.wrapping_add(starts)];
                         } else {
                             k1 = mm;
                             c1 = hint[mm];
-                            a = &data[k1..k1 + starts];
+                            a = &data[k1..k1.wrapping_add(starts)];
                         }
                         use_rare = false;
                         break;
                     }
                 }
-                reprobes += 1;
+                reprobes = reprobes.wrapping_add(1);
             }
-            at = hit + 1;
+            at = hit.wrapping_add(1);
         } else {
             let matched = match suffix_check {
                 Some(sc) => {
-                    suffix_check_ok(data, hit + skip, sc)
-                        && (sc.exact || heme_regex::is_match_bytes(am, &data[hit + skip..]))
+                    suffix_check_ok(data, hit.wrapping_add(skip), sc)
+                        && (sc.exact
+                            || heme_regex::is_match_bytes(am, &data[hit.wrapping_add(skip)..]))
                 }
-                None => heme_regex::is_match_bytes(am, &data[hit + skip..]),
+                None => heme_regex::is_match_bytes(am, &data[hit.wrapping_add(skip)..]),
             };
             if matched {
-                at = sink.on_span(data, hit, hit + mlen, false, limit);
+                at = sink.on_span(data, hit, hit.wrapping_add(mlen), false, limit);
                 if at >= starts {
                     return;
                 }
             } else {
-                re_miss += 1;
-                at = hit + 1;
-                if re_miss >= 64 && at < re_miss * 512 && alt_req_plan.is_some() {
+                re_miss = re_miss.wrapping_add(1);
+                at = hit.wrapping_add(1);
+                if re_miss >= 64 && at < re_miss.wrapping_mul(512) && alt_req_plan.is_some() {
                     drive_regex_lines_from(
                         data,
                         line_begin(data, hit),
@@ -526,7 +527,7 @@ pub fn drive_regex_prefix_anchored<S: MatchSink>(
             }
         }
         if use_rare {
-            events += 1;
+            events = events.wrapping_add(1);
             if events >= 4 && (at >> 11) < events {
                 use_rare = false;
             }

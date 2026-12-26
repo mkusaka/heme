@@ -755,7 +755,7 @@ pub fn compute_dir_filter_sig_at(
     // Every ancestor up to `/`. Under `--no-ignore-parent` their rules are not read, but an
     // ancestor `.git` still decides whether the root is inside a repository, so its kind stays in.
     let mut cur = anchor;
-    for _step in 0..256 {
+    for _step in 0..256usize {
         match parent_path_bytes(&cur[..]) {
             None => {
                 break;

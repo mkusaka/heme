@@ -37,15 +37,16 @@ pub(crate) fn match_accept(
     at: usize,
 ) -> bool {
     if at >= d.len() {
-        return (acc & (1 << (m.stride & 63))) != 0;
+        return (acc & (1usize.wrapping_shl((m.stride & 63) as u32))) != 0;
     }
     let b = d[at];
     if b < 128 {
-        return (acc & (1 << (m.alphabet.ascii[b as usize] as usize & 63))) != 0;
+        return (acc & (1usize.wrapping_shl((m.alphabet.ascii[b as usize] as usize & 63) as u32)))
+            != 0;
     }
     let ws = match_wide_step(m, d, at);
     if ws.width != 0 {
-        (acc & (1 << (ws.cls & 63))) != 0
+        (acc & (1usize.wrapping_shl((ws.cls & 63) as u32))) != 0
     } else if is_un {
         inv_allows(&m.un.inv, st)
     } else {
@@ -61,15 +62,15 @@ pub(crate) fn match_accept(
 /// word-preceded for every broken edge.
 #[cold]
 pub(crate) fn match_prev_word_wide(m: &Matcher, d: &[u8], pos: usize) -> bool {
-    let mut p = pos - 1;
+    let mut p = pos.wrapping_sub(1);
     let mut back: usize = 0;
     while p > 0 && back < 3 && (d[p] & 192) == 128 {
-        p -= 1;
-        back += 1;
+        p = p.wrapping_sub(1);
+        back = back.wrapping_add(1);
     }
     let b = d[p];
     if b < 128 {
-        if p + 1 != pos {
+        if p.wrapping_add(1) != pos {
             if m.ill_prev_word {
                 return true;
             }
@@ -77,13 +78,16 @@ pub(crate) fn match_prev_word_wide(m: &Matcher, d: &[u8], pos: usize) -> bool {
                 return false;
             }
         }
-        ((m.word_mask >> (m.alphabet.ascii[b as usize] as usize & 63)) & 1) != 0
+        ((m.word_mask
+            .wrapping_shr((m.alphabet.ascii[b as usize] as usize & 63) as u32))
+            & 1)
+            != 0
     } else {
         let ws = match_wide_step(m, d, p);
-        if ws.width == 0 || p + ws.width > pos {
+        if ws.width == 0 || p.wrapping_add(ws.width) > pos {
             return m.ill_prev_word;
         }
-        if p + ws.width != pos {
+        if p.wrapping_add(ws.width) != pos {
             if m.ill_prev_word {
                 return true;
             }
@@ -91,7 +95,7 @@ pub(crate) fn match_prev_word_wide(m: &Matcher, d: &[u8], pos: usize) -> bool {
                 return false;
             }
         }
-        ((m.word_mask >> (ws.cls & 63)) & 1) != 0
+        ((m.word_mask.wrapping_shr((ws.cls & 63) as u32)) & 1) != 0
     }
 }
 
@@ -100,16 +104,20 @@ pub(crate) fn match_prev_word_bytes(m: &Matcher, d: &[u8], pos: usize) -> bool {
     if pos == 0 || m.word_mask == 0 || pos > d.len() {
         return false;
     }
-    let b = d[pos - 1];
+    let b = d[pos.wrapping_sub(1)];
     if b < 128 {
-        return ((m.word_mask >> (m.alphabet.ascii[b as usize] as usize & 63)) & 1) != 0;
+        return ((m
+            .word_mask
+            .wrapping_shr((m.alphabet.ascii[b as usize] as usize & 63) as u32))
+            & 1)
+            != 0;
     }
     match_prev_word_wide(m, d, pos)
 }
 
 #[cold]
 pub(crate) fn align_utf8_ceil_slow(d: &[u8], from: usize) -> usize {
-    debug_assert!(from > 0 && from < d.len());
+    assert!(from > 0 && from < d.len());
     let mut p = from - 1;
     let mut back: usize = 0;
     while p > 0 && back < 2 && (d[p] & 192) == 128 {
@@ -124,7 +132,7 @@ pub(crate) fn align_utf8_ceil_slow(d: &[u8], from: usize) -> usize {
 /// continuation bytes. Leaves scalar boundaries and stray ill-formed bytes untouched.
 #[inline(always)]
 pub(crate) fn align_utf8_ceil(d: &[u8], from: usize) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     if from == 0 || from >= d.len() || (d[from] & 192) != 128 {
         return from;
     }
@@ -148,10 +156,10 @@ pub(crate) fn match_utf8(d: &[u8], at: usize) -> usize {
     } else {
         4
     };
-    if width > d.len() - at {
+    if width > d.len().wrapping_sub(at) {
         return 0;
     }
-    let c = d[at + 1];
+    let c = d[at.wrapping_add(1)];
     let lo: u8 = if b == 224 {
         160
     } else if b == 240 {
@@ -169,10 +177,10 @@ pub(crate) fn match_utf8(d: &[u8], at: usize) -> usize {
     if c < lo || c > hi {
         return 0;
     }
-    if width >= 3 && (d[at + 2] & 192) != 128 {
+    if width >= 3 && (d[at.wrapping_add(2)] & 192) != 128 {
         return 0;
     }
-    if width == 4 && (d[at + 3] & 192) != 128 {
+    if width == 4 && (d[at.wrapping_add(3)] & 192) != 128 {
         return 0;
     }
     width
@@ -181,8 +189,8 @@ pub(crate) fn match_utf8(d: &[u8], at: usize) -> usize {
 /// Decode and classify the non-ASCII UTF-8 scalar at `d[at..]`; `width == 0` when ill-formed.
 pub(crate) fn match_wide_step(m: &Matcher, d: &[u8], at: usize) -> WideStep {
     let b0 = d[at];
-    if (194..=223).contains(&b0) && at + 1 < d.len() {
-        let b1 = d[at + 1];
+    if (194..=223).contains(&b0) && at.wrapping_add(1) < d.len() {
+        let b1 = d[at.wrapping_add(1)];
         if (b1 & 192) == 128 {
             if m.alphabet.pages.is_empty() {
                 return WideStep {
@@ -209,7 +217,7 @@ pub(crate) fn match_wide_step(m: &Matcher, d: &[u8], at: usize) -> WideStep {
                 cls: m.alphabet.cells[0] as usize,
             };
         }
-        let sc = 0xdc00 + d[at] as usize;
+        let sc = (d[at] as usize).wrapping_add(0xdc00);
         return WideStep {
             width: 1,
             cls: m.alphabet.cells[((m.alphabet.pages[sc >> 8] as usize) << 8) | (sc & 255)]
@@ -223,16 +231,16 @@ pub(crate) fn match_wide_step(m: &Matcher, d: &[u8], at: usize) -> WideStep {
         };
     }
     let b = d[at];
-    let c1 = (d[at + 1] & 63) as usize;
+    let c1 = (d[at.wrapping_add(1)] & 63) as usize;
     let sc: usize = if width == 2 {
         (((b & 31) as usize) << 6) | c1
     } else if width == 3 {
-        (((b & 15) as usize) << 12) | (c1 << 6) | (d[at + 2] & 63) as usize
+        (((b & 15) as usize) << 12) | (c1 << 6) | (d[at.wrapping_add(2)] & 63) as usize
     } else {
         (((b & 7) as usize) << 18)
             | (c1 << 12)
-            | (((d[at + 2] & 63) as usize) << 6)
-            | (d[at + 3] & 63) as usize
+            | (((d[at.wrapping_add(2)] & 63) as usize) << 6)
+            | (d[at.wrapping_add(3)] & 63) as usize
     };
     WideStep {
         width,
@@ -279,41 +287,43 @@ pub(crate) fn dead_tail_record(
         return;
     }
     let stride_shift = ck_shift as usize & 31;
-    let stride_mask = (1 << stride_shift) - 1;
+    let stride_mask = 1usize.wrapping_shl(stride_shift as u32).wrapping_sub(1);
     let shift = m.fwd.shift as u32 & 31;
     let init: usize = if m.word_start != 1 && match_prev_word_bytes(m, d, lo) {
         m.word_start
     } else {
         1
     };
-    let mut st = ((init as u32) << shift) & STATE_MASK;
+    let mut st = ((init as u32).wrapping_shl(shift as u32)) & STATE_MASK;
     let mut p = lo;
     while p < d.len() {
         if p >= best && (p & stride_mask) == 0 {
-            let p_key = p >> stride_shift;
+            let p_key = p.wrapping_shr(stride_shift as u32);
             if st < DEAD_CK_ST_LIMIT && p_key < DEAD_CK_POS_LIMIT {
-                dead_ck[p_key & DEAD_CK_MASK] = ((p_key + 1) << DEAD_CK_ST_BITS) | st as usize;
+                dead_ck[p_key & DEAD_CK_MASK] =
+                    (p_key.wrapping_add(1) << DEAD_CK_ST_BITS) | st as usize;
             }
         }
         let b = d[p];
         if b < 128 {
-            let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+            let e =
+                trans[((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
             if e == 0 {
                 return;
             }
             st = e & STATE_MASK;
-            p += 1;
+            p = p.wrapping_add(1);
         } else {
             let ws = match_wide_step(m, d, p);
             if ws.width == 0 {
                 return;
             }
-            let e = trans[(st as usize + ws.cls) & tmask];
+            let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
             if e == 0 {
                 return;
             }
             st = e & STATE_MASK;
-            p += ws.width;
+            p = p.wrapping_add(ws.width);
         }
     }
 }
@@ -360,10 +370,10 @@ pub(crate) fn str_fwd_longest_cached(
             let mut dst = init << 8;
             let mut dp = lo;
             while dp < d.len() {
-                let e = dtrans[(dst + d[dp] as usize) & dmask] as u32;
+                let e = dtrans[dst.wrapping_add(d[dp] as usize) & dmask] as u32;
                 if e < DPURE_MATCH_BIT {
                     dst = e as usize;
-                    dp += 1;
+                    dp = dp.wrapping_add(1);
                     continue;
                 }
                 if e >= DDEAD_U32 {
@@ -385,7 +395,7 @@ pub(crate) fn str_fwd_longest_cached(
                     continue;
                 }
                 dst = (e & DSTATE_MASK) as usize;
-                dp += 1;
+                dp = dp.wrapping_add(1);
                 if (e & DPURE_MATCH_BIT) != 0
                     || match_accept(m, accepts[(dst >> 8) & amask], dst >> 8, false, d, dp)
                 {
@@ -393,7 +403,7 @@ pub(crate) fn str_fwd_longest_cached(
                 }
             }
             if let Some(hi) = best {
-                if dp - hi >= DEAD_CK_TRIGGER {
+                if dp.wrapping_sub(hi) >= DEAD_CK_TRIGGER {
                     *saw_dead = true;
                 }
                 return FwdStep::Match(hi);
@@ -401,17 +411,17 @@ pub(crate) fn str_fwd_longest_cached(
             return FwdStep::NoMatch;
         }
     }
-    let mut st = ((init as u32) << shift) & STATE_MASK;
+    let mut st = ((init as u32).wrapping_shl(shift as u32)) & STATE_MASK;
     let mut p = lo;
     if dead_ck.len() == DEAD_CK_SLOTS {
         let stride_shift = ck_shift as usize & 31;
-        let stride = 1 << stride_shift;
-        let stride_mask = stride - 1;
+        let stride = 1usize.wrapping_shl(stride_shift as u32);
+        let stride_mask = stride.wrapping_sub(1);
         while p < d.len() {
             if (p & stride_mask) == 0 {
-                let p_key = p >> stride_shift;
+                let p_key = p.wrapping_shr(stride_shift as u32);
                 if st < DEAD_CK_ST_LIMIT && p_key < DEAD_CK_POS_LIMIT {
-                    let want = ((p_key + 1) << DEAD_CK_ST_BITS) | st as usize;
+                    let want = (p_key.wrapping_add(1) << DEAD_CK_ST_BITS) | st as usize;
                     if dead_ck[p_key & DEAD_CK_MASK] == want {
                         return fwd_step_of(best);
                     }
@@ -419,11 +429,12 @@ pub(crate) fn str_fwd_longest_cached(
             }
             let b = d[p];
             if b < 128 {
-                let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+                let e = trans
+                    [((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
                 if e == 0 {
                     break;
                 }
-                p += 1;
+                p = p.wrapping_add(1);
                 if e < PURE_MATCH_BIT {
                     st = e;
                     continue;
@@ -432,8 +443,8 @@ pub(crate) fn str_fwd_longest_cached(
                 if (e & PURE_MATCH_BIT) != 0
                     || match_accept(
                         m,
-                        accepts[(st >> shift) as usize & amask],
-                        (st >> shift) as usize,
+                        accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                        st.wrapping_shr(shift as u32) as usize,
                         false,
                         d,
                         p,
@@ -446,18 +457,18 @@ pub(crate) fn str_fwd_longest_cached(
                 if ws.width == 0 {
                     break;
                 }
-                let e = trans[(st as usize + ws.cls) & tmask];
+                let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
                 if e == 0 {
                     break;
                 }
                 st = e & STATE_MASK;
-                p += ws.width;
+                p = p.wrapping_add(ws.width);
                 if e >= PURE_MATCH_BIT
                     && ((e & PURE_MATCH_BIT) != 0
                         || match_accept(
                             m,
-                            accepts[(st >> shift) as usize & amask],
-                            (st >> shift) as usize,
+                            accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                            st.wrapping_shr(shift as u32) as usize,
                             false,
                             d,
                             p,
@@ -473,7 +484,7 @@ pub(crate) fn str_fwd_longest_cached(
             DEAD_CK_TRIGGER
         };
         if let Some(hi) = best {
-            if p - hi >= rec_thresh {
+            if p.wrapping_sub(hi) >= rec_thresh {
                 *saw_dead = true;
             }
             return FwdStep::Match(hi);
@@ -483,11 +494,12 @@ pub(crate) fn str_fwd_longest_cached(
     while p < d.len() {
         let b = d[p];
         if b < 128 {
-            let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+            let e =
+                trans[((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
             if e == 0 {
                 break;
             }
-            p += 1;
+            p = p.wrapping_add(1);
             if e < PURE_MATCH_BIT {
                 st = e;
                 continue;
@@ -496,8 +508,8 @@ pub(crate) fn str_fwd_longest_cached(
             if (e & PURE_MATCH_BIT) != 0
                 || match_accept(
                     m,
-                    accepts[(st >> shift) as usize & amask],
-                    (st >> shift) as usize,
+                    accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                    st.wrapping_shr(shift as u32) as usize,
                     false,
                     d,
                     p,
@@ -510,18 +522,18 @@ pub(crate) fn str_fwd_longest_cached(
             if ws.width == 0 {
                 break;
             }
-            let e = trans[(st as usize + ws.cls) & tmask];
+            let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
             if e == 0 {
                 break;
             }
             st = e & STATE_MASK;
-            p += ws.width;
+            p = p.wrapping_add(ws.width);
             if e >= PURE_MATCH_BIT
                 && ((e & PURE_MATCH_BIT) != 0
                     || match_accept(
                         m,
-                        accepts[(st >> shift) as usize & amask],
-                        (st >> shift) as usize,
+                        accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                        st.wrapping_shr(shift as u32) as usize,
                         false,
                         d,
                         p,
@@ -532,7 +544,7 @@ pub(crate) fn str_fwd_longest_cached(
         }
     }
     if let Some(hi) = best {
-        if p - hi >= DEAD_CK_TRIGGER {
+        if p.wrapping_sub(hi) >= DEAD_CK_TRIGGER {
             *saw_dead = true;
         }
         return FwdStep::Match(hi);
@@ -562,11 +574,11 @@ pub(crate) fn teddy_pf_verify_fwd(m: &Matcher, d: &[u8], cand: usize) -> FwdStep
         let mut st = init << 8;
         let mut p = cand;
         while p < d.len() {
-            let e = dtrans[(st + d[p] as usize) & dmask] as u32;
+            let e = dtrans[st.wrapping_add(d[p] as usize) & dmask] as u32;
             if e < DPURE_MATCH_BIT {
                 st = e as usize;
-                p += 1;
-                if p - spec_base >= 256 {
+                p = p.wrapping_add(1);
+                if p.wrapping_sub(spec_base) >= 256 {
                     return FwdStep::Overflow;
                 }
                 continue;
@@ -587,19 +599,19 @@ pub(crate) fn teddy_pf_verify_fwd(m: &Matcher, d: &[u8], cand: usize) -> FwdStep
                 {
                     best = Some(p);
                     spec_base = p;
-                } else if p - spec_base >= 256 {
+                } else if p.wrapping_sub(spec_base) >= 256 {
                     return FwdStep::Overflow;
                 }
                 continue;
             }
             st = (e & DSTATE_MASK) as usize;
-            p += 1;
+            p = p.wrapping_add(1);
             if (e & DPURE_MATCH_BIT) != 0
                 || match_accept(m, accepts[(st >> 8) & amask], st >> 8, false, d, p)
             {
                 best = Some(p);
                 spec_base = p;
-            } else if p - spec_base >= 256 {
+            } else if p.wrapping_sub(spec_base) >= 256 {
                 return FwdStep::Overflow;
             }
         }
@@ -611,19 +623,20 @@ pub(crate) fn teddy_pf_verify_fwd(m: &Matcher, d: &[u8], cand: usize) -> FwdStep
         return FwdStep::Overflow;
     }
     let shift = m.fwd.shift as u32 & 31;
-    let mut st = ((init as u32) << shift) & STATE_MASK;
+    let mut st = ((init as u32).wrapping_shl(shift as u32)) & STATE_MASK;
     let mut p = cand;
     while p < d.len() {
         let b = d[p];
         if b < 128 {
-            let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+            let e =
+                trans[((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
             if e == 0 {
                 break;
             }
-            p += 1;
+            p = p.wrapping_add(1);
             if e < PURE_MATCH_BIT {
                 st = e;
-                if p - spec_base >= 256 {
+                if p.wrapping_sub(spec_base) >= 256 {
                     return FwdStep::Overflow;
                 }
                 continue;
@@ -632,8 +645,8 @@ pub(crate) fn teddy_pf_verify_fwd(m: &Matcher, d: &[u8], cand: usize) -> FwdStep
             if (e & PURE_MATCH_BIT) != 0
                 || match_accept(
                     m,
-                    accepts[(st >> shift) as usize & amask],
-                    (st >> shift) as usize,
+                    accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                    st.wrapping_shr(shift as u32) as usize,
                     false,
                     d,
                     p,
@@ -641,7 +654,7 @@ pub(crate) fn teddy_pf_verify_fwd(m: &Matcher, d: &[u8], cand: usize) -> FwdStep
             {
                 best = Some(p);
                 spec_base = p;
-            } else if p - spec_base >= 256 {
+            } else if p.wrapping_sub(spec_base) >= 256 {
                 return FwdStep::Overflow;
             }
         } else {
@@ -649,18 +662,18 @@ pub(crate) fn teddy_pf_verify_fwd(m: &Matcher, d: &[u8], cand: usize) -> FwdStep
             if ws.width == 0 {
                 break;
             }
-            let e = trans[(st as usize + ws.cls) & tmask];
+            let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
             if e == 0 {
                 break;
             }
             st = e & STATE_MASK;
-            p += ws.width;
+            p = p.wrapping_add(ws.width);
             if e >= PURE_MATCH_BIT
                 && ((e & PURE_MATCH_BIT) != 0
                     || match_accept(
                         m,
-                        accepts[(st >> shift) as usize & amask],
-                        (st >> shift) as usize,
+                        accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                        st.wrapping_shr(shift as u32) as usize,
                         false,
                         d,
                         p,
@@ -668,7 +681,7 @@ pub(crate) fn teddy_pf_verify_fwd(m: &Matcher, d: &[u8], cand: usize) -> FwdStep
             {
                 best = Some(p);
                 spec_base = p;
-            } else if p - spec_base >= 256 {
+            } else if p.wrapping_sub(spec_base) >= 256 {
                 return FwdStep::Overflow;
             }
         }
@@ -710,10 +723,10 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
             let mut dst = init << 8;
             let mut dp = lo;
             while dp < d.len() {
-                let e = dtrans[(dst + d[dp] as usize) & dmask] as u32;
+                let e = dtrans[dst.wrapping_add(d[dp] as usize) & dmask] as u32;
                 if e < DPURE_MATCH_BIT {
                     dst = e as usize;
-                    dp += 1;
+                    dp = dp.wrapping_add(1);
                     continue;
                 }
                 if e >= DDEAD_U32 {
@@ -735,7 +748,7 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
                     continue;
                 }
                 dst = (e & DSTATE_MASK) as usize;
-                dp += 1;
+                dp = dp.wrapping_add(1);
                 if (e & DPURE_MATCH_BIT) != 0
                     || match_accept(m, accepts[(dst >> 8) & amask], dst >> 8, false, d, dp)
                 {
@@ -745,17 +758,18 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
             return fwd_step_of(best);
         }
     }
-    let mut st = ((init as u32) << shift) & STATE_MASK;
+    let mut st = ((init as u32).wrapping_shl(shift as u32)) & STATE_MASK;
     let mut p = lo;
     if budget == usize::MAX {
         while p < d.len() {
             let b = d[p];
             if b < 128 {
-                let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+                let e = trans
+                    [((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
                 if e == 0 {
                     break;
                 }
-                p += 1;
+                p = p.wrapping_add(1);
                 if e < PURE_MATCH_BIT {
                     st = e;
                     continue;
@@ -764,8 +778,8 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
                 if (e & PURE_MATCH_BIT) != 0
                     || match_accept(
                         m,
-                        accepts[(st >> shift) as usize & amask],
-                        (st >> shift) as usize,
+                        accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                        st.wrapping_shr(shift as u32) as usize,
                         false,
                         d,
                         p,
@@ -778,18 +792,18 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
                 if ws.width == 0 {
                     break;
                 }
-                let e = trans[(st as usize + ws.cls) & tmask];
+                let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
                 if e == 0 {
                     break;
                 }
                 st = e & STATE_MASK;
-                p += ws.width;
+                p = p.wrapping_add(ws.width);
                 if e >= PURE_MATCH_BIT
                     && ((e & PURE_MATCH_BIT) != 0
                         || match_accept(
                             m,
-                            accepts[(st >> shift) as usize & amask],
-                            (st >> shift) as usize,
+                            accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                            st.wrapping_shr(shift as u32) as usize,
                             false,
                             d,
                             p,
@@ -806,14 +820,15 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
         if best.is_none() && steps >= budget {
             return FwdStep::Overflow;
         }
-        steps += 1;
+        steps = steps.wrapping_add(1);
         let b = d[p];
         if b < 128 {
-            let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+            let e =
+                trans[((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
             if e == 0 {
                 break;
             }
-            p += 1;
+            p = p.wrapping_add(1);
             if e < PURE_MATCH_BIT {
                 st = e;
                 continue;
@@ -822,8 +837,8 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
             if (e & PURE_MATCH_BIT) != 0
                 || match_accept(
                     m,
-                    accepts[(st >> shift) as usize & amask],
-                    (st >> shift) as usize,
+                    accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                    st.wrapping_shr(shift as u32) as usize,
                     false,
                     d,
                     p,
@@ -836,18 +851,18 @@ pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: usize, budget: usize) -
             if ws.width == 0 {
                 break;
             }
-            let e = trans[(st as usize + ws.cls) & tmask];
+            let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
             if e == 0 {
                 break;
             }
             st = e & STATE_MASK;
-            p += ws.width;
+            p = p.wrapping_add(ws.width);
             if e >= PURE_MATCH_BIT
                 && ((e & PURE_MATCH_BIT) != 0
                     || match_accept(
                         m,
-                        accepts[(st >> shift) as usize & amask],
-                        (st >> shift) as usize,
+                        accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                        st.wrapping_shr(shift as u32) as usize,
                         false,
                         d,
                         p,
@@ -1064,15 +1079,15 @@ pub(crate) fn bytes_search_slow_with(
     let mut at = from;
     while at < d.len() {
         if idle_ok && hit.is_none() && count == 0 {
-            while use_nib && d.len() - at >= 32 {
+            while use_nib && d.len().wrapping_sub(at) >= 32 {
                 let v = U8x32::load(d, at);
                 let pm =
                     (!((lv.swizzle(v & m0f) & hv.swizzle(v >> sh4)) | (v & wbv)).eq(z)).bitmask();
                 if pm != 0 {
-                    at += (pm as usize).trailing_zeros() as usize;
+                    at = at.wrapping_add((pm as usize).trailing_zeros() as usize);
                     break;
                 }
-                at += 32;
+                at = at.wrapping_add(32);
             }
             if at >= d.len() {
                 break;
@@ -1081,18 +1096,18 @@ pub(crate) fn bytes_search_slow_with(
             if use_ft && b0 < 128 {
                 let e0 = first128[b0 as usize];
                 if e0 == 0 {
-                    at += 1;
+                    at = at.wrapping_add(1);
                     continue;
                 }
                 let mut s1 = e0 & STATE_MASK;
                 let mut lo1 = at;
-                at += 1;
+                at = at.wrapping_add(1);
                 if e0 >= PURE_MATCH_BIT
                     && ((e0 & PURE_MATCH_BIT) != 0
                         || match_accept(
                             m,
-                            acc_sl[(s1 >> fshift) as usize],
-                            (s1 >> fshift) as usize,
+                            acc_sl[s1.wrapping_shr(fshift as u32) as usize],
+                            s1.wrapping_shr(fshift as u32) as usize,
                             false,
                             d,
                             at,
@@ -1100,7 +1115,7 @@ pub(crate) fn bytes_search_slow_with(
                 {
                     hit = Some(Span { lo: lo1, hi: at });
                     live[0] = LiveStart {
-                        state: (s1 >> fshift) as usize,
+                        state: s1.wrapping_shr(fshift as u32) as usize,
                         lo: lo1,
                     };
                     count = 1;
@@ -1115,7 +1130,7 @@ pub(crate) fn bytes_search_slow_with(
                     }
                     let c1 = m.alphabet.ascii[b1 as usize] as usize;
                     let fe = first128[b1 as usize];
-                    let e1 = ftrans[(s1 as usize + c1) & fmask];
+                    let e1 = ftrans[((s1 as usize).wrapping_add(c1)) & fmask];
                     let n1 = e1 & STATE_MASK;
                     let nf = fe & STATE_MASK;
                     let mut r1: u32 = 0;
@@ -1136,7 +1151,7 @@ pub(crate) fn bytes_search_slow_with(
                             l1 = at;
                         }
                     } else {
-                        let e2 = ftrans[(s2 as usize + c1) & fmask];
+                        let e2 = ftrans[((s2 as usize).wrapping_add(c1)) & fmask];
                         let n2 = e2 & STATE_MASK;
                         tags |= e2;
                         if n1 != 0 {
@@ -1164,7 +1179,7 @@ pub(crate) fn bytes_search_slow_with(
                             }
                         }
                     }
-                    at += 1;
+                    at = at.wrapping_add(1);
                     s1 = r1;
                     lo1 = l1;
                     s2 = r2;
@@ -1173,14 +1188,14 @@ pub(crate) fn bytes_search_slow_with(
                         break;
                     }
                     if tags >= PURE_MATCH_BIT {
-                        let u1 = (s1 >> fshift) as usize;
+                        let u1 = s1.wrapping_shr(fshift as u32) as usize;
                         if acc_sl[u1] != 0 && match_accept(m, acc_sl[u1], u1, false, d, at) {
                             hit = Some(Span { lo: lo1, hi: at });
                             s2 = 0;
                             break;
                         }
                         if s2 != 0 {
-                            let u2 = (s2 >> fshift) as usize;
+                            let u2 = s2.wrapping_shr(fshift as u32) as usize;
                             if acc_sl[u2] != 0 && match_accept(m, acc_sl[u2], u2, false, d, at) {
                                 hit = Some(Span { lo: lo2, hi: at });
                                 break;
@@ -1190,13 +1205,13 @@ pub(crate) fn bytes_search_slow_with(
                 }
                 if s1 != 0 {
                     live[0] = LiveStart {
-                        state: (s1 >> fshift) as usize,
+                        state: s1.wrapping_shr(fshift as u32) as usize,
                         lo: lo1,
                     };
                     count = 1;
                     if s2 != 0 {
                         live[1] = LiveStart {
-                            state: (s2 >> fshift) as usize,
+                            state: s2.wrapping_shr(fshift as u32) as usize,
                             lo: lo2,
                         };
                         count = 2;
@@ -1204,9 +1219,10 @@ pub(crate) fn bytes_search_slow_with(
                 }
                 continue;
             } else if b0 < 128 {
-                let mut s1 = next_sl[stride + m.alphabet.ascii[b0 as usize] as usize] as usize;
+                let mut s1 =
+                    next_sl[stride.wrapping_add(m.alphabet.ascii[b0 as usize] as usize)] as usize;
                 let mut lo1 = at;
-                at += 1;
+                at = at.wrapping_add(1);
                 while s1 != 0 {
                     if acc_sl[s1] != 0 && match_accept(m, acc_sl[s1], s1, false, d, at) {
                         hit = Some(Span { lo: lo1, hi: at });
@@ -1216,19 +1232,19 @@ pub(crate) fn bytes_search_slow_with(
                         break;
                     }
                     let c1 = m.alphabet.ascii[d[at] as usize] as usize;
-                    let ns = next_sl[s1 * stride + c1] as usize;
-                    let fs = next_sl[stride + c1] as usize;
+                    let ns = next_sl[s1.wrapping_mul(stride).wrapping_add(c1)] as usize;
+                    let fs = next_sl[stride.wrapping_add(c1)] as usize;
                     if fs != 0 && ns != 0 && fs != ns {
                         break;
                     }
-                    at += 1;
+                    at = at.wrapping_add(1);
                     if ns == 0 {
                         if fs == 0 {
                             s1 = 0;
                             break;
                         }
                         s1 = fs;
-                        lo1 = at - 1;
+                        lo1 = at.wrapping_sub(1);
                     } else {
                         s1 = ns;
                     }
@@ -1259,12 +1275,12 @@ pub(crate) fn bytes_search_slow_with(
                 return hit;
             }
             count = 0;
-            at += 1;
+            at = at.wrapping_add(1);
             prev_w = m.ill_prev_word || (m.word_uni && match_prev_word_bytes(m, d, at));
             continue;
         }
         if fresh {
-            if ((m.accepts[init] >> step.cls) & 1) != 0 {
+            if (m.accepts[init].wrapping_shr(step.cls as u32) & 1) != 0 {
                 hit = Some(Span { lo: at, hi: at });
             }
             // One entry per non-dead state leaves one spare row for a new start.
@@ -1272,20 +1288,20 @@ pub(crate) fn bytes_search_slow_with(
                 state: init,
                 lo: at,
             };
-            count += 1;
+            count = count.wrapping_add(1);
         }
-        at += step.width;
+        at = at.wrapping_add(step.width);
         let mut kept: usize = 0;
         for i in 0..count {
             let item = live[i];
-            let state = next_sl[item.state * stride + step.cls] as usize;
-            let stamp = seen_base + at;
+            let state = next_sl[item.state.wrapping_mul(stride).wrapping_add(step.cls)] as usize;
+            let stamp = seen_base.wrapping_add(at);
             if state == 0 || seen[state] == stamp {
                 continue;
             }
             seen[state] = stamp;
             live[kept] = LiveStart { state, lo: item.lo };
-            kept += 1;
+            kept = kept.wrapping_add(1);
             let acc = acc_sl[state];
             if acc != 0 && match_accept(m, acc, state, false, d, at) {
                 hit = Some(Span {
@@ -1300,11 +1316,11 @@ pub(crate) fn bytes_search_slow_with(
         if count == 0 && (m.anchored || hit.is_some()) {
             return hit;
         }
-        prev_w = m.word_start != 1 && ((m.word_mask >> step.cls) & 1) != 0;
+        prev_w = m.word_start != 1 && (m.word_mask.wrapping_shr(step.cls as u32) & 1) != 0;
     }
     if hit.is_none() && (!m.anchored || d.is_empty()) {
         let init: usize = if prev_w { m.word_start } else { 1 };
-        if ((m.accepts[init] >> m.stride) & 1) != 0 {
+        if (m.accepts[init].wrapping_shr(m.stride as u32) & 1) != 0 {
             return Some(Span {
                 lo: d.len(),
                 hi: d.len(),
@@ -1327,22 +1343,23 @@ pub(crate) fn find_all_slow_into(m: &Matcher, d: &[u8], byte_step: bool, out: &m
     if m.word_start == 1 && states > 1 && m.accepts[1] == 0 && m.stride > 0 && d.len() >= 64 {
         let ft_len = m.fwd.trans.len();
         let fsh = (m.fwd.shift & 31) as usize;
-        use_f128 = ft_len > 0 && (ft_len & (ft_len - 1)) == 0;
+        use_f128 = ft_len > 0 && (ft_len & ft_len.wrapping_sub(1)) == 0;
         let mut esc: usize = 0;
         for b in 0..128 {
             let c = m.alphabet.ascii[b] as usize;
             if use_f128 {
-                first128[b] = m.fwd.trans[((1 << fsh) + c) & (ft_len - 1)];
+                first128[b] = m.fwd.trans
+                    [(1usize.wrapping_shl(fsh as u32).wrapping_add(c)) & ft_len.wrapping_sub(1)];
             }
-            if m.next[m.stride + c] != 0 {
+            if m.next[m.stride.wrapping_add(c)] != 0 {
                 ascii_nib_add(&mut nib_lo, b as u8);
-                esc += 1;
+                esc = esc.wrapping_add(1);
             }
         }
         if !m.alphabet.pages.is_empty()
             || m.alphabet.cells.len() != 1
             || ((m.alphabet.cells[0] as usize) < m.stride
-                && m.next[m.stride + m.alphabet.cells[0] as usize] != 0)
+                && m.next[m.stride.wrapping_add(m.alphabet.cells[0] as usize)] != 0)
         {
             wb = 128;
         }
@@ -1353,10 +1370,10 @@ pub(crate) fn find_all_slow_into(m: &Matcher, d: &[u8], byte_step: bool, out: &m
     let mut at: usize = 0;
     let mut seen_base: usize = 1;
     let mut last_end: Option<usize> = None;
-    let span_w = d.len() + 1;
+    let span_w = d.len().wrapping_add(1);
     while at <= d.len() {
         let start: usize = if bs { at } else { align_utf8_ceil(d, at) };
-        if d.len() - start < m.prog.min_bytes {
+        if d.len().wrapping_sub(start) < m.prog.min_bytes {
             break;
         }
         let fsl = if use_f128 {
@@ -1367,12 +1384,12 @@ pub(crate) fn find_all_slow_into(m: &Matcher, d: &[u8], byte_step: bool, out: &m
         let res = bytes_search_slow_with(
             m, d, start, seen_base, &mut live, &mut seen, use_nib, &nib_lo, wb, fsl,
         );
-        let rem_stamp = usize::MAX - seen_base;
-        if rem_stamp < span_w || rem_stamp - span_w < d.len() {
+        let rem_stamp = usize::MAX.wrapping_sub(seen_base);
+        if rem_stamp < span_w || rem_stamp.wrapping_sub(span_w) < d.len() {
             seen.fill(0);
             seen_base = 1;
         } else {
-            seen_base += span_w;
+            seen_base = seen_base.wrapping_add(span_w);
         }
         match res {
             Some(sp) => {

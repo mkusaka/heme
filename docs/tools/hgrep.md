@@ -113,9 +113,9 @@ language:
 
 - A `try` block is a closure that is called at once. A function that can fail in several ways returns an enum
   of those errors.
-- `requires` clauses are debug assertions, and overflow is checked only in debug builds. Functions that Blood
-  marks `@overflow(wrap)` use `wrapping_*` where a value is meant to wrap and plain arithmetic elsewhere, which
-  wraps in release builds.
+- `requires` clauses are assertions in every build, and release builds of this crate and `heme-regex` check for
+  overflow (`Cargo.toml` in the root), as Blood does. In functions that Blood marks `@overflow(wrap)`, `+`, `-`,
+  `*` and shifts by a variable are `wrapping_*`, so they never stop there either.
 - `sys.rs` records before `main` whether `SIGPIPE` was ignored and whether stdout was closed, since Rust's
   runtime changes both. A closed pipe then ends the process by signal, and a closed stdout stays an error.
 
@@ -159,13 +159,13 @@ Parts that differ:
 - `verify.property` runs its trials without shrinking a failure.
 - Checks behind `target_os() == 2` are kept but only apply to Windows.
 
-`tests/cli.rs` has 17 more tests on the built program for what the others cannot see: terminals, signals,
+`tests/cli.rs` has 19 more tests on the built program for what the others cannot see: terminals, signals,
 closed descriptors, file times, and equal output for every thread count. With `HEME_BLOOD_BIN` set it also
 compares 150 random searches with bgrep.
 
 ## Verification
 
-- 1,418 conformance cases against the pinned binary, all equal: every option, the regex dialects, ignore rules,
+- 1,425 conformance cases against the pinned binary, all equal: every option, the regex dialects, ignore rules,
   NUL bytes, encodings, compressed input, configuration and argument errors.
 - About 30,000 random searches with random patterns, flags, ignore trees and data gave bgrep's result, partly
   with overflow checks on.

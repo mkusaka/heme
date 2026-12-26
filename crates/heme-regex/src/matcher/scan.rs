@@ -14,7 +14,7 @@ pub(crate) use loops::*;
 #[inline]
 pub(crate) fn inv_allows(inv: &[usize], st: usize) -> bool {
     let w = st >> 6;
-    w < inv.len() && ((inv[w] >> (st & 63)) & 1) != 0
+    w < inv.len() && ((inv[w].wrapping_shr((st & 63) as u32)) & 1) != 0
 }
 
 /// Outcome of one unanchored flat-DFA transition step.
@@ -68,7 +68,7 @@ pub(crate) fn un_bad_table(is_bool: bool) -> FwdStep {
 #[inline(always)]
 pub(crate) fn un_start_word(m: &Matcher, accepts: &[usize], shift: u32, start: u32) -> u32 {
     if m.word_mask != 0 && accepts.len() > 2 {
-        (2 << shift) & STATE_MASK
+        2u32.wrapping_shl(shift as u32) & STATE_MASK
     } else {
         start
     }
@@ -142,7 +142,7 @@ pub(crate) fn un_eof_accepts(
     state_idx: usize,
     amask: usize,
 ) -> bool {
-    (accepts[state_idx & amask] & (1 << (m.stride & 63))) != 0
+    (accepts[state_idx & amask] & (1usize.wrapping_shl((m.stride & 63) as u32))) != 0
 }
 
 #[inline(always)]
@@ -164,16 +164,16 @@ pub(crate) fn un_eof_step(
 /// 16B scalar lead-in followed by 64B AVX2 `skip_range` for `SkipKind.Range` scanners.
 #[inline(always)]
 pub(crate) fn un_range_hit(d: &[u8], i: usize, lo: u8, span: u8) -> usize {
-    let mut p = i + 1;
-    if d.len() - p >= 32 {
+    let mut p = i.wrapping_add(1);
+    if d.len().wrapping_sub(p) >= 32 {
         let pm = (U8x32::load(d, p) - U8x32::splat(lo)).le(span).bitmask();
         if pm != 0 {
-            return p + (pm as usize).trailing_zeros() as usize;
+            return p.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        return skip_range(d, p + 32, lo, span);
+        return skip_range(d, p.wrapping_add(32), lo, span);
     }
     while p < d.len() && d[p].wrapping_sub(lo) > span {
-        p += 1;
+        p = p.wrapping_add(1);
     }
     p
 }
@@ -188,16 +188,24 @@ pub(crate) fn un_lead_exact_hit(
     o2: usize,
     c2: u8,
 ) -> usize {
-    debug_assert!(i <= d.len() && lit.len() >= 2 && o1 < lit.len() && o2 < lit.len());
-    let rem = d.len() - i;
+    assert!(i <= d.len() && lit.len() >= 2 && o1 < lit.len() && o2 < lit.len());
+    let rem = d.len().wrapping_sub(i);
     if rem < lit.len() {
         d.len()
-    } else if d[i + o1] == c1 && d[i + o2] == c2 && lead_exact_eq(d, i, lit) {
+    } else if d[i.wrapping_add(o1)] == c1 && d[i.wrapping_add(o2)] == c2 && lead_exact_eq(d, i, lit)
+    {
         i
-    } else if rem - lit.len() >= 64 {
-        find_exact_rare_simd(d, i + 1, lit, o1, c1, o2, c2)
+    } else if rem.wrapping_sub(lit.len()) >= 64 {
+        find_exact_rare_simd(d, i.wrapping_add(1), lit, o1, c1, o2, c2)
     } else {
-        lead_exact_hit(d, i + 1, lit, lit[0], lit[1], lit[lit.len() - 1])
+        lead_exact_hit(
+            d,
+            i.wrapping_add(1),
+            lit,
+            lit[0],
+            lit[1],
+            lit[lit.len().wrapping_sub(1)],
+        )
     }
 }
 
@@ -216,12 +224,12 @@ pub(crate) fn match_un_direct_wide(
         let pw = if m.ill_prev_word {
             true
         } else if m.word_uni {
-            match_prev_word_bytes(m, d, i + 1)
+            match_prev_word_bytes(m, d, i.wrapping_add(1))
         } else {
             false
         };
         let ridx: usize = if pw && two_starts { 2 } else { 1 };
-        let ni = i + 1;
+        let ni = i.wrapping_add(1);
         if accepts[ridx & amask] != 0 && match_accept(m, accepts[ridx & amask], ridx, true, d, ni) {
             return UnWideStep::Matched(ni);
         }
@@ -237,13 +245,13 @@ pub(crate) fn match_un_direct_wide(
         return UnWideStep::Dead;
     }
     let shift = m.un.shift as u32 & 31;
-    let we = trans[((s_idx << shift as usize) + ws.cls) & tmask];
+    let we = trans[((s_idx.wrapping_shl((shift as usize) as u32)).wrapping_add(ws.cls)) & tmask];
     if we == 0 {
         return UnWideStep::Dead;
     }
-    let nidx = ((we & STATE_MASK) >> shift) as usize;
+    let nidx = ((we & STATE_MASK).wrapping_shr(shift as u32)) as usize;
     let ns = nidx << 8;
-    let ni = i + ws.width;
+    let ni = i.wrapping_add(ws.width);
     let idle_lim: usize = if two_starts { 512 } else { 256 };
     let nw: usize = if ns <= idle_lim { ni } else { win_lo };
     if we >= PURE_MATCH_BIT
@@ -279,13 +287,13 @@ pub(crate) fn match_un_wide(
         let pw = if m.ill_prev_word {
             true
         } else if m.word_uni {
-            match_prev_word_bytes(m, d, i + 1)
+            match_prev_word_bytes(m, d, i.wrapping_add(1))
         } else {
             false
         };
         let rst: u32 = if pw { start_w } else { start };
         let ridx: usize = if pw && accepts.len() > 2 { 2 } else { 1 };
-        let ni = i + 1;
+        let ni = i.wrapping_add(1);
         if accepts[ridx] != 0 && match_accept(m, accepts[ridx], ridx, true, d, ni) {
             return UnWideStep::Matched(ni);
         }
@@ -295,18 +303,18 @@ pub(crate) fn match_un_wide(
             win_lo: ni,
         };
     }
-    let e = trans[(s as usize + ws.cls) & tmask];
+    let e = trans[((s as usize).wrapping_add(ws.cls)) & tmask];
     if e == 0 {
         return UnWideStep::Dead;
     }
     let ns = e & STATE_MASK;
-    let ni = i + ws.width;
+    let ni = i.wrapping_add(ws.width);
     let nw: usize = if track_win && ns <= start_w {
         ni
     } else {
         win_lo
     };
-    let idx = (ns >> shift) as usize;
+    let idx = ns.wrapping_shr(shift as u32) as usize;
     if e >= PURE_MATCH_BIT
         && ((e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[idx & amask], idx, true, d, ni))
     {
@@ -334,11 +342,11 @@ pub(crate) fn match_un_direct_step(
     i: &mut usize,
     win_lo: &mut usize,
 ) -> UnStep {
-    debug_assert!(*i < d.len());
-    let e = dtrans[(*s + d[*i] as usize) & dmask] as u32;
+    assert!(*i < d.len());
+    let e = dtrans[((*s).wrapping_add(d[*i] as usize)) & dmask] as u32;
     if e < DPURE_MATCH_BIT {
         *s = e as usize;
-        *i += 1;
+        *i = (*i).wrapping_add(1);
         if track_win && *s <= idle_lim {
             *win_lo = *i;
         }
@@ -366,7 +374,7 @@ pub(crate) fn match_un_direct_step(
         };
     }
     *s = (e & DSTATE_MASK) as usize;
-    *i += 1;
+    *i = (*i).wrapping_add(1);
     if track_win && *s <= idle_lim {
         *win_lo = *i;
     }
@@ -393,27 +401,27 @@ pub(crate) fn match_un_compact_step(
     i: &mut usize,
     win_lo: &mut usize,
 ) -> UnStep {
-    debug_assert!(*i < d.len());
+    assert!(*i < d.len());
     let b = d[*i];
     if b < 128 {
-        let e = trans[(*s as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+        let e = trans[((*s as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
         if e == 0 {
             return UnStep::Dead;
         }
         if e < PURE_MATCH_BIT {
             *s = e;
-            *i += 1;
+            *i = (*i).wrapping_add(1);
             if track_win && *s <= start_w {
                 *win_lo = *i;
             }
             return UnStep::Cont;
         }
         *s = e & STATE_MASK;
-        *i += 1;
+        *i = (*i).wrapping_add(1);
         if track_win && *s <= start_w {
             *win_lo = *i;
         }
-        let idx = (*s >> shift) as usize;
+        let idx = ((*s).wrapping_shr(shift as u32)) as usize;
         if (e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[idx & amask], idx, true, d, *i) {
             return UnStep::Matched(*win_lo);
         }
@@ -647,7 +655,7 @@ pub(crate) fn fwd64_prefilter(
     has_hit: &mut bool,
     next_hit: &mut usize,
 ) -> usize {
-    debug_assert!(at <= d.len());
+    assert!(at <= d.len());
     if let Some(td) = &m.teddy {
         return td.find_candidate_at(d, at);
     }
@@ -655,7 +663,7 @@ pub(crate) fn fwd64_prefilter(
         return td.find_candidate_at(d, at);
     }
     if use_inner {
-        if !*has_hit || at + min_b > *next_hit {
+        if !*has_hit || at.wrapping_add(min_b) > *next_hit {
             let hit = inner_find_hit(m.prog.inner, d, at);
             if hit >= d.len() {
                 return d.len();
@@ -670,7 +678,7 @@ pub(crate) fn fwd64_prefilter(
         return lead_next(m.prog.lead, m.prog.lead_lit.as_bytes(), d, at);
     }
     if use_skip && at < d.len() && !skip_hits_byte(m.prog.skip, d[at]) {
-        return skip_next(m.prog.skip, d, at + 1);
+        return skip_next(m.prog.skip, d, at.wrapping_add(1));
     }
     at
 }
@@ -764,14 +772,14 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
             cls = m.alphabet.ascii[b as usize] as usize;
             // Fast idle skip: no live thread, no empty match here, and init state goes dead.
             if live_mask == 0 && !has_wb && idle_acc_ok && !m.anchored {
-                let row1 = 1 << shift as usize;
-                let e0 = trans[(row1 + cls) & tmask];
+                let row1 = 1usize.wrapping_shl((shift as usize) as u32);
+                let e0 = trans[row1.wrapping_add(cls) & tmask];
                 if e0 == 0 {
-                    at += 1;
+                    at = at.wrapping_add(1);
                     continue;
                 }
-                let to0 = ((e0 & STATE_MASK) >> shift) as usize & 63;
-                let stop0 = at + 1;
+                let to0 = ((e0 & STATE_MASK).wrapping_shr(shift as u32)) as usize & 63;
+                let stop0 = at.wrapping_add(1);
                 if e0 >= PURE_MATCH_BIT
                     && ((e0 & PURE_MATCH_BIT) != 0
                         || match_accept(m, accepts[to0 & amask], to0, false, d, stop0))
@@ -782,7 +790,7 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
                     }
                 }
                 live[to0] = at;
-                live_mask = 1 << to0;
+                live_mask = 1usize.wrapping_shl(to0 as u32);
                 at = stop0;
                 continue;
             }
@@ -807,14 +815,14 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
             prev_w = if m.ill_prev_word {
                 true
             } else if m.word_uni {
-                match_prev_word_bytes(m, d, at + 1)
+                match_prev_word_bytes(m, d, at.wrapping_add(1))
             } else {
                 false
             };
-            at += 1;
+            at = at.wrapping_add(1);
             continue;
         }
-        if fresh && (accepts[init & amask] & (1 << (cls & 63))) != 0 {
+        if fresh && (accepts[init & amask] & (1usize.wrapping_shl((cls & 63) as u32))) != 0 {
             hit = better(hit, Span { lo: at, hi: at });
             if at < best {
                 best = at;
@@ -824,12 +832,12 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
         let mut lm = live_mask;
         while lm != 0 {
             let st = lm.trailing_zeros() as usize;
-            lm &= lm - 1;
+            lm &= lm.wrapping_sub(1);
             let lo = live[st];
-            let e = trans[((st << shift as usize) + cls) & tmask];
+            let e = trans[((st.wrapping_shl((shift as usize) as u32)).wrapping_add(cls)) & tmask];
             if e != 0 {
-                let to = ((e & STATE_MASK) >> shift) as usize & 63;
-                let bit = 1 << to;
+                let to = ((e & STATE_MASK).wrapping_shr(shift as u32)) as usize & 63;
+                let bit = 1usize.wrapping_shl(to as u32);
                 if (next_mask & bit) == 0 {
                     next[to] = lo;
                     next_mask |= bit;
@@ -839,10 +847,10 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
             }
         }
         if fresh {
-            let e = trans[((init << shift as usize) + cls) & tmask];
+            let e = trans[((init.wrapping_shl((shift as usize) as u32)).wrapping_add(cls)) & tmask];
             if e != 0 {
-                let to = ((e & STATE_MASK) >> shift) as usize & 63;
-                let bit = 1 << to;
+                let to = ((e & STATE_MASK).wrapping_shr(shift as u32)) as usize & 63;
+                let bit = 1usize.wrapping_shl(to as u32);
                 if (next_mask & bit) == 0 {
                     next[to] = at;
                     next_mask |= bit;
@@ -851,12 +859,12 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
                 }
             }
         }
-        let stop = at + width;
+        let stop = at.wrapping_add(width);
         let mut low = usize::MAX;
         let mut nm = next_mask;
         while nm != 0 {
             let st = nm.trailing_zeros() as usize;
-            nm &= nm - 1;
+            nm &= nm.wrapping_sub(1);
             let lo = next[st];
             live[st] = lo;
             if lo < low {
@@ -871,7 +879,7 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
             }
         }
         live_mask = next_mask;
-        prev_w = has_wb && ((m.word_mask >> cls) & 1) != 0;
+        prev_w = has_wb && (m.word_mask.wrapping_shr(cls as u32) & 1) != 0;
         if low > best {
             return hit;
         }
@@ -879,7 +887,7 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
     }
     if !m.anchored || (from == 0 && d.is_empty()) {
         let init_eof: usize = if prev_w { m.word_start } else { 1 };
-        if (accepts[init_eof & amask] & (1 << (m.stride & 63))) != 0 {
+        if (accepts[init_eof & amask] & (1usize.wrapping_shl((m.stride & 63) as u32))) != 0 {
             hit = better(
                 hit,
                 Span {
@@ -894,7 +902,7 @@ pub(crate) fn bytes_search_fwd64(m: &Matcher, d: &[u8], from: usize) -> Option<S
 
 #[inline]
 pub(crate) fn candidate_mask64(data: &[u8], at: usize, b: u8, fold: bool) -> usize {
-    debug_assert!(at <= data.len() && data.len() - at >= 64);
+    assert!(at <= data.len() && data.len().wrapping_sub(at) >= 64);
     if fold {
         mask64(data, at, b) | mask64(data, at, b.wrapping_sub(32))
     } else {
@@ -910,7 +918,7 @@ impl Matcher {
     /// `from..to` is answered below `to`, at or before one of its own bytes. The answer may be a false positive,
     /// never a false negative. Line-oriented callers can verify only the records owning these candidates.
     pub fn next_candidate(&self, data: &[u8], from: usize, to: usize) -> usize {
-        debug_assert!(from <= to && to <= data.len());
+        assert!(from <= to && to <= data.len());
         if from >= to {
             return to;
         }
@@ -931,10 +939,10 @@ impl Matcher {
             Prefilter::Byte { anchor, .. } => {
                 // The required byte sits at least `min_before` bytes inside the match and may sit at
                 // or past `to`, so scan to `data.len`: no hit proves no match starts in `from..to`.
-                if anchor.min_before > data.len() - from {
+                if anchor.min_before > data.len().wrapping_sub(from) {
                     return to;
                 }
-                let lo = from + anchor.min_before;
+                let lo = from.wrapping_add(anchor.min_before);
                 let hit: usize = if anchor.fold {
                     find_byte2(data, lo, data.len(), anchor.b, anchor.b.wrapping_sub(32))
                 } else {
@@ -943,7 +951,7 @@ impl Matcher {
                 if hit >= data.len() {
                     return to;
                 }
-                if hit < to { hit } else { to - 1 }
+                if hit < to { hit } else { to.wrapping_sub(1) }
             }
             Prefilter::Pair {
                 first,
@@ -954,22 +962,22 @@ impl Matcher {
             } => {
                 // Either partner may sit at or past `to` for a match starting inside `from..to`, so
                 // scan to `data.len` with `gap < data.len - at`.
-                if first.min_before > data.len() - from {
+                if first.min_before > data.len().wrapping_sub(from) {
                     return to;
                 }
-                let mut at = from + first.min_before;
-                while gap < data.len() - at {
-                    if data.len() - at - gap >= 64 {
+                let mut at = from.wrapping_add(first.min_before);
+                while gap < data.len().wrapping_sub(at) {
+                    if data.len().wrapping_sub(at).wrapping_sub(gap) >= 64 {
                         let hits = candidate_mask64(data, at, first.b, first.fold)
-                            & candidate_mask64(data, at + gap, b2, fold2);
+                            & candidate_mask64(data, at.wrapping_add(gap), b2, fold2);
                         if hits != 0 {
-                            let hit = at + hits.trailing_zeros() as usize;
-                            return if hit < to { hit } else { to - 1 };
+                            let hit = at.wrapping_add(hits.trailing_zeros() as usize);
+                            return if hit < to { hit } else { to.wrapping_sub(1) };
                         }
-                        at += 64;
+                        at = at.wrapping_add(64);
                     } else {
                         let b1 = data[at];
-                        let c2 = data[at + gap];
+                        let c2 = data[at.wrapping_add(gap)];
                         let ok1 = if first.fold {
                             (b1 | 32) == first.b
                         } else {
@@ -977,9 +985,9 @@ impl Matcher {
                         };
                         let ok2 = if fold2 { (c2 | 32) == b2 } else { c2 == b2 };
                         if ok1 && ok2 {
-                            return if at < to { at } else { to - 1 };
+                            return if at < to { at } else { to.wrapping_sub(1) };
                         }
-                        at += 1;
+                        at = at.wrapping_add(1);
                     }
                 }
                 to

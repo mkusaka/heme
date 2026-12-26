@@ -90,17 +90,19 @@ pub fn is_binary(data: &[u8]) -> bool {
 pub fn line_begin(data: &[u8], at: usize) -> usize {
     let mut i = at;
     while i >= 32 {
-        let base = i - 32;
+        let base = i.wrapping_sub(32);
         let pm = U8x32::load(data, base).eq(NL).bitmask();
         if pm != 0 {
-            return base + 32 - pm.leading_zeros() as usize;
+            return base
+                .wrapping_add(32)
+                .wrapping_sub(pm.leading_zeros() as usize);
         }
         i = base;
     }
     while i > 0 {
-        i -= 1;
+        i = i.wrapping_sub(1);
         if data[i] == NL {
-            return i + 1;
+            return i.wrapping_add(1);
         }
     }
     0

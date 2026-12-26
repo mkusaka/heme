@@ -2832,11 +2832,11 @@ pub(crate) fn ucd_sc_decode_u32(s: &str) -> Vec<u32> {
     while at < s.len() {
         let gap = ucd_var_u(s, &mut at);
         let span = ucd_var_u(s, &mut at);
-        let lo = prev + gap;
-        let hi = lo + span;
+        let lo = prev.wrapping_add(gap);
+        let hi = lo.wrapping_add(span);
         out.push(lo as u32);
         out.push(hi as u32);
-        prev = hi + 1;
+        prev = hi.wrapping_add(1);
     }
     out
 }
@@ -2863,15 +2863,15 @@ pub(crate) fn ucd_sc_contains_chk(
     while at < s.len() {
         let gap = ucd_var_u(s, &mut at);
         let span = ucd_var_u(s, &mut at);
-        let lo = prev + gap;
+        let lo = prev.wrapping_add(gap);
         if target < lo {
             return false;
         }
-        let hi = lo + span;
+        let hi = lo.wrapping_add(span);
         if target <= hi {
             return true;
         }
-        prev = hi + 1;
+        prev = hi.wrapping_add(1);
     }
     false
 }
@@ -2922,15 +2922,15 @@ pub(crate) fn ucd_sc_contains(s: &str, c: u32) -> bool {
     while at < s.len() {
         let gap = ucd_var_u(s, &mut at);
         let span = ucd_var_u(s, &mut at);
-        let lo = prev + gap;
+        let lo = prev.wrapping_add(gap);
         if target < lo {
             return false;
         }
-        let hi = lo + span;
+        let hi = lo.wrapping_add(span);
         if target <= hi {
             return true;
         }
-        prev = hi + 1;
+        prev = hi.wrapping_add(1);
     }
     false
 }

@@ -210,14 +210,14 @@ pub(crate) fn match_fwd_direct_wide(m: &Matcher, d: &[u8], i: usize, st_idx: usi
         return FwdWideRes { st: 0, i, e: 0 };
     }
     let shift = m.fwd.shift as u32 & 31;
-    let we = trans[((st_idx << shift as usize) + ws.cls) & tmask];
+    let we = trans[((st_idx.wrapping_shl((shift as usize) as u32)).wrapping_add(ws.cls)) & tmask];
     if we == 0 {
         return FwdWideRes { st: 0, i, e: 0 };
     }
-    let nidx = ((we & STATE_MASK) >> shift) as usize;
+    let nidx = ((we & STATE_MASK).wrapping_shr(shift as u32)) as usize;
     FwdWideRes {
         st: nidx << 8,
-        i: i + ws.width,
+        i: i.wrapping_add(ws.width),
         e: we,
     }
 }
@@ -272,10 +272,10 @@ pub fn matches_bytes(m: &Matcher, d: &[u8]) -> bool {
         let mut st: usize = 256;
         let mut i: usize = 0;
         while i < d.len() {
-            let e = dtrans[(st + d[i] as usize) & dmask] as u32;
+            let e = dtrans[st.wrapping_add(d[i] as usize) & dmask] as u32;
             if e < DDEAD_U32 {
                 st = e as usize;
-                i += 1;
+                i = i.wrapping_add(1);
                 continue;
             }
             if e == DDEAD_U32 {
@@ -288,7 +288,9 @@ pub fn matches_bytes(m: &Matcher, d: &[u8]) -> bool {
             st = wr.st;
             i = wr.i;
         }
-        return (accepts[((st & DSTATE_MASK as usize) >> 8) & amask] & (1 << (m.stride & 63))) != 0;
+        return (accepts[((st & DSTATE_MASK as usize) >> 8) & amask]
+            & (1usize.wrapping_shl((m.stride & 63) as u32)))
+            != 0;
     }
     let trans = &m.fwd.trans[..];
     let tmask = trans.len().wrapping_sub(1);
@@ -298,55 +300,60 @@ pub fn matches_bytes(m: &Matcher, d: &[u8]) -> bool {
         && (accepts.len() & amask) == 0
     {
         let shift = m.fwd.shift as u32 & 31;
-        let mut st = (1 << shift) & STATE_MASK;
+        let mut st = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
         let mut i: usize = 0;
         while i < d.len() {
             let b = d[i];
             if b < 128 {
-                let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+                let e = trans
+                    [((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
                 if e == 0 {
                     return false;
                 }
                 st = e & STATE_MASK;
-                i += 1;
+                i = i.wrapping_add(1);
             } else {
                 let ws = match_wide_step(m, d, i);
                 if ws.width == 0 {
                     return false;
                 }
-                let e = trans[(st as usize + ws.cls) & tmask];
+                let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
                 if e == 0 {
                     return false;
                 }
                 st = e & STATE_MASK;
-                i += ws.width;
+                i = i.wrapping_add(ws.width);
             }
         }
-        return (accepts[(st >> shift) as usize & amask] & (1 << (m.stride & 63))) != 0;
+        return (accepts[st.wrapping_shr(shift as u32) as usize & amask]
+            & (1usize.wrapping_shl((m.stride & 63) as u32)))
+            != 0;
     }
     let mut state: usize = 1;
     let mut i: usize = 0;
     while i < d.len() {
         let b = d[i];
         if b < 128 {
-            state = m.next[state * m.stride + m.alphabet.ascii[b as usize] as usize] as usize;
+            state = m.next[state
+                .wrapping_mul(m.stride)
+                .wrapping_add(m.alphabet.ascii[b as usize] as usize)] as usize;
             if state == 0 {
                 return false;
             }
-            i += 1;
+            i = i.wrapping_add(1);
         } else {
             let ws = match_wide_step(m, d, i);
             if ws.width == 0 {
                 return false;
             }
-            state = m.next[state * m.stride + ws.cls] as usize;
+            state = m.next[state.wrapping_mul(m.stride).wrapping_add(ws.cls)] as usize;
             if state == 0 {
                 return false;
             }
-            i += ws.width;
+            i = i.wrapping_add(ws.width);
         }
     }
-    (m.accepts[state] & (1 << (m.stride & 63))) != 0
+    (m.accepts[state] & (1usize.wrapping_shl((m.stride & 63) as u32))) != 0
 }
 
 /// A half-open byte span: the text from `lo` up to `hi`.

@@ -7,27 +7,29 @@ use crate::*;
 // Runs for every candidate. With a mere hint, rustc makes it a call and saves a dozen registers.
 #[inline(always)]
 pub(crate) fn lead_exact_eq(d: &[u8], cand: usize, lit: &[u8]) -> bool {
-    debug_assert!(cand <= d.len() && d.len() - cand >= lit.len());
+    assert!(cand <= d.len() && d.len().wrapping_sub(cand) >= lit.len());
     let n = lit.len();
     if n >= 8 {
         if load_u64_le(d, cand) != load_u64_le(lit, 0) {
             return false;
         }
         if n <= 16 {
-            return load_u64_le(d, cand + n - 8) == load_u64_le(lit, n - 8);
+            return load_u64_le(d, cand.wrapping_add(n).wrapping_sub(8))
+                == load_u64_le(lit, n.wrapping_sub(8));
         }
-        return d[cand + 8..cand + n] == lit[8..n];
+        return d[cand.wrapping_add(8)..cand.wrapping_add(n)] == lit[8..n];
     }
     if n >= 4 {
         return load_u32_le(d, cand) == load_u32_le(lit, 0)
-            && load_u32_le(d, cand + n - 4) == load_u32_le(lit, n - 4);
+            && load_u32_le(d, cand.wrapping_add(n).wrapping_sub(4))
+                == load_u32_le(lit, n.wrapping_sub(4));
     }
     let mut k: usize = 0;
     while k < n {
-        if d[cand + k] != lit[k] {
+        if d[cand.wrapping_add(k)] != lit[k] {
             return false;
         }
-        k += 1;
+        k = k.wrapping_add(1);
     }
     true
 }
@@ -47,9 +49,9 @@ pub(crate) fn lead_exact_find_rare(
     b2: u8,
     false_hits: &mut usize,
 ) -> usize {
-    debug_assert!(from <= d.len() && lit.len() >= 2 && o1 < lit.len() && o2 < lit.len());
+    assert!(from <= d.len() && lit.len() >= 2 && o1 < lit.len() && o2 < lit.len());
     let n = lit.len();
-    if d.len() - from < n {
+    if d.len().wrapping_sub(from) < n {
         return d.len();
     }
     if *false_hits >= 32 {
@@ -59,22 +61,22 @@ pub(crate) fn lead_exact_find_rare(
         }
         return hit;
     }
-    let lim = d.len() - (n - o1) + 1;
+    let lim = d.len().wrapping_sub(n.wrapping_sub(o1)).wrapping_add(1);
     let mut at = from;
-    while at + o1 < lim {
-        let hit = find_byte(d, at + o1, lim, b1);
+    while at.wrapping_add(o1) < lim {
+        let hit = find_byte(d, at.wrapping_add(o1), lim, b1);
         if hit >= lim {
             return d.len();
         }
-        let cand = hit - o1;
-        if d[cand + o2] == b2 && lead_exact_eq(d, cand, lit) {
+        let cand = hit.wrapping_sub(o1);
+        if d[cand.wrapping_add(o2)] == b2 && lead_exact_eq(d, cand, lit) {
             if *false_hits > 0 {
                 *false_hits >>= 1;
             }
             return cand;
         }
-        *false_hits += 1;
-        at = cand + 1;
+        *false_hits = (*false_hits).wrapping_add(1);
+        at = cand.wrapping_add(1);
         if *false_hits >= 32 {
             let fb = find_run(d, at, d.len(), lit);
             if fb < d.len() {
@@ -101,7 +103,7 @@ pub(crate) fn lead_prestep_state(
     lit: &[u8],
     init_st: u32,
 ) -> LeadPrestep {
-    let mut st = (init_st << shift) & STATE_MASK;
+    let mut st = init_st.wrapping_shl(shift as u32) & STATE_MASK;
     let mut last_e: u32 = 0;
     let mut k: usize = 0;
     while k < lit.len() {
@@ -113,7 +115,7 @@ pub(crate) fn lead_prestep_state(
                 bail: true,
             };
         }
-        let e = trans[(st as usize + m.alphabet.ascii[lb as usize] as usize) & tmask];
+        let e = trans[((st as usize).wrapping_add(m.alphabet.ascii[lb as usize] as usize)) & tmask];
         if e == 0 {
             return LeadPrestep {
                 st: 0,
@@ -121,7 +123,7 @@ pub(crate) fn lead_prestep_state(
                 bail: false,
             };
         }
-        if k + 1 < lit.len() && e >= PURE_MATCH_BIT {
+        if k.wrapping_add(1) < lit.len() && e >= PURE_MATCH_BIT {
             return LeadPrestep {
                 st: 0,
                 e: 0,
@@ -130,7 +132,7 @@ pub(crate) fn lead_prestep_state(
         }
         last_e = e;
         st = e & STATE_MASK;
-        k += 1;
+        k = k.wrapping_add(1);
     }
     LeadPrestep {
         st,
@@ -171,15 +173,15 @@ pub(crate) fn lead_exact_step(
     if st == 0 {
         return LeadExactStep {
             status: 0,
-            next: cand + 1,
+            next: cand.wrapping_add(1),
         };
     }
     let le: u32 = if use_w { ps2.e } else { ps1.e };
-    let mut p = cand + lit_len;
+    let mut p = cand.wrapping_add(lit_len);
     let mut best: Option<usize> = if (le & PURE_MATCH_BIT) != 0 {
         Some(p)
     } else if le >= PURE_MATCH_BIT {
-        let lidx = (st >> shift) as usize & amask;
+        let lidx = st.wrapping_shr(shift as u32) as usize & amask;
         if match_accept(m, accepts[lidx], lidx, false, d, p) {
             Some(p)
         } else {
@@ -192,14 +194,15 @@ pub(crate) fn lead_exact_step(
     while p < d.len() {
         let b = d[p];
         if b < 128 {
-            let e = trans[(st as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+            let e =
+                trans[((st as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
             if e == 0 {
                 break;
             }
-            p += 1;
+            p = p.wrapping_add(1);
             if e < PURE_MATCH_BIT {
                 st = e;
-                if p - spec_base >= 256 {
+                if p.wrapping_sub(spec_base) >= 256 {
                     return LeadExactStep {
                         status: 2,
                         next: cand,
@@ -211,8 +214,8 @@ pub(crate) fn lead_exact_step(
             if (e & PURE_MATCH_BIT) != 0
                 || match_accept(
                     m,
-                    accepts[(st >> shift) as usize & amask],
-                    (st >> shift) as usize,
+                    accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                    st.wrapping_shr(shift as u32) as usize,
                     false,
                     d,
                     p,
@@ -220,7 +223,7 @@ pub(crate) fn lead_exact_step(
             {
                 best = Some(p);
                 spec_base = p;
-            } else if p - spec_base >= 256 {
+            } else if p.wrapping_sub(spec_base) >= 256 {
                 return LeadExactStep {
                     status: 2,
                     next: cand,
@@ -231,18 +234,18 @@ pub(crate) fn lead_exact_step(
             if ws.width == 0 {
                 break;
             }
-            let e = trans[(st as usize + ws.cls) & tmask];
+            let e = trans[((st as usize).wrapping_add(ws.cls)) & tmask];
             if e == 0 {
                 break;
             }
             st = e & STATE_MASK;
-            p += ws.width;
+            p = p.wrapping_add(ws.width);
             if e >= PURE_MATCH_BIT
                 && ((e & PURE_MATCH_BIT) != 0
                     || match_accept(
                         m,
-                        accepts[(st >> shift) as usize & amask],
-                        (st >> shift) as usize,
+                        accepts[st.wrapping_shr(shift as u32) as usize & amask],
+                        st.wrapping_shr(shift as u32) as usize,
                         false,
                         d,
                         p,
@@ -250,7 +253,7 @@ pub(crate) fn lead_exact_step(
             {
                 best = Some(p);
                 spec_base = p;
-            } else if p - spec_base >= 256 {
+            } else if p.wrapping_sub(spec_base) >= 256 {
                 return LeadExactStep {
                     status: 2,
                     next: cand,
@@ -267,7 +270,7 @@ pub(crate) fn lead_exact_step(
     }
     LeadExactStep {
         status: 0,
-        next: cand + 1,
+        next: cand.wrapping_add(1),
     }
 }
 
@@ -294,12 +297,12 @@ pub(crate) fn lead_exact_drain_hits(
 ) -> Option<usize> {
     let mut hits = hits_in;
     while hits != 0 {
-        let cand = base + hits.trailing_zeros() as usize;
-        hits = hits & (hits - 1);
+        let cand = base.wrapping_add(hits.trailing_zeros() as usize);
+        hits = hits & hits.wrapping_sub(1);
         if cand < *min_start {
             continue;
         }
-        if d[cand + o2] == b2 && lead_exact_eq(d, cand, lit) {
+        if d[cand.wrapping_add(o2)] == b2 && lead_exact_eq(d, cand, lit) {
             let stp = lead_exact_step(
                 m, d, cand, lit_len, has_w, ps1, ps2, shift, trans, accepts, tmask, amask, out,
             );
@@ -337,7 +340,7 @@ pub(crate) fn find_all_lead_exact_into(
         lit_len
     };
     if lit_len < 2 || d.len() < need {
-        return d.len() + 1;
+        return d.len().wrapping_add(1);
     }
     if o1 >= lit_len || o2 >= lit_len {
         return 0;
@@ -378,25 +381,27 @@ pub(crate) fn find_all_lead_exact_into(
     }
     let mut at: usize = 0;
     let mut min_start: usize = 0;
-    let stop = d.len() - need;
-    let starts = stop + 1;
+    let stop = d.len().wrapping_sub(need);
+    let starts = stop.wrapping_add(1);
     let mut false_hits: usize = 0;
     if starts >= 64 {
-        let s1 = &d[o1..o1 + starts];
-        let s2 = &d[o2..o2 + starts];
+        let s1 = &d[o1..o1.wrapping_add(starts)];
+        let s2 = &d[o2..o2.wrapping_add(starts)];
         if s1.len() == starts && s2.len() == starts {
             let vb1 = U8x32::splat(b1);
             let vb2 = U8x32::splat(b2);
             if starts >= 128 {
-                let lim128 = starts - 128;
+                let lim128 = starts.wrapping_sub(128);
                 while at <= lim128 {
                     let c0 = U8x32::load(s1, at).eq(vb1);
-                    let c1 = U8x32::load(s1, at + 32).eq(vb1);
-                    let c2 = U8x32::load(s1, at + 64).eq(vb1);
-                    let c3 = U8x32::load(s1, at + 96).eq(vb1);
+                    let c1 = U8x32::load(s1, at.wrapping_add(32)).eq(vb1);
+                    let c2 = U8x32::load(s1, at.wrapping_add(64)).eq(vb1);
+                    let c3 = U8x32::load(s1, at.wrapping_add(96)).eq(vb1);
                     if ((c0 | c1) | (c2 | c3)).any() {
                         let ha = (c0 & U8x32::load(s2, at).eq(vb2)).bitmask() as usize
-                            | (((c1 & U8x32::load(s2, at + 32).eq(vb2)).bitmask() as usize) << 32);
+                            | (((c1 & U8x32::load(s2, at.wrapping_add(32)).eq(vb2)).bitmask()
+                                as usize)
+                                << 32);
                         if ha != 0
                             && let Some(bail) = lead_exact_drain_hits(
                                 m,
@@ -421,9 +426,11 @@ pub(crate) fn find_all_lead_exact_into(
                         {
                             return bail;
                         }
-                        if min_start < at + 128 {
-                            let hb = (c2 & U8x32::load(s2, at + 64).eq(vb2)).bitmask() as usize
-                                | (((c3 & U8x32::load(s2, at + 96).eq(vb2)).bitmask() as usize)
+                        if min_start < at.wrapping_add(128) {
+                            let hb = (c2 & U8x32::load(s2, at.wrapping_add(64)).eq(vb2)).bitmask()
+                                as usize
+                                | (((c3 & U8x32::load(s2, at.wrapping_add(96)).eq(vb2)).bitmask()
+                                    as usize)
                                     << 32);
                             if hb != 0
                                 && let Some(bail) = lead_exact_drain_hits(
@@ -441,7 +448,7 @@ pub(crate) fn find_all_lead_exact_into(
                                     accepts,
                                     tmask,
                                     amask,
-                                    at + 64,
+                                    at.wrapping_add(64),
                                     hb,
                                     &mut min_start,
                                     out,
@@ -450,16 +457,16 @@ pub(crate) fn find_all_lead_exact_into(
                                 return bail;
                             }
                         }
-                        if min_start > at + 128 {
-                            at = min_start - 128;
+                        if min_start > at.wrapping_add(128) {
+                            at = min_start.wrapping_sub(128);
                         }
                     }
-                    at += 128;
+                    at = at.wrapping_add(128);
                 }
             }
-            if at + 64 <= starts {
+            if at.wrapping_add(64) <= starts {
                 let c0 = U8x32::load(s1, at).eq(vb1);
-                let c1 = U8x32::load(s1, at + 32).eq(vb1);
+                let c1 = U8x32::load(s1, at.wrapping_add(32)).eq(vb1);
                 if (c0 | c1).any() {
                     let h0: usize = if c0.any() {
                         (c0 & U8x32::load(s2, at).eq(vb2)).bitmask() as usize
@@ -467,7 +474,7 @@ pub(crate) fn find_all_lead_exact_into(
                         0
                     };
                     let h1: usize = if c1.any() {
-                        (c1 & U8x32::load(s2, at + 32).eq(vb2)).bitmask() as usize
+                        (c1 & U8x32::load(s2, at.wrapping_add(32)).eq(vb2)).bitmask() as usize
                     } else {
                         0
                     };
@@ -497,10 +504,10 @@ pub(crate) fn find_all_lead_exact_into(
                         return bail;
                     }
                 }
-                at = if min_start > at + 64 {
+                at = if min_start > at.wrapping_add(64) {
                     min_start
                 } else {
-                    at + 64
+                    at.wrapping_add(64)
                 };
             }
         }
@@ -509,7 +516,7 @@ pub(crate) fn find_all_lead_exact_into(
     while tail <= stop {
         let cand = lead_exact_find_rare(d, tail, lit, o1, b1, o2, b2, &mut false_hits);
         if cand > stop {
-            return d.len() + 1;
+            return d.len().wrapping_add(1);
         }
         let stp = lead_exact_step(
             m, d, cand, lit_len, has_w, &ps1, &ps2, shift, trans, accepts, tmask, amask, out,
@@ -519,20 +526,20 @@ pub(crate) fn find_all_lead_exact_into(
         }
         tail = stp.next;
     }
-    d.len() + 1
+    d.len().wrapping_add(1)
 }
 
 #[cold]
 pub(crate) fn exact_first_in_mask(d: &[u8], lit: &[u8], base: usize, hits_in: usize) -> usize {
-    debug_assert!(base <= d.len() && lit.len() >= 2);
+    assert!(base <= d.len() && lit.len() >= 2);
     let n = lit.len();
     let mut h = hits_in;
     while h != 0 {
-        let cand = base + h.trailing_zeros() as usize;
-        if cand <= d.len() - n && lead_exact_eq(d, cand, lit) {
+        let cand = base.wrapping_add(h.trailing_zeros() as usize);
+        if cand <= d.len().wrapping_sub(n) && lead_exact_eq(d, cand, lit) {
             return cand;
         }
-        h = h & (h - 1);
+        h = h & h.wrapping_sub(1);
     }
     d.len()
 }
@@ -546,19 +553,19 @@ pub(crate) fn exact_drain_hits(
     min_start: &mut usize,
     out: &mut Vec<Span>,
 ) {
-    debug_assert!(base <= d.len() && lit.len() >= 2);
+    assert!(base <= d.len() && lit.len() >= 2);
     let n = lit.len();
     let mut hits = hits_in;
     while hits != 0 {
-        let cand = base + hits.trailing_zeros() as usize;
-        if cand >= *min_start && cand <= d.len() - n && lead_exact_eq(d, cand, lit) {
+        let cand = base.wrapping_add(hits.trailing_zeros() as usize);
+        if cand >= *min_start && cand <= d.len().wrapping_sub(n) && lead_exact_eq(d, cand, lit) {
             out.push(Span {
                 lo: cand,
-                hi: cand + n,
+                hi: cand.wrapping_add(n),
             });
-            *min_start = cand + n;
+            *min_start = cand.wrapping_add(n);
         }
-        hits = hits & (hits - 1);
+        hits = hits & hits.wrapping_sub(1);
     }
 }
 
@@ -574,76 +581,88 @@ pub(crate) fn find_exact_rare_simd(
     o2: usize,
     b2: u8,
 ) -> usize {
-    debug_assert!(from <= d.len() && lit.len() >= 2 && o1 < lit.len() && o2 < lit.len());
+    assert!(from <= d.len() && lit.len() >= 2 && o1 < lit.len() && o2 < lit.len());
     let n = lit.len();
-    if d.len() - from < n {
+    if d.len().wrapping_sub(from) < n {
         return d.len();
     }
-    let starts = d.len() - from - n + 1;
+    let starts = d.len().wrapping_sub(from).wrapping_sub(n).wrapping_add(1);
     let mut at: usize = 0;
     if starts >= 64 {
-        let s1 = &d[from + o1..from + o1 + starts];
-        let s2 = &d[from + o2..from + o2 + starts];
+        let s1 = &d[from.wrapping_add(o1)..from.wrapping_add(o1).wrapping_add(starts)];
+        let s2 = &d[from.wrapping_add(o2)..from.wrapping_add(o2).wrapping_add(starts)];
         if s1.len() == starts && s2.len() == starts {
             let vb1 = U8x32::splat(b1);
             let vb2 = U8x32::splat(b2);
             if starts >= 128 {
-                let lim128 = starts - 128;
+                let lim128 = starts.wrapping_sub(128);
                 while at <= lim128 {
                     let c0 = U8x32::load(s1, at).eq(vb1);
-                    let c1 = U8x32::load(s1, at + 32).eq(vb1);
-                    let c2 = U8x32::load(s1, at + 64).eq(vb1);
-                    let c3 = U8x32::load(s1, at + 96).eq(vb1);
+                    let c1 = U8x32::load(s1, at.wrapping_add(32)).eq(vb1);
+                    let c2 = U8x32::load(s1, at.wrapping_add(64)).eq(vb1);
+                    let c3 = U8x32::load(s1, at.wrapping_add(96)).eq(vb1);
                     if ((c0 | c1) | (c2 | c3)).any() {
                         let ha = (c0 & U8x32::load(s2, at).eq(vb2)).bitmask() as usize
-                            | (((c1 & U8x32::load(s2, at + 32).eq(vb2)).bitmask() as usize) << 32);
+                            | (((c1 & U8x32::load(s2, at.wrapping_add(32)).eq(vb2)).bitmask()
+                                as usize)
+                                << 32);
                         if ha != 0 {
-                            let hit = exact_first_in_mask(d, lit, from + at, ha);
+                            let hit = exact_first_in_mask(d, lit, from.wrapping_add(at), ha);
                             if hit < d.len() {
                                 return hit;
                             }
                         }
-                        let hb = (c2 & U8x32::load(s2, at + 64).eq(vb2)).bitmask() as usize
-                            | (((c3 & U8x32::load(s2, at + 96).eq(vb2)).bitmask() as usize) << 32);
+                        let hb = (c2 & U8x32::load(s2, at.wrapping_add(64)).eq(vb2)).bitmask()
+                            as usize
+                            | (((c3 & U8x32::load(s2, at.wrapping_add(96)).eq(vb2)).bitmask()
+                                as usize)
+                                << 32);
                         if hb != 0 {
-                            let hit = exact_first_in_mask(d, lit, from + at + 64, hb);
+                            let hit = exact_first_in_mask(
+                                d,
+                                lit,
+                                from.wrapping_add(at).wrapping_add(64),
+                                hb,
+                            );
                             if hit < d.len() {
                                 return hit;
                             }
                         }
                     }
-                    at += 128;
+                    at = at.wrapping_add(128);
                 }
             }
             if at >= starts {
                 return d.len();
             }
-            if starts - at >= 64 {
+            if starts.wrapping_sub(at) >= 64 {
                 let c0 = U8x32::load(s1, at).eq(vb1);
-                let c1 = U8x32::load(s1, at + 32).eq(vb1);
+                let c1 = U8x32::load(s1, at.wrapping_add(32)).eq(vb1);
                 if (c0 | c1).any() {
                     let h = (c0 & U8x32::load(s2, at).eq(vb2)).bitmask() as usize
-                        | (((c1 & U8x32::load(s2, at + 32).eq(vb2)).bitmask() as usize) << 32);
+                        | (((c1 & U8x32::load(s2, at.wrapping_add(32)).eq(vb2)).bitmask()
+                            as usize)
+                            << 32);
                     if h != 0 {
-                        let hit = exact_first_in_mask(d, lit, from + at, h);
+                        let hit = exact_first_in_mask(d, lit, from.wrapping_add(at), h);
                         if hit < d.len() {
                             return hit;
                         }
                     }
                 }
-                at += 64;
+                at = at.wrapping_add(64);
                 if at >= starts {
                     return d.len();
                 }
             }
-            if starts - at > 0 {
-                let base32 = starts - 32;
-                if starts - at > 32 {
+            if starts.wrapping_sub(at) > 0 {
+                let base32 = starts.wrapping_sub(32);
+                if starts.wrapping_sub(at) > 32 {
                     let c0 = U8x32::load(s1, at).eq(vb1);
                     if c0.any() {
                         let h = (c0 & U8x32::load(s2, at).eq(vb2)).bitmask() as usize;
                         if h != 0 {
-                            let hit = exact_first_in_mask(d, lit, from + at, h);
+                            let hit = exact_first_in_mask(d, lit, from.wrapping_add(at), h);
                             if hit < d.len() {
                                 return hit;
                             }
@@ -654,7 +673,7 @@ pub(crate) fn find_exact_rare_simd(
                 if ct.any() {
                     let h = (ct & U8x32::load(s2, base32).eq(vb2)).bitmask() as usize;
                     if h != 0 {
-                        let hit = exact_first_in_mask(d, lit, from + base32, h);
+                        let hit = exact_first_in_mask(d, lit, from.wrapping_add(base32), h);
                         if hit < d.len() {
                             return hit;
                         }
@@ -665,7 +684,7 @@ pub(crate) fn find_exact_rare_simd(
         }
     }
     let mut fh: usize = 0;
-    lead_exact_find_rare(d, from + at, lit, o1, b1, o2, b2, &mut fh)
+    lead_exact_find_rare(d, from.wrapping_add(at), lit, o1, b1, o2, b2, &mut fh)
 }
 
 /// Fused 128 B/iter SIMD `find_all` for an exact literal `lit` (`lit.len >= 2`): scans the rarest
@@ -679,60 +698,73 @@ pub(crate) fn find_all_exact_rare_into(
     b2: u8,
     out: &mut Vec<Span>,
 ) {
-    debug_assert!(lit.len() >= 2 && lit.len() <= d.len() && o1 < lit.len() && o2 < lit.len());
+    assert!(lit.len() >= 2 && lit.len() <= d.len() && o1 < lit.len() && o2 < lit.len());
     let n = lit.len();
-    let starts = d.len() - n + 1;
-    let stop = d.len() - n;
+    let starts = d.len().wrapping_sub(n).wrapping_add(1);
+    let stop = d.len().wrapping_sub(n);
     let mut at: usize = 0;
     let mut min_start: usize = 0;
     if starts >= 64 {
-        let s1 = &d[o1..o1 + starts];
-        let s2 = &d[o2..o2 + starts];
+        let s1 = &d[o1..o1.wrapping_add(starts)];
+        let s2 = &d[o2..o2.wrapping_add(starts)];
         if s1.len() == starts && s2.len() == starts {
             let vb1 = U8x32::splat(b1);
             let vb2 = U8x32::splat(b2);
             if starts >= 128 {
-                let lim128 = starts - 128;
+                let lim128 = starts.wrapping_sub(128);
                 while at <= lim128 {
                     let c0 = U8x32::load(s1, at).eq(vb1);
-                    let c1 = U8x32::load(s1, at + 32).eq(vb1);
-                    let c2 = U8x32::load(s1, at + 64).eq(vb1);
-                    let c3 = U8x32::load(s1, at + 96).eq(vb1);
+                    let c1 = U8x32::load(s1, at.wrapping_add(32)).eq(vb1);
+                    let c2 = U8x32::load(s1, at.wrapping_add(64)).eq(vb1);
+                    let c3 = U8x32::load(s1, at.wrapping_add(96)).eq(vb1);
                     if ((c0 | c1) | (c2 | c3)).any() {
                         let ha = (c0 & U8x32::load(s2, at).eq(vb2)).bitmask() as usize
-                            | (((c1 & U8x32::load(s2, at + 32).eq(vb2)).bitmask() as usize) << 32);
+                            | (((c1 & U8x32::load(s2, at.wrapping_add(32)).eq(vb2)).bitmask()
+                                as usize)
+                                << 32);
                         if ha != 0 {
                             exact_drain_hits(d, lit, at, ha, &mut min_start, out);
                         }
-                        if min_start < at + 128 {
-                            let hb = (c2 & U8x32::load(s2, at + 64).eq(vb2)).bitmask() as usize
-                                | (((c3 & U8x32::load(s2, at + 96).eq(vb2)).bitmask() as usize)
+                        if min_start < at.wrapping_add(128) {
+                            let hb = (c2 & U8x32::load(s2, at.wrapping_add(64)).eq(vb2)).bitmask()
+                                as usize
+                                | (((c3 & U8x32::load(s2, at.wrapping_add(96)).eq(vb2)).bitmask()
+                                    as usize)
                                     << 32);
                             if hb != 0 {
-                                exact_drain_hits(d, lit, at + 64, hb, &mut min_start, out);
+                                exact_drain_hits(
+                                    d,
+                                    lit,
+                                    at.wrapping_add(64),
+                                    hb,
+                                    &mut min_start,
+                                    out,
+                                );
                             }
                         }
-                        if min_start > at + 128 {
-                            at = min_start - 128;
+                        if min_start > at.wrapping_add(128) {
+                            at = min_start.wrapping_sub(128);
                         }
                     }
-                    at += 128;
+                    at = at.wrapping_add(128);
                 }
             }
             if at >= starts {
                 return;
             }
-            if starts - at >= 64 {
+            if starts.wrapping_sub(at) >= 64 {
                 let c0 = U8x32::load(s1, at).eq(vb1);
-                let c1 = U8x32::load(s1, at + 32).eq(vb1);
+                let c1 = U8x32::load(s1, at.wrapping_add(32)).eq(vb1);
                 if (c0 | c1).any() {
                     let h = (c0 & U8x32::load(s2, at).eq(vb2)).bitmask() as usize
-                        | (((c1 & U8x32::load(s2, at + 32).eq(vb2)).bitmask() as usize) << 32);
+                        | (((c1 & U8x32::load(s2, at.wrapping_add(32)).eq(vb2)).bitmask()
+                            as usize)
+                            << 32);
                     if h != 0 {
                         exact_drain_hits(d, lit, at, h, &mut min_start, out);
                     }
                 }
-                at += 64;
+                at = at.wrapping_add(64);
                 if at >= starts {
                     return;
                 }
@@ -748,9 +780,9 @@ pub(crate) fn find_all_exact_rare_into(
         }
         out.push(Span {
             lo: hit,
-            hi: hit + n,
+            hi: hit.wrapping_add(n),
         });
-        tail = hit + n;
+        tail = hit.wrapping_add(n);
     }
 }
 
@@ -765,38 +797,38 @@ pub(crate) fn ascii_nib_add(lo: &mut [u8; 32], b: u8) {
         return;
     }
     let idx = (b & 15) as usize;
-    let bit = 1 << (b >> 4);
+    let bit = 1u8.wrapping_shl((b >> 4) as u32);
     lo[idx] |= bit;
-    lo[idx + 16] |= bit;
+    lo[idx.wrapping_add(16)] |= bit;
 }
 
 #[inline]
 pub(crate) fn ascii_nib_hit(lo: &[u8; 32], b: u8) -> bool {
-    b < 128 && (lo[(b & 15) as usize] & (1 << (b >> 4))) != 0
+    b < 128 && (lo[(b & 15) as usize] & (1u8.wrapping_shl((b >> 4) as u32))) != 0
 }
 
 /// First offset `>= from` matching exact ASCII nibble set `lo` or `>= 128`, or `d.len`.
 pub(crate) fn skip_idle_nib_wide(d: &[u8], from: usize, lo: &[u8; 32]) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     let mut p = from;
-    if d.len() - p >= 32 {
+    if d.len().wrapping_sub(p) >= 32 {
         let lv = U8x32::from_array(*lo);
         let hv = U8x32::from_array(ASCII_NIB_HI);
         let m0f = U8x32::splat(15);
         let sh4 = U8x32::splat(4);
         let z = U8x32::splat(0);
         let wb = U8x32::splat(128);
-        while d.len() - p >= 32 {
+        while d.len().wrapping_sub(p) >= 32 {
             let v = U8x32::load(d, p);
             let pm = (!((lv.swizzle(v & m0f) & hv.swizzle(v >> sh4)) | (v & wb)).eq(z)).bitmask();
             if pm != 0 {
-                return p + (pm as usize).trailing_zeros() as usize;
+                return p.wrapping_add((pm as usize).trailing_zeros() as usize);
             }
-            p += 32;
+            p = p.wrapping_add(32);
         }
     }
     while p < d.len() && d[p] < 128 && !ascii_nib_hit(lo, d[p]) {
-        p += 1;
+        p = p.wrapping_add(1);
     }
     p
 }
@@ -816,10 +848,10 @@ pub(crate) fn find_all_ascii_run_range_into(
     hi_bail: bool,
     out: &mut Vec<Span>,
 ) -> usize {
-    debug_assert!(from <= d.len() && min_run >= 1);
+    assert!(from <= d.len() && min_run >= 1);
     let mut open = usize::MAX;
     let mut at = from;
-    if d.len() - at >= 32 {
+    if d.len().wrapping_sub(at) >= 32 {
         let la = U8x32::from_array(*lo_a);
         let lb = U8x32::from_array(*lo_b);
         let hv = U8x32::from_array(ASCII_NIB_HI);
@@ -827,7 +859,7 @@ pub(crate) fn find_all_ascii_run_range_into(
         let m0f = U8x32::splat(15);
         let sh4 = U8x32::splat(4);
         let z = U8x32::splat(0);
-        let lim32 = d.len() - 32;
+        let lim32 = d.len().wrapping_sub(32);
         while at <= lim32 {
             let v = U8x32::load(d, at);
             if hi_bail && (!(v & wb).eq(z)).any() {
@@ -844,38 +876,38 @@ pub(crate) fn find_all_ascii_run_range_into(
             let not_b = (!mb) & 0xffff_ffff;
             if open != usize::MAX {
                 if not_b == 0 {
-                    at += 32;
+                    at = at.wrapping_add(32);
                     continue;
                 }
                 let end = not_b.trailing_zeros() as usize;
-                let rlen = at + end - open;
+                let rlen = at.wrapping_add(end).wrapping_sub(open);
                 if rlen >= min_run && rlen <= max_run {
                     out.push(Span {
                         lo: open,
-                        hi: at + end,
+                        hi: at.wrapping_add(end),
                     });
                 }
                 open = usize::MAX;
-                ma &= 0xffff_ffff << end;
+                ma &= 0xffff_ffffusize.wrapping_shl(end as u32);
             }
             while ma != 0 {
                 let tz = ma.trailing_zeros() as usize;
-                let tail_nb = not_b & (0xffff_ffff << (tz + 1));
+                let tail_nb = not_b & (0xffff_ffffusize.wrapping_shl(tz.wrapping_add(1) as u32));
                 if tail_nb == 0 {
-                    open = at + tz;
+                    open = at.wrapping_add(tz);
                     break;
                 }
                 let end = tail_nb.trailing_zeros() as usize;
-                let rlen = end - tz;
+                let rlen = end.wrapping_sub(tz);
                 if rlen >= min_run && rlen <= max_run {
                     out.push(Span {
-                        lo: at + tz,
-                        hi: at + end,
+                        lo: at.wrapping_add(tz),
+                        hi: at.wrapping_add(end),
                     });
                 }
-                ma &= 0xffff_ffff << end;
+                ma &= 0xffff_ffffusize.wrapping_shl(end as u32);
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
     while at < d.len() {
@@ -891,7 +923,7 @@ pub(crate) fn find_all_ascii_run_range_into(
         };
         if open != usize::MAX {
             if !in_b {
-                let rlen = at - open;
+                let rlen = at.wrapping_sub(open);
                 if rlen >= min_run && rlen <= max_run {
                     out.push(Span { lo: open, hi: at });
                 }
@@ -900,15 +932,18 @@ pub(crate) fn find_all_ascii_run_range_into(
         } else if in_a {
             open = at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
-    if open != usize::MAX && d.len() - open >= min_run && d.len() - open <= max_run {
+    if open != usize::MAX
+        && d.len().wrapping_sub(open) >= min_run
+        && d.len().wrapping_sub(open) <= max_run
+    {
         out.push(Span {
             lo: open,
             hi: d.len(),
         });
     }
-    d.len() + 1
+    d.len().wrapping_add(1)
 }
 
 /// Exact SIMD 32-byte bitmask scanner for unanchored pure-ASCII `[A][B]*` runs of length `>= min_run`.
@@ -920,7 +955,7 @@ pub(crate) fn find_all_ascii_run_masks_into(
     min_run: usize,
     out: &mut Vec<Span>,
 ) {
-    debug_assert!(d.len() >= 32 && min_run >= 1);
+    assert!(d.len() >= 32 && min_run >= 1);
     let _ =
         find_all_ascii_run_range_into(d, 0, lo_a, lo_b, same_ab, min_run, usize::MAX, false, out);
 }
@@ -940,10 +975,10 @@ pub(crate) fn run_ascii_simd_into(
     byte_step: bool,
     out: &mut Vec<Span>,
 ) -> usize {
-    debug_assert!(d.len() >= 32 && min_run >= 1);
+    assert!(d.len() >= 32 && min_run >= 1);
     if !hi_bail && max_run == usize::MAX {
         find_all_ascii_run_masks_into(d, lo_a, lo_b, same_ab, min_run, out);
-        return d.len() + 1;
+        return d.len().wrapping_add(1);
     }
     let mut at: usize = 0;
     let mut simd_after: usize = 0;
@@ -955,19 +990,19 @@ pub(crate) fn run_ascii_simd_into(
         if nxt > d.len() {
             return nxt;
         }
-        if nxt - at < 64 {
-            bails += 1;
+        if nxt.wrapping_sub(at) < 64 {
+            bails = bails.wrapping_add(1);
             if can_direct && bails >= 2 {
                 return nxt;
             }
-            simd_after = nxt + 128;
+            simd_after = nxt.wrapping_add(128);
         } else {
             bails = 0;
         }
         at = nxt;
         while at < d.len() {
             let Some(sp) = search_at(m, d, at, byte_step) else {
-                return d.len() + 1;
+                return d.len().wrapping_add(1);
             };
             out.push(sp);
             at = sp.hi;
@@ -976,14 +1011,14 @@ pub(crate) fn run_ascii_simd_into(
                 && d[at] < 128
                 && !ascii_nib_hit(lo_a, d[at])
                 && (same_ab || !ascii_nib_hit(lo_b, d[at]))
-                && d.len() - at > 64
+                && d.len().wrapping_sub(at) > 64
             {
-                at += 1;
+                at = at.wrapping_add(1);
                 break;
             }
         }
     }
-    d.len() + 1
+    d.len().wrapping_add(1)
 }
 
 /// Verify `f_dtrans[st*256..]` matches `lo` -> `wt` (and `DDEAD_ENTRY` elsewhere) for `st` in `s0..s1`.
@@ -996,15 +1031,20 @@ pub(crate) fn ascii_run_chain_ok(
     acc_tag: u16,
     e_last: u16,
 ) -> bool {
-    debug_assert!(s1 <= 64 && f_dtrans.len() >= s1 * 256);
+    assert!(s1 <= 64 && f_dtrans.len() >= s1.wrapping_mul(256));
     for st in s0..s1 {
-        let wt: u16 = if st + 1 < s1 {
-            ((st + 1) << 8) as u16 | (if st + 1 >= first_acc { acc_tag } else { 0 })
+        let wt: u16 = if st.wrapping_add(1) < s1 {
+            (st.wrapping_add(1) << 8) as u16
+                | (if st.wrapping_add(1) >= first_acc {
+                    acc_tag
+                } else {
+                    0
+                })
         } else {
             e_last
         };
         for b in 0..128 {
-            if f_dtrans[st * 256 + b]
+            if f_dtrans[st.wrapping_mul(256).wrapping_add(b)]
                 != (if ascii_nib_hit(lo, b as u8) {
                     wt
                 } else {
@@ -1034,8 +1074,8 @@ pub(crate) fn try_find_all_ascii_run_into(
         || m.ill_prev_word
         || m.wrap_word
         || m.has_uni_nwb
-        || f_dtrans.len() < ns * 256
-        || m.next.len() < ns * m.stride
+        || f_dtrans.len() < ns.wrapping_mul(256)
+        || m.next.len() < ns.wrapping_mul(m.stride)
         || m.accepts[1] != 0
         || inv_allows(&m.inv, 1)
     {
@@ -1047,10 +1087,10 @@ pub(crate) fn try_find_all_ascii_run_into(
         if m.word_start != 2 || ns < 4 || m.accepts[2] != 0 || inv_allows(&m.inv, 2) {
             return 0;
         }
-        let all: usize = if m.stride + 1 >= 64 {
+        let all: usize = if m.stride.wrapping_add(1) >= 64 {
             usize::MAX
         } else {
-            (1 << (m.stride + 1)) - 1
+            (1usize.wrapping_shl(m.stride.wrapping_add(1) as u32)).wrapping_sub(1)
         };
         let want_acc = all ^ (m.word_mask & all);
         let mut first_acc: usize = 0;
@@ -1073,9 +1113,13 @@ pub(crate) fn try_find_all_ascii_run_into(
         let mut sample: usize = 0;
         let w3 = 0x0300 | (if first_acc == 3 { 0x8000 } else { 0 });
         for b in 0..128 {
-            let is_w = ((m.word_mask >> m.alphabet.ascii[b] as usize) & 1) != 0;
-            if f_dtrans[512 + b] != DDEAD_ENTRY
-                || f_dtrans[256 + b] != (if is_w { w3 } else { DDEAD_ENTRY })
+            let is_w = ((m
+                .word_mask
+                .wrapping_shr((m.alphabet.ascii[b] as usize) as u32))
+                & 1)
+                != 0;
+            if f_dtrans[b.wrapping_add(512)] != DDEAD_ENTRY
+                || f_dtrans[b.wrapping_add(256)] != (if is_w { w3 } else { DDEAD_ENTRY })
             {
                 return 0;
             }
@@ -1088,8 +1132,8 @@ pub(crate) fn try_find_all_ascii_run_into(
         if !any {
             return 0;
         }
-        let e_last = f_dtrans[(ns - 1) * 256 + sample];
-        if (e_last != DDEAD_ENTRY && e_last != (0x8000 | ((ns - 1) << 8) as u16))
+        let e_last = f_dtrans[ns.wrapping_sub(1).wrapping_mul(256).wrapping_add(sample)];
+        if (e_last != DDEAD_ENTRY && e_last != (0x8000 | (ns.wrapping_sub(1) << 8) as u16))
             || !ascii_run_chain_ok(f_dtrans, &lo_a, 3, ns, first_acc, 0x8000, e_last)
         {
             return 0;
@@ -1100,9 +1144,9 @@ pub(crate) fn try_find_all_ascii_run_into(
             &lo_a,
             &lo_a,
             true,
-            first_acc - 2,
+            first_acc.wrapping_sub(2),
             if e_last == DDEAD_ENTRY {
-                ns - 3
+                ns.wrapping_sub(3)
             } else {
                 usize::MAX
             },
@@ -1115,7 +1159,7 @@ pub(crate) fn try_find_all_ascii_run_into(
     if m.word_start != 1 {
         return 0;
     }
-    for st in 2..(ns - 1) {
+    for st in 2..ns.wrapping_sub(1) {
         if m.accepts[st] != 0 || inv_allows(&m.inv, st) {
             return 0;
         }
@@ -1125,7 +1169,7 @@ pub(crate) fn try_find_all_ascii_run_into(
         let wc = m.alphabet.cells[0] as usize;
         if wc < m.stride {
             for st in 1..ns {
-                if m.next[st * m.stride + wc] != 0 {
+                if m.next[st.wrapping_mul(m.stride).wrapping_add(wc)] != 0 {
                     hi_bail = true;
                     break;
                 }
@@ -1136,12 +1180,12 @@ pub(crate) fn try_find_all_ascii_run_into(
     let want_a: u16 = if ns == 3 { 0xc200 } else { 0x0200 };
     if ns <= 4 {
         let want_b: u16 = if ns == 3 { 0xc200 } else { 0xc300 };
-        for b in 0..128 {
-            let ea = f_dtrans[256 + b];
-            let eb = f_dtrans[512 + b];
+        for b in 0..128usize {
+            let ea = f_dtrans[b.wrapping_add(256)];
+            let eb = f_dtrans[b.wrapping_add(512)];
             if (ea != DDEAD_ENTRY && ea != want_a)
                 || (eb != DDEAD_ENTRY && eb != want_b)
-                || (ns == 4 && f_dtrans[768 + b] != eb)
+                || (ns == 4 && f_dtrans[b.wrapping_add(768)] != eb)
             {
                 return 0;
             }
@@ -1156,8 +1200,8 @@ pub(crate) fn try_find_all_ascii_run_into(
             }
         }
     } else {
-        for b in 0..128 {
-            let ea = f_dtrans[256 + b];
+        for b in 0..128usize {
+            let ea = f_dtrans[b.wrapping_add(256)];
             if ea != DDEAD_ENTRY && ea != want_a {
                 return 0;
             }
@@ -1170,9 +1214,9 @@ pub(crate) fn try_find_all_ascii_run_into(
             &lo_a,
             2,
             ns,
-            ns - 1,
+            ns.wrapping_sub(1),
             0xc000,
-            0xc000 | ((ns - 1) << 8) as u16,
+            0xc000 | (ns.wrapping_sub(1) << 8) as u16,
         ) {
             return 0;
         }
@@ -1184,7 +1228,7 @@ pub(crate) fn try_find_all_ascii_run_into(
         &lo_a,
         &lo_b,
         same_ab,
-        ns - 2,
+        ns.wrapping_sub(2),
         usize::MAX,
         hi_bail,
         can_direct,
@@ -1215,11 +1259,11 @@ pub(crate) fn fwd_direct_step_cand(
     let mut best = usize::MAX;
     let mut spec_base = cand;
     while dp < d.len() {
-        let fe = f_dtrans[(dst + d[dp] as usize) & f_dmask] as u32;
+        let fe = f_dtrans[dst.wrapping_add(d[dp] as usize) & f_dmask] as u32;
         if fe < DPURE_MATCH_BIT {
             dst = fe as usize;
-            dp += 1;
-            if dp - spec_base >= DEAD_CK_TRIGGER {
+            dp = dp.wrapping_add(1);
+            if dp.wrapping_sub(spec_base) >= DEAD_CK_TRIGGER {
                 return usize::MAX;
             }
             continue;
@@ -1240,19 +1284,19 @@ pub(crate) fn fwd_direct_step_cand(
             {
                 best = dp;
                 spec_base = dp;
-            } else if dp - spec_base >= DEAD_CK_TRIGGER {
+            } else if dp.wrapping_sub(spec_base) >= DEAD_CK_TRIGGER {
                 return usize::MAX;
             }
             continue;
         }
         dst = (fe & DSTATE_MASK) as usize;
-        dp += 1;
+        dp = dp.wrapping_add(1);
         if (fe & DPURE_MATCH_BIT) != 0
             || match_accept(m, f_acc[(dst >> 8) & f_amask], dst >> 8, false, d, dp)
         {
             best = dp;
             spec_base = dp;
-        } else if dp - spec_base >= DEAD_CK_TRIGGER {
+        } else if dp.wrapping_sub(spec_base) >= DEAD_CK_TRIGGER {
             return usize::MAX;
         }
     }
@@ -1260,7 +1304,7 @@ pub(crate) fn fwd_direct_step_cand(
         out.push(Span { lo: cand, hi: best });
         best
     } else {
-        cand + 1
+        cand.wrapping_add(1)
     }
 }
 
@@ -1344,7 +1388,7 @@ pub(crate) fn find_all_lead_byte_into(m: &Matcher, d: &[u8], out: &mut Vec<Span>
             return 0;
         }
         SingleLead::Empty => {
-            return d.len() + 1;
+            return d.len().wrapping_add(1);
         }
         SingleLead::Exact { byte } => (byte, false),
         SingleLead::Fold { lower } => (lower, true),
@@ -1359,9 +1403,9 @@ pub(crate) fn find_all_lead_byte_into(m: &Matcher, d: &[u8], out: &mut Vec<Span>
     }
     let mut at: usize = 0;
     let need = m.prog.min_bytes;
-    while at < d.len() && d.len() - at >= need {
+    while at < d.len() && d.len().wrapping_sub(at) >= need {
         let cand = pf_scan_byte(d, at, d.len(), needle, fold);
-        if cand >= d.len() || d.len() - cand < need {
+        if cand >= d.len() || d.len().wrapping_sub(cand) < need {
             break;
         }
         let nxt = fwd_direct_step_cand(m, d, f_dtrans, f_acc, f_dmask, f_amask, has_w, cand, out);
@@ -1370,7 +1414,7 @@ pub(crate) fn find_all_lead_byte_into(m: &Matcher, d: &[u8], out: &mut Vec<Span>
         }
         at = nxt;
     }
-    d.len() + 1
+    d.len().wrapping_add(1)
 }
 
 /// Fused `LeadSkip.Fold { full: false }` `find_all` verifying each candidate via `m.fwd.direct`.
@@ -1400,9 +1444,9 @@ pub(crate) fn find_all_lead_fold_into(
     let lit = m.prog.lead_lit.as_bytes();
     let need = m.prog.min_bytes;
     let mut at: usize = 0;
-    while at < d.len() && d.len() - at >= need {
+    while at < d.len() && d.len().wrapping_sub(at) >= need {
         let cand = lead_fold_next(d, at, lit, o1, c1, m1, o2, c2, m2, fmask);
-        if cand >= d.len() || d.len() - cand < need {
+        if cand >= d.len() || d.len().wrapping_sub(cand) < need {
             break;
         }
         let nxt = fwd_direct_step_cand(m, d, f_dtrans, f_acc, f_dmask, f_amask, has_w, cand, out);
@@ -1411,7 +1455,7 @@ pub(crate) fn find_all_lead_fold_into(
         }
         at = nxt;
     }
-    d.len() + 1
+    d.len().wrapping_add(1)
 }
 
 /// Fused `find_all` when both `m.un.direct` and `m.fwd.direct` are built and `m.prog.min_bytes >= 1`.
@@ -1479,10 +1523,10 @@ pub(crate) fn find_all_direct_into(
     let mut idle_lo: [u8; 32] = [0; 32];
     if mode == 0 && !two_starts && d.len() >= 64 {
         let mut esc: usize = 0;
-        for b in 0..128 {
-            if u_dtrans[(256 + b) & u_dmask] != 256 {
+        for b in 0..128usize {
+            if u_dtrans[b.wrapping_add(256) & u_dmask] != 256 {
                 ascii_nib_add(&mut idle_lo, b as u8);
-                esc += 1;
+                esc = esc.wrapping_add(1);
             }
         }
         if esc <= 40 {
@@ -1506,18 +1550,18 @@ pub(crate) fn find_all_direct_into(
                 if mode == 1 && d[i].wrapping_sub(r_lo) > r_span {
                     let hit = un_range_hit(d, i, r_lo, r_span);
                     if hit >= d.len() {
-                        return d.len() + 1;
+                        return d.len().wrapping_add(1);
                     }
                     un_jump_direct(m, d, hit, two_starts, &mut s, &mut i, &mut win_lo);
                 } else if mode == 2 && i >= scan_lim {
                     let hit = inner_find_hit(m.inner, d, i);
                     if hit >= d.len() {
-                        return d.len() + 1;
+                        return d.len().wrapping_add(1);
                     }
                     scan_lim = if hit < min_b {
                         0
-                    } else if hit - min_b < d.len() {
-                        hit - min_b + 1
+                    } else if hit.wrapping_sub(min_b) < d.len() {
+                        hit.wrapping_sub(min_b).wrapping_add(1)
                     } else {
                         d.len()
                     };
@@ -1526,18 +1570,18 @@ pub(crate) fn find_all_direct_into(
                         un_jump_direct(m, d, floor, two_starts, &mut s, &mut i, &mut win_lo);
                     }
                 } else if mode == 3 && d[i] < 128 && !ascii_nib_hit(&idle_lo, d[i]) {
-                    let p = skip_idle_nib_wide(d, i + 1, &idle_lo);
+                    let p = skip_idle_nib_wide(d, i.wrapping_add(1), &idle_lo);
                     if p >= d.len() {
-                        return d.len() + 1;
+                        return d.len().wrapping_add(1);
                     }
                     i = p;
                     win_lo = p;
                 }
             }
-            let e = u_dtrans[(s + d[i] as usize) & u_dmask] as u32;
+            let e = u_dtrans[s.wrapping_add(d[i] as usize) & u_dmask] as u32;
             if e < DPURE_MATCH_BIT {
                 s = e as usize;
-                i += 1;
+                i = i.wrapping_add(1);
                 if s <= idle_lim {
                     win_lo = i;
                 }
@@ -1545,7 +1589,7 @@ pub(crate) fn find_all_direct_into(
             }
             if e >= DDEAD_U32 {
                 if e == DDEAD_U32 {
-                    return d.len() + 1;
+                    return d.len().wrapping_add(1);
                 }
                 match match_un_direct_wide(m, d, i, s >> 8, win_lo, two_starts, u_acc) {
                     UnWideStep::Matched(pos) => {
@@ -1553,7 +1597,7 @@ pub(crate) fn find_all_direct_into(
                         break;
                     }
                     UnWideStep::Dead => {
-                        return d.len() + 1;
+                        return d.len().wrapping_add(1);
                     }
                     UnWideStep::Cont {
                         s: ns,
@@ -1568,7 +1612,7 @@ pub(crate) fn find_all_direct_into(
                 }
             }
             s = (e & DSTATE_MASK) as usize;
-            i += 1;
+            i = i.wrapping_add(1);
             if s <= idle_lim {
                 win_lo = i;
             }
@@ -1580,7 +1624,7 @@ pub(crate) fn find_all_direct_into(
             }
         }
         if found_win == usize::MAX {
-            return d.len() + 1;
+            return d.len().wrapping_add(1);
         }
         let mut dst: usize = if has_w && found_win > 0 && match_prev_word_bytes(m, d, found_win) {
             512
@@ -1591,11 +1635,11 @@ pub(crate) fn find_all_direct_into(
         let mut best = usize::MAX;
         let mut spec_base = found_win;
         while dp < d.len() {
-            let fe = f_dtrans[(dst + d[dp] as usize) & f_dmask] as u32;
+            let fe = f_dtrans[dst.wrapping_add(d[dp] as usize) & f_dmask] as u32;
             if fe < DPURE_MATCH_BIT {
                 dst = fe as usize;
-                dp += 1;
-                if dp - spec_base >= DEAD_CK_TRIGGER {
+                dp = dp.wrapping_add(1);
+                if dp.wrapping_sub(spec_base) >= DEAD_CK_TRIGGER {
                     return found_win;
                 }
                 continue;
@@ -1616,19 +1660,19 @@ pub(crate) fn find_all_direct_into(
                 {
                     best = dp;
                     spec_base = dp;
-                } else if dp - spec_base >= DEAD_CK_TRIGGER {
+                } else if dp.wrapping_sub(spec_base) >= DEAD_CK_TRIGGER {
                     return found_win;
                 }
                 continue;
             }
             dst = (fe & DSTATE_MASK) as usize;
-            dp += 1;
+            dp = dp.wrapping_add(1);
             if (fe & DPURE_MATCH_BIT) != 0
                 || match_accept(m, f_acc[(dst >> 8) & f_amask], dst >> 8, false, d, dp)
             {
                 best = dp;
                 spec_base = dp;
-            } else if dp - spec_base >= DEAD_CK_TRIGGER {
+            } else if dp.wrapping_sub(spec_base) >= DEAD_CK_TRIGGER {
                 return found_win;
             }
         }
@@ -1641,7 +1685,7 @@ pub(crate) fn find_all_direct_into(
         });
         at = best;
     }
-    d.len() + 1
+    d.len().wrapping_add(1)
 }
 
 pub(crate) fn find_all_dfa_into(m: &Matcher, d: &[u8], byte_step: bool, out: &mut Vec<Span>) {
@@ -1667,14 +1711,14 @@ pub(crate) fn find_all_dfa_into(m: &Matcher, d: &[u8], byte_step: bool, out: &mu
         match atom {
             RunAtom::Bytes { set } => {
                 ok_run = true;
-                for b in 128..256 {
+                for b in 128..256usize {
                     if set.contains(b as u8) {
                         ok_run = false;
                         break;
                     }
                 }
                 if ok_run {
-                    for b in 0..128 {
+                    for b in 0..128usize {
                         if set.contains(b as u8) {
                             ascii_nib_add(&mut lo_a, b as u8);
                         }
@@ -1684,7 +1728,7 @@ pub(crate) fn find_all_dfa_into(m: &Matcher, d: &[u8], byte_step: bool, out: &mu
             RunAtom::Scalars { ascii, .. } => {
                 ok_run = true;
                 hi_bail = true;
-                for b in 0..128 {
+                for b in 0..128usize {
                     if ascii.contains(b as u8) {
                         ascii_nib_add(&mut lo_a, b as u8);
                     }

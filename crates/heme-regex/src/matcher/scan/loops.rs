@@ -10,9 +10,9 @@ use crate::*;
 /// `match_unanchored`'s invariant an idle start state holds no partial match.
 #[inline(always)]
 pub(crate) fn un_tail_stop(len: usize, min_bytes: usize) -> usize {
-    debug_assert!(min_bytes <= len);
+    assert!(min_bytes <= len);
     if min_bytes > 1 {
-        len - min_bytes + 1
+        len.wrapping_sub(min_bytes).wrapping_add(1)
     } else {
         len
     }
@@ -27,7 +27,7 @@ pub(crate) fn match_un_plain_direct_bool(m: &Matcher, d: &[u8], from: usize) -> 
         return false;
     }
     let min_bytes = m.prog.min_bytes;
-    if from > d.len() || d.len() - from < min_bytes {
+    if from > d.len() || d.len().wrapping_sub(from) < min_bytes {
         return false;
     }
     let two_starts = m.word_mask != 0 && accepts.len() > 2;
@@ -47,16 +47,19 @@ pub(crate) fn match_un_plain_direct_bool(m: &Matcher, d: &[u8], from: usize) -> 
     let mut i = from;
     let mut win_lo = from;
     if i < head.len() && head[i] < 128 {
-        while head.len() - i >= 4 {
-            let e0 = dtrans[(s + head[i] as usize) & dmask] as u32;
-            let e1 = dtrans[(e0 as usize + head[i + 1] as usize) & dmask] as u32;
-            let e2 = dtrans[(e1 as usize + head[i + 2] as usize) & dmask] as u32;
-            let e3 = dtrans[(e2 as usize + head[i + 3] as usize) & dmask] as u32;
+        while head.len().wrapping_sub(i) >= 4 {
+            let e0 = dtrans[s.wrapping_add(head[i] as usize) & dmask] as u32;
+            let e1 = dtrans[((e0 as usize).wrapping_add(head[i.wrapping_add(1)] as usize)) & dmask]
+                as u32;
+            let e2 = dtrans[((e1 as usize).wrapping_add(head[i.wrapping_add(2)] as usize)) & dmask]
+                as u32;
+            let e3 = dtrans[((e2 as usize).wrapping_add(head[i.wrapping_add(3)] as usize)) & dmask]
+                as u32;
             if (e0 | e1 | e2 | e3) >= DPURE_MATCH_BIT {
                 break;
             }
             s = e3 as usize;
-            i += 4;
+            i = i.wrapping_add(4);
         }
     }
     while i < stop {
@@ -193,10 +196,10 @@ pub(crate) fn match_run_anchored(m: &Matcher, d: &[u8]) -> bool {
         let mut ds: usize = 256;
         let mut di: usize = 0;
         while di < d.len() {
-            let e = dtrans[(ds + d[di] as usize) & dmask] as u32;
+            let e = dtrans[ds.wrapping_add(d[di] as usize) & dmask] as u32;
             if e < DPURE_MATCH_BIT {
                 ds = e as usize;
-                di += 1;
+                di = di.wrapping_add(1);
                 continue;
             }
             if e >= DDEAD_U32 {
@@ -218,50 +221,51 @@ pub(crate) fn match_run_anchored(m: &Matcher, d: &[u8]) -> bool {
                 continue;
             }
             ds = (e & DSTATE_MASK) as usize;
-            di += 1;
+            di = di.wrapping_add(1);
             if (e & DPURE_MATCH_BIT) != 0
                 || match_accept(m, accepts[(ds >> 8) & amask], ds >> 8, false, d, di)
             {
                 return true;
             }
         }
-        return (accepts[(ds >> 8) & amask] & (1 << (m.stride & 63))) != 0;
+        return (accepts[(ds >> 8) & amask] & (1usize.wrapping_shl((m.stride & 63) as u32))) != 0;
     }
     let shift = m.fwd.shift as u32 & 31;
-    let mut s = (1 << shift) & STATE_MASK;
+    let mut s = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let mut i: usize = 0;
     while i < d.len() {
         let b = d[i];
         if b < 128 {
-            let e = trans[(s as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+            let e =
+                trans[((s as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
             if e == 0 {
                 return false;
             }
             if e < PURE_MATCH_BIT {
                 s = e;
-                i += 1;
+                i = i.wrapping_add(1);
                 continue;
             }
             s = e & STATE_MASK;
             if (e & PURE_MATCH_BIT) != 0
                 || match_accept(
                     m,
-                    accepts[(s >> shift) as usize & amask],
-                    (s >> shift) as usize,
+                    accepts[s.wrapping_shr(shift as u32) as usize & amask],
+                    s.wrapping_shr(shift as u32) as usize,
                     false,
                     d,
-                    i + 1,
+                    i.wrapping_add(1),
                 )
             {
                 return true;
             }
-            i += 1;
+            i = i.wrapping_add(1);
         } else {
             let ws = match_wide_step(m, d, i);
             if ws.width == 0 {
                 return false;
             }
-            let e = trans[(s as usize + ws.cls) & tmask];
+            let e = trans[((s as usize).wrapping_add(ws.cls)) & tmask];
             if e == 0 {
                 return false;
             }
@@ -270,19 +274,21 @@ pub(crate) fn match_run_anchored(m: &Matcher, d: &[u8]) -> bool {
                 && ((e & PURE_MATCH_BIT) != 0
                     || match_accept(
                         m,
-                        accepts[(s >> shift) as usize & amask],
-                        (s >> shift) as usize,
+                        accepts[s.wrapping_shr(shift as u32) as usize & amask],
+                        s.wrapping_shr(shift as u32) as usize,
                         false,
                         d,
-                        i + ws.width,
+                        i.wrapping_add(ws.width),
                     ))
             {
                 return true;
             }
-            i += ws.width;
+            i = i.wrapping_add(ws.width);
         }
     }
-    (accepts[(s >> shift) as usize & amask] & (1 << (m.stride & 63))) != 0
+    (accepts[s.wrapping_shr(shift as u32) as usize & amask]
+        & (1usize.wrapping_shl((m.stride & 63) as u32)))
+        != 0
 }
 
 /// Unanchored flat-DFA membership test dispatching to compact 4-arg loops (zero register spills,
@@ -347,11 +353,11 @@ pub(crate) fn match_un_plain(m: &Matcher, d: &[u8], from: usize, is_bool: bool) 
         return un_bad_table(is_bool);
     }
     let min_bytes = m.prog.min_bytes;
-    if is_bool && (from > d.len() || d.len() - from < min_bytes) {
+    if is_bool && (from > d.len() || d.len().wrapping_sub(from) < min_bytes) {
         return FwdStep::NoMatch;
     }
     let shift = m.un.shift as u32 & 31;
-    let start = (1 << shift) & STATE_MASK;
+    let start = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let start_w = un_start_word(m, accepts, shift, start);
     let init: usize = if start_w != start && from > 0 && match_prev_word_bytes(m, d, from) {
         2
@@ -419,7 +425,14 @@ pub(crate) fn match_un_plain(m: &Matcher, d: &[u8], from: usize, is_bool: bool) 
                 }
             }
         }
-        return un_eof_step(m, accepts, (s >> shift) as usize, amask, from, true);
+        return un_eof_step(
+            m,
+            accepts,
+            s.wrapping_shr(shift as u32) as usize,
+            amask,
+            from,
+            true,
+        );
     }
     while i < d.len() {
         match match_un_compact_step(
@@ -525,7 +538,7 @@ pub(crate) fn match_un_range(
         return un_bad_table(is_bool);
     }
     let shift = m.un.shift as u32 & 31;
-    let start = (1 << shift) & STATE_MASK;
+    let start = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let start_w = un_start_word(m, accepts, shift, start);
     let mut s = un_init_compact(m, d, from, start, start_w);
     let mut win_lo = from;
@@ -563,7 +576,14 @@ pub(crate) fn match_un_range(
             }
         }
     }
-    un_eof_step(m, accepts, (s >> shift) as usize, amask, win_lo, is_bool)
+    un_eof_step(
+        m,
+        accepts,
+        s.wrapping_shr(shift as u32) as usize,
+        amask,
+        win_lo,
+        is_bool,
+    )
 }
 
 /// Unanchored flat-DFA scan accelerated by `m.skip` (`Byte`/`Byte2`/`Byte3`/`Fold2`/`Fold3`/`Range`).
@@ -582,7 +602,7 @@ pub(crate) fn match_un_skip(m: &Matcher, d: &[u8], from: usize, is_bool: bool) -
         return un_bad_table(is_bool);
     }
     let shift = m.un.shift as u32 & 31;
-    let start = (1 << shift) & STATE_MASK;
+    let start = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let start_w = un_start_word(m, accepts, shift, start);
     let mut is_single = false;
     let mut is_fold = false;
@@ -630,11 +650,11 @@ pub(crate) fn match_un_skip(m: &Matcher, d: &[u8], from: usize, is_bool: bool) -
             let v = d[i] | fmask;
             if v != ka && v != kb && v != kc {
                 let hit: usize = if is_single {
-                    find_byte(d, i + 1, d.len(), ka)
+                    find_byte(d, i.wrapping_add(1), d.len(), ka)
                 } else if is_fold {
-                    skip_fold3(d, i + 1, ka, kb, kc)
+                    skip_fold3(d, i.wrapping_add(1), ka, kb, kc)
                 } else {
-                    find_byte3(d, i + 1, d.len(), ka, kb, kc)
+                    find_byte3(d, i.wrapping_add(1), d.len(), ka, kb, kc)
                 };
                 if hit >= d.len() {
                     return FwdStep::NoMatch;
@@ -666,7 +686,14 @@ pub(crate) fn match_un_skip(m: &Matcher, d: &[u8], from: usize, is_bool: bool) -
             }
         }
     }
-    un_eof_step(m, accepts, (s >> shift) as usize, amask, win_lo, is_bool)
+    un_eof_step(
+        m,
+        accepts,
+        s.wrapping_shr(shift as u32) as usize,
+        amask,
+        win_lo,
+        is_bool,
+    )
 }
 
 /// Unanchored flat-DFA scan accelerated by multi-literal SIMD `Teddy` prefilter.
@@ -685,7 +712,7 @@ pub(crate) fn match_un_teddy(
         return un_bad_table(is_bool);
     }
     let shift = m.un.shift as u32 & 31;
-    let start = (1 << shift) & STATE_MASK;
+    let start = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let start_w = un_start_word(m, accepts, shift, start);
     let mut s = un_init_compact(m, d, from, start, start_w);
     let mut win_lo = from;
@@ -725,7 +752,14 @@ pub(crate) fn match_un_teddy(
             }
         }
     }
-    un_eof_step(m, accepts, (s >> shift) as usize, amask, win_lo, is_bool)
+    un_eof_step(
+        m,
+        accepts,
+        s.wrapping_shr(shift as u32) as usize,
+        amask,
+        win_lo,
+        is_bool,
+    )
 }
 
 /// Teddy prefix-prefiltered forward-DFA search used when `m.un` overflowed while `m.fwd` built,
@@ -751,8 +785,8 @@ pub(crate) fn search_teddy_fwd(m: &Matcher, td: &Teddy, d: &[u8], from: usize) -
             }
             FwdStep::NoMatch => {}
         }
-        failed += 1;
-        if failed >= 32 && failed * 64 > (lo - from + 64) {
+        failed = failed.wrapping_add(1);
+        if failed >= 32 && failed.wrapping_mul(64) > (lo.wrapping_sub(from).wrapping_add(64)) {
             return if m.accepts.len() <= 64 {
                 bytes_search_fwd64(m, d, lo)
             } else {
@@ -760,7 +794,7 @@ pub(crate) fn search_teddy_fwd(m: &Matcher, td: &Teddy, d: &[u8], from: usize) -
             };
         }
         let w = match_utf8(d, lo);
-        at = lo + (if w == 0 { 1 } else { w });
+        at = lo.wrapping_add(if w == 0 { 1 } else { w });
     }
     None
 }
@@ -768,45 +802,45 @@ pub(crate) fn search_teddy_fwd(m: &Matcher, td: &Teddy, d: &[u8], from: usize) -
 /// Next candidate `>= i` for exact `lit` (`lit.len >= 2`); skips `find` on hits and `<= 64`B tails.
 #[inline]
 pub(crate) fn lead_exact_hit(d: &[u8], i: usize, lit: &[u8], b0: u8, b1: u8, blast: u8) -> usize {
-    debug_assert!(i <= d.len() && lit.len() >= 2);
-    let rem = d.len() - i;
-    let loff = lit.len() - 1;
+    assert!(i <= d.len() && lit.len() >= 2);
+    let rem = d.len().wrapping_sub(i);
+    let loff = lit.len().wrapping_sub(1);
     if rem < lit.len() {
         return d.len();
     }
-    if d[i] == b0 && d[i + 1] == b1 && d[i + loff] == blast {
+    if d[i] == b0 && d[i.wrapping_add(1)] == b1 && d[i.wrapping_add(loff)] == blast {
         return i;
     }
     if rem == lit.len() {
         return d.len();
     }
     if rem <= 64 {
-        let lim = d.len() - loff;
-        let mut p = i + 1;
+        let lim = d.len().wrapping_sub(loff);
+        let mut p = i.wrapping_add(1);
         let mut misses: usize = 0;
         while p < lim {
             let hit = find_byte(d, p, lim, b0);
             if hit >= lim {
                 return d.len();
             }
-            if d[hit + 1] == b1 && d[hit + loff] == blast {
+            if d[hit.wrapping_add(1)] == b1 && d[hit.wrapping_add(loff)] == blast {
                 return hit;
             }
-            misses += 1;
-            p = hit + 1;
+            misses = misses.wrapping_add(1);
+            p = hit.wrapping_add(1);
             if misses >= 2 {
                 return find_run(d, p, d.len(), lit);
             }
         }
         return d.len();
     }
-    find_run(d, i + 1, d.len(), lit)
+    find_run(d, i.wrapping_add(1), d.len(), lit)
 }
 
 /// Bool-only exact-lead unanchored ASCII DFA scan without word-boundary transitions.
 pub(crate) fn match_un_lead_exact_bool(m: &Matcher, d: &[u8], from: usize) -> bool {
     let lit = m.prog.lead_lit.as_bytes();
-    if from > d.len() || lit.len() < 2 || d.len() - from < lit.len() {
+    if from > d.len() || lit.len() < 2 || d.len().wrapping_sub(from) < lit.len() {
         return false;
     }
     let trans = &m.un.trans[..];
@@ -817,7 +851,7 @@ pub(crate) fn match_un_lead_exact_bool(m: &Matcher, d: &[u8], from: usize) -> bo
         return false;
     }
     let shift = m.un.shift as u32 & 31;
-    let start = (1 << shift) & STATE_MASK;
+    let start = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let mut o1: usize = 0;
     let mut c1 = lit[0];
     let mut o2: usize = 1;
@@ -853,23 +887,23 @@ pub(crate) fn match_un_lead_exact_bool(m: &Matcher, d: &[u8], from: usize) -> bo
         if b >= 128 {
             return matches!(match_un_lead(m, d, win, true), FwdStep::Match(_));
         }
-        let e = trans[(s as usize + m.alphabet.ascii[b as usize] as usize) & tmask];
+        let e = trans[((s as usize).wrapping_add(m.alphabet.ascii[b as usize] as usize)) & tmask];
         if e == 0 {
             return false;
         }
         if e < PURE_MATCH_BIT {
             s = e;
-            i += 1;
+            i = i.wrapping_add(1);
             continue;
         }
         s = e & STATE_MASK;
-        i += 1;
-        let idx = (s >> shift) as usize;
+        i = i.wrapping_add(1);
+        let idx = s.wrapping_shr(shift as u32) as usize;
         if (e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[idx & amask], idx, true, d, i) {
             return true;
         }
     }
-    un_eof_accepts(m, accepts, (s >> shift) as usize, amask)
+    un_eof_accepts(m, accepts, s.wrapping_shr(shift as u32) as usize, amask)
 }
 
 /// Unanchored flat-DFA scan accelerated by `Copy` `m.lead` + borrowed `m.prog.lead_lit` slice.
@@ -882,7 +916,7 @@ pub(crate) fn match_un_lead(m: &Matcher, d: &[u8], from: usize, is_bool: bool) -
         return un_bad_table(is_bool);
     }
     let shift = m.un.shift as u32 & 31;
-    let start = (1 << shift) & STATE_MASK;
+    let start = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let start_w = un_start_word(m, accepts, shift, start);
     let lead = m.lead;
     let lit = m.prog.lead_lit.as_bytes();
@@ -909,13 +943,14 @@ pub(crate) fn match_un_lead(m: &Matcher, d: &[u8], from: usize, is_bool: bool) -
                     m2,
                     ..
                 } => {
-                    if d.len() - i < lit.len() {
+                    if d.len().wrapping_sub(i) < lit.len() {
                         d.len()
                     } else if o1 < lit.len() && o2 < lit.len() {
-                        if (d[i + o1] | m1) == c1 && (d[i + o2] | m2) == c2 {
+                        if (d[i.wrapping_add(o1)] | m1) == c1 && (d[i.wrapping_add(o2)] | m2) == c2
+                        {
                             i
                         } else {
-                            lead_next(lead, lit, d, i + 1)
+                            lead_next(lead, lit, d, i.wrapping_add(1))
                         }
                     } else {
                         lead_next(lead, lit, d, i)
@@ -925,7 +960,7 @@ pub(crate) fn match_un_lead(m: &Matcher, d: &[u8], from: usize, is_bool: bool) -
                     if d[i] == a || d[i] == b3 || d[i] == c {
                         i
                     } else {
-                        find_byte3(d, i + 1, d.len(), a, b3, c)
+                        find_byte3(d, i.wrapping_add(1), d.len(), a, b3, c)
                     }
                 }
                 LeadSkip::None => i,
@@ -961,7 +996,14 @@ pub(crate) fn match_un_lead(m: &Matcher, d: &[u8], from: usize, is_bool: bool) -
             }
         }
     }
-    un_eof_step(m, accepts, (s >> shift) as usize, amask, win_lo, is_bool)
+    un_eof_step(
+        m,
+        accepts,
+        s.wrapping_shr(shift as u32) as usize,
+        amask,
+        win_lo,
+        is_bool,
+    )
 }
 
 /// Unanchored flat-DFA scan accelerated by `m.inner` starting at an already-located `first_hit`.
@@ -988,8 +1030,8 @@ pub(crate) fn match_un_inner_seeded_direct(
     if !is_bool {
         let mut scan_lim: usize = if first_hit < min_b {
             0
-        } else if first_hit - min_b < d.len() {
-            first_hit - min_b + 1
+        } else if first_hit.wrapping_sub(min_b) < d.len() {
+            first_hit.wrapping_sub(min_b).wrapping_add(1)
         } else {
             d.len()
         };
@@ -1001,8 +1043,8 @@ pub(crate) fn match_un_inner_seeded_direct(
                 }
                 scan_lim = if hit < min_b {
                     0
-                } else if hit - min_b < d.len() {
-                    hit - min_b + 1
+                } else if hit.wrapping_sub(min_b) < d.len() {
+                    hit.wrapping_sub(min_b).wrapping_add(1)
                 } else {
                     d.len()
                 };
@@ -1012,10 +1054,10 @@ pub(crate) fn match_un_inner_seeded_direct(
                 }
             }
             while i < d.len() {
-                let e = dtrans[(s + d[i] as usize) & dmask] as u32;
+                let e = dtrans[s.wrapping_add(d[i] as usize) & dmask] as u32;
                 if e < DPURE_MATCH_BIT {
                     s = e as usize;
-                    i += 1;
+                    i = i.wrapping_add(1);
                     if s <= start_w {
                         win_lo = i;
                         if i >= scan_lim {
@@ -1057,7 +1099,7 @@ pub(crate) fn match_un_inner_seeded_direct(
     let mut next_hit = first_hit;
     let track_win = !is_bool;
     while i < d.len() {
-        if s <= start_w && i + min_b > next_hit {
+        if s <= start_w && i.wrapping_add(min_b) > next_hit {
             let hit = inner_find_hit(m.inner, d, i);
             if hit >= d.len() {
                 return FwdStep::NoMatch;
@@ -1112,7 +1154,7 @@ pub(crate) fn match_un_inner_seeded(
         return un_bad_table(is_bool);
     }
     let shift = m.un.shift as u32 & 31;
-    let start = (1 << shift) & STATE_MASK;
+    let start = 1u32.wrapping_shl(shift as u32) & STATE_MASK;
     let start_w = un_start_word(m, accepts, shift, start);
     let min_b = inner_min_before(m.inner);
     let mut s = un_init_compact(m, d, from, start, start_w);
@@ -1121,7 +1163,7 @@ pub(crate) fn match_un_inner_seeded(
     let mut next_hit = first_hit;
     let track_win = !is_bool;
     while i < d.len() {
-        if s <= start_w && i + min_b > next_hit {
+        if s <= start_w && i.wrapping_add(min_b) > next_hit {
             let hit = inner_find_hit(m.inner, d, i);
             if hit >= d.len() {
                 return FwdStep::NoMatch;
@@ -1156,5 +1198,12 @@ pub(crate) fn match_un_inner_seeded(
             }
         }
     }
-    un_eof_step(m, accepts, (s >> shift) as usize, amask, win_lo, is_bool)
+    un_eof_step(
+        m,
+        accepts,
+        s.wrapping_shr(shift as u32) as usize,
+        amask,
+        win_lo,
+        is_bool,
+    )
 }

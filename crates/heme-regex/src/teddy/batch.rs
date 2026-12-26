@@ -138,9 +138,9 @@ pub(crate) fn match_literal_len(
     last: usize,
     kind: MatchKind,
 ) -> usize {
-    debug_assert!(candidate < data.len() && first < last);
+    assert!(candidate < data.len() && first < last);
     assert!(last <= literals.indices.len());
-    let remaining = data.len() - candidate;
+    let remaining = data.len().wrapping_sub(candidate);
     let mut best_len = 0;
     let mut slot = first;
     while slot < last {
@@ -162,7 +162,7 @@ pub(crate) fn match_literal_len(
                 best_len = needle_len;
             }
         }
-        slot += 1;
+        slot = slot.wrapping_add(1);
     }
     best_len
 }
@@ -185,20 +185,20 @@ pub(crate) fn drain_batch_inline(
     let mut mask = mask_in;
     let mut next_min = min_start;
     while mask != 0 {
-        let candidate = base + mask.trailing_zeros() as usize;
-        mask = mask & (mask - 1);
+        let candidate = base.wrapping_add(mask.trailing_zeros() as usize);
+        mask = mask & mask.wrapping_sub(1);
         if candidate < next_min || candidate >= data.len() {
             continue;
         }
         let lead = data[candidate] as usize;
         let first = teddy.first_off[lead] as usize;
-        let last = teddy.first_off[lead + 1] as usize;
+        let last = teddy.first_off[lead.wrapping_add(1)] as usize;
         if first >= last {
             continue;
         }
         let matched = match_literal_len(teddy, data, candidate, literals, first, last, kind);
         if matched > 0 {
-            let end = candidate + matched;
+            let end = candidate.wrapping_add(matched);
             out.push(Span {
                 lo: candidate,
                 hi: end,
@@ -278,7 +278,7 @@ pub(crate) fn finish_tail<S: CandidateSink>(
 
 #[inline(always)]
 pub(crate) fn advance_past(at: usize, stride: usize, min_start: usize) -> usize {
-    let next = at + stride;
+    let next = at.wrapping_add(stride);
     if min_start > next { min_start } else { next }
 }
 
@@ -286,9 +286,9 @@ pub(crate) fn advance_past(at: usize, stride: usize, min_start: usize) -> usize 
 pub(crate) fn update_false_positives(current: usize, mask: usize, added: usize) -> usize {
     let candidates = mask.count_ones() as usize;
     if candidates > added {
-        current + (candidates - added)
+        current.wrapping_add(candidates.wrapping_sub(added))
     } else if current > 0 {
-        current - 1
+        current.wrapping_sub(1)
     } else {
         0
     }
@@ -549,7 +549,7 @@ impl TripleTable16 {
 impl TripleTable32 {
     #[inline(always)]
     pub(crate) fn probe_at(&self, slice0: &[u8], slice1: &[u8], slice2: &[u8], at: usize) -> U8x32 {
-        debug_assert!(
+        assert!(
             at <= slice0.len()
                 && slice0.len() - at >= 32
                 && at <= slice1.len()
@@ -575,7 +575,7 @@ pub(crate) fn refine_fat_column_u32(
     lo_b: &[u8; 32],
     hi_b: &[u8; 32],
 ) -> usize {
-    debug_assert!(at <= data.len() && data.len() - at >= 32);
+    assert!(at <= data.len() && data.len().wrapping_sub(at) >= 32);
     let extra = FatColumn32::from_arrays(lo_a, hi_a, lo_b, hi_b);
     let narrowed = hits.intersect(extra.probe(U8x32::load(data, at)));
     nonzero_mask32(narrowed.a | narrowed.b)
@@ -599,10 +599,10 @@ pub(crate) struct ColumnTriple<'a> {
 /// Returns `data[column..column + starts]` when in bounds, proving the subslice without a trap.
 #[inline(always)]
 pub(crate) fn column_slice(data: &[u8], column: usize, starts: usize) -> Option<&[u8]> {
-    if column > data.len() || starts > data.len() - column {
+    if column > data.len() || starts > data.len().wrapping_sub(column) {
         return None;
     }
-    Some(&data[column..column + starts])
+    Some(&data[column..column.wrapping_add(starts)])
 }
 
 #[inline(always)]
@@ -670,19 +670,19 @@ pub(crate) fn pick_extra_column(
         let mut lo = [0; 32];
         let mut hi = [0; 32];
         for i in 0..teddy.count {
-            let bit = 1 << (i & 7);
+            let bit = 1usize.wrapping_shl((i & 7) as u32) as u8;
             teddy_add_byte(
                 &mut lo,
                 &mut hi,
-                blob[offsets[i] as usize + column],
+                blob[(offsets[i] as usize).wrapping_add(column)],
                 bit,
                 teddy.fold,
             );
         }
         let weights = teddy_col_weights(&lo, &hi);
-        let mut sum = 0;
+        let mut sum: usize = 0;
         for weight in &weights {
-            sum += *weight;
+            sum = sum.wrapping_add(*weight);
         }
         if sum < best_sum {
             best_sum = sum;
@@ -717,10 +717,10 @@ pub(crate) fn scan_triple_u32<S: CandidateSink>(
     let literals = literal_table(teddy);
     if s1.len() == starts && s2.len() == starts && starts >= 32 {
         if starts >= 64 {
-            let limit = starts - 64;
+            let limit = starts.wrapping_sub(64);
             while at <= limit {
                 let first = tables.probe_at(s0, s1, s2, at);
-                let second = tables.probe_at(s0, s1, s2, at + 32);
+                let second = tables.probe_at(s0, s1, s2, at.wrapping_add(32));
                 if has_nonzero32(first | second) {
                     let mask = pack_mask32x2(first, second);
                     let step = sink.drain(teddy, data, literals, at, mask, &mut min_start, out);
@@ -729,11 +729,11 @@ pub(crate) fn scan_triple_u32<S: CandidateSink>(
                     }
                     at = advance_past(at, 64, min_start);
                 } else {
-                    at += 64;
+                    at = at.wrapping_add(64);
                 }
             }
         }
-        if at <= starts - 32 {
+        if at <= starts.wrapping_sub(32) {
             let mask = nonzero_mask32(tables.probe_at(s0, s1, s2, at));
             if mask != 0 {
                 let step = sink.drain(teddy, data, literals, at, mask, &mut min_start, out);
@@ -741,7 +741,7 @@ pub(crate) fn scan_triple_u32<S: CandidateSink>(
                     return step;
                 }
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
     finish_tail(sink, teddy, data, at, min_start, out)
@@ -769,7 +769,7 @@ pub(crate) fn scan_quad_u32<S: CandidateSink>(
     let mut min_start = start_min;
     let literals = literal_table(teddy);
     if s1.len() == starts && s2.len() == starts && s3.len() == starts && starts >= 32 {
-        let limit = starts - 32;
+        let limit = starts.wrapping_sub(32);
         while at <= limit {
             let lanes = triple.probe_at(s0, s1, s2, at) & col3.lookup(U8x32::load(s3, at));
             let mask = nonzero_mask32(lanes);
@@ -780,7 +780,7 @@ pub(crate) fn scan_quad_u32<S: CandidateSink>(
                 }
                 at = advance_past(at, 32, min_start);
             } else {
-                at += 32;
+                at = at.wrapping_add(32);
             }
         }
     }
@@ -799,8 +799,8 @@ pub(crate) fn scan_slim_wide<S: CandidateSink>(
     start_min: usize,
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
-    if starts < 32 || start_at > starts - 32 {
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
+    if starts < 32 || start_at > starts.wrapping_sub(32) {
         return finish_tail(sink, teddy, data, start_at, start_min, out);
     }
     let blob = &teddy.blob[..];
@@ -853,7 +853,7 @@ pub(crate) fn scan_slim2<S: CandidateSink>(
     data: &[u8],
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
     let Some(columns) = column_pair(data, teddy.tbl.c0, teddy.tbl.c1, starts) else {
         return finish_tail(sink, teddy, data, 0, 0, out);
     };
@@ -863,14 +863,14 @@ pub(crate) fn scan_slim2<S: CandidateSink>(
     let mut min_start = 0;
     let literals = literal_table(teddy);
     if s0.len() == starts && s1.len() == starts && starts >= 64 {
-        let limit = starts - 64;
+        let limit = starts.wrapping_sub(64);
         let col0 = NibbleTable32::from_arrays(&teddy.tbl.lo0a, &teddy.tbl.hi0a);
         let col1 = NibbleTable32::from_arrays(&teddy.tbl.lo1a, &teddy.tbl.hi1a);
         let mut false_positives = 0;
         while at <= limit {
             let first = col0.lookup(U8x32::load(s0, at)) & col1.lookup(U8x32::load(s1, at));
-            let second =
-                col0.lookup(U8x32::load(s0, at + 32)) & col1.lookup(U8x32::load(s1, at + 32));
+            let second = col0.lookup(U8x32::load(s0, at.wrapping_add(32)))
+                & col1.lookup(U8x32::load(s1, at.wrapping_add(32)));
             if has_nonzero32(first | second) {
                 let mask = pack_mask32x2(first, second);
                 let before = out.len();
@@ -878,17 +878,18 @@ pub(crate) fn scan_slim2<S: CandidateSink>(
                 if step.is_some() {
                     return step;
                 }
-                false_positives = update_false_positives(false_positives, mask, out.len() - before);
+                false_positives =
+                    update_false_positives(false_positives, mask, out.len().wrapping_sub(before));
                 let next_at = advance_past(at, 64, min_start);
                 if teddy.min_len >= 3
                     && starts > next_at
-                    && sink.should_escalate(false_positives, next_at, starts - next_at)
+                    && sink.should_escalate(false_positives, next_at, starts.wrapping_sub(next_at))
                 {
                     return scan_slim_wide(sink, teddy, data, next_at, min_start, out);
                 }
                 at = next_at;
             } else {
-                at += 64;
+                at = at.wrapping_add(64);
             }
         }
     }
@@ -903,7 +904,7 @@ pub(crate) fn scan_fat3_merged_u32<S: CandidateSink>(
     data: &[u8],
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
     let Some(columns) = column_triple(data, teddy.tbl.c0, teddy.tbl.c1, teddy.tbl.c2, starts)
     else {
         return finish_tail(sink, teddy, data, 0, 0, out);
@@ -951,7 +952,7 @@ pub(crate) fn scan_triple_u16<S: CandidateSink>(
     let literals = literal_table(teddy);
     if s1.len() == starts && s2.len() == starts && starts >= 32 {
         if starts >= 128 {
-            let limit = starts - 128;
+            let limit = starts.wrapping_sub(128);
             while at <= limit {
                 let chunk0 = tables.probe(
                     U8x16::load(s0, at),
@@ -959,39 +960,39 @@ pub(crate) fn scan_triple_u16<S: CandidateSink>(
                     U8x16::load(s2, at),
                 );
                 let chunk1 = tables.probe(
-                    U8x16::load(s0, at + 16),
-                    U8x16::load(s1, at + 16),
-                    U8x16::load(s2, at + 16),
+                    U8x16::load(s0, at.wrapping_add(16)),
+                    U8x16::load(s1, at.wrapping_add(16)),
+                    U8x16::load(s2, at.wrapping_add(16)),
                 );
                 let chunk2 = tables.probe(
-                    U8x16::load(s0, at + 32),
-                    U8x16::load(s1, at + 32),
-                    U8x16::load(s2, at + 32),
+                    U8x16::load(s0, at.wrapping_add(32)),
+                    U8x16::load(s1, at.wrapping_add(32)),
+                    U8x16::load(s2, at.wrapping_add(32)),
                 );
                 let chunk3 = tables.probe(
-                    U8x16::load(s0, at + 48),
-                    U8x16::load(s1, at + 48),
-                    U8x16::load(s2, at + 48),
+                    U8x16::load(s0, at.wrapping_add(48)),
+                    U8x16::load(s1, at.wrapping_add(48)),
+                    U8x16::load(s2, at.wrapping_add(48)),
                 );
                 let chunk4 = tables.probe(
-                    U8x16::load(s0, at + 64),
-                    U8x16::load(s1, at + 64),
-                    U8x16::load(s2, at + 64),
+                    U8x16::load(s0, at.wrapping_add(64)),
+                    U8x16::load(s1, at.wrapping_add(64)),
+                    U8x16::load(s2, at.wrapping_add(64)),
                 );
                 let chunk5 = tables.probe(
-                    U8x16::load(s0, at + 80),
-                    U8x16::load(s1, at + 80),
-                    U8x16::load(s2, at + 80),
+                    U8x16::load(s0, at.wrapping_add(80)),
+                    U8x16::load(s1, at.wrapping_add(80)),
+                    U8x16::load(s2, at.wrapping_add(80)),
                 );
                 let chunk6 = tables.probe(
-                    U8x16::load(s0, at + 96),
-                    U8x16::load(s1, at + 96),
-                    U8x16::load(s2, at + 96),
+                    U8x16::load(s0, at.wrapping_add(96)),
+                    U8x16::load(s1, at.wrapping_add(96)),
+                    U8x16::load(s2, at.wrapping_add(96)),
                 );
                 let chunk7 = tables.probe(
-                    U8x16::load(s0, at + 112),
-                    U8x16::load(s1, at + 112),
-                    U8x16::load(s2, at + 112),
+                    U8x16::load(s0, at.wrapping_add(112)),
+                    U8x16::load(s1, at.wrapping_add(112)),
+                    U8x16::load(s2, at.wrapping_add(112)),
                 );
                 let combined = ((chunk0 | chunk1) | (chunk2 | chunk3))
                     | ((chunk4 | chunk5) | (chunk6 | chunk7));
@@ -1004,14 +1005,14 @@ pub(crate) fn scan_triple_u16<S: CandidateSink>(
                             return step;
                         }
                     }
-                    if min_start < at + 128 {
+                    if min_start < at.wrapping_add(128) {
                         let second_half = pack_mask16x4(chunk4, chunk5, chunk6, chunk7);
                         if second_half != 0 {
                             let step = sink.drain(
                                 teddy,
                                 data,
                                 literals,
-                                at + 64,
+                                at.wrapping_add(64),
                                 second_half,
                                 &mut min_start,
                                 out,
@@ -1023,30 +1024,30 @@ pub(crate) fn scan_triple_u16<S: CandidateSink>(
                     }
                     at = advance_past(at, 128, min_start);
                 } else {
-                    at += 128;
+                    at = at.wrapping_add(128);
                 }
             }
         }
-        if starts >= 64 && at <= starts - 64 {
+        if starts >= 64 && at <= starts.wrapping_sub(64) {
             let chunk0 = tables.probe(
                 U8x16::load(s0, at),
                 U8x16::load(s1, at),
                 U8x16::load(s2, at),
             );
             let chunk1 = tables.probe(
-                U8x16::load(s0, at + 16),
-                U8x16::load(s1, at + 16),
-                U8x16::load(s2, at + 16),
+                U8x16::load(s0, at.wrapping_add(16)),
+                U8x16::load(s1, at.wrapping_add(16)),
+                U8x16::load(s2, at.wrapping_add(16)),
             );
             let chunk2 = tables.probe(
-                U8x16::load(s0, at + 32),
-                U8x16::load(s1, at + 32),
-                U8x16::load(s2, at + 32),
+                U8x16::load(s0, at.wrapping_add(32)),
+                U8x16::load(s1, at.wrapping_add(32)),
+                U8x16::load(s2, at.wrapping_add(32)),
             );
             let chunk3 = tables.probe(
-                U8x16::load(s0, at + 48),
-                U8x16::load(s1, at + 48),
-                U8x16::load(s2, at + 48),
+                U8x16::load(s0, at.wrapping_add(48)),
+                U8x16::load(s1, at.wrapping_add(48)),
+                U8x16::load(s2, at.wrapping_add(48)),
             );
             if has_nonzero16((chunk0 | chunk1) | (chunk2 | chunk3)) {
                 let mask = pack_mask16x4(chunk0, chunk1, chunk2, chunk3);
@@ -1056,19 +1057,19 @@ pub(crate) fn scan_triple_u16<S: CandidateSink>(
                 }
                 at = advance_past(at, 64, min_start);
             } else {
-                at += 64;
+                at = at.wrapping_add(64);
             }
         }
-        if at <= starts - 32 {
+        if at <= starts.wrapping_sub(32) {
             let first = tables.probe(
                 U8x16::load(s0, at),
                 U8x16::load(s1, at),
                 U8x16::load(s2, at),
             );
             let second = tables.probe(
-                U8x16::load(s0, at + 16),
-                U8x16::load(s1, at + 16),
-                U8x16::load(s2, at + 16),
+                U8x16::load(s0, at.wrapping_add(16)),
+                U8x16::load(s1, at.wrapping_add(16)),
+                U8x16::load(s2, at.wrapping_add(16)),
             );
             if has_nonzero16(first | second) {
                 let mask = pack_mask16x2(first, second);
@@ -1077,7 +1078,7 @@ pub(crate) fn scan_triple_u16<S: CandidateSink>(
                     return step;
                 }
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
     finish_tail(sink, teddy, data, at, min_start, out)
@@ -1092,7 +1093,7 @@ pub(crate) fn scan_fat3_merged_u16<S: CandidateSink>(
     data: &[u8],
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
     let Some(columns) = column_triple(data, teddy.tbl.c0, teddy.tbl.c1, teddy.tbl.c2, starts)
     else {
         return finish_tail(sink, teddy, data, 0, 0, out);
@@ -1128,7 +1129,7 @@ pub(crate) fn scan_fat2_u32<S: CandidateSink>(
     data: &[u8],
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
     let Some(columns) = column_pair(data, teddy.tbl.c0, teddy.tbl.c1, starts) else {
         return finish_tail(sink, teddy, data, 0, 0, out);
     };
@@ -1138,7 +1139,7 @@ pub(crate) fn scan_fat2_u32<S: CandidateSink>(
     let mut min_start = 0;
     let literals = literal_table(teddy);
     if s0.len() == starts && s1.len() == starts && starts >= 32 {
-        let limit = starts - 32;
+        let limit = starts.wrapping_sub(32);
         let col0 = FatColumn32::from_arrays(
             &teddy.tbl.lo0a,
             &teddy.tbl.hi0a,
@@ -1159,12 +1160,12 @@ pub(crate) fn scan_fat2_u32<S: CandidateSink>(
             if mask != 0 {
                 if teddy.tbl.has_c2
                     && teddy.tbl.c2 < data.len()
-                    && at + 32 <= data.len() - teddy.tbl.c2
+                    && at.wrapping_add(32) <= data.len().wrapping_sub(teddy.tbl.c2)
                 {
                     mask = refine_fat_column_u32(
                         hits,
                         data,
-                        at + teddy.tbl.c2,
+                        at.wrapping_add(teddy.tbl.c2),
                         &teddy.tbl.lo2a,
                         &teddy.tbl.hi2a,
                         &teddy.tbl.lo2b,
@@ -1180,7 +1181,7 @@ pub(crate) fn scan_fat2_u32<S: CandidateSink>(
                     continue;
                 }
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
     finish_tail(sink, teddy, data, at, min_start, out)
@@ -1194,7 +1195,7 @@ pub(crate) fn scan_fat2_u16<S: CandidateSink>(
     data: &[u8],
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
     let Some(columns) = column_pair(data, teddy.tbl.c0, teddy.tbl.c1, starts) else {
         return finish_tail(sink, teddy, data, 0, 0, out);
     };
@@ -1204,7 +1205,7 @@ pub(crate) fn scan_fat2_u16<S: CandidateSink>(
     let mut min_start = 0;
     let literals = literal_table(teddy);
     if s0.len() == starts && s1.len() == starts && starts >= 32 {
-        let limit = starts - 32;
+        let limit = starts.wrapping_sub(32);
         let col0 = FatColumn16::from_arrays(
             &teddy.tbl.lo0a,
             &teddy.tbl.hi0a,
@@ -1223,8 +1224,8 @@ pub(crate) fn scan_fat2_u16<S: CandidateSink>(
                 .intersect(col1.probe(U8x16::load(s1, at)))
                 .combined();
             let second = col0
-                .probe(U8x16::load(s0, at + 16))
-                .intersect(col1.probe(U8x16::load(s1, at + 16)))
+                .probe(U8x16::load(s0, at.wrapping_add(16)))
+                .intersect(col1.probe(U8x16::load(s1, at.wrapping_add(16))))
                 .combined();
             if has_nonzero16(first | second) {
                 let mask = pack_mask16x2(first, second);
@@ -1234,7 +1235,7 @@ pub(crate) fn scan_fat2_u16<S: CandidateSink>(
                 }
                 at = advance_past(at, 32, min_start);
             } else {
-                at += 32;
+                at = at.wrapping_add(32);
             }
         }
     }
@@ -1250,7 +1251,7 @@ pub(crate) fn scan_fat3_inline_u32<S: CandidateSink>(
     data: &[u8],
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
     let Some(columns) = column_triple(data, teddy.tbl.c0, teddy.tbl.c1, teddy.tbl.c2, starts)
     else {
         return finish_tail(sink, teddy, data, 0, 0, out);
@@ -1262,7 +1263,7 @@ pub(crate) fn scan_fat3_inline_u32<S: CandidateSink>(
     let mut min_start = 0;
     let literals = literal_table(teddy);
     if s0.len() == starts && s1.len() == starts && s2.len() == starts && starts >= 32 {
-        let limit = starts - 32;
+        let limit = starts.wrapping_sub(32);
         let col0 = FatColumn32::from_arrays(
             &teddy.tbl.lo0a,
             &teddy.tbl.hi0a,
@@ -1290,12 +1291,12 @@ pub(crate) fn scan_fat3_inline_u32<S: CandidateSink>(
             if mask != 0 {
                 if teddy.tbl.has_c3
                     && teddy.tbl.c3 < data.len()
-                    && at + 32 <= data.len() - teddy.tbl.c3
+                    && at.wrapping_add(32) <= data.len().wrapping_sub(teddy.tbl.c3)
                 {
                     mask = refine_fat_column_u32(
                         hits,
                         data,
-                        at + teddy.tbl.c3,
+                        at.wrapping_add(teddy.tbl.c3),
                         &teddy.tbl.lo3a,
                         &teddy.tbl.hi3a,
                         &teddy.tbl.lo3b,
@@ -1311,7 +1312,7 @@ pub(crate) fn scan_fat3_inline_u32<S: CandidateSink>(
                     continue;
                 }
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
     finish_tail(sink, teddy, data, at, min_start, out)
@@ -1325,7 +1326,7 @@ pub(crate) fn scan_fat3_inline_u16<S: CandidateSink>(
     data: &[u8],
     out: &mut Vec<Span>,
 ) -> Option<usize> {
-    let starts = data.len() - teddy.min_len + 1;
+    let starts = data.len().wrapping_sub(teddy.min_len).wrapping_add(1);
     let Some(columns) = column_triple(data, teddy.tbl.c0, teddy.tbl.c1, teddy.tbl.c2, starts)
     else {
         return finish_tail(sink, teddy, data, 0, 0, out);
@@ -1337,7 +1338,7 @@ pub(crate) fn scan_fat3_inline_u16<S: CandidateSink>(
     let mut min_start = 0;
     let literals = literal_table(teddy);
     if s0.len() == starts && s1.len() == starts && s2.len() == starts && starts >= 32 {
-        let limit = starts - 32;
+        let limit = starts.wrapping_sub(32);
         let col0 = FatColumn16::from_arrays(
             &teddy.tbl.lo0a,
             &teddy.tbl.hi0a,
@@ -1363,9 +1364,9 @@ pub(crate) fn scan_fat3_inline_u16<S: CandidateSink>(
                 .intersect(col2.probe(U8x16::load(s2, at)))
                 .combined();
             let second = col0
-                .probe(U8x16::load(s0, at + 16))
-                .intersect(col1.probe(U8x16::load(s1, at + 16)))
-                .intersect(col2.probe(U8x16::load(s2, at + 16)))
+                .probe(U8x16::load(s0, at.wrapping_add(16)))
+                .intersect(col1.probe(U8x16::load(s1, at.wrapping_add(16))))
+                .intersect(col2.probe(U8x16::load(s2, at.wrapping_add(16))))
                 .combined();
             if has_nonzero16(first | second) {
                 let mask = pack_mask16x2(first, second);
@@ -1375,7 +1376,7 @@ pub(crate) fn scan_fat3_inline_u16<S: CandidateSink>(
                 }
                 at = advance_past(at, 32, min_start);
             } else {
-                at += 32;
+                at = at.wrapping_add(32);
             }
         }
     }

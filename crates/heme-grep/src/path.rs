@@ -222,9 +222,16 @@ impl OsPath {
     pub fn is_dash(&self) -> bool {
         self.0 == b"-"
     }
-    /// The path as text, with U+FFFD for bytes that are not UTF-8.
+    /// The path as text. A byte that is not UTF-8 stays readable as `\xff`.
     pub fn display_safe(&self) -> String {
-        String::from_utf8_lossy(&self.0).into_owned()
+        let mut out = String::with_capacity(self.0.len());
+        for part in self.0.utf8_chunks() {
+            out.push_str(part.valid());
+            for b in part.invalid() {
+                out += &format!("\\x{b:02x}");
+            }
+        }
+        out
     }
     pub fn std_path(&self) -> &std::path::Path {
         std::ffi::OsStr::from_bytes(&self.0).as_ref()

@@ -1,7 +1,7 @@
 //! Small functions of Blood's standard library, each under the module it has there.
 
 pub mod bytes {
-    pub use heme_regex::Malformed;
+    pub use heme_regex::{Malformed, validate_utf8};
     pub fn count_byte(d: &[u8], c: u8) -> usize {
         memchr::memchr_iter(c, d).count()
     }
@@ -10,14 +10,6 @@ pub mod bytes {
     }
     pub fn eq_ignore_ascii_case(bytes: &[u8], from: usize, to: usize, lit: &str) -> bool {
         bytes[from..to].eq_ignore_ascii_case(lit.as_bytes())
-    }
-    pub fn validate_utf8(bytes: &[u8]) -> Result<(), Malformed> {
-        match std::str::from_utf8(bytes) {
-            Ok(_) => Ok(()),
-            Err(e) => Err(Malformed {
-                at: e.valid_up_to(),
-            }),
-        }
     }
     /// The scalar at `i` and its length.
     pub fn decode_utf8_at(bytes: &[u8], i: usize) -> Result<crate::text::Decoded, Malformed> {

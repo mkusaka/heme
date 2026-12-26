@@ -1519,7 +1519,7 @@ pub fn split_inline_batch_head(
     total_steps: u32,
     split_idx: usize,
 ) -> (Vec<FileBatch>, u32) {
-    debug_assert!(
+    assert!(
         !batches.is_empty()
             && split_idx > 0
             && split_idx < batches[0].spans.len()

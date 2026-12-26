@@ -5,7 +5,7 @@ use super::*;
 use crate::*;
 
 pub(crate) fn pf_oracle_inner(inner: InnerSkip, d: &[u8], from: usize) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     match inner {
         InnerSkip::None => from,
         InnerSkip::Byte {

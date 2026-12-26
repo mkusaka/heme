@@ -1048,12 +1048,12 @@ pub(crate) fn slice_holds(rs: &[Chars], c: usize) -> bool {
     let mut lo: usize = 0;
     let mut hi = rs.len();
     while lo < hi {
-        let mid = (lo + hi) >> 1;
+        let mid = lo.wrapping_add(hi) >> 1;
         let x = rs[mid];
         if c < x.lo {
             hi = mid;
         } else if c >= x.hi {
-            lo = mid + 1;
+            lo = mid.wrapping_add(1);
         } else {
             return true;
         }
@@ -1081,17 +1081,17 @@ pub(crate) fn pat_fold_step(s: &Set, folds: &[Fold]) -> Vec<Chars> {
                 if hp != hf {
                     extra.push(Chars {
                         lo: f.folded,
-                        hi: f.folded + 1,
+                        hi: f.folded.wrapping_add(1),
                     });
                     extra.push(Chars {
                         lo: f.plain,
-                        hi: f.plain + 1,
+                        hi: f.plain.wrapping_add(1),
                     });
                 }
             }
         } else {
             let min_c = rs[0].lo;
-            let max_c = rs[n - 1].hi;
+            let max_c = rs[n.wrapping_sub(1)].hi;
             for i in 0..fs.len() {
                 let f = fs[i];
                 let hp = f.plain >= min_c && f.plain < max_c && slice_holds(rs, f.plain);
@@ -1099,11 +1099,11 @@ pub(crate) fn pat_fold_step(s: &Set, folds: &[Fold]) -> Vec<Chars> {
                 if hp != hf {
                     extra.push(Chars {
                         lo: f.folded,
-                        hi: f.folded + 1,
+                        hi: f.folded.wrapping_add(1),
                     });
                     extra.push(Chars {
                         lo: f.plain,
-                        hi: f.plain + 1,
+                        hi: f.plain.wrapping_add(1),
                     });
                 }
             }

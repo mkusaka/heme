@@ -245,18 +245,18 @@ pub(crate) fn extract_lead(parsed: &Parsed, wrap_word: bool) -> LeadExtract {
 /// Exact ASCII per-byte folded equality against `lit` (lowercase where `fmask` bit is 1).
 #[inline]
 pub(crate) fn eq_fold_lit(d: &[u8], at: usize, lit: &[u8], fmask: usize) -> bool {
-    debug_assert!(at <= d.len() && d.len() - at >= lit.len());
+    assert!(at <= d.len() && d.len().wrapping_sub(at) >= lit.len());
     let mut k: usize = 0;
     while k < lit.len() {
-        let mk: u8 = if ((fmask >> (k & 63)) & 1) != 0 {
+        let mk: u8 = if ((fmask.wrapping_shr((k & 63) as u32)) & 1) != 0 {
             32
         } else {
             0
         };
-        if (d[at + k] | mk) != lit[k] {
+        if (d[at.wrapping_add(k)] | mk) != lit[k] {
             return false;
         }
-        k += 1;
+        k = k.wrapping_add(1);
     }
     true
 }
@@ -269,15 +269,15 @@ pub(crate) fn fold_first_in_mask(
     base: usize,
     mask_in: usize,
 ) -> usize {
-    debug_assert!(base <= d.len() && lit.len() >= 2);
+    assert!(base <= d.len() && lit.len() >= 2);
     let n = lit.len();
     let mut mask = mask_in;
     while mask != 0 {
-        let cand = base + mask.trailing_zeros() as usize;
-        if cand <= d.len() - n && eq_fold_lit(d, cand, lit, fmask) {
+        let cand = base.wrapping_add(mask.trailing_zeros() as usize);
+        if cand <= d.len().wrapping_sub(n) && eq_fold_lit(d, cand, lit, fmask) {
             return cand;
         }
-        mask = mask & (mask - 1);
+        mask = mask & mask.wrapping_sub(1);
     }
     d.len()
 }
@@ -295,98 +295,104 @@ pub(crate) fn lead_fold_next(
     m2: u8,
     fmask: usize,
 ) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     let n = lit.len();
     if n == 0 {
         return from;
     }
-    if d.len() - from < n {
+    if d.len().wrapping_sub(from) < n {
         return d.len();
     }
     if n == 1 {
         return pf_scan_byte(d, from, d.len(), c1, m1 != 0);
     }
-    let starts = d.len() - from - n + 1;
+    let starts = d.len().wrapping_sub(from).wrapping_sub(n).wrapping_add(1);
     let mut at: usize = 0;
     if starts >= 64 && o1 < n && o2 < n {
-        let a = &d[from + o1..from + o1 + starts];
-        let b = &d[from + o2..from + o2 + starts];
+        let a = &d[from.wrapping_add(o1)..from.wrapping_add(o1).wrapping_add(starts)];
+        let b = &d[from.wrapping_add(o2)..from.wrapping_add(o2).wrapping_add(starts)];
         if a.len() == starts && b.len() == starts {
             let vm1 = U8x32::splat(m1);
             let vc1 = U8x32::splat(c1);
             let vm2 = U8x32::splat(m2);
             let vc2 = U8x32::splat(c2);
             if starts >= 128 {
-                let lim128 = starts - 128;
+                let lim128 = starts.wrapping_sub(128);
                 while at <= lim128 {
                     let h0 =
                         (U8x32::load(a, at) | vm1).eq(vc1) & (U8x32::load(b, at) | vm2).eq(vc2);
-                    let h1 = (U8x32::load(a, at + 32) | vm1).eq(vc1)
-                        & (U8x32::load(b, at + 32) | vm2).eq(vc2);
-                    let h2 = (U8x32::load(a, at + 64) | vm1).eq(vc1)
-                        & (U8x32::load(b, at + 64) | vm2).eq(vc2);
-                    let h3 = (U8x32::load(a, at + 96) | vm1).eq(vc1)
-                        & (U8x32::load(b, at + 96) | vm2).eq(vc2);
+                    let h1 = (U8x32::load(a, at.wrapping_add(32)) | vm1).eq(vc1)
+                        & (U8x32::load(b, at.wrapping_add(32)) | vm2).eq(vc2);
+                    let h2 = (U8x32::load(a, at.wrapping_add(64)) | vm1).eq(vc1)
+                        & (U8x32::load(b, at.wrapping_add(64)) | vm2).eq(vc2);
+                    let h3 = (U8x32::load(a, at.wrapping_add(96)) | vm1).eq(vc1)
+                        & (U8x32::load(b, at.wrapping_add(96)) | vm2).eq(vc2);
                     if ((h0 | h1) | (h2 | h3)).any() {
                         let ma = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                         if ma != 0 {
-                            let hit = fold_first_in_mask(d, lit, fmask, from + at, ma);
+                            let hit = fold_first_in_mask(d, lit, fmask, from.wrapping_add(at), ma);
                             if hit < d.len() {
                                 return hit;
                             }
                         }
                         let mb = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
                         if mb != 0 {
-                            let hit = fold_first_in_mask(d, lit, fmask, from + at + 64, mb);
+                            let hit = fold_first_in_mask(
+                                d,
+                                lit,
+                                fmask,
+                                from.wrapping_add(at).wrapping_add(64),
+                                mb,
+                            );
                             if hit < d.len() {
                                 return hit;
                             }
                         }
                     }
-                    at += 128;
+                    at = at.wrapping_add(128);
                 }
             }
             if at >= starts {
                 return d.len();
             }
-            if starts - at >= 64 {
+            if starts.wrapping_sub(at) >= 64 {
                 let h0 = (U8x32::load(a, at) | vm1).eq(vc1) & (U8x32::load(b, at) | vm2).eq(vc2);
-                let h1 = (U8x32::load(a, at + 32) | vm1).eq(vc1)
-                    & (U8x32::load(b, at + 32) | vm2).eq(vc2);
+                let h1 = (U8x32::load(a, at.wrapping_add(32)) | vm1).eq(vc1)
+                    & (U8x32::load(b, at.wrapping_add(32)) | vm2).eq(vc2);
                 if (h0 | h1).any() {
                     let mask = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
-                    let hit = fold_first_in_mask(d, lit, fmask, from + at, mask);
+                    let hit = fold_first_in_mask(d, lit, fmask, from.wrapping_add(at), mask);
                     if hit < d.len() {
                         return hit;
                     }
                 }
-                at += 64;
+                at = at.wrapping_add(64);
                 if at >= starts {
                     return d.len();
                 }
             }
         }
     }
-    let last = d.len() - n + o1 + 1;
-    let mut scan = from + at + o1;
+    let last = d.len().wrapping_sub(n).wrapping_add(o1).wrapping_add(1);
+    let mut scan = from.wrapping_add(at).wrapping_add(o1);
     let f1 = m1 != 0;
     while scan < last {
         let hit = pf_scan_byte(d, scan, last, c1, f1);
         if hit >= last {
             return d.len();
         }
-        let cand = hit - o1;
-        if (d[cand + o2] | m2) == c2 && eq_fold_lit(d, cand, lit, fmask) {
+        let cand = hit.wrapping_sub(o1);
+        if (d[cand.wrapping_add(o2)] | m2) == c2 && eq_fold_lit(d, cand, lit, fmask) {
             return cand;
         }
-        scan = hit + 1;
+        scan = hit.wrapping_add(1);
     }
     d.len()
 }
 
 /// Earliest byte offset `>= from` in `d` where a match of `lead` can begin, or `d.len`.
 pub(crate) fn lead_next(lead: LeadSkip, lit: &[u8], d: &[u8], from: usize) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     match lead {
         LeadSkip::None => from,
         LeadSkip::Exact { o1, c1, o2, c2, .. } => {
@@ -412,68 +418,68 @@ pub(crate) fn lead_next(lead: LeadSkip, lit: &[u8], d: &[u8], from: usize) -> us
 
 /// Earliest offset `>= from` where `d[p]` lies in ASCII `lo..=lo+span` (`lo + span <= 127`), or `d.len`.
 pub(crate) fn skip_range(d: &[u8], from: usize, lo: u8, span: u8) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     let mut at = from;
-    if d.len() - at >= 64 {
-        let lim64 = d.len() - 64;
+    if d.len().wrapping_sub(at) >= 64 {
+        let lim64 = d.len().wrapping_sub(64);
         while at <= lim64 {
             let h0 = (U8x32::load(d, at) - U8x32::splat(lo)).le(span);
-            let h1 = (U8x32::load(d, at + 32) - U8x32::splat(lo)).le(span);
+            let h1 = (U8x32::load(d, at.wrapping_add(32)) - U8x32::splat(lo)).le(span);
             if (h0 | h1).any() {
                 let m = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
-                return at + m.trailing_zeros() as usize;
+                return at.wrapping_add(m.trailing_zeros() as usize);
             }
-            at += 64;
+            at = at.wrapping_add(64);
         }
     }
-    while d.len() - at >= 32 {
+    while d.len().wrapping_sub(at) >= 32 {
         let pm = (U8x32::load(d, at) - U8x32::splat(lo)).le(span).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < d.len() {
         if d[at].wrapping_sub(lo) <= span {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     d.len()
 }
 
 /// Earliest offset `>= from` where `(d[p] | 32u8)` is `a`, `b`, or `c` (`a,b,c` in `'a'..'z'`), or `d.len`.
 pub(crate) fn skip_fold3(d: &[u8], from: usize, a: u8, b: u8, c: u8) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     let mut at = from;
-    if d.len() - at >= 64 {
-        let lim64 = d.len() - 64;
+    if d.len().wrapping_sub(at) >= 64 {
+        let lim64 = d.len().wrapping_sub(64);
         while at <= lim64 {
             let v0 = U8x32::load(d, at) | U8x32::splat(32);
-            let v1 = U8x32::load(d, at + 32) | U8x32::splat(32);
+            let v1 = U8x32::load(d, at.wrapping_add(32)) | U8x32::splat(32);
             let h0 = v0.eq(a) | v0.eq(b) | v0.eq(c);
             let h1 = v1.eq(a) | v1.eq(b) | v1.eq(c);
             if (h0 | h1).any() {
                 let m = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
-                return at + m.trailing_zeros() as usize;
+                return at.wrapping_add(m.trailing_zeros() as usize);
             }
-            at += 64;
+            at = at.wrapping_add(64);
         }
     }
-    while d.len() - at >= 32 {
+    while d.len().wrapping_sub(at) >= 32 {
         let v = U8x32::load(d, at) | U8x32::splat(32);
         let pm = (v.eq(a) | v.eq(b) | v.eq(c)).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < d.len() {
         let v = d[at] | 32;
         if v == a || v == b || v == c {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     d.len()
 }
@@ -486,46 +492,50 @@ pub(crate) const PF_SWAR_CASE: usize = 0x2020_2020_2020_2020;
 
 /// Long-span (`>= 128` B) AVX2 byte scan kept out-of-line so callers stay compact.
 pub(crate) fn pf_scan_byte_far(d: &[u8], from: usize, to: usize, b: u8, fold: bool) -> usize {
-    debug_assert!(from <= to && to <= d.len());
+    assert!(from <= to && to <= d.len());
     if fold {
         return find_byte2(d, from, to, b, b.wrapping_sub(32));
     }
     let mut at = from;
-    if to - at >= 32 {
+    if to.wrapping_sub(at) >= 32 {
         let pm = U8x32::load(d, at).eq(b).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
-    if to - at >= 96 {
+    if to.wrapping_sub(at) >= 96 {
         let h0 = U8x32::load(d, at).eq(b);
-        let h1 = U8x32::load(d, at + 32).eq(b);
-        let h2 = U8x32::load(d, at + 64).eq(b);
+        let h1 = U8x32::load(d, at.wrapping_add(32)).eq(b);
+        let h2 = U8x32::load(d, at.wrapping_add(64)).eq(b);
         if ((h0 | h1) | h2).any() {
             let m0 = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
             if m0 != 0 {
-                return at + m0.trailing_zeros() as usize;
+                return at.wrapping_add(m0.trailing_zeros() as usize);
             }
             let m1 = h2.bitmask() as usize;
-            return at + 64 + m1.trailing_zeros() as usize;
+            return at
+                .wrapping_add(64)
+                .wrapping_add(m1.trailing_zeros() as usize);
         }
-        at += 96;
+        at = at.wrapping_add(96);
     }
-    if to - at >= 128 {
+    if to.wrapping_sub(at) >= 128 {
         let h0 = U8x32::load(d, at).eq(b);
-        let h1 = U8x32::load(d, at + 32).eq(b);
-        let h2 = U8x32::load(d, at + 64).eq(b);
-        let h3 = U8x32::load(d, at + 96).eq(b);
+        let h1 = U8x32::load(d, at.wrapping_add(32)).eq(b);
+        let h2 = U8x32::load(d, at.wrapping_add(64)).eq(b);
+        let h3 = U8x32::load(d, at.wrapping_add(96)).eq(b);
         if ((h0 | h1) | (h2 | h3)).any() {
             let m0 = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
             if m0 != 0 {
-                return at + m0.trailing_zeros() as usize;
+                return at.wrapping_add(m0.trailing_zeros() as usize);
             }
             let m1 = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
-            return at + 64 + m1.trailing_zeros() as usize;
+            return at
+                .wrapping_add(64)
+                .wrapping_add(m1.trailing_zeros() as usize);
         }
-        at += 128;
+        at = at.wrapping_add(128);
     }
     find_byte(d, at, to, b)
 }
@@ -534,7 +544,7 @@ pub(crate) fn pf_scan_byte_far(d: &[u8], from: usize, to: usize, b: u8, fold: bo
 /// (1 mask even when `fold == true` via `| 0x20`), AVX2 `pf_scan_byte_far` for longer spans.
 #[inline]
 pub(crate) fn pf_scan_byte(d: &[u8], from: usize, to: usize, b: u8, fold: bool) -> usize {
-    debug_assert!(from <= to && to <= d.len());
+    assert!(from <= to && to <= d.len());
     let mask: u8 = if fold { 32 } else { 0 };
     if from >= to {
         return to;
@@ -542,25 +552,25 @@ pub(crate) fn pf_scan_byte(d: &[u8], from: usize, to: usize, b: u8, fold: bool) 
     if (d[from] | mask) == b {
         return from;
     }
-    let mut at = from + 1;
-    if to - at >= 128 {
+    let mut at = from.wrapping_add(1);
+    if to.wrapping_sub(at) >= 128 {
         return pf_scan_byte_far(d, at, to, b, fold);
     }
-    let pat = b as usize * PF_SWAR_LO;
+    let pat = (b as usize).wrapping_mul(PF_SWAR_LO);
     let cm: usize = if fold { PF_SWAR_CASE } else { 0 };
-    while to - at >= 8 {
+    while to.wrapping_sub(at) >= 8 {
         let x = (load_u64_le(d, at) | cm) ^ pat;
         let h = x.wrapping_sub(PF_SWAR_LO) & !x & PF_SWAR_HI;
         if h != 0 {
-            return at + (h.trailing_zeros() as usize >> 3);
+            return at.wrapping_add(h.trailing_zeros() as usize >> 3);
         }
-        at += 8;
+        at = at.wrapping_add(8);
     }
     while at < to {
         if (d[at] | mask) == b {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     to
 }
@@ -577,17 +587,17 @@ pub(crate) fn inner_pair_ctx_ok(
     prev2: ByteMask,
     next2: ByteMask,
 ) -> bool {
-    debug_assert!(
+    assert!(
         gap >= 1
             && p >= min_before
             && gap <= d.len()
-            && p < d.len() - gap
-            && min_after2 < d.len() - p - gap
+            && p < d.len().wrapping_sub(gap)
+            && min_after2 < d.len().wrapping_sub(p).wrapping_sub(gap)
     );
-    (min_before == 0 || prev.allows(d[p - 1]))
-        && next.allows(d[p + 1])
-        && prev2.allows(d[p + gap - 1])
-        && (min_after2 == 0 || next2.allows(d[p + gap + 1]))
+    (min_before == 0 || prev.allows(d[p.wrapping_sub(1)]))
+        && next.allows(d[p.wrapping_add(1)])
+        && prev2.allows(d[p.wrapping_add(gap).wrapping_sub(1)])
+        && (min_after2 == 0 || next2.allows(d[p.wrapping_add(gap).wrapping_add(1)]))
 }
 
 #[cold]
@@ -604,25 +614,25 @@ pub(crate) fn inner_pair_first_in_mask(
     next2: ByteMask,
     mask_in: usize,
 ) -> usize {
-    debug_assert!(
+    assert!(
         gap >= 1
             && gap <= d.len()
-            && min_after2 <= d.len() - gap
-            && end_p == d.len() - gap - min_after2
+            && min_after2 <= d.len().wrapping_sub(gap)
+            && end_p == d.len().wrapping_sub(gap).wrapping_sub(min_after2)
             && base >= min_before
             && base <= end_p
     );
     let mut mask = mask_in;
     while mask != 0 {
         let tz = mask.trailing_zeros() as usize;
-        if tz >= end_p - base {
+        if tz >= end_p.wrapping_sub(base) {
             return d.len();
         }
-        let p = base + tz;
+        let p = base.wrapping_add(tz);
         if inner_pair_ctx_ok(d, p, gap, min_before, min_after2, prev, next, prev2, next2) {
             return p;
         }
-        mask = mask & (mask - 1);
+        mask = mask & mask.wrapping_sub(1);
     }
     d.len()
 }
@@ -649,44 +659,44 @@ pub(crate) fn inner_pair_find(
     prev2: ByteMask,
     next2: ByteMask,
 ) -> usize {
-    debug_assert!(from <= d.len());
-    let avail = d.len() - from;
+    assert!(from <= d.len());
+    let avail = d.len().wrapping_sub(from);
     if gap == 0
         || min_before >= avail
-        || avail - min_before <= gap
-        || avail - min_before - gap <= min_after2
+        || avail.wrapping_sub(min_before) <= gap
+        || avail.wrapping_sub(min_before).wrapping_sub(gap) <= min_after2
     {
         return d.len();
     }
-    let start_p = from + min_before;
-    let end_p = d.len() - gap - min_after2;
-    let starts = end_p - start_p;
+    let start_p = from.wrapping_add(min_before);
+    let end_p = d.len().wrapping_sub(gap).wrapping_sub(min_after2);
+    let starts = end_p.wrapping_sub(start_p);
     let mut at: usize = 0;
     if starts >= 32 {
         let a = &d[start_p..end_p];
-        let b = &d[start_p + gap..end_p + gap];
+        let b = &d[start_p.wrapping_add(gap)..end_p.wrapping_add(gap)];
         if a.len() == starts && b.len() == starts {
             let vm1 = U8x32::splat(if fold1 { 32 } else { 0 });
             let vc1 = U8x32::splat(b1);
             let vm2 = U8x32::splat(if fold2 { 32 } else { 0 });
             let vc2 = U8x32::splat(b2);
             if starts >= 128 {
-                let lim128 = starts - 128;
+                let lim128 = starts.wrapping_sub(128);
                 while at <= lim128 {
                     let h0 =
                         (U8x32::load(a, at) | vm1).eq(vc1) & (U8x32::load(b, at) | vm2).eq(vc2);
-                    let h1 = (U8x32::load(a, at + 32) | vm1).eq(vc1)
-                        & (U8x32::load(b, at + 32) | vm2).eq(vc2);
-                    let h2 = (U8x32::load(a, at + 64) | vm1).eq(vc1)
-                        & (U8x32::load(b, at + 64) | vm2).eq(vc2);
-                    let h3 = (U8x32::load(a, at + 96) | vm1).eq(vc1)
-                        & (U8x32::load(b, at + 96) | vm2).eq(vc2);
+                    let h1 = (U8x32::load(a, at.wrapping_add(32)) | vm1).eq(vc1)
+                        & (U8x32::load(b, at.wrapping_add(32)) | vm2).eq(vc2);
+                    let h2 = (U8x32::load(a, at.wrapping_add(64)) | vm1).eq(vc1)
+                        & (U8x32::load(b, at.wrapping_add(64)) | vm2).eq(vc2);
+                    let h3 = (U8x32::load(a, at.wrapping_add(96)) | vm1).eq(vc1)
+                        & (U8x32::load(b, at.wrapping_add(96)) | vm2).eq(vc2);
                     if ((h0 | h1) | (h2 | h3)).any() {
                         let ma = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                         if ma != 0 {
                             let hit = inner_pair_first_in_mask(
                                 d,
-                                start_p + at,
+                                start_p.wrapping_add(at),
                                 end_p,
                                 gap,
                                 min_before,
@@ -705,7 +715,7 @@ pub(crate) fn inner_pair_find(
                         if mb != 0 {
                             let hit = inner_pair_first_in_mask(
                                 d,
-                                start_p + at + 64,
+                                start_p.wrapping_add(at).wrapping_add(64),
                                 end_p,
                                 gap,
                                 min_before,
@@ -721,21 +731,21 @@ pub(crate) fn inner_pair_find(
                             }
                         }
                     }
-                    at += 128;
+                    at = at.wrapping_add(128);
                 }
             }
             if at >= starts {
                 return d.len();
             }
-            if starts - at >= 64 {
+            if starts.wrapping_sub(at) >= 64 {
                 let h0 = (U8x32::load(a, at) | vm1).eq(vc1) & (U8x32::load(b, at) | vm2).eq(vc2);
-                let h1 = (U8x32::load(a, at + 32) | vm1).eq(vc1)
-                    & (U8x32::load(b, at + 32) | vm2).eq(vc2);
+                let h1 = (U8x32::load(a, at.wrapping_add(32)) | vm1).eq(vc1)
+                    & (U8x32::load(b, at.wrapping_add(32)) | vm2).eq(vc2);
                 if (h0 | h1).any() {
                     let mask = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                     let hit = inner_pair_first_in_mask(
                         d,
-                        start_p + at,
+                        start_p.wrapping_add(at),
                         end_p,
                         gap,
                         min_before,
@@ -750,18 +760,18 @@ pub(crate) fn inner_pair_find(
                         return hit;
                     }
                 }
-                at += 64;
+                at = at.wrapping_add(64);
                 if at >= starts {
                     return d.len();
                 }
             }
-            if starts - at >= 32 {
+            if starts.wrapping_sub(at) >= 32 {
                 let pm = ((U8x32::load(a, at) | vm1).eq(vc1) & (U8x32::load(b, at) | vm2).eq(vc2))
                     .bitmask();
                 if pm != 0 {
                     let hit = inner_pair_first_in_mask(
                         d,
-                        start_p + at,
+                        start_p.wrapping_add(at),
                         end_p,
                         gap,
                         min_before,
@@ -776,7 +786,7 @@ pub(crate) fn inner_pair_find(
                         return hit;
                     }
                 }
-                at += 32;
+                at = at.wrapping_add(32);
                 if at >= starts {
                     return d.len();
                 }
@@ -793,27 +803,27 @@ pub(crate) fn inner_pair_find(
     };
     let soff: usize = if pick2 { gap } else { 0 };
     let ooff: usize = if pick2 { 0 } else { gap };
-    let end_s = end_p + soff;
-    let mut scan = start_p + at + soff;
+    let end_s = end_p.wrapping_add(soff);
+    let mut scan = start_p.wrapping_add(at).wrapping_add(soff);
     while scan < end_s {
         let hs = pf_scan_byte(d, scan, end_s, sb, sf);
         if hs >= end_s {
             return d.len();
         }
-        let p = hs - soff;
-        if (d[p + ooff] | om) == ob
+        let p = hs.wrapping_sub(soff);
+        if (d[p.wrapping_add(ooff)] | om) == ob
             && inner_pair_ctx_ok(d, p, gap, min_before, min_after2, prev, next, prev2, next2)
         {
             return p;
         }
-        scan = hs + 1;
+        scan = hs.wrapping_add(1);
     }
     d.len()
 }
 
 /// Earliest offset `>= from` matching an inner anchor (`d.len` if none).
 pub(crate) fn inner_find_hit(inner: InnerSkip, d: &[u8], from: usize) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     match inner {
         InnerSkip::None => from,
         InnerSkip::Byte {
@@ -825,23 +835,23 @@ pub(crate) fn inner_find_hit(inner: InnerSkip, d: &[u8], from: usize) -> usize {
             next,
             ..
         } => {
-            let avail = d.len() - from;
-            if min_before >= avail || avail - min_before <= min_after {
+            let avail = d.len().wrapping_sub(from);
+            if min_before >= avail || avail.wrapping_sub(min_before) <= min_after {
                 return d.len();
             }
-            let end_p = d.len() - min_after;
-            let mut scan = from + min_before;
+            let end_p = d.len().wrapping_sub(min_after);
+            let mut scan = from.wrapping_add(min_before);
             while scan < end_p {
                 let hit = pf_scan_byte(d, scan, end_p, b, fold);
                 if hit >= end_p {
                     return d.len();
                 }
-                if (min_before == 0 || prev.allows(d[hit - 1]))
-                    && (min_after == 0 || next.allows(d[hit + 1]))
+                if (min_before == 0 || prev.allows(d[hit.wrapping_sub(1)]))
+                    && (min_after == 0 || next.allows(d[hit.wrapping_add(1)]))
                 {
                     return hit;
                 }
-                scan = hit + 1;
+                scan = hit.wrapping_add(1);
             }
             d.len()
         }
@@ -871,20 +881,22 @@ pub(crate) fn inner_find_hit(inner: InnerSkip, d: &[u8], from: usize) -> usize {
 /// loads below `floor`.
 #[inline]
 pub(crate) fn rfind_nl_after(d: &[u8], floor: usize, hit: usize) -> usize {
-    debug_assert!(floor <= hit && hit <= d.len());
+    assert!(floor <= hit && hit <= d.len());
     let mut p = hit;
-    while p - floor >= 32 {
-        let base = p - 32;
+    while p.wrapping_sub(floor) >= 32 {
+        let base = p.wrapping_sub(32);
         let pm = U8x32::load(d, base).eq(10).bitmask();
         if pm != 0 {
-            return base + 32 - pm.leading_zeros() as usize;
+            return base
+                .wrapping_add(32)
+                .wrapping_sub(pm.leading_zeros() as usize);
         }
         p = base;
     }
     while p > floor {
-        p -= 1;
+        p = p.wrapping_sub(1);
         if d[p] == 10 {
-            return p + 1;
+            return p.wrapping_add(1);
         }
     }
     floor
@@ -904,12 +916,12 @@ pub(crate) fn inner_min_before(inner: InnerSkip) -> usize {
 /// valid multi-byte scalar (which would decode as ill-formed UTF-8 and corrupt `\b`/`\B`).
 #[inline]
 pub(crate) fn align_utf8_floor(d: &[u8], from: usize, floor: usize) -> usize {
-    debug_assert!(from <= floor && floor <= d.len());
+    assert!(from <= floor && floor <= d.len());
     let mut p = floor;
     let mut steps: usize = 0;
     while p > from && p < d.len() && (d[p] & 192) == 128 && steps < 3 {
-        p -= 1;
-        steps += 1;
+        p = p.wrapping_sub(1);
+        steps = steps.wrapping_add(1);
     }
     p
 }
@@ -917,7 +929,7 @@ pub(crate) fn align_utf8_floor(d: &[u8], from: usize, floor: usize) -> usize {
 /// Safe match-start floor derived from `inner` hit `hit` when searching from `from`.
 #[inline]
 pub(crate) fn inner_start_floor(inner: InnerSkip, d: &[u8], from: usize, hit: usize) -> usize {
-    debug_assert!(from <= hit && hit <= d.len());
+    assert!(from <= hit && hit <= d.len());
     match inner {
         InnerSkip::None => from,
         InnerSkip::Byte {
@@ -934,15 +946,16 @@ pub(crate) fn inner_start_floor(inner: InnerSkip, d: &[u8], from: usize, hit: us
             use_before,
             ..
         } => {
-            let cap: usize = if !line_bound && hit > max_before && hit - max_before > from {
-                hit - max_before
-            } else {
-                from
-            };
+            let cap: usize =
+                if !line_bound && hit > max_before && hit.wrapping_sub(max_before) > from {
+                    hit.wrapping_sub(max_before)
+                } else {
+                    from
+                };
             if use_before {
                 let mut p = hit;
-                while p > cap && before.allows(d[p - 1]) {
-                    p -= 1;
+                while p > cap && before.allows(d[p.wrapping_sub(1)]) {
+                    p = p.wrapping_sub(1);
                 }
                 return if p > from && p < d.len() && (d[p] & 192) == 128 {
                     align_utf8_floor(d, from, p)
@@ -1030,7 +1043,7 @@ pub(crate) fn skip_from_ascii_mask(lo_mask: usize, hi_mask: usize) -> SkipKind {
     let mut b2: u8 = 0;
     let mut lo: u8 = 128;
     let mut hi: u8 = 0;
-    for b in 0..128 {
+    for b in 0..128usize {
         let on = if b < 64 {
             ((lo_mask >> b) & 1) != 0
         } else {
@@ -1076,7 +1089,7 @@ pub(crate) fn skip_from_ascii_mask(lo_mask: usize, hi_mask: usize) -> SkipKind {
             let mut f0: u8 = 0;
             let mut f1: u8 = 0;
             let mut f2: u8 = 0;
-            for k in 0..26 {
+            for k in 0..26usize {
                 if ((dn >> k) & 1) != 0 {
                     let ch = (97 + k) as u8;
                     if fc == 0 {
@@ -1156,7 +1169,7 @@ pub(crate) fn skip_hits_byte(skip: SkipKind, v: u8) -> bool {
 /// Shares one `find_byte3` call site across `Byte2`/`Byte3` so ELF stays compact.
 #[inline]
 pub(crate) fn skip_next(skip: SkipKind, d: &[u8], from: usize) -> usize {
-    debug_assert!(from <= d.len());
+    assert!(from <= d.len());
     match skip {
         SkipKind::None => from,
         SkipKind::Byte { b } => find_byte(d, from, d.len(), b),

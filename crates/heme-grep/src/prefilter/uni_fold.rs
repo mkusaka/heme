@@ -4,7 +4,7 @@ use crate::*;
 #[inline]
 pub fn masked_holds(data: &[u8], at: usize, vals: &[u8], masks: &[u8]) -> bool {
     for i in 0..vals.len() {
-        if (data[at + i] | masks[i]) != vals[i] {
+        if (data[at.wrapping_add(i)] | masks[i]) != vals[i] {
             return false;
         }
     }
@@ -45,64 +45,65 @@ pub fn find_masked_pair(
     p2: usize,
 ) -> usize {
     let m = vals.len();
-    if m == 0 || from >= to || to > data.len() || to - from < m {
+    if m == 0 || from >= to || to > data.len() || to.wrapping_sub(from) < m {
         return to;
     }
     let c1 = vals[p1];
     let m1 = masks[p1];
     let c2 = vals[p2];
     let m2 = masks[p2];
-    let starts = to - from - m + 1;
-    let last = to - m;
-    let a = &data[from + p1..from + p1 + starts];
-    let b = &data[from + p2..from + p2 + starts];
+    let starts = to.wrapping_sub(from).wrapping_sub(m).wrapping_add(1);
+    let last = to.wrapping_sub(m);
+    let a = &data[from.wrapping_add(p1)..from.wrapping_add(p1).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(p2)..from.wrapping_add(p2).wrapping_add(starts)];
     let mut at: usize = 0;
     if a.len() == starts && b.len() == starts {
         if starts >= 128 {
-            let limit128 = starts - 128;
+            let limit128 = starts.wrapping_sub(128);
             while at <= limit128 {
                 let h0 = (U8x32::load(a, at) | U8x32::splat(m1)).eq(c1)
                     & (U8x32::load(b, at) | U8x32::splat(m2)).eq(c2);
-                let h1 = (U8x32::load(a, at + 32) | U8x32::splat(m1)).eq(c1)
-                    & (U8x32::load(b, at + 32) | U8x32::splat(m2)).eq(c2);
-                let h2 = (U8x32::load(a, at + 64) | U8x32::splat(m1)).eq(c1)
-                    & (U8x32::load(b, at + 64) | U8x32::splat(m2)).eq(c2);
-                let h3 = (U8x32::load(a, at + 96) | U8x32::splat(m1)).eq(c1)
-                    & (U8x32::load(b, at + 96) | U8x32::splat(m2)).eq(c2);
+                let h1 = (U8x32::load(a, at.wrapping_add(32)) | U8x32::splat(m1)).eq(c1)
+                    & (U8x32::load(b, at.wrapping_add(32)) | U8x32::splat(m2)).eq(c2);
+                let h2 = (U8x32::load(a, at.wrapping_add(64)) | U8x32::splat(m1)).eq(c1)
+                    & (U8x32::load(b, at.wrapping_add(64)) | U8x32::splat(m2)).eq(c2);
+                let h3 = (U8x32::load(a, at.wrapping_add(96)) | U8x32::splat(m1)).eq(c1)
+                    & (U8x32::load(b, at.wrapping_add(96)) | U8x32::splat(m2)).eq(c2);
                 if ((h0 | h1) | (h2 | h3)).any() {
-                    let base = from + at;
+                    let base = from.wrapping_add(at);
                     let lo = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                     let hit_lo = first_masked_pair(data, base, last, to, lo, vals, masks);
                     if hit_lo < to {
                         return hit_lo;
                     }
                     let hi = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
-                    let hit_hi = first_masked_pair(data, base + 64, last, to, hi, vals, masks);
+                    let hit_hi =
+                        first_masked_pair(data, base.wrapping_add(64), last, to, hi, vals, masks);
                     if hit_hi < to {
                         return hit_hi;
                     }
                 }
-                at += 128;
+                at = at.wrapping_add(128);
             }
         }
-        while starts - at >= 32 {
+        while starts.wrapping_sub(at) >= 32 {
             let pm = ((U8x32::load(a, at) | U8x32::splat(m1)).eq(c1)
                 & (U8x32::load(b, at) | U8x32::splat(m2)).eq(c2))
             .bitmask() as usize;
-            let hit = first_masked_pair(data, from + at, last, to, pm, vals, masks);
+            let hit = first_masked_pair(data, from.wrapping_add(at), last, to, pm, vals, masks);
             if hit < to {
                 return hit;
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
         while at < starts {
             if (a[at] | m1) == c1
                 && (b[at] | m2) == c2
-                && masked_holds(data, from + at, vals, masks)
+                && masked_holds(data, from.wrapping_add(at), vals, masks)
             {
-                return from + at;
+                return from.wrapping_add(at);
             }
-            at += 1;
+            at = at.wrapping_add(1);
         }
     }
     to
@@ -521,22 +522,22 @@ pub fn find_uni_fold_small(
         }
         if f.has_sec {
             if f.sec_off < f.anchor_min_off {
-                let d = f.anchor_min_off - f.sec_off;
+                let d = f.anchor_min_off.wrapping_sub(f.sec_off);
                 if d > back_pad {
                     back_pad = d;
                 }
             } else {
-                let d = f.sec_off - f.anchor_min_off;
+                let d = f.sec_off.wrapping_sub(f.anchor_min_off);
                 if d > fwd_pad {
                     fwd_pad = d;
                 }
             }
         }
     }
-    if to - from <= min_off {
+    if to.wrapping_sub(from) <= min_off {
         return None;
     }
-    let scan_lo = from + min_off;
+    let scan_lo = from.wrapping_add(min_off);
     let mut loop_lo = scan_lo;
     if loop_lo < back_pad {
         loop_lo = back_pad;
@@ -551,7 +552,7 @@ pub fn find_uni_fold_small(
     }
     let loop_hi: usize = to.saturating_sub(fwd_pad);
     let mut at = loop_lo;
-    if fns.len() == 2 && loop_hi >= loop_lo + 64 {
+    if fns.len() == 2 && loop_hi >= loop_lo.wrapping_add(64) {
         let f0 = &fns[0];
         let f1 = &fns[1];
         let a00 = f0.anchor_b0;
@@ -571,31 +572,31 @@ pub fn find_uni_fold_small(
         let off0: usize = if !hs0 {
             0
         } else if neg0 {
-            f0.anchor_min_off - f0.sec_off
+            f0.anchor_min_off.wrapping_sub(f0.sec_off)
         } else {
-            f0.sec_off - f0.anchor_min_off
+            f0.sec_off.wrapping_sub(f0.anchor_min_off)
         };
         let neg1 = hs1 && f1.sec_off < f1.anchor_min_off;
         let off1: usize = if !hs1 {
             0
         } else if neg1 {
-            f1.anchor_min_off - f1.sec_off
+            f1.anchor_min_off.wrapping_sub(f1.sec_off)
         } else {
-            f1.sec_off - f1.anchor_min_off
+            f1.sec_off.wrapping_sub(f1.anchor_min_off)
         };
-        if ok_mask && loop_hi >= loop_lo + 128 {
+        if ok_mask && loop_hi >= loop_lo.wrapping_add(128) {
             // Fast 128-byte unrolled single-load anchor scan; secondary bytes load ONLY when an
             // anchor byte matches inside the 128-byte chunk (cuts loads by 3x on normal text).
             let m0 = U8x32::splat(d0);
             let c0 = U8x32::splat(a00 | d0);
             let m1 = U8x32::splat(d1);
             let c1 = U8x32::splat(a10 | d1);
-            let lim128 = loop_hi - 128;
+            let lim128 = loop_hi.wrapping_sub(128);
             while at <= lim128 {
                 let v0 = U8x32::load(data, at);
-                let v1 = U8x32::load(data, at + 32);
-                let v2 = U8x32::load(data, at + 64);
-                let v3 = U8x32::load(data, at + 96);
+                let v1 = U8x32::load(data, at.wrapping_add(32));
+                let v2 = U8x32::load(data, at.wrapping_add(64));
+                let v3 = U8x32::load(data, at.wrapping_add(96));
                 let h0a = (v0 | m0).eq(c0) | (v0 | m1).eq(c1);
                 let h1a = (v1 | m0).eq(c0) | (v1 | m1).eq(c1);
                 let h2a = (v2 | m0).eq(c0) | (v2 | m1).eq(c1);
@@ -606,7 +607,7 @@ pub fn find_uni_fold_small(
                     let mut best_idx: usize = 2;
                     let mut lo = h0a.bitmask() as usize | ((h1a.bitmask() as usize) << 32);
                     while lo != 0 {
-                        let h = at + lo.trailing_zeros() as usize;
+                        let h = at.wrapping_add(lo.trailing_zeros() as usize);
                         let b = data[h];
                         if (b | d0) == (a00 | d0)
                             && let Some(sm) = verify_fold_at_hit(data, from, to, h, f0, word)
@@ -624,7 +625,7 @@ pub fn find_uni_fold_small(
                             best_end = sm.end;
                             best_idx = 1;
                         }
-                        lo &= lo - 1;
+                        lo &= lo.wrapping_sub(1);
                     }
                     if best_start < to {
                         return Some(refine_fold_leftmost(
@@ -636,12 +637,14 @@ pub fn find_uni_fold_small(
                             best_start,
                             best_end,
                             best_idx,
-                            at + 64,
+                            at.wrapping_add(64),
                         ));
                     }
                     let mut hi = h2a.bitmask() as usize | ((h3a.bitmask() as usize) << 32);
                     while hi != 0 {
-                        let h = at + 64 + hi.trailing_zeros() as usize;
+                        let h = at
+                            .wrapping_add(64)
+                            .wrapping_add(hi.trailing_zeros() as usize);
                         let b = data[h];
                         if (b | d0) == (a00 | d0)
                             && let Some(sm) = verify_fold_at_hit(data, from, to, h, f0, word)
@@ -659,7 +662,7 @@ pub fn find_uni_fold_small(
                             best_end = sm.end;
                             best_idx = 1;
                         }
-                        hi &= hi - 1;
+                        hi &= hi.wrapping_sub(1);
                     }
                     if best_start < to {
                         return Some(refine_fold_leftmost(
@@ -671,30 +674,38 @@ pub fn find_uni_fold_small(
                             best_start,
                             best_end,
                             best_idx,
-                            at + 128,
+                            at.wrapping_add(128),
                         ));
                     }
                 }
-                at += 128;
+                at = at.wrapping_add(128);
             }
         }
-        let lim64 = loop_hi - 64;
+        let lim64 = loop_hi.wrapping_sub(64);
         while at <= lim64 {
             let va = U8x32::load(data, at);
-            let vb = U8x32::load(data, at + 32);
+            let vb = U8x32::load(data, at.wrapping_add(32));
             let mut m0a = eq_pair32(va, a00, a01);
             let mut m0b = eq_pair32(vb, a00, a01);
             if hs0 {
-                let p0: usize = if neg0 { at - off0 } else { at + off0 };
+                let p0: usize = if neg0 {
+                    at.wrapping_sub(off0)
+                } else {
+                    at.wrapping_add(off0)
+                };
                 m0a &= eq_pair32(U8x32::load(data, p0), s00, s01);
-                m0b &= eq_pair32(U8x32::load(data, p0 + 32), s00, s01);
+                m0b &= eq_pair32(U8x32::load(data, p0.wrapping_add(32)), s00, s01);
             }
             let mut m1a = eq_pair32(va, a10, a11);
             let mut m1b = eq_pair32(vb, a10, a11);
             if hs1 {
-                let p1: usize = if neg1 { at - off1 } else { at + off1 };
+                let p1: usize = if neg1 {
+                    at.wrapping_sub(off1)
+                } else {
+                    at.wrapping_add(off1)
+                };
                 m1a &= eq_pair32(U8x32::load(data, p1), s10, s11);
-                m1b &= eq_pair32(U8x32::load(data, p1 + 32), s10, s11);
+                m1b &= eq_pair32(U8x32::load(data, p1.wrapping_add(32)), s10, s11);
             }
             if ((m0a | m1a) | (m0b | m1b)).any() {
                 let mut best_start = to;
@@ -702,7 +713,7 @@ pub fn find_uni_fold_small(
                 let mut best_idx: usize = 2;
                 let mut mk0 = m0a.bitmask() as usize | ((m0b.bitmask() as usize) << 32);
                 while mk0 != 0 {
-                    let h = at + mk0.trailing_zeros() as usize;
+                    let h = at.wrapping_add(mk0.trailing_zeros() as usize);
                     if let Some(sm) = verify_fold_at_hit(data, from, to, h, f0, word) {
                         if sm.start < best_start {
                             best_start = sm.start;
@@ -711,11 +722,11 @@ pub fn find_uni_fold_small(
                         }
                         break;
                     }
-                    mk0 &= mk0 - 1;
+                    mk0 &= mk0.wrapping_sub(1);
                 }
                 let mut mk1 = m1a.bitmask() as usize | ((m1b.bitmask() as usize) << 32);
                 while mk1 != 0 {
-                    let h = at + mk1.trailing_zeros() as usize;
+                    let h = at.wrapping_add(mk1.trailing_zeros() as usize);
                     if let Some(sm) = verify_fold_at_hit(data, from, to, h, f1, word) {
                         if sm.start < best_start {
                             best_start = sm.start;
@@ -724,7 +735,7 @@ pub fn find_uni_fold_small(
                         }
                         break;
                     }
-                    mk1 &= mk1 - 1;
+                    mk1 &= mk1.wrapping_sub(1);
                 }
                 if best_start < to {
                     return Some(refine_fold_leftmost(
@@ -736,14 +747,14 @@ pub fn find_uni_fold_small(
                         best_start,
                         best_end,
                         best_idx,
-                        at + 64,
+                        at.wrapping_add(64),
                     ));
                 }
             }
-            at += 64;
+            at = at.wrapping_add(64);
         }
-    } else if fns.len() >= 3 && to - at >= 64 {
-        let lim64 = to - 64;
+    } else if fns.len() >= 3 && to.wrapping_sub(at) >= 64 {
+        let lim64 = to.wrapping_sub(64);
         let n_fn = fns.len();
         let f0 = &fns[0];
         let f1 = &fns[1];
@@ -751,7 +762,7 @@ pub fn find_uni_fold_small(
         let f3 = if n_fn == 4 { &fns[3] } else { &fns[2] };
         while at <= lim64 {
             let va = U8x32::load(data, at);
-            let vb = U8x32::load(data, at + 32);
+            let vb = U8x32::load(data, at.wrapping_add(32));
             let mut ha = eq_pair32(va, f0.anchor_b0, f0.anchor_b1)
                 | eq_pair32(va, f1.anchor_b0, f1.anchor_b1)
                 | eq_pair32(va, f2.anchor_b0, f2.anchor_b1);
@@ -768,7 +779,7 @@ pub fn find_uni_fold_small(
                 let mut best_end: usize = 0;
                 let mut best_idx = n_fn;
                 while m != 0 {
-                    let h = at + m.trailing_zeros() as usize;
+                    let h = at.wrapping_add(m.trailing_zeros() as usize);
                     let b = data[h];
                     for k in 0..n_fn {
                         let fk = &fns[k];
@@ -781,7 +792,7 @@ pub fn find_uni_fold_small(
                             best_idx = k;
                         }
                     }
-                    m &= m - 1;
+                    m &= m.wrapping_sub(1);
                 }
                 if best_start < to {
                     return Some(refine_fold_leftmost(
@@ -793,11 +804,11 @@ pub fn find_uni_fold_small(
                         best_start,
                         best_end,
                         best_idx,
-                        at + 64,
+                        at.wrapping_add(64),
                     ));
                 }
             }
-            at += 64;
+            at = at.wrapping_add(64);
         }
     }
     check_fold_scalar_range(data, from, to, at, to, fns, word)

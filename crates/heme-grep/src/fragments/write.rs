@@ -196,7 +196,7 @@ pub fn probe_fragments(
     }
     let mask = c.table_mask;
     let mut i = slot_idx(k.ino, mask);
-    for _probe in 0..32 {
+    for _probe in 0..32usize {
         let entry = load_u32_le(frag_bytes, HEADER_V2 + i * 4);
         if entry == 0 {
             break;
@@ -319,7 +319,7 @@ pub fn probe_dir_snap(
     let tab_off = c.dir_section_off + DIR_HEADER;
     let mask = c.dir_table_mask;
     let mut i = slot_idx(ino, mask);
-    for _probe in 0..32 {
+    for _probe in 0..32usize {
         let entry = load_u32_le(frag_bytes, tab_off + i * 4);
         if entry == 0 {
             return false;
@@ -604,7 +604,7 @@ pub fn merge_dir_records(
         }
         if dir_blob.len() + rec_len <= MAX_DIR_BLOB_V2 {
             let mut si = slot_idx(ino, dir_mask);
-            for _probe in 0..32 {
+            for _probe in 0..32usize {
                 let cur = dir_slots[si];
                 if cur == 0 {
                     let boff = dir_blob.len();
@@ -671,7 +671,7 @@ pub fn save_fragments(c: &FragmentCache, frag_bytes: &[u8], log: &FragmentLog) {
         let p = idx * ROW_V2;
         let ino = load_u64_le(upd_bytes, p);
         let mut si = slot_idx(ino, table_mask);
-        for _probe in 0..32 {
+        for _probe in 0..32usize {
             let cur = slots[si];
             if cur == 0 {
                 merged.extend_from_slice(&upd_bytes[p..p + ROW_V2]);
@@ -699,7 +699,7 @@ pub fn save_fragments(c: &FragmentCache, frag_bytes: &[u8], log: &FragmentLog) {
             }
             let ino = load_u64_le(frag_bytes, p);
             let mut si = slot_idx(ino, table_mask);
-            for _probe in 0..32 {
+            for _probe in 0..32usize {
                 let cur = slots[si];
                 if cur == 0 {
                     if c.evicted_mask == 0 {
@@ -741,7 +741,7 @@ pub fn save_fragments(c: &FragmentCache, frag_bytes: &[u8], log: &FragmentLog) {
         for r in 0..row_count {
             let ino = load_u64_le(mv, r * ROW_V2);
             let mut si = slot_idx(ino, fmask);
-            for _probe in 0..32 {
+            for _probe in 0..32usize {
                 if fslots[si] == 0 {
                     fslots[si] = (r + 1) as u32;
                     break;
@@ -800,7 +800,7 @@ pub fn save_fragments(c: &FragmentCache, frag_bytes: &[u8], log: &FragmentLog) {
                         break;
                     }
                     let mut si = slot_idx(ino, cmask);
-                    for _probe in 0..32 {
+                    for _probe in 0..32usize {
                         if cslots[si] == 0 {
                             cslots[si] = (pos + 1) as u32;
                             break;

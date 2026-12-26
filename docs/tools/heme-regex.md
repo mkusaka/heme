@@ -165,10 +165,9 @@ and then corrected and formatted by hand, so the functions, their order and thei
 
 Differences that follow from the language:
 
-- `requires` clauses are debug assertions. Blood checks them in every build.
-- Arithmetic that Blood checks for overflow is checked here only in debug builds.
-- Functions that Blood marks `@overflow(wrap)` use `wrapping_*` where a value is meant to wrap. Their other
-  arithmetic is plain: it wraps in release builds, as in Blood, and stops in debug builds.
+- `requires` clauses are assertions in every build, and the workspace turns on overflow checks for release
+  builds of this crate, as Blood does.
+- In functions that Blood marks `@overflow(wrap)`, `+`, `-`, `*` and shifts by a variable are `wrapping_*`.
 - `lead_exact_eq` is `#[inline(always)]`, not `@inline`, because rustc did not inline it.
 - Lowercasing and whitespace of a single scalar use Rust's Unicode version. The engine's own tables are the
   ported UCD 16.0.0 ones.
@@ -177,6 +176,8 @@ Differences that follow from the language:
 
 All 410 of Blood's tests are ported, one Rust test each, with the same inputs and expectations and a name made
 from the original one.
+
+`tests/utf8.rs` outside of `src` checks where broken UTF-8 is reported.
 
 | Blood | Tests | Rust | Ported |
 | --- | --- | --- | --- |

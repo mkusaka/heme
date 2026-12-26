@@ -20,48 +20,54 @@ pub fn next_fold_byte_hit256(a: &[u8], from: usize, c: u8, m: u8) -> usize {
     let mut at = from;
     let vc = U8x32::splat(c);
     let vm = U8x32::splat(m);
-    if n >= 256 && at <= n - 256 {
-        let limit256 = n - 256;
+    if n >= 256 && at <= n.wrapping_sub(256) {
+        let limit256 = n.wrapping_sub(256);
         while at <= limit256 {
             let h0 = (U8x32::load(a, at) | vm).eq(vc);
-            let h1 = (U8x32::load(a, at + 32) | vm).eq(vc);
-            let h2 = (U8x32::load(a, at + 64) | vm).eq(vc);
-            let h3 = (U8x32::load(a, at + 96) | vm).eq(vc);
-            let h4 = (U8x32::load(a, at + 128) | vm).eq(vc);
-            let h5 = (U8x32::load(a, at + 160) | vm).eq(vc);
-            let h6 = (U8x32::load(a, at + 192) | vm).eq(vc);
-            let h7 = (U8x32::load(a, at + 224) | vm).eq(vc);
+            let h1 = (U8x32::load(a, at.wrapping_add(32)) | vm).eq(vc);
+            let h2 = (U8x32::load(a, at.wrapping_add(64)) | vm).eq(vc);
+            let h3 = (U8x32::load(a, at.wrapping_add(96)) | vm).eq(vc);
+            let h4 = (U8x32::load(a, at.wrapping_add(128)) | vm).eq(vc);
+            let h5 = (U8x32::load(a, at.wrapping_add(160)) | vm).eq(vc);
+            let h6 = (U8x32::load(a, at.wrapping_add(192)) | vm).eq(vc);
+            let h7 = (U8x32::load(a, at.wrapping_add(224)) | vm).eq(vc);
             if (((h0 | h1) | (h2 | h3)) | ((h4 | h5) | (h6 | h7))).any() {
                 let lo0 = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                 if lo0 != 0 {
-                    return at + lo0.trailing_zeros() as usize;
+                    return at.wrapping_add(lo0.trailing_zeros() as usize);
                 }
                 let lo1 = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
                 if lo1 != 0 {
-                    return at + 64 + lo1.trailing_zeros() as usize;
+                    return at
+                        .wrapping_add(64)
+                        .wrapping_add(lo1.trailing_zeros() as usize);
                 }
                 let hi0 = h4.bitmask() as usize | ((h5.bitmask() as usize) << 32);
                 if hi0 != 0 {
-                    return at + 128 + hi0.trailing_zeros() as usize;
+                    return at
+                        .wrapping_add(128)
+                        .wrapping_add(hi0.trailing_zeros() as usize);
                 }
                 let hi1 = h6.bitmask() as usize | ((h7.bitmask() as usize) << 32);
-                return at + 192 + hi1.trailing_zeros() as usize;
+                return at
+                    .wrapping_add(192)
+                    .wrapping_add(hi1.trailing_zeros() as usize);
             }
-            at += 256;
+            at = at.wrapping_add(256);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let pm = (U8x32::load(a, at) | vm).eq(vc).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         if (a[at] | m) == c {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }
@@ -85,40 +91,42 @@ pub fn next_fold_pair_hit128(
     let vm1 = U8x32::splat(m1);
     let vc2 = U8x32::splat(c2);
     let vm2 = U8x32::splat(m2);
-    if n >= 128 && at <= n - 128 {
-        let limit128 = n - 128;
+    if n >= 128 && at <= n.wrapping_sub(128) {
+        let limit128 = n.wrapping_sub(128);
         while at <= limit128 {
             let h0 = (U8x32::load(a, at) | vm1).eq(vc1) & (U8x32::load(b, at) | vm2).eq(vc2);
-            let h1 =
-                (U8x32::load(a, at + 32) | vm1).eq(vc1) & (U8x32::load(b, at + 32) | vm2).eq(vc2);
-            let h2 =
-                (U8x32::load(a, at + 64) | vm1).eq(vc1) & (U8x32::load(b, at + 64) | vm2).eq(vc2);
-            let h3 =
-                (U8x32::load(a, at + 96) | vm1).eq(vc1) & (U8x32::load(b, at + 96) | vm2).eq(vc2);
+            let h1 = (U8x32::load(a, at.wrapping_add(32)) | vm1).eq(vc1)
+                & (U8x32::load(b, at.wrapping_add(32)) | vm2).eq(vc2);
+            let h2 = (U8x32::load(a, at.wrapping_add(64)) | vm1).eq(vc1)
+                & (U8x32::load(b, at.wrapping_add(64)) | vm2).eq(vc2);
+            let h3 = (U8x32::load(a, at.wrapping_add(96)) | vm1).eq(vc1)
+                & (U8x32::load(b, at.wrapping_add(96)) | vm2).eq(vc2);
             if ((h0 | h1) | (h2 | h3)).any() {
                 let lo = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                 if lo != 0 {
-                    return at + lo.trailing_zeros() as usize;
+                    return at.wrapping_add(lo.trailing_zeros() as usize);
                 }
                 let hi = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
-                return at + 64 + hi.trailing_zeros() as usize;
+                return at
+                    .wrapping_add(64)
+                    .wrapping_add(hi.trailing_zeros() as usize);
             }
-            at += 128;
+            at = at.wrapping_add(128);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let pm =
             ((U8x32::load(a, at) | vm1).eq(vc1) & (U8x32::load(b, at) | vm2).eq(vc2)).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         if (a[at] | m1) == c1 && (b[at] | m2) == c2 {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }
@@ -129,12 +137,12 @@ pub fn fold_pack_u32(needle: &[u8], off: usize) -> (u32, u32) {
     let mut mk: u32 = 0;
     let mut i: usize = 0;
     while i < 4 {
-        let c = ascii_lower(needle[off + i]);
+        let c = ascii_lower(needle[off.wrapping_add(i)]);
         let m = fold_mask(c);
-        let sh = (i * 8) as u32;
-        lo |= (c as u32) << sh;
-        mk |= (m as u32) << sh;
-        i += 1;
+        let sh = i.wrapping_mul(8) as u32;
+        lo |= (c as u32).wrapping_shl(sh as u32);
+        mk |= (m as u32).wrapping_shl(sh as u32);
+        i = i.wrapping_add(1);
     }
     (lo, mk)
 }
@@ -153,25 +161,25 @@ pub fn accum_cand64_fold_u32(
     m_hi: u32,
     borrow: &mut usize,
 ) -> usize {
-    debug_assert!(
+    assert!(
         at <= s0.len()
-            && s0.len() - at >= 64
+            && s0.len().wrapping_sub(at) >= 64
             && at <= data.len()
-            && data.len() - at >= 67
+            && data.len().wrapping_sub(at) >= 67
             && at <= d_hi.len()
-            && d_hi.len() - at >= 67
+            && d_hi.len().wrapping_sub(at) >= 67
     );
     let nl_m = nl_mask64_32(s0, at, vnl);
     let mut rem = begin_cand_borrow(cand, nl_m, borrow);
     let mut hits: usize = 0;
     while rem != 0 {
         let bit = rem.trailing_zeros() as usize;
-        let pos = at + bit;
+        let pos = at.wrapping_add(bit);
         if (load_u32_le(data, pos) | m_lo) == c_lo && (load_u32_le(d_hi, pos) | m_hi) == c_hi {
-            hits += 1;
+            hits = hits.wrapping_add(1);
             rem = advance_after_match(rem, bit, nl_m, borrow);
         } else {
-            rem &= rem - 1;
+            rem &= rem.wrapping_sub(1);
         }
     }
     hits
@@ -185,18 +193,18 @@ pub fn accum_cand64_fold_gen(
     needle: &[u8],
     borrow: &mut usize,
 ) -> usize {
-    debug_assert!(at <= s0.len() && s0.len() - at >= 64);
+    assert!(at <= s0.len() && s0.len().wrapping_sub(at) >= 64);
     let vnl = U8x32::splat(NL);
     let nl_m = nl_mask64_32(s0, at, vnl);
     let mut rem = begin_cand_borrow(cand, nl_m, borrow);
     let mut hits: usize = 0;
     while rem != 0 {
         let bit = rem.trailing_zeros() as usize;
-        if fold_holds(data, at + bit, needle) {
-            hits += 1;
+        if fold_holds(data, at.wrapping_add(bit), needle) {
+            hits = hits.wrapping_add(1);
             rem = advance_after_match(rem, bit, nl_m, borrow);
         } else {
-            rem &= rem - 1;
+            rem &= rem.wrapping_sub(1);
         }
     }
     hits
@@ -214,7 +222,7 @@ pub fn count_lit_fold_tail(
     if m == 0 || n < m {
         return 0;
     }
-    let lim = n - m + 1;
+    let lim = n.wrapping_sub(m).wrapping_add(1);
     let stop: usize = if starts < lim { starts } else { lim };
     let mut at = at_in;
     let mut borrow: usize = if borrow_in != 0 { 1 } else { 0 };
@@ -223,10 +231,10 @@ pub fn count_lit_fold_tail(
         if data[at] == NL {
             borrow = 0;
         } else if borrow == 0 && fold_holds(data, at, needle) {
-            count += 1;
+            count = count.wrapping_add(1);
             borrow = 1;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     count
 }
@@ -293,7 +301,7 @@ pub fn count_lit_fold_lines_simd(data: &[u8], needle: &[u8], pr: LitScanProbe) -
     let k2: usize = if ok_pr {
         pr.k2
     } else if m >= 2 {
-        m - 1
+        m.wrapping_sub(1)
     } else {
         0
     };
@@ -309,7 +317,7 @@ pub fn count_lit_fold_lines_simd(data: &[u8], needle: &[u8], pr: LitScanProbe) -
         ascii_lower(needle[k2])
     };
     let m2: u8 = if ok_pr { pr.m2 } else { fold_mask(c2) };
-    let starts = n - m + 1;
+    let starts = n.wrapping_sub(m).wrapping_add(1);
     let mut pre_cnt: usize = 0;
     let mut off: usize = 0;
     if starts >= 256 {
@@ -335,7 +343,7 @@ pub fn count_lit_fold_lines_simd(data: &[u8], needle: &[u8], pr: LitScanProbe) -
     } else {
         count_lit_fold_pair_gen(rem, needle, k1, k2, c1, m1, c2, m2)
     };
-    pre_cnt + rest
+    pre_cnt.wrapping_add(rest)
 }
 
 /// First ASCII case-folded `needle` in `data[from..to]` using precomputed `LitScanProbe` with
@@ -348,7 +356,7 @@ pub fn find_fold_with_probe(
     pr: LitScanProbe,
 ) -> usize {
     let m = needle.len();
-    if m == 0 || from >= to || to > data.len() || to - from < m {
+    if m == 0 || from >= to || to > data.len() || to.wrapping_sub(from) < m {
         return to;
     }
     if !pr.has_pair {
@@ -356,15 +364,15 @@ pub fn find_fold_with_probe(
         let mut p = from;
         let c0 = ascii_lower(needle[0]);
         let m0 = fold_mask(c0);
-        while p + m <= to {
+        while p.wrapping_add(m) <= to {
             let at = next_fold_byte_hit256(lim_s, p, c0, m0);
-            if at + m > to {
+            if at.wrapping_add(m) > to {
                 return to;
             }
             if fold_holds(data, at, needle) {
                 return at;
             }
-            p = at + 1;
+            p = at.wrapping_add(1);
         }
         return to;
     }
@@ -372,9 +380,9 @@ pub fn find_fold_with_probe(
     let m1 = pr.m1;
     let c2 = pr.c2;
     let m2 = pr.m2;
-    let starts = to - from - m + 1;
-    let a = &data[from + pr.k1..from + pr.k1 + starts];
-    let b = &data[from + pr.k2..from + pr.k2 + starts];
+    let starts = to.wrapping_sub(from).wrapping_sub(m).wrapping_add(1);
+    let a = &data[from.wrapping_add(pr.k1)..from.wrapping_add(pr.k1).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(pr.k2)..from.wrapping_add(pr.k2).wrapping_add(starts)];
     if a.len() == starts && b.len() == starts {
         let mut at: usize = 0;
         if starts >= 256 {
@@ -392,11 +400,11 @@ pub fn find_fold_with_probe(
                     if hit >= starts {
                         return to;
                     }
-                    if fold_holds(data, from + hit, needle) {
-                        return from + hit;
+                    if fold_holds(data, from.wrapping_add(hit), needle) {
+                        return from.wrapping_add(hit);
                     }
-                    fp += 1;
-                    at = hit + 1;
+                    fp = fp.wrapping_add(1);
+                    at = hit.wrapping_add(1);
                     if (at >> 11) < fp {
                         break;
                     }
@@ -408,10 +416,10 @@ pub fn find_fold_with_probe(
             if hit >= starts {
                 return to;
             }
-            if fold_holds(data, from + hit, needle) {
-                return from + hit;
+            if fold_holds(data, from.wrapping_add(hit), needle) {
+                return from.wrapping_add(hit);
             }
-            at = hit + 1;
+            at = hit.wrapping_add(1);
         }
     }
     to
@@ -476,7 +484,7 @@ pub fn pair_ctx_ok(
 
 #[inline]
 pub fn byte_mask64(data: &[u8], at: usize, c: u8, fold: bool) -> usize {
-    debug_assert!(at <= data.len() && data.len() - at >= 64);
+    assert!(at <= data.len() && data.len() - at >= 64);
     if fold {
         mask64_fold(data, at, c, 32)
     } else {
@@ -585,10 +593,14 @@ pub fn pair_mask64(
     m2: u8,
     folded: bool,
 ) -> usize {
-    debug_assert!(at <= data.len() && gap <= data.len() - at && data.len() - at - gap >= 64);
+    assert!(
+        at <= data.len()
+            && gap <= data.len().wrapping_sub(at)
+            && data.len().wrapping_sub(at).wrapping_sub(gap) >= 64
+    );
     // Combine lanes in SIMD before `.bitmask()` so LLVM does not SLP-unpack two `u64` masks via `vpinsrb`.
-    let a = &data[at..at + 64];
-    let b = &data[at + gap..at + gap + 64];
+    let a = &data[at..at.wrapping_add(64)];
+    let b = &data[at.wrapping_add(gap)..at.wrapping_add(gap).wrapping_add(64)];
     let v1 = U8x32::splat(c1);
     let v2 = U8x32::splat(c2);
     if folded {

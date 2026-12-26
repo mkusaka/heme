@@ -26,7 +26,7 @@ pub(crate) fn pike_step(alpha: &Alphabet, d: &[u8], at: usize) -> WideStep {
                 cls: alpha.cells[0] as usize,
             };
         }
-        let sc = 0xdc00 + b as usize;
+        let sc = (b as usize).wrapping_add(0xdc00);
         return WideStep {
             width: 1,
             cls: alpha.cells[((alpha.pages[sc >> 8] as usize) << 8) | (sc & 255)] as usize,
@@ -38,16 +38,16 @@ pub(crate) fn pike_step(alpha: &Alphabet, d: &[u8], at: usize) -> WideStep {
             cls: alpha.cells[0] as usize,
         };
     }
-    let c1 = (d[at + 1] & 63) as usize;
+    let c1 = (d[at.wrapping_add(1)] & 63) as usize;
     let sc: usize = if width == 2 {
         (((b & 31) as usize) << 6) | c1
     } else if width == 3 {
-        (((b & 15) as usize) << 12) | (c1 << 6) | (d[at + 2] & 63) as usize
+        (((b & 15) as usize) << 12) | (c1 << 6) | (d[at.wrapping_add(2)] & 63) as usize
     } else {
         (((b & 7) as usize) << 18)
             | (c1 << 12)
-            | (((d[at + 2] & 63) as usize) << 6)
-            | (d[at + 3] & 63) as usize
+            | (((d[at.wrapping_add(2)] & 63) as usize) << 6)
+            | (d[at.wrapping_add(3)] & 63) as usize
     };
     WideStep {
         width,
@@ -234,7 +234,7 @@ pub(crate) fn pike_add_thread(
                 // Only a symbol that matches the scalar at `at` can advance; keep its
                 // capture copy off the dead branch. `seen` was stamped above, so revisits
                 // still collapse identically.
-                if next_cls < 64 && ((mask >> next_cls) & 1) != 0 {
+                if next_cls < 64 && (mask.wrapping_shr(next_cls as u32) & 1) != 0 {
                     w.cur_pc.push(pc);
                     for s in 0..nslots {
                         w.cur_slots.push(w.scratch[s]);
@@ -266,7 +266,7 @@ pub(crate) fn pike_add_thread(
             }
             PikeOp::Ahead { mask, inv, to } => {
                 let ok = if next_cls <= prog.eof_cls {
-                    ((mask >> next_cls) & 1) != 0
+                    (mask.wrapping_shr(next_cls as u32) & 1) != 0
                 } else {
                     inv
                 };
@@ -281,8 +281,8 @@ pub(crate) fn pike_add_thread(
                 to,
             } => {
                 let pc: usize = if unicode { prev_dl } else { prev_cls };
-                let pw = pc < prog.eof_cls && ((mask >> pc) & 1) != 0;
-                let nw = next_cls < prog.eof_cls && ((mask >> next_cls) & 1) != 0;
+                let pw = pc < prog.eof_cls && (mask.wrapping_shr(pc as u32) & 1) != 0;
+                let nw = next_cls < prog.eof_cls && (mask.wrapping_shr(next_cls as u32) & 1) != 0;
                 let ok = match kind {
                     WordBoundKind::Boundary => pw != nw,
                     WordBoundKind::NotBoundary => {
@@ -308,14 +308,14 @@ pub(crate) fn pike_add_thread(
                 // byte-mode (`--no-unicode`) boundaries read raw bytes and Unicode ones refuse them.
                 let ok = at == 0
                     || (inv && prev_cls == PIKE_CLS_NONE)
-                    || (prev_cls < prog.eof_cls && ((mask >> prev_cls) & 1) == 0);
+                    || (prev_cls < prog.eof_cls && (mask.wrapping_shr(prev_cls as u32) & 1) == 0);
                 if ok {
                     w.stack_pc.push(to);
                 }
             }
             PikeOp::NextNotWord { mask, inv, to } => {
                 let ok = (inv && next_cls == PIKE_CLS_NONE)
-                    || (next_cls <= prog.eof_cls && ((mask >> next_cls) & 1) == 0);
+                    || (next_cls <= prog.eof_cls && (mask.wrapping_shr(next_cls as u32) & 1) == 0);
                 if ok {
                     w.stack_pc.push(to);
                 }
@@ -344,16 +344,16 @@ pub(crate) fn pike_raw_decode_utf8(d: &[u8], at: usize) -> (u32, usize) {
     if w < 2 {
         return (0, 0);
     }
-    let c1 = (d[at + 1] & 63) as u32;
+    let c1 = (d[at.wrapping_add(1)] & 63) as u32;
     let sc: u32 = if w == 2 {
         (((b & 31) as u32) << 6) | c1
     } else if w == 3 {
-        (((b & 15) as u32) << 12) | (c1 << 6) | (d[at + 2] & 63) as u32
+        (((b & 15) as u32) << 12) | (c1 << 6) | (d[at.wrapping_add(2)] & 63) as u32
     } else {
         (((b & 7) as u32) << 18)
             | (c1 << 12)
-            | (((d[at + 2] & 63) as u32) << 6)
-            | (d[at + 3] & 63) as u32
+            | (((d[at.wrapping_add(2)] & 63) as u32) << 6)
+            | (d[at.wrapping_add(3)] & 63) as u32
     };
     (sc, w)
 }
@@ -588,7 +588,7 @@ pub(crate) fn pike_exec_raw(
     if (prog.anchored || full) && from > 0 {
         return false;
     }
-    if d.len() - from < prog.min_bytes {
+    if d.len().wrapping_sub(from) < prog.min_bytes {
         return false;
     }
     pike_ensure_work(prog, w, nslots);
@@ -617,7 +617,7 @@ pub(crate) fn pike_exec_raw(
                 if jump >= d.len() {
                     break;
                 }
-            } else if use_inner && (!has_hit || at + min_b > next_hit) {
+            } else if use_inner && (!has_hit || at.wrapping_add(min_b) > next_hit) {
                 let hit = inner_find_hit(prog.inner, d, at);
                 if hit >= d.len() {
                     break;
@@ -631,7 +631,7 @@ pub(crate) fn pike_exec_raw(
                     break;
                 }
             } else if use_skip && !skip_hits_byte(prog.skip, d[at]) {
-                jump = skip_next(prog.skip, d, at + 1);
+                jump = skip_next(prog.skip, d, at.wrapping_add(1));
                 if jump >= d.len() {
                     break;
                 }
@@ -639,7 +639,7 @@ pub(crate) fn pike_exec_raw(
             if jump > at {
                 at = jump;
             }
-            if d.len() - at < prog.min_bytes {
+            if d.len().wrapping_sub(at) < prog.min_bytes {
                 break;
             }
         }
@@ -649,13 +649,13 @@ pub(crate) fn pike_exec_raw(
         let longest = prog.longest && !full && nslots == 2;
         let nraw = w.raw_cur_pc.len();
         for ti in 0..nraw {
-            let base = ti * nslots;
+            let base = ti.wrapping_mul(nslots);
             let lo: usize = if longest { w.raw_cur_slots[base] } else { 0 };
             if longest && matched && lo > w.best_slots[0] {
                 break;
             }
             for s in 0..nslots {
-                w.scratch[s] = w.raw_cur_slots[base + s];
+                w.scratch[s] = w.raw_cur_slots[base.wrapping_add(s)];
             }
             if pike_add_thread_raw(prog, w, ops, d, w.raw_cur_pc[ti], at, nslots, full) {
                 if !longest {
@@ -707,18 +707,18 @@ pub(crate) fn pike_exec_raw(
                     {
                         w.nxt_seen[to as usize] = ngen;
                         w.raw_nxt_pc.push(to);
-                        let base = ti * nslots;
+                        let base = ti.wrapping_mul(nslots);
                         for s in 0..nslots {
-                            w.raw_nxt_slots.push(w.cur_slots[base + s]);
+                            w.raw_nxt_slots.push(w.cur_slots[base.wrapping_add(s)]);
                         }
                     }
                 }
                 PikeOp::IllByteSym { to, .. } if w.nxt_seen[to as usize] != ngen => {
                     w.nxt_seen[to as usize] = ngen;
                     w.raw_nxt_pc.push(to);
-                    let base = ti * nslots;
+                    let base = ti.wrapping_mul(nslots);
                     for s in 0..nslots {
-                        w.raw_nxt_slots.push(w.cur_slots[base + s]);
+                        w.raw_nxt_slots.push(w.cur_slots[base.wrapping_add(s)]);
                     }
                 }
                 _ => {}
@@ -733,7 +733,7 @@ pub(crate) fn pike_exec_raw(
         if w.raw_cur_pc.is_empty() && (matched || anchored) {
             break;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     matched
 }
@@ -756,29 +756,29 @@ pub(crate) fn pike_ascii_guard(
             }
         }
         PikeOp::Ahead { mask, to, .. } => {
-            if ((mask >> next_cls) & 1) != 0 {
+            if (mask.wrapping_shr(next_cls as u32) & 1) != 0 {
                 Some(to)
             } else {
                 None
             }
         }
         PikeOp::PrevNotWord { mask, to, .. } => {
-            if at == 0 || ((mask >> prev_cls) & 1) == 0 {
+            if at == 0 || (mask.wrapping_shr(prev_cls as u32) & 1) == 0 {
                 Some(to)
             } else {
                 None
             }
         }
         PikeOp::NextNotWord { mask, to, .. } => {
-            if ((mask >> next_cls) & 1) == 0 {
+            if (mask.wrapping_shr(next_cls as u32) & 1) == 0 {
                 Some(to)
             } else {
                 None
             }
         }
         PikeOp::WordBound { mask, kind, to, .. } => {
-            let pw = prev_cls < eof && ((mask >> prev_cls) & 1) != 0;
-            let nw = next_cls < eof && ((mask >> next_cls) & 1) != 0;
+            let pw = prev_cls < eof && (mask.wrapping_shr(prev_cls as u32) & 1) != 0;
+            let nw = next_cls < eof && (mask.wrapping_shr(next_cls as u32) & 1) != 0;
             let ok = match kind {
                 WordBoundKind::Boundary => pw != nw,
                 WordBoundKind::NotBoundary => pw == nw,
@@ -813,7 +813,10 @@ pub(crate) fn pike_onepass_probe(
                 return 2;
             }
             PikeOp::Sym { mask, .. } => {
-                return if at < d.len() && next_cls < eof && ((mask >> next_cls) & 1) != 0 {
+                return if at < d.len()
+                    && next_cls < eof
+                    && (mask.wrapping_shr(next_cls as u32) & 1) != 0
+                {
                     1
                 } else {
                     0
@@ -821,15 +824,33 @@ pub(crate) fn pike_onepass_probe(
             }
             PikeOp::Save { to, .. } => {
                 cur = to;
-                dd += 1;
+                dd = dd.wrapping_add(1);
             }
             PikeOp::Fork { first, second } | PikeOp::Loop { first, second, .. } => {
-                let r1 = pike_onepass_probe(ops, eof, d, first, at, prev_cls, next_cls, dd + 1);
+                let r1 = pike_onepass_probe(
+                    ops,
+                    eof,
+                    d,
+                    first,
+                    at,
+                    prev_cls,
+                    next_cls,
+                    dd.wrapping_add(1),
+                );
                 if r1 == 3 {
                     return 3;
                 }
                 return r1
-                    | pike_onepass_probe(ops, eof, d, second, at, prev_cls, next_cls, dd + 1);
+                    | pike_onepass_probe(
+                        ops,
+                        eof,
+                        d,
+                        second,
+                        at,
+                        prev_cls,
+                        next_cls,
+                        dd.wrapping_add(1),
+                    );
             }
             PikeOp::Assert { .. }
             | PikeOp::Ahead { .. }
@@ -839,7 +860,7 @@ pub(crate) fn pike_onepass_probe(
                 match pike_ascii_guard(op, eof, d, at, prev_cls, next_cls) {
                     Some(nxt) => {
                         cur = nxt;
-                        dd += 1;
+                        dd = dd.wrapping_add(1);
                     }
                     None => {
                         return 0;
@@ -867,14 +888,14 @@ pub(crate) fn pike_try_onepass_slots(
     if prog.raw_bytes || prog.longest || prog.run.is_some() || prog.ops.is_empty() || lo > d.len() {
         return false;
     }
-    if (prog.anchored && lo > 0) || d.len() - lo < prog.min_bytes {
+    if (prog.anchored && lo > 0) || d.len().wrapping_sub(lo) < prog.min_bytes {
         return false;
     }
     let eof = prog.eof_cls;
     let mut prev_cls: usize = if lo == 0 {
         PIKE_CLS_NONE
-    } else if d[lo - 1] < 128 {
-        alpha.ascii[d[lo - 1] as usize] as usize
+    } else if d[lo.wrapping_sub(1)] < 128 {
+        alpha.ascii[d[lo.wrapping_sub(1)] as usize] as usize
     } else {
         return false;
     };
@@ -896,11 +917,11 @@ pub(crate) fn pike_try_onepass_slots(
         let op = ops[pc as usize];
         match op {
             PikeOp::Sym { mask, to } => {
-                if next_cls >= eof || ((mask >> next_cls) & 1) == 0 {
+                if next_cls >= eof || (mask.wrapping_shr(next_cls as u32) & 1) == 0 {
                     return false;
                 }
                 prev_cls = next_cls;
-                at += 1;
+                at = at.wrapping_add(1);
                 pc = to;
                 eps = 0;
                 if at >= d.len() {
@@ -919,7 +940,7 @@ pub(crate) fn pike_try_onepass_slots(
                     slots[su & 15] = at;
                 }
                 pc = to;
-                eps += 1;
+                eps = eps.wrapping_add(1);
                 if eps > 64 {
                     return false;
                 }
@@ -944,7 +965,7 @@ pub(crate) fn pike_try_onepass_slots(
                         match ops[ex as usize] {
                             PikeOp::Save { to: nt, .. } => {
                                 ex = nt;
-                                ex_steps += 1;
+                                ex_steps = ex_steps.wrapping_add(1);
                             }
                             PikeOp::Match => {
                                 ex_ok = true;
@@ -960,9 +981,9 @@ pub(crate) fn pike_try_onepass_slots(
                         }
                     }
                     if ex_ok {
-                        while next_cls < eof && ((lm >> next_cls) & 1) != 0 {
+                        while next_cls < eof && (lm.wrapping_shr(next_cls as u32) & 1) != 0 {
                             prev_cls = next_cls;
-                            at += 1;
+                            at = at.wrapping_add(1);
                             if at >= d.len() {
                                 next_cls = eof;
                             } else {
@@ -978,7 +999,7 @@ pub(crate) fn pike_try_onepass_slots(
                         continue;
                     }
                 }
-                eps += 1;
+                eps = eps.wrapping_add(1);
                 if eps > 64 {
                     return false;
                 }
@@ -1001,7 +1022,7 @@ pub(crate) fn pike_try_onepass_slots(
             _ => match pike_ascii_guard(op, eof, d, at, prev_cls, next_cls) {
                 Some(nxt) => {
                     pc = nxt;
-                    eps += 1;
+                    eps = eps.wrapping_add(1);
                     if eps > 64 {
                         return false;
                     }
@@ -1085,7 +1106,7 @@ pub(crate) fn pike_extract_lit(
 
 /// Whether no symbol matches LF and every path from `start` to `Match` passes through `accel_pc`.
 pub(crate) fn pike_sole_line(ops: &[PikeOp], start: u32, accel_pc: u32, nl_bit: usize) -> bool {
-    debug_assert!(ops.len() <= 256);
+    assert!(ops.len() <= 256);
     for i in 0..ops.len() {
         match ops[i] {
             PikeOp::Sym { mask, .. } => {
@@ -1284,7 +1305,7 @@ pub(crate) fn pike_find_lit(
     lit: &[u8; 16],
     llen: usize,
 ) -> usize {
-    debug_assert!(from <= to && to <= d.len() && (1..=16).contains(&llen));
+    assert!(from <= to && to <= d.len() && (1..=16).contains(&llen));
     if llen == 1 {
         find_byte(d, from, to, lit[0])
     } else {
@@ -1347,7 +1368,7 @@ pub(crate) fn pike_exec(
     if start_only && start != from {
         return false;
     }
-    if d.len() - start < prog.min_bytes {
+    if d.len().wrapping_sub(start) < prog.min_bytes {
         return false;
     }
     pike_ensure_work(prog, w, nslots);
@@ -1388,7 +1409,7 @@ pub(crate) fn pike_exec(
                 if jump >= d.len() {
                     break;
                 }
-            } else if use_inner && (!has_hit || at + min_b > next_hit) {
+            } else if use_inner && (!has_hit || at.wrapping_add(min_b) > next_hit) {
                 let hit = inner_find_hit(prog.inner, d, at);
                 if hit >= d.len() {
                     break;
@@ -1402,7 +1423,7 @@ pub(crate) fn pike_exec(
                     break;
                 }
             } else if use_skip && !skip_hits_byte(prog.skip, d[at]) {
-                jump = skip_next(prog.skip, d, at + 1);
+                jump = skip_next(prog.skip, d, at.wrapping_add(1));
                 if jump >= d.len() {
                     break;
                 }
@@ -1412,12 +1433,12 @@ pub(crate) fn pike_exec(
                 prev_cls = pike_prev_cls(alpha, d, at);
                 prev_dl = pike_prev_dl(alpha, d, at);
             }
-            if start_line && at > 0 && at < d.len() && d[at - 1] != 10 {
+            if start_line && at > 0 && at < d.len() && d[at.wrapping_sub(1)] != 10 {
                 let nl = find_byte(d, at, d.len(), 10);
                 if nl >= d.len() {
                     break;
                 }
-                at = nl + 1;
+                at = nl.wrapping_add(1);
                 prev_cls = nl_cls;
                 prev_dl = nl_cls;
                 continue;
@@ -1441,7 +1462,11 @@ pub(crate) fn pike_exec(
                     }
                     return true;
                 }
-                accel_until = if nl < d.len() { nl + 1 } else { d.len() };
+                accel_until = if nl < d.len() {
+                    nl.wrapping_add(1)
+                } else {
+                    d.len()
+                };
             } else if (ak == 2 || ak == 3) && nslots <= 2 {
                 let llen = prog.accel_len as usize;
                 let stop = pike_find_lit(d, at, d.len(), &prog.accel_lit, llen);
@@ -1451,13 +1476,19 @@ pub(crate) fn pike_exec(
                 {
                     if nslots >= 2 {
                         w.best_slots[0] = w.raw_cur_slots[0];
-                        w.best_slots[1] = stop + llen;
+                        w.best_slots[1] = stop.wrapping_add(llen);
                     }
                     return true;
                 }
-                accel_until = if stop < d.len() { stop + 1 } else { d.len() };
+                accel_until = if stop < d.len() {
+                    stop.wrapping_add(1)
+                } else {
+                    d.len()
+                };
             } else if ((ak == 4 || ak == 6)
-                && (anchored || prog.accel_sole_line || (start_line && at > 0 && d[at - 1] != 10)))
+                && (anchored
+                    || prog.accel_sole_line
+                    || (start_line && at > 0 && d[at.wrapping_sub(1)] != 10)))
                 || ((ak == 5 || ak == 7) && anchored)
             {
                 let lim: usize = if ak == 4 || ak == 6 {
@@ -1477,20 +1508,24 @@ pub(crate) fn pike_exec(
                     }
                     w.raw_cur_pc.clear();
                     w.raw_cur_slots.clear();
-                    at = lim + 1;
+                    at = lim.wrapping_add(1);
                     prev_cls = nl_cls;
                     prev_dl = nl_cls;
                     continue;
                 }
                 if stop == at {
-                    accel_until = at + 1;
+                    accel_until = at.wrapping_add(1);
                 } else if is_ascii(&d[at..stop]) {
-                    accel_until = stop + 1;
+                    accel_until = stop.wrapping_add(1);
                     at = stop;
-                    prev_cls = alpha.ascii[d[stop - 1] as usize] as usize;
+                    prev_cls = alpha.ascii[d[stop.wrapping_sub(1)] as usize] as usize;
                     prev_dl = prev_cls;
                 } else {
-                    accel_until = if lim < d.len() { lim + 1 } else { d.len() };
+                    accel_until = if lim < d.len() {
+                        lim.wrapping_add(1)
+                    } else {
+                        d.len()
+                    };
                 }
             }
         }
@@ -1508,13 +1543,13 @@ pub(crate) fn pike_exec(
         let longest = prog.longest && !full && nslots == 2;
         let nraw = w.raw_cur_pc.len();
         for ti in 0..nraw {
-            let base = ti * nslots;
+            let base = ti.wrapping_mul(nslots);
             let lo: usize = if longest { w.raw_cur_slots[base] } else { 0 };
             if longest && matched && lo > w.best_slots[0] {
                 break;
             }
             for s in 0..nslots {
-                w.scratch[s] = w.raw_cur_slots[base + s];
+                w.scratch[s] = w.raw_cur_slots[base.wrapping_add(s)];
             }
             if pike_add_thread(
                 prog,
@@ -1544,7 +1579,7 @@ pub(crate) fn pike_exec(
         }
         if !matched
             && (!anchored || at == start)
-            && (!start_line || at == 0 || d[at - 1] == 10)
+            && (!start_line || at == 0 || d[at.wrapping_sub(1)] == 10)
             && pike_seed(w, prog.start, at, nslots)
             && pike_add_thread(
                 prog, w, ops, d, prog.start, at, prev_cls, prev_dl, step.cls, nslots, full,
@@ -1573,13 +1608,13 @@ pub(crate) fn pike_exec(
             w.raw_cur_pc.clear();
             w.raw_cur_slots.clear();
             prev_cls = PIKE_CLS_NONE;
-            at += 1;
+            at = at.wrapping_add(1);
             prev_dl = pike_prev_dl(alpha, d, at);
             continue;
         }
         w.nxt_gen = pike_bump_gen(&mut w.nxt_seen, &mut w.nxt_gen);
         let ngen = w.nxt_gen;
-        let cls_bit = 1 << step.cls;
+        let cls_bit = 1usize.wrapping_shl(step.cls as u32);
         let ncur = w.cur_pc.len();
         for ti in 0..ncur {
             if let PikeOp::Sym { mask, to } = ops[w.cur_pc[ti] as usize]
@@ -1588,9 +1623,9 @@ pub(crate) fn pike_exec(
             {
                 w.nxt_seen[to as usize] = ngen;
                 w.raw_nxt_pc.push(to);
-                let base = ti * nslots;
+                let base = ti.wrapping_mul(nslots);
                 for s in 0..nslots {
-                    w.raw_nxt_slots.push(w.cur_slots[base + s]);
+                    w.raw_nxt_slots.push(w.cur_slots[base.wrapping_add(s)]);
                 }
             }
         }
@@ -1605,7 +1640,7 @@ pub(crate) fn pike_exec(
         }
         prev_cls = step.cls;
         prev_dl = step.cls;
-        at += step.width;
+        at = at.wrapping_add(step.width);
     }
     matched
 }

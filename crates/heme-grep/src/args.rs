@@ -268,13 +268,13 @@ pub fn matches_bytes(spec: Spec, args: &[Vec<u8>]) -> Result<Matches, Usage> {
             message: String::new(),
         });
     };
-    let utf8 = |no: usize, at: usize, b: &[u8]| match std::str::from_utf8(b) {
-        Ok(s) => Ok(s.to_string()),
+    let utf8 = |no: usize, at: usize, b: &[u8]| match heme_regex::to_str(b) {
+        Ok(s) => Ok(s),
         Err(e) => {
             let bad = Utf8Error {
                 index: no,
-                at: at + e.valid_up_to(),
-                byte: b[e.valid_up_to()],
+                at: at + e.at,
+                byte: b.get(e.at).copied().unwrap_or(0),
             };
             error(bad.message())
         }

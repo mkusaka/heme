@@ -839,6 +839,56 @@
       "text": "hgrep: unrecognized flag '--max-coun'\n"
     }
   },
+  "bad-utf8-long-option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hgrep: argument 1 is not valid UTF-8 (byte 6: 0x28)\n"
+    }
+  },
+  "bad-utf8-value-above-the-range": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hgrep: argument 2 is not valid UTF-8 (byte 1: 0x90)\n"
+    }
+  },
+  "bad-utf8-value-before-ascii": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hgrep: argument 2 is not valid UTF-8 (byte 2: 0x7a)\n"
+    }
+  },
+  "bad-utf8-value-cut-off": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hgrep: argument 1 is not valid UTF-8 (byte 6: 0x00)\n"
+    }
+  },
+  "bad-utf8-value-surrogate": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hgrep: argument 1 is not valid UTF-8 (byte 9: 0xa0)\n"
+    }
+  },
   "bconform-big-before3": {
     "exit": 0,
     "signal": null,
@@ -6329,6 +6379,16 @@
       "text": ""
     }
   },
+  "ignore-file-path-not-utf8": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
   "json-escaped-files": {
     "exit": 2,
     "signal": null,
@@ -8347,6 +8407,16 @@
     },
     "stderr": {
       "text": ""
+    }
+  },
+  "pattern-file-path-not-utf8": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hgrep: a\\xffb\\xe3\\x81: No such file or directory\n"
     }
   },
   "patterns-argument-invalid-utf8": {

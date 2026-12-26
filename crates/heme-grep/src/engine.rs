@@ -449,7 +449,7 @@ pub fn non_ascii_skip_sound(required: bool, matcher: &heme_regex::Matcher) -> bo
         return false;
     }
     let mut asc = Vec::with_capacity(128);
-    for b in 0..128 {
+    for b in 0..128usize {
         asc.push(b as u8);
     }
     !heme_regex::is_match_bytes(matcher, &asc[..])

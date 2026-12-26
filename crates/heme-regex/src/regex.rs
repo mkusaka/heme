@@ -220,7 +220,7 @@ pub(crate) fn star(n: &mut Nfa, mask: usize, to: usize) -> usize {
 /// parser's unrolling budget). At the maximum the continuation is unconditional.
 /// Before the maximum a thread cannot exit while it could consume one more.
 pub(crate) fn possessive(n: &mut Nfa, mask: usize, min: usize, max: usize, to: usize) -> usize {
-    debug_assert!(min <= max);
+    assert!(min <= max);
     let exit = ahead_inv(n, mask ^ usize::MAX, to);
     let mut p = to;
     if max == usize::MAX {
@@ -704,7 +704,7 @@ pub(crate) fn node_over(n: &Nfa) -> String {
 pub(crate) fn regex_decimal(out: &mut String, value: usize) {
     let mut digits: Vec<u32> = Vec::new();
     let mut v = value;
-    for _i in 0..20 {
+    for _i in 0..20usize {
         digits.push((48 + v % 10) as u32);
         v /= 10;
         if v == 0 {
@@ -916,7 +916,7 @@ pub(crate) fn work_check(t: &Table, alphabet: &[u32]) -> String {
             for j in 0..prefix.len() {
                 run.push(prefix[prefix.len() - 1 - j] as u8);
             }
-            for _r in 0..64 {
+            for _r in 0..64usize {
                 run.push(k as u8);
                 for j in 0..back.len() {
                     run.push(back[back.len() - 1 - j] as u8);

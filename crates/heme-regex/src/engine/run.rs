@@ -293,34 +293,34 @@ pub(crate) const RUN_BLOCK: usize = 64;
 /// First offset in `d[from..end]` not equal to `c`, or `end` when every byte equals `c`.
 #[inline]
 pub(crate) fn run_find_not_byte(c: u8, d: &[u8], from: usize, end: usize) -> usize {
-    debug_assert!(from <= end && end <= d.len());
-    let rem = end - from;
+    assert!(from <= end && end <= d.len());
+    let rem = end.wrapping_sub(from);
     if rem >= 32 {
         let mut pos = from;
-        let lim = end - 32;
+        let lim = end.wrapping_sub(32);
         while pos < lim {
             let m = (!U8x32::load(d, pos).eq(c)).bitmask();
             if m != 0 {
-                return pos + m.trailing_zeros() as usize;
+                return pos.wrapping_add(m.trailing_zeros() as usize);
             }
-            pos += 32;
+            pos = pos.wrapping_add(32);
         }
         let tail = (!U8x32::load(d, lim).eq(c)).bitmask();
         if tail != 0 {
-            return lim + tail.trailing_zeros() as usize;
+            return lim.wrapping_add(tail.trailing_zeros() as usize);
         }
         return end;
     }
     if rem >= 16 {
         let m0 = (!U8x16::load(d, from).eq(c)).bitmask();
         if m0 != 0 {
-            return from + m0.trailing_zeros() as usize;
+            return from.wrapping_add(m0.trailing_zeros() as usize);
         }
-        let lim = end - 16;
+        let lim = end.wrapping_sub(16);
         if lim > from {
             let m1 = (!U8x16::load(d, lim).eq(c)).bitmask();
             if m1 != 0 {
-                return lim + m1.trailing_zeros() as usize;
+                return lim.wrapping_add(m1.trailing_zeros() as usize);
             }
         }
         return end;
@@ -330,7 +330,7 @@ pub(crate) fn run_find_not_byte(c: u8, d: &[u8], from: usize, end: usize) -> usi
         if d[pos] != c {
             return pos;
         }
-        pos += 1;
+        pos = pos.wrapping_add(1);
     }
     end
 }
@@ -339,46 +339,50 @@ pub(crate) fn run_find_not_byte(c: u8, d: &[u8], from: usize, end: usize) -> usi
 /// using a 128-byte SIMD first-byte gate with a second-byte check at `need - 1`. Returns the
 /// tail position once fewer than 32 candidate starts remain.
 pub(crate) fn run_skip_pair(c: u8, d: &[u8], from: usize, need: usize) -> usize {
-    debug_assert!(need >= 1 && from <= d.len() && need <= d.len() - from);
-    let starts = d.len() - need + 1;
-    let probe = need - 1;
+    assert!(need >= 1 && from <= d.len() && need <= d.len().wrapping_sub(from));
+    let starts = d.len().wrapping_sub(need).wrapping_add(1);
+    let probe = need.wrapping_sub(1);
     let s1 = &d[..starts];
-    let s2 = &d[probe..probe + starts];
+    let s2 = &d[probe..probe.wrapping_add(starts)];
     if s1.len() != starts || s2.len() != starts {
         return from;
     }
     let vc = U8x32::splat(c);
     let mut at = from;
     if starts >= 128 {
-        let lim128 = starts - 128;
+        let lim128 = starts.wrapping_sub(128);
         while at <= lim128 {
             let c0 = U8x32::load(s1, at).eq(vc);
-            let c1 = U8x32::load(s1, at + 32).eq(vc);
-            let c2 = U8x32::load(s1, at + 64).eq(vc);
-            let c3 = U8x32::load(s1, at + 96).eq(vc);
+            let c1 = U8x32::load(s1, at.wrapping_add(32)).eq(vc);
+            let c2 = U8x32::load(s1, at.wrapping_add(64)).eq(vc);
+            let c3 = U8x32::load(s1, at.wrapping_add(96)).eq(vc);
             if ((c0 | c1) | (c2 | c3)).any() {
                 let ha = (c0 & U8x32::load(s2, at).eq(vc)).bitmask() as usize
-                    | (((c1 & U8x32::load(s2, at + 32).eq(vc)).bitmask() as usize) << 32);
+                    | (((c1 & U8x32::load(s2, at.wrapping_add(32)).eq(vc)).bitmask() as usize)
+                        << 32);
                 if ha != 0 {
-                    return at + ha.trailing_zeros() as usize;
+                    return at.wrapping_add(ha.trailing_zeros() as usize);
                 }
-                let hb = (c2 & U8x32::load(s2, at + 64).eq(vc)).bitmask() as usize
-                    | (((c3 & U8x32::load(s2, at + 96).eq(vc)).bitmask() as usize) << 32);
+                let hb = (c2 & U8x32::load(s2, at.wrapping_add(64)).eq(vc)).bitmask() as usize
+                    | (((c3 & U8x32::load(s2, at.wrapping_add(96)).eq(vc)).bitmask() as usize)
+                        << 32);
                 if hb != 0 {
-                    return at + 64 + hb.trailing_zeros() as usize;
+                    return at
+                        .wrapping_add(64)
+                        .wrapping_add(hb.trailing_zeros() as usize);
                 }
             }
-            at += 128;
+            at = at.wrapping_add(128);
         }
     }
     if starts >= 32 {
-        let lim32 = starts - 32;
+        let lim32 = starts.wrapping_sub(32);
         while at <= lim32 {
             let m = (U8x32::load(s1, at).eq(vc) & U8x32::load(s2, at).eq(vc)).bitmask();
             if m != 0 {
-                return at + m.trailing_zeros() as usize;
+                return at.wrapping_add(m.trailing_zeros() as usize);
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
     }
     at
@@ -392,33 +396,33 @@ pub(crate) fn run_single_byte(
     need: usize,
     limit: usize,
 ) -> Option<Span> {
-    debug_assert!(need >= 1 && from <= d.len());
+    assert!(need >= 1 && from <= d.len());
     let len = d.len();
     let mut at = from;
-    let probe_off = need - 1;
-    while need <= len - at {
-        if d[at + probe_off] != c {
-            at += need;
-            let left = len - at;
+    let probe_off = need.wrapping_sub(1);
+    while need <= len.wrapping_sub(at) {
+        if d[at.wrapping_add(probe_off)] != c {
+            at = at.wrapping_add(need);
+            let left = len.wrapping_sub(at);
             if need > left {
                 return None;
             }
             if need < RUN_BLOCK {
                 if need == 1 {
                     at = find_byte(d, at, len, c);
-                } else if left >= need + 31 {
+                } else if left >= need.wrapping_add(31) {
                     at = run_skip_pair(c, d, at, need);
                 }
             }
             continue;
         }
-        let rem = len - at;
-        let end = at + (if limit < rem { limit } else { rem });
+        let rem = len.wrapping_sub(at);
+        let end = at.wrapping_add(if limit < rem { limit } else { rem });
         let stop = run_find_not_byte(c, d, at, end);
-        if stop - at >= need {
+        if stop.wrapping_sub(at) >= need {
             return Some(Span { lo: at, hi: stop });
         }
-        at = stop + 1;
+        at = stop.wrapping_add(1);
     }
     None
 }

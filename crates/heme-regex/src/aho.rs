@@ -114,7 +114,7 @@ pub(crate) fn ac_step_raw(
 /// The first-byte mask of the 64 bytes at `at` (`0` when no literal can start inside the block).
 #[inline]
 pub(crate) fn ac_first_mask(a: &AhoCorasick, d: &[u8], at: usize) -> usize {
-    debug_assert!(at <= d.len() && d.len() - at >= 64);
+    assert!(at <= d.len() && d.len().wrapping_sub(at) >= 64);
     if a.first_n == 1 {
         mask64(d, at, a.first_bytes[0])
     } else if a.first_n == 2 {
@@ -490,7 +490,7 @@ impl AhoCorasick {
     #[inline(always)]
     pub(crate) fn step_tagged(&self, dense: &[u32], dmask: usize, st: u32, raw_b: u8) -> u32 {
         if st < AC_SPARSE_BIT {
-            dense[(st as usize + raw_b as usize) & dmask]
+            dense[((st as usize).wrapping_add(raw_b as usize)) & dmask]
         } else {
             self.step_sparse_tagged(st & AC_PAYLOAD_MASK, raw_b)
         }
@@ -516,7 +516,7 @@ impl AhoCorasick {
             let mut o = nd.out;
             while o != AC_NONE {
                 let out = self.outs[o as usize];
-                let lo = at - out.len as usize;
+                let lo = at.wrapping_sub(out.len as usize);
                 let idx = out.idx as usize;
                 let tie_ok = if matches!(tie, AcTie::Longest) {
                     at > *best_hi || (at == *best_hi && idx < *best_idx)
@@ -562,7 +562,7 @@ impl AhoCorasick {
             let mut o = nd.out;
             while o != AC_NONE {
                 let out = self.outs[o as usize];
-                let lo = at - out.len as usize;
+                let lo = at.wrapping_sub(out.len as usize);
                 let idx = out.idx as usize;
                 let tie_ok = if matches!(tie, AcTie::Longest) {
                     at > *best_hi || (at == *best_hi && idx < *best_idx)
@@ -605,11 +605,13 @@ impl AhoCorasick {
         let mut best_idx = usize::MAX;
         self.record_hits_bare(node, at, tie, &mut best_lo, &mut best_hi, &mut best_idx);
         while at < d.len() {
-            if best_lo != usize::MAX && at - best_lo > self.depth[node as usize] as usize {
+            if best_lo != usize::MAX
+                && at.wrapping_sub(best_lo) > self.depth[node as usize] as usize
+            {
                 break;
             }
             let e2 = self.step_tagged(dense, dmask, cur, d[at]);
-            at += 1;
+            at = at.wrapping_add(1);
             cur = e2 & AC_STATE_MASK;
             node = self.entry_node(cur);
             if e2 >= AC_MATCH_BIT {
@@ -648,7 +650,7 @@ impl AhoCorasick {
         let mut cur = e & AC_PAYLOAD_MASK;
         while *at < d.len() {
             let next_e = self.step_sparse_tagged(cur, d[*at]);
-            *at += 1;
+            *at = (*at).wrapping_add(1);
             if next_e >= AC_MATCH_BIT {
                 return self.settle_bare(dense, dmask, d, next_e, *at, tie);
             }
@@ -681,31 +683,34 @@ impl AhoCorasick {
         let z = U8x32::splat(0);
         while at < d.len() {
             if !nib_ok {
-                while d.len() - at >= 4 {
-                    let e0 = dense[(st as usize + d[at] as usize) & dmask];
-                    let e1 = dense[(e0 as usize + d[at + 1] as usize) & dmask];
-                    let e2 = dense[(e1 as usize + d[at + 2] as usize) & dmask];
-                    let e3 = dense[(e2 as usize + d[at + 3] as usize) & dmask];
+                while d.len().wrapping_sub(at) >= 4 {
+                    let e0 = dense[((st as usize).wrapping_add(d[at] as usize)) & dmask];
+                    let e1 =
+                        dense[((e0 as usize).wrapping_add(d[at.wrapping_add(1)] as usize)) & dmask];
+                    let e2 =
+                        dense[((e1 as usize).wrapping_add(d[at.wrapping_add(2)] as usize)) & dmask];
+                    let e3 =
+                        dense[((e2 as usize).wrapping_add(d[at.wrapping_add(3)] as usize)) & dmask];
                     if (e0 | e1 | e2 | e3) >= AC_SPARSE_BIT {
                         break;
                     }
                     st = e3;
-                    at += 4;
+                    at = at.wrapping_add(4);
                 }
                 if at >= d.len() {
                     break;
                 }
-            } else if st == 0 && d.len() - at >= 32 {
+            } else if st == 0 && d.len().wrapping_sub(at) >= 32 {
                 let v = U8x32::load(d, at);
                 let pm = (!(lv.swizzle(v & m0f) & hv.swizzle(v >> sh4)).eq(z)).bitmask();
                 if pm == 0 {
-                    at += 32;
+                    at = at.wrapping_add(32);
                     continue;
                 }
-                at += (pm as usize).trailing_zeros() as usize;
+                at = at.wrapping_add((pm as usize).trailing_zeros() as usize);
             }
-            let e = dense[(st as usize + d[at] as usize) & dmask];
-            at += 1;
+            let e = dense[((st as usize).wrapping_add(d[at] as usize)) & dmask];
+            at = at.wrapping_add(1);
             if e < AC_SPARSE_BIT {
                 st = e;
                 continue;
@@ -746,25 +751,25 @@ impl AhoCorasick {
         let mut best_idx = usize::MAX;
         while at < d.len() {
             if st == 0 {
-                if has_skip && d.len() - at >= 64 {
+                if has_skip && d.len().wrapping_sub(at) >= 64 {
                     let skip = ac_first_mask(self, d, at);
                     if skip == 0 {
-                        at += 64;
+                        at = at.wrapping_add(64);
                         continue;
                     }
-                    at += skip.trailing_zeros() as usize;
-                } else if nib_ok && d.len() - at >= 32 {
+                    at = at.wrapping_add(skip.trailing_zeros() as usize);
+                } else if nib_ok && d.len().wrapping_sub(at) >= 32 {
                     let v = U8x32::load(d, at);
                     let pm = (!(lv.swizzle(v & m0f) & hv.swizzle(v >> sh4)).eq(z)).bitmask();
                     if pm == 0 {
-                        at += 32;
+                        at = at.wrapping_add(32);
                         continue;
                     }
-                    at += (pm as usize).trailing_zeros() as usize;
+                    at = at.wrapping_add((pm as usize).trailing_zeros() as usize);
                 }
             }
             let e = self.step_tagged(dense, dmask, st, d[at]);
-            at += 1;
+            at = at.wrapping_add(1);
             st = e & AC_STATE_MASK;
             if e >= AC_MATCH_BIT {
                 self.record_hits_mode(
@@ -779,7 +784,7 @@ impl AhoCorasick {
                 );
             }
             if best_lo != usize::MAX
-                && at - best_lo > self.depth[self.entry_node(st) as usize] as usize
+                && at.wrapping_sub(best_lo) > self.depth[self.entry_node(st) as usize] as usize
             {
                 break;
             }
@@ -826,7 +831,7 @@ impl AhoCorasick {
         if from > d.len() {
             return None;
         }
-        if d.len() - from < self.min_len {
+        if d.len().wrapping_sub(from) < self.min_len {
             return None;
         }
         let tie = if longest {
@@ -863,25 +868,25 @@ impl AhoCorasick {
         let mut best_idx = usize::MAX;
         while at < d.len() {
             if st == 0 {
-                if has_skip && d.len() - at >= 64 {
+                if has_skip && d.len().wrapping_sub(at) >= 64 {
                     let skip = ac_first_mask(self, d, at);
                     if skip == 0 {
-                        at += 64;
+                        at = at.wrapping_add(64);
                         continue;
                     }
-                    at += skip.trailing_zeros() as usize;
-                } else if nib_ok && d.len() - at >= 32 {
+                    at = at.wrapping_add(skip.trailing_zeros() as usize);
+                } else if nib_ok && d.len().wrapping_sub(at) >= 32 {
                     let v = U8x32::load(d, at);
                     let pm = (!(lv.swizzle(v & m0f) & hv.swizzle(v >> sh4)).eq(z)).bitmask();
                     if pm == 0 {
-                        at += 32;
+                        at = at.wrapping_add(32);
                         continue;
                     }
-                    at += (pm as usize).trailing_zeros() as usize;
+                    at = at.wrapping_add((pm as usize).trailing_zeros() as usize);
                 }
             }
             let e = self.step_tagged(dense, dmask, st, d[at]);
-            at += 1;
+            at = at.wrapping_add(1);
             st = e & AC_STATE_MASK;
             if e >= AC_MATCH_BIT {
                 self.record_hits_bare(
@@ -894,7 +899,7 @@ impl AhoCorasick {
                 );
             }
             if best_lo != usize::MAX
-                && at - best_lo > self.depth[self.entry_node(st) as usize] as usize
+                && at.wrapping_sub(best_lo) > self.depth[self.entry_node(st) as usize] as usize
             {
                 break;
             }
@@ -919,7 +924,7 @@ impl AhoCorasick {
         if from > d.len() {
             return None;
         }
-        if d.len() - from < self.min_len {
+        if d.len().wrapping_sub(from) < self.min_len {
             return None;
         }
         if self.first_n == 0 {

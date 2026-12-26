@@ -2,9 +2,11 @@
 //! closed descriptors, timings, large files and the cache. Expected values were taken from the
 //! pinned bgrep.
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
@@ -636,5 +638,50 @@ fn random_searches_match_the_original() {
             "{args:?} on {:?}",
             String::from_utf8_lossy(&data)
         );
+    }
+}
+
+/// Runs with raw bytes as arguments and gives the exit code and the message.
+fn raw(args: &[&[u8]]) -> (Option<i32>, String) {
+    let t = tree(&[("t", "x\n")]);
+    let o = hgrep(t.path(), &[])
+        .args(args.iter().map(|a| OsStr::from_bytes(a)))
+        .output()
+        .unwrap();
+    (o.status.code(), String::from_utf8(o.stderr).unwrap())
+}
+
+/// The byte that breaks a sequence is named, not the byte that starts it. Past the end it counts as zero.
+#[test]
+fn a_broken_argument_names_the_byte_that_does_not_fit() {
+    for (arg, at, byte) in [
+        (&b"-mab\xe3\x81"[..], 6, 0x00),
+        (b"-m\xe3\x81z", 4, 0x7a),
+        (b"-m\xe3\x28\xa1", 3, 0x28),
+        (b"-m\xed\xa0\x80", 3, 0xa0),
+        (b"-m\xf4\x90\x80\x80", 3, 0x90),
+        (b"-m\xf0\x9f\x98", 5, 0x00),
+        (b"-m\xc0\x80", 2, 0xc0),
+        (b"-m\xff", 2, 0xff),
+        (b"--color=\xf0\x9f(\x80", 10, 0x28),
+    ] {
+        let want = format!("hgrep: argument 1 is not valid UTF-8 (byte {at}: 0x{byte:02x})\n");
+        assert_eq!(raw(&[arg, b"x"]), (Some(2), want));
+    }
+}
+
+/// A path in a message keeps every byte readable, also where U+FFFD would hide the difference.
+#[test]
+fn a_path_that_is_not_utf8_is_shown_with_its_bytes() {
+    let gone = |shown: &str| format!("hgrep: {shown}: No such file or directory\n");
+    for (path, shown) in [
+        (&b"\xff"[..], "\\xff"),
+        (b"a\xffb", "a\\xffb"),
+        (b"\xed\xa0\x80", "\\xed\\xa0\\x80"),
+        (b"\xe3\x81z", "\\xe3\\x81z"),
+        ("\u{fffd}é".as_bytes(), "\u{fffd}é"),
+    ] {
+        assert_eq!(raw(&[b"-f", path, b"x"]), (Some(2), gone(shown)));
+        assert_eq!(raw(&[b"--ignore-file", path, b"x"]), (Some(0), gone(shown)));
     }
 }

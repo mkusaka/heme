@@ -134,50 +134,22 @@ pub fn push_term_color_sgr(out: &mut Vec<u8>, col: TermColor, fg: bool, intense:
         TermColor::None => {}
         TermColor::Ansi { code } => {
             if intense {
-                out.extend_from_slice(
-                    (if fg {
-                        "\x1b[38;5;".to_string()
-                    } else {
-                        "\x1b[48;5;".to_string()
-                    })
-                    .as_bytes(),
-                );
+                out.extend_from_slice((if fg { "\x1b[38;5;" } else { "\x1b[48;5;" }).as_bytes());
                 push_u64(out, (code + 8) as usize);
                 out.push(109);
             } else {
-                out.extend_from_slice(
-                    (if fg {
-                        "\x1b[3".to_string()
-                    } else {
-                        "\x1b[4".to_string()
-                    })
-                    .as_bytes(),
-                );
+                out.extend_from_slice((if fg { "\x1b[3" } else { "\x1b[4" }).as_bytes());
                 out.push(48 + code);
                 out.push(109);
             }
         }
         TermColor::Ansi256 { code } => {
-            out.extend_from_slice(
-                (if fg {
-                    "\x1b[38;5;".to_string()
-                } else {
-                    "\x1b[48;5;".to_string()
-                })
-                .as_bytes(),
-            );
+            out.extend_from_slice((if fg { "\x1b[38;5;" } else { "\x1b[48;5;" }).as_bytes());
             push_u64(out, code as usize);
             out.push(109);
         }
         TermColor::Rgb { r, g, b } => {
-            out.extend_from_slice(
-                (if fg {
-                    "\x1b[38;2;".to_string()
-                } else {
-                    "\x1b[48;2;".to_string()
-                })
-                .as_bytes(),
-            );
+            out.extend_from_slice((if fg { "\x1b[38;2;" } else { "\x1b[48;2;" }).as_bytes());
             push_u64(out, r as usize);
             out.push(59);
             push_u64(out, g as usize);

@@ -139,11 +139,21 @@ pub fn utf8_step(d: &[u8], i: usize) -> Result<usize, Malformed> {
     }
     Ok(width)
 }
+/// The first byte that does not fit. A sequence that breaks off names the byte that should have continued it,
+/// or the end of `d`; `Utf8Error::valid_up_to` is the start of that sequence.
+fn malformed(d: &[u8], e: std::str::Utf8Error) -> Malformed {
+    let at = e.valid_up_to();
+    utf8_step(d, at).err().unwrap_or(Malformed { at })
+}
+pub fn validate_utf8(d: &[u8]) -> Result<(), Malformed> {
+    std::str::from_utf8(d)
+        .map(|_| ())
+        .map_err(|e| malformed(d, e))
+}
 pub fn to_str(d: &[u8]) -> Result<String, Malformed> {
-    let s = std::str::from_utf8(d);
-    s.map(str::to_string).map_err(|e| Malformed {
-        at: e.valid_up_to(),
-    })
+    std::str::from_utf8(d)
+        .map(str::to_string)
+        .map_err(|e| malformed(d, e))
 }
 /// Writes `c` as UTF-8 at `at` and returns its width.
 pub fn encode_utf8_at(d: &mut [u8], at: usize, c: u32) -> Result<usize, Malformed> {

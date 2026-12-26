@@ -101,13 +101,13 @@ pub fn drain_alt_mask(
 ) -> Option<Submatch> {
     let mut m = mask;
     while m != 0 {
-        let pos = base + m.trailing_zeros() as usize;
+        let pos = base.wrapping_add(m.trailing_zeros() as usize);
         if slot[data[pos] as usize] != 0
             && let Some(sm) = alt_at(data, pos, plan, slot, word)
         {
             return Some(sm);
         }
-        m &= m - 1;
+        m &= m.wrapping_sub(1);
     }
     None
 }
@@ -236,29 +236,29 @@ pub fn alt_next_range_one(
         fm: 0,
     };
     let slot = &plan.slot[..];
-    let last = data.len() - 1;
+    let last = data.len().wrapping_sub(1);
     let mut at = from;
     if r0.fold_mask == 0 {
-        while at + 256 <= data.len() {
-            if block_range_one(&data[at..at + 256], r0.lo, r0.span) {
+        while at.wrapping_add(256) <= data.len() {
+            if block_range_one(&data[at..at.wrapping_add(256)], r0.lo, r0.span) {
                 let mut r = at;
-                while r < at + 256 {
+                while r < at.wrapping_add(256) {
                     let hit = swar_in_range(load_u64_le(data, r), sr_exact);
                     if let Some(sm) = alt_drain_swar(data, r, last, hit, plan, slot, word) {
                         return Some(sm);
                     }
-                    r += 8;
+                    r = r.wrapping_add(8);
                 }
             }
-            at += 256;
+            at = at.wrapping_add(256);
         }
     }
-    while at + 8 <= data.len() {
+    while at.wrapping_add(8) <= data.len() {
         let hit = swar_in_range(load_u64_le(data, at), sr);
         if let Some(sm) = alt_drain_swar(data, at, last, hit, plan, slot, word) {
             return Some(sm);
         }
-        at += 8;
+        at = at.wrapping_add(8);
     }
     alt_scan_scalar(data, at, data.len(), plan, slot, word)
 }
@@ -272,21 +272,21 @@ pub fn alt_next_range_pair(
     plan: &AltPlan,
     word: bool,
 ) -> Option<Submatch> {
-    if data.len() < plan.min_len || from > data.len() - plan.min_len {
+    if data.len() < plan.min_len || from > data.len().wrapping_sub(plan.min_len) {
         return None;
     }
-    let last = data.len() - plan.min_len;
+    let last = data.len().wrapping_sub(plan.min_len);
     let sr0 = swar_range(r0.lo, r0.span, r0.fold_mask);
     let sr1 = swar_range(r1.lo, r1.span, r1.fold_mask);
     let slot = &plan.slot[..];
     let mut at = from;
     let mut sparse_skip = true;
-    while at <= last && at + 256 + col1 <= data.len() {
+    while at <= last && at.wrapping_add(256).wrapping_add(col1) <= data.len() {
         if sparse_skip {
             let any = if r0.fold_mask == 0 && r1.fold_mask == 0 {
                 block_range_pair(
-                    &data[at..at + 256],
-                    &data[at + col1..at + col1 + 256],
+                    &data[at..at.wrapping_add(256)],
+                    &data[at.wrapping_add(col1)..at.wrapping_add(col1).wrapping_add(256)],
                     r0.lo,
                     r0.span,
                     r1.lo,
@@ -294,8 +294,8 @@ pub fn alt_next_range_pair(
                 )
             } else {
                 block_range_pair_fold(
-                    &data[at..at + 256],
-                    &data[at + col1..at + col1 + 256],
+                    &data[at..at.wrapping_add(256)],
+                    &data[at.wrapping_add(col1)..at.wrapping_add(col1).wrapping_add(256)],
                     r0.lo,
                     r0.span,
                     r0.fold_mask,
@@ -305,35 +305,35 @@ pub fn alt_next_range_pair(
                 )
             };
             if !any {
-                at += 256;
+                at = at.wrapping_add(256);
                 continue;
             }
         }
         let mut r = at;
         let mut had_hit = false;
-        while r < at + 256 {
+        while r < at.wrapping_add(256) {
             let hit = swar_in_range(load_u64_le(data, r), sr0)
-                & swar_in_range(load_u64_le(data, r + col1), sr1);
+                & swar_in_range(load_u64_le(data, r.wrapping_add(col1)), sr1);
             if hit != 0 {
                 had_hit = true;
                 if let Some(sm) = alt_drain_swar(data, r, last, hit, plan, slot, word) {
                     return Some(sm);
                 }
             }
-            r += 8;
+            r = r.wrapping_add(8);
         }
         sparse_skip = !had_hit;
-        at += 256;
+        at = at.wrapping_add(256);
     }
-    while at <= last && at + 8 + col1 <= data.len() {
+    while at <= last && at.wrapping_add(8).wrapping_add(col1) <= data.len() {
         let hit = swar_in_range(load_u64_le(data, at), sr0)
-            & swar_in_range(load_u64_le(data, at + col1), sr1);
+            & swar_in_range(load_u64_le(data, at.wrapping_add(col1)), sr1);
         if let Some(sm) = alt_drain_swar(data, at, last, hit, plan, slot, word) {
             return Some(sm);
         }
-        at += 8;
+        at = at.wrapping_add(8);
     }
-    alt_scan_scalar(data, at, last + 1, plan, slot, word)
+    alt_scan_scalar(data, at, last.wrapping_add(1), plan, slot, word)
 }
 
 #[inline]
@@ -349,12 +349,12 @@ pub fn alt_drain_block(
 ) -> Option<Submatch> {
     let mut r = at;
     if use_swar {
-        while r + 8 <= stop {
+        while r.wrapping_add(8) <= stop {
             let hit = swar_in_range(load_u64_le(data, r), sr0);
-            if let Some(sm) = alt_drain_swar(data, r, stop - 1, hit, plan, slot, word) {
+            if let Some(sm) = alt_drain_swar(data, r, stop.wrapping_sub(1), hit, plan, slot, word) {
                 return Some(sm);
             }
-            r += 8;
+            r = r.wrapping_add(8);
         }
     }
     alt_scan_scalar(data, r, stop, plan, slot, word)
@@ -382,10 +382,10 @@ pub fn alt_next_set_range(
     has_alt: bool,
     fp_streak: &mut usize,
 ) -> Option<Submatch> {
-    if data.len() < plan.min_len || from > data.len() - plan.min_len {
+    if data.len() < plan.min_len || from > data.len().wrapping_sub(plan.min_len) {
         return None;
     }
-    let last = data.len() - plan.min_len;
+    let last = data.len().wrapping_sub(plan.min_len);
     let slot = &plan.slot[..];
     let mut at = from;
     let mut sr0 = SwarRange {
@@ -394,12 +394,12 @@ pub fn alt_next_set_range(
         fm: 0,
     };
     let use_swar = plan_swar0(plan, &mut sr0);
-    while at <= last && at + 256 + sr.max_col <= data.len() {
+    while at <= last && at.wrapping_add(256).wrapping_add(sr.max_col) <= data.len() {
         let blk_hit = if sr.has_rng2 {
             block_set5_range2(
-                &data[at + sr.set_col..at + sr.set_col + 256],
-                &data[at + sr.rng_col..at + sr.rng_col + 256],
-                &data[at + sr.rng2_col..at + sr.rng2_col + 256],
+                &data[at.wrapping_add(sr.set_col)..at.wrapping_add(sr.set_col).wrapping_add(256)],
+                &data[at.wrapping_add(sr.rng_col)..at.wrapping_add(sr.rng_col).wrapping_add(256)],
+                &data[at.wrapping_add(sr.rng2_col)..at.wrapping_add(sr.rng2_col).wrapping_add(256)],
                 &sr.sa,
                 sr.lo,
                 sr.span,
@@ -408,31 +408,35 @@ pub fn alt_next_set_range(
             )
         } else {
             block_set5_range(
-                &data[at + sr.set_col..at + sr.set_col + 256],
-                &data[at + sr.rng_col..at + sr.rng_col + 256],
+                &data[at.wrapping_add(sr.set_col)..at.wrapping_add(sr.set_col).wrapping_add(256)],
+                &data[at.wrapping_add(sr.rng_col)..at.wrapping_add(sr.rng_col).wrapping_add(256)],
                 &sr.sa,
                 sr.lo,
                 sr.span,
             )
         };
         if blk_hit {
-            let stop: usize = if at + 256 <= last { at + 256 } else { last + 1 };
+            let stop: usize = if at.wrapping_add(256) <= last {
+                at.wrapping_add(256)
+            } else {
+                last.wrapping_add(1)
+            };
             if let Some(sm) = alt_drain_block(data, at, stop, use_swar, sr0, plan, slot, word) {
                 *fp_streak = 0;
                 return Some(sm);
             }
-            *fp_streak += 2;
+            *fp_streak = (*fp_streak).wrapping_add(2);
             if *fp_streak >= 8 {
                 *fp_streak = 0;
                 *mode = if *mode == 0 && has_alt { 1 } else { 2 };
-                return alt_next_dispatch(data, at + 256, plan, word, mode, fp_streak);
+                return alt_next_dispatch(data, at.wrapping_add(256), plan, word, mode, fp_streak);
             }
         } else if *fp_streak > 0 {
-            *fp_streak -= 1;
+            *fp_streak = (*fp_streak).wrapping_sub(1);
         }
-        at += 256;
+        at = at.wrapping_add(256);
     }
-    alt_scan_scalar(data, at, last + 1, plan, slot, word)
+    alt_scan_scalar(data, at, last.wrapping_add(1), plan, slot, word)
 }
 
 pub fn alt_next_pair_set(
@@ -444,10 +448,10 @@ pub fn alt_next_pair_set(
     mode: &mut u8,
     fp_streak: &mut usize,
 ) -> Option<Submatch> {
-    if data.len() < plan.min_len || from > data.len() - plan.min_len {
+    if data.len() < plan.min_len || from > data.len().wrapping_sub(plan.min_len) {
         return None;
     }
-    let last = data.len() - plan.min_len;
+    let last = data.len().wrapping_sub(plan.min_len);
     let slot = &plan.slot[..];
     let mut at = from;
     let mut sr0 = SwarRange {
@@ -460,9 +464,9 @@ pub fn alt_next_pair_set(
     let exact = ps.fm0 == 0 && ps.fm1 == 0;
     let mut alt_t = false;
     let mut t_fp: usize = 0;
-    while at <= last && at + 256 + ps.max_col <= data.len() {
-        let sa_sl = &data[at + ps.c0..at + ps.c0 + 256];
-        let sb_sl = &data[at + ps.c1..at + ps.c1 + 256];
+    while at <= last && at.wrapping_add(256).wrapping_add(ps.max_col) <= data.len() {
+        let sa_sl = &data[at.wrapping_add(ps.c0)..at.wrapping_add(ps.c0).wrapping_add(256)];
+        let sb_sl = &data[at.wrapping_add(ps.c1)..at.wrapping_add(ps.c1).wrapping_add(256)];
         let mut blk_hit = !ps.has_fast
             || (if six {
                 block_set_range_ex(sa_sl, sb_sl, &ps.sa, ps.lo, ps.span, true)
@@ -470,8 +474,8 @@ pub fn alt_next_pair_set(
                 block_set_range_ex(sa_sl, sb_sl, &ps.sa, ps.lo, ps.span, false)
             });
         if blk_hit && ps.has_trip {
-            let sc_sl = &data[at + ps.c2..at + ps.c2 + 256];
-            let sd_sl = &data[at + ps.c3..at + ps.c3 + 256];
+            let sc_sl = &data[at.wrapping_add(ps.c2)..at.wrapping_add(ps.c2).wrapping_add(256)];
+            let sd_sl = &data[at.wrapping_add(ps.c3)..at.wrapping_add(ps.c3).wrapping_add(256)];
             let s1 = block_trip8(
                 if alt_t { sd_sl } else { sa_sl },
                 sb_sl,
@@ -493,7 +497,7 @@ pub fn alt_next_pair_set(
                         ps.fm0,
                     ));
             if s1 && !blk_hit {
-                t_fp += 2;
+                t_fp = t_fp.wrapping_add(2);
                 if t_fp >= 8 {
                     alt_t = !alt_t;
                     t_fp = 0;
@@ -509,23 +513,27 @@ pub fn alt_next_pair_set(
             };
         }
         if blk_hit {
-            let stop: usize = if at + 256 <= last { at + 256 } else { last + 1 };
+            let stop: usize = if at.wrapping_add(256) <= last {
+                at.wrapping_add(256)
+            } else {
+                last.wrapping_add(1)
+            };
             if let Some(sm) = alt_drain_block(data, at, stop, use_swar, sr0, plan, slot, word) {
                 *fp_streak = 0;
                 return Some(sm);
             }
-            *fp_streak += 2;
+            *fp_streak = (*fp_streak).wrapping_add(2);
             if *fp_streak >= 8 && (plan.range0.is_some() || plan.set.len() <= 6) {
                 *fp_streak = 0;
                 *mode = 2;
-                return alt_next_dispatch(data, at + 256, plan, word, mode, fp_streak);
+                return alt_next_dispatch(data, at.wrapping_add(256), plan, word, mode, fp_streak);
             }
         } else if *fp_streak > 0 {
-            *fp_streak -= 1;
+            *fp_streak = (*fp_streak).wrapping_sub(1);
         }
-        at += 256;
+        at = at.wrapping_add(256);
     }
-    alt_scan_scalar(data, at, last + 1, plan, slot, word)
+    alt_scan_scalar(data, at, last.wrapping_add(1), plan, slot, word)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -583,25 +591,25 @@ pub fn alt_next_pair_hit(
     if b.len() != n || *at >= n {
         return 0;
     }
-    if n >= 64 && *at <= n - 64 {
-        let limit64 = n - 64;
+    if n >= 64 && *at <= n.wrapping_sub(64) {
+        let limit64 = n.wrapping_sub(64);
         while *at <= limit64 {
             let ma = alt_pair_mask32(a, b, *at, sp);
-            let mb = alt_pair_mask32(a, b, *at + 32, sp);
+            let mb = alt_pair_mask32(a, b, (*at).wrapping_add(32), sp);
             if (ma | mb).any() {
                 *step = 64;
                 return ma.bitmask() as usize | ((mb.bitmask() as usize) << 32);
             }
-            *at += 64;
+            *at = (*at).wrapping_add(64);
         }
     }
-    while n - *at >= 32 {
+    while n.wrapping_sub(*at) >= 32 {
         let pm = alt_pair_mask32(a, b, *at, sp).bitmask() as usize;
         if pm != 0 {
             *step = 32;
             return pm;
         }
-        *at += 32;
+        *at = (*at).wrapping_add(32);
     }
     0
 }
@@ -615,13 +623,17 @@ pub fn alt_next_pair(
     word: bool,
     ls: AltPairLaneSpec,
 ) -> Option<Submatch> {
-    if data.len() < plan.min_len || from > data.len() - plan.min_len {
+    if data.len() < plan.min_len || from > data.len().wrapping_sub(plan.min_len) {
         return None;
     }
-    let starts = data.len() - from - plan.min_len + 1;
+    let starts = data
+        .len()
+        .wrapping_sub(from)
+        .wrapping_sub(plan.min_len)
+        .wrapping_add(1);
     let slot = &plan.slot[..];
-    let a = &data[from + sp.c0..from + sp.c0 + starts];
-    let b = &data[from + sp.c1..from + sp.c1 + starts];
+    let a = &data[from.wrapping_add(sp.c0)..from.wrapping_add(sp.c0).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(sp.c1)..from.wrapping_add(sp.c1).wrapping_add(starts)];
     let mut at: usize = 0;
     let mut step: usize = 0;
     loop {
@@ -629,12 +641,19 @@ pub fn alt_next_pair(
         if mask == 0 {
             break;
         }
-        if let Some(sm) = drain_alt_mask(data, from + at, mask, plan, slot, word) {
+        if let Some(sm) = drain_alt_mask(data, from.wrapping_add(at), mask, plan, slot, word) {
             return Some(sm);
         }
-        at += step;
+        at = at.wrapping_add(step);
     }
-    alt_scan_scalar(data, from + at, from + starts, plan, slot, word)
+    alt_scan_scalar(
+        data,
+        from.wrapping_add(at),
+        from.wrapping_add(starts),
+        plan,
+        slot,
+        word,
+    )
 }
 
 pub fn alt_next_pair2_exact(
@@ -684,8 +703,8 @@ pub fn trip3_c2_first_bit(
     let mut m = mask;
     while m != 0 {
         let bit = m.trailing_zeros() as usize;
-        if bit < n - at {
-            let p = at + bit;
+        if bit < n.wrapping_sub(at) {
+            let p = at.wrapping_add(bit);
             let xa = a[p];
             let xb = b[p];
             let xd = d[p];
@@ -696,7 +715,7 @@ pub fn trip3_c2_first_bit(
                 return bit;
             }
         }
-        m &= m - 1;
+        m &= m.wrapping_sub(1);
     }
     64
 }
@@ -731,9 +750,9 @@ pub fn next_trip3_hit64(a: &[u8], b: &[u8], d: &[u8], from: usize, sp: SmallPair
         }
         let off = trip3_c2_first_bit(a, b, d, at, mask, sp);
         if off < 64 {
-            return at + off;
+            return at.wrapping_add(off);
         }
-        at += step;
+        at = at.wrapping_add(step);
     }
 }
 
@@ -749,35 +768,37 @@ pub fn next_quad1_hit128(a: &[u8], from: usize, sq: SmallQuad) -> usize {
     let va2 = U8x32::splat(sq.a2);
     let va3 = U8x32::splat(sq.a3);
     let mut at = from;
-    if n >= 128 && at <= n - 128 {
-        let limit128 = n - 128;
+    if n >= 128 && at <= n.wrapping_sub(128) {
+        let limit128 = n.wrapping_sub(128);
         while at <= limit128 {
             let x0 = U8x32::load(a, at);
             let m0 = (x0.eq(va0) | x0.eq(va1)) | (x0.eq(va2) | x0.eq(va3));
-            let x1 = U8x32::load(a, at + 32);
+            let x1 = U8x32::load(a, at.wrapping_add(32));
             let m1 = (x1.eq(va0) | x1.eq(va1)) | (x1.eq(va2) | x1.eq(va3));
-            let x2 = U8x32::load(a, at + 64);
+            let x2 = U8x32::load(a, at.wrapping_add(64));
             let m2 = (x2.eq(va0) | x2.eq(va1)) | (x2.eq(va2) | x2.eq(va3));
-            let x3 = U8x32::load(a, at + 96);
+            let x3 = U8x32::load(a, at.wrapping_add(96));
             let m3 = (x3.eq(va0) | x3.eq(va1)) | (x3.eq(va2) | x3.eq(va3));
             if ((m0 | m1) | (m2 | m3)).any() {
                 let lo = m0.bitmask() as usize | ((m1.bitmask() as usize) << 32);
                 if lo != 0 {
-                    return at + lo.trailing_zeros() as usize;
+                    return at.wrapping_add(lo.trailing_zeros() as usize);
                 }
                 let hi = m2.bitmask() as usize | ((m3.bitmask() as usize) << 32);
-                return at + 64 + hi.trailing_zeros() as usize;
+                return at
+                    .wrapping_add(64)
+                    .wrapping_add(hi.trailing_zeros() as usize);
             }
-            at += 128;
+            at = at.wrapping_add(128);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let x = U8x32::load(a, at);
         let pm = ((x.eq(va0) | x.eq(va1)) | (x.eq(va2) | x.eq(va3))).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     at
 }
@@ -801,8 +822,8 @@ pub fn quad_c2_first_bit(
     let mut m = mask;
     while m != 0 {
         let bit = m.trailing_zeros() as usize;
-        if bit < n - at {
-            let p = at + bit;
+        if bit < n.wrapping_sub(at) {
+            let p = at.wrapping_add(bit);
             let xa = a[p];
             let xb = b[p];
             let xd = d[p];
@@ -814,7 +835,7 @@ pub fn quad_c2_first_bit(
                 return bit;
             }
         }
-        m &= m - 1;
+        m &= m.wrapping_sub(1);
     }
     64
 }
@@ -848,13 +869,13 @@ pub fn next_quad2_hit64(a: &[u8], b: &[u8], d: &[u8], from: usize, sq: SmallQuad
             return at;
         }
         if step == 32 || !sq.has_c2 {
-            return at + mask.trailing_zeros() as usize;
+            return at.wrapping_add(mask.trailing_zeros() as usize);
         }
         let off = quad_c2_first_bit(a, b, d, at, mask, sq);
         if off < 64 {
-            return at + off;
+            return at.wrapping_add(off);
         }
-        at += step;
+        at = at.wrapping_add(step);
     }
 }
 
@@ -883,7 +904,7 @@ pub fn next_quad_teddy3_hit64(
     hi2: U8x32,
 ) -> usize {
     let n = s_buf.len();
-    if n < 32 || from > n - 32 {
+    if n < 32 || from > n.wrapping_sub(32) {
         return from;
     }
     let m0f = U8x32::splat(15);
@@ -892,8 +913,8 @@ pub fn next_quad_teddy3_hit64(
     let mut prev0 = zero;
     let mut prev1 = zero;
     let mut pos = from;
-    if n >= 64 && pos <= n - 64 {
-        let limit64 = n - 64;
+    if n >= 64 && pos <= n.wrapping_sub(64) {
+        let limit64 = n.wrapping_sub(64);
         while pos <= limit64 {
             let va = U8x32::load(s_buf, pos);
             let la = va & m0f;
@@ -902,7 +923,7 @@ pub fn next_quad_teddy3_hit64(
             let r1a = lo1.swizzle(la) & hi1.swizzle(ha);
             let r2a = lo2.swizzle(la) & hi2.swizzle(ha);
             let ca = r2a & r1a.after1(prev1) & r0a.after2(prev0);
-            let vb = U8x32::load(s_buf, pos + 32);
+            let vb = U8x32::load(s_buf, pos.wrapping_add(32));
             let lb = vb & m0f;
             let hb = vb >> sh4;
             let r0b = lo0.swizzle(lb) & hi0.swizzle(hb);
@@ -912,17 +933,21 @@ pub fn next_quad_teddy3_hit64(
             if (!(ca | cb).eq(zero)).any() {
                 let ma = (!ca.eq(zero)).bitmask();
                 if ma != 0 {
-                    return pos + (ma as usize).trailing_zeros() as usize - 2;
+                    return pos
+                        .wrapping_add((ma as usize).trailing_zeros() as usize)
+                        .wrapping_sub(2);
                 }
-                return pos + 32 + ((!cb.eq(zero)).bitmask() as usize).trailing_zeros() as usize
-                    - 2;
+                return pos
+                    .wrapping_add(32)
+                    .wrapping_add(((!cb.eq(zero)).bitmask() as usize).trailing_zeros() as usize)
+                    .wrapping_sub(2);
             }
             prev0 = r0b;
             prev1 = r1b;
-            pos += 64;
+            pos = pos.wrapping_add(64);
         }
     }
-    if n - pos >= 32 {
+    if n.wrapping_sub(pos) >= 32 {
         let v = U8x32::load(s_buf, pos);
         let l = v & m0f;
         let h = v >> sh4;
@@ -932,11 +957,17 @@ pub fn next_quad_teddy3_hit64(
         let cc = r2 & r1.after1(prev1) & r0.after2(prev0);
         let mc = (!cc.eq(zero)).bitmask();
         if mc != 0 {
-            return pos + (mc as usize).trailing_zeros() as usize - 2;
+            return pos
+                .wrapping_add((mc as usize).trailing_zeros() as usize)
+                .wrapping_sub(2);
         }
-        pos += 32;
+        pos = pos.wrapping_add(32);
     }
-    if pos > from { pos - 2 } else { from }
+    if pos > from {
+        pos.wrapping_sub(2)
+    } else {
+        from
+    }
 }
 
 pub fn drive_quad_teddy3<S: MatchSink>(
@@ -954,7 +985,7 @@ pub fn drive_quad_teddy3<S: MatchSink>(
                 return false;
             }
             idx[k] = i;
-            k += 1;
+            k = k.wrapping_add(1);
         }
     }
     if k != 4 || plan.min_len < 3 {
@@ -983,10 +1014,10 @@ pub fn drive_quad_teddy3<S: MatchSink>(
     let mut hi2a: [u8; 32] = [0; 32];
     for j in 0..4 {
         let hj = &plan.needles[idx[j]][..];
-        let bit = (1 << j) as u8;
+        let bit = 1usize.wrapping_shl(j as u32) as u8;
         quad_teddy_add(&mut lo0a, &mut hi0a, hj[c], bit);
-        quad_teddy_add(&mut lo1a, &mut hi1a, hj[c + 1], bit);
-        quad_teddy_add(&mut lo2a, &mut hi2a, hj[c + 2], bit);
+        quad_teddy_add(&mut lo1a, &mut hi1a, hj[c.wrapping_add(1)], bit);
+        quad_teddy_add(&mut lo2a, &mut hi2a, hj[c.wrapping_add(2)], bit);
     }
     let lo0 = U8x32::from_array(lo0a);
     let hi0 = U8x32::from_array(hi0a);
@@ -994,15 +1025,15 @@ pub fn drive_quad_teddy3<S: MatchSink>(
     let hi1 = U8x32::from_array(hi1a);
     let lo2 = U8x32::from_array(lo2a);
     let hi2 = U8x32::from_array(hi2a);
-    let starts = data.len() - plan.min_len + 1;
-    let s_buf = &data[c..c + starts + 2];
+    let starts = data.len().wrapping_sub(plan.min_len).wrapping_add(1);
+    let s_buf = &data[c..c.wrapping_add(starts).wrapping_add(2)];
     let slot = &plan.slot[..];
     if slot.len() < 256 {
         return true;
     }
     let mut p: usize = 0;
     while p < starts {
-        let hit: usize = if s_buf.len() - p >= 32 {
+        let hit: usize = if s_buf.len().wrapping_sub(p) >= 32 {
             next_quad_teddy3_hit64(s_buf, p, lo0, hi0, lo1, hi1, lo2, hi2)
         } else {
             p
@@ -1010,7 +1041,7 @@ pub fn drive_quad_teddy3<S: MatchSink>(
         if hit >= starts {
             return true;
         }
-        if s_buf.len() - hit < 34 {
+        if s_buf.len().wrapping_sub(hit) < 34 {
             match alt_scan_scalar(data, hit, starts, plan, slot, flags.word) {
                 None => {
                     return true;
@@ -1026,7 +1057,7 @@ pub fn drive_quad_teddy3<S: MatchSink>(
         {
             p = sink.on_span(data, sm.start, sm.end, flags.spans, limit);
         } else {
-            p = hit + 1;
+            p = hit.wrapping_add(1);
         }
     }
     true
@@ -1077,12 +1108,12 @@ pub fn alt_next_quad_same_pair(
             return None;
         }
         if (!sq.has_c2 || d[hit] == sq.d0 || d[hit] == sq.d1 || d[hit] == sq.d2 || d[hit] == sq.d3)
-            && slot[data[from + hit] as usize] != 0
-            && let Some(sm) = alt_at(data, from + hit, plan, slot, check_word)
+            && slot[data[from.wrapping_add(hit)] as usize] != 0
+            && let Some(sm) = alt_at(data, from.wrapping_add(hit), plan, slot, check_word)
         {
             return Some(sm);
         }
-        at = hit + 1;
+        at = hit.wrapping_add(1);
     }
     None
 }
@@ -1094,13 +1125,18 @@ pub fn alt_next_quad_exact(
     plan: &AltPlan,
     word: bool,
 ) -> Option<Submatch> {
-    if plan.min_len < 2 || data.len() < plan.min_len || from > data.len() - plan.min_len {
+    if plan.min_len < 2 || data.len() < plan.min_len || from > data.len().wrapping_sub(plan.min_len)
+    {
         return None;
     }
     if sq.c0 >= plan.min_len || sq.c1 >= plan.min_len || (sq.has_c2 && sq.c2 >= plan.min_len) {
         return None;
     }
-    let starts = data.len() - from - plan.min_len + 1;
+    let starts = data
+        .len()
+        .wrapping_sub(from)
+        .wrapping_sub(plan.min_len)
+        .wrapping_add(1);
     let slot = &plan.slot[..];
     if slot.len() < 256 {
         return None;
@@ -1110,10 +1146,10 @@ pub fn alt_next_quad_exact(
     {
         return alt_next_teddy(data, from, td, plan, word);
     }
-    let a = &data[from + sq.c0..from + sq.c0 + starts];
-    let b = &data[from + sq.c1..from + sq.c1 + starts];
+    let a = &data[from.wrapping_add(sq.c0)..from.wrapping_add(sq.c0).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(sq.c1)..from.wrapping_add(sq.c1).wrapping_add(starts)];
     let d = if sq.has_c2 {
-        &data[from + sq.c2..from + sq.c2 + starts]
+        &data[from.wrapping_add(sq.c2)..from.wrapping_add(sq.c2).wrapping_add(starts)]
     } else {
         a
     };
@@ -1131,7 +1167,7 @@ pub fn alt_next_quad_exact(
     let mut at: usize = 0;
     let mut use_one = sq.rare_c0 && starts >= 128;
     let mut fp: usize = 0;
-    while starts - at >= 32 {
+    while starts.wrapping_sub(at) >= 32 {
         let hit: usize = if use_one {
             next_quad1_hit128(a, at, sq)
         } else {
@@ -1140,23 +1176,37 @@ pub fn alt_next_quad_exact(
         if hit >= starts {
             return None;
         }
-        if starts - hit < 32 {
-            return alt_scan_scalar(data, from + hit, from + starts, plan, slot, word);
+        if starts.wrapping_sub(hit) < 32 {
+            return alt_scan_scalar(
+                data,
+                from.wrapping_add(hit),
+                from.wrapping_add(starts),
+                plan,
+                slot,
+                word,
+            );
         }
-        if slot[data[from + hit] as usize] != 0
-            && let Some(sm) = alt_at(data, from + hit, plan, slot, word)
+        if slot[data[from.wrapping_add(hit)] as usize] != 0
+            && let Some(sm) = alt_at(data, from.wrapping_add(hit), plan, slot, word)
         {
             return Some(sm);
         }
         if use_one {
-            fp += 1;
+            fp = fp.wrapping_add(1);
             if fp >= 4 && (hit >> 10) < fp {
                 use_one = false;
             }
         }
-        at = hit + 1;
+        at = hit.wrapping_add(1);
     }
-    alt_scan_scalar(data, from + at, from + starts, plan, slot, word)
+    alt_scan_scalar(
+        data,
+        from.wrapping_add(at),
+        from.wrapping_add(starts),
+        plan,
+        slot,
+        word,
+    )
 }
 
 pub fn drive_small_quad<S: MatchSink>(
@@ -1172,7 +1222,7 @@ pub fn drive_small_quad<S: MatchSink>(
     }
     if !sq.rare_c0 {
         if plan.min_len >= 3
-            && data.len() >= plan.min_len + 32
+            && data.len() >= plan.min_len.wrapping_add(32)
             && drive_quad_teddy3(data, plan, flags, limit, sink)
         {
             return;
@@ -1212,31 +1262,49 @@ pub fn alt_next_trip3_exact(
     plan: &AltPlan,
     word: bool,
 ) -> Option<Submatch> {
-    if data.len() < plan.min_len || from > data.len() - plan.min_len {
+    if data.len() < plan.min_len || from > data.len().wrapping_sub(plan.min_len) {
         return None;
     }
-    let starts = data.len() - from - plan.min_len + 1;
+    let starts = data
+        .len()
+        .wrapping_sub(from)
+        .wrapping_sub(plan.min_len)
+        .wrapping_add(1);
     let slot = &plan.slot[..];
-    let a = &data[from + sp.c0..from + sp.c0 + starts];
-    let b = &data[from + sp.c1..from + sp.c1 + starts];
-    let d = &data[from + sp.c2..from + sp.c2 + starts];
+    let a = &data[from.wrapping_add(sp.c0)..from.wrapping_add(sp.c0).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(sp.c1)..from.wrapping_add(sp.c1).wrapping_add(starts)];
+    let d = &data[from.wrapping_add(sp.c2)..from.wrapping_add(sp.c2).wrapping_add(starts)];
     let mut at: usize = 0;
-    while starts - at >= 32 {
+    while starts.wrapping_sub(at) >= 32 {
         let hit = next_trip3_hit64(a, b, d, at, sp);
         if hit >= starts {
             return None;
         }
-        if starts - hit < 32 {
-            return alt_scan_scalar(data, from + hit, from + starts, plan, slot, word);
+        if starts.wrapping_sub(hit) < 32 {
+            return alt_scan_scalar(
+                data,
+                from.wrapping_add(hit),
+                from.wrapping_add(starts),
+                plan,
+                slot,
+                word,
+            );
         }
-        if slot[data[from + hit] as usize] != 0
-            && let Some(sm) = alt_at(data, from + hit, plan, slot, word)
+        if slot[data[from.wrapping_add(hit)] as usize] != 0
+            && let Some(sm) = alt_at(data, from.wrapping_add(hit), plan, slot, word)
         {
             return Some(sm);
         }
-        at = hit + 1;
+        at = hit.wrapping_add(1);
     }
-    alt_scan_scalar(data, from + at, from + starts, plan, slot, word)
+    alt_scan_scalar(
+        data,
+        from.wrapping_add(at),
+        from.wrapping_add(starts),
+        plan,
+        slot,
+        word,
+    )
 }
 
 pub fn alt_next_pair23(
@@ -1313,13 +1381,13 @@ pub fn common_pair_next(
                 return None;
             }
             if b[hit] == cp.c2
-                && let Some(sm) = alt_at(data, from + hit, plan, slot, word)
+                && let Some(sm) = alt_at(data, from.wrapping_add(hit), plan, slot, word)
             {
                 return Some(sm);
             }
-            *fp += 1;
-            *at = hit + 1;
-            if *at < *fp * 2048 {
+            *fp = (*fp).wrapping_add(1);
+            *at = hit.wrapping_add(1);
+            if *at < (*fp).wrapping_mul(2048) {
                 *rare = false;
                 break;
             }
@@ -1331,14 +1399,14 @@ pub fn common_pair_next(
             *at = starts;
             return None;
         }
-        if let Some(sm) = alt_at(data, from + hit, plan, slot, word) {
+        if let Some(sm) = alt_at(data, from.wrapping_add(hit), plan, slot, word) {
             return Some(sm);
         }
-        *fp += 1;
-        *at = hit + 1;
+        *fp = (*fp).wrapping_add(1);
+        *at = hit.wrapping_add(1);
         if *fp >= 32
             && *at < starts
-            && *at < *fp * 1024
+            && *at < (*fp).wrapping_mul(1024)
             && (plan.small_pair.is_some() || plan.teddy.is_some())
         {
             *bailed = true;
@@ -1357,13 +1425,20 @@ pub fn alt_next_common_pair(
     mode: &mut u8,
     fp: &mut usize,
 ) -> Option<Submatch> {
-    if plan.min_len == 0 || data.len() < plan.min_len || from > data.len() - plan.min_len {
+    if plan.min_len == 0
+        || data.len() < plan.min_len
+        || from > data.len().wrapping_sub(plan.min_len)
+    {
         return None;
     }
-    let starts = data.len() - from - plan.min_len + 1;
+    let starts = data
+        .len()
+        .wrapping_sub(from)
+        .wrapping_sub(plan.min_len)
+        .wrapping_add(1);
     let slot = &plan.slot[..];
-    let a = &data[from + cp.k1..from + cp.k1 + starts];
-    let b = &data[from + cp.k2..from + cp.k2 + starts];
+    let a = &data[from.wrapping_add(cp.k1)..from.wrapping_add(cp.k1).wrapping_add(starts)];
+    let b = &data[from.wrapping_add(cp.k2)..from.wrapping_add(cp.k2).wrapping_add(starts)];
     let mut at: usize = 0;
     let mut rare = cp.c1_rare && starts >= 256;
     let mut bailed = false;
@@ -1386,7 +1461,7 @@ pub fn alt_next_common_pair(
         *mode = 3;
         let mut m2: u8 = 3;
         let mut fp2: usize = 0;
-        return alt_next_dispatch(data, from + at, plan, word, &mut m2, &mut fp2);
+        return alt_next_dispatch(data, from.wrapping_add(at), plan, word, &mut m2, &mut fp2);
     }
     res
 }
@@ -1402,10 +1477,10 @@ pub fn drive_common_pair<S: MatchSink>(
     if plan.min_len == 0 || data.len() < plan.min_len {
         return;
     }
-    let starts = data.len() - plan.min_len + 1;
+    let starts = data.len().wrapping_sub(plan.min_len).wrapping_add(1);
     let slot = &plan.slot[..];
-    let a = &data[cp.k1..cp.k1 + starts];
-    let b = &data[cp.k2..cp.k2 + starts];
+    let a = &data[cp.k1..cp.k1.wrapping_add(starts)];
+    let b = &data[cp.k2..cp.k2.wrapping_add(starts)];
     let mut at: usize = 0;
     let mut rare = cp.c1_rare && starts >= 256;
     let mut fp: usize = 0;

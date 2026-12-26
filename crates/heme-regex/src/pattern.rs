@@ -90,7 +90,7 @@ pub(crate) fn pat_partition_mode(
     for a in 0..sets.len() {
         let s = &sets[a];
         let word_idx = a >> 6;
-        let bit = 1 << (a & 63);
+        let bit = 1usize.wrapping_shl((a & 63) as u32);
         let mut n_classes = sig.len() / words;
         let use_stk = n_classes <= 64;
         gen_ = gen_.wrapping_add(1);
@@ -111,7 +111,7 @@ pub(crate) fn pat_partition_mode(
             for q in 0..ps.len() {
                 let pc = ps[q];
                 while r < rs.len() && rs[r].hi <= pc.lo {
-                    r += 1;
+                    r = r.wrapping_add(1);
                 }
                 let mut at = pc.lo;
                 loop {
@@ -150,17 +150,17 @@ pub(crate) fn pat_partition_mode(
                         split[pc.class]
                     };
                     if k == usize::MAX {
-                        let base = pc.class * words;
-                        let old = sig[base + word_idx];
+                        let base = pc.class.wrapping_mul(words);
+                        let old = sig[base.wrapping_add(word_idx)];
                         if (old & bit) != 0 {
                             k = pc.class;
                         } else {
                             k = n_classes;
                             for w in 0..words {
-                                let v = sig[base + w];
+                                let v = sig[base.wrapping_add(w)];
                                 sig.push(if w == word_idx { v | bit } else { v });
                             }
-                            n_classes += 1;
+                            n_classes = n_classes.wrapping_add(1);
                         }
                         if use_stk {
                             split_gen[pc.class] = gen_;
@@ -179,7 +179,7 @@ pub(crate) fn pat_partition_mode(
                         break;
                     }
                     if x.hi <= at {
-                        r += 1;
+                        r = r.wrapping_add(1);
                     }
                     continue;
                 }

@@ -247,7 +247,7 @@ impl Teddy {
         }
         let b0 = haystack[0] as usize;
         let lo_i = self.first_off[b0] as usize;
-        let hi_i = self.first_off[b0 + 1] as usize;
+        let hi_i = self.first_off[b0.wrapping_add(1)] as usize;
         if lo_i >= hi_i {
             return false;
         }
@@ -264,7 +264,7 @@ impl Teddy {
             {
                 return true;
             }
-            j += 1;
+            j = j.wrapping_add(1);
         }
         false
     }

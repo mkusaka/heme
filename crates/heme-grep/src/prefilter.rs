@@ -90,16 +90,16 @@ pub fn find_nul_range(data: &[u8], from: usize, to: usize) -> usize {
     let n = s.len();
     let mut at: usize = 0;
     if n >= 256 {
-        let limit256 = n - 256;
+        let limit256 = n.wrapping_sub(256);
         while at <= limit256 {
             let v0 = U8x32::load(s, at);
-            let v1 = U8x32::load(s, at + 32);
-            let v2 = U8x32::load(s, at + 64);
-            let v3 = U8x32::load(s, at + 96);
-            let v4 = U8x32::load(s, at + 128);
-            let v5 = U8x32::load(s, at + 160);
-            let v6 = U8x32::load(s, at + 192);
-            let v7 = U8x32::load(s, at + 224);
+            let v1 = U8x32::load(s, at.wrapping_add(32));
+            let v2 = U8x32::load(s, at.wrapping_add(64));
+            let v3 = U8x32::load(s, at.wrapping_add(96));
+            let v4 = U8x32::load(s, at.wrapping_add(128));
+            let v5 = U8x32::load(s, at.wrapping_add(160));
+            let v6 = U8x32::load(s, at.wrapping_add(192));
+            let v7 = U8x32::load(s, at.wrapping_add(224));
             let m01 = v0.min(v1);
             let m23 = v2.min(v3);
             let m45 = v4.min(v5);
@@ -107,49 +107,64 @@ pub fn find_nul_range(data: &[u8], from: usize, to: usize) -> usize {
             if m01.min(m23).min(m45.min(m67)).eq(0).any() {
                 let lo0 = v0.eq(0).bitmask() as usize | ((v1.eq(0).bitmask() as usize) << 32);
                 if lo0 != 0 {
-                    return from + at + lo0.trailing_zeros() as usize;
+                    return from
+                        .wrapping_add(at)
+                        .wrapping_add(lo0.trailing_zeros() as usize);
                 }
                 let lo1 = v2.eq(0).bitmask() as usize | ((v3.eq(0).bitmask() as usize) << 32);
                 if lo1 != 0 {
-                    return from + at + 64 + lo1.trailing_zeros() as usize;
+                    return from
+                        .wrapping_add(at)
+                        .wrapping_add(64)
+                        .wrapping_add(lo1.trailing_zeros() as usize);
                 }
                 let hi0 = v4.eq(0).bitmask() as usize | ((v5.eq(0).bitmask() as usize) << 32);
                 if hi0 != 0 {
-                    return from + at + 128 + hi0.trailing_zeros() as usize;
+                    return from
+                        .wrapping_add(at)
+                        .wrapping_add(128)
+                        .wrapping_add(hi0.trailing_zeros() as usize);
                 }
                 let hi1 = v6.eq(0).bitmask() as usize | ((v7.eq(0).bitmask() as usize) << 32);
-                return from + at + 192 + hi1.trailing_zeros() as usize;
+                return from
+                    .wrapping_add(at)
+                    .wrapping_add(192)
+                    .wrapping_add(hi1.trailing_zeros() as usize);
             }
-            at += 256;
+            at = at.wrapping_add(256);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let pm = U8x32::load(s, at).eq(0).bitmask();
         if pm != 0 {
-            return from + at + (pm as usize).trailing_zeros() as usize;
+            return from
+                .wrapping_add(at)
+                .wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         if s[at] == 0 {
-            return from + at;
+            return from.wrapping_add(at);
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     to
 }
 
 pub fn lit_holds_long(hay: &[u8], at: usize, needle: &[u8]) -> bool {
     let m = needle.len();
-    if load_u64_le(hay, at + m - 8) != load_u64_le(needle, m - 8) {
+    if load_u64_le(hay, at.wrapping_add(m).wrapping_sub(8))
+        != load_u64_le(needle, m.wrapping_sub(8))
+    {
         return false;
     }
     let mut j: usize = 0;
-    while j + 8 <= m {
-        if load_u64_le(hay, at + j) != load_u64_le(needle, j) {
+    while j.wrapping_add(8) <= m {
+        if load_u64_le(hay, at.wrapping_add(j)) != load_u64_le(needle, j) {
             return false;
         }
-        j += 8;
+        j = j.wrapping_add(8);
     }
     true
 }
@@ -164,17 +179,21 @@ pub fn lit_holds(hay: &[u8], at: usize, needle: &[u8]) -> bool {
         return hay[at] == needle[0];
     }
     if m == 2 {
-        return hay[at] == needle[0] && hay[at + 1] == needle[1];
+        return hay[at] == needle[0] && hay[at.wrapping_add(1)] == needle[1];
     }
     if m == 3 {
-        return hay[at] == needle[0] && hay[at + 1] == needle[1] && hay[at + 2] == needle[2];
+        return hay[at] == needle[0]
+            && hay[at.wrapping_add(1)] == needle[1]
+            && hay[at.wrapping_add(2)] == needle[2];
     }
     if m <= 8 {
         load_u32_le(hay, at) == load_u32_le(needle, 0)
-            && load_u32_le(hay, at + m - 4) == load_u32_le(needle, m - 4)
+            && load_u32_le(hay, at.wrapping_add(m).wrapping_sub(4))
+                == load_u32_le(needle, m.wrapping_sub(4))
     } else if m <= 16 {
         load_u64_le(hay, at) == load_u64_le(needle, 0)
-            && load_u64_le(hay, at + m - 8) == load_u64_le(needle, m - 8)
+            && load_u64_le(hay, at.wrapping_add(m).wrapping_sub(8))
+                == load_u64_le(needle, m.wrapping_sub(8))
     } else {
         lit_holds_long(hay, at, needle)
     }
@@ -227,7 +246,7 @@ pub fn block_has_match(a: &[u8], b: &[u8], spec: BlockMatch) -> bool {
         let vc2 = U8x32::splat(spec.c2);
         let vm2 = U8x32::splat(spec.m2);
         let mut at: usize = 0;
-        while n - at >= 128 {
+        while n.wrapping_sub(at) >= 128 {
             let h0 = if spec.fold {
                 (U8x32::load(sa, at) | vm1).eq(vc1)
             } else {
@@ -243,43 +262,43 @@ pub fn block_has_match(a: &[u8], b: &[u8], spec: BlockMatch) -> bool {
                 h0
             };
             let h1 = if spec.fold {
-                (U8x32::load(sa, at + 32) | vm1).eq(vc1)
+                (U8x32::load(sa, at.wrapping_add(32)) | vm1).eq(vc1)
             } else {
-                U8x32::load(sa, at + 32).eq(vc1)
+                U8x32::load(sa, at.wrapping_add(32)).eq(vc1)
             };
             let m1 = if spec.pair {
                 h1 & (if spec.fold {
-                    (U8x32::load(sb, at + 32) | vm2).eq(vc2)
+                    (U8x32::load(sb, at.wrapping_add(32)) | vm2).eq(vc2)
                 } else {
-                    U8x32::load(sb, at + 32).eq(vc2)
+                    U8x32::load(sb, at.wrapping_add(32)).eq(vc2)
                 })
             } else {
                 h1
             };
             let h2 = if spec.fold {
-                (U8x32::load(sa, at + 64) | vm1).eq(vc1)
+                (U8x32::load(sa, at.wrapping_add(64)) | vm1).eq(vc1)
             } else {
-                U8x32::load(sa, at + 64).eq(vc1)
+                U8x32::load(sa, at.wrapping_add(64)).eq(vc1)
             };
             let m2 = if spec.pair {
                 h2 & (if spec.fold {
-                    (U8x32::load(sb, at + 64) | vm2).eq(vc2)
+                    (U8x32::load(sb, at.wrapping_add(64)) | vm2).eq(vc2)
                 } else {
-                    U8x32::load(sb, at + 64).eq(vc2)
+                    U8x32::load(sb, at.wrapping_add(64)).eq(vc2)
                 })
             } else {
                 h2
             };
             let h3 = if spec.fold {
-                (U8x32::load(sa, at + 96) | vm1).eq(vc1)
+                (U8x32::load(sa, at.wrapping_add(96)) | vm1).eq(vc1)
             } else {
-                U8x32::load(sa, at + 96).eq(vc1)
+                U8x32::load(sa, at.wrapping_add(96)).eq(vc1)
             };
             let m3 = if spec.pair {
                 h3 & (if spec.fold {
-                    (U8x32::load(sb, at + 96) | vm2).eq(vc2)
+                    (U8x32::load(sb, at.wrapping_add(96)) | vm2).eq(vc2)
                 } else {
-                    U8x32::load(sb, at + 96).eq(vc2)
+                    U8x32::load(sb, at.wrapping_add(96)).eq(vc2)
                 })
             } else {
                 h3
@@ -287,9 +306,9 @@ pub fn block_has_match(a: &[u8], b: &[u8], spec: BlockMatch) -> bool {
             if ((m0 | m1) | (m2 | m3)).any() {
                 return true;
             }
-            at += 128;
+            at = at.wrapping_add(128);
         }
-        while n - at >= 32 {
+        while n.wrapping_sub(at) >= 32 {
             let h0 = if spec.fold {
                 (U8x32::load(sa, at) | vm1).eq(vc1)
             } else {
@@ -307,7 +326,7 @@ pub fn block_has_match(a: &[u8], b: &[u8], spec: BlockMatch) -> bool {
             if m0.any() {
                 return true;
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
         while at < n {
             let ok1 = if spec.fold {
@@ -327,7 +346,7 @@ pub fn block_has_match(a: &[u8], b: &[u8], spec: BlockMatch) -> bool {
             if ok {
                 return true;
             }
-            at += 1;
+            at = at.wrapping_add(1);
         }
     }
     false
@@ -399,16 +418,18 @@ pub fn lit_block_pair_fold(a: &[u8], b: &[u8], c1: u8, m1: u8, c2: u8, m2: u8) -
 
 #[inline]
 pub fn mask64_fold(d: &[u8], at: usize, c: u8, m: u8) -> usize {
-    debug_assert!(at <= d.len() && d.len() - at >= 64);
+    assert!(at <= d.len() && d.len().wrapping_sub(at) >= 64);
     let m0 = (U8x32::load(d, at) | U8x32::splat(m)).eq(c).bitmask();
-    let m1 = (U8x32::load(d, at + 32) | U8x32::splat(m)).eq(c).bitmask();
+    let m1 = (U8x32::load(d, at.wrapping_add(32)) | U8x32::splat(m))
+        .eq(c)
+        .bitmask();
     m0 as usize | ((m1 as usize) << 32)
 }
 
 /// 64-byte match mask for any byte in `set`, batched three per load via `std.bytes.mask64_3`.
 #[inline]
 pub fn mask64_set(data: &[u8], at: usize, set: &[u8]) -> usize {
-    debug_assert!(at <= data.len() && data.len() - at >= 64);
+    assert!(at <= data.len() && data.len() - at >= 64);
     let mut m: usize = 0;
     let mut k: usize = 0;
     while k + 3 <= set.len() {
@@ -435,8 +456,9 @@ pub struct SwarRange {
 pub fn swar_range(lo: u8, span: u8, fold_m: u8) -> SwarRange {
     let ones: usize = 0x0101_0101_0101_0101;
     SwarRange {
-        below: (128 - lo as usize).wrapping_mul(ones),
-        above: (127 - (lo as usize + span as usize)).wrapping_mul(ones),
+        below: 128usize.wrapping_sub(lo as usize).wrapping_mul(ones),
+        above: (127usize.wrapping_sub((lo as usize).wrapping_add(span as usize)))
+            .wrapping_mul(ones),
         fm: (fold_m as usize).wrapping_mul(ones),
     }
 }
@@ -796,85 +818,95 @@ pub fn find_exact_pair(
     pr: &mut LitScanProbe,
 ) -> usize {
     let m = needle.len();
-    if m < 2 || from >= to || to > data.len() || to - from < m {
+    if m < 2 || from >= to || to > data.len() || to.wrapping_sub(from) < m {
         return to;
     }
-    let starts = to - from - m + 1;
-    let mut a = &data[from + pr.k1..from + pr.k1 + starts];
-    let mut b = &data[from + pr.k2..from + pr.k2 + starts];
+    let starts = to.wrapping_sub(from).wrapping_sub(m).wrapping_add(1);
+    let mut a = &data[from.wrapping_add(pr.k1)..from.wrapping_add(pr.k1).wrapping_add(starts)];
+    let mut b = &data[from.wrapping_add(pr.k2)..from.wrapping_add(pr.k2).wrapping_add(starts)];
     let mut at: usize = 0;
     if a.len() == starts && b.len() == starts {
         let mut vc1 = U8x32::splat(pr.c1);
         let mut vc2 = U8x32::splat(pr.c2);
         if starts >= 128 {
-            let limit128 = starts - 128;
+            let limit128 = starts.wrapping_sub(128);
             let mut fp: usize = 0;
             let mut reprobes: u8 = 0;
             while at <= limit128 {
                 let h0 = U8x32::load(a, at).eq(vc1) & U8x32::load(b, at).eq(vc2);
-                let h1 = U8x32::load(a, at + 32).eq(vc1) & U8x32::load(b, at + 32).eq(vc2);
-                let h2 = U8x32::load(a, at + 64).eq(vc1) & U8x32::load(b, at + 64).eq(vc2);
-                let h3 = U8x32::load(a, at + 96).eq(vc1) & U8x32::load(b, at + 96).eq(vc2);
+                let h1 = U8x32::load(a, at.wrapping_add(32)).eq(vc1)
+                    & U8x32::load(b, at.wrapping_add(32)).eq(vc2);
+                let h2 = U8x32::load(a, at.wrapping_add(64)).eq(vc1)
+                    & U8x32::load(b, at.wrapping_add(64)).eq(vc2);
+                let h3 = U8x32::load(a, at.wrapping_add(96)).eq(vc1)
+                    & U8x32::load(b, at.wrapping_add(96)).eq(vc2);
                 if ((h0 | h1) | (h2 | h3)).any() {
                     let m0 = h0.bitmask();
                     let m1 = h1.bitmask();
                     let m2 = h2.bitmask();
                     let m3 = h3.bitmask();
-                    let hit = verify_exact_pair128(data, from + at, needle, m0, m1, m2, m3);
+                    let hit =
+                        verify_exact_pair128(data, from.wrapping_add(at), needle, m0, m1, m2, m3);
                     if hit < data.len() {
                         return hit;
                     }
-                    fp += 1;
+                    fp = fp.wrapping_add(1);
                     if m >= 3 && ((reprobes == 0 && fp >= 16) || (reprobes == 1 && fp >= 64)) {
                         let lo = m0 as usize | ((m1 as usize) << 32);
-                        let cand = from
-                            + at
-                            + (if lo != 0 {
-                                lo.trailing_zeros() as usize
-                            } else {
-                                64 + (m2 as usize | ((m3 as usize) << 32)).trailing_zeros() as usize
-                            });
+                        let cand = from.wrapping_add(at).wrapping_add(if lo != 0 {
+                            lo.trailing_zeros() as usize
+                        } else {
+                            ((m2 as usize | ((m3 as usize) << 32)).trailing_zeros() as usize)
+                                .wrapping_add(64)
+                        });
                         let mut mm = m;
                         while mm > 0 {
-                            mm -= 1;
-                            if mm != pr.k1 && mm != pr.k2 && data[cand + mm] != needle[mm] {
+                            mm = mm.wrapping_sub(1);
+                            if mm != pr.k1
+                                && mm != pr.k2
+                                && data[cand.wrapping_add(mm)] != needle[mm]
+                            {
                                 if reprobes == 0 {
                                     pr.k2 = mm;
                                     pr.c2 = needle[mm];
-                                    b = &data[from + mm..from + mm + starts];
+                                    b = &data[from.wrapping_add(mm)
+                                        ..from.wrapping_add(mm).wrapping_add(starts)];
                                     vc2 = U8x32::splat(pr.c2);
                                 } else {
                                     pr.k1 = mm;
                                     pr.c1 = needle[mm];
-                                    a = &data[from + mm..from + mm + starts];
+                                    a = &data[from.wrapping_add(mm)
+                                        ..from.wrapping_add(mm).wrapping_add(starts)];
                                     vc1 = U8x32::splat(pr.c1);
                                 }
                                 break;
                             }
                         }
-                        reprobes += 1;
+                        reprobes = reprobes.wrapping_add(1);
                     }
                 }
-                at += 128;
+                at = at.wrapping_add(128);
             }
         }
-        while starts - at >= 32 {
+        while starts.wrapping_sub(at) >= 32 {
             let mut pm =
                 (U8x32::load(a, at).eq(vc1) & U8x32::load(b, at).eq(vc2)).bitmask() as usize;
             while pm != 0 {
-                let cand = from + at + pm.trailing_zeros() as usize;
+                let cand = from
+                    .wrapping_add(at)
+                    .wrapping_add(pm.trailing_zeros() as usize);
                 if lit_holds(data, cand, needle) {
                     return cand;
                 }
-                pm &= pm - 1;
+                pm &= pm.wrapping_sub(1);
             }
-            at += 32;
+            at = at.wrapping_add(32);
         }
         while at < starts {
-            if a[at] == pr.c1 && b[at] == pr.c2 && lit_holds(data, from + at, needle) {
-                return from + at;
+            if a[at] == pr.c1 && b[at] == pr.c2 && lit_holds(data, from.wrapping_add(at), needle) {
+                return from.wrapping_add(at);
             }
-            at += 1;
+            at = at.wrapping_add(1);
         }
     }
     to
@@ -886,50 +918,56 @@ pub fn next_byte_hit256(a: &[u8], from: usize, c: u8) -> usize {
     let n = a.len();
     let mut at = from;
     let vc = U8x32::splat(c);
-    if n >= 256 && at <= n - 256 {
-        let limit256 = n - 256;
+    if n >= 256 && at <= n.wrapping_sub(256) {
+        let limit256 = n.wrapping_sub(256);
         while at <= limit256 {
             let h0 = U8x32::load(a, at).eq(vc);
-            let h1 = U8x32::load(a, at + 32).eq(vc);
-            let h2 = U8x32::load(a, at + 64).eq(vc);
-            let h3 = U8x32::load(a, at + 96).eq(vc);
-            let h4 = U8x32::load(a, at + 128).eq(vc);
-            let h5 = U8x32::load(a, at + 160).eq(vc);
-            let h6 = U8x32::load(a, at + 192).eq(vc);
-            let h7 = U8x32::load(a, at + 224).eq(vc);
+            let h1 = U8x32::load(a, at.wrapping_add(32)).eq(vc);
+            let h2 = U8x32::load(a, at.wrapping_add(64)).eq(vc);
+            let h3 = U8x32::load(a, at.wrapping_add(96)).eq(vc);
+            let h4 = U8x32::load(a, at.wrapping_add(128)).eq(vc);
+            let h5 = U8x32::load(a, at.wrapping_add(160)).eq(vc);
+            let h6 = U8x32::load(a, at.wrapping_add(192)).eq(vc);
+            let h7 = U8x32::load(a, at.wrapping_add(224)).eq(vc);
             let u0 = (h0 | h1) | (h2 | h3);
             let u1 = (h4 | h5) | (h6 | h7);
             if (u0 | u1).any() {
                 let lo0 = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
                 if lo0 != 0 {
-                    return at + lo0.trailing_zeros() as usize;
+                    return at.wrapping_add(lo0.trailing_zeros() as usize);
                 }
                 let lo1 = h2.bitmask() as usize | ((h3.bitmask() as usize) << 32);
                 if lo1 != 0 {
-                    return at + 64 + lo1.trailing_zeros() as usize;
+                    return at
+                        .wrapping_add(64)
+                        .wrapping_add(lo1.trailing_zeros() as usize);
                 }
                 let hi0 = h4.bitmask() as usize | ((h5.bitmask() as usize) << 32);
                 if hi0 != 0 {
-                    return at + 128 + hi0.trailing_zeros() as usize;
+                    return at
+                        .wrapping_add(128)
+                        .wrapping_add(hi0.trailing_zeros() as usize);
                 }
                 let hi1 = h6.bitmask() as usize | ((h7.bitmask() as usize) << 32);
-                return at + 192 + hi1.trailing_zeros() as usize;
+                return at
+                    .wrapping_add(192)
+                    .wrapping_add(hi1.trailing_zeros() as usize);
             }
-            at += 256;
+            at = at.wrapping_add(256);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let pm = U8x32::load(a, at).eq(vc).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         if a[at] == c {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }
@@ -946,30 +984,31 @@ pub fn next_pair_hit128(a: &[u8], b: &[u8], from: usize, c1: u8, c2: u8) -> usiz
     let mut at = from;
     let vc1 = U8x32::splat(c1);
     let vc2 = U8x32::splat(c2);
-    if n >= 64 && at <= n - 64 {
-        let limit64 = n - 64;
+    if n >= 64 && at <= n.wrapping_sub(64) {
+        let limit64 = n.wrapping_sub(64);
         while at <= limit64 {
             let h0 = U8x32::load(a, at).eq(vc1) & U8x32::load(b, at).eq(vc2);
-            let h1 = U8x32::load(a, at + 32).eq(vc1) & U8x32::load(b, at + 32).eq(vc2);
+            let h1 = U8x32::load(a, at.wrapping_add(32)).eq(vc1)
+                & U8x32::load(b, at.wrapping_add(32)).eq(vc2);
             if (h0 | h1).any() {
                 let lo = h0.bitmask() as usize | ((h1.bitmask() as usize) << 32);
-                return at + lo.trailing_zeros() as usize;
+                return at.wrapping_add(lo.trailing_zeros() as usize);
             }
-            at += 64;
+            at = at.wrapping_add(64);
         }
     }
-    while n - at >= 32 {
+    while n.wrapping_sub(at) >= 32 {
         let pm = (U8x32::load(a, at).eq(vc1) & U8x32::load(b, at).eq(vc2)).bitmask();
         if pm != 0 {
-            return at + (pm as usize).trailing_zeros() as usize;
+            return at.wrapping_add((pm as usize).trailing_zeros() as usize);
         }
-        at += 32;
+        at = at.wrapping_add(32);
     }
     while at < n {
         if a[at] == c1 && b[at] == c2 {
             return at;
         }
-        at += 1;
+        at = at.wrapping_add(1);
     }
     n
 }
@@ -985,12 +1024,12 @@ pub fn find_exact_adaptive(
     pr: &mut LitScanProbe,
 ) -> usize {
     let m = needle.len();
-    if m < 2 || from >= to || to > data.len() || to - from < m {
+    if m < 2 || from >= to || to > data.len() || to.wrapping_sub(from) < m {
         return to;
     }
-    let starts = to - from - m + 1;
+    let starts = to.wrapping_sub(from).wrapping_sub(m).wrapping_add(1);
     if starts >= 256 && heme_regex::BYTE_FREQ[pr.c1 as usize] as usize <= 64 {
-        let a = &data[from + pr.k1..from + pr.k1 + starts];
+        let a = &data[from.wrapping_add(pr.k1)..from.wrapping_add(pr.k1).wrapping_add(starts)];
         if a.len() == starts {
             let mut at: usize = 0;
             let mut false_pos: usize = 0;
@@ -999,13 +1038,13 @@ pub fn find_exact_adaptive(
                 if hit >= starts {
                     return to;
                 }
-                if lit_holds(data, from + hit, needle) {
-                    return from + hit;
+                if lit_holds(data, from.wrapping_add(hit), needle) {
+                    return from.wrapping_add(hit);
                 }
-                false_pos += 1;
-                at = hit + 1;
-                if at < false_pos * 2048 {
-                    return find_exact_pair(data, from + at, to, needle, pr);
+                false_pos = false_pos.wrapping_add(1);
+                at = hit.wrapping_add(1);
+                if at < false_pos.wrapping_mul(2048) {
+                    return find_exact_pair(data, from.wrapping_add(at), to, needle, pr);
                 }
             }
             return to;
@@ -1031,9 +1070,9 @@ pub fn drive_exact_pair_plan<S: MatchSink>(
     if data.len() < m {
         return;
     }
-    let starts = data.len() - m + 1;
-    let a = &data[pr.k1..pr.k1 + starts];
-    let b = &data[pr.k2..pr.k2 + starts];
+    let starts = data.len().wrapping_sub(m).wrapping_add(1);
+    let a = &data[pr.k1..pr.k1.wrapping_add(starts)];
+    let b = &data[pr.k2..pr.k2.wrapping_add(starts)];
     let mut lp = pr;
     let mut at: usize = 0;
     if a.len() == starts && b.len() == starts {
@@ -1047,19 +1086,19 @@ pub fn drive_exact_pair_plan<S: MatchSink>(
                         return;
                     }
                     if lit_holds(data, hit, needle) {
-                        if flags.word && !word_ok(data, hit, hit + m) {
-                            false_pos += 1;
-                            at = hit + 1;
-                            if false_pos >= 1 && at < false_pos * 2048 {
+                        if flags.word && !word_ok(data, hit, hit.wrapping_add(m)) {
+                            false_pos = false_pos.wrapping_add(1);
+                            at = hit.wrapping_add(1);
+                            if false_pos >= 1 && at < false_pos.wrapping_mul(2048) {
                                 break;
                             }
                         } else {
-                            at = sink.on_span(data, hit, hit + m, flags.spans, limit);
+                            at = sink.on_span(data, hit, hit.wrapping_add(m), flags.spans, limit);
                         }
                     } else {
-                        false_pos += 1;
-                        at = hit + 1;
-                        if false_pos >= 1 && at < false_pos * 2048 {
+                        false_pos = false_pos.wrapping_add(1);
+                        at = hit.wrapping_add(1);
+                        if false_pos >= 1 && at < false_pos.wrapping_mul(2048) {
                             break;
                         }
                     }
@@ -1075,19 +1114,19 @@ pub fn drive_exact_pair_plan<S: MatchSink>(
                         return;
                     }
                     if lit_holds(data, hit, needle) {
-                        if flags.word && !word_ok(data, hit, hit + m) {
-                            fp2 += 1;
-                            at = hit + 1;
-                            if fp2 >= 1 && (at - base2) < fp2 * 2048 {
+                        if flags.word && !word_ok(data, hit, hit.wrapping_add(m)) {
+                            fp2 = fp2.wrapping_add(1);
+                            at = hit.wrapping_add(1);
+                            if fp2 >= 1 && at.wrapping_sub(base2) < fp2.wrapping_mul(2048) {
                                 break;
                             }
                         } else {
-                            at = sink.on_span(data, hit, hit + m, flags.spans, limit);
+                            at = sink.on_span(data, hit, hit.wrapping_add(m), flags.spans, limit);
                         }
                     } else {
-                        fp2 += 1;
-                        at = hit + 1;
-                        if fp2 >= 1 && (at - base2) < fp2 * 2048 {
+                        fp2 = fp2.wrapping_add(1);
+                        at = hit.wrapping_add(1);
+                        if fp2 >= 1 && at.wrapping_sub(base2) < fp2.wrapping_mul(2048) {
                             break;
                         }
                     }
@@ -1100,13 +1139,13 @@ pub fn drive_exact_pair_plan<S: MatchSink>(
                 return;
             }
             if lit_holds(data, hit, needle) {
-                if flags.word && !word_ok(data, hit, hit + m) {
-                    at = hit + 1;
+                if flags.word && !word_ok(data, hit, hit.wrapping_add(m)) {
+                    at = hit.wrapping_add(1);
                 } else {
-                    at = sink.on_span(data, hit, hit + m, flags.spans, limit);
+                    at = sink.on_span(data, hit, hit.wrapping_add(m), flags.spans, limit);
                 }
             } else {
-                at = hit + 1;
+                at = hit.wrapping_add(1);
             }
         }
         return;
@@ -1116,10 +1155,10 @@ pub fn drive_exact_pair_plan<S: MatchSink>(
         if hit >= data.len() {
             break;
         }
-        if flags.word && !word_ok(data, hit, hit + m) {
-            at = hit + 1;
+        if flags.word && !word_ok(data, hit, hit.wrapping_add(m)) {
+            at = hit.wrapping_add(1);
             continue;
         }
-        at = sink.on_span(data, hit, hit + m, flags.spans, limit);
+        at = sink.on_span(data, hit, hit.wrapping_add(m), flags.spans, limit);
     }
 }
