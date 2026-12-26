@@ -1,0 +1,5362 @@
+{
+  "after-dashdash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bundle": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,2 +1,2 @@\n-foo bar foo\n+X bar foo\n ab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "byte-mode-empty-match": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "2ee62e972ea52e"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e95820697492732058ff2058ffff7820c3a9580a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e95820697492732058ff2058ffff7820c3a9666f6f0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e9666f6f206974927320666f6fff20666f6fffff7820c3a9666f6f0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e9585858585858925858585858ff58585858ffff5858585858580a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e9585858585858925858585858ff58585858ffff58585858585858"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e9666f6f586974927358666f6fff58666f6fffff7858c3a9666f6f58"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "2ee92e662e6f2e6f2e202e692e742e922e732e202e662e6f2e6f2eff2e202e662e6f2e6f2eff2eff2e782e202ec3a92e662e6f2e6f2e0a2e"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "2ee92e662e6f2e6f2e202e692e742e922e732e202e662e6f2e6f2eff2e202e662e6f2e6f2eff2eff2e782e202ec3a92e662e6f2e6f2e0a2e"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e9662e6f2e6f20692e74922e7320662e6f2e6fff20662e6f2e6fffff7820c3a92e662e6f2e6f0a2e"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e97c666f6f7c207c69747c92737c207c666f6f7cff207c666f6f7cffff7c787c207cc3a9666f6f7c0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "2de92d662d6f2d6f2d202d692d742d922d732d202d662d6f2d6f2dff2d202d662d6f2d6f2dff2dff2d202dc3a92d662d6f2d6f2d0a2d"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e966216f216f212021692174922173212066216f216fff212066216f216fffff2178212021c3a966216f216f210a21"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e921206974927320216fff20216fffff7820c3a9210a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "2d2d2d203c737464696e3e0a2b2b2b203c737464696e3e0a4040202d312c31202b312c312040400a2de9666f6f206974927320666f6fff20666f6fffff7820c3a9666f6f0a2be95820697492732058ff2058ffff7820c3a9580a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":1,\"files_changed\":1,\"replacements\":4,\"preview\":\"--- <stdin>\\n+++ <stdin>\\n@@ -1,1 +1,1 @@\\n-\\ufffdfoo it\\ufffds foo\\ufffd foo\\ufffd\\ufffdx éfoo\\n+\\ufffdX it\\ufffds X\\ufffd X\\ufffd\\ufffdx éX\\n\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e9666f6f206974927320666f6fff20666f6fffff7820c3a9666f6f0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "e9666f6f206974927320666f6fff20666f6fffff782058666f6f0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-after-help": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: argument 2 is not valid UTF-8 (byte 0: 0xff)\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "bytes-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: a\\xffé: No such file or directory\n"
+    }
+  },
+  "bytes-option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: argument 1 is not valid UTF-8 (byte 2: 0xff)\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "bytes-pattern": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: argument 1 is not valid UTF-8 (byte 0: 0xff)\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "bytes-replacement": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: argument 2 is not valid UTF-8 (byte 1: 0xff)\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "bytes-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: argument 2 is not valid UTF-8 (byte 1: 0xff)\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "compile-budget": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: the pattern asks for more compile work than the ConstBounded budget allows; pass CompileOptions { budget: .Runtime } for PikeVM fallback (bytes 0..12)\n"
+    }
+  },
+  "dash-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar X\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dash-literal-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: -: No such file or directory\n"
+    }
+  },
+  "dash-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dash-replacement": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "- bar -\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,30 +1,30 @@\n-line 1\n-line 2\n-line 3\n-line 4\n-line 5\n-line 6\n-line 7\n-line 8\n-line 9\n-line 10\n-line 11\n-line 12\n-line 13\n-line 14\n-line 15\n-line 16\n-line 17\n-line 18\n-line 19\n-line 20\n-line 21\n-line 22\n-line 23\n-line 24\n-line 25\n-line 26\n-line 27\n-line 28\n-line 29\n-line 30\n+L 1\n+L 2\n+L 3\n+L 4\n+L 5\n+L 6\n+L 7\n+L 8\n+L 9\n+L 10\n+L 11\n+L 12\n+L 13\n+L 14\n+L 15\n+L 16\n+L 17\n+L 18\n+L 19\n+L 20\n+L 21\n+L 22\n+L 23\n+L 24\n+L 25\n+L 26\n+L 27\n+L 28\n+L 29\n+L 30\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-apart": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -12,5 +12,5 @@\n line 12\n line 13\n-line 14\n+X\n line 15\n line 16\n@@ -18,5 +18,5 @@\n line 18\n line 19\n-line 20\n+X\n line 21\n line 22\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-chomped-delete-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -28,3 +28,2 @@\n line 28\n line 29\n-line 30\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-chomped-join": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -8,5 +8,6 @@\n line 8\n line 9\n-line 10\n+line 10+\n+\n line 11\n line 12\n@@ -18,5 +19,6 @@\n line 18\n line 19\n-line 20\n+line 20+\n+\n line 21\n line 22\n@@ -28,3 +30,3 @@\n line 28\n line 29\n-line 30\n\\ No newline at end of file\n+line 30+\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-chomped-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -28,3 +28,3 @@\n line 28\n line 29\n-line 30\n\\ No newline at end of file\n+X\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-chomped-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -13,5 +13,5 @@\n line 13\n line 14\n-line 15\n+X\n line 16\n line 17\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-control-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":1,\"files_changed\":1,\"replacements\":1,\"preview\":\"--- <stdin>\\n+++ <stdin>\\n@@ -1,2 +1,2 @@\\n-x\\r\\n+\\t\\u0001\\\"\\\\\\r\\n \\f\\b\\\"\\\\\\n\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-delete": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -13,5 +13,4 @@\n line 13\n line 14\n-line 15\n line 16\n line 17\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-delete-everything": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,30 +0,0 @@\n-line 1\n-line 2\n-line 3\n-line 4\n-line 5\n-line 6\n-line 7\n-line 8\n-line 9\n-line 10\n-line 11\n-line 12\n-line 13\n-line 14\n-line 15\n-line 16\n-line 17\n-line 18\n-line 19\n-line 20\n-line 21\n-line 22\n-line 23\n-line 24\n-line 25\n-line 26\n-line 27\n-line 28\n-line 29\n-line 30\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-delete-two": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -13,6 +13,4 @@\n line 13\n line 14\n-line 15\n-line 16\n line 17\n line 18\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-drop-newlines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,30 +1,1 @@\n-line 1\n-line 2\n-line 3\n-line 4\n-line 5\n-line 6\n-line 7\n-line 8\n-line 9\n-line 10\n-line 11\n-line 12\n-line 13\n-line 14\n-line 15\n-line 16\n-line 17\n-line 18\n-line 19\n-line 20\n-line 21\n-line 22\n-line 23\n-line 24\n-line 25\n-line 26\n-line 27\n-line 28\n-line 29\n-line 30\n+line 1line 2line 3line 4line 5line 6line 7line 8line 9line 10line 11line 12line 13line 14line 15line 16line 17line 18line 19line 20line 21line 22line 23line 24line 25line 26line 27line 28line 29line 30\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-empty-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,30 +1,31 @@\n-line 1\n-line 2\n-line 3\n-line 4\n-line 5\n-line 6\n-line 7\n-line 8\n-line 9\n-line 10\n-line 11\n-line 12\n-line 13\n-line 14\n-line 15\n-line 16\n-line 17\n-line 18\n-line 19\n-line 20\n-line 21\n-line 22\n-line 23\n-line 24\n-line 25\n-line 26\n-line 27\n-line 28\n-line 29\n-line 30\n+> line 1\n+> line 2\n+> line 3\n+> line 4\n+> line 5\n+> line 6\n+> line 7\n+> line 8\n+> line 9\n+> line 10\n+> line 11\n+> line 12\n+> line 13\n+> line 14\n+> line 15\n+> line 16\n+> line 17\n+> line 18\n+> line 19\n+> line 20\n+> line 21\n+> line 22\n+> line 23\n+> line 24\n+> line 25\n+> line 26\n+> line 27\n+> line 28\n+> line 29\n+> line 30\n+> \n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-far": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,5 +1,5 @@\n line 1\n line 2\n-line 3\n+X3\n line 4\n line 5\n@@ -13,5 +13,5 @@\n line 13\n line 14\n-line 15\n+X15\n line 16\n line 17\n@@ -26,5 +26,5 @@\n line 26\n line 27\n-line 28\n+X28\n line 29\n-line 30\n+X30\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-first": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,3 +1,3 @@\n-line 1\n+X\n line 2\n line 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-first-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,3 +1,3 @@\n-line 1\n+X\n line 2\n line 3\n@@ -28,3 +28,3 @@\n line 28\n line 29\n-line 30\n+X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-insert-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -29,2 +29,3 @@\n line 29\n line 30\n+new\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-insert-end-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -29,2 +29,3 @@\n line 29\n line 30\n+new\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-insert-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,3 +1,4 @@\n-line 1\n+new\n+line 1\n line 2\n line 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-join": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -3,6 +3,5 @@\n line 3\n line 4\n-line 5\n-line 6\n+line 5+line 6\n line 7\n line 8\n@@ -13,6 +12,5 @@\n line 13\n line 14\n-line 15\n-line 16\n+line 15+line 16\n line 17\n line 18\n@@ -23,6 +21,5 @@\n line 23\n line 24\n-line 25\n-line 26\n+line 25+line 26\n line 27\n line 28\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -28,3 +28,3 @@\n line 28\n line 29\n-line 30\n+X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-long-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,1 +1,1 @@\n-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-max": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,4 +1,4 @@\n-line 1\n-line 2\n+X 1\n+X 2\n line 3\n line 4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-near": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -12,8 +12,8 @@\n line 12\n line 13\n-line 14\n+X\n line 15\n line 16\n-line 17\n+X\n line 18\n line 19\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -13,5 +13,5 @@\n line 13\n line 14\n-line 15\n+X\n line 16\n line 17\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-span": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -13,7 +13,5 @@\n line 13\n line 14\n-line 15\n-line 16\n-line 17\n+line X\n line 18\n line 19\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-span-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -13,7 +13,5 @@\n line 13\n line 14\n-line 15\n-line 16\n-line 17\n+line \n line 18\n line 19\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-split": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -13,5 +13,7 @@\n line 13\n line 14\n-line 15\n+a\n+b\n+c\n line 16\n line 17\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "diff-touching": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -12,10 +12,10 @@\n line 12\n line 13\n-line 14\n+X\n line 15\n line 16\n line 17\n line 18\n-line 19\n+X\n line 20\n line 21\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\r\nbar\r\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-crlf-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooX\r\nbarX\rX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXXX\nXXXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-empty-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXoX\rX\nXbXaXrX\rX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\rX\nbar\rX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\r\nbar\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\rXbar\rX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooXbarX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXoX\rX\nXbXaXrX\rX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xfoo\r\nXbar\r\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-crlf-text-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\r\nbar\r\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-crlf-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-empty-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-empty-text-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-crlf-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-empty-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-newline-text-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-crlf-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-empty-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXoX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXoX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xfoo"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-no-newline-text-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\u0000foo\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-crlf-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\u0000fooX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXXXXXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-empty-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXoX\u0000XfXoXoX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\u0000fooX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\u0000X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\u0000fooX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\u0000fooX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXoX\u0000XfXoXoX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xfoo\u0000foo\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-nul-text-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\u0000foo\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-crlf-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-empty-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X\nX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edge-two-newlines-text-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\nEND"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfooEND"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-bad-pattern": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a group needs `)` (bytes 4..5)\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-bad-template": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: capture group index out of range in replacement template (bytes 0..2)\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X in\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xX"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-dash-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "X dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-delete-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": ""
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-delete-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": ""
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: d: is_dir\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-empty-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": "X"
+      }
+    }
+  },
+  "edit-empty-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: : No such file or directory\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":3,\"files_changed\":2,\"replacements\":3}\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xX"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-json-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":1,\"files_changed\":1,\"replacements\":2}\n"
+    },
+    "stderr": {
+      "text": "hsd: nofile: No such file or directory\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-json-mixed": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":2,\"files_changed\":2,\"replacements\":3}\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-json-none": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":2,\"files_changed\":0,\"replacements\":0}\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-json-stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":1,\"files_changed\":1,\"replacements\":1}\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-many": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xX"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-max-per-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xX"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: nofile: No such file or directory\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "X 1\nX 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-same-length": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "bar 1\nbar 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-same-text": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":1,\"files_changed\":1,\"replacements\":2}\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-slash": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: a/: Not a directory\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foofoofoofoo 1\nfoofoofoofoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "edit-under-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: a/b: Not a directory\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "flags-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foobar _foo foo_ éfoo fooé X-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foobar _foo foo_ éfoo fooé X-x X X K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo X ſ X s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K X k X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo X ſ X s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K X k X\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foobar _foo foo_ éfoo fooé X-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ éfoo fooé fooXx FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfooX XfoobarX X_fooX Xfoo_X XéfooX XfooéX XfooX-XxX XFOOX XFooX XKX XſX XkX XsX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXoX XfXoXoXbXaXrX X_XfXoXoX XfXoXoX_X XéXfXoXoX XfXoXoXéX XfXoXoX-XxX XFXOXOX XFXoXoX XKX XſX XkX XsX\nX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "$0\\n $0\\nbar _$0\\n $0\\n_ é$0\\n $0\\né $0\\n-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foobar _foo foo_ éfoo fooé X-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfooX XfoobarX X_fooX Xfoo_X XéfooX XfooéX XfooX-XxX XFOOX XFooX XKX XſX XkX XsX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ Xfoo fooX foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ Xfoo fooX foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X Xbar _X X_ éX Xé X-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foXoobar _foXoo_ éfoXooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foobar _foo foo_ éfoo fooé X FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X Xbar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xfoo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XfXoXo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar X\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-equals": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar X\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flags-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsd <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsd <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsd <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsd <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hsd [OPTIONS] FIND REPLACE [FILES...]\n\nFind and replace text across stdin or files (atomic in-place rename).\nWith no FILE, or when FILE is - before --, read stdin (use -- - for a literal -).\n\nOptions:\n  -F, --fixed-strings         Treat FIND and REPLACE as literal strings (no escape or $ expansion)\n  -p, --preview               Print unified diff preview to stdout without modifying files\n  -n, --max-replacements N    Cap replacements per file (0 = unlimited)\n  -f, --flags FLAGS           Match flags: c (case-sensitive), e (disable multi-line), i (ignore-case), m (multi-line, default), s (dot matches newline), w (whole-word)\n  -s, --stdin                 Read from standard input and write to standard output\n      --json                  Print JSON summary {files_scanned, files_changed, replacements, preview?}\n      --completions SHELL     Print shell completion script (bash, zsh, or fish) and exit 0\n  -h, --help                  Show this help and exit 0\n  -V, --version               Show version and exit 0\n\nReplacement syntax (regex mode):\n  \\n, \\r, \\t, \\\\              Newline, carriage return, tab, backslash\n  \\b, \\f, \\', \\\"              Backspace, form feed, single quote, double quote\n  \\xHH, \\uHHHH, \\NN, \\NNN     Hex, Unicode, or octal (UTF-8 output)\n  Invalid escapes keep all backslashes literal.\n  $$                          Literal $\n  $0, ${0}                    Entire matched text\n  $1, ${1}                    Numbered capture group (1-based)\n  $name, ${name}              Named capture group ((?P<name>...) or (?<name>...))\n\nExit codes: 0 success (including EPIPE), 2 usage / regex / capture / I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-attached": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-equals": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-last-wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar X\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-plus-sign": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-zero": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar X\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "options-last": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-001": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a group needs `)` (bytes 4..5)\n"
+    }
+  },
+  "pattern-002": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unmatched `)` (bytes 4..5)\n"
+    }
+  },
+  "pattern-003": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unclosed character class (bytes 4..5)\n"
+    }
+  },
+  "pattern-004": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound ends before it starts (bytes 5..10)\n"
+    }
+  },
+  "pattern-005": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: `(?=...)` is refused; only `(?!X)` with one symbol (bytes 4..7)\n"
+    }
+  },
+  "pattern-006": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an assertion may name one class or scalar, no more (bytes 4..10)\n"
+    }
+  },
+  "pattern-007": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<fo>o bar <fo>o\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-008": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unknown escape (bytes 4..6)\n"
+    }
+  },
+  "pattern-009": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition has nothing before it to repeat (bytes 6..7)\n"
+    }
+  },
+  "pattern-010": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<>a<>r<> <>f<>o<>o<>\n<>a<>b<> <>a<>a<>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-011": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <aa>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-012": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a possessive repeat needs one class or scalar, not a group (bytes 9..10)\n"
+    }
+  },
+  "pattern-013": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: no Unicode property or script is called that (bytes 4..11)\n"
+    }
+  },
+  "pattern-014": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a group needs `)` (bytes 4..11)\n"
+    }
+  },
+  "pattern-015": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition has nothing before it to repeat (bytes 4..5)\n"
+    }
+  },
+  "pattern-016": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition is unrolled and may span at most 4096 (bytes 5..12)\n"
+    }
+  },
+  "pattern-017": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-018": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition is unrolled and may span at most 4096 (bytes 5..13)\n"
+    }
+  },
+  "pattern-019": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-020": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: only `i`, `m`, `R`, `s`, `u`, `x` and `U` are flags here (bytes 7..7)\n"
+    }
+  },
+  "pattern-021": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a class range needs one scalar on each side, in order (bytes 6..8)\n"
+    }
+  },
+  "pattern-022": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unknown escape (bytes 4..6)\n"
+    }
+  },
+  "pattern-023": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: this escape is refused; only classes, `$` and `(?!X)` are read (bytes 4..6)\n"
+    }
+  },
+  "pattern-024": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<foo> bar <foo>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-025": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<a>r<> <>f<>o<>o<>\n<ab> <aab>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-026": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<a>r<> <>f<>o<>o<>\n<ab> <aab>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-027": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-028": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<ab> <a><ab>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-029": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f><o><o> <b><a><r> <f><o><o>\n<a><b> <a><a><b>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-030": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f>oo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-031": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-032": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f>oo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-033": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar fo<o>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-034": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-035": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-036": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<foo> <bar> <foo>\n<ab> <aab>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-037": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<foo> bar <foo>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-038": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<>a<>r<> <>f<>o<>o<>\n<>a<>b<> <>a<>a<>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-039": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<>a<>r<> <>f<>o<>o<>\n<>a<>b<> <>a<>a<>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-040": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<foo> <bar> <foo>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-041": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<a>r<> <>f<>o<>o<>\n<a>b<> <a><a>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-042": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<>a<>r<> <>f<>o<>o<>\n<>a<>b<> <>a<>a<>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-043": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<>a<>r<> <>f<>o<>o<>\n<>a<>b<> <>a<>a<>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-044": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: duplicate capture group name (bytes 16..17)\n"
+    }
+  },
+  "pattern-045": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: invalid capture group name (bytes 7..10)\n"
+    }
+  },
+  "pattern-046": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a capture group name may not be empty (bytes 4..8)\n"
+    }
+  },
+  "pattern-047": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: only `(?P<name>...)` is supported here (bytes 4..8)\n"
+    }
+  },
+  "pattern-048": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: lookbehind is refused (bytes 4..8)\n"
+    }
+  },
+  "pattern-049": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: lookbehind is refused (bytes 4..8)\n"
+    }
+  },
+  "pattern-050": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unknown group prefix is refused (bytes 4..7)\n"
+    }
+  },
+  "pattern-051": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: duplicate flag (bytes 7..8)\n"
+    }
+  },
+  "pattern-052": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: dangling flag negation `-` (bytes 7..8)\n"
+    }
+  },
+  "pattern-053": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: dangling flag negation `-` (bytes 6..7)\n"
+    }
+  },
+  "pattern-054": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: duplicate flag (bytes 8..9)\n"
+    }
+  },
+  "pattern-055": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound needs `}` (bytes 5..6)\n"
+    }
+  },
+  "pattern-056": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound needs `}` (bytes 5..7)\n"
+    }
+  },
+  "pattern-057": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound needs a number (bytes 5..7)\n"
+    }
+  },
+  "pattern-058": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound needs a number (bytes 5..8)\n"
+    }
+  },
+  "pattern-059": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound needs `}` (bytes 5..9)\n"
+    }
+  },
+  "pattern-060": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound needs `}` (bytes 5..6)\n"
+    }
+  },
+  "pattern-061": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <aa>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-062": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: number too big in {} quantifier (bytes 6..16)\n"
+    }
+  },
+  "pattern-063": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-064": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f><o><o>< ><b>a<r>< ><f><o><o><\n>a<b>< >aa<b><\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-065": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unclosed character class (bytes 4..6)\n"
+    }
+  },
+  "pattern-066": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unclosed character class (bytes 4..6)\n"
+    }
+  },
+  "pattern-067": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unclosed character class (bytes 4..6)\n"
+    }
+  },
+  "pattern-068": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-069": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-070": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-071": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-072": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f><o><o> b<a><r> <f><o><o>\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-073": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-074": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo <b><a>r foo\n<a><b> <a><a><b>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-075": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a class range needs one scalar on each side, in order (bytes 7..8)\n"
+    }
+  },
+  "pattern-076": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a class range needs one scalar on each side, in order (bytes 6..9)\n"
+    }
+  },
+  "pattern-077": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: unknown POSIX character class (bytes 5..12)\n"
+    }
+  },
+  "pattern-078": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo< >bar< >foo<\n>ab< >aab<\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-079": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f><o><o> <b><a><r> <f><o><o>\n<a><b> <a><a><b>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-080": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: this escape is refused; only classes, `$` and `(?!X)` are read (bytes 5..7)\n"
+    }
+  },
+  "pattern-081": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-082": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-083": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: hex escape needs 2 hexadecimal digits (bytes 6..7)\n"
+    }
+  },
+  "pattern-084": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: braced hex escape needs one or more hexadecimal digits (bytes 7..8)\n"
+    }
+  },
+  "pattern-085": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: braced hex escape needs one or more hexadecimal digits (bytes 7..8)\n"
+    }
+  },
+  "pattern-086": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: hex escape names a scalar past U+10FFFF (bytes 7..13)\n"
+    }
+  },
+  "pattern-087": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: hex escape names a UTF-16 surrogate (bytes 7..12)\n"
+    }
+  },
+  "pattern-088": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-089": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-090": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: hex escape needs 4 hexadecimal digits (bytes 6..8)\n"
+    }
+  },
+  "pattern-091": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f><o><o> <b><a><r> <f><o><o>\n<a><b> <a><a><b>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-092": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo< >bar< >foo<\n>ab< >aab<\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-093": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo< >bar< >foo<\n>ab< >aab<\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-094": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a property needs `}` (bytes 4..8)\n"
+    }
+  },
+  "pattern-095": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-096": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f><o><o>< ><b><a><r>< ><f><o><o><\n><a><b>< ><a><a><b><\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-097": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a property is a single letter or `{name}` (bytes 4..6)\n"
+    }
+  },
+  "pattern-098": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: no Unicode property or script is called that (bytes 4..8)\n"
+    }
+  },
+  "pattern-099": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: Unicode property escape is not allowed under `(?-u)` (bytes 9..12)\n"
+    }
+  },
+  "pattern-100": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<foo> <bar> <foo>\n<ab> <aab>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-101": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: mixing Unicode and ASCII word boundaries in one pattern is refused (bytes 0..17)\n"
+    }
+  },
+  "pattern-102": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<foo> bar <foo>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-103": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo<\n>ab aab<\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-104": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fo<o b>ar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-105": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fo<o b>ar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-106": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>foo bar foo\n<>ab aab\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-107": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar fo<o>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-108": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f<o><o> bar f<o><o>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-109": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f<oo> bar f<oo>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-110": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a repetition bound has nothing before it to repeat (bytes 8..9)\n"
+    }
+  },
+  "pattern-111": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unknown escape (bytes 4..5)\n"
+    }
+  },
+  "pattern-112": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-113": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-114": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-115": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unknown escape (bytes 4..7)\n"
+    }
+  },
+  "pattern-116": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f>oo <b>ar <f>oo\n<a>b <a>ab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-117": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fo<o> ba<r> fo<o>\na<b> aa<b>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-118": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>foo <>bar <>foo\n<>ab <>aab\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-119": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo<> bar<> foo<>\nab<> aab<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-120": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>foo<> <>bar<> <>foo<>\n<>ab<> <>aab<>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-121": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f>oo <b>ar <f>oo\n<a>b <a>ab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-122": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fo<o> ba<r> fo<o>\na<b> aa<b>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-123": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f<>o<>o b<>a<>r f<>o<>o\na<>b a<>a<>b\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-124": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fo<o> bar fo<o>\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-125": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo<> bar<> foo<>\nab<> aab<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-126": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an assertion may name one class or scalar, no more (bytes 5..9)\n"
+    }
+  },
+  "pattern-127": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an assertion may name one class or scalar, no more (bytes 4..8)\n"
+    }
+  },
+  "pattern-128": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo<\n>ab aab<\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-129": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar fo<o\n>ab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-130": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar <foo\nab> aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-131": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<f><o><o>< ><b><a><r>< ><f><o><o>\n<a><b>< ><a><a><b>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-132": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo b<a>r foo\n<a>b <a><a>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-133": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<>a<>r<> <>f<>o<>o<>\n<>a<>b<> <>a<>a<>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-134": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo <ba>r foo\n<ab> <aa>b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-135": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<a>r<> <>f<>o<>o<>\n<a>b<> <aa>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-136": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<a>r<> <>f<>o<>o<>\n<a>b<> <aa>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-137": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<a>r<> <>f<>o<>o<>\n<a>b<> <aa>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-138": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<>f<>o<>o<> <>b<>a<>r<> <>f<>o<>o<>\n<>a<>b<> <>a<>a<>b<>\n<>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-139": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a group needs `)` (bytes 4..8)\n"
+    }
+  },
+  "pattern-140": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: an unmatched `)` (bytes 4..5)\n"
+    }
+  },
+  "pattern-captures-limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-captures-too-many": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a pattern may name at most 64 capture groups (bytes 196..197)\n"
+    }
+  },
+  "pattern-class-nesting": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: character classes nest too deep (bytes 36..37)\n"
+    }
+  },
+  "pattern-long-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Xa"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-many-classes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: the pattern names more classes than one mask holds (bytes 0..259)\n"
+    }
+  },
+  "pattern-nesting-limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bXr foo\nXb XXb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-nesting-too-deep": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: groups nest too deep (bytes 35..36)\n"
+    }
+  },
+  "pattern-node-budget": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: the pattern exceeds the 16384 node budget (bytes 0..19)\n"
+    }
+  },
+  "pattern-too-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a pattern may be at most 4096 bytes (bytes 4096..4204)\n"
+    }
+  },
+  "pattern-too-many-classes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: the pattern names more classes than one mask holds (bytes 0..264)\n"
+    }
+  },
+  "pattern-wide-alternation": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "preview-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: d: is_dir\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "preview-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ a\n@@ -1,2 +1,2 @@\n-foo 1\n-foo 2\n+X 1\n+X 2\n--- c\n+++ c\n@@ -1,1 +1,1 @@\n-xfoo\n\\ No newline at end of file\n+xX\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "preview-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":2,\"files_changed\":2,\"replacements\":3,\"preview\":\"--- a\\n+++ a\\n@@ -1,2 +1,2 @@\\n-foo 1\\n-foo 2\\n+X 1\\n+X 2\\n--- c\\n+++ c\\n@@ -1,1 +1,1 @@\\n-xfoo\\n\\\\ No newline at end of file\\n+xX\\n\\\\ No newline at end of file\\n\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "preview-json-none": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":1,\"files_changed\":0,\"replacements\":0,\"preview\":\"\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "preview-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ a\n@@ -1,2 +1,2 @@\n-foo 1\n-foo 2\n+X 1\n+X 2\n"
+    },
+    "stderr": {
+      "text": "hsd: nofile: No such file or directory\n"
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "preview-stdin-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "--- <stdin>\n+++ <stdin>\n@@ -1,1 +1,1 @@\n-foo in\n+X in\n--- a\n+++ a\n@@ -1,2 +1,2 @@\n-foo 1\n-foo 2\n+X 1\n+X 2\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "-": {
+        "text": "foo dash\n"
+      },
+      "a": {
+        "text": "foo 1\nfoo 2\n"
+      },
+      "b": {
+        "text": "bar\n"
+      },
+      "c": {
+        "text": "xfoo"
+      },
+      "d/x": {
+        "text": "foo\n"
+      },
+      "e": {
+        "text": ""
+      }
+    }
+  },
+  "repeated-flags": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"files_scanned\":1,\"files_changed\":1,\"replacements\":2,\"preview\":\"--- <stdin>\\n+++ <stdin>\\n@@ -1,2 +1,2 @@\\n-foo bar foo\\n+X bar X\\n ab aab\\n\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f-f-f-foo-$ bar f-f-f-foo-$\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unknown capture group name in replacement template (bytes 5..8)\n"
+    }
+  },
+  "replacement-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: capture group index out of range in replacement template (bytes 0..2)\n"
+    }
+  },
+  "replacement-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unknown capture group name in replacement template (bytes 0..2)\n"
+    }
+  },
+  "replacement-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "$ bar $\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a$ b bar a$ b\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unclosed `${` capture reference in replacement template (bytes 0..2)\n"
+    }
+  },
+  "replacement-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unclosed `${` capture reference in replacement template (bytes 0..3)\n"
+    }
+  },
+  "replacement-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: empty `${}` capture reference in replacement template (bytes 0..3)\n"
+    }
+  },
+  "replacement-10": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unclosed `${` capture reference in replacement template (bytes 0..5)\n"
+    }
+  },
+  "replacement-11": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unknown capture group name in replacement template (bytes 0..3)\n"
+    }
+  },
+  "replacement-12": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unknown capture group name in replacement template (bytes 0..3)\n"
+    }
+  },
+  "replacement-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooa bar fooa\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ff bar ff\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f bar f\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-16": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unknown capture group name in replacement template (bytes 0..21)\n"
+    }
+  },
+  "replacement-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[] [bar] []\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-18": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[] bar []\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-19": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\nb\\x41\\u3042\\101\\q bar a\\nb\\x41\\u3042\\101\\q\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-20": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nbAあA bar a\nbAあA\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-21": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\ bar \\\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-22": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\\b bar a\\b\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-23": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\t\r\b\f'\"\" bar \t\r\b\f'\"\"\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-24": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\x4 bar \\x4\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-25": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\xzz bar \\xzz\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-26": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\u12 bar \\u12\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-27": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\ud800 bar \\ud800\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-28": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u0000 bar \u0000\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-29": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\7 bar \\7\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-30": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "? bar ?\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-31": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "?7 bar ?7\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-32": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ÿ bar ÿ\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-33": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\\48 bar \\48\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-34": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-35": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: capture group index out of range in replacement template (bytes 0..2)\n"
+    }
+  },
+  "replacement-36": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "é日本 bar é日本\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-37": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " bar \nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-38": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-39": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid regex: a group needs `)` (bytes 4..5)\n"
+    }
+  },
+  "replacement-40": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-41": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-42": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo bar foo\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "replacement-43": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ">foo bar foo\n>ab aab\n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "12:ab 3:cx =4 d=\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ab:12 c:3x =4 d=\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b-aé d-c x-\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: invalid replacement: unknown capture group name in replacement template (bytes 0..3)\n"
+    }
+  },
+  "shape-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "12 ab 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "<abc> key <keyz>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X foo\nX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo XX\nXX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo foo\nXXXX\nXXXX"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "N N aN\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "W 1 é\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXXd\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "XXX\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "barbar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "longerlonger\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-16": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ss\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "shape-17": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "bba\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-flag": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar X\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-flag-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "X bar X\nab aab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "usage-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: the following required arguments were not provided:\n  <FIND>\n  <REPL>\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: a value is required for '--max-replacements <MAX_REPLACEMENTS>' but none was supplied\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: the following required arguments were not provided:\n  <FIND>\n  <REPL>\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: the following required arguments were not provided:\n  <REPL>\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: the following required arguments were not provided:\n  <FIND>\n  <REPL>\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--previw' found\n\n  tip: a similar argument exists: '--preview'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-10": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--stdinn' found\n\n  tip: a similar argument exists: '--stdin'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-11": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--flag' found\n\n  tip: a similar argument exists: '--flags'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-12": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--x' found\n\n  tip: to pass '--x' as a value, use '-- --x'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-13": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--no-json' found\n\n  tip: a similar argument exists: '--json'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-14": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--Json' found\n\n  tip: a similar argument exists: '--json'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-15": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--no-preview' found\n\n  tip: a similar argument exists: '--preview'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-16": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--files' found\n\n  tip: to pass '--files' as a value, use '-- --files'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-17": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected value 'true' for '--preview' found; no more were expected\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-18": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected value '1' for '--json' found; no more were expected\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-19": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected value '1' for '--help' found; no more were expected\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-20": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value 'x' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-21": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '-1' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-22": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '=2' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-23": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '1x' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-24": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '0x1' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-25": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value 'x' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-26": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value 'x' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-27": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: the following required arguments were not provided:\n  <REPL>\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-28": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '99999999999999999999' for '--max-replacements <MAX_REPLACEMENTS>': expected a number at most 18446744073709551615\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-29": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: a value is required for '--flags <FLAGS>' but none was supplied\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-30": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: unknown flag 'q' (supported: c, e, i, m, s, w)\n"
+    }
+  },
+  "usage-31": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: unknown flag 'é' (supported: c, e, i, m, s, w)\n"
+    }
+  },
+  "usage-32": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: unknown flag 'q' (supported: c, e, i, m, s, w)\n"
+    }
+  },
+  "usage-33": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: the following required arguments were not provided:\n  <REPL>\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-34": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: unknown flag '-' (supported: c, e, i, m, s, w)\n"
+    }
+  },
+  "usage-35": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: a value is required for '--flags <FLAGS>' but none was supplied\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-36": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: a value is required for '--max-replacements <MAX_REPLACEMENTS>' but none was supplied\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-37": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-38": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: a value is required for '--completions' but none was supplied\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-39": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value 'tcsh' for '--completions': expected bash, zsh or fish\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-40": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '' for '--completions': expected bash, zsh or fish\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-41": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: --stdin cannot be combined with file paths (try `hsd --help`)\n"
+    }
+  },
+  "usage-42": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: --stdin cannot be combined with file paths (try `hsd --help`)\n"
+    }
+  },
+  "usage-43": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: a value is required for '--max-replacements <MAX_REPLACEMENTS>' but none was supplied\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-44": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: the following required arguments were not provided:\n  <FIND>\n  <REPL>\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-45": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: invalid value '--help' for '--max-replacements <MAX_REPLACEMENTS>': expected a number\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-46": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-47": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-q' found\n\n  tip: to pass '-q' as a value, use '-- -q'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-48": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-49": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-q' found\n\n  tip: to pass '-q' as a value, use '-- -q'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-50": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '---' found\n\n  tip: to pass '---' as a value, use '-- ---'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-51": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '--=x' found\n\n  tip: to pass '--=x' as a value, use '-- --=x'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-52": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-=' found\n\n  tip: to pass '-=' as a value, use '-- -='\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-53": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-5' found\n\n  tip: to pass '-5' as a value, use '-- -5'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-54": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-1' found\n\n  tip: to pass '-1' as a value, use '-- -1'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-55": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-x' found\n\n  tip: to pass '-x' as a value, use '-- -x'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-56": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected argument '-é' found\n\n  tip: to pass '-é' as a value, use '-- -é'\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-57": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected value '1' for '--json' found; no more were expected\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  },
+  "usage-58": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsd: error: unexpected value '1' for '--fixed-strings' found; no more were expected\n\nUsage: hsd [OPTIONS] <FIND> <REPL> [FILES]...\n\nFor more information, try '--help'.\n (try `hsd --help`)\n"
+    }
+  }
+}

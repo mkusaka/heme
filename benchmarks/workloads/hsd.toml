@@ -1,0 +1,21 @@
+# Every edit puts back the text it found, so each run sees the same file. The file is still
+# rewritten, synced and renamed each time.
+setup = """
+awk 'BEGIN { srand(7); for (i = 0; i < 600000; i++) printf "%s user%d GET /item/%d status=%d ms=%d\\n", (i % 50 ? "INFO" : "ERROR"), int(rand() * 9999), i, 200 + (i % 7 == 0) * 300, int(rand() * 900) }' > app.log
+"""
+
+[[workload]]
+name = "no-match"
+args = ["--json", "status=404", "x", "app.log"]
+
+[[workload]]
+name = "literal-in-place"
+args = ["--json", "status=500", "$0", "app.log"]
+
+[[workload]]
+name = "captures-in-place"
+args = ["--json", "([a-z]+)=([0-9]+)", "$1=$2", "app.log"]
+
+[[workload]]
+name = "preview"
+args = ["-p", "ERROR user1", "FATAL user1", "app.log"]

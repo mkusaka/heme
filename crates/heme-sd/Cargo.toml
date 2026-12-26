@@ -1,0 +1,24 @@
+[package]
+name = "heme-sd"
+description = "Rust port of Blood's blood-sd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hsd"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+memchr = "2.7"
+regex-automata = "0.4"
+regex-syntax = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

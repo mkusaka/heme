@@ -1,0 +1,2453 @@
+# Command line, dialect, replacement, byte, preview and file cases for hsd.
+
+[[case]]
+name = "usage-01"
+args = []
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-02"
+args = ["-n"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-03"
+args = ["--"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-04"
+args = ["a"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-05"
+args = ["-F"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-06"
+args = ["--bogus", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-07"
+args = ["-Z", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-08"
+args = ["-pZ", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-09"
+args = ["--previw", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-10"
+args = ["--stdinn", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-11"
+args = ["--flag", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-12"
+args = ["--x", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-13"
+args = ["--no-json", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-14"
+args = ["--Json", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-15"
+args = ["--no-preview", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-16"
+args = ["--files", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-17"
+args = ["--preview=true", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-18"
+args = ["--json=1", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-19"
+args = ["--help=1"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-20"
+args = ["-n", "x", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-21"
+args = ["-n", "-1", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-22"
+args = ["-n=2", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-23"
+args = ["-n1x", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-24"
+args = ["-n", "0x1", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-25"
+args = ["-n", "1", "-n", "x", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-26"
+args = ["-n", "x", "-n", "1", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-27"
+args = ["-n", "x", "a"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-28"
+args = ["-n", "99999999999999999999", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-29"
+args = ["-f"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-30"
+args = ["-f", "q", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-31"
+args = ["-f", "é", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-32"
+args = ["-f", "iq", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-33"
+args = ["-f", "q", "a"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-34"
+args = ["-f", "--json", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-35"
+args = ["--flags"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-36"
+args = ["--max-replacements"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-37"
+args = ["--max-replacements=", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-38"
+args = ["--completions"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-39"
+args = ["--completions", "tcsh"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-40"
+args = ["--completions="]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-41"
+args = ["-s", "a", "b", "f"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-42"
+args = ["-s", "a", "b", "-", "-"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-43"
+args = ["-sn"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-44"
+args = ["-n", "-h"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-45"
+args = ["-n", "--help", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-46"
+args = ["--bogus", "--help"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-47"
+args = ["-hq"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-48"
+args = ["-phZ"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-49"
+args = ["-Vq"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-50"
+args = ["---", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-51"
+args = ["--=x", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-52"
+args = ["-=x", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-53"
+args = ["-5", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-54"
+args = ["foo", "-1"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-55"
+args = ["foo", "-x"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-56"
+args = ["foo", "X", "-é"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-57"
+args = ["--json=1", "--help"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "usage-58"
+args = ["--fixed-strings=1", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "info-01"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "info-02"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "info-03"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "info-04"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "info-05"
+args = ["-Vh"]
+rename_stdout = true
+
+[[case]]
+name = "info-06"
+args = ["-hV"]
+rename_stdout = true
+
+[[case]]
+name = "info-07"
+args = ["--help", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "info-08"
+args = ["-h", "-q"]
+rename_stdout = true
+
+[[case]]
+name = "info-09"
+args = ["-n", "x", "a", "--help"]
+rename_stdout = true
+
+[[case]]
+name = "info-10"
+args = ["-h", "-n"]
+rename_stdout = true
+
+[[case]]
+name = "info-11"
+args = ["-h", "--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "info-12"
+args = ["-V", "--help=1"]
+rename_stdout = true
+
+[[case]]
+name = "info-13"
+args = ["-ph"]
+rename_stdout = true
+
+[[case]]
+name = "info-14"
+args = ["a", "b", "c", "-h"]
+rename_stdout = true
+
+[[case]]
+name = "dash-pattern"
+args = ["-", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "dash-replacement"
+args = ["foo", "-"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "dash-file"
+args = ["foo", "X", "-"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "dash-literal-file"
+args = ["foo", "X", "--", "-"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "after-dashdash"
+args = ["--", "-x", "-y"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "max-plus-sign"
+args = ["-n", "+1", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "max-last-wins"
+args = ["-n", "1", "-n", "0", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "max-attached"
+args = ["-n1", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "max-equals"
+args = ["--max-replacements=1", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "bundle"
+args = ["-Fpn1", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "repeated-flags"
+args = ["-p", "-p", "--json", "--json", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "stdin-flag"
+args = ["-s", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "stdin-flag-dash"
+args = ["-s", "foo", "X", "-"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "flags-empty"
+args = ["-f", "", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "flags-repeat"
+args = ["-f", "i", "-f", "c", "FOO", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "flags-equals"
+args = ["--flags=iw", "FOO", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "options-last"
+args = ["foo", "X", "-n", "1"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "max-zero"
+args = ["-n0", "foo", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-001"
+args = ["--", "(", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-002"
+args = ["--", ")", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-003"
+args = ["--", "[", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-004"
+args = ["--", "a{2,1}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-005"
+args = ["--", "(?=a)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-006"
+args = ["--", "(?!ab)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-007"
+args = ["--", "fo(?!z)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-008"
+args = ["--", "\\1", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-009"
+args = ["--", "a**", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-010"
+args = ["--", "a*?", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-011"
+args = ["--", "a++", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-012"
+args = ["--", "(ab)++", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-013"
+args = ["--", "\\p{Foo}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-014"
+args = ["--", "(?P<n>a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-015"
+args = ["--", "*a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-016"
+args = ["--", "a{99999}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-017"
+args = ["--", "a{4096}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-018"
+args = ["--", "a{0,4097}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-019"
+args = ["--", "\\w{200}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-020"
+args = ["--", "(?i", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-021"
+args = ["--", "[z-a]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-022"
+args = ["--", "\\q", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-023"
+args = ["--", "\\Z", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-024"
+args = ["--", "(?x) f o o # c", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-025"
+args = ["--", "a?(ab)?", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-026"
+args = ["--", "(a?)(ab)?", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-027"
+args = ["--", "(?:a|ab)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-028"
+args = ["--", "(?:ab|a)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-029"
+args = ["--", "\\w+?", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-030"
+args = ["--", "^f", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-031"
+args = ["--", "(?-m)^a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-032"
+args = ["--", "\\A.", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-033"
+args = ["--", "o$", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-034"
+args = ["--", "o\\z", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-035"
+args = ["--", "(?-m)b$", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-036"
+args = ["--", "[[:alpha:]]+", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-037"
+args = ["--", "\\bfoo\\b", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-038"
+args = ["--", "", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-039"
+args = ["--", "x*", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-040"
+args = ["--", "(foo)|(bar)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-041"
+args = ["--", "a|", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-042"
+args = ["--", "|a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-043"
+args = ["--", "()", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-044"
+args = ["--", "(?P<a>x)(?P<a>y)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-045"
+args = ["--", "(?<a b>x)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-046"
+args = ["--", "(?<>x)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-047"
+args = ["--", "(?P=a)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-048"
+args = ["--", "(?<=a)b", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-049"
+args = ["--", "(?<!a)b", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-050"
+args = ["--", "(?z)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-051"
+args = ["--", "(?ii)a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-052"
+args = ["--", "(?i-)a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-053"
+args = ["--", "(?-)a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-054"
+args = ["--", "(?i-i)a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-055"
+args = ["--", "a{", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-056"
+args = ["--", "a{1", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-057"
+args = ["--", "a{,2}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-058"
+args = ["--", "a{1,", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-059"
+args = ["--", "a{1,2", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-060"
+args = ["--", "a{x}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-061"
+args = ["--", "a{ 1 , 2 }", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-062"
+args = ["--", "a{4294967296}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-063"
+args = ["--", "[]a]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-064"
+args = ["--", "[^]a]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-065"
+args = ["--", "[a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-066"
+args = ["--", "[]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-067"
+args = ["--", "[^", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-068"
+args = ["--", "[a-]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-069"
+args = ["--", "[-a]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-070"
+args = ["--", "[--a]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-071"
+args = ["--", "[a--b]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-072"
+args = ["--", "[a-z&&[^b]]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-073"
+args = ["--", "[a-c~~b-d]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-074"
+args = ["--", "[a[bc]]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-075"
+args = ["--", "[\\d-z]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-076"
+args = ["--", "[a-\\d]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-077"
+args = ["--", "[[:foo:]]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-078"
+args = ["--", "[[:^alpha:]]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-079"
+args = ["--", "[[:alpha:]-z]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-080"
+args = ["--", "[\\b]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-081"
+args = ["--", "\\x{61}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-082"
+args = ["--", "\\x61", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-083"
+args = ["--", "\\x6", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-084"
+args = ["--", "\\x{}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-085"
+args = ["--", "\\x{zz}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-086"
+args = ["--", "\\x{110000}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-087"
+args = ["--", "\\x{d800}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-088"
+args = ["--", "\\u{61}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-089"
+args = ["--", "\\U00000061", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-090"
+args = ["--", "\\u12", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-091"
+args = ["--", "\\pL", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-092"
+args = ["--", "\\PL", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-093"
+args = ["--", "\\p{^L}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-094"
+args = ["--", "\\p{L", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-095"
+args = ["--", "\\p{Greek}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-096"
+args = ["--", "\\p{gc!=Lu}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-097"
+args = ["--", "\\p", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-098"
+args = ["--", "\\p{}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-099"
+args = ["--", "(?-u)\\pL", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-100"
+args = ["--", "(?-u:\\w)+", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-101"
+args = ["--", "(?-u:\\b)a|\\bb", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-102"
+args = ["--", "(?i)FOO", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-103"
+args = ["--", "(?i)[^a-z ]", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-104"
+args = ["--", "(?s)o.b", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-105"
+args = ["--", "o.b", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-106"
+args = ["--", "(?m)^", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-107"
+args = ["--", "(?R)o$", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-108"
+args = ["--", "(?U)o+", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-109"
+args = ["--", "(?U)o+?", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-110"
+args = ["--", "a{2}{3}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-111"
+args = ["--", "\\", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-112"
+args = ["--", "\\\\", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-113"
+args = ["--", "\\.", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-114"
+args = ["--", "\\-", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-115"
+args = ["--", "\\é", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-116"
+args = ["--", "\\b{start}\\w", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-117"
+args = ["--", "\\w\\b{end}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-118"
+args = ["--", "\\b{start-half}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-119"
+args = ["--", "\\b{end-half}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-120"
+args = ["--", "\\b{2}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-121"
+args = ["--", "\\<\\w", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-122"
+args = ["--", "\\w\\>", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-123"
+args = ["--", "\\B", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-124"
+args = ["--", "o(?!o)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-125"
+args = ["--", "(?!\\w)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-126"
+args = ["--", "a(?!)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-127"
+args = ["--", "(?!)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-128"
+args = ["--", "\\n", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-129"
+args = ["--", "o\\n", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-130"
+args = ["--", "foo\nab", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-131"
+args = ["--", ".", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-132"
+args = ["--", "(((a)))", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-133"
+args = ["--", "a{0}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-134"
+args = ["--", "(a|b){2}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-135"
+args = ["--", "(?:a?){3}", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-136"
+args = ["--", "(?:a*)*", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-137"
+args = ["--", "(a*)+", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-138"
+args = ["--", "(?:)", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-139"
+args = ["--", "(?:a", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-140"
+args = ["--", ")a(", "<$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-nesting-limit"
+args = ["((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-nesting-too-deep"
+args = ["((((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))))", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-class-nesting"
+args = ["[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[a]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-too-long"
+args = ["a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-long-literal"
+args = ["-F", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "X"]
+stdin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[[case]]
+name = "pattern-captures-limit"
+args = ["(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)", "X"]
+stdin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[[case]]
+name = "pattern-captures-too-many"
+args = ["(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-node-budget"
+args = ["(?:a{100}){200}", "X"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "pattern-many-classes"
+args = ["一|丁|丂|七|丄|丅|丆|万|丈|三|上|下|丌|不|与|丏|丐|丑|丒|专|且|丕|世|丗|丘|丙|业|丛|东|丝|丞|丟|丠|両|丢|丣|两|严|並|丧|丨|丩|个|丫|丬|中|丮|丯|丰|丱|串|丳|临|丵|丶|丷|丸|丹|为|主|丼|丽|举|丿", "X"]
+stdin = "一丁"
+
+[[case]]
+name = "pattern-too-many-classes"
+args = ["(?:一|丁|丂|七|丄|丅|丆|万|丈|三|上|下|丌|不|与|丏|丐|丑|丒|专|且|丕|世|丗|丘|丙|业|丛|东|丝|丞|丟|丠|両|丢|丣|两|严|並|丧|丨|丩|个|丫|丬|中|丮|丯|丰|丱|串|丳|临|丵|丶|丷|丸|丹|为|主|丼|丽|举|丿)x", "X"]
+stdin = "一丁"
+
+[[case]]
+name = "pattern-wide-alternation"
+args = ["一|丁|丂|七|丄|丅|丆|万|丈|三|上|下|丌|不|与|丏|丐|丑|丒|专|且|丕|世|丗|丘|丙|业|丛|东|丝|丞|丟|丠|両|丢|丣|两|严|並|丧|丨|丩|个|丫|丬|中|丮|丯|丰|丱|串|丳|临|丵|丶|丷|丸|丹|为|主|丼|丽|举|丿|乀|乁|乂|乃|乄|久", "X"]
+stdin = "一丁"
+
+[[case]]
+name = "replacement-01"
+args = ["--", "(?P<x>f)oo", "$x-$1-${x}-$0-$$"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-02"
+args = ["--", "(?<x>f)oo", "${x}y$xy"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-03"
+args = ["--", "(f)oo", "$2"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-04"
+args = ["--", "(f)oo", "$q"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-05"
+args = ["--", "foo", "$"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-06"
+args = ["--", "foo", "a$ b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-07"
+args = ["--", "(f)oo", "${"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-08"
+args = ["--", "(f)oo", "${1"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-09"
+args = ["--", "(f)oo", "${}"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-10"
+args = ["--", "(f)oo", "${1 }"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-11"
+args = ["--", "foo", "$1a"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-12"
+args = ["--", "foo", "$0a"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-13"
+args = ["--", "foo", "${0}a"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-14"
+args = ["--", "(f)oo", "$1$1"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-15"
+args = ["--", "(f)oo", "$01"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-16"
+args = ["--", "(f)oo", "$99999999999999999999"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-17"
+args = ["--", "foo|(bar)", "[$1]"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-18"
+args = ["--", "(x)?foo", "[$1]"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-19"
+args = ["--", "foo", "a\\nb\\x41\\u3042\\101\\q"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-20"
+args = ["--", "foo", "a\\nb\\x41\\u3042\\101"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-21"
+args = ["--", "foo", "\\"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-22"
+args = ["--", "foo", "a\\\\b"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-23"
+args = ["--", "foo", "\\t\\r\\b\\f\\'\"\\\""]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-24"
+args = ["--", "foo", "\\x4"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-25"
+args = ["--", "foo", "\\xzz"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-26"
+args = ["--", "foo", "\\u12"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-27"
+args = ["--", "foo", "\\ud800"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-28"
+args = ["--", "foo", "\\00"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-29"
+args = ["--", "foo", "\\7"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-30"
+args = ["--", "foo", "\\77"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-31"
+args = ["--", "foo", "\\777"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-32"
+args = ["--", "foo", "\\377"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-33"
+args = ["--", "foo", "\\48"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-34"
+args = ["--", "foo", "\\x240"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-35"
+args = ["--", "foo", "\\441"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-36"
+args = ["--", "foo", "é日本"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-37"
+args = ["--", "foo", ""]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-38"
+args = ["--", "[a-b]+=([0-9]+)", "$1"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-39"
+args = ["--", "(", "$q"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-40"
+args = ["--", "(?P<a.b>f)", "${a.b}"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-41"
+args = ["--", "(?P<é>f)", "${é}"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-42"
+args = ["--", "", "$0"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "replacement-43"
+args = ["--", "^", "$0>"]
+stdin = "foo bar foo\nab aab\n"
+
+[[case]]
+name = "shape-01"
+args = ["([a-z]+)=([0-9]+)", "$2:$1"]
+stdin = "ab=12 c=3x =4 d=\n"
+
+[[case]]
+name = "shape-02"
+args = ["([a-z]+)=([0-9]+)", "$1:$2"]
+stdin = "ab=12 c=3x =4 d=\n"
+
+[[case]]
+name = "shape-03"
+args = ["(\\w+)-(\\w+)", "$2-$1"]
+stdin = "aé-b c-d x-\n"
+
+[[case]]
+name = "shape-04"
+args = ["(\\w+)-(\\w+)", "$1_$2"]
+stdin = "aé-b c-d x-\n"
+
+[[case]]
+name = "shape-05"
+args = ["x([a-z]+) y([0-9]+)", "$2 $1"]
+stdin = "xab y12 xx y3\n"
+
+[[case]]
+name = "shape-06"
+args = ["key([a-z]+)", "<$1>"]
+stdin = "keyabc key keykeyz\n"
+
+[[case]]
+name = "shape-07"
+args = ["^foo", "X"]
+stdin = "foo foo\nfoo\n"
+
+[[case]]
+name = "shape-08"
+args = ["foo$", "XX"]
+stdin = "foo foo\nfoo"
+
+[[case]]
+name = "shape-09"
+args = ["^foo$", "XXXX"]
+stdin = "foo foo\nfoo\nfoo"
+
+[[case]]
+name = "shape-10"
+args = ["[0-9]+", "N"]
+stdin = "1 22 a333\n"
+
+[[case]]
+name = "shape-11"
+args = ["[a-zA-Z_]+", "W"]
+stdin = "ab_C 1 é\n"
+
+[[case]]
+name = "shape-12"
+args = ["a|b|c", "X"]
+stdin = "abcd\n"
+
+[[case]]
+name = "shape-13"
+args = ["abc|abd|xyz", "X"]
+stdin = "abcabdxyz\n"
+
+[[case]]
+name = "shape-14"
+args = ["foo", "bar"]
+stdin = "foofoo\n"
+
+[[case]]
+name = "shape-15"
+args = ["foo", "longer"]
+stdin = "foofoo\n"
+
+[[case]]
+name = "shape-16"
+args = ["foo", "s"]
+stdin = "foofoo\n"
+
+[[case]]
+name = "shape-17"
+args = ["aa", "b"]
+stdin = "aaaaa\n"
+
+[[case]]
+name = "flags-01"
+args = ["-f", "w", "foo", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-02"
+args = ["-f", "iw", "foo", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-03"
+args = ["-f", "i", "k", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-04"
+args = ["-f", "i", "s", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-05"
+args = ["-Ff", "i", "k", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-06"
+args = ["-Ff", "iw", "s", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-07"
+args = ["-Ff", "w", "foo", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-08"
+args = ["-Ff", "w", "-", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-09"
+args = ["-Ff", "w", "", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-10"
+args = ["-F", "", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-11"
+args = ["-F", ".", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-12"
+args = ["-F", "foo", "$0\\n"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-13"
+args = ["-f", "w", "foo|bar", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-14"
+args = ["-f", "w", "a?", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-15"
+args = ["-f", "i", "É", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-16"
+args = ["-Ff", "i", "É", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-17"
+args = ["-f", "ic", "foo", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-18"
+args = ["-f", "e", "^foo", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-19"
+args = ["-f", "ie", "^FOO", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-20"
+args = ["-f", "em", "^foo", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-21"
+args = ["-f", "s", "o.f", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-22"
+args = ["-f", "w", "foo-x", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-23"
+args = ["-n2", "foo", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-24"
+args = ["-n", "1", "", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-25"
+args = ["-n2", "", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "flags-26"
+args = ["-Fn3", "", "X"]
+stdin = "foo foobar _foo foo_ éfoo fooé foo-x FOO Foo K ſ k s\n"
+
+[[case]]
+name = "bytes-01"
+args = ["foo", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-02"
+args = ["-f", "w", "foo", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-03"
+args = ["-f", "w", "s", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-04"
+args = [".", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-05"
+args = ["[^a]", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-06"
+args = ["\\\\W", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-07"
+args = ["", "."]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-08"
+args = ["-F", "", "."]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-09"
+args = ["\\\\B", "."]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-10"
+args = ["\\\\b", "|"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-11"
+args = ["x*", "-"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-12"
+args = ["(?!f)", "!"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-13"
+args = ["fo+(?!x)", "!"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-14"
+args = ["-p", "foo", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-15"
+args = ["-p", "--json", "foo", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-16"
+args = ["\\\\xff", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-17"
+args = ["\\xc3\\xa9", "X"]
+stdin = "\\xe9foo it\\x92s foo\\xff foo\\xff\\xffx \\xc3\\xa9foo\n"
+escape = true
+
+[[case]]
+name = "bytes-pattern"
+args = ["\\xff", "X"]
+stdin = "foo bar foo\nab aab\n"
+escape = true
+
+[[case]]
+name = "bytes-replacement"
+args = ["foo", "a\\xff"]
+stdin = "foo bar foo\nab aab\n"
+escape = true
+
+[[case]]
+name = "bytes-option"
+args = ["--\\xff", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+escape = true
+
+[[case]]
+name = "bytes-value"
+args = ["-n", "1\\xff", "a", "b"]
+stdin = "foo bar foo\nab aab\n"
+escape = true
+
+[[case]]
+name = "bytes-file"
+args = ["foo", "X", "a\\xff\\xc3\\xa9"]
+escape = true
+
+[[case]]
+name = "bytes-after-help"
+args = ["-h", "\\xff"]
+escape = true
+
+[[case]]
+name = "edge-empty-literal"
+args = ["foo", "X"]
+
+[[case]]
+name = "edge-empty-start"
+args = ["^", "X"]
+
+[[case]]
+name = "edge-empty-end"
+args = ["$", "X"]
+
+[[case]]
+name = "edge-empty-empty-pattern"
+args = ["", "X"]
+
+[[case]]
+name = "edge-empty-star"
+args = ["x*", "X"]
+
+[[case]]
+name = "edge-empty-blank"
+args = ["^$", "X"]
+
+[[case]]
+name = "edge-empty-dot"
+args = [".", "X"]
+
+[[case]]
+name = "edge-empty-crlf-end"
+args = ["(?R)$", "X"]
+
+[[case]]
+name = "edge-empty-newline"
+args = ["\\n", "X"]
+
+[[case]]
+name = "edge-empty-space"
+args = ["\\s+", "X"]
+
+[[case]]
+name = "edge-empty-text-end"
+args = ["\\z", "X"]
+
+[[case]]
+name = "edge-newline-literal"
+args = ["foo", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-start"
+args = ["^", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-end"
+args = ["$", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-empty-pattern"
+args = ["", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-star"
+args = ["x*", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-blank"
+args = ["^$", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-dot"
+args = [".", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-crlf-end"
+args = ["(?R)$", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-newline"
+args = ["\\n", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-space"
+args = ["\\s+", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-newline-text-end"
+args = ["\\z", "X"]
+stdin = "\n"
+
+[[case]]
+name = "edge-no-newline-literal"
+args = ["foo", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-start"
+args = ["^", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-end"
+args = ["$", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-empty-pattern"
+args = ["", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-star"
+args = ["x*", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-blank"
+args = ["^$", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-dot"
+args = [".", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-crlf-end"
+args = ["(?R)$", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-newline"
+args = ["\\n", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-space"
+args = ["\\s+", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-no-newline-text-end"
+args = ["\\z", "X"]
+stdin = "foo"
+
+[[case]]
+name = "edge-two-newlines-literal"
+args = ["foo", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-start"
+args = ["^", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-end"
+args = ["$", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-empty-pattern"
+args = ["", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-star"
+args = ["x*", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-blank"
+args = ["^$", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-dot"
+args = [".", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-crlf-end"
+args = ["(?R)$", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-newline"
+args = ["\\n", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-space"
+args = ["\\s+", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-two-newlines-text-end"
+args = ["\\z", "X"]
+stdin = "\n\n"
+
+[[case]]
+name = "edge-crlf-literal"
+args = ["foo", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-start"
+args = ["^", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-end"
+args = ["$", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-empty-pattern"
+args = ["", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-star"
+args = ["x*", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-blank"
+args = ["^$", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-dot"
+args = [".", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-crlf-end"
+args = ["(?R)$", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-newline"
+args = ["\\n", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-space"
+args = ["\\s+", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-crlf-text-end"
+args = ["\\z", "X"]
+stdin = "foo\r\nbar\r\n"
+
+[[case]]
+name = "edge-nul-literal"
+args = ["foo", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-start"
+args = ["^", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-end"
+args = ["$", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-empty-pattern"
+args = ["", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-star"
+args = ["x*", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-blank"
+args = ["^$", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-dot"
+args = [".", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-crlf-end"
+args = ["(?R)$", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-newline"
+args = ["\\n", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-space"
+args = ["\\s+", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edge-nul-text-end"
+args = ["\\z", "X"]
+stdin = "foo\u0000foo\n"
+
+[[case]]
+name = "edit"
+args = ["foo", "X", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-many"
+args = ["foo", "X", "a", "b", "c"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-empty-file"
+args = ["^", "X", "e"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-missing"
+args = ["foo", "X", "nofile", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-directory"
+args = ["foo", "X", "d", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-slash"
+args = ["foo", "X", "a/"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-empty-name"
+args = ["foo", "X", ""]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-under-file"
+args = ["foo", "X", "a/b"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-dash"
+args = ["foo", "X", "a", "-", "c"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-dash-literal"
+args = ["foo", "X", "--", "-"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-max-per-file"
+args = ["-n1", "foo", "X", "a", "c"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-same-length"
+args = ["foo", "bar", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-same-text"
+args = ["--json", "foo", "foo", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-twice"
+args = ["foo", "foofoo", "a", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-delete-lines"
+args = ["foo.*\\n", "", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-delete-all"
+args = ["(?s).*", "", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-append"
+args = ["\\z", "END", "a", "c"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-json"
+args = ["--json", "foo", "X", "a", "b", "c"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-json-missing"
+args = ["--json", "foo", "X", "nofile", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-json-none"
+args = ["--json", "zzz", "X", "a", "b"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-json-stdin"
+args = ["--json", "foo", "X"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-json-mixed"
+args = ["--json", "foo", "X", "a", "-"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "preview-file"
+args = ["-p", "foo", "X", "a", "b", "c"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "preview-missing"
+args = ["-p", "foo", "X", "nofile", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "preview-directory"
+args = ["-p", "foo", "X", "d"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "preview-json"
+args = ["-p", "--json", "foo", "X", "a", "c"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "preview-json-none"
+args = ["-p", "--json", "zzz", "X", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "preview-stdin-file"
+args = ["-p", "foo", "X", "-", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-bad-pattern"
+args = ["(", "X", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "edit-bad-template"
+args = ["(f)", "$3", "a"]
+stdin = "foo in\n"
+files = { "a" = "foo 1\nfoo 2\n", "b" = "bar\n", "c" = "xfoo", "e" = "", "-" = "foo dash\n", "d/x" = "foo\n" }
+check_files = ["a", "b", "c", "e", "-", "d/x"]
+
+[[case]]
+name = "diff-one"
+args = ["-p", "line 15", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-near"
+args = ["-p", "line (14|17)", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-touching"
+args = ["-p", "line (14|19)", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-apart"
+args = ["-p", "line (14|20)", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-far"
+args = ["-p", "line (3|15|28)", "X$1"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-first"
+args = ["-p", "line 1\n", "X\n"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-last"
+args = ["-p", "line 30", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-first-last"
+args = ["-p", "line (1|30)$", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-delete"
+args = ["-p", "line 15\n", ""]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-delete-two"
+args = ["-p", "line 1[56]\n", ""]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-join"
+args = ["-p", "5\n", "5+"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-split"
+args = ["-p", "line 15", "a\nb\nc"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-insert-start"
+args = ["-p", "(?-m)^", "new\n"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-insert-end"
+args = ["-p", "\\z", "new"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-insert-end-line"
+args = ["-p", "\\z", "new\n"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-all"
+args = ["-p", "line", "L"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-span"
+args = ["-p", "15\\nline 16\\nline 17", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-span-empty"
+args = ["-p", "15\\nline 16\\nline 17", ""]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-drop-newlines"
+args = ["-p", "\\n", ""]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-empty-lines"
+args = ["-p", "^", "> "]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-delete-everything"
+args = ["-p", "(?s).+", ""]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-max"
+args = ["-p", "-n2", "line", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+
+[[case]]
+name = "diff-chomped-one"
+args = ["-p", "line 15", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30"
+
+[[case]]
+name = "diff-chomped-last"
+args = ["-p", "line 30", "X"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30"
+
+[[case]]
+name = "diff-chomped-join"
+args = ["-p", "0$", "0+\n"]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30"
+
+[[case]]
+name = "diff-chomped-delete-last"
+args = ["-p", "line 30", ""]
+stdin = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30"
+
+[[case]]
+name = "diff-long-line"
+args = ["-p", "a", "bb"]
+stdin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+
+[[case]]
+name = "diff-control-json"
+args = ["-p", "--json", "x", "\\t\\x01\\x7f\"\\\\"]
+stdin = "x\r\n\f\b\"\\\n"
+
+[[case]]
+name = "byte-mode-empty-match"
+args = ["(?-u)(?!q)", "."]
+stdin = "日"
+divergence = "After a top-level (?-u) Blood also finds empty matches between the bytes of one character."
+
+[[case]]
+name = "compile-budget"
+args = [".*a.{20}", "X"]
+stdin = "foo bar foo\nab aab\n"
+divergence = "Blood's compile-time DFA budget refuses this pattern."
