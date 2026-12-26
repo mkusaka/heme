@@ -47,3 +47,9 @@ compare = "sort"
 name = "walk-ignore-case-sorted"
 args = ["-i", "-n", "--sort", "path", "TIMEOUT handler", "tree"]
 original = ["rg", "-i", "-n", "--sort", "path", "TIMEOUT handler", "tree"]
+
+# Every line holds "caf", so the literal prefix has a candidate on each of them.
+[[workload]]
+name = "multiline-literal-prefix"
+args = ["-U", "needle café\\n0", "big.log"]
+original = ["rg", "-U", "needle café\\n0", "big.log"]

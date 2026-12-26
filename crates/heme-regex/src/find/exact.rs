@@ -4,7 +4,8 @@ use crate::*;
 
 /// Fast exact equality of `d[cand..cand + lit.len]` against `lit` using overlapping `u64`/`u32`
 /// loads for `lit.len <= 16` (avoiding a `memcmp` call on every candidate match).
-#[inline]
+// Runs for every candidate. With a mere hint, rustc makes it a call and saves a dozen registers.
+#[inline(always)]
 pub(crate) fn lead_exact_eq(d: &[u8], cand: usize, lit: &[u8]) -> bool {
     debug_assert!(cand <= d.len() && d.len() - cand >= lit.len());
     let n = lit.len();
@@ -156,8 +157,8 @@ pub(crate) fn lead_exact_step(
     cand: usize,
     lit_len: usize,
     has_w: bool,
-    ps1: LeadPrestep,
-    ps2: LeadPrestep,
+    ps1: &LeadPrestep,
+    ps2: &LeadPrestep,
     shift: u32,
     trans: &[u32],
     accepts: &[usize],
@@ -279,8 +280,8 @@ pub(crate) fn lead_exact_drain_hits(
     has_w: bool,
     o2: usize,
     b2: u8,
-    ps1: LeadPrestep,
-    ps2: LeadPrestep,
+    ps1: &LeadPrestep,
+    ps2: &LeadPrestep,
     shift: u32,
     trans: &[u32],
     accepts: &[usize],
@@ -405,8 +406,8 @@ pub(crate) fn find_all_lead_exact_into(
                                 has_w,
                                 o2,
                                 b2,
-                                ps1,
-                                ps2,
+                                &ps1,
+                                &ps2,
                                 shift,
                                 trans,
                                 accepts,
@@ -433,8 +434,8 @@ pub(crate) fn find_all_lead_exact_into(
                                     has_w,
                                     o2,
                                     b2,
-                                    ps1,
-                                    ps2,
+                                    &ps1,
+                                    &ps2,
                                     shift,
                                     trans,
                                     accepts,
@@ -480,8 +481,8 @@ pub(crate) fn find_all_lead_exact_into(
                             has_w,
                             o2,
                             b2,
-                            ps1,
-                            ps2,
+                            &ps1,
+                            &ps2,
                             shift,
                             trans,
                             accepts,
@@ -511,7 +512,7 @@ pub(crate) fn find_all_lead_exact_into(
             return d.len() + 1;
         }
         let stp = lead_exact_step(
-            m, d, cand, lit_len, has_w, ps1, ps2, shift, trans, accepts, tmask, amask, out,
+            m, d, cand, lit_len, has_w, &ps1, &ps2, shift, trans, accepts, tmask, amask, out,
         );
         if stp.status == 2 {
             return cand;

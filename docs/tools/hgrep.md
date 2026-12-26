@@ -171,22 +171,41 @@ compares 150 random searches with bgrep.
 
 ## Performance
 
-Release builds on an Apple silicon Mac that was busy with other work, so instructions and memory say more than
-times. The data is that of `benchmarks/workloads/hgrep.toml`: a 100 MB log and 20,000 small files. The
-smallest of five runs:
+Release builds on an Apple M1 Max with macOS 27.0 that was busy with other work, so instructions and memory
+say more than times. The data is that of `benchmarks/workloads/hgrep.toml`: a 100 MB log and 20,000 small files.
+The smallest of at least five runs:
 
 | Search | Instructions (M): hgrep / bgrep | Peak memory (MiB): hgrep / bgrep |
 | --- | --- | --- |
 | `-n needle big.log` | 216 / 261 | 7.6 / 9.3 |
-| `-c REGEX big.log` | 1110 / 1272 | 5.9 / 7.9 |
-| `-n REGEX big.log` | 1452 / 1662 | 8.6 / 10.5 |
+| `-c REGEX big.log` | 1109 / 1271 | 5.9 / 7.9 |
+| `-n REGEX big.log` | 1451 / 1661 | 8.6 / 10.5 |
 | `-i needle big.log` | 150 / 206 | 4.2 / 5.8 |
 | `--json needle big.log` | 218 / 268 | 7.7 / 9.1 |
-| `-U 'needle café\n0' big.log` | 306 / 237 | 99 / 101 |
+| `-U 'needle café\n0' big.log` | 218 / 237 | 99 / 101 |
+| `-U -c 'needle café\n0' big.log` | 204 / 194 | 98 / 100 |
 | `needle tree` | 4797 / 4859 | 4.2 / 6.9 |
-| `-i -n --sort path REGEX tree` | 4812 / 4855 | 4.9 / 7.6 |
-| one small file | 19.2 / 18.6 | 2.5 / 3.8 |
+| `-i -n --sort path 'TIMEOUT handler' tree` | 4812 / 4855 | 4.9 / 7.6 |
+| one small file | 18.8 / 17.7 | 2.5 / 3.8 |
 
-`-U` with a literal prefix needs more instructions than bgrep. The extra ones are in the inner loop of
-`find_all_lead_exact_into` in `heme-regex`, which keeps many values on the stack. Its CPU time was 20 ms against
-10 ms, at the resolution of the timer.
+About 1 million instructions of the small file are spent before the search: `-m0`, which searches nothing, shows
+the same gap. An unused `libiconv` that Rust links accounts for 0.1 million. The rest is not explained.
+
+### The regex-automata version
+
+Up to commit `9bac0fa`, hgrep compiled patterns with `regex-automata` 0.4.19. Its DFA needs fewer instructions
+than Blood's design, so it is worth another look once behavior no longer has to follow Blood's code. Measured
+on the machine above, ten runs each, smallest value, output to `/dev/null`, with the pattern
+`(error|warning) \w+ id=[0-9a-f]*ff\b` on `big.log`:
+
+| Search | regex-automata version | hgrep now | bgrep |
+| --- | --- | --- | --- |
+| `-c`: instructions (M) | 530 | 1109 | 1271 |
+| `-c`: CPU time (ms) | 70 | 90 | 110 |
+| `-c`: peak memory (MiB) | 27.4 | 5.9 | 7.9 |
+| `-n`: instructions (M) | 610 | 1451 | 1661 |
+| `-n`: CPU time (ms) | 80 | 130 | 170 |
+| `-n`: peak memory (MiB) | 29.6 | 8.6 | 10.5 |
+
+CPU time has a resolution of 10 ms. The whole program differed, not only the engine. That version read a large
+file in ranges of 1 MiB on several threads, so its memory does not say what the engine needs.
