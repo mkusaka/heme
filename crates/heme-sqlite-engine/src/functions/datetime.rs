@@ -1080,7 +1080,7 @@ pub fn dt_push_uint(out: &mut Bytes, v: i64, width: u64) {
     }
     let mut buf = [0u8; 20];
     let mut at = buf.len();
-    let mut mag = v.unsigned_abs();
+    let mut mag: i64 = if v < 0 { 0 - v } else { v };
     loop {
         at -= 1;
         buf[at] = b'0' + (mag % 10) as u8;

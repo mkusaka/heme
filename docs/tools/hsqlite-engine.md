@@ -250,7 +250,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `tree/mutate.blood` | 1103 | `src/tree/mutate.rs` | 2222 | translated |
 | `tree/node.blood` | 1105 | `src/tree/node.rs` | 1753 | translated |
 | `tree/node/edit.blood` | 1262 | `src/tree/node/edit.rs` | 2683 | translated |
-| `value.blood` | 885 | `src/value.rs` | 1287 | translated |
+| `value.blood` | 885 | `src/value.rs` | 1288 | translated |
 | `write/autoinc.blood` | 418 | `src/write/autoinc.rs` | 587 | translated |
 | `write/drain.blood` | 161 | `src/write/drain.rs` | 321 | translated |
 | `write/fast_dml.blood` | 1326 | `src/write/fast_dml.rs` | 2408 | translated |
@@ -268,7 +268,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `write/upsert.blood` | 677 | `src/write/upsert.rs` | 1149 | translated |
 | `write/upsert/apply.blood` | 656 | `src/write/upsert/apply.rs` | 1358 | translated |
 | `write/view.blood` | 356 | `src/write/view.rs` | 814 | translated |
-| **ported files** | **101419** | | **178031** | |
+| **ported files** | **101419** | | **178032** | |
 <!-- port:end -->
 
 ## Test map
@@ -283,7 +283,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 - The two `wal_concurrency` tests with a second task use a thread.
 - `size_of::<ExprNode>()` may be at most 72. Blood asserts exactly 72, which is its own layout. The test guards against growth, and Rust packs the node into 56.
 - Tests that call `sqlite3` first ask for stock defaults (`persist_wal` 0, `auto_vacuum` 0, schema format 4), because vendor builds change them.
-- `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, a script answer allocates nothing per row, more columns do not allocate more, and names of 22 to 26 bytes behave alike.
+- `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, a script answer allocates nothing per row, more columns do not allocate more, and names of 22 to 26 bytes behave alike. `stock_sqlite.rs` holds the `sqlite3` settings.
 
 <!-- tests:begin -->
 | Blood test file | Tests | Unit | Rust file | Ported | Not ported |

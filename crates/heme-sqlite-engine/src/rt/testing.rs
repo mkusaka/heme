@@ -108,10 +108,10 @@ pub enum Exit {
     Signal(i32),
 }
 
-/// A child process to run and capture, such as the stock `sqlite3`.
-#[derive(Debug)]
+/// A child process to run and capture.
+#[derive(Clone, Debug)]
 pub struct Command {
-    program: String,
+    pub program: String,
     pub args: Vec<String>,
 }
 
@@ -133,23 +133,9 @@ pub fn arg(c: &mut Command, a: &str) {
     c.args.push(a.to_string());
 }
 
-pub fn run_status(c: &Command) -> Result<ProcOutput, IoError> {
+/// Run the program and wait for it, and only for it.
+pub fn run_command(c: &Command) -> Result<ProcOutput, IoError> {
     use std::os::unix::process::ExitStatusExt;
-    let mut args: Vec<&str> = c.args.iter().map(String::as_str).collect();
-    // Vendor builds change defaults: some keep -wal and -shm on close, or create
-    // databases with auto-vacuum or the old schema format, which this engine
-    // refuses as Blood does. Ask for stock behaviour; the settings echo lines.
-    let sqlite = args.first() == Some(&"sqlite3") && !args.contains(&"-version");
-    if sqlite {
-        let setup = [
-            ".output /dev/null",
-            ".filectrl persist_wal 0",
-            ".dbconfig legacy_file_format off",
-            "PRAGMA auto_vacuum=0",
-            ".output stdout",
-        ];
-        args.splice(1..1, setup.iter().flat_map(|cmd| ["-cmd", cmd]));
-    }
     // Files, not pipes: a child left running in the background would keep a
     // pipe open, and Blood waits only for the program itself.
     let dir = TempDir(fresh_dir("run"));
@@ -159,7 +145,7 @@ pub fn run_status(c: &Command) -> Result<ProcOutput, IoError> {
         .and_then(|o| Ok((o, file("err")?)))
         .and_then(|(o, e)| {
             std::process::Command::new(&c.program)
-                .args(&args)
+                .args(&c.args)
                 .stdin(std::process::Stdio::null())
                 .stdout(o)
                 .stderr(e)
@@ -170,9 +156,6 @@ pub fn run_status(c: &Command) -> Result<ProcOutput, IoError> {
         Some(code) => Exit::Code(code as u8),
         None => Exit::Signal(status.signal().unwrap_or(0)),
     };
-    if sqlite {
-        describe_sqlite(&c.args);
-    }
     let text =
         |p: &str| String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).into_owned();
     Ok(ProcOutput {
@@ -357,20 +340,6 @@ pub fn heap_allocs() -> u64 {
 pub fn file_number(dev: u64, inode: u64, inode_hi: u64) -> Option<super::fs::FileId> {
     assert_eq!(inode_hi, 0, "128-bit file numbers exist only on Windows");
     (inode != 0).then_some(super::fs::FileId { dev, ino: inode })
-}
-
-/// Tell what wrote the database. The test runner shows this only on failure.
-fn describe_sqlite(args: &[String]) {
-    let version = std::process::Command::new("sqlite3")
-        .arg("-version")
-        .output();
-    let version = version.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-    eprintln!("sqlite3 {}", version.unwrap_or_default());
-    for path in args.iter().filter(|a| a.starts_with('/')) {
-        if let Ok(bytes) = std::fs::read(path) {
-            eprintln!("{path} header {:02x?}", &bytes[..bytes.len().min(100)]);
-        }
-    }
 }
 
 /// Blood's `@budget(max_heap_allocs: n)`: fails when the function it guards

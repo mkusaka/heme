@@ -504,7 +504,7 @@ pub fn rtrim_len(b: &[u8]) -> u64 {
 }
 
 pub fn nocase_skip_simd(a: &[u8], b: &[u8], n: u64) -> u64 {
-    debug_assert!(n <= a.len() as u64 && n <= b.len() as u64);
+    assert!(n <= a.len() as u64 && n <= b.len() as u64);
     let mut start: u64 = 0;
     let zero = U8x32::splat(0);
     let cap_a = U8x32::splat(65);
@@ -525,6 +525,7 @@ pub fn nocase_skip_simd(a: &[u8], b: &[u8], n: u64) -> u64 {
         }
         start = start.wrapping_add(32);
     }
+    assert!(start <= n);
     start
 }
 

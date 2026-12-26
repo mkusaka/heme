@@ -1492,7 +1492,7 @@ pub fn index_page_layout(page: &[u8]) -> Result<PageLayout, Error> {
             let start = (w >> 8) & 0xffff;
             let content: u64 = if start == 0 { MAX_PAGE_SIZE } else { start };
             if content <= u
-                && first + (count << 1) <= content
+                && first.wrapping_add(count << 1) <= content
                 && (count << 2) <= u.wrapping_sub(content)
             {
                 let mut fb = (w >> 40) & 0xffff;
