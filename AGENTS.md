@@ -7,6 +7,7 @@ Rust ports of 20 command-line tools written in Blood. The pinned upstream is des
 - Write everything in this repository in English: docs, comments, test names, and messages.
 - The observed behavior of the pinned Blood binaries is the compatibility baseline. If Blood itself differs from the original CLI, document the difference instead of fixing it.
 - Port Blood one to one: keep its algorithms, data structures, fast paths, and parallelism. Write idiomatic Rust, but do not simplify the design away.
+- Port Blood's tests one to one as well: every upstream test gets a Rust test with the same inputs and assertions, under a recognizable name. List each test that cannot be ported, with the reason, in `docs/tools/<name>.md`. Conformance cases come on top of these and do not replace them.
 - Replace a part with a Rust crate only when its behavior is identical and measurements show it is at least as fast as Blood. Record every replacement in `docs/tools/<binary>.md`.
 - Never wrap the original CLI or a Blood binary.
 - Never ignore an unimplemented option silently: report it on stderr and exit non-zero.
