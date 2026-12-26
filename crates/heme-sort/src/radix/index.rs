@@ -69,7 +69,7 @@ pub fn index(
         Shape::SepField { field, sep } => {
             return scan(data, range, Some(sep), |s, e, masks| {
                 let (a, b) = masks
-                    .field(s, e, field)
+                    .and_then(|m| m.field(s, e, field))
                     .unwrap_or_else(|| sep_field(data, s, e, field, sep));
                 bytes_word(data, a, b) ^ rev
             });
@@ -165,7 +165,7 @@ fn scan(
     data: &[u8],
     (lo, hi, delim, lines): (usize, usize, u8, usize),
     sep: Option<u8>,
-    mut word: impl FnMut(usize, usize, &Masks) -> u64,
+    mut word: impl FnMut(usize, usize, Option<&Masks>) -> u64,
 ) -> Stripe {
     assert!(hi <= u32::MAX as usize);
     let mut rows: Vec<Rec> = Vec::with_capacity(lines.min(hi - lo + 1));
@@ -192,7 +192,7 @@ fn scan(
         let mut n = 0;
         while hits != 0 {
             let end = at + hits.trailing_zeros() as usize;
-            let key = word(start, end, &masks);
+            let key = word(start, end, Some(&masks));
             spare[n].write(Rec {
                 key,
                 off: start as u32,
@@ -214,7 +214,8 @@ fn scan(
         block(blocks.len(), &last, (1 << tail.len()) - 1);
     }
     if start < hi {
-        let key = word(start, hi, &Masks::default());
+        // The masks end with the last delimiter's block and say nothing about this record.
+        let key = word(start, hi, None);
         rows.push(Rec {
             key,
             off: start as u32,
@@ -266,6 +267,33 @@ mod tests {
                 prop_assert_eq!(r.line(&data), line);
                 prop_assert_eq!(r.key, plan.word(line, &mut Vec::new()), "{:?}", line);
             }
+        }
+    }
+
+    /// Found by the property above. Empty masks once passed for a record without separators.
+    #[test]
+    fn an_unterminated_record_is_not_looked_up_in_masks() {
+        for (data, words) in [
+            (&b","[..], &[u64::MAX][..]),
+            (b"a,9\na,1", &[!(0x61 << 56), !(0x61 << 56)]),
+        ] {
+            let mut o = test_options();
+            o.sep = Some(b',');
+            let flags = Flags {
+                reverse: true,
+                local: true,
+                ..Flags::default()
+            };
+            o.keys.push(Key {
+                start_field: 1,
+                start_char: 0,
+                end_field: 1,
+                end_char: 0,
+                flags,
+            });
+            let stripe = index(data, (0, data.len()), b'\n', &Primary::new(&o, 0), 0);
+            let got: Vec<u64> = stripe.rows.iter().map(|r| r.key).collect();
+            assert_eq!(got, words);
         }
     }
 
