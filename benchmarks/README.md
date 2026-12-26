@@ -23,6 +23,7 @@ compare = "trim"                       # exact (default) / trim / sort / none
 # compare = "none" requires a reason
 ```
 
+- A workload where Blood exits with 2 or more is a failure, because it would time an error. Set `exit = true` if that is intended.
 - A workload where Heme and Blood differ is recorded as a failure and not measured. If only the original differs, it is left out and the row says so.
 - Keep results where Heme is slower. Take publishable measurements on an otherwise idle machine; never publish CI numbers.
 - System call counts, cold-cache runs, and multi-core scaling are not covered yet.

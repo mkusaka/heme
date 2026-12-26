@@ -522,6 +522,8 @@ dependencies = [
 name = "heme-sqlite"
 version = "0.1.0"
 dependencies = [
+ "heme-alloc",
+ "heme-sqlite-engine",
  "libc",
  "rusqlite",
  "tempfile",

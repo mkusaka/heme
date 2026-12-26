@@ -1,46 +1,111 @@
 # hsqlite
 
-Port of Blood's `bsqlite` command line (`apps/bsqlite`). Crate: `crates/heme-sqlite`.
+Port of Blood's `bsqlite`: runs a SQL script on a SQLite 3 database file or in memory.
 
-## The engine is not ported
+- Command line: `crates/heme-sqlite`, from `apps/bsqlite`.
+- Engine: `crates/heme-sqlite-engine`, a port of `pkg/bsqlite`. See [the engine](hsqlite-engine.md) for its layers, port map and tests.
 
-Blood's `bsqlite` is a thin CLI over `pkg/bsqlite`, a SQLite reader and writer of about 110,000 lines written in Blood. `hsqlite` ports only the CLI. It runs statements on **the C SQLite library** bundled by `rusqlite` (`libsqlite3-sys`), version 3.55.0, the version Blood reports as well.
+There is no C code in the program, and building it needs no C compiler. Only the tests build C SQLite, to act as another process.
 
-Consequences:
+Memory comes from [`heme-alloc`](heme-alloc.md), which has the rules of Blood's runtime for large blocks.
 
-- Building needs a C compiler for the target. Cross-compiling needs a cross C toolchain.
-- Performance and memory results say how C SQLite compares with Blood's engine. They say nothing about a Rust rewrite.
-- Query planning, locking, durability and recovery are SQLite's, not Blood's.
-- SQL that Blood rejects for reasons this port does not check for is executed. See below.
+## What it does
 
-## What the CLI does
-
-- `hsqlite [--header] [--plan] DB [SQL]`; the script comes from standard input when `SQL` is missing.
+- `hsqlite [--header] [--plan] DB [SQL]`; the script comes from standard input when `SQL` is missing. `DB` can be `:memory:`.
 - Rows are tab separated, `NULL` is empty, text ends at its first NUL byte, and blobs are written raw.
-- Nothing is printed until the whole script succeeds. Answers over 64 KiB wait in an unlinked temporary file, not in memory.
-- Each autocommit statement is durable by itself. A transaction still open at the end of the script, or when a statement fails, is rolled back.
-- A script that only reads opens the database read-only and never creates it. An empty script does not open it at all.
-- Errors come from a closed set of 16 messages. Exit code 1 is a failure, 2 is a usage error.
+- Nothing is printed until the whole script succeeds. Answers over 64 KiB wait in a file in `TMPDIR`.
+- Each statement outside a transaction is committed by itself. A transaction still open at the end of the script, or when a statement fails, is rolled back.
+- A script that only reads never creates or changes the database. An empty script does not open it.
+- The time (`'now'`, `CURRENT_TIMESTAMP`) is read once per script. `'localtime'` is UTC.
+- Exit code 1 is a failure, 2 is a usage error.
 
-## How Blood's behavior is matched
+## Limits
 
-| Behavior | Mechanism | Module |
+`hsqlite` supports what Blood's engine supports, which is less than SQLite. When it refuses something it changes nothing, and says one of these:
+
+| Message | Meaning |
+|---|---|
+| `hsqlite: unsupported SQLite feature` | The SQL, or an object in the database, is outside the supported set. It does not say which |
+| `hsqlite: not a SQLite 3 database` | Another file format, or text stored as UTF-16 |
+| `hsqlite: database is locked` | Another process holds the database. It fails at once; run the command again, or see Locks |
+| `hsqlite: not found` | No such table or column. Also the contents of a virtual table that is not supported |
+| `hsqlite: SQL syntax error at byte N` | A syntax error, or syntax that the parser does not know |
+
+A few statements work but answer differently from SQLite, such as `log` with a base below 1. See [Differences from SQLite](#differences-from-sqlite-inherited-from-blood).
+
+### Databases that can be read but not written
+
+Every statement that writes fails with `unsupported SQLite feature` if the database has one of these. The other tables can be read.
+
+| In the database | How to make it writable, with `sqlite3` |
+|---|---|
+| Statistics from `ANALYZE` or `PRAGMA optimize` | `DROP TABLE sqlite_stat1;` and the same for `sqlite_stat4` if it exists |
+| An index on an expression | Drop the index |
+| `auto_vacuum`, full or incremental | `PRAGMA auto_vacuum=0; VACUUM;` |
+| Schema format 1, 2 or 3, from very old versions | `VACUUM;` |
+| An `rtree`, `fts3` or `fts4` table, or an `fts5` table with options such as `prefix=` or `tokenize='trigram'` | Drop the table |
+
+Some vendors build `sqlite3` so that every new database has `auto_vacuum` or an old schema format. Seen in the `sqlite3` of the Android SDK (3.50.4) and of the macOS 26 images of GitHub Actions, not in that of macOS 27. Databases made by `hsqlite` itself, or by a standard SQLite, are writable.
+
+### Databases that cannot be opened
+
+A database with UTF-16 text is refused even for reading, as `not a SQLite 3 database`. Convert it with `sqlite3 old.db .dump | sqlite3 new.db`.
+
+### Locks
+
+- Without a write-ahead log (`journal_mode=DELETE`), reading is refused as soon as another process has started to write, even before it commits. SQLite would still read the old contents.
+- In WAL mode reading works while another process writes. `PRAGMA busy_timeout=MS` at the start of the script makes a write statement wait for the other writer, but not a transaction that has already read.
+- Without a log, `busy_timeout` does not help: the database is refused when it is opened.
+
+### SQL that is not supported
+
+These fail with `unsupported SQLite feature`:
+
+- Queries: `WITH RECURSIVE`, `RIGHT`, `FULL` and `NATURAL` joins, `REGEXP`, `MATCH` outside FTS5, most correlated subqueries outside the result columns, `ORDER BY` inside an aggregate, custom collations.
+- Functions: `json_group_array`, `json_group_object`, `json_pretty`, all `jsonb` functions, `median`, `load_extension`; table functions other than `json_each` and `json_tree`, such as `generate_series` and `pragma_table_info`.
+- FTS5: in a search, everything except words, prefixes (`word*`), phrases (`"two words"`) and `AND`. So no `OR`, `NOT`, `NEAR`, column filters or parentheses. `bm25`, and searching with `table('word')`. `ORDER BY rank` fails with `not found`, `highlight` and `snippet` with a syntax error.
+- Statements: `ATTACH`, `DETACH`, `ANALYZE`, `EXPLAIN` (use `--plan`), `VACUUM INTO`, `TEMP` tables, indexes on expressions, virtual tables other than `fts5`, some trigger bodies.
+- PRAGMAs: `quick_check` (use `integrity_check`), `max_page_count`, `compile_options`, setting `temp_store`; changing `encoding`, `auto_vacuum`, or `page_size` after the file has content.
+
+These fail with a syntax error: `UPDATE ... FROM`, `DELETE ... ORDER BY ... LIMIT`, `WITH ... INSERT`, and the dot commands of the `sqlite3` shell.
+
+A transaction in WAL mode is refused when the log would exceed 262,144 pages (1 GiB with 4 KiB pages).
+
+## Differences from Blood
+
+- When standard output or standard error is closed at startup, Blood can write its output into the database file and damage it. `hsqlite` leaves the database intact and reports `i/o error` if it has output to print.
+- Messages and `--version` name `hsqlite`.
+
+## Differences from SQLite inherited from Blood
+
+Both engines give the first answer, `sqlite3` the second:
+
+| SQL | Blood and Heme | SQLite |
 |---|---|---|
-| Statement boundaries and lexical errors | port of Blood's lexer | `lex.rs` |
-| Unsupported syntax | token checks before SQLite sees the statement | `admit.rs` |
-| Unsupported functions | SQLite authorizer with Blood's function list | `admit.rs`, `engine.rs` |
-| PRAGMA set and engine settings | port of Blood's PRAGMA grammar; settings are answered with Blood's values | `pragma.rs` |
-| Error messages | SQLite result code, message and offset mapped to Blood's set | `error.rs` |
-| `--plan` | statement shape plus `EXPLAIN QUERY PLAN` | `plan.rs` |
+| `SELECT log(0.5, 8)`, a base between 0 and 1 | `-3.0` | `NULL` |
+| `CREATE TABLE t(a INT); INSERT INTO t VALUES(-0.0); SELECT typeof(a) FROM t` | `real` | `integer` |
+| `CREATE TABLE t(a DOUBLE, b INT AS (a+1) VIRTUAL); INSERT INTO t VALUES(-9.2233720368547758e+18); SELECT typeof(b) FROM t` | `integer` | `real` |
+| `CREATE TABLE t(id INTEGER PRIMARY KEY DESC); INSERT INTO t VALUES(NULL),(1); SELECT 5 IN (SELECT id FROM t)` | `NULL` | `0` |
+| `CREATE TABLE t(a, b DOUBLE AS (length(a)) VIRTUAL); INSERT INTO t(a) VALUES('xx'); SELECT b FROM t ORDER BY b` | `2.0` | `2` |
 
-Also set to match: double-quoted text is always a name, foreign keys start off, `'localtime'` is UTC, there is no busy timeout, and names starting with `file:` are ordinary files.
+Storing `-0.0` is a defect in Blood with a consequence. SQLite stores `-0.0` in an integer column as the integer 0, Blood as a real. When SQLite later updates another column of that row, it rewrites the row but not the index entry, and `integrity_check` then reports an index that is in order:
+
+```sh
+bsqlite n.db "CREATE TABLE t(a INT, b); CREATE INDEX i ON t(a); INSERT INTO t VALUES(-0.0, 1)"
+sqlite3 n.db "UPDATE t SET b = 2"
+bsqlite n.db "PRAGMA integrity_check"   # wrong # of entries in index i
+hsqlite n.db "PRAGMA integrity_check"   # wrong # of entries in index i
+sqlite3 n.db "PRAGMA integrity_check"   # ok
+```
+
+`REINDEX` clears it. No value is lost.
 
 ## Port map
 
 | Blood | Heme | State | Notes |
 |---|---|---|---|
-| `apps/bsqlite/main.blood` | `main.rs`, `output.rs`, `startup.rs`, `completions/` | same | The 64 KiB answer buffer and the spill file, which Blood keeps in the engine, are in `output.rs` |
-| `pkg/bsqlite` | `rusqlite` (C SQLite), `engine.rs`, `lex.rs`, `admit.rs`, `pragma.rs`, `plan.rs`, `error.rs`, `math.rs` | replaced | Not a port, see above. `crates/heme-sqlite-engine` is to take its place |
+| `apps/bsqlite/main.blood` | `main.rs`, `startup.rs`, `completions/` | same | `startup.rs` records descriptors that were closed at startup, because the Rust runtime reopens them |
+| `pkg/bsqlite` | `crates/heme-sqlite-engine` | same | See its own port map |
 
 ## Test map
 
@@ -50,60 +115,52 @@ Also set to match: double-quoted text is always a name, foreign keys start off, 
 
 The tests run the binary on real files instead of Blood's in-memory services. They use the same database image, `tests/fixtures/basic.db`. Where there is no `/dev/full`, a descriptor that is not open for writing stands for a full standard output.
 
-Not ported:
+Not ported, because the test needs a service of Blood's that a separate process cannot be given:
 
-- "SQL dates use the time each run starts" sets the clock and counts how often it is read. C SQLite reads the time itself, once per statement.
-- "the public typed and descriptor APIs agree on binary binds and descriptor ownership" tests the library interface of `pkg/bsqlite`, not the command line.
-- "a full disk prints database or disk is full" needs Blood's simulated disk. The mapping of SQLite's error to that message is part of `error.rs`.
-
-## Differences from Blood
-
-Dialect:
-
-- `hsqlite` accepts some SQL that Blood rejects as unsupported, such as general correlated subqueries, some trigger bodies and some `ALTER TABLE` forms. The checks cover the exclusions listed in Blood's README, not every internal limit.
-- Blood reads a script's time once. SQLite reads it once per statement.
-- `json_each` and `json_tree` number their `id` and `parent` columns differently.
-- Math functions can differ in the last digit. The bundled SQLite is built without them, so `math.rs` registers them.
-- `printf('%.3f', x)` prints zeros after 17 significant digits. Blood prints the exact decimal value.
-- The text `'Inf'` is true as a condition. Blood treats it as false.
-- `group_concat` without an order can list its values in another order when an index is used.
-- FTS5 accepts `OR` and `NOT` queries and auxiliary columns such as `rank`, which Blood refuses.
-
-Errors:
-
-- The category matches in the tested cases, but the byte offset of a syntax error can differ. SQLite reports no position for semantic errors, and these are derived or fall back to 0.
-- Malformed JSON and JSON paths always report offset 0.
-- When a statement has more than one problem, the two engines can report different ones.
-
-`--plan`:
-
-- Blood names the path its executor took, which depends on table contents. `hsqlite` derives the name from SQLite's plan, so it can say `secondary index range` or `hash join` where Blood scans because a table is small or empty.
-
-Files:
-
-- `PRAGMA mmap_size`, `threads` and `bsqlite_fast_paths` only report Blood's values. `cache_size` starts at Blood's 8 MiB for reading and 16 MiB for writing, and takes effect.
-- A read-only script on a WAL database whose `-wal` file is absent or empty opens it as immutable, so that no `-wal` or `-shm` is left behind. Another process that starts writing during such a read is not detected.
-- When a crash left a rollback journal, reading rolls the database back on disk. Blood applies the journal in memory and leaves the files alone.
-- When a crash left a `-wal` without `-shm`, reading creates the `-shm` file and leaves it. Blood reads the log without it.
-- When standard output or standard error is closed at startup, Blood can write its output into the database file and corrupt it. `hsqlite` leaves the database intact and reports `i/o error` if it has output to print.
-- Blood fully checks an existing database before writing. SQLite does not.
+- "SQL dates use the time each run starts" sets the clock and counts how often it is read.
+- "the public typed and descriptor APIs agree on binary binds and descriptor ownership" tests the library interface of `pkg/bsqlite`.
+- "a full disk prints database or disk is full" needs a simulated disk.
 
 ## Verification
 
-- Conformance: 471 cases, 447 pass, 24 known divergences, each with its reason in `conformance/cases/hsqlite.toml`. They are error offsets and precedence, plan names, `json_each` ids and FTS5 `NOT`.
-- Random comparison with Blood: 33 of 1,400 generated scripts differed. The ones inspected were SQL that Blood does not support (most of them), last digits of math functions and `printf`, `group_concat` order, and the text `'Inf'` used as a condition.
-- Integration tests cover file creation, atomic output, locks held by another connection, WAL and crash leftovers, spilling, closed pipes and invalid databases. An ignored test checks that each tool reads the other's files: `HEME_BLOOD_BIN=... cargo nextest run -p heme-sqlite --run-ignored only`.
-- Not verified: Linux. The bundled SQLite needs a cross C compiler, which was not available.
+Compared with the Blood binary and with `sqlite3` 3.54, on macOS ARM64. Output, errors, exit codes and plans are compared, and after every step the bytes of the database, log and journal. Only the random salts of a log, and the checksums that depend on them, are left out.
+
+| Compared | Amount | Differences from Blood |
+|---|---:|---|
+| Conformance cases, live and against the recorded answers | 471 | none |
+| Statements from the engine's own tests in Blood | 17,977 | none |
+| Queries of Blood's own oracle | 66 | none |
+| Random scripts on a file | about 18,000 steps | none |
+| Random scripts where Blood, Heme and `sqlite3` take turns writing one file | 7,217 steps | none |
+| Random scripts in memory | 4,500 | none |
+| Files left behind by a killed process | 440 | none |
+| Locks held by other processes, and damaged or unusual files | 296 | none |
+| Statements on a table with a million rows | 20 | none |
+
+Six mixes of concurrent writers (Blood, Heme, `sqlite3`) lost no change. Of 1,320 random queries, two gave another answer than `sqlite3`; Blood gives the same as Heme for both.
 
 ## Benchmark
 
-This compares C SQLite with Blood's engine. `sqlite3` is the system's build.
-
-Provisional: median of 6 runs and peak RSS on macOS ARM64, with a 1-minute load average above 200 from other work. Do not publish these.
+CPU time, peak RSS and instructions; the shell is the system's `sqlite3` 3.54. macOS ARM64, on a machine with other work. Provisional: do not publish these.
 
 | Workload | sqlite3 | Blood | Heme |
 |---|---|---|---|
-| group-by-scan | 558 ms / 11 MiB | 38 ms / 17 MiB | 392 ms / 13 MiB |
-| dump-300000-rows | 357 ms / 11 MiB | 94 ms / 17 MiB | 125 ms / 15 MiB |
-| indexed-lookups | 88 ms / 11 MiB | 54 ms / 16 MiB | 62 ms / 13 MiB |
-| insert-select-memory | 74 ms / 5 MiB | 106 ms / 36 MiB | 68 ms / 5 MiB |
+| group-by-scan | 258 ms / 12 MiB / 1,324 M | 32 ms / 17 MiB / 411 M | 28 ms / 13 MiB / 377 M |
+| dump-300000-rows | 171 ms / 12 MiB / 2,422 M | 62 ms / 17 MiB / 883 M | 58 ms / 13 MiB / 804 M |
+| indexed-lookups | 51 ms / 12 MiB / 269 M | 41 ms / 16 MiB / 352 M | 37 ms / 12 MiB / 307 M |
+| insert-select-memory | 43 ms / 5 MiB / 481 M | 84 ms / 36 MiB / 1,338 M | 74 ms / 38 MiB / 1,180 M |
+
+Over 75 workloads (reads, writes, WAL, FTS5, window functions, JSON, long text; median of 5 runs), the geometric mean relative to Blood is 0.86 for CPU time, 0.85 for instructions and 0.79 for peak RSS. The answers are the same. Heme is not better everywhere:
+
+- Up to 6% more instructions: `printf`, `group_concat`, `GLOB` and sorting of long text.
+- Up to 13% more memory: `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and subqueries that look up many rows.
+
+A script that repeats a statement does not grow. Peak memory footprint in MB, for one statement and for 64:
+
+| Statement | Blood | Heme | Heme without `heme-alloc` |
+|---|---|---|---|
+| `IN (SELECT ...)` | 34, 38 | 39, 52 | 31, 477 |
+| Join | 28, 32 | 23, 28 | 17, 456 |
+| `UNION` | 45, 46 | 49, 51 | 39, 511 |
+| `ORDER BY` | 24, 28 | 17, 22 | 15, 280 |
+| Window function | 36, 44 | 33, 52 | 32, 301 |

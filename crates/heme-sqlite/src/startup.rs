@@ -40,3 +40,19 @@ pub fn stdout() -> std::io::Result<std::fs::File> {
     let fd = std::io::stdout().as_fd().try_clone_to_owned()?;
     Ok(std::fs::File::from(fd))
 }
+
+/// Makes writes to a standard output that was closed at startup fail. The Rust runtime reopened it
+/// on `/dev/null` for writing, and the engine writes to the descriptor itself.
+pub fn refuse_closed_stdout() {
+    if check(1).is_ok() {
+        return;
+    }
+    // SAFETY: the path is NUL-terminated, and descriptor 1 is replaced before anything uses it.
+    unsafe {
+        let fd = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
+        if fd >= 0 {
+            libc::dup2(fd, 1);
+            libc::close(fd);
+        }
+    }
+}

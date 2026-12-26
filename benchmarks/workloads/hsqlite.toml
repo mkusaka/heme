@@ -1,10 +1,16 @@
-# hsqlite runs the bundled C SQLite, so these compare C SQLite with Blood's engine and with the
-# system's sqlite3. They do not measure a Rust database engine.
+# Some vendors' sqlite3 creates databases that Blood and Heme cannot write; the first two commands
+# choose the standard format. Not every sqlite3 has FTS5, so that index is made by the workload.
 setup = '''
-sqlite3 a.db "CREATE TABLE t(id INTEGER PRIMARY KEY, k INT, name TEXT, score REAL);
+sqlite3 -cmd '.dbconfig legacy_file_format off' -cmd 'PRAGMA auto_vacuum=0;' a.db "CREATE TABLE t(id INTEGER PRIMARY KEY, k INT, name TEXT, score REAL);
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000)
 INSERT INTO t SELECT i, i * 7919 % 1000, 'name-' || (i * 31 % 5000), i / 7.0 FROM n;
-CREATE INDEX t_k ON t(k);"
+CREATE INDEX t_k ON t(k);
+CREATE TABLE u(id INTEGER PRIMARY KEY, tk INT, v INT);
+INSERT INTO u SELECT id, id * 6007 % 300000 + 1, id * 13 % 977 FROM t WHERE id <= 100000;
+CREATE TABLE doc(id INTEGER PRIMARY KEY, body TEXT);
+INSERT INTO doc SELECT id, replace(hex(zeroblob(4000)), '0', char(97 + id % 23)) || 'needle' || id || replace(hex(zeroblob(4000)), '0', 'Qr ') FROM t WHERE id <= 1000;"
+cp a.db w.db
+sqlite3 w.db 'PRAGMA journal_mode=WAL'
 '''
 
 [[workload]]
@@ -30,3 +36,74 @@ SELECT count(*), max(b), sum(a) FROM t"""]
 original = ["sqlite3", "-batch", "-separator", "\t", ":memory:", """CREATE TABLE d(x); INSERT INTO d VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9);
 CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT); INSERT INTO t SELECT p.x*10000+q.x*1000+r.x*100+s.x*10+u.x, 'value '||p.x||q.x FROM d p, d q, d r, d s, d u;
 SELECT count(*), max(b), sum(a) FROM t"""]
+
+[[workload]]
+name = "join-rowid"
+args = ["a.db", "SELECT count(*), sum(t.k), max(t.name) FROM u JOIN t ON t.id = u.tk"]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", "SELECT count(*), sum(t.k), max(t.name) FROM u JOIN t ON t.id = u.tk"]
+
+[[workload]]
+name = "window-row-number"
+args = ["a.db", "SELECT max(r) FROM (SELECT row_number() OVER (PARTITION BY k ORDER BY score) r FROM t)"]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", "SELECT max(r) FROM (SELECT row_number() OVER (PARTITION BY k ORDER BY score) r FROM t)"]
+
+[[workload]]
+name = "union-except"
+args = ["a.db", "SELECT count(*) FROM (SELECT k FROM t UNION SELECT v FROM u EXCEPT SELECT k FROM t WHERE k < 50)"]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", "SELECT count(*) FROM (SELECT k FROM t UNION SELECT v FROM u EXCEPT SELECT k FROM t WHERE k < 50)"]
+
+[[workload]]
+name = "long-text-functions"
+args = ["a.db", "SELECT sum(length(upper(body))), sum(instr(body, 'needle')), sum(length(replace(body, 'Qr', 'x'))), sum(body LIKE '%needle1%') FROM doc"]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", "SELECT sum(length(upper(body))), sum(instr(body, 'needle')), sum(length(replace(body, 'Qr', 'x'))), sum(body LIKE '%needle1%') FROM doc"]
+
+[[workload]]
+name = "fts5-build-and-match"
+args = [":memory:", """CREATE TABLE d(x); INSERT INTO d VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9);
+CREATE VIRTUAL TABLE f USING fts5(body); INSERT INTO f SELECT 'alpha'||p.x||q.x||' the quick brown fox jumps over lazy dogs beta'||r.x||s.x||' gamma'||(p.x*7+s.x) FROM d p, d q, d r, d s;
+SELECT count(*) FROM f WHERE f MATCH 'quick AND gamma1*'; SELECT count(*) FROM f WHERE f MATCH '\"brown fox\" AND beta17'"""]
+original = ["sqlite3", "-batch", "-separator", "\t", ":memory:", """CREATE TABLE d(x); INSERT INTO d VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9);
+CREATE VIRTUAL TABLE f USING fts5(body); INSERT INTO f SELECT 'alpha'||p.x||q.x||' the quick brown fox jumps over lazy dogs beta'||r.x||s.x||' gamma'||(p.x*7+s.x) FROM d p, d q, d r, d s;
+SELECT count(*) FROM f WHERE f MATCH 'quick AND gamma1*'; SELECT count(*) FROM f WHERE f MATCH '\"brown fox\" AND beta17'"""]
+
+# Every run changes all rows again; the amount of work stays the same.
+[[workload]]
+name = "wal-update-all"
+args = ["w.db", "UPDATE t SET score = score + 1.0"]
+original = ["sqlite3", "-batch", "-separator", "\t", "w.db", "UPDATE t SET score = score + 1.0"]
+
+# Peak memory must not grow with the number of statements.
+[[workload]]
+name = "repeated-join"
+args = ["a.db", """SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000"""]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", """SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000;
+SELECT count(*) FROM t JOIN u ON u.v = t.k WHERE t.id <= 3000"""]

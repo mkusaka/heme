@@ -114,6 +114,9 @@ def main():
                 ref = outs["blood"]
                 bad = [k for k, (rc, out) in outs.items() if mode != "none" and
                        (rc, normalize(out, mode)) != (ref[0], normalize(ref[1], mode))]
+                # 1 is a result for tools such as diff and grep. Anything higher means that the work was not done.
+                if ref[0] > 1 and not w.get("exit"):
+                    bad = [f"exit code {ref[0]}"]
                 if bad == ["original"]:
                     # Versions of the original differ, for example in how sqlite3 prints reals. Heme must match Blood.
                     row["original_differs"] = version(cmds.pop("original")[0])

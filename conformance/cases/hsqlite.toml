@@ -530,7 +530,6 @@ args = ["--header", "--plan", ":memory:", "SELECT (1,2)=(1,2)"]
 [[case]]
 name = "sql: select-1-2-1-2-3"
 args = ["--header", "--plan", ":memory:", "SELECT (1,2)=(1,2,3)"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: select-1-like-a-escape-bc"
@@ -595,12 +594,10 @@ args = ["--header", "--plan", ":memory:", "SELECT [a"]
 [[case]]
 name = "sql: select-raise-abort-x"
 args = ["--header", "--plan", ":memory:", "SELECT raise(abort,'x')"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: select-json"
 args = ["--header", "--plan", ":memory:", "SELECT json('{')"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: select-json-extract-a-1-a"
@@ -617,7 +614,6 @@ args = ["--header", "--plan", ":memory:", "SELECT json_pretty('{}')"]
 [[case]]
 name = "sql: select-from-json-each-1-2"
 args = ["--header", "--plan", ":memory:", "SELECT * FROM json_each('[1,2]')"]
-divergence = "Blood numbers json_each ids by element, SQLite by offset in its binary JSON"
 
 [[case]]
 name = "sql: select-value-from-json-tree-1-2"
@@ -710,7 +706,6 @@ args = ["--header", "--plan", ":memory:", "SELECT row_number() OVER (ORDER BY 1)
 [[case]]
 name = "sql: select-ntile-0-over"
 args = ["--header", "--plan", ":memory:", "SELECT ntile(0) OVER ()"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: select-1-order-by-2"
@@ -1131,7 +1126,6 @@ args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i O
 [[case]]
 name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-a-from-t-order-by-a"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT a FROM t ORDER BY a"]
-divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
 
 [[case]]
 name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-count-from-t-where-a-1"
@@ -1156,12 +1150,10 @@ args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT * FROM t 
 [[case]]
 name = "sql: create-table-t-a-b-select-from-t-x-join-t-y-on-x-a-y-a"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT * FROM t x JOIN t y ON x.a=y.a"]
-divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
 
 [[case]]
 name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-from-t-x-join-t-y-on-x"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT * FROM t x JOIN t y ON x.a=y.a"]
-divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
 
 [[case]]
 name = "sql: create-table-t-a-b-select-from-t-limit-0"
@@ -1294,7 +1286,6 @@ args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VA
 [[case]]
 name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-2"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT x.b, y.b FROM t x LEFT JOIN t y ON x.a = y.a + 1"]
-divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
 
 [[case]]
 name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-3"
@@ -1303,7 +1294,6 @@ args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VA
 [[case]]
 name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-4"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT x.b, y.b FROM t x JOIN t y ON x.rowid = y.rowid"]
-divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
 
 [[case]]
 name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-5"
@@ -1424,7 +1414,6 @@ args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALU
 [[case]]
 name = "sql: create-virtual-table-f-using-fts5-x-y-insert-into-f-values-alpha-beta"
 args = ["--header", "--plan", ":memory:", "CREATE VIRTUAL TABLE f USING fts5(x, y); INSERT INTO f VALUES('alpha beta','one'),('beta gamma','two'); SELECT y FROM f WHERE f MATCH 'beta NOT gamma'"]
-divergence = "Blood's FTS5 does not support NOT; SQLite's does"
 
 [[case]]
 name = "sql: create-virtual-table-f-using-fts5-x-prefix-2"
@@ -1453,7 +1442,6 @@ args = ["--header", "--plan", ":memory:", "SELECT json_patch('{\"a\":1,\"b\":2}'
 [[case]]
 name = "sql: select-json-object-a"
 args = ["--header", "--plan", ":memory:", "SELECT json_object('a')"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: select-date-2024-01-31-1-month-time-12-00-1-hour-strftime-s-2000-01-01"
@@ -1570,7 +1558,6 @@ args = ["--header", "--plan", ":memory:", "SELECT 1)"]
 [[case]]
 name = "sql: select-1-from-select-1"
 args = ["--header", "--plan", ":memory:", "SELECT 1 FROM (SELECT 1"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: select-unterminated"
@@ -1619,17 +1606,14 @@ args = ["--header", "--plan", ":memory:", "SELECT DISTINCT"]
 [[case]]
 name = "sql: update-t"
 args = ["--header", "--plan", ":memory:", "UPDATE t"]
-divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
 
 [[case]]
 name = "sql: update-t-set"
 args = ["--header", "--plan", ":memory:", "UPDATE t SET"]
-divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
 
 [[case]]
 name = "sql: update-t-set-a"
 args = ["--header", "--plan", ":memory:", "UPDATE t SET a"]
-divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
 
 [[case]]
 name = "sql: delete-t"
@@ -1650,17 +1634,14 @@ args = ["--header", "--plan", ":memory:", "INSERT INTO t"]
 [[case]]
 name = "sql: insert-into-t-values"
 args = ["--header", "--plan", ":memory:", "INSERT INTO t VALUES"]
-divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
 
 [[case]]
 name = "sql: insert-into-t-values-2"
 args = ["--header", "--plan", ":memory:", "INSERT INTO t VALUES("]
-divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
 
 [[case]]
 name = "sql: insert-into-t-values-1"
 args = ["--header", "--plan", ":memory:", "INSERT INTO t VALUES(1"]
-divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
 
 [[case]]
 name = "sql: create-index-i"
@@ -1677,7 +1658,6 @@ args = ["--header", "--plan", ":memory:", "CREATE VIEW v"]
 [[case]]
 name = "sql: create-view-v-as"
 args = ["--header", "--plan", ":memory:", "CREATE VIEW v AS"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: create-trigger-g"
@@ -1702,7 +1682,6 @@ args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a, CHECK (b > 1))"]
 [[case]]
 name = "sql: create-table-t-a-unique-b"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a, UNIQUE (b))"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: create-table-t-a-foreign-key-b-references-u-x"
@@ -1719,17 +1698,14 @@ args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALU
 [[case]]
 name = "sql: create-table-t-a-alter-table-t-add-column-a"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); ALTER TABLE t ADD COLUMN a"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: create-table-t-a-alter-table-t-drop-column-a"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); ALTER TABLE t DROP COLUMN a"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: create-table-t-a-unique-b-alter-table-t-drop-column-a"
 args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE, b); ALTER TABLE t DROP COLUMN a"]
-divergence = "SQLite reports this error without a position, or at another token"
 
 [[case]]
 name = "sql: create-table-t-a-create-table-u-a-alter-table-t-rename-to-u"

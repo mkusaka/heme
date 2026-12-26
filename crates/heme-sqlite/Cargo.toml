@@ -1,6 +1,6 @@
 [package]
 name = "heme-sqlite"
-description = "Rust port of Blood's bsqlite command line, on the bundled SQLite engine"
+description = "Rust port of Blood's bsqlite, a SQLite command line on its own engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,9 +12,13 @@ name = "hsqlite"
 path = "src/main.rs"
 
 [dependencies]
+heme-alloc = { path = "../heme-alloc", version = "0.1.0" }
+heme-sqlite-engine = { path = "../heme-sqlite-engine", version = "0.1.0" }
 libc = "0.2"
-# `bundled` compiles SQLite itself, so building this crate needs a C compiler.
-rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "hooks"] }
+
+[dev-dependencies]
+# C SQLite as the other process in tests of locks and leftover files. Only tests need a C compiler.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 tempfile = "3"
 
 [lints]

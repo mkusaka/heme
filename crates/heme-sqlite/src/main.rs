@@ -1,19 +1,15 @@
 //! hsqlite: a Rust port of Blood's bsqlite command line. It runs one SQL script against a SQLite
-//! database. Unlike Blood, the engine is the bundled C SQLite, not a port.
-mod admit;
-mod engine;
-mod error;
-mod lex;
-mod math;
-mod output;
-mod plan;
-mod pragma;
+//! database, with the engine in `heme-sqlite-engine`.
 mod startup;
 
-use crate::error::Error;
+use heme_sqlite_engine::{Error, Plan, error_text, execute_script_stdio, plan_text};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::process::ExitCode;
+
+/// Queries build many large vectors, whose memory has to be used again. See the crate.
+#[global_allocator]
+static HEAP: heme_alloc::Heap = heme_alloc::Heap;
 
 const VERSION: &str = concat!("hsqlite ", env!("CARGO_PKG_VERSION"), "\n");
 const USAGE: &str = "Usage: hsqlite [OPTIONS] <DB> [SQL]";
@@ -258,12 +254,13 @@ fn script(operand: Option<String>) -> Result<Option<String>, Error> {
     let sql = match operand {
         Some(s) => s,
         None => {
-            startup::check(0)?;
+            startup::check(0).map_err(|_| Error::Io)?;
             let mut b = vec![];
             std::io::stdin()
                 .lock()
                 .take(MAX_STDIN + 1)
-                .read_to_end(&mut b)?;
+                .read_to_end(&mut b)
+                .map_err(|_| Error::Io)?;
             if b.len() as u64 > MAX_STDIN {
                 return Err(Error::Io);
             }
@@ -276,21 +273,31 @@ fn script(operand: Option<String>) -> Result<Option<String>, Error> {
     Ok(Some(sql).filter(|s| !s.contains('\0')))
 }
 
+/// Where answers over 64 KiB wait: `TMPDIR`, or `/tmp` without it.
+fn temp_dir() -> String {
+    let dir = std::env::var("TMPDIR").unwrap_or_default();
+    match dir.trim_end_matches('/') {
+        "" if dir.is_empty() => "/tmp".into(),
+        "" => "/".into(),
+        d => d.into(),
+    }
+}
+
 fn run(c: Cli) -> Result<u8, Error> {
     let Some(sql) = script(c.sql)? else {
-        eprintln!("hsqlite: {}", Error::Usage);
+        eprintln!("hsqlite: {}", error_text(Error::Usage));
         return Ok(2);
     };
-    if let Some(p) = engine::run(&c.db, &sql, c.header, c.plan)? {
-        eprintln!("plan: {p}");
+    let res = execute_script_stdio(&c.db, &sql, c.header, &temp_dir())?;
+    // A script without statements never ran and has no plan.
+    if c.plan && (res.ran || !matches!(res.plan, Plan::NoTable)) {
+        eprintln!("plan: {}", plan_text(res.plan));
     }
     Ok(0)
 }
 
 fn main() -> ExitCode {
-    // SAFETY: called before any other thread exists and before SQLite reads the environment.
-    // Blood's engine has no time zone: its 'localtime' is UTC.
-    unsafe { std::env::set_var("TZ", "UTC0") };
+    startup::refuse_closed_stdout();
     let parsed = words().map_err(Stop::Error).and_then(|w| parse(&w));
     let code = match parsed {
         Err(Stop::Error(m)) => {
@@ -305,7 +312,7 @@ fn main() -> ExitCode {
             Ok(code) => code,
             Err(Error::BrokenPipe) => 0,
             Err(e) => {
-                eprintln!("hsqlite: {e}");
+                eprintln!("hsqlite: {}", error_text(e));
                 1
             }
         },

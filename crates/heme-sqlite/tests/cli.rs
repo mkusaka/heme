@@ -187,7 +187,11 @@ fn locks_are_reported_without_waiting() {
         go(d, &["a.db", "INSERT INTO t VALUES(3)"]),
         err("database is locked")
     );
-    assert_eq!(go(d, &["a.db", "SELECT count(*) FROM t"]), ok("1\n"));
+    // Without a log, a pending writer also keeps readers out.
+    assert_eq!(
+        go(d, &["a.db", "SELECT count(*) FROM t"]),
+        err("database is locked")
+    );
     assert!(start.elapsed().as_secs() < 5);
     other.execute_batch("COMMIT").unwrap();
     assert_eq!(go(d, &["a.db", "SELECT count(*) FROM t"]), ok("2\n"));
