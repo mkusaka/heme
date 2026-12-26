@@ -172,14 +172,57 @@ pub fn close(fd: std::os::fd::OwnedFd) -> Result<(), i32> {
     result
 }
 
-/// The path without links, dots and doubled slashes.
-pub fn resolve(path: String) -> Result<Vec<u8>, i32> {
+/// How many links one path may lead through.
+const MAX_LINKS: usize = 40;
+
+/// The path without links, dots and doubled slashes. As in btoml, every link on the way has to
+/// hold UTF-8, even one that the result does not show. Whether the result exists is not checked.
+pub fn resolve(path: &str) -> Result<Vec<u8>, i32> {
     use std::os::unix::ffi::OsStringExt;
     #[cfg(test)]
     world::before_resolve();
-    let real = std::fs::canonicalize(path);
-    let real = real.map_err(|e| e.raw_os_error().unwrap_or(libc::EINVAL))?;
-    Ok(real.into_os_string().into_vec())
+    let code = |e: std::io::Error| e.raw_os_error().unwrap_or(libc::EINVAL);
+    let text = |p: std::path::PathBuf| {
+        let text = String::from_utf8(p.into_os_string().into_vec());
+        text.map_err(|_| libc::EINVAL)
+    };
+    let mut full = path.to_string();
+    if !path.starts_with('/') {
+        full = format!("{}/{path}", text(std::env::current_dir().map_err(code)?)?);
+    }
+    // What is left to walk, the next part last.
+    let mut queue: Vec<String> = full.split('/').rev().map(String::from).collect();
+    let mut done: Vec<String> = Vec::new();
+    let mut links = 0;
+    while let Some(part) = queue.pop() {
+        match &*part {
+            "" | "." => continue,
+            ".." => {
+                done.pop();
+                continue;
+            }
+            _ => done.push(part),
+        }
+        let link = match std::fs::read_link(format!("/{}", done.join("/"))) {
+            Ok(link) => text(link)?,
+            Err(e) => match code(e) {
+                // Not a link, or missing.
+                libc::EINVAL | libc::ENOENT => continue,
+                other => return Err(other),
+            },
+        };
+        links += 1;
+        if links > MAX_LINKS {
+            return Err(libc::ELOOP);
+        }
+        if link.starts_with('/') {
+            done.clear();
+        } else {
+            done.pop();
+        }
+        queue.extend(link.split('/').rev().map(String::from));
+    }
+    Ok(format!("/{}", done.join("/")).into_bytes())
 }
 
 /// Everything left to read. `hint` is the expected size.
@@ -241,5 +284,52 @@ impl Drop for Map {
     fn drop(&mut self) {
         // SAFETY: this is the mapping made in `new`, and nothing borrows it any more.
         unsafe { libc::munmap(self.start.as_ptr().cast(), self.len) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn links_are_followed_only_while_they_hold_utf_8() {
+        let dir = tempfile::tempdir().unwrap();
+        // The directory may itself be behind a link, as on macOS.
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let at = |name: &str| {
+            dir.path()
+                .join(name)
+                .into_os_string()
+                .into_string()
+                .unwrap()
+        };
+        let resolved = |name: &str| resolve(&at(name));
+        std::fs::create_dir(at("sub")).unwrap();
+        std::fs::write(at("sub/real"), "").unwrap();
+        symlink("sub/../sub//./real", at("one")).unwrap();
+        symlink(at("one"), at("two")).unwrap();
+        symlink("sub", at("dir")).unwrap();
+        symlink("loop", at("loop")).unwrap();
+        let real = root.join("sub/real");
+        for name in ["one", "two", "dir/real", "dir/../two"] {
+            assert_eq!(resolved(name).unwrap(), real.as_os_str().as_bytes());
+        }
+        assert_eq!(resolved("loop"), Err(libc::ELOOP));
+
+        // Some systems refuse to make such a link.
+        let odd = OsStr::from_bytes(b"target-\xff");
+        if symlink(odd, at("raw")).is_ok() {
+            symlink("raw", at("chain")).unwrap();
+            assert_eq!(resolved("raw"), Err(libc::EINVAL));
+            assert_eq!(resolved("chain"), Err(libc::EINVAL));
+            // The name that is not UTF-8 is gone from the result.
+            symlink(OsStr::from_bytes(b"\xff/../sub/real"), at("back")).unwrap();
+            assert_eq!(resolved("back"), Err(libc::EINVAL));
+        } else {
+            eprintln!("no links with other names here");
+        }
     }
 }

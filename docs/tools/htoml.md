@@ -31,7 +31,8 @@ values by path, and edits and formats documents without losing comments.
 - A time without seconds (TOML 1.1) gets `:00` in JSON.
 - Infinities and NaN are strings in plain JSON. `1e400` is accepted and becomes `"inf"`.
 - `a.0` and `a[0]` both index arrays, but only `a[-1]` counts from the end, and `a.0` also names a key.
-- `-i` follows links and keeps the permission bits. `-o` replaces a link, and creates new files with mode 0600.
+- `-i` follows links and keeps the permission bits. A link whose name or text is not UTF-8 is refused.
+  `-o` replaces a link, and creates new files with mode 0600.
 - `--set` and `--del` apply in the order given, but malformed paths are reported by option: first all `--set`,
   then `--set-str`, then `--del`.
 
@@ -90,7 +91,7 @@ Parts of ported tests that are left out or differ:
 - The getters of `Value` (`get_str` and others) are library API. They are in `tests/mod.rs`, for the tests that read
   values with them.
 - An argument cannot hold a zero byte. That case calls the function behind `-i`.
-- Names that are not UTF-8 are only created on Linux, as in Blood. These parts have not been run.
+- Names that are not UTF-8 are only created on Linux, as in Blood.
 
 ## Verification
 

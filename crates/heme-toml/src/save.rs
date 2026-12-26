@@ -98,7 +98,7 @@ fn place(path: &[u8], want: Id) -> Outcome<Place> {
     let linked = kind(&st) == libc::S_IFLNK;
     let mut path = path.to_vec();
     if linked {
-        let text = String::from_utf8(path).map_err(|_| libc::EINVAL)?;
+        let text = std::str::from_utf8(&path).map_err(|_| libc::EINVAL)?;
         path = sys::resolve(text)?;
         st = sys::stat(&path, false)?;
     }
