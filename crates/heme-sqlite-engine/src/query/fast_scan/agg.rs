@@ -1887,7 +1887,7 @@ pub fn fast_agg_collect_with_key(
 ) -> Result<Option<Buckets>, Error> {
     let mut buckets = new_buckets_with_key(hash_key);
     let mut hits = if matches!(plan.mode, FastAggMode::Grouped(_)) {
-        vec![GsEntry::Empty; (1 << GS_CACHE_BITS) as usize]
+        vec![GsEntry::Empty; (1u64 << GS_CACHE_BITS) as usize]
     } else {
         Vec::new()
     };

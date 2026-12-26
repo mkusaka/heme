@@ -4,6 +4,8 @@
 //! stores take a slice plus an offset, and file calls take a raw descriptor.
 
 pub mod bytes;
+mod find;
+mod fixed;
 pub mod fs;
 #[cfg(test)]
 pub mod layers;

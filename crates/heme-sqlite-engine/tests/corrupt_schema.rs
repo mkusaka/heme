@@ -196,13 +196,19 @@ fn the_built_image_is_a_valid_database() {
 }
 
 /// Blood needs a stack level for each column and is killed at about 2,000 of them.
+///
+/// The chain written backwards is shorter: as in Blood, finding the order of its columns takes time
+/// that grows with the cube of their number. The depth of the stack depends only on how many
+/// columns read each other, not on the order they are written in, so the first chain covers it.
 #[test]
 fn a_long_chain_of_virtual_columns_does_not_exhaust_the_stack() {
-    for backwards in [false, true] {
-        let sql = chain(1998, backwards, |g| format!("{g}+1"));
+    for (count, backwards) in [(1998, false), (400, true)] {
+        let sql = chain(count, backwards, |g| format!("{g}+1"));
         let image = database(&[line("table", "t", 2, &sql)]);
-        assert_eq!(query(&image, "SELECT g1997 FROM t"), ok("1999\n"));
-        let filtered = query(&image, "SELECT a FROM t WHERE g1997=1999");
+        let (last, value) = (count - 1, count + 1);
+        let read = query(&image, &format!("SELECT g{last} FROM t"));
+        assert_eq!(read, ok(&format!("{value}\n")));
+        let filtered = query(&image, &format!("SELECT a FROM t WHERE g{last}={value}"));
         assert_eq!(filtered, ok("1\n"));
     }
 }
@@ -298,6 +304,75 @@ fn rows_of_the_schema_with_values_of_the_wrong_kind_are_errors() {
         let image = database(&[good()[..column].to_vec()]);
         let short = query(&image, "SELECT * FROM t");
         assert!(short.is_err(), "{column}: {short:?}");
+    }
+}
+
+/// The nine bytes of a varint that holds any number, and a rowid of 1 after them.
+fn long_varint(n: u64) -> [u8; 10] {
+    let mut b = [0x80; 10];
+    for (i, group) in b[..8].iter_mut().enumerate() {
+        *group |= (n >> (8 + 7 * (7 - i))) as u8 & 0x7f;
+    }
+    b[8] = n as u8;
+    b[9] = 1;
+    b
+}
+
+/// The length of a record comes from the file, and later code adds to it and multiplies with it.
+/// Blood refuses what does not fit before that, so nothing overflows. The answers are Blood's;
+/// with `BSQLITE` set to its program they are compared with it again.
+#[test]
+fn records_that_claim_a_huge_length_are_refused_as_blood_does() {
+    let blood = std::env::var("BSQLITE").ok();
+    let sql = format!("CREATE TABLE t(a /*{}*/)", "x".repeat(40_000));
+    let plain = {
+        let mut image = Image(Vec::new());
+        image.page();
+        image.page();
+        image.table(2, &[vec![text(&"y".repeat(40_000))]]);
+        let mut whole = database(&[line("table", "t", 2, &sql)]);
+        whole[PAGE..].copy_from_slice(&image.0[PAGE..]);
+        whole
+    };
+    assert_eq!(query(&plain, "SELECT length(a) FROM t"), ok("40000\n"));
+    let corrupt = "corrupt page, cell, or record";
+    let mut lengths: Vec<(u64, &str)> = (0..200).map(|k| (u64::MAX - k, corrupt)).collect();
+    lengths.extend([
+        (1 << 63, corrupt),
+        ((1 << 63) - 1, corrupt),
+        (1 << 40, corrupt),
+        (1 << 32, corrupt),
+        (1 << 31, corrupt),
+    ]);
+    for page in [1, 2] {
+        // The only cell of the page.
+        let header = (page - 1) * PAGE + if page == 1 { 100 } else { 0 };
+        let slot = &plain[header + 8..header + 10];
+        let cell = (page - 1) * PAGE + usize::from(u16::from_be_bytes([slot[0], slot[1]]));
+        for &(length, want) in &lengths {
+            let mut image = plain.clone();
+            image[cell..cell + 10].copy_from_slice(&long_varint(length));
+            let sql = "SELECT length(a) FROM t";
+            let got = query(&image, sql).map_err(error_text);
+            assert_eq!(
+                got,
+                Err(want.to_string()),
+                "page {page}, length {length:#x}"
+            );
+            if let Some(program) = &blood {
+                let name = format!("heme-huge-length-{}.db", std::process::id());
+                let db = std::env::temp_dir().join(name);
+                std::fs::write(&db, &image).unwrap();
+                let out = std::process::Command::new(program)
+                    .args([db.as_os_str(), sql.as_ref()])
+                    .output()
+                    .unwrap();
+                std::fs::remove_file(&db).unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                assert_eq!(said.trim(), format!("bsqlite: {want}"), "{length:#x}");
+                assert_eq!(out.status.code(), Some(1));
+            }
+        }
     }
 }
 

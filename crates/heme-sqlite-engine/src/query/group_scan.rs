@@ -621,7 +621,7 @@ pub fn group_collect_with_key(
     let is_multi_key = buckets.key_only == KEY_ONLY_MULTI;
     let use_hits = plan.use_hits;
     let mut hits = if use_hits {
-        vec![GsEntry::Empty; (1 << GS_CACHE_BITS) as usize]
+        vec![GsEntry::Empty; (1u64 << GS_CACHE_BITS) as usize]
     } else {
         Vec::new()
     };

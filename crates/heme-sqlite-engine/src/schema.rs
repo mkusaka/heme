@@ -1290,9 +1290,7 @@ pub fn assemble_upto(
     upto: u64,
     out: &mut Bytes,
 ) -> Result<(), Error> {
-    // Lengths come from the file, so nothing is added or multiplied before it is known to fit.
-    let reachable = reachable_pages(p).checked_mul(usable(p));
-    if local > total || upto > total || reachable.is_none_or(|most| total > most) {
+    if local > total || upto > total || total > reachable_pages(p) * usable(p) {
         return Err(Error::Corrupt);
     }
     if !span_ok(page, payload_off, local) {
@@ -1390,11 +1388,7 @@ pub fn collect_physical(
             if with_ids {
                 ids.push(cell.rowid);
             }
-            size = cell
-                .total
-                .checked_add(128)
-                .and_then(|n| size.checked_add(n))
-                .ok_or(Error::Unsupported)?;
+            size += cell.total + 128;
             if size > MAX_BUFFERED_RECORD {
                 return Err(Error::Unsupported);
             }

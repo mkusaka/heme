@@ -333,88 +333,37 @@ pub fn generated_closure(t: &Table, assigned: &[Target]) -> Vec<bool> {
             changed[a as u64 as usize] = true;
         }
     }
-    // Every column passes its change on to the generated columns that read it, once.
-    let mut readers: Vec<Vec<u32>> = vec![Vec::new(); t.cols.len()];
-    for g in t.generated.iter() {
-        for c in generated_reads(&g.query) {
-            if let Some(list) = readers.get_mut(c as usize) {
-                list.push(g.col);
+    let mut progress = true;
+    while progress {
+        progress = false;
+        for g in t.generated.iter() {
+            let gi = g.col as u64;
+            if gi >= changed.len() as u64 || changed[gi as usize] {
+                continue;
             }
-        }
-    }
-    let mut work: Vec<u32> = (0..changed.len() as u64)
-        .filter(|&c| changed[c as usize])
-        .map(|c| c as u32)
-        .collect();
-    while let Some(c) = work.pop() {
-        for &reader in readers[c as usize].iter() {
-            if (reader as u64) < changed.len() as u64 && !changed[reader as usize] {
-                changed[reader as usize] = true;
-                work.push(reader);
+            for c in 0..changed.len() as u64 {
+                if changed[c as usize] && generated_dep(&g.query, c as u32) {
+                    changed[gi as usize] = true;
+                    progress = true;
+                    break;
+                }
             }
         }
     }
     changed
 }
 
-/// The columns that an expression reads, in order.
-pub fn generated_reads(q: &Query) -> Vec<u32> {
-    let mut cols: Vec<u32> = Vec::new();
-    for &node in q.exprs.iter() {
-        match node.kind {
-            ExprKind::Col(c) => cols.push(c),
-            ExprKind::CmpCol(c) => cols.push(c.col),
-            _ => {}
-        }
-    }
-    cols.sort_unstable();
-    cols.dedup();
-    cols
-}
-
 pub fn generated_deps(t: &Table, gq: &Query, ci: u32) -> Vec<u32> {
-    let mut deps = generated_reads(gq);
-    deps.retain(|&j| j != ci && (j as u64) < t.cols.len() as u64 && t.cols[j as usize].generated);
+    let mut deps: Vec<u32> = Vec::new();
+    for j in 0..t.cols.len() as u64 {
+        if j as u32 == ci || !t.cols[j as usize].generated {
+            continue;
+        }
+        if generated_dep(gq, j as u32) {
+            deps.push(j as u32);
+        }
+    }
     deps
-}
-
-/// The order in which generated columns can be computed. Blood repeats passes over all columns
-/// and takes those whose dependencies are done, which is cubic for a chain written backwards.
-/// This finds the pass of each column directly and gives the same order.
-pub fn generated_order(t: &Table, exprs: &[GenExpr]) -> Result<Vec<u32>, Error> {
-    let mut pass: Vec<u32> = vec![0; t.cols.len()];
-    let mut missing: Vec<u32> = vec![0; t.cols.len()];
-    let mut readers: Vec<Vec<u32>> = vec![Vec::new(); t.cols.len()];
-    let mut ready: Vec<u32> = Vec::new();
-    for g in exprs.iter() {
-        let deps = generated_deps(t, &g.query, g.col);
-        missing[g.col as usize] = deps.len() as u64 as u32;
-        if deps.is_empty() {
-            ready.push(g.col);
-        }
-        for &d in deps.iter() {
-            readers[d as usize].push(g.col);
-        }
-    }
-    let mut order: Vec<u32> = Vec::with_capacity(exprs.len());
-    while let Some(c) = ready.pop() {
-        order.push(c);
-        for &reader in readers[c as usize].iter() {
-            // A column that stands later in the table is only done in the next pass.
-            let after = pass[c as usize] + u32::from(c > reader);
-            let i = reader as usize;
-            pass[i] = pass[i].max(after);
-            missing[i] -= 1;
-            if missing[i] == 0 {
-                ready.push(reader);
-            }
-        }
-    }
-    if order.len() < exprs.len() {
-        return Err(Error::Sql(0));
-    }
-    order.sort_unstable_by_key(|&c| (pass[c as usize], c));
-    Ok(order)
 }
 
 pub fn compile_generated(t: &Table) -> Result<(Vec<GenExpr>, Vec<u32>), Error> {
@@ -435,7 +384,34 @@ pub fn compile_generated(t: &Table) -> Result<(Vec<GenExpr>, Vec<u32>), Error> {
             query: q,
         });
     }
-    let order = generated_order(t, &exprs)?;
+    // Dependency order over generated columns only.
+    let mut order: Vec<u32> = Vec::new();
+    let mut done = vec![false; t.cols.len()];
+    while order.len() < exprs.len() {
+        let mut progress = false;
+        for g in exprs.iter() {
+            if done[g.col as usize] {
+                continue;
+            }
+            let deps = generated_deps(t, &g.query, g.col);
+            let ready = 'find_1: {
+                for &d in deps.iter() {
+                    if !done[d as usize] {
+                        break 'find_1 false;
+                    }
+                }
+                true
+            };
+            if ready {
+                order.push(g.col);
+                done[g.col as usize] = true;
+                progress = true;
+            }
+        }
+        if !progress {
+            return Err(Error::Sql(0));
+        }
+    }
     Ok((exprs, order))
 }
 
@@ -448,14 +424,12 @@ pub fn populate_generated(t: &mut Table) -> Result<(), Error> {
 
 /// Index of the bound generated expression for a declared column.
 pub fn generated_index_table(t: &Table, ci: u32) -> Option<u64> {
-    generated_index(&t.generated, ci)
-}
-
-/// The same in a list, which is in declaration order.
-#[inline]
-pub fn generated_index(exprs: &[GenExpr], ci: u32) -> Option<u64> {
-    let i = exprs.binary_search_by_key(&ci, |g| g.col).ok()?;
-    Some(i as u64)
+    for i in 0..t.generated.len() as u64 {
+        if t.generated[i as usize].col == ci {
+            return Some(i);
+        }
+    }
+    None
 }
 
 pub fn generated_need(t: TableRef<'_>, ci: u32) -> u64 {

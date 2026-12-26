@@ -88,13 +88,13 @@ pub fn j_node_type(doc: &JDoc, id: u64) -> String {
 }
 
 pub fn j_parse_number_val(b: &[u8]) -> Val {
-    let s = std::str::from_utf8(b).unwrap_or("0");
+    let s = CompactString::from_utf8(b).unwrap_or_else(|_| "0".into());
     if j_is_int_number(b)
-        && let Some(i) = parse_i64_opt(s)
+        && let Some(i) = parse_i64_opt(&s)
     {
         return Val::Int(i);
     }
-    match parse_f64_opt(s) {
+    match parse_f64_opt(&s) {
         Some(v) => Val::Real(v),
         None => Val::Null,
     }

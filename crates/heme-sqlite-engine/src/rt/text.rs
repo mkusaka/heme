@@ -1,57 +1,10 @@
 //! Text formatting and byte scanning.
 
+pub use super::find::find as find_seq;
+pub use super::fixed::fmt_f64_fixed;
 use super::simd::search;
 use super::{Bytes, Malformed};
 use heme_simd::U8x64;
-
-/// `x` with exactly `decimals` digits after the point, half away from zero.
-/// `decimals` above 18 counts as 18.
-pub fn fmt_f64_fixed(x: f64, decimals: u64) -> String {
-    let p = decimals.min(18) as usize;
-    if !x.is_finite() {
-        return if x.is_nan() {
-            "NaN".to_string()
-        } else {
-            (if x < 0.0 { "-inf" } else { "inf" }).to_string()
-        };
-    }
-    // The formatter rounds exact ties to even. A tie has one more digit, a 5,
-    // and a power-of-two denominator no larger than 2^(p + 1).
-    let scaled = x * (1u64 << (p + 1)) as f64;
-    if scaled.is_finite() && scaled.fract() == 0.0 {
-        let s = format!("{x:.*}", p + 1);
-        if s.ends_with('5') {
-            return round_up_last(s, p);
-        }
-    }
-    format!("{x:.p$}")
-}
-
-/// Drop the final digit of `s` and add one in the place before it.
-fn round_up_last(s: String, p: usize) -> String {
-    let mut b = s.into_bytes();
-    b.pop();
-    if p == 0 {
-        b.pop();
-    }
-    let mut i = b.len();
-    loop {
-        if i == 0 || b[i - 1] == b'-' {
-            b.insert(i, b'1');
-            break;
-        }
-        i -= 1;
-        match b[i] {
-            b'.' => {}
-            b'9' => b[i] = b'0',
-            _ => {
-                b[i] += 1;
-                break;
-            }
-        }
-    }
-    String::from_utf8(b).expect("digits are ASCII")
-}
 
 /// Write `x` in decimal at `at`, answering the end offset.
 #[inline]
@@ -160,50 +113,6 @@ pub fn find_byte2(d: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
 #[inline]
 pub fn find_byte3(d: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
     search!(d, from, to, v => v.eq(a) | v.eq(b) | v.eq(c), x => x == a || x == b || x == c)
-}
-
-/// The first `needle` in `d[from..to]`, or `to`.
-pub fn find_seq(d: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
-    let Some((&first, rest)) = needle.split_first() else {
-        return from;
-    };
-    let Some(&last) = rest.last() else {
-        return super::bytes::find_byte(d, from, to, first);
-    };
-    let hay = &d[..to as usize];
-    let gap = rest.len();
-    let mut at = from as usize;
-    let found = |i: usize| &hay[i + 1..][..gap] == rest;
-    // Finding a near hit costs less than setting up the vectors.
-    let near = hay.len().min(at.saturating_add(8));
-    while at < near && hay.len() - at > gap {
-        if hay[at] == first && found(at) {
-            return at as u64;
-        }
-        at += 1;
-    }
-    // The first and the last byte together rule out nearly every place.
-    while hay.len() - at >= gap + 64 {
-        let hit = U8x64::load(hay, at).eq(first) & U8x64::load(hay, at + gap).eq(last);
-        if hit.any() {
-            let mut places = hit.bitmask();
-            while places != 0 {
-                let i = at + places.trailing_zeros() as usize;
-                if found(i) {
-                    return i as u64;
-                }
-                places &= places - 1;
-            }
-        }
-        at += 64;
-    }
-    while hay.len() - at > gap {
-        if hay[at] == first && hay[at + gap] == last && found(at) {
-            return at as u64;
-        }
-        at += 1;
-    }
-    to
 }
 
 /// Bit `i` set where `d[at + i]` is `c`, for 64 bytes.

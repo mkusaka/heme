@@ -1,5 +1,4 @@
 use crate::*;
-use std::borrow::Cow;
 
 pub fn j_value_node(
     doc: &mut JDoc,
@@ -8,7 +7,8 @@ pub fn j_value_node(
     inf_spell: JInfSpell,
 ) -> Result<u64, Error> {
     if matches!(v, Val::JsonText { .. }) {
-        let sub = j_parse_arg(v, buf)?;
+        let src = j_arg_owned(v, buf);
+        let sub = j_parse(&src)?;
         return j_clone_node(doc, &sub, sub.root);
     }
     if matches!(v, Val::Null) {
@@ -24,7 +24,7 @@ pub fn j_value_node(
         if f.is_nan() {
             return j_doc_new(doc, JKind::Null);
         }
-        let mut out = Bytes::with_capacity(24);
+        let mut out = Bytes::new();
         if f.is_infinite() && matches!(inf_spell, JInfSpell::Short) {
             out.extend_from_slice(
                 (if f < 0.0 {
@@ -46,7 +46,7 @@ pub fn j_value_node(
     let raw_bytes = val_bytes(v, buf);
     let enc_len = j_encoded_len(raw_bytes)?;
     j_charge(doc, j_cap_add(J_NODE_BYTES, enc_len))?;
-    let mut out = Bytes::with_capacity(enc_len as usize);
+    let mut out = Bytes::new();
     j_encode_bounded(raw_bytes, &mut out)?;
     let raw = out;
     let id = doc.nodes.len() as u64;
@@ -155,25 +155,28 @@ pub fn j_append_member(
     raw: Option<&[u8]>,
     val: u64,
 ) -> Result<(), Error> {
-    let kr: Vec<u8> = match raw {
+    let mut kr: Vec<u8> = Vec::new();
+    match raw {
         Some(rb) => {
             if rb.len() as u64 > MAX_BUFFERED_RECORD {
                 return Err(Error::ResourceLimit);
             }
             j_charge_member(doc, rb.len() as u64, k.len() as u64)?;
-            rb.to_vec()
+            kr.extend_from_slice(rb);
         }
         None => {
+            let mut krb = Bytes::new();
             let klen = j_encoded_len(k)?;
             j_charge_member(doc, klen, k.len() as u64)?;
-            let mut krb = Bytes::with_capacity(klen as usize);
             j_encode_bounded(k, &mut krb)?;
-            krb
+            kr.extend_from_slice(&krb);
         }
-    };
+    }
+    let mut kd: Vec<u8> = Vec::new();
+    kd.extend_from_slice(k);
     members.push(JMember {
         key_raw: kr,
-        key_dec: k.to_vec(),
+        key_dec: kd,
         val,
         key_src: StrSpan { off: 0, len: 0 },
     });
@@ -395,28 +398,23 @@ pub fn j_arg_owned(v: Val, buf: Buf<'_>) -> Vec<u8> {
         return out;
     }
     if is_num(v) {
-        push_val(v, buf, &mut out);
+        let mut b = Bytes::new();
+        push_val(v, buf, &mut b);
+        out.extend_from_slice(&b);
     } else {
         out.extend_from_slice(val_bytes(v, buf));
     }
     out
 }
 
-/// The bytes `j_arg_owned` answers, borrowed where the argument already holds them.
-pub fn j_arg_view<'a>(v: Val, buf: Buf<'a>) -> Cow<'a, [u8]> {
-    if matches!(v, Val::Null) || is_num(v) {
-        Cow::Owned(j_arg_owned(v, buf))
-    } else {
-        Cow::Borrowed(val_bytes(v, buf))
-    }
-}
-
 pub fn j_parse_arg(v: Val, buf: Buf<'_>) -> Result<JDoc, Error> {
-    j_parse(&j_arg_view(v, buf))
+    let src = j_arg_owned(v, buf);
+    j_parse(&src)
 }
 
 pub fn j_path_arg(v: Val, buf: Buf<'_>) -> Result<Vec<JStep>, Error> {
-    j_parse_path(&j_arg_view(v, buf))
+    let src = j_arg_owned(v, buf);
+    j_parse_path(&src)
 }
 
 pub fn eval_rest_args(
@@ -472,7 +470,7 @@ pub fn eval_json(
             return Ok(Val::Null);
         }
         let buf = row.buf(q, tmp);
-        let src = j_arg_view(x, buf);
+        let src = j_arg_owned(x, buf);
         if (mut_flags & 1) != 0 {
             let strict_ok = match 'try_1: {
                 let _ = match j_parse_strict(&src) {
@@ -515,7 +513,7 @@ pub fn eval_json(
             return Ok(Val::Null);
         }
         let buf = row.buf(q, tmp);
-        let src = j_arg_view(x, buf);
+        let src = j_arg_owned(x, buf);
         let result = j_parse(&src);
         match &result {
             Ok(_) => return Ok(Val::Int(0)),
@@ -558,12 +556,12 @@ pub fn eval_json(
     }
     if matches!(f, JsonFn::JsonArray) {
         let mut mut_doc = JDoc {
-            nodes: Vec::with_capacity(args.len() + 1),
+            nodes: Vec::new(),
             root: 0,
             budget_bytes: 0,
         };
         let root: u64 = j_doc_new(&mut mut_doc, JKind::Array(Vec::new()))?;
-        let mut items: Vec<u64> = Vec::with_capacity(args.len());
+        let mut items: Vec<u64> = Vec::new();
         let mut used: u64 = 2;
         let mut i: u64 = 0;
         while i < args.len() as u64 {
@@ -581,19 +579,17 @@ pub fn eval_json(
             i += 1;
         }
         mut_doc.nodes[root as usize].kind = JKind::Array(items);
-        // `used` is the length of the text.
-        let mut out = Bytes::with_capacity(used as usize);
-        j_write(&mut_doc, mut_doc.root, &mut out)?;
+        let out = j_serialize(&mut_doc)?;
         return computed_json(&out, tmp);
     }
     if matches!(f, JsonFn::JsonObject) {
         let mut mut_doc = JDoc {
-            nodes: Vec::with_capacity(args.len() + 1),
+            nodes: Vec::new(),
             root: 0,
             budget_bytes: 0,
         };
         let root: u64 = j_doc_new(&mut mut_doc, JKind::Object(Vec::new()))?;
-        let mut members: Vec<JMember> = Vec::with_capacity(args.len() / 2);
+        let mut members: Vec<JMember> = Vec::new();
         let mut used: u64 = 2;
         let mut i: u64 = 0;
         while i < args.len() as u64 {
@@ -614,16 +610,18 @@ pub fn eval_json(
             let vv = arg_at(q, row, args, i2, tmp)?;
             let vbuf = row.buf(q, tmp);
             let vid: u64 = j_value_node(&mut mut_doc, vv, vbuf, JInfSpell::Long)?;
+            let mut kr: Vec<u8> = Vec::new();
             let klen = j_encoded_len(&kbytes)?;
             j_charge_member(&mut mut_doc, klen, kbytes.len() as u64)?;
-            let mut kr = Bytes::with_capacity(klen as usize);
-            j_encode_bounded(&kbytes, &mut kr)?;
+            let mut krb = Bytes::new();
+            j_encode_bounded(&kbytes, &mut krb)?;
             let vsz = j_node_measure(&mut_doc, vid, 0)?;
             let add = klen + vsz + 2 + (if i > 0 { 1 } else { 0 });
             if add > MAX_BUFFERED_RECORD || used > MAX_BUFFERED_RECORD - add {
                 return Err(Error::ResourceLimit);
             }
             used += add;
+            kr.extend_from_slice(&krb);
             members.push(JMember {
                 key_raw: kr,
                 key_dec: kbytes,
@@ -633,9 +631,7 @@ pub fn eval_json(
             i += 2;
         }
         mut_doc.nodes[root as usize].kind = JKind::Object(members);
-        // `used` is the length of the text.
-        let mut out = Bytes::with_capacity(used as usize);
-        j_write(&mut_doc, mut_doc.root, &mut out)?;
+        let out = j_serialize(&mut_doc)?;
         return computed_json(&out, tmp);
     }
     if matches!(f, JsonFn::JsonType) {

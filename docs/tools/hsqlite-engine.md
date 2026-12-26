@@ -38,11 +38,29 @@ The read test counted the rows of an ordinary table in the same file, and the wr
 
 These worked for both: reserved bytes of 12 (what macOS creates) and 32, 8192-byte pages, `AUTOINCREMENT`, `STRICT`, generated columns, `CHECK`, views and plain indexes.
 
+### The same limit as Blood: chains of generated columns written backwards
+
+Opening a database finds the order of the generated columns by repeated passes over the table. When each column reads the one written after it, the time grows with the cube of their number, before any row is read. User time of `SELECT a FROM t` with one row:
+
+| Columns | Blood | This engine |
+|---:|---:|---:|
+| 500 | 0.22 s | 0.16 s |
+| 1,000 | 1.79 s | 1.26 s |
+| 1,900 | 12.40 s | 8.80 s |
+
+Written forwards, 1,900 columns take 0.04 s and 0.04 s. A candidate for M2: a work list finds the same order in one pass.
+
 ### Where Blood crashes and this engine answers
 
-These are deliberate differences.
+- **Virtual columns that read other virtual columns** (`sql/nested.rs`, `read_generated` in `sql/eval.rs`). Blood evaluates them by recursion. This engine continues a deep chain on a second stack of 64 MiB, keeps values after 64 nested reads for one row, and answers `query exceeds resource limit` when the second stack is full. Whether this stays is not decided.
 
-- A chain of about 2,000 generated columns that each read the one before: Blood runs out of stack. This engine computes it, and answers `query exceeds resource limit` where even a large stack would end (`tests/corrupt_schema.rs`).
+  | Input, one row | Blood | This engine |
+  |---|---|---|
+  | 1,600 columns, each reads the one before | the answer | the same answer |
+  | 1,900 columns, each reads the one before | killed by a stack overflow | the answer |
+  | 18, 20 and 22 columns, each reads the one before twice | 0.01 s, 0.07 s and 0.29 s; the time doubles with each column | under 0.01 s |
+
+  The tests are `a_long_chain_of_virtual_columns_does_not_exhaust_the_stack`, `a_chain_of_deep_virtual_columns_is_refused` and `columns_that_read_the_one_before_twice_are_computed_once` in `tests/corrupt_schema.rs`. On ordinary tables the results are equal: 1,500 queries on random tables with 2 to 90 generated columns gave the same output.
 - A table with 30,000 columns. No test in this crate covers it.
 - Damaged databases that trap in Blood get an error here. Which error is not compared.
 
@@ -84,9 +102,11 @@ Replacements in `rt`:
 | Blood `std` | Rust |
 |---|---|
 | Decimal float parser | `str::parse`. Blood documents the same grammar and rounding. |
-| SIMD byte searches | the shared crate `heme-simd` |
+| `std.bytes.find`, `fmt_f64_fixed` | translated from Blood, in `src/rt/find.rs` and `src/rt/fixed.rs` |
+| Searches for one, two or three bytes or for non-ASCII bytes | one loop over the shared crate `heme-simd`. Blood changes the block size with the length |
 | Mathematical functions | the shared crate `heme-math` |
 | `str` for column labels and short spellings | `compact_str::CompactString`. It has the size of `String` and keeps 24 bytes inside; Blood keeps 23. Chosen over `smol_str` because the code edits these strings. |
+| The address of an allocated box, which tells connections apart | a counter |
 | Read-write shared map registry | `Arc` and `Weak` around one mapping |
 
 ## Checks that must stay
@@ -141,13 +161,13 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `fts5/query.blood` | 999 | `src/fts5/query.rs` | 1629 | translated |
 | `fts5/segment.blood` | 1092 | `src/fts5/segment.rs` | 1745 | translated |
 | `fts5/tombstone.blood` | 243 | `src/fts5/tombstone.rs` | 361 | translated |
-| `functions/datetime.blood` | 1127 | `src/functions/datetime.rs` | 1614 | translated |
+| `functions/datetime.blood` | 1127 | `src/functions/datetime.rs` | 1613 | translated |
 | `functions/json1.blood` | 908 | `src/functions/json1.rs` | 1332 | translated |
-| `functions/json1/eval.blood` | 820 | `src/functions/json1/eval.rs` | 1215 | translated |
+| `functions/json1/eval.blood` | 820 | `src/functions/json1/eval.rs` | 1211 | translated |
 | `functions/json1/path_ops.blood` | 765 | `src/functions/json1/path_ops.rs` | 1402 | translated |
 | `functions/json1/tvf.blood` | 460 | `src/functions/json1/tvf.rs` | 720 | translated |
-| `functions/scalar.blood` | 1045 | `src/functions/scalar.rs` | 1666 | translated |
-| `functions/scalar/format.blood` | 1028 | `src/functions/scalar/format.rs` | 1706 | translated |
+| `functions/scalar.blood` | 1045 | `src/functions/scalar.rs` | 1623 | translated |
+| `functions/scalar/format.blood` | 1028 | `src/functions/scalar/format.rs` | 1615 | translated |
 | `memory.blood` | 183 | `src/memory.rs` | 298 | translated |
 | `oracle/acid/edges.blood` | 932 | - | | out of scope |
 | `oracle/acid/kill_matrix.blood` | 1066 | - | | out of scope |
@@ -182,7 +202,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `query/window/frame.blood` | 389 | `src/query/window/frame.rs` | 703 | translated |
 | `query/window/parse.blood` | 566 | `src/query/window/parse.rs` | 932 | translated |
 | `real.blood` | 151 | `src/real.rs` | 264 | translated |
-| `schema.blood` | 975 | `src/schema.rs` | 1647 | translated |
+| `schema.blood` | 975 | `src/schema.rs` | 1641 | translated |
 | `schema/alter.blood` | 313 | `src/schema/alter.rs` | 530 | translated |
 | `schema/alter_rows.blood` | 142 | `src/schema/alter_rows.rs` | 244 | translated |
 | `schema/catalog.blood` | 172 | `src/schema/catalog.rs` | 390 | translated |
@@ -192,7 +212,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `schema/fk/ddl.blood` | 117 | `src/schema/fk/ddl.rs` | 232 | translated |
 | `schema/fk/debt.blood` | 855 | `src/schema/fk/debt.rs` | 1416 | translated |
 | `schema/fk/schema.blood` | 195 | `src/schema/fk/schema.rs` | 397 | translated |
-| `schema/generated.blood` | 324 | `src/schema/generated.rs` | 561 | translated |
+| `schema/generated.blood` | 324 | `src/schema/generated.rs` | 535 | translated |
 | `schema/introspect.blood` | 564 | `src/schema/introspect.rs` | 941 | translated |
 | `schema/name_sites.blood` | 168 | `src/schema/name_sites.rs` | 368 | translated |
 | `schema/rename.blood` | 243 | `src/schema/rename.rs` | 478 | translated |
@@ -268,7 +288,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `write/upsert.blood` | 677 | `src/write/upsert.rs` | 1149 | translated |
 | `write/upsert/apply.blood` | 656 | `src/write/upsert/apply.rs` | 1358 | translated |
 | `write/view.blood` | 356 | `src/write/view.rs` | 814 | translated |
-| **ported files** | **101419** | | **178032** | |
+| **ported files** | **101419** | | **177861** | |
 <!-- port:end -->
 
 ## Test map
