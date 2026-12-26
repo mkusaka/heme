@@ -1,0 +1,58 @@
+# Runs the real Blood binaries: live conformance and exploratory benchmarks.
+# Shared runners are noisy, so never publish these benchmark numbers.
+name: Upstream comparison
+on:
+  workflow_dispatch:
+    inputs:
+      tools:
+        description: Space-separated Heme binaries (empty means all)
+        default: ""
+  schedule:
+    - cron: "17 3 * * 1"
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      TOOLS: ${{ inputs.tools }}
+      HEME_BLOOD_BIN: ${{ github.workspace }}/.blood/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with: { tool: hyperfine }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .blood/bin
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('conformance/upstream.toml', 'scripts/build-blood.sh') }}-${{ inputs.tools }}
+      - name: Build the pinned Blood tools
+        run: |
+          read -ra tools <<< "$TOOLS"
+          scripts/build-blood.sh .blood "${tools[@]}"
+      - run: cargo build --release --workspace --locked
+      - name: Live conformance
+        run: |
+          read -ra tools <<< "$TOOLS"
+          target/release/heme-conformance --live "${tools[@]}"
+      - name: Exploratory benchmarks
+        if: ${{ !cancelled() }}
+        run: |
+          read -ra tools <<< "$TOOLS"
+          if [ ${#tools[@]} -eq 0 ]; then
+            for file in benchmarks/workloads/*.toml; do tools+=("$(basename "$file" .toml)"); done
+          fi
+          python3 benchmarks/run.py "${tools[@]}" --runs 5 --out bench.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: bench-${{ matrix.os }}
+          path: bench.json
+          if-no-files-found: warn
