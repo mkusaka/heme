@@ -88,7 +88,7 @@ Both engines give the first answer, `sqlite3` the second:
 | `CREATE TABLE t(id INTEGER PRIMARY KEY DESC); INSERT INTO t VALUES(NULL),(1); SELECT 5 IN (SELECT id FROM t)` | `NULL` | `0` |
 | `CREATE TABLE t(a, b DOUBLE AS (length(a)) VIRTUAL); INSERT INTO t(a) VALUES('xx'); SELECT b FROM t ORDER BY b` | `2.0` | `2` |
 
-Storing `-0.0` is a defect in Blood with a consequence. SQLite stores `-0.0` in an integer column as the integer 0, Blood as a real. When SQLite later updates another column of that row, it rewrites the row but not the index entry, and `integrity_check` then reports an index that is in order:
+Storing `-0.0` is a defect in Blood with a consequence. SQLite stores `-0.0` in an integer column as the integer 0, Blood as a real. In a `REAL` column both read back as `0.0`, but the stored bytes differ in the same way. When SQLite later updates another column of that row, it rewrites the row but not the index entry, and `integrity_check` then reports an index that is in order:
 
 ```sh
 bsqlite n.db "CREATE TABLE t(a INT, b); CREATE INDEX i ON t(a); INSERT INTO t VALUES(-0.0, 1)"
@@ -130,14 +130,14 @@ Compared with the Blood binary and with `sqlite3` 3.54, on macOS ARM64. Output, 
 | Conformance cases, live and against the recorded answers | 471 | none |
 | Statements from the engine's own tests in Blood | 17,977 | none |
 | Queries of Blood's own oracle | 66 | none |
-| Random scripts on a file | about 18,000 steps | none |
-| Random scripts where Blood, Heme and `sqlite3` take turns writing one file | 7,217 steps | none |
-| Random scripts in memory | 4,500 | none |
-| Files left behind by a killed process | 440 | none |
+| Random scripts on a file | 18,411 steps | none |
+| Random scripts where Blood, Heme and `sqlite3` take turns writing one file | 7,753 steps | none |
+| Random scripts in memory | 5,000 | none |
+| Files left behind by a killed process | 800 | none |
 | Locks held by other processes, and damaged or unusual files | 296 | none |
 | Statements on a table with a million rows | 20 | none |
 
-Six mixes of concurrent writers (Blood, Heme, `sqlite3`) lost no change. Of 1,320 random queries, two gave another answer than `sqlite3`; Blood gives the same as Heme for both.
+Six mixes of concurrent writers (Blood, Heme, `sqlite3`) lost no change. With an earlier build, of 1,320 random queries, two gave another answer than `sqlite3`; Blood gives the same as Heme for both.
 
 ## Benchmark
 
@@ -145,12 +145,21 @@ CPU time, peak RSS and instructions; the shell is the system's `sqlite3` 3.54. m
 
 | Workload | sqlite3 | Blood | Heme |
 |---|---|---|---|
-| group-by-scan | 258 ms / 12 MiB / 1,324 M | 32 ms / 17 MiB / 411 M | 28 ms / 13 MiB / 377 M |
-| dump-300000-rows | 171 ms / 12 MiB / 2,422 M | 62 ms / 17 MiB / 883 M | 58 ms / 13 MiB / 804 M |
-| indexed-lookups | 51 ms / 12 MiB / 269 M | 41 ms / 16 MiB / 352 M | 37 ms / 12 MiB / 307 M |
-| insert-select-memory | 43 ms / 5 MiB / 481 M | 84 ms / 36 MiB / 1,338 M | 74 ms / 38 MiB / 1,180 M |
+| group-by-scan | 286 ms / 12 MiB / 1,327 M | 32 ms / 17 MiB / 412 M | 29 ms / 13 MiB / 378 M |
+| dump-300000-rows | 177 ms / 12 MiB / 2,423 M | 65 ms / 17 MiB / 885 M | 58 ms / 13 MiB / 805 M |
+| indexed-lookups | 58 ms / 11 MiB / 271 M | 42 ms / 16 MiB / 353 M | 40 ms / 12 MiB / 309 M |
+| insert-select-memory | 45 ms / 5 MiB / 482 M | 89 ms / 36 MiB / 1,342 M | 77 ms / 38 MiB / 1,180 M |
+| join-rowid | 101 ms / 11 MiB / 453 M | 73 ms / 16 MiB / 470 M | 65 ms / 12 MiB / 407 M |
+| window-row-number | 437 ms / 11 MiB / 2,929 M | 305 ms / 202 MiB / 2,434 M | 227 ms / 195 MiB / 1,944 M |
+| union-except | 38 ms / 12 MiB / 395 M | 421 ms / 107 MiB / 2,736 M | 244 ms / 120 MiB / 1,710 M |
+| long-text-functions | 163 ms / 12 MiB / 1,974 M | 595 ms / 16 MiB / 6,568 M | 91 ms / 12 MiB / 1,491 M |
+| fts5-build-and-match | 23 ms / 5 MiB / 240 M | 269 ms / 15 MiB / 3,957 M | 215 ms / 13 MiB / 3,103 M |
+| wal-update-all | 92 ms / 21 MiB / 842 M | 705 ms / 30 MiB / 9,150 M | 533 ms / 23 MiB / 6,982 M |
+| repeated-join | 881 ms / 8 MiB / 7,004 M | 1,603 ms / 38 MiB / 7,048 M | 1,409 ms / 29 MiB / 5,622 M |
 
-Over 75 workloads (reads, writes, WAL, FTS5, window functions, JSON, long text; median of 5 runs), the geometric mean relative to Blood is 0.86 for CPU time, 0.85 for instructions and 0.79 for peak RSS. The answers are the same. Heme is not better everywhere:
+C SQLite is still much faster at some work, for Blood and Heme alike: 6 times at updating all rows in WAL mode, 6 times at `UNION`, 9 times at building an FTS5 index. It also needs less memory for sorting and windows. Blood and Heme are faster at grouping and at printing many rows.
+
+Over 75 workloads (reads, writes, WAL, FTS5, window functions, JSON, long text; median of 3 runs), the geometric mean relative to Blood is 0.84 for CPU time, 0.85 for instructions and 0.78 for peak RSS. The answers are the same. Heme is not better everywhere:
 
 - Up to 6% more instructions: `printf`, `group_concat`, `GLOB` and sorting of long text.
 - Up to 13% more memory: `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and subqueries that look up many rows.
