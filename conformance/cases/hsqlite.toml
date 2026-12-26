@@ -1,0 +1,1932 @@
+# Every SQL case prints column names and the plan, so output, errors and plan text are all compared.
+# Behavior on existing database files is covered by crates/heme-sqlite/tests.
+
+[[case]]
+name = "help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "help-all"
+args = ["--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "version-long"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "help-with-other-words"
+args = ["--help", "x.db"]
+
+[[case]]
+name = "version-with-flag"
+args = ["--version", "--plan"]
+
+[[case]]
+name = "version-with-flag-value"
+args = ["--version", "--plan=1"]
+
+[[case]]
+name = "help-cluster"
+args = ["-hV"]
+
+[[case]]
+name = "help-cluster-unknown"
+args = ["-hX"]
+
+[[case]]
+name = "help-value"
+args = ["--help=x"]
+
+[[case]]
+name = "completions-fish"
+args = ["--completions", "fish"]
+rename_stdout = true
+
+[[case]]
+name = "completions-inline"
+args = ["--completions=fish"]
+rename_stdout = true
+
+[[case]]
+name = "completions-bash"
+args = ["--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "completions-unknown"
+args = ["--completions", "tcsh"]
+
+[[case]]
+name = "completions-missing"
+args = ["--completions"]
+
+[[case]]
+name = "no-operands"
+args = []
+
+[[case]]
+name = "missing-db-with-flags"
+args = ["--header", "--header"]
+
+[[case]]
+name = "extra-operand"
+args = [":memory:", "SELECT 1", "x"]
+
+[[case]]
+name = "unknown-flag"
+args = ["--bogus", ":memory:"]
+
+[[case]]
+name = "similar-flag"
+args = ["--headr", ":memory:"]
+
+[[case]]
+name = "wrong-dashes"
+args = ["-plan", ":memory:"]
+
+[[case]]
+name = "unknown-short"
+args = ["-x", ":memory:"]
+
+[[case]]
+name = "flag-value"
+args = ["--header=true", ":memory:", "SELECT 1"]
+
+[[case]]
+name = "duplicate-header"
+args = ["--header", "--header", ":memory:", "SELECT 1"]
+
+[[case]]
+name = "duplicate-plan"
+args = ["--plan", "--plan", ":memory:", "SELECT 1"]
+
+[[case]]
+name = "double-dash"
+args = ["--", ":memory:", "SELECT 1"]
+
+[[case]]
+name = "flags-after-operands"
+args = [":memory:", "SELECT 1 x", "--header", "--plan"]
+
+[[case]]
+name = "dash-is-an-operand"
+args = ["-", "SELECT 1"]
+
+[[case]]
+name = "stdin-script"
+args = [":memory:"]
+stdin = "SELECT 1;\nSELECT 'two';\n"
+
+[[case]]
+name = "stdin-empty"
+args = ["--header", "--plan", ":memory:"]
+
+[[case]]
+name = "stdin-not-utf8"
+args = [":memory:"]
+stdin = "SELECT '\\xff'"
+escape = true
+
+[[case]]
+name = "stdin-nul"
+args = [":memory:"]
+stdin = "SELECT 1\\x00; SELECT 2"
+escape = true
+
+[[case]]
+name = "empty-script"
+args = ["--plan", "no.db", ""]
+check_files = ["no.db"]
+
+[[case]]
+name = "comments-only"
+args = ["--plan", "no.db", " ; -- a\n /* b */ ;"]
+check_files = ["no.db"]
+
+[[case]]
+name = "read-does-not-create"
+args = ["no.db", "SELECT 1; PRAGMA journal_mode"]
+check_files = ["no.db"]
+
+[[case]]
+name = "missing-table-in-missing-file"
+args = ["no.db", "SELECT * FROM t"]
+check_files = ["no.db"]
+
+[[case]]
+name = "truncated-database"
+args = ["a.db", "SELECT 1"]
+files = { "a.db" = "hello", "b.db" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "c.db" = "" }
+
+[[case]]
+name = "not-a-database"
+args = ["b.db", "SELECT 1"]
+files = { "a.db" = "hello", "b.db" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "c.db" = "" }
+
+[[case]]
+name = "write-to-not-a-database"
+args = ["b.db", "CREATE TABLE t(x)"]
+check_files = ["b.db"]
+files = { "a.db" = "hello", "b.db" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "c.db" = "" }
+
+[[case]]
+name = "empty-file"
+args = ["c.db", "SELECT count(*) FROM sqlite_schema"]
+files = { "a.db" = "hello", "b.db" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "c.db" = "" }
+
+[[case]]
+name = "directory"
+args = [".", "SELECT 1"]
+
+[[case]]
+name = "empty-path"
+args = ["", "SELECT 1"]
+
+[[case]]
+name = "missing-directory"
+args = ["x/y.db", "CREATE TABLE t(x)"]
+
+[[case]]
+name = "persistent-write"
+args = ["--plan", "n.db", "CREATE TABLE t(x); INSERT INTO t VALUES(1.5),(NULL),(x'4100'); SELECT * FROM t"]
+
+[[case]]
+name = "failure-discards-output"
+args = [":memory:", "SELECT 'early'; SELECT * FROM missing"]
+
+[[case]]
+name = "unicode"
+args = ["--header", ":memory:", "SELECT '日本語' AS \"列\", length('日本語'), upper('é'), '🦀'"]
+
+[[case]]
+name = "nul-ends-a-value"
+args = [":memory:", "SELECT 'a'||char(0)||'b', x'410042', 'c'"]
+
+[[case]]
+name = "reals"
+args = [":memory:", "SELECT 0.1+0.2, 1.0/3, 1e15, 1e17, 1e100, -0.0, 9e999, -9e999, 123456789012345678.0, 5e-324, 1.5e-5"]
+
+[[case]]
+name = "sql: select-abc"
+args = ["--header", "--plan", ":memory:", "SELECT \"abc\""]
+
+[[case]]
+name = "sql: select-a-b"
+args = ["--header", "--plan", ":memory:", "SELECT 'a' 'b'"]
+
+[[case]]
+name = "sql: select-1-as-x-y"
+args = ["--header", "--plan", ":memory:", "SELECT 1 AS 'x y'"]
+
+[[case]]
+name = "sql: select-1-q"
+args = ["--header", "--plan", ":memory:", "SELECT 1 \"q\""]
+
+[[case]]
+name = "sql: select-from"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM"]
+
+[[case]]
+name = "sql: select-from-t-where"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM t WHERE"]
+
+[[case]]
+name = "sql: create-table-t-a-select-a-count-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT a, count(*) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-select-a-from-t-group-by-b"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT a FROM t GROUP BY b"]
+
+[[case]]
+name = "sql: create-table-t-a-select-sum-a-from-t-where-sum-a-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT sum(a) FROM t WHERE sum(a)>1"]
+
+[[case]]
+name = "sql: create-table-t-a-select-t-b-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT t.b FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-select-u-a-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT u.a FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-u-values-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO u VALUES(1)"]
+
+[[case]]
+name = "sql: create-table-t-a-update-t-set-b-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); UPDATE t SET b=1"]
+
+[[case]]
+name = "sql: create-table-t-a-update-u-set-b-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); UPDATE u SET b=1"]
+
+[[case]]
+name = "sql: create-table-t-a-delete-from-u"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); DELETE FROM u"]
+
+[[case]]
+name = "sql: create-table-t-a-not-null-insert-into-t-values-null"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a NOT NULL); INSERT INTO t VALUES(NULL)"]
+
+[[case]]
+name = "sql: create-table-t-a-check-a-1-insert-into-t-values-0"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a CHECK(a>1)); INSERT INTO t VALUES(0)"]
+
+[[case]]
+name = "sql: create-table-t-a-integer-primary-key-insert-into-t-values-x"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a INTEGER PRIMARY KEY); INSERT INTO t VALUES('x')"]
+
+[[case]]
+name = "sql: create-table-t-a-int-strict-insert-into-t-values-x"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a INT) STRICT; INSERT INTO t VALUES('x')"]
+
+[[case]]
+name = "sql: create-table-t-a-foo-strict"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a FOO) STRICT"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-1-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(1,2)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-a-values-1-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t(a) VALUES(1,2)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-a-b-values-1-2-3"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t(a,b) VALUES(1,2),(3)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-select-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t SELECT 1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-a-a-values-1-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t(a,a) VALUES(1,2)"]
+
+[[case]]
+name = "sql: create-table-t-a-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,a)"]
+
+[[case]]
+name = "sql: create-table-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t()"]
+
+[[case]]
+name = "sql: create-table-t-a-primary-key-b-primary-key"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a PRIMARY KEY, b PRIMARY KEY)"]
+
+[[case]]
+name = "sql: create-table-t-a-without-rowid"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a) WITHOUT ROWID"]
+
+[[case]]
+name = "sql: create-table-t-a-foo"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a) FOO"]
+
+[[case]]
+name = "sql: create-table-sqlite-x-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE sqlite_x(a)"]
+
+[[case]]
+name = "sql: create-table-if-not-exists-t-a-create-table-if-not-exists-t-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE IF NOT EXISTS t(a); CREATE TABLE IF NOT EXISTS t(a)"]
+
+[[case]]
+name = "sql: create-index-i-on-t-a"
+args = ["--header", "--plan", ":memory:", "CREATE INDEX i ON t(a)"]
+
+[[case]]
+name = "sql: create-table-t-a-create-index-i-on-t-b"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE INDEX i ON t(b)"]
+
+[[case]]
+name = "sql: create-table-t-a-create-index-i-on-t-a-create-index-i-on-t-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE INDEX i ON t(a); CREATE INDEX i ON t(a)"]
+
+[[case]]
+name = "sql: create-table-t-a-create-index-i-on-t-a-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE INDEX i ON t(a+1)"]
+
+[[case]]
+name = "sql: create-table-t-a-create-unique-index-i-on-t-a-where-a-1-insert-into-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE UNIQUE INDEX i ON t(a) WHERE a>1; INSERT INTO t VALUES(2),(2)"]
+
+[[case]]
+name = "sql: drop-table-if-exists-x"
+args = ["--header", "--plan", ":memory:", "DROP TABLE IF EXISTS x"]
+
+[[case]]
+name = "sql: drop-index-x"
+args = ["--header", "--plan", ":memory:", "DROP INDEX x"]
+
+[[case]]
+name = "sql: drop-view-x"
+args = ["--header", "--plan", ":memory:", "DROP VIEW x"]
+
+[[case]]
+name = "sql: drop-trigger-x"
+args = ["--header", "--plan", ":memory:", "DROP TRIGGER x"]
+
+[[case]]
+name = "sql: create-table-t-a-drop-view-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); DROP VIEW t"]
+
+[[case]]
+name = "sql: create-view-v-as-select-1-x-drop-table-v"
+args = ["--header", "--plan", ":memory:", "CREATE VIEW v AS SELECT 1 x; DROP TABLE v"]
+
+[[case]]
+name = "sql: create-view-v-as-select-1-x-select-from-v-insert-into-v-values-1"
+args = ["--header", "--plan", ":memory:", "CREATE VIEW v AS SELECT 1 x; SELECT * FROM v; INSERT INTO v VALUES(1)"]
+
+[[case]]
+name = "sql: create-view-v-as-select-from-nope-select-from-v"
+args = ["--header", "--plan", ":memory:", "CREATE VIEW v AS SELECT * FROM nope; SELECT * FROM v"]
+
+[[case]]
+name = "sql: create-table-t-a-alter-table-t-rename-to-u-select-from-u-select-sql-fr"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); ALTER TABLE t RENAME TO u; SELECT * FROM u; SELECT sql FROM sqlite_schema"]
+
+[[case]]
+name = "sql: create-table-t-a-alter-table-t-add-column-b-default-5-insert-into-t-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); ALTER TABLE t ADD COLUMN b DEFAULT 5; INSERT INTO t(a) VALUES(1); SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-alter-table-t-drop-column-b-select-sql-from-sqlite"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); ALTER TABLE t DROP COLUMN b; SELECT sql FROM sqlite_schema"]
+
+[[case]]
+name = "sql: create-table-t-a-b-alter-table-t-drop-column-c"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); ALTER TABLE t DROP COLUMN c"]
+
+[[case]]
+name = "sql: create-table-t-a-b-alter-table-t-rename-column-b-to-c-select-sql-from"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); ALTER TABLE t RENAME COLUMN b TO c; SELECT sql FROM sqlite_schema"]
+
+[[case]]
+name = "sql: create-table-t-a-b-alter-table-t-rename-column-b-to-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); ALTER TABLE t RENAME COLUMN b TO a"]
+
+[[case]]
+name = "sql: alter-table-t-rename-to-u"
+args = ["--header", "--plan", ":memory:", "ALTER TABLE t RENAME TO u"]
+
+[[case]]
+name = "sql: rollback"
+args = ["--header", "--plan", ":memory:", "ROLLBACK"]
+
+[[case]]
+name = "sql: savepoint-a-release-b"
+args = ["--header", "--plan", ":memory:", "SAVEPOINT a; RELEASE b"]
+
+[[case]]
+name = "sql: savepoint-a-rollback-to-b"
+args = ["--header", "--plan", ":memory:", "SAVEPOINT a; ROLLBACK TO b"]
+
+[[case]]
+name = "sql: release-x"
+args = ["--header", "--plan", ":memory:", "RELEASE x"]
+
+[[case]]
+name = "sql: savepoint-a-commit"
+args = ["--header", "--plan", ":memory:", "SAVEPOINT a; COMMIT"]
+
+[[case]]
+name = "sql: begin-vacuum"
+args = ["--header", "--plan", ":memory:", "BEGIN; VACUUM"]
+
+[[case]]
+name = "sql: vacuum"
+args = ["--header", "--plan", ":memory:", "VACUUM"]
+
+[[case]]
+name = "sql: vacuum-into-x-db"
+args = ["--header", "--plan", ":memory:", "VACUUM INTO 'x.db'"]
+
+[[case]]
+name = "sql: vacuum-foo"
+args = ["--header", "--plan", ":memory:", "VACUUM foo"]
+
+[[case]]
+name = "sql: analyze"
+args = ["--header", "--plan", ":memory:", "ANALYZE"]
+
+[[case]]
+name = "sql: reindex"
+args = ["--header", "--plan", ":memory:", "REINDEX"]
+
+[[case]]
+name = "sql: reindex-foo"
+args = ["--header", "--plan", ":memory:", "REINDEX foo"]
+
+[[case]]
+name = "sql: detach-x"
+args = ["--header", "--plan", ":memory:", "DETACH x"]
+
+[[case]]
+name = "sql: explain-query-plan-select-1"
+args = ["--header", "--plan", ":memory:", "EXPLAIN QUERY PLAN SELECT 1"]
+
+[[case]]
+name = "sql: select-1-from-select-1-natural-join-select-2"
+args = ["--header", "--plan", ":memory:", "SELECT 1 FROM (SELECT 1) NATURAL JOIN (SELECT 2)"]
+
+[[case]]
+name = "sql: select-from-select-1-a-x-right-join-select-1-a-y-on-x-a-y-a"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM (SELECT 1 a) x RIGHT JOIN (SELECT 1 a) y ON x.a=y.a"]
+
+[[case]]
+name = "sql: select-from-select-1-a-x-full-join-select-1-a-y-on-x-a-y-a"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM (SELECT 1 a) x FULL JOIN (SELECT 1 a) y ON x.a=y.a"]
+
+[[case]]
+name = "sql: select-from-select-1-a-x-left-join-select-1-a-y-on-x-a-y-a"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM (SELECT 1 a) x LEFT JOIN (SELECT 1 a) y ON x.a=y.a"]
+
+[[case]]
+name = "sql: select-from-select-1-a-x-join-select-1-a-y-using-a"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM (SELECT 1 a) x JOIN (SELECT 1 a) y USING(a)"]
+
+[[case]]
+name = "sql: select-from-select-1-a-x-join-select-1-a-y-using-b"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM (SELECT 1 a) x JOIN (SELECT 1 a) y USING(b)"]
+
+[[case]]
+name = "sql: select-a-match-b"
+args = ["--header", "--plan", ":memory:", "SELECT 'a' MATCH 'b'"]
+
+[[case]]
+name = "sql: select-1-collate-foo"
+args = ["--header", "--plan", ":memory:", "SELECT 1 COLLATE foo"]
+
+[[case]]
+name = "sql: select-1-in-1-2-1-in-select-1-exists-select-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 IN (1,2), 1 IN (SELECT 1), EXISTS(SELECT 1)"]
+
+[[case]]
+name = "sql: select-select-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT (SELECT 1,2)"]
+
+[[case]]
+name = "sql: select-1-2-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT (1,2)=(1,2)"]
+
+[[case]]
+name = "sql: select-1-2-1-2-3"
+args = ["--header", "--plan", ":memory:", "SELECT (1,2)=(1,2,3)"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: select-1-like-a-escape-bc"
+args = ["--header", "--plan", ":memory:", "SELECT 1 LIKE 'a' ESCAPE 'bc'"]
+
+[[case]]
+name = "sql: select-x-0"
+args = ["--header", "--plan", ":memory:", "SELECT x'0'"]
+
+[[case]]
+name = "sql: select-x-zz"
+args = ["--header", "--plan", ":memory:", "SELECT x'zz'"]
+
+[[case]]
+name = "sql: select-0x"
+args = ["--header", "--plan", ":memory:", "SELECT 0x"]
+
+[[case]]
+name = "sql: select-0x10-1-000-1e-5"
+args = ["--header", "--plan", ":memory:", "SELECT 0x10, 1_000, 1e, 5"]
+
+[[case]]
+name = "sql: select-1e"
+args = ["--header", "--plan", ":memory:", "SELECT 1e"]
+
+[[case]]
+name = "sql: select-1-2-3"
+args = ["--header", "--plan", ":memory:", "SELECT 1.2.3"]
+
+[[case]]
+name = "sql: select-a"
+args = ["--header", "--plan", ":memory:", "SELECT @a"]
+
+[[case]]
+name = "sql: select-a-2"
+args = ["--header", "--plan", ":memory:", "SELECT :a"]
+
+[[case]]
+name = "sql: select-a-3"
+args = ["--header", "--plan", ":memory:", "SELECT $a"]
+
+[[case]]
+name = "sql: select-1"
+args = ["--header", "--plan", ":memory:", "SELECT ?1"]
+
+[[case]]
+name = "sql: select"
+args = ["--header", "--plan", ":memory:", "SELECT #"]
+
+[[case]]
+name = "sql: select-x"
+args = ["--header", "--plan", ":memory:", "SELECT /* x"]
+
+[[case]]
+name = "sql: select-1-x"
+args = ["--header", "--plan", ":memory:", "SELECT 1 -- x"]
+
+[[case]]
+name = "sql: select-a-4"
+args = ["--header", "--plan", ":memory:", "SELECT [a"]
+
+[[case]]
+name = "sql: select-raise-abort-x"
+args = ["--header", "--plan", ":memory:", "SELECT raise(abort,'x')"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: select-json"
+args = ["--header", "--plan", ":memory:", "SELECT json('{')"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: select-json-extract-a-1-a"
+args = ["--header", "--plan", ":memory:", "SELECT json_extract('{\"a\":1}','a')"]
+
+[[case]]
+name = "sql: select-json-extract-a-1-2-a-a-5-a-a-5-a"
+args = ["--header", "--plan", ":memory:", "SELECT json_extract('{\"a\":[1,2]}','$.a'), '{\"a\":5}'->'a', '{\"a\":5}'->>'$.a'"]
+
+[[case]]
+name = "sql: select-json-pretty"
+args = ["--header", "--plan", ":memory:", "SELECT json_pretty('{}')"]
+
+[[case]]
+name = "sql: select-from-json-each-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM json_each('[1,2]')"]
+divergence = "Blood numbers json_each ids by element, SQLite by offset in its binary JSON"
+
+[[case]]
+name = "sql: select-value-from-json-tree-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT value FROM json_tree('[1,[2]]')"]
+
+[[case]]
+name = "sql: select-from-generate-series-1-3"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM generate_series(1,3)"]
+
+[[case]]
+name = "sql: select-from-dbstat"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM dbstat"]
+
+[[case]]
+name = "sql: select-sum-9223372036854775807-0-over-1"
+args = ["--header", "--plan", ":memory:", "SELECT sum(9223372036854775807+0) OVER (), 1"]
+
+[[case]]
+name = "sql: select-sum-x-from-select-9223372036854775807-x-union-all-select-1"
+args = ["--header", "--plan", ":memory:", "SELECT sum(x) FROM (SELECT 9223372036854775807 x UNION ALL SELECT 1)"]
+
+[[case]]
+name = "sql: select-zeroblob-3-length-zeroblob-3-hex-zeroblob-3"
+args = ["--header", "--plan", ":memory:", "SELECT zeroblob(3), length(zeroblob(3)), hex(zeroblob(3))"]
+
+[[case]]
+name = "sql: select-zeroblob-2000000000"
+args = ["--header", "--plan", ":memory:", "SELECT zeroblob(2000000000)"]
+
+[[case]]
+name = "sql: select-printf-d-s-2f-q-1-a-1-5-a-b-format-05d-3"
+args = ["--header", "--plan", ":memory:", "SELECT printf('%d %s %.2f %q',1,'a',1.5,'a''b'), format('%05d',3)"]
+
+[[case]]
+name = "sql: select-soundex-a-1"
+args = ["--header", "--plan", ":memory:", "SELECT soundex('a'), 1"]
+
+[[case]]
+name = "sql: select-unistr-a-1"
+args = ["--header", "--plan", ":memory:", "SELECT unistr('a'), 1"]
+
+[[case]]
+name = "sql: select-concat-a-1-concat-ws-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT concat('a',1), concat_ws(',',1,2)"]
+
+[[case]]
+name = "sql: select-strftime-y-0-date-0-unixepoch-julianday-2000-01-01"
+args = ["--header", "--plan", ":memory:", "SELECT strftime('%Y',0), date(0,'unixepoch'), julianday('2000-01-01')"]
+
+[[case]]
+name = "sql: select-changes-total-changes-last-insert-rowid"
+args = ["--header", "--plan", ":memory:", "SELECT changes(), total_changes(), last_insert_rowid()"]
+
+[[case]]
+name = "sql: select-likely-1-unlikely-1-likelihood-1-0-5-likelihood-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT likely(1), unlikely(1), likelihood(1,0.5), likelihood(1,2)"]
+
+[[case]]
+name = "sql: select-max-1-2-min-1-2-max-1"
+args = ["--header", "--plan", ":memory:", "SELECT max(1,2), min(1,2), max(1)"]
+
+[[case]]
+name = "sql: select-max"
+args = ["--header", "--plan", ":memory:", "SELECT max()"]
+
+[[case]]
+name = "sql: select-count-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT count(1,2)"]
+
+[[case]]
+name = "sql: select-count-distinct-1-total-1-avg-1"
+args = ["--header", "--plan", ":memory:", "SELECT count(DISTINCT 1), total(1), avg(1)"]
+
+[[case]]
+name = "sql: select-quote-1-5-quote-x-41-quote-a-b-quote-null"
+args = ["--header", "--plan", ":memory:", "SELECT quote(1.5), quote(x'41'), quote('a''b'), quote(NULL)"]
+
+[[case]]
+name = "sql: select-instr-abc-b-replace-abc-b-x-trim-a-ltrim-xa-x-substr-abc-2"
+args = ["--header", "--plan", ":memory:", "SELECT instr('abc','b'), replace('abc','b','x'), trim(' a '), ltrim('xa','x'), substr('abc',2)"]
+
+[[case]]
+name = "sql: select-sqrt-2-pow-2-3-pi-log-10-ln-2-mod-5-3-ceil-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT sqrt(2), pow(2,3), pi(), log(10), ln(2), mod(5,3), ceil(1.2)"]
+
+[[case]]
+name = "sql: select-row-number-over-order-by-1-rank-over"
+args = ["--header", "--plan", ":memory:", "SELECT row_number() OVER (ORDER BY 1), rank() OVER ()"]
+
+[[case]]
+name = "sql: select-ntile-0-over"
+args = ["--header", "--plan", ":memory:", "SELECT ntile(0) OVER ()"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: select-1-order-by-2"
+args = ["--header", "--plan", ":memory:", "SELECT 1 ORDER BY 2"]
+
+[[case]]
+name = "sql: select-1-limit-a"
+args = ["--header", "--plan", ":memory:", "SELECT 1 LIMIT 'a'"]
+
+[[case]]
+name = "sql: select-1-limit-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 LIMIT -1"]
+
+[[case]]
+name = "sql: select-1-limit-1-offset-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 LIMIT 1 OFFSET -1"]
+
+[[case]]
+name = "sql: select-1-union-select-2-order-by-x"
+args = ["--header", "--plan", ":memory:", "SELECT 1 UNION SELECT 2 ORDER BY x"]
+
+[[case]]
+name = "sql: select-1-union-all-select-2-limit-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 UNION ALL SELECT 2 LIMIT 1"]
+
+[[case]]
+name = "sql: select-1-except-select-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 EXCEPT SELECT 1"]
+
+[[case]]
+name = "sql: select-1-intersect-select-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 INTERSECT SELECT 1"]
+
+[[case]]
+name = "sql: with-a-as-select-1-x-select-from-a"
+args = ["--header", "--plan", ":memory:", "WITH a AS (SELECT 1 x) SELECT * FROM a"]
+
+[[case]]
+name = "sql: with-a-x-y-as-select-1-select-from-a"
+args = ["--header", "--plan", ":memory:", "WITH a(x,y) AS (SELECT 1) SELECT * FROM a"]
+
+[[case]]
+name = "sql: with-a-as-select-from-a-select-from-a"
+args = ["--header", "--plan", ":memory:", "WITH a AS (SELECT * FROM a) SELECT * FROM a"]
+
+[[case]]
+name = "sql: with-a-as-select-1-a-as-select-2-select-from-a"
+args = ["--header", "--plan", ":memory:", "WITH a AS (SELECT 1), a AS (SELECT 2) SELECT * FROM a"]
+
+[[case]]
+name = "sql: values-1-1-2"
+args = ["--header", "--plan", ":memory:", "VALUES(1),(1,2)"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-default-values-select-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t DEFAULT VALUES; SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-b-insert-into-t-values-1-2-insert-into-t-value"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE,b); INSERT INTO t VALUES(1,2); INSERT INTO t VALUES(1,3) ON CONFLICT(a) DO UPDATE SET b=excluded.b; SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-3-on-conflict-a-do-nothing"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,3) ON CONFLICT(a) DO NOTHING"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-b-insert-or-replace-into-t-values-1-2-1-3-sele"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE,b); INSERT OR REPLACE INTO t VALUES(1,2),(1,3); SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-b-insert-or-ignore-into-t-values-1-2-1-3-selec"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE,b); INSERT OR IGNORE INTO t VALUES(1,2),(1,3); SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-p-id-integer-primary-key-create-table-c-p-references-p-id"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(p REFERENCES p(id)); INSERT INTO c VALUES(5); SELECT * FROM c; PRAGMA foreign_key_check"]
+
+[[case]]
+name = "sql: pragma-foreign-keys-on-create-table-p-id-integer-primary-key-create-ta"
+args = ["--header", "--plan", ":memory:", "PRAGMA foreign_keys=ON; CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(p REFERENCES p(id)); INSERT INTO c VALUES(5)"]
+
+[[case]]
+name = "sql: create-table-t-a-create-trigger-g-after-insert-on-t-begin-select-raise"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE TRIGGER g AFTER INSERT ON t BEGIN SELECT raise(abort,'no'); END; INSERT INTO t VALUES(1)"]
+
+[[case]]
+name = "sql: create-table-t-a-create-trigger-g-after-insert-on-t-begin-insert-into"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE TRIGGER g AFTER INSERT ON t BEGIN INSERT INTO t VALUES(new.a+1); END; INSERT INTO t VALUES(1); SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-create-trigger-g-after-insert-on-t-begin-insert-into-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE TRIGGER g AFTER INSERT ON t BEGIN INSERT INTO zz VALUES(1); END; INSERT INTO t VALUES(1)"]
+
+[[case]]
+name = "sql: create-table-t-a-integer-primary-key-autoincrement-insert-into-t-value"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a INTEGER PRIMARY KEY AUTOINCREMENT); INSERT INTO t VALUES(NULL); SELECT * FROM sqlite_sequence"]
+
+[[case]]
+name = "sql: create-table-t-a-autoincrement"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a AUTOINCREMENT)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-as-a-1-insert-into-t-values-1-select-from-t-insert"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a, b AS (a+1)); INSERT INTO t VALUES(1); SELECT * FROM t; INSERT INTO t(b) VALUES(1)"]
+
+[[case]]
+name = "sql: create-virtual-table-f-using-fts5-x-insert-into-f-values-hello-world-s"
+args = ["--header", "--plan", ":memory:", "CREATE VIRTUAL TABLE f USING fts5(x); INSERT INTO f VALUES('hello world'); SELECT * FROM f WHERE f MATCH 'hello'"]
+
+[[case]]
+name = "sql: create-virtual-table-f-using-fts4-x"
+args = ["--header", "--plan", ":memory:", "CREATE VIRTUAL TABLE f USING fts4(x)"]
+
+[[case]]
+name = "sql: create-virtual-table-f-using-rtree-a-b-c"
+args = ["--header", "--plan", ":memory:", "CREATE VIRTUAL TABLE f USING rtree(a,b,c)"]
+
+[[case]]
+name = "sql: create-table-t-as-select-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t AS SELECT 1"]
+
+[[case]]
+name = "sql: select-from-main-t"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM main.t"]
+
+[[case]]
+name = "sql: create-table-main-t-a-select-from-main-t-select-from-temp-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE main.t(a); SELECT * FROM main.t; SELECT * FROM temp.t"]
+
+[[case]]
+name = "sql: select-from-foo-t"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM foo.t"]
+
+[[case]]
+name = "sql: select-from-sqlite-schema-select-from-sqlite-master-select-from-sqlite"
+args = ["--header", "--plan", ":memory:", "SELECT * FROM sqlite_schema; SELECT * FROM sqlite_master; SELECT * FROM sqlite_temp_schema"]
+
+[[case]]
+name = "sql: delete-from-sqlite-schema"
+args = ["--header", "--plan", ":memory:", "DELETE FROM sqlite_schema"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-1-2-3-delete-from-t-order-by-a-l"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(1),(2),(3); DELETE FROM t ORDER BY a LIMIT 1"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-1-2-3-update-t-set-a-a-1-where-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(1),(2),(3); UPDATE t SET a=a+1 WHERE a>1 RETURNING *; SELECT max(a) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-update-t-set-a-1-from-t-as-u"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); UPDATE t SET a=1 FROM t AS u"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-b-a-a-select-a-from-t-order-by-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES('b'),('A'),('a'); SELECT a FROM t ORDER BY a COLLATE NOCASE, a; SELECT group_concat(a,'-') FROM t"]
+
+[[case]]
+name = "sql: select-case-when-1-then-2-end-case-1-when-2-then-3-else-4-end-case-end"
+args = ["--header", "--plan", ":memory:", "SELECT CASE WHEN 1 THEN 2 END, CASE 1 WHEN 2 THEN 3 ELSE 4 END, CASE END"]
+
+[[case]]
+name = "sql: select-1-between-0-and-2-not-1-1-is-null-1-isnull-1-notnull-1-is-not-d"
+args = ["--header", "--plan", ":memory:", "SELECT 1 BETWEEN 0 AND 2, NOT 1, 1 IS NULL, 1 ISNULL, 1 NOTNULL, 1 IS NOT DISTINCT FROM 1"]
+
+[[case]]
+name = "sql: select-a-like-a-a-glob-a-a-null-1-2-5-3-5-3-1-1"
+args = ["--header", "--plan", ":memory:", "SELECT 'a' LIKE 'A', 'a' GLOB 'A', 'a'||NULL, 1<<2, 5&3, 5|3, ~1, -(-1)"]
+
+[[case]]
+name = "sql: select-1-1-1-5-2-5-0-2-5-3-5-3-abc-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 = 1 = 1, 5/2, 5.0/2, 5%3, '5'+3, 'abc'+1"]
+
+[[case]]
+name = "sql: select-current-date-is-not-null"
+args = ["--header", "--plan", ":memory:", "SELECT current_date IS NOT NULL"]
+
+[[case]]
+name = "sql: select-random-is-not-null"
+args = ["--header", "--plan", ":memory:", "SELECT random() IS NOT NULL"]
+
+[[case]]
+name = "sql: select-2"
+args = ["--header", "--plan", ":memory:", "SELECT *"]
+
+[[case]]
+name = "sql: select-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT 1,"]
+
+[[case]]
+name = "sql: select-1-3"
+args = ["--header", "--plan", ":memory:", "SELECT ,1"]
+
+[[case]]
+name = "sql: select-1-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 1"]
+
+[[case]]
+name = "sql: select-1-group-by-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 GROUP BY 1"]
+
+[[case]]
+name = "sql: select-1-having-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 HAVING 1"]
+
+[[case]]
+name = "sql: select-distinct-1"
+args = ["--header", "--plan", ":memory:", "SELECT DISTINCT 1"]
+
+[[case]]
+name = "sql: select-all-1"
+args = ["--header", "--plan", ":memory:", "SELECT ALL 1"]
+
+[[case]]
+name = "sql: insert"
+args = ["--header", "--plan", ":memory:", "INSERT"]
+
+[[case]]
+name = "sql: create"
+args = ["--header", "--plan", ":memory:", "CREATE"]
+
+[[case]]
+name = "sql: create-table"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE"]
+
+[[case]]
+name = "sql: create-table-t-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t"]
+
+[[case]]
+name = "sql: drop"
+args = ["--header", "--plan", ":memory:", "DROP"]
+
+[[case]]
+name = "sql: foo-bar"
+args = ["--header", "--plan", ":memory:", "FOO BAR"]
+
+[[case]]
+name = "sql: punctuation"
+args = ["--header", "--plan", ":memory:", ")"]
+
+[[case]]
+name = "sql: punctuation-2"
+args = ["--header", "--plan", ":memory:", ";)"]
+
+[[case]]
+name = "sql: select-total-changes-1"
+args = ["--header", "--plan", ":memory:", "SELECT total_changes(1)"]
+
+[[case]]
+name = "sql: select-date-now-bogus"
+args = ["--header", "--plan", ":memory:", "SELECT date('now','bogus')"]
+
+[[case]]
+name = "sql: select-cast-1-as-text-cast-1x-as-integer-cast-1-9-as-int"
+args = ["--header", "--plan", ":memory:", "SELECT cast(1 as text), cast('1x' as integer), cast(1.9 as int)"]
+
+[[case]]
+name = "sql: select-cast-1-as"
+args = ["--header", "--plan", ":memory:", "SELECT cast(1 as)"]
+
+[[case]]
+name = "sql: select-1-x-where-x-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 x WHERE x=1"]
+
+[[case]]
+name = "sql: select-1-x-group-by-x-having-x-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 x GROUP BY x HAVING x=1"]
+
+[[case]]
+name = "sql: end"
+args = ["--header", "--plan", ":memory:", "END"]
+
+[[case]]
+name = "sql: begin-transaction-end-transaction"
+args = ["--header", "--plan", ":memory:", "BEGIN TRANSACTION; END TRANSACTION"]
+
+[[case]]
+name = "sql: begin-immediate-commit"
+args = ["--header", "--plan", ":memory:", "BEGIN IMMEDIATE; COMMIT"]
+
+[[case]]
+name = "sql: begin-foo"
+args = ["--header", "--plan", ":memory:", "BEGIN FOO"]
+
+[[case]]
+name = "sql: commit-foo"
+args = ["--header", "--plan", ":memory:", "COMMIT FOO"]
+
+[[case]]
+name = "sql: pragma-foo"
+args = ["--header", "--plan", ":memory:", "PRAGMA foo"]
+
+[[case]]
+name = "sql: pragma"
+args = ["--header", "--plan", ":memory:", "PRAGMA"]
+
+[[case]]
+name = "sql: pragma-user-version-5-pragma-user-version"
+args = ["--header", "--plan", ":memory:", "PRAGMA user_version=5; PRAGMA user_version"]
+
+[[case]]
+name = "sql: pragma-user-version-x"
+args = ["--header", "--plan", ":memory:", "PRAGMA user_version=x"]
+
+[[case]]
+name = "sql: pragma-page-size-3"
+args = ["--header", "--plan", ":memory:", "PRAGMA page_size=3"]
+
+[[case]]
+name = "sql: pragma-page-size-8192-pragma-page-size"
+args = ["--header", "--plan", ":memory:", "PRAGMA page_size=8192; PRAGMA page_size"]
+
+[[case]]
+name = "sql: pragma-cache-size-pragma-cache-size-5-pragma-cache-size"
+args = ["--header", "--plan", ":memory:", "PRAGMA cache_size; PRAGMA cache_size=5; PRAGMA cache_size"]
+
+[[case]]
+name = "sql: pragma-synchronous-pragma-synchronous-off-pragma-synchronous"
+args = ["--header", "--plan", ":memory:", "PRAGMA synchronous; PRAGMA synchronous=OFF; PRAGMA synchronous"]
+
+[[case]]
+name = "sql: pragma-integrity-check"
+args = ["--header", "--plan", ":memory:", "PRAGMA integrity_check"]
+
+[[case]]
+name = "sql: pragma-quick-check"
+args = ["--header", "--plan", ":memory:", "PRAGMA quick_check"]
+
+[[case]]
+name = "sql: pragma-foreign-keys-pragma-foreign-keys-1-pragma-foreign-keys"
+args = ["--header", "--plan", ":memory:", "PRAGMA foreign_keys; PRAGMA foreign_keys=1; PRAGMA foreign_keys"]
+
+[[case]]
+name = "sql: pragma-journal-mode-wal"
+args = ["--header", "--plan", ":memory:", "PRAGMA journal_mode=WAL"]
+
+[[case]]
+name = "sql: pragma-journal-mode-delete"
+args = ["--header", "--plan", ":memory:", "PRAGMA journal_mode=DELETE"]
+
+[[case]]
+name = "sql: pragma-journal-mode-off"
+args = ["--header", "--plan", ":memory:", "PRAGMA journal_mode=OFF"]
+
+[[case]]
+name = "sql: pragma-locking-mode-pragma-locking-mode-exclusive-pragma-locking-mode"
+args = ["--header", "--plan", ":memory:", "PRAGMA locking_mode; PRAGMA locking_mode=EXCLUSIVE; PRAGMA locking_mode"]
+
+[[case]]
+name = "sql: pragma-encoding-pragma-encoding-utf-16"
+args = ["--header", "--plan", ":memory:", "PRAGMA encoding; PRAGMA encoding='UTF-16'"]
+
+[[case]]
+name = "sql: pragma-database-list"
+args = ["--header", "--plan", ":memory:", "PRAGMA database_list"]
+
+[[case]]
+name = "sql: create-table-t-a-int-not-null-default-5-b-text-primary-key-pragma-tabl"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a INT NOT NULL DEFAULT 5, b TEXT PRIMARY KEY); PRAGMA table_info(t); PRAGMA index_list(t); PRAGMA index_info(sqlite_autoindex_t_1); PRAGMA index_xinfo(sqlite_autoindex_t_1); PRAGMA table_xinfo(t)"]
+
+[[case]]
+name = "sql: pragma-table-info-nope-pragma-table-info"
+args = ["--header", "--plan", ":memory:", "PRAGMA table_info(nope); PRAGMA table_info"]
+
+[[case]]
+name = "sql: pragma-busy-timeout-pragma-busy-timeout-10"
+args = ["--header", "--plan", ":memory:", "PRAGMA busy_timeout; PRAGMA busy_timeout=10"]
+
+[[case]]
+name = "sql: pragma-temp-store-pragma-temp-store-1-pragma-temp-store-pragma-temp-st"
+args = ["--header", "--plan", ":memory:", "PRAGMA temp_store; PRAGMA temp_store=1; PRAGMA temp_store; PRAGMA temp_store=2"]
+
+[[case]]
+name = "sql: pragma-mmap-size-pragma-mmap-size-1-pragma-threads-pragma-threads-4"
+args = ["--header", "--plan", ":memory:", "PRAGMA mmap_size; PRAGMA mmap_size=1; PRAGMA threads; PRAGMA threads=4"]
+
+[[case]]
+name = "sql: pragma-wal-checkpoint-pragma-wal-autocheckpoint-pragma-wal-autocheckpo"
+args = ["--header", "--plan", ":memory:", "PRAGMA wal_checkpoint; PRAGMA wal_autocheckpoint; PRAGMA wal_autocheckpoint=5"]
+
+[[case]]
+name = "sql: pragma-schema-version-pragma-application-id-pragma-application-id-7-pr"
+args = ["--header", "--plan", ":memory:", "PRAGMA schema_version; PRAGMA application_id; PRAGMA application_id=7; PRAGMA application_id; PRAGMA freelist_count; PRAGMA page_count"]
+
+[[case]]
+name = "sql: pragma-defer-foreign-keys-pragma-recursive-triggers-pragma-trusted-sch"
+args = ["--header", "--plan", ":memory:", "PRAGMA defer_foreign_keys; PRAGMA recursive_triggers; PRAGMA trusted_schema; PRAGMA fullfsync; PRAGMA bsqlite_fast_paths"]
+
+[[case]]
+name = "sql: pragma-main-user-version-pragma-temp-user-version"
+args = ["--header", "--plan", ":memory:", "PRAGMA main.user_version; PRAGMA temp.user_version"]
+
+[[case]]
+name = "sql: pragma-table-list"
+args = ["--header", "--plan", ":memory:", "PRAGMA table_list"]
+
+[[case]]
+name = "sql: pragma-collation-list"
+args = ["--header", "--plan", ":memory:", "PRAGMA collation_list"]
+
+[[case]]
+name = "sql: pragma-optimize"
+args = ["--header", "--plan", ":memory:", "PRAGMA optimize"]
+
+[[case]]
+name = "sql: create-table-t-a-integer-primary-key-insert-into-t-values-5-insert-int"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a INTEGER PRIMARY KEY); INSERT INTO t VALUES(5); INSERT INTO t VALUES(5)"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-1-select-from-t-where-rowid-in-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(1); SELECT * FROM t WHERE rowid IN (1,2); SELECT rowid, oid, _rowid_ FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-from-t-where-a-1-selec"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT * FROM t WHERE a>1; SELECT * FROM t WHERE a IN (1,2)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-a-from-t-order-by-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT a FROM t ORDER BY a"]
+divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
+
+[[case]]
+name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-count-from-t-where-a-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT count(*) FROM t WHERE a=1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-select-from-t-where-rowid-3-select-from-t-where-row"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT * FROM t WHERE rowid>3; SELECT * FROM t WHERE rowid BETWEEN 1 AND 2"]
+
+[[case]]
+name = "sql: create-table-t-a-primary-key-b-without-rowid-insert-into-t-values-1-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a PRIMARY KEY,b) WITHOUT ROWID; INSERT INTO t VALUES(1,2); SELECT * FROM t WHERE a=1"]
+
+[[case]]
+name = "sql: create-table-t-a-primary-key-b-without-rowid-select-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a PRIMARY KEY,b) WITHOUT ROWID; SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-select-from-t-x-t-y"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT * FROM t x, t y"]
+
+[[case]]
+name = "sql: create-table-t-a-b-select-from-t-x-join-t-y-on-x-a-y-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT * FROM t x JOIN t y ON x.a=y.a"]
+divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
+
+[[case]]
+name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-from-t-x-join-t-y-on-x"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT * FROM t x JOIN t y ON x.a=y.a"]
+divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
+
+[[case]]
+name = "sql: create-table-t-a-b-select-from-t-limit-0"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT * FROM t LIMIT 0"]
+
+[[case]]
+name = "sql: create-table-t-a-b-select-count-from-select-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT count(*) FROM (SELECT * FROM t)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-select-a-from-t-union-select-b-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT a FROM t UNION SELECT b FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-select-max-a-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT max(a) FROM t; "]
+
+[[case]]
+name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-max-a-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT max(a) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-create-index-i-on-t-a-select-from-t-indexed-by-i-wh"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); CREATE INDEX i ON t(a); SELECT * FROM t INDEXED BY i WHERE a=1; SELECT * FROM t NOT INDEXED WHERE a=1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-select-from-t-indexed-by-nope"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); SELECT * FROM t INDEXED BY nope"]
+
+[[case]]
+name = "sql: create-table-t-a-b-delete-from-t-where-rowid-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); DELETE FROM t WHERE rowid=1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-update-t-set-a-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); UPDATE t SET a=1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,2)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-select-1-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t SELECT 1,2"]
+
+[[case]]
+name = "sql: create-table-t-id-integer-primary-key-select-from-t-where-id-5-or-id-6"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(id INTEGER PRIMARY KEY); SELECT * FROM t WHERE id=5 OR id=6"]
+
+[[case]]
+name = "sql: create-table-t-a-select-select-max-u-a-from-t-u-where-u-a-t-a-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT (SELECT max(u.a) FROM t u WHERE u.a<t.a) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-select-from-t-where-a-in-select-a-from-t-u-where-u-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT * FROM t WHERE a IN (SELECT a FROM t u WHERE u.a=t.a)"]
+
+[[case]]
+name = "sql: create-table-t-a-select-from-t-where-exists-select-1-from-t-u-where-u"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT * FROM t WHERE EXISTS (SELECT 1 FROM t u WHERE u.a=t.a)"]
+
+[[case]]
+name = "sql: create-table-t-a-select-x-a-from-t-x-where-x-a-select-min-a-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); SELECT x.a FROM t x WHERE x.a=(SELECT min(a) FROM t)"]
+
+[[case]]
+name = "sql: select-group-concat-a-order-by-a-from-select-1-a"
+args = ["--header", "--plan", ":memory:", "SELECT group_concat(a ORDER BY a) FROM (SELECT 1 a)"]
+
+[[case]]
+name = "sql: select-json-group-object-a-1"
+args = ["--header", "--plan", ":memory:", "SELECT json_group_object('a',1)"]
+
+[[case]]
+name = "sql: select-median-1"
+args = ["--header", "--plan", ":memory:", "SELECT median(1)"]
+
+[[case]]
+name = "sql: select-percentile-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT percentile(1,2)"]
+
+[[case]]
+name = "sql: select-iif-1-2-3-iif-1-2-if-0-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT iif(1,2,3), iif(1,2), if(0,1,2)"]
+
+[[case]]
+name = "sql: select-timediff-2020-01-02-2020-01-01"
+args = ["--header", "--plan", ":memory:", "SELECT timediff('2020-01-02','2020-01-01')"]
+
+[[case]]
+name = "sql: select-sqlite-compileoption-used-x"
+args = ["--header", "--plan", ":memory:", "SELECT sqlite_compileoption_used('x')"]
+
+[[case]]
+name = "sql: select-fts5-1"
+args = ["--header", "--plan", ":memory:", "SELECT fts5(1)"]
+
+[[case]]
+name = "sql: select-unicode-a-char-65-66-hex-ab-unhex-4142-sign-2-octet-length-leng"
+args = ["--header", "--plan", ":memory:", "SELECT unicode('a'), char(65,66), hex('ab'), unhex('4142'), sign(-2), octet_length('é'), length('é')"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-null-3-z-select-count-fr"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,NULL),(3,'z'); SELECT count(*) FROM t; SELECT count(b) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-null-select-count-as-n-f"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,NULL); SELECT count(*) AS n FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-null-select-from-t-where"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,NULL); SELECT * FROM t WHERE rowid = 2"]
+
+[[case]]
+name = "sql: create-table-t-id-integer-primary-key-b-insert-into-t-values-1-x-2-nul"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(id INTEGER PRIMARY KEY,b); INSERT INTO t VALUES(1,'x'),(2,NULL); SELECT * FROM t WHERE id = 2 AND b IS NULL"]
+
+[[case]]
+name = "sql: create-table-t-id-integer-primary-key-b-insert-into-t-values-1-x-2-nul-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(id INTEGER PRIMARY KEY,b); INSERT INTO t VALUES(1,'x'),(2,NULL); SELECT * FROM t WHERE id >= 2"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-create-index-i-on-t-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE INDEX i ON t(a); SELECT * FROM t WHERE a = 2 ORDER BY b LIMIT 5 OFFSET 0"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT x.b, y.b FROM t x JOIN t y ON x.a = y.a"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT x.b, y.b FROM t x LEFT JOIN t y ON x.a = y.a + 1"]
+divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-3"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT x.b, y.b FROM t x CROSS JOIN t y"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-4"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT x.b, y.b FROM t x JOIN t y ON x.rowid = y.rowid"]
+divergence = "Blood picks its access path from the table contents; the plan here comes from SQLite's planner"
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-x-b-y-b-from-t-5"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT x.b, y.b FROM t x JOIN t y USING (a)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-select-from-select-a-f"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); SELECT * FROM (SELECT a FROM t) WHERE a > 1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-with-c-as-select-a-fro"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); WITH c AS (SELECT a FROM t) SELECT * FROM c WHERE a > 1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-1-x-2-y-create-view-v-as-selec"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE VIEW v AS SELECT b FROM t; SELECT * FROM v"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-a-count-gro"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT a, count(*), group_concat(b) FROM t GROUP BY a HAVING count(*) > 1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-distinct-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT DISTINCT a FROM t ORDER BY a DESC"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-b-row-numbe"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT b, row_number() OVER (PARTITION BY a ORDER BY b) FROM t ORDER BY b"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-b-sum-a-ove"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT b, sum(a) OVER (ORDER BY b ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), lag(b) OVER (ORDER BY b) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-b-from-t-wh"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT b FROM t WHERE a = (SELECT max(a) FROM t) ORDER BY 1"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-b-from-t-wh-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT b FROM t WHERE EXISTS (SELECT 1 FROM t WHERE a = 5)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-b-select-co"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT b, (SELECT count(*) FROM t u WHERE u.a = t.a) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-select-a-from-t-un"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); SELECT a FROM t UNION SELECT 9 ORDER BY 1 DESC LIMIT 2"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-delete-from-t-wher"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); DELETE FROM t WHERE a = 2 RETURNING b; SELECT changes()"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-1-y-2-z-update-t-set-a-b-7"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'),(1,'y'),(2,'z'); UPDATE t SET (a,b) = (7,'q') WHERE rowid = 1; SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-insert-into-t-values-2-x-savepoint-s-delete-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); INSERT INTO t VALUES(2,'x'); SAVEPOINT s; DELETE FROM t; ROLLBACK TO s; RELEASE s; SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-b-begin-insert-into-t-values-2-x-rollback-select-coun"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,b); BEGIN; INSERT INTO t VALUES(2,'x'); ROLLBACK; SELECT count(*) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-text-b-int-c-real-d-blob-e-numeric-insert-into-t-valu"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a TEXT, b INT, c REAL, d BLOB, e NUMERIC); INSERT INTO t VALUES(1,'2','3','4','5.0'),(1.5,'x',2,x'41',' 7 '); SELECT *, typeof(a), typeof(b), typeof(c), typeof(d), typeof(e) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-null-1-a-x-00-2-5-select-quote-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(NULL),(1),('a'),(x'00'),(2.5); SELECT quote(a) FROM t ORDER BY a"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-null-1-2-select-a-from-t-order-b"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(NULL),(1),(2); SELECT a FROM t ORDER BY a DESC NULLS FIRST; SELECT a FROM t ORDER BY a NULLS LAST"]
+
+[[case]]
+name = "sql: create-table-p-id-integer-primary-key-create-table-c-p-references-p-id-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(p REFERENCES p(id) ON DELETE CASCADE); PRAGMA foreign_keys=ON; INSERT INTO p VALUES(1); INSERT INTO c VALUES(1); DELETE FROM p; SELECT count(*) FROM c; PRAGMA foreign_key_list(c)"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-insert-into-t-values-1-insert-or-fail-into-t-v"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE); INSERT INTO t VALUES(1); INSERT OR FAIL INTO t VALUES(2),(1),(3)"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-insert-into-t-values-1-insert-or-rollback-into"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE); INSERT INTO t VALUES(1); INSERT OR ROLLBACK INTO t VALUES(1)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-generated-always-as-a-2-stored-insert-into-t-a-valu"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a, b GENERATED ALWAYS AS (a*2) STORED); INSERT INTO t(a) VALUES(3); SELECT * FROM t; PRAGMA table_xinfo(t)"]
+
+[[case]]
+name = "sql: create-table-t-a-default-1-1-b-default-x-c-default-current-date-insert"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a DEFAULT (1+1), b DEFAULT 'x', c DEFAULT CURRENT_DATE); INSERT INTO t DEFAULT VALUES; SELECT a, b, length(c) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-collate-nocase-insert-into-t-values-a-b-select-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a COLLATE NOCASE); INSERT INTO t VALUES('A'),('b'); SELECT * FROM t WHERE a = 'a'; SELECT * FROM t WHERE a = 'a' COLLATE BINARY"]
+
+[[case]]
+name = "sql: create-table-odd-name-a-b-c-d-e-insert-into-odd-name-values-1-2-3-sele"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE \"odd name\"(\"a b\", [c d], `e`); INSERT INTO \"odd name\" VALUES(1,2,3); SELECT \"a b\", [c d], e FROM \"odd name\""]
+
+[[case]]
+name = "sql: create-table-insert-into-values-select-from"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE 表(列); INSERT INTO 表 VALUES('値'); SELECT 列 FROM 表"]
+
+[[case]]
+name = "sql: create-table-t-a-create-trigger-g-before-delete-on-t-when-old-a-1-begi"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE TRIGGER g BEFORE DELETE ON t WHEN old.a > 1 BEGIN SELECT raise(ignore); END; INSERT INTO t VALUES(1),(2); DELETE FROM t; SELECT * FROM t; DROP TRIGGER g; DROP TABLE t; SELECT count(*) FROM sqlite_schema"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-1-create-view-v-as-select-a-from"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(1); CREATE VIEW v AS SELECT a FROM t; CREATE TRIGGER g INSTEAD OF INSERT ON v BEGIN INSERT INTO t VALUES(new.a); END; INSERT INTO v VALUES(5); SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-virtual-table-f-using-fts5-x-y-insert-into-f-values-alpha-beta"
+args = ["--header", "--plan", ":memory:", "CREATE VIRTUAL TABLE f USING fts5(x, y); INSERT INTO f VALUES('alpha beta','one'),('beta gamma','two'); SELECT y FROM f WHERE f MATCH 'beta NOT gamma'"]
+divergence = "Blood's FTS5 does not support NOT; SQLite's does"
+
+[[case]]
+name = "sql: create-virtual-table-f-using-fts5-x-prefix-2"
+args = ["--header", "--plan", ":memory:", "CREATE VIRTUAL TABLE f USING fts5(x, prefix='2')"]
+
+[[case]]
+name = "sql: create-virtual-table-f-using-fts5-x-select-from-f-where-f-match"
+args = ["--header", "--plan", ":memory:", "CREATE VIRTUAL TABLE f USING fts5(x); SELECT * FROM f WHERE f MATCH '\"'"]
+
+[[case]]
+name = "sql: select-value-type-from-json-each-a-1-b-2-null-c"
+args = ["--header", "--plan", ":memory:", "SELECT value, type FROM json_each('{\"a\":1,\"b\":[2,null],\"c\":\"é\"}')"]
+
+[[case]]
+name = "sql: select-json-a-1-2-50-true-null-json-array-1-a-null-json-object-k-json"
+args = ["--header", "--plan", ":memory:", "SELECT json('{\"a\": [1, 2.50, true, null]}'), json_array(1,'a',NULL), json_object('k',json('[1]')), json_type('[1]','$[0]')"]
+
+[[case]]
+name = "sql: select-json-set-a-1-b-2-json-insert-a-1-a-2-json-replace-a-1-a-2-json"
+args = ["--header", "--plan", ":memory:", "SELECT json_set('{\"a\":1}','$.b',2), json_insert('{\"a\":1}','$.a',2), json_replace('{\"a\":1}','$.a',2), json_remove('{\"a\":1,\"b\":2}','$.a')"]
+
+[[case]]
+name = "sql: select-json-patch-a-1-b-2-a-null-json-valid-a-json-valid-1-json-quote"
+args = ["--header", "--plan", ":memory:", "SELECT json_patch('{\"a\":1,\"b\":2}','{\"a\":null}'), json_valid('{\"a\":'), json_valid('[1]'), json_quote('a\"b'), json_array_length('[1,2]')"]
+
+[[case]]
+name = "sql: select-json-object-a"
+args = ["--header", "--plan", ":memory:", "SELECT json_object('a')"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: select-date-2024-01-31-1-month-time-12-00-1-hour-strftime-s-2000-01-01"
+args = ["--header", "--plan", ":memory:", "SELECT date('2024-01-31','+1 month'), time('12:00','-1 hour'), strftime('%s','2000-01-01'), unixepoch('2000-01-01'), datetime('2024-02-29 10:00','start of month','weekday 1')"]
+
+[[case]]
+name = "sql: select-round-2-5-round-2-5-round-1-2345-2-round-5-abs-3-abs-x-sign-0"
+args = ["--header", "--plan", ":memory:", "SELECT round(2.5), round(-2.5), round(1.2345,2), round(5), abs(-3), abs('x'), sign(0)"]
+
+[[case]]
+name = "sql: select-substr-h-llo-2-3-substr-hello-3-substr-hello-0-2-instr-h-llo-l"
+args = ["--header", "--plan", ":memory:", "SELECT substr('héllo',2,3), substr('hello',-3), substr('hello',0,2), instr('héllo','l'), upper('éa'), char(233)"]
+
+[[case]]
+name = "sql: select-hex-12-hex-1-5-quote-1e300-quote-0-0-quote-9e999-typeof-1-2-typ"
+args = ["--header", "--plan", ":memory:", "SELECT hex(12), hex(1.5), quote(1e300), quote(-0.0), quote(9e999), typeof(1/2), typeof(1/2.0)"]
+
+[[case]]
+name = "sql: select-9223372036854775807-9223372036854775808-9223372036854775808-0x7"
+args = ["--header", "--plan", ":memory:", "SELECT 9223372036854775807, -9223372036854775808, 9223372036854775808, 0x7fffffffffffffff, 0xffffffffffffffff"]
+
+[[case]]
+name = "sql: select-0x10000000000000000"
+args = ["--header", "--plan", ":memory:", "SELECT 0x10000000000000000"]
+
+[[case]]
+name = "sql: select-1-0-1-0-1-0-0-null-1-null-and-0-null-or-1-not-null"
+args = ["--header", "--plan", ":memory:", "SELECT 1/0, 1%0, 1.0/0, NULL+1, NULL AND 0, NULL OR 1, NOT NULL"]
+
+[[case]]
+name = "sql: select-a-b-1-a-null-is-null-1-in-null-1-2-in-null-1-a-a-collate-nocase"
+args = ["--header", "--plan", ":memory:", "SELECT 'a' < 'b', 1 < 'a', NULL IS NULL, 1 IN (NULL,1), 2 IN (NULL,1), 'A' = 'a' COLLATE NOCASE"]
+
+[[case]]
+name = "sql: select-a-b-like-a-b-escape-abc-glob-a-b-c-abc-not-like-c-x-between-a-a"
+args = ["--header", "--plan", ":memory:", "SELECT 'a%b' LIKE 'a\\%b' ESCAPE '\\', 'abc' GLOB 'a[b-c]*', 'abc' NOT LIKE '%c', 'x' BETWEEN 'a' AND 'z'"]
+
+[[case]]
+name = "sql: select-printf-5d-5d-05-1f-x-c-s-42-42-3-14159-255-xyz-null-printf-d-12"
+args = ["--header", "--plan", ":memory:", "SELECT printf('%5d|%-5d|%05.1f|%x|%c|%%|%s', 42, 42, 3.14159, 255, 'xyz', NULL), printf('%,d', 1234567), printf('%.3e', 12345.678)"]
+
+[[case]]
+name = "sql: select-sum-x-avg-x-total-x-min-x-max-x-from-values-1-2-5-null-as-v-x"
+args = ["--header", "--plan", ":memory:", "SELECT sum(x), avg(x), total(x), min(x), max(x) FROM (VALUES(1),(2.5),(NULL)) AS v(x)"]
+
+[[case]]
+name = "sql: select-column1-column2-from-values-1-a-2-b-order-by-column1-desc"
+args = ["--header", "--plan", ":memory:", "SELECT column1, column2 FROM (VALUES(1,'a'),(2,'b')) ORDER BY column1 DESC"]
+
+[[case]]
+name = "sql: select-cast-abc-as-blob-cast-x-616263-as-text-cast-3-99-as-integer-cas"
+args = ["--header", "--plan", ":memory:", "SELECT cast('abc' AS blob), cast(x'616263' AS text), cast(3.99 AS integer), cast('1e2' AS numeric), cast(' 12 ' AS real)"]
+
+[[case]]
+name = "sql: select-max-a-b-min-3-1-2-nullif-1-1-coalesce-null-null-3-ifnull-null-d"
+args = ["--header", "--plan", ":memory:", "SELECT max('a','b'), min(3,1,2), nullif(1,1), coalesce(NULL,NULL,3), ifnull(NULL,'d'), iif(0,'t','f')"]
+
+[[case]]
+name = "sql: select-acos-2-sqrt-1-log-2-8-exp-0-atan2-1-1-trunc-1-7-degrees-pi"
+args = ["--header", "--plan", ":memory:", "SELECT acos(2), sqrt(-1), log(2,8), exp(0), atan2(1,1), trunc(-1.7), degrees(pi())"]
+
+[[case]]
+name = "sql: select-unhex-4g-unicode-replace-aaa-a-trim-xxaxx-x-concat-null-a-conca"
+args = ["--header", "--plan", ":memory:", "SELECT unhex('4G'), unicode(''), replace('aaa','a',''), trim('xxaxx','x'), concat(NULL,'a'), concat_ws('-','a',NULL,'b')"]
+
+[[case]]
+name = "sql: select-abs-1-2-1"
+args = ["--header", "--plan", ":memory:", "SELECT abs(1,2), 1"]
+
+[[case]]
+name = "sql: select-substr-a"
+args = ["--header", "--plan", ":memory:", "SELECT substr('a')"]
+
+[[case]]
+name = "sql: select-lower"
+args = ["--header", "--plan", ":memory:", "SELECT lower()"]
+
+[[case]]
+name = "sql: select-nofunc"
+args = ["--header", "--plan", ":memory:", "SELECT nofunc()"]
+
+[[case]]
+name = "sql: select-nofunc-1-2"
+args = ["--header", "--plan", ":memory:", "SELECT nofunc(1,2)"]
+
+[[case]]
+name = "sql: select-1-from-select-1-where-nocol-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 FROM (SELECT 1) WHERE nocol = 1"]
+
+[[case]]
+name = "sql: select-t-a-from-select-1-a-u"
+args = ["--header", "--plan", ":memory:", "SELECT t.a FROM (SELECT 1 a) u"]
+
+[[case]]
+name = "sql: select-1-select-2-selec-3"
+args = ["--header", "--plan", ":memory:", "SELECT 1; SELECT 2; SELEC 3"]
+
+[[case]]
+name = "sql: select-1-select-nocol"
+args = ["--header", "--plan", ":memory:", "SELECT 1; SELECT nocol"]
+
+[[case]]
+name = "sql: select-1-4"
+args = ["--header", "--plan", ":memory:", "SELECT 1 +"]
+
+[[case]]
+name = "sql: select-1-5"
+args = ["--header", "--plan", ":memory:", "SELECT (1"]
+
+[[case]]
+name = "sql: select-1-6"
+args = ["--header", "--plan", ":memory:", "SELECT 1)"]
+
+[[case]]
+name = "sql: select-1-from-select-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 FROM (SELECT 1"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: select-unterminated"
+args = ["--header", "--plan", ":memory:", "SELECT 'unterminated"]
+
+[[case]]
+name = "sql: select-unterminated-2"
+args = ["--header", "--plan", ":memory:", "SELECT \"unterminated"]
+
+[[case]]
+name = "sql: select-1-2-2"
+args = ["--header", "--plan", ":memory:", "SELECT 1 !! 2"]
+
+[[case]]
+name = "sql: select-1-2-4"
+args = ["--header", "--plan", ":memory:", "SELECT 1 ! 2"]
+
+[[case]]
+name = "sql: select-3"
+args = ["--header", "--plan", ":memory:", "SELECT ~"]
+
+[[case]]
+name = "sql: select-case-when-1-then-2"
+args = ["--header", "--plan", ":memory:", "SELECT CASE WHEN 1 THEN 2"]
+
+[[case]]
+name = "sql: select-1-where"
+args = ["--header", "--plan", ":memory:", "SELECT 1 WHERE"]
+
+[[case]]
+name = "sql: select-1-order-1"
+args = ["--header", "--plan", ":memory:", "SELECT 1 ORDER 1"]
+
+[[case]]
+name = "sql: select-1-limit"
+args = ["--header", "--plan", ":memory:", "SELECT 1 LIMIT"]
+
+[[case]]
+name = "sql: select-count-from-t"
+args = ["--header", "--plan", ":memory:", "SELECT count(* FROM t"]
+
+[[case]]
+name = "sql: select-distinct"
+args = ["--header", "--plan", ":memory:", "SELECT DISTINCT"]
+
+[[case]]
+name = "sql: update-t"
+args = ["--header", "--plan", ":memory:", "UPDATE t"]
+divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
+
+[[case]]
+name = "sql: update-t-set"
+args = ["--header", "--plan", ":memory:", "UPDATE t SET"]
+divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
+
+[[case]]
+name = "sql: update-t-set-a"
+args = ["--header", "--plan", ":memory:", "UPDATE t SET a"]
+divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
+
+[[case]]
+name = "sql: delete-t"
+args = ["--header", "--plan", ":memory:", "DELETE t"]
+
+[[case]]
+name = "sql: delete-from"
+args = ["--header", "--plan", ":memory:", "DELETE FROM"]
+
+[[case]]
+name = "sql: insert-into"
+args = ["--header", "--plan", ":memory:", "INSERT INTO"]
+
+[[case]]
+name = "sql: insert-into-t"
+args = ["--header", "--plan", ":memory:", "INSERT INTO t"]
+
+[[case]]
+name = "sql: insert-into-t-values"
+args = ["--header", "--plan", ":memory:", "INSERT INTO t VALUES"]
+divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
+
+[[case]]
+name = "sql: insert-into-t-values-2"
+args = ["--header", "--plan", ":memory:", "INSERT INTO t VALUES("]
+divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
+
+[[case]]
+name = "sql: insert-into-t-values-1"
+args = ["--header", "--plan", ":memory:", "INSERT INTO t VALUES(1"]
+divergence = "Blood looks up the table before it finds the syntax error, SQLite after"
+
+[[case]]
+name = "sql: create-index-i"
+args = ["--header", "--plan", ":memory:", "CREATE INDEX i"]
+
+[[case]]
+name = "sql: create-index-i-on"
+args = ["--header", "--plan", ":memory:", "CREATE INDEX i ON"]
+
+[[case]]
+name = "sql: create-view-v"
+args = ["--header", "--plan", ":memory:", "CREATE VIEW v"]
+
+[[case]]
+name = "sql: create-view-v-as"
+args = ["--header", "--plan", ":memory:", "CREATE VIEW v AS"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: create-trigger-g"
+args = ["--header", "--plan", ":memory:", "CREATE TRIGGER g"]
+
+[[case]]
+name = "sql: create-table-t-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a,)"]
+
+[[case]]
+name = "sql: create-table-t-a-b-c-d"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a b c d)"]
+
+[[case]]
+name = "sql: create-table-t-a-int-primary-key-primary-key"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a INT PRIMARY KEY PRIMARY KEY)"]
+
+[[case]]
+name = "sql: create-table-t-a-check-b-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a, CHECK (b > 1))"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-b"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a, UNIQUE (b))"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: create-table-t-a-foreign-key-b-references-u-x"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a, FOREIGN KEY (b) REFERENCES u(x))"]
+
+[[case]]
+name = "sql: create-table-t-a-strict"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a) STRICT"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-1-alter-table-t-add-column-b-not"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(1); ALTER TABLE t ADD COLUMN b NOT NULL"]
+
+[[case]]
+name = "sql: create-table-t-a-alter-table-t-add-column-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); ALTER TABLE t ADD COLUMN a"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: create-table-t-a-alter-table-t-drop-column-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); ALTER TABLE t DROP COLUMN a"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: create-table-t-a-unique-b-alter-table-t-drop-column-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE, b); ALTER TABLE t DROP COLUMN a"]
+divergence = "SQLite reports this error without a position, or at another token"
+
+[[case]]
+name = "sql: create-table-t-a-create-table-u-a-alter-table-t-rename-to-u"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE TABLE u(a); ALTER TABLE t RENAME TO u"]
+
+[[case]]
+name = "sql: create-table-t-a-drop-table-t-select-from-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); DROP TABLE t; SELECT * FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-drop-index-t"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); DROP INDEX t"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-drop-index-sqlite-autoindex-t-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE); DROP INDEX sqlite_autoindex_t_1"]
+
+[[case]]
+name = "sql: create-table-t-a-create-view-t-as-select-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); CREATE VIEW t AS SELECT 1"]
+
+[[case]]
+name = "sql: drop-table-sqlite-schema"
+args = ["--header", "--plan", ":memory:", "DROP TABLE sqlite_schema"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-max-1"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(max(1))"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-b"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(b)"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-a-select-1-2"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t(a) SELECT 1, 2"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-rowid-a-values-7-8-select-rowid-a-from"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t(rowid, a) VALUES(7, 8); SELECT rowid, a FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-rowid-values-x"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t(rowid) VALUES('x')"]
+
+[[case]]
+name = "sql: create-table-t-a-integer-primary-key-insert-into-t-values-922337203685"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a INTEGER PRIMARY KEY); INSERT INTO t VALUES(9223372036854775807); INSERT INTO t VALUES(NULL); SELECT count(*) FROM t"]
+
+[[case]]
+name = "sql: create-table-t-a-insert-into-t-values-zeroblob-3-select-length-a-hex-a"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a); INSERT INTO t VALUES(zeroblob(3)); SELECT length(a), hex(a) FROM t"]
+
+[[case]]
+name = "sql: select-zeroblob-1000000001"
+args = ["--header", "--plan", ":memory:", "SELECT zeroblob(1000000001)"]
+
+[[case]]
+name = "sql: select-likelihood-1-0-5-likelihood-1-5"
+args = ["--header", "--plan", ":memory:", "SELECT likelihood(1, 0.5), likelihood(1, 5)"]
+
+[[case]]
+name = "sql: select-strftime-y-m-d-now-date-now-typeof-julianday-now"
+args = ["--header", "--plan", ":memory:", "SELECT strftime('%Y-%m-%d', 'now') = date('now'), typeof(julianday('now'))"]
+
+[[case]]
+name = "sql: select-total-changes-changes-last-insert-rowid-create-table-t-a-insert"
+args = ["--header", "--plan", ":memory:", "SELECT total_changes(), changes(), last_insert_rowid(); CREATE TABLE t(a); INSERT INTO t VALUES(1),(2); SELECT total_changes(), changes(), last_insert_rowid()"]
+
+[[case]]
+name = "sql: begin-create-table-t-a-pragma-foreign-keys-1-pragma-foreign-keys-commi"
+args = ["--header", "--plan", ":memory:", "BEGIN; CREATE TABLE t(a); PRAGMA foreign_keys=1; PRAGMA foreign_keys; COMMIT"]
+
+[[case]]
+name = "sql: begin-pragma-journal-mode-wal"
+args = ["--header", "--plan", ":memory:", "BEGIN; PRAGMA journal_mode=wal"]
+
+[[case]]
+name = "sql: begin-begin-immediate"
+args = ["--header", "--plan", ":memory:", "BEGIN; BEGIN IMMEDIATE"]
+
+[[case]]
+name = "sql: savepoint-a-savepoint-a-release-a-rollback-to-a-commit-select-1"
+args = ["--header", "--plan", ":memory:", "SAVEPOINT a; SAVEPOINT a; RELEASE a; ROLLBACK TO a; COMMIT; SELECT 1"]
+
+[[case]]
+name = "sql: commit-transaction"
+args = ["--header", "--plan", ":memory:", "COMMIT TRANSACTION"]
+
+[[case]]
+name = "sql: rollback-to-x"
+args = ["--header", "--plan", ":memory:", "ROLLBACK TO x"]
+
+[[case]]
+name = "sql: pragma-integrity-check-5"
+args = ["--header", "--plan", ":memory:", "PRAGMA integrity_check(5)"]
+
+[[case]]
+name = "sql: pragma-foreign-key-check-nope"
+args = ["--header", "--plan", ":memory:", "PRAGMA foreign_key_check(nope)"]
+
+[[case]]
+name = "sql: pragma-index-info-nope"
+args = ["--header", "--plan", ":memory:", "PRAGMA index_info(nope)"]
+
+[[case]]
+name = "sql: pragma-table-info"
+args = ["--header", "--plan", ":memory:", "PRAGMA table_info('')"]
+
+[[case]]
+name = "sql: pragma-user-version-99999999999-pragma-user-version"
+args = ["--header", "--plan", ":memory:", "PRAGMA user_version=99999999999; PRAGMA user_version"]
+
+[[case]]
+name = "sql: pragma-user-version-5-pragma-user-version-2"
+args = ["--header", "--plan", ":memory:", "PRAGMA user_version=-5; PRAGMA user_version"]
+
+[[case]]
+name = "sql: pragma-user-version-7-pragma-user-version"
+args = ["--header", "--plan", ":memory:", "PRAGMA user_version='7'; PRAGMA user_version"]
+
+[[case]]
+name = "sql: pragma-user-version-8-pragma-user-version"
+args = ["--header", "--plan", ":memory:", "PRAGMA user_version(8); PRAGMA user_version"]
+
+[[case]]
+name = "sql: pragma-cache-size-0-pragma-cache-size-pragma-cache-size-1-pragma-cache"
+args = ["--header", "--plan", ":memory:", "PRAGMA cache_size=0; PRAGMA cache_size; PRAGMA cache_size=-1; PRAGMA cache_size"]
+
+[[case]]
+name = "sql: pragma-synchronous-5"
+args = ["--header", "--plan", ":memory:", "PRAGMA synchronous=5"]
+
+[[case]]
+name = "sql: pragma-synchronous-normal-pragma-synchronous"
+args = ["--header", "--plan", ":memory:", "PRAGMA synchronous='normal'; PRAGMA synchronous"]
+
+[[case]]
+name = "sql: pragma-wal-checkpoint-foo"
+args = ["--header", "--plan", ":memory:", "PRAGMA wal_checkpoint=foo"]
+
+[[case]]
+name = "sql: pragma-journal-mode"
+args = ["--header", "--plan", ":memory:", "PRAGMA journal_mode="]
+
+[[case]]
+name = "sql: pragma-journal-mode-wal-2"
+args = ["--header", "--plan", ":memory:", "PRAGMA journal_mode=(wal)"]
+
+[[case]]
+name = "sql: pragma-journal-mode-wal-3"
+args = ["--header", "--plan", ":memory:", "PRAGMA journal_mode wal"]
+
+[[case]]
+name = "sql: pragma-5"
+args = ["--header", "--plan", ":memory:", "PRAGMA 5"]
+
+[[case]]
+name = "sql: pragma-read-uncommitted"
+args = ["--header", "--plan", ":memory:", "PRAGMA read_uncommitted"]
+
+[[case]]
+name = "sql: pragma-encoding-utf-8"
+args = ["--header", "--plan", ":memory:", "PRAGMA encoding='UTF-8'"]
+
+[[case]]
+name = "sql: pragma-auto-vacuum"
+args = ["--header", "--plan", ":memory:", "PRAGMA auto_vacuum"]
+
+[[case]]
+name = "sql: pragma-page-size-512-create-table-t-a-pragma-page-size-pragma-page-cou"
+args = ["--header", "--plan", ":memory:", "PRAGMA page_size=512; CREATE TABLE t(a); PRAGMA page_size; PRAGMA page_count"]
+
+[[case]]
+name = "sql: pragma-bsqlite-fast-paths-0-pragma-bsqlite-fast-paths"
+args = ["--header", "--plan", ":memory:", "PRAGMA bsqlite_fast_paths=0; PRAGMA bsqlite_fast_paths"]
+
+[[case]]
+name = "sql: vacuum-main"
+args = ["--header", "--plan", ":memory:", "VACUUM main"]
+
+[[case]]
+name = "sql: vacuum-5"
+args = ["--header", "--plan", ":memory:", "VACUUM 5"]
+
+[[case]]
+name = "sql: reindex-t"
+args = ["--header", "--plan", ":memory:", "REINDEX t"]
+
+[[case]]
+name = "sql: create-table-t-a-unique-reindex-t-reindex-main-t-reindex-nocase"
+args = ["--header", "--plan", ":memory:", "CREATE TABLE t(a UNIQUE); REINDEX t; REINDEX main.t; REINDEX nocase"]
+
+[[case]]
+name = "sql: explain"
+args = ["--header", "--plan", ":memory:", "EXPLAIN"]
+
+[[case]]
+name = "sql: attach"
+args = ["--header", "--plan", ":memory:", "ATTACH"]

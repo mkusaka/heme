@@ -1,0 +1,32 @@
+# hsqlite runs the bundled C SQLite, so these compare C SQLite with Blood's engine and with the
+# system's sqlite3. They do not measure a Rust database engine.
+setup = '''
+sqlite3 a.db "CREATE TABLE t(id INTEGER PRIMARY KEY, k INT, name TEXT, score REAL);
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000)
+INSERT INTO t SELECT i, i * 7919 % 1000, 'name-' || (i * 31 % 5000), i / 7.0 FROM n;
+CREATE INDEX t_k ON t(k);"
+'''
+
+[[workload]]
+name = "group-by-scan"
+args = ["a.db", "SELECT k, count(*), sum(id), max(name) FROM t GROUP BY k ORDER BY k"]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", "SELECT k, count(*), sum(id), max(name) FROM t GROUP BY k ORDER BY k"]
+
+[[workload]]
+name = "dump-300000-rows"
+args = ["a.db", "SELECT * FROM t"]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", "SELECT id, k, name, printf('%!.17g', score) FROM t"]
+
+[[workload]]
+name = "indexed-lookups"
+args = ["a.db", "SELECT count(*), sum(x.score) FROM t x JOIN t y ON y.id = x.k WHERE x.k < 200"]
+original = ["sqlite3", "-batch", "-separator", "\t", "a.db", "SELECT count(*), printf('%!.17g', sum(x.score)) FROM t x JOIN t y ON y.id = x.k WHERE x.k < 200"]
+
+[[workload]]
+name = "insert-select-memory"
+args = [":memory:", """CREATE TABLE d(x); INSERT INTO d VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9);
+CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT); INSERT INTO t SELECT p.x*10000+q.x*1000+r.x*100+s.x*10+u.x, 'value '||p.x||q.x FROM d p, d q, d r, d s, d u;
+SELECT count(*), max(b), sum(a) FROM t"""]
+original = ["sqlite3", "-batch", "-separator", "\t", ":memory:", """CREATE TABLE d(x); INSERT INTO d VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9);
+CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT); INSERT INTO t SELECT p.x*10000+q.x*1000+r.x*100+s.x*10+u.x, 'value '||p.x||q.x FROM d p, d q, d r, d s, d u;
+SELECT count(*), max(b), sum(a) FROM t"""]

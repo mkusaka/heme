@@ -1,0 +1,21 @@
+[package]
+name = "heme-sqlite"
+description = "Rust port of Blood's bsqlite command line, on the bundled SQLite engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hsqlite"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+# `bundled` compiles SQLite itself, so building this crate needs a C compiler.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "hooks"] }
+tempfile = "3"
+
+[lints]
+workspace = true
