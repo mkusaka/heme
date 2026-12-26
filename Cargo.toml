@@ -14,6 +14,8 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
+# libc types differ between systems, so a cast that one needs is redundant on another.
+unnecessary_cast = "allow"
 
 [profile.release]
 opt-level = 3

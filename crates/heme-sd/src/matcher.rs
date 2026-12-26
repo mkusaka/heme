@@ -24,7 +24,7 @@ struct Longest {
 }
 
 enum Engine {
-    Literal(memchr::memmem::Finder<'static>),
+    Literal(Box<memchr::memmem::Finder<'static>>),
     /// One or more bytes of an ASCII class.
     Run(Table),
     Pair(Pair),
@@ -100,7 +100,7 @@ fn build<T, E: std::fmt::Display>(r: Result<T, E>) -> Result<T, String> {
 
 impl Matcher {
     pub fn literal(needle: &[u8]) -> Self {
-        let finder = memchr::memmem::Finder::new(needle).into_owned();
+        let finder = Box::new(memchr::memmem::Finder::new(needle).into_owned());
         Self {
             engine: Engine::Literal(finder),
         }

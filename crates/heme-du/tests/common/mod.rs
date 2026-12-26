@@ -35,7 +35,7 @@ impl Pty {
         // owned from here on.
         let (master, slave) = unsafe {
             let (name, termios) = (std::ptr::null_mut(), std::ptr::null_mut());
-            let r = libc::openpty(&mut master, &mut slave, name, termios, &mut ws);
+            let r = libc::openpty(&mut master, &mut slave, name, termios, &raw mut ws);
             assert_eq!(r, 0, "openpty: {}", std::io::Error::last_os_error());
             libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
             (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave))
