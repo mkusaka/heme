@@ -66,6 +66,8 @@ struct Case {
     ignore_stderr: Option<String>,
     /// Why the output is known to differ. Reported as a failure once it matches.
     divergence: Option<String>,
+    /// The only system (as in `std::env::consts::OS`) where Blood itself behaves differently.
+    divergence_os: Option<String>,
     timeout_ms: Option<u64>,
 }
 
@@ -446,8 +448,14 @@ fn check(root: &Path, o: &Opts, tool: &Tool) -> Res<bool> {
             println!("FAIL {}/{}: no golden, run --record", tool.binary, c.name);
             continue;
         };
+        // Goldens come from macOS, so only a live comparison elsewhere is free of such a difference.
+        let elsewhere = c
+            .divergence_os
+            .as_deref()
+            .is_some_and(|os| os != std::env::consts::OS);
+        let divergence = c.divergence.as_ref().filter(|_| !(o.live && elsewhere));
         let same = got.as_ref().is_ok_and(|g| g == want);
-        match (&c.divergence, same) {
+        match (divergence, same) {
             (None, true) => pass += 1,
             (Some(why), false) => {
                 known += 1;

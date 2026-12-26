@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Compare the original, Blood, and Heme binaries. See benchmarks/README.md."""
-import argparse, json, os, platform, shlex, shutil, statistics, subprocess, sys, tempfile, tomllib
+import argparse, json, os, platform, shutil, statistics, subprocess, sys, tempfile, time, tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+WARMUP = 2
 
 
 def capture(cmd, cwd):
@@ -11,16 +12,18 @@ def capture(cmd, cwd):
     return p.returncode, p.stdout
 
 
-def peak_rss(cmd, cwd):
-    # wait4 gives a per-child value; RUSAGE_CHILDREN does not.
+def launch(cmd, cwd):
+    """Runs cmd once and returns wall, user, and system seconds and the peak RSS in bytes."""
+    start = time.perf_counter()
     p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # wait4 gives a per-child value; RUSAGE_CHILDREN does not.
     _, status, ru = os.wait4(p.pid, 0)
+    wall = time.perf_counter() - start
     p.returncode = os.waitstatus_to_exitcode(status)
-    return ru.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    return wall, ru.ru_utime, ru.ru_stime, ru.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
 
 
 def stats(times):
-    # Computed here because the summary fields differ between hyperfine versions.
     return {"median": statistics.median(times), "mean": statistics.fmean(times),
             "stddev": statistics.stdev(times) if len(times) > 1 else 0.0,
             "min": min(times), "max": max(times), "times": times}
@@ -88,15 +91,18 @@ def main():
                     print(f"{tool}/{w['name']}: {row['error']}")
                     report["results"].append(row)
                     continue
-                js = Path(cwd) / ".hyperfine.json"
-                subprocess.run(["hyperfine", "-N", "-i", "--style", "none", "--warmup", "2", "--runs", str(a.runs),
-                                "--export-json", str(js), *[shlex.join(c) for c in cmds.values()]],
-                               cwd=cwd, check=True, stdin=subprocess.DEVNULL)
-                for (k, c), r in zip(cmds.items(), json.loads(js.read_text())["results"]):
+                runs = {k: [] for k in cmds}
+                # Taking turns spreads changes in the machine's load over all programs.
+                for i in range(WARMUP + a.runs):
+                    for k, c in cmds.items():
+                        sample = launch(c, cwd)
+                        if i >= WARMUP:
+                            runs[k].append(sample)
+                for k, c in cmds.items():
+                    wall, user, system, rss = zip(*runs[k])
                     row["entries"][k] = {"version": version(c[0]), "binary_bytes": os.path.getsize(c[0]),
-                                         "peak_rss_bytes": peak_rss(c, cwd),
-                                         **stats(r["times"]), "user": r["user"], "system": r["system"]}
-                js.unlink()
+                                         "peak_rss_bytes": max(rss), **stats(wall),
+                                         "user": statistics.median(user), "system": statistics.median(system)}
                 print(f"{tool}/{w['name']}: " + "  ".join(
                     f"{k} {e['median']*1000:.1f}ms/{e['peak_rss_bytes']/2**20:.0f}MiB" for k, e in row["entries"].items()))
                 report["results"].append(row)

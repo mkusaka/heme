@@ -1,6 +1,6 @@
 # Benchmarks
 
-`run.py` first checks that the original, Blood, and Heme outputs are equivalent. It then measures wall, user, and system time with `hyperfine` and peak RSS with `wait4`.
+`run.py` first checks that the original, Blood, and Heme outputs are equivalent. It then runs them in turns and measures wall, user, and system time and peak RSS for each launch.
 
 ```sh
 cargo build --release

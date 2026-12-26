@@ -28,3 +28,23 @@ original = ["awk", "/status=500/ { n++ } END { print n, NR }", "log.txt"]
 name = "interpreter-loop"
 args = ['function f(n) { return n < 2 ? n : f(n - 1) + f(n - 2) } BEGIN { for (i = 0; i < 3000000; i++) { s += i % 7; if (i % 3000 == 0) t = t "x"; a[i % 1000] += i } print s, length(t), a[7], f(25) }']
 original = ["awk", 'function f(n) { return n < 2 ? n : f(n - 1) + f(n - 2) } BEGIN { for (i = 0; i < 3000000; i++) { s += i % 7; if (i % 3000 == 0) t = t "x"; a[i % 1000] += i } print s, length(t), a[7], f(25) }']
+
+[[workload]]
+name = "print-fields"
+args = ["{ print $2, $5 }", "log.txt"]
+original = ["awk", "{ print $2, $5 }", "log.txt"]
+
+[[workload]]
+name = "count-field"
+args = ["$3 > 500 { c++ } END { print c }", "log.txt"]
+original = ["awk", "$3 > 500 { c++ } END { print c }", "log.txt"]
+
+[[workload]]
+name = "gsub-print"
+args = ['{ gsub(/item/, "x"); print }', "log.txt"]
+original = ["awk", '{ gsub(/item/, "x"); print }', "log.txt"]
+
+[[workload]]
+name = "sum-loop"
+args = ["BEGIN { for (i = 0; i < 10000000; i++) s += i; print s }"]
+original = ["awk", "BEGIN { for (i = 0; i < 10000000; i++) s += i; print s }"]

@@ -3273,6 +3273,7 @@ args = ["-n", "reduce range(70000) as $i (1;[.])|length"]
 name = "deep-recursion-is-allowed"
 args = ["-n", "def f: if . < 3000 then .+1|f else . end; 0|f"]
 divergence = "hjq allows 4096 nested calls on every platform; bjq stops earlier because of its 8 MB stack on macOS"
+divergence_os = "macos"
 
 # Filters: syntax, builtins, regular expressions, dates, numbers, and formats.
 
