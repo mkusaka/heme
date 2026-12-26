@@ -1,0 +1,2231 @@
+# Result order depends on the file system, so cases with several results sort their lines.
+# Cases that need links, special files, modes or fixed times are in crates/heme-fd/tests.
+
+# Informational flags
+
+[[case]]
+name = "help"
+args = ["--help"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ["-h"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "help-all"
+args = ["--help-all"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["--version"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "version-short"
+args = ["-V"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "version-beats-later-errors"
+args = ["--version", "--bogus"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "help-inside-cluster"
+args = ["-Hh"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "cluster-after-help-is-checked"
+args = ["-hZ"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "completions-bash"
+args = ["--completions", "bash"]
+files = { "only.txt" = "x" }
+rename_stdout = true
+
+[[case]]
+name = "completions-unknown-shell"
+args = ["--completions=foo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "completions-missing"
+args = ["--completions"]
+files = { "only.txt" = "x" }
+
+# Refused command lines
+
+[[case]]
+name = "refuse-unknown-long"
+args = ["--bogus"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-unknown-long-near-miss"
+args = ["--hiden"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-unknown-short"
+args = ["-Z"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-unknown-in-cluster"
+args = ["-HZ"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-wrong-dash-count"
+args = ["---hidden"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-only-dashes"
+args = ["---"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-empty-long-name"
+args = ["--=x"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-unknown-non-ascii-short"
+args = ["-é"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-switch-bad-value"
+args = ["--hidden=maybe"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-help-with-value"
+args = ["--help=x"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-number-not-a-number"
+args = ["-d", "abc"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-number-inline"
+args = ["-d=2"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-number-too-big"
+args = ["--max-depth", "99999999999999999999"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-number-empty"
+args = ["--threads="]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-number-negative"
+args = ["--max-results=-5"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-missing-value-short"
+args = ["-d"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-missing-value-cluster"
+args = ["-Hd"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-missing-value-before-flag"
+args = ["-e", "-H"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-missing-size"
+args = ["-S"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-missing-exclude"
+args = ["-E"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-missing-format"
+args = ["--format"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-missing-and"
+args = ["--and"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-color"
+args = ["-c", "foo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-hyperlink"
+args = ["--hyperlink=x"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-type"
+args = ["-t", "q"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-size"
+args = ["-S", "1z"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-size-inline-short"
+args = ["-S1z"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-size-inline-long"
+args = ["--size=nonsense"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-size-without-unit"
+args = ["-S", "100"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-duration"
+args = ["--changed-within", "nonsense"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-date"
+args = ["--changed-before", "2020-02-30"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-duration-past-the-calendar"
+args = ["--changed-within", "999999999999d"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-fractional-day"
+args = ["--changed-within", "1.5d"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-one-result-has-no-long-name"
+args = ["--one-result"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-strip-bad-value"
+args = ["--strip-cwd-prefix=foo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exact-depth-with-min"
+args = ["--exact-depth", "2", "--min-depth", "1"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exact-depth-with-prune"
+args = ["--exact-depth", "2", "--prune"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-prune-with-size"
+args = ["--prune", "-S", "1k"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exact-with-glob"
+args = ["--exact", "-g", "a"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-format-with-list-details"
+args = ["--format", "x", "-l"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-quiet-with-max-results"
+args = ["-q", "--max-results", "2"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exec-with-quiet"
+args = ["-q", "-x", "echo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exec-with-cap"
+args = ["-1", "-x", "echo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exec-with-list-details"
+args = ["-l", "-x", "echo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-batch-size-without-batch"
+args = ["--batch-size", "2", "-x", "echo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exec-then-batch"
+args = ["-x", "echo", ";", "-X", "echo"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exec-empty"
+args = ["-x"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-exec-dangling"
+args = ["-x", "echo", ";", "-x"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-batch-placeholder-program"
+args = ["-X", "{}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-batch-two-placeholders"
+args = ["-X", "echo", "{}", "{/}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-search-path-with-path"
+args = ["--search-path", ".", "x", "."]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-strip-with-path"
+args = ["--strip-cwd-prefix", "x", "."]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-bad-exclude-glob"
+args = ["-E", "["]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-separator-in-leaf-pattern"
+args = ["sub/c"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-owner-too-many-parts"
+args = ["-o", "a:b:c"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-owner-unknown-user"
+args = ["-o", "nosuchuser0"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-owner-bare-negation"
+args = ["-o", "!"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-owner-id-too-big"
+args = ["-o", "99999999999"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-glob-unclosed-class"
+args = ["-g", "["]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-glob-bad-range"
+args = ["-g", "[z-a]"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-glob-unclosed-brace"
+args = ["-g", "{a"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-glob-unopened-brace"
+args = ["-g", "a}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "refuse-and-bad-glob"
+args = ["-g", "a", "--and", "["]
+files = { "only.txt" = "x" }
+
+# Patterns
+
+[[case]]
+name = "pattern-literal"
+args = ["c"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-no-match"
+args = ["zzz"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-smart-case-lower"
+args = ["b"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-smart-case-upper"
+args = ["B"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-ignore-case"
+args = ["-i", "B"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-case-sensitive"
+args = ["-s", "b"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-regex"
+args = ["^.\\.(rs|txt)$"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-regex-and"
+args = ["--and", "\\.rs$", "c"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-fixed"
+args = ["-F", "."]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-literal-alias"
+args = ["--literal", ".t"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-glob"
+args = ["-g", "*.{rs,txt}"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-glob-class"
+args = ["-g", "[a-c].*"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-glob-question"
+args = ["-g", "?.rs"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-glob-off-again"
+args = ["-g", "--glob=false", "a.t"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-regex-undoes-glob"
+args = ["-g", "--regex", "a.t"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-exact"
+args = ["--exact", "a.txt"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-exact-folds"
+args = ["--exact", "A.txt", "-i"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-exact-no-substring"
+args = ["--exact", "a.tx"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-full-path-glob"
+args = ["-p", "-g", "**/deep/*"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-full-path-literal"
+args = ["-p", "sub/deep"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "pattern-dash-dash"
+args = ["--", "-x"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-fold"
+args = ["café"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-exact"
+args = ["-s", "CAFÉ"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "kelvin-fold"
+args = ["-i", "kELVİN"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-word"
+args = ["^\\w+$"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-digit"
+args = ["^\\d+$"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-literal"
+args = ["日本"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-glob"
+args = ["-g", "日*"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-regex-fold"
+args = ["-i", "^É|É"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "unicode-highlight"
+args = ["-c", "always", "é"]
+files = { "café.txt" = "", "CAFÉ.md" = "", "Kelvin" = "", "αβγ" = "", "１２３" = "", "日本語.rs" = "" }
+sort_lines = true
+
+# Regex refusals, with the bytes that caused them
+
+[[case]]
+name = "regex-refused-00"
+args = ["("]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-01"
+args = [")"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-02"
+args = ["["]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-03"
+args = ["a{"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-04"
+args = ["a{2,1}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-05"
+args = ["a{99999}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-06"
+args = ["*"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-07"
+args = ["a**"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-08"
+args = ["(a)*+"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-09"
+args = ["(?=a)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-10"
+args = ["(?!a)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-11"
+args = ["(?!ab)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-12"
+args = ["(?<=a)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-13"
+args = ["(?<n>a)(?<n>b)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-14"
+args = ["(?<>a)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-15"
+args = ["(?P=n)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-16"
+args = ["(?z)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-17"
+args = ["(?ii)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-18"
+args = ["(?i-)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-19"
+args = ["\\q"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-20"
+args = ["\\1"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-21"
+args = ["\\Z"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-22"
+args = ["[b-a]"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-23"
+args = ["[\\w-a]"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-24"
+args = ["[[:foo:]]"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-25"
+args = ["\\p{Foo}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-26"
+args = ["\\p{Cs}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-27"
+args = ["\\p{gc=Any}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-28"
+args = ["\\p{WB=ALetter}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-29"
+args = ["\\x4"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-30"
+args = ["\\x{110000}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-31"
+args = ["\\x{D800}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-32"
+args = ["(?-u)\\pL"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-33"
+args = ["(?-u:\\b)\\b"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-34"
+args = ["É("]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-folded-0"
+args = ["-i", "(?=a)"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-folded-1"
+args = ["-i", "x("]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-accepted-00"
+args = ["a++b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-01"
+args = ["[a-z&&[^b]]b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-02"
+args = ["[\\p{L}--[ab]]"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-03"
+args = ["(?x) a b # c"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-04"
+args = ["a{1 , 2}b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-05"
+args = ["(?i)b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-06"
+args = ["\\bb"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-07"
+args = ["[[:^alpha:]]"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-08"
+args = ["(?-u:\\w) "]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-09"
+args = ["^$|x"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-10"
+args = ["(|zz)"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-11"
+args = ["\\p{L&}b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-12"
+args = ["\\x{61}"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-13"
+args = ["[]a]b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-14"
+args = ["[--a]"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-accepted-15"
+args = ["a+?b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-span-0"
+args = ["-c", "always", "a|ab"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-span-1"
+args = ["-c", "always", "(?m)a|ab"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-span-2"
+args = ["-c", "always", "^a|ab"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-span-3"
+args = ["-c", "always", "a|abx??"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-span-4"
+args = ["-c", "always", "b.*?b"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-span-5"
+args = ["-c", "always", "(ab)+"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-span-6"
+args = ["-c", "always", "ba?+"]
+files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }
+sort_lines = true
+
+# Types, extensions and sizes
+
+[[case]]
+name = "type-file"
+args = ["-t", "f"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-dir"
+args = ["-t", "directory"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-file-and-dir"
+args = ["-t", "f", "-t", "d"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-empty"
+args = ["-t", "e"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-empty-file"
+args = ["-t", "e", "-t", "f"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-empty-dir"
+args = ["-t", "e", "-t", "d"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-link"
+args = ["-t", "symlink"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-exec"
+args = ["-t", "x"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-exec-dir"
+args = ["-t", "x", "-t", "d"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "type-socket"
+args = ["-t", "s"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "", "void/" = "" }
+sort_lines = true
+
+[[case]]
+name = "ext-plain"
+args = ["-e", "rs"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ext-dots"
+args = ["-e", "..rs"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ext-compound"
+args = ["-e", "tar.gz"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ext-case"
+args = ["-e", "RS"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ext-several"
+args = ["-e", "rs", "-e", "txt"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ext-empty"
+args = ["-e", ""]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ext-dotfile-has-none"
+args = ["-H", "-e", "f"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-exact"
+args = ["-S", "1kb"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-binary"
+args = ["-S", "1Ki"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-at-least"
+args = ["-S", "+1k"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-at-most"
+args = ["-S", "-1k"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-range"
+args = ["-S", "+1b", "-S", "-999b"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-zero"
+args = ["-S", "0b"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-dirs-never"
+args = ["-S", "+0b", "-t", "d"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+[[case]]
+name = "size-inline"
+args = ["-S+1ki"]
+files = { "0" = "", "1" = "x", "999" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1000" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "1024" = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "d/" = "" }
+sort_lines = true
+
+# Times and owners
+
+[[case]]
+name = "time-within"
+args = ["--changed-within", "2h"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "time-newer-alias"
+args = ["--newer", "1 hours 30min"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "time-before"
+args = ["--changed-before", "1d"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "time-within-zero"
+args = ["--changed-within", "0s"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "time-after-date"
+args = ["--changed-after", "2020-01-01T12:00:00+02:00"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "time-before-epoch"
+args = ["--older", "@0"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "time-saturates"
+args = ["--changed-within", "400y"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "time-compact-date"
+args = ["--changed-before", "20200601"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "owner-noop"
+args = ["-o", ":"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "owner-nobody"
+args = ["-o", "4294967295"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "owner-not-that-id"
+args = ["-o", "!4294967295:!4294967295"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+# Depth, caps and pruning
+
+[[case]]
+name = "depth-max"
+args = ["-d", "1"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "depth-max-cluster"
+args = ["-Hd2"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "depth-min"
+args = ["--min-depth", "2"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "depth-exact"
+args = ["--exact-depth", "2"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "depth-min-over-max"
+args = ["-d", "1", "--min-depth", "3"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "depth-min-zero"
+args = ["--min-depth", "0"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "depth-plus-sign"
+args = ["-d", "+1"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "depth-zero"
+args = ["-d", "0"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "depth-zero-quiet"
+args = ["-d", "0", "-q"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "prune"
+args = ["--prune", "sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "prune-keeps-other-dirs"
+args = ["--prune", "deep"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "one-result"
+args = ["-1", "a"]
+files = { "w/a" = "" }
+
+[[case]]
+name = "max-results-zero-is-no-cap"
+args = ["--max-results", "0", "a"]
+files = { "w/a" = "" }
+
+[[case]]
+name = "later-cap-wins"
+args = ["-1", "--max-results", "5", "a"]
+files = { "w/a" = "" }
+
+[[case]]
+name = "quiet-hit"
+args = ["-q", "only"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "quiet-miss"
+args = ["-q", "zzz"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "has-results-miss"
+args = ["--has-results", "zzz"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "no-match-is-success"
+args = ["zzz"]
+files = { "only.txt" = "x" }
+
+# Hidden and ignored entries
+
+[[case]]
+name = "git-default"
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-no-ignore"
+args = ["-I"]
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-unrestricted"
+args = ["-u"]
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-hidden"
+args = ["-H"]
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-no-vcs"
+args = ["--no-ignore-vcs"]
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-vcs-again"
+args = ["--no-ignore-vcs", "--ignore-vcs"]
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-no-hidden"
+args = ["-H", "--no-hidden"]
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-unrestricted-off"
+args = ["-u", "--unrestricted=false"]
+files = { ".git/x" = "", ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "gitignore-needs-a-repository"
+files = { ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "no-require-git"
+args = ["--no-require-git"]
+files = { ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "require-git-again"
+args = ["--no-require-git", "--require-git"]
+files = { ".gitignore" = "*.log\n/top\nlogs/\n!keep.log\n", "a.log" = "", "keep.log" = "", "top" = "", "s/top" = "", "logs/x" = "", "s/logs/y" = "", "s/b.log" = "", ".env" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-tiers"
+files = { ".ignore" = "*.i\n!x.g\n", ".fdignore" = "*.f\n!y.i\n!.shown\n", ".gitignore" = "*.g\n", ".git/x" = "", "a.i" = "", "y.i" = "", "a.f" = "", "x.g" = "", "z.g" = "", ".shown" = "", ".not" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-tiers-without-vcs"
+args = ["--no-ignore-vcs"]
+files = { ".ignore" = "*.i\n!x.g\n", ".fdignore" = "*.f\n!y.i\n!.shown\n", ".gitignore" = "*.g\n", ".git/x" = "", "a.i" = "", "y.i" = "", "a.f" = "", "x.g" = "", "z.g" = "", ".shown" = "", ".not" = "" }
+sort_lines = true
+
+[[case]]
+name = "nested-repository-hides-outer-rules"
+files = { ".git/x" = "", ".gitignore" = "*.o\n", "n/.git/y" = "", "n/a.o" = "", "n/.gitignore" = "*.p\n", "n/b.p" = "", "n/m/c.p" = "", "n/m/d.o" = "", "p/a.o" = "", "p/b.p" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-info-exclude"
+files = { ".git/info/exclude" = "ex\n/sub/ex2\n", "ex" = "", "sub/ex" = "", "sub/ex2" = "", "ex2" = "" }
+sort_lines = true
+
+[[case]]
+name = "git-info-exclude-from-below"
+args = ["", "sub"]
+files = { ".git/info/exclude" = "ex\n/sub/ex2\n", "ex" = "", "sub/ex" = "", "sub/ex2" = "", "ex2" = "" }
+sort_lines = true
+
+[[case]]
+name = "parent-rules"
+args = ["", "sub"]
+files = { ".git/x" = "", ".gitignore" = "/sub/a\nb\n", ".ignore" = "/sub/c\n", "sub/a" = "", "sub/b" = "", "sub/c" = "", "sub/d" = "", "sub/deep/a" = "" }
+sort_lines = true
+
+[[case]]
+name = "no-ignore-parent"
+args = ["--no-ignore-parent", "", "sub"]
+files = { ".git/x" = "", ".gitignore" = "/sub/a\nb\n", ".ignore" = "/sub/c\n", "sub/a" = "", "sub/b" = "", "sub/c" = "", "sub/d" = "", "sub/deep/a" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-parent-again"
+args = ["--no-ignore-parent", "--ignore-parent", "", "sub"]
+files = { ".git/x" = "", ".gitignore" = "/sub/a\nb\n", ".ignore" = "/sub/c\n", "sub/a" = "", "sub/b" = "", "sub/c" = "", "sub/d" = "", "sub/deep/a" = "" }
+sort_lines = true
+
+[[case]]
+name = "worktree-pointer-file"
+files = { "main/.git/info/exclude" = "gone\n", "main/.git/worktrees/w/commondir" = "../..\n", "w/.git" = "gitdir: ../main/.git/worktrees/w\n", "w/gone" = "", "w/kept" = "", "w/.gitignore" = "ig\n", "w/ig" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-file"
+args = ["--ignore-file", "rules"]
+files = { "rules" = "*.txt\n/sub/c.rs\n!.f\n", "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-file-survives-no-ignore"
+args = ["-I", "--ignore-file", "rules"]
+files = { "rules" = "*.txt\n/sub/c.rs\n!.f\n", "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-file-anchor"
+args = ["--ignore-file", "rules", "", "sub"]
+files = { "rules" = "*.txt\n/sub/c.rs\n!.f\n", "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-file-missing"
+args = ["--ignore-file", "nope", "a"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-file-endless-device"
+args = ["--ignore-file", "/dev/zero", "a"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-file-directory"
+args = ["--ignore-file", "sub", "a"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-comment"
+files = { ".ignore" = "#a\n\\#b\n", "#a" = "", "#b" = "", "a" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-spaces"
+files = { ".ignore" = "a  \nb\\ \n", "a" = "", "b" = "", "b " = "", "a " = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-bom-and-cr"
+files = { ".ignore" = "﻿a\r\nb\r\n", "a" = "", "b" = "", "c" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-braces"
+files = { ".ignore" = "*.{x,y}\n{p,q/r}\nz{}\n", "1.x" = "", "1.y" = "", "p" = "", "q/r" = "", "q/s" = "", "z{}" = "", "z" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-globstar"
+files = { ".ignore" = "**/a\nb/**\nc/**/d\n", "a" = "", "x/a" = "", "b/1/2" = "", "c/d" = "", "c/1/2/d" = "", "c/1/2/e" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-classes"
+files = { ".ignore" = "[a-c]\n[!x]y\n[[:digit:]]z\n[]]\n[\n", "a" = "", "d" = "", "ay" = "", "xy" = "", "1z" = "", "]" = "", "[" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-escapes"
+files = { ".ignore" = "\\!a\n\\*\nb\\\n", "!a" = "", "*" = "", "b" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-anchors"
+files = { ".ignore" = "/a\nb/c\nd/\n", "a" = "", "x/a" = "", "b/c" = "", "x/b/c" = "", "d/1" = "", "x/d/1" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-negation-order"
+files = { ".ignore" = "*\n!a\n!s/\n!b\nb\n", "a" = "", "b" = "", "s/a" = "", "s/c" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-odd-lines"
+files = { ".ignore" = "!\n/\n!/\n//\n\na\n", "a" = "", "b" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-syntax-question"
+files = { ".ignore" = "?\n??.t\n", "a" = "", "ab" = "", "ab.t" = "", "abc.t" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-file-not-utf8"
+args = ["--show-errors"]
+files = { ".ignore" = "\\xff\\x0aa\\x0a", "a" = "", "b" = "" }
+escape = true
+sort_lines = true
+
+[[case]]
+name = "exclude-leaf"
+args = ["-E", "*.x"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-dir"
+args = ["-E", "s"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-dir-only"
+args = ["-E", "a.x/"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-anchored"
+args = ["-E", "/s"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-path"
+args = ["-E", "s/*.x"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-globstar"
+args = ["-E", "**/s/**"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-negated"
+args = ["-E", "*", "-E", "!a.x"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-braces"
+args = ["-E", "{b,c}"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-brace-paths"
+args = ["-E", "{/s,t/s}"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-beats-hidden-flag"
+args = ["-H", "-E", ".h"]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "exclude-empty"
+args = ["-E", ""]
+files = { "a.x" = "", "s/a.x" = "", "s/b" = "", "t/s/c" = "", ".h/x" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-contain"
+args = ["--ignore-contain", "CACHEDIR.TAG"]
+files = { "cache/CACHEDIR.TAG" = "", "cache/x" = "", "ok/y" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-contain-root"
+args = ["--ignore-contain", "CACHEDIR.TAG", "", "cache"]
+files = { "cache/CACHEDIR.TAG" = "", "cache/x" = "", "ok/y" = "" }
+sort_lines = true
+
+[[case]]
+name = "ignore-contain-several"
+args = ["--ignore-contain", "", "--ignore-contain", "y"]
+files = { "cache/CACHEDIR.TAG" = "", "cache/x" = "", "ok/y" = "" }
+sort_lines = true
+
+# Roots and printed paths
+
+[[case]]
+name = "root-named"
+args = ["", "sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-dot"
+args = ["", "."]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-dot-slash"
+args = ["", "./sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-trailing-slash"
+args = ["", "sub/"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-parent"
+args = ["", "sub/.."]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-double-slash"
+args = ["", ".//sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-two"
+args = ["", "sub", ".hid"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-twice"
+args = ["", "sub", "sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-missing"
+args = ["", "nope"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-missing-beside-good"
+args = ["", "sub", "nope"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-file"
+args = ["", "a.txt"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-empty"
+args = ["", ""]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-search-path"
+args = ["--search-path", "sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "root-search-paths"
+args = ["--search-path", "sub", "--search-path", ".hid"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "strip-always"
+args = ["--strip-cwd-prefix"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "strip-auto"
+args = ["--strip-cwd-prefix=auto"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "strip-never"
+args = ["--strip-cwd-prefix=never"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "dash-name-keeps-dot-slash"
+files = { "-n" = "" }
+
+[[case]]
+name = "dash-name-in-path-match"
+args = ["-p", "-n"]
+files = { "-n" = "" }
+
+[[case]]
+name = "dash-root"
+args = ["--", "", "-d"]
+files = { "-d/x" = "" }
+
+[[case]]
+name = "base-relative-results"
+args = ["-C", "sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "base-explicit-dot"
+args = ["-C", "sub", "", "."]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "base-root-below"
+args = ["-C", "sub", "", "deep"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "base-missing"
+args = ["-C", "nope"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "base-file"
+args = ["-C", "a.txt"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "base-child-runs-there"
+args = ["-C", "sub", "c", "-x", "ls"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "base-dots"
+args = ["-C", "sub/../sub"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "print0"
+args = ["-0"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "print0-long"
+args = ["--print0", "--strip-cwd-prefix"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "format-all"
+args = ["--format", "{}|{/}|{//}|{.}|{/.}", "-e", "c"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "format-dir-has-no-slash"
+args = ["--format", "{}|{/}", "-t", "d"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "format-literal-braces"
+args = ["--format", "{{}} {x} {.}}", "-e", "c"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "format-leading-dash"
+args = ["--format", "-{/}", "-e", "c"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "format-separator"
+args = ["--format", "{}/{//}", "--path-separator", "::", "-e", "c"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "format-empty"
+args = ["--format", "", "-e", "c"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "format-no-color"
+args = ["--format", "{/}", "-c", "always", "a"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "format-dot-stem"
+args = ["--format", "[{.}][{/.}]", "-H", "-t", "f"]
+files = { "s/..dots" = "" }
+
+[[case]]
+name = "separator"
+args = ["--path-separator", "::", "a"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "separator-empty"
+args = ["--path-separator", "", "a"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "separator-with-color"
+args = ["--path-separator", "::", "-c", "always", "a"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "separator-on-dirs"
+args = ["--path-separator", "_", "-t", "d"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "separator-in-commands"
+args = ["--path-separator", "_", "a", "-x", "echo"]
+files = { "d/a.b.c" = "" }
+
+# Color
+
+[[case]]
+name = "color-span"
+args = ["-c", "always", "b"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "color-nothing-to-color"
+args = ["-c", "always"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "color-glob-colors-all"
+args = ["-c", "always", "-g", "a*"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "color-full-path"
+args = ["-c", "always", "-p", "d/a"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "color-folded"
+args = ["-c", "always", "-i", "B"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "color-never"
+args = ["-c", "never", "b"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "color-auto-in-a-pipe"
+args = ["b"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "color-forced"
+args = ["b"]
+files = { "d/a.b.c" = "" }
+env = { CLICOLOR_FORCE = "1" }
+
+[[case]]
+name = "color-no-color-wins"
+args = ["b"]
+files = { "d/a.b.c" = "" }
+env = { FORCE_COLOR = "1", NO_COLOR = "1" }
+
+[[case]]
+name = "color-force-zero"
+args = ["b"]
+files = { "d/a.b.c" = "" }
+env = { FORCE_COLOR = "0" }
+
+# Commands
+
+[[case]]
+name = "exec-append"
+args = ["-x", "echo"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-placeholders"
+args = ["a", "-x", "echo", "{}", "{/}", "{//}", "{.}", "{/.}"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-inline"
+args = ["a", "-x", "echo", "pre{}post"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-braces"
+args = ["a", "-x", "echo", "{{}}", "{x}"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-inline-long"
+args = ["a", "--exec=echo"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-output-order"
+args = ["a", "-x", "sh", "-c", "echo err >&2; echo out"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-stdin-is-empty"
+args = ["a", "-x", "cat"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-fails"
+args = ["a", "-x", "sh", "-c", "exit 3"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-signal"
+args = ["a", "-x", "sh", "-c", "kill -9 $$"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-cannot-start"
+args = ["a", "-x", "nosuchprogram0"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-not-executable"
+args = ["a.b", "-x", "./d/a.b.c"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-stacked"
+args = ["-x", "echo", "1", ";", "-x", "echo", "2"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-stacked-stops"
+args = ["a", "-x", "false", ";", "-x", "echo", "no"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-no-results"
+args = ["zzz", "-x", "false"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-with-print0"
+args = ["a", "-0", "-x", "echo"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-keeps-flags-after-command"
+args = ["a", "-x", "echo", ";", "-t", "d"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "exec-serial"
+args = ["-j", "1", "-x", "echo"]
+stdin = "never read\n"
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "batch-append"
+args = ["-X", "echo"]
+files = { "d/" = "" }
+
+[[case]]
+name = "batch-placeholder"
+args = ["-X", "echo", "x", "{/}", "y"]
+files = { "d/" = "" }
+
+[[case]]
+name = "batch-size"
+args = ["--batch-size", "1", "-X", "echo"]
+files = { "d/a.b.c" = "" }
+
+[[case]]
+name = "batch-fails"
+args = ["-X", "false"]
+files = { "d/" = "" }
+
+[[case]]
+name = "batch-stacked"
+args = ["-X", "echo", "1", ";", "-X", "echo", "2"]
+files = { "d/" = "" }
+
+[[case]]
+name = "batch-no-results"
+args = ["zzz", "-X", "false"]
+files = { "d/" = "" }
+
+[[case]]
+name = "batch-argument-count"
+args = ["-X", "sh", "-c", "echo $#", "sh"]
+files = { "f0" = "", "f1" = "", "f2" = "", "f3" = "", "f4" = "", "f5" = "", "f6" = "", "f7" = "", "f8" = "" }
+
+# Threads
+
+[[case]]
+name = "threads-serial"
+args = ["-j", "1"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "threads-two"
+args = ["-j", "2"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "threads-many"
+args = ["-j", "500"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "threads-serial-full-path"
+args = ["-j1", "-p", "sub/"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "threads-serial-ignore"
+args = ["-j1", "-H", "-E", "deep"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "follow-without-links"
+args = ["-L"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "one-file-system"
+args = ["--one-file-system"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+[[case]]
+name = "show-errors-quiet-when-fine"
+args = ["--show-errors"]
+files = { "a.txt" = "a", "B.rs" = "", "sub/c.rs" = "ccc", "sub/deep/d.tar.gz" = "", ".hid/e.txt" = "", ".f" = "" }
+sort_lines = true
+
+# Git's index
+
+[[case]]
+name = "tracked-all"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-hidden"
+args = ["--tracked", "-H"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-pattern"
+args = ["--tracked", "\\\\.rs$"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-from-below"
+args = ["--tracked", "", "sub"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-depth"
+args = ["--tracked", "-d", "1"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-files"
+args = ["--tracked", "-t", "f"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-links"
+args = ["--tracked", "-t", "l"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-dirs"
+args = ["--tracked", "-t", "d"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-size"
+args = ["--tracked", "-S", "2b"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-ext"
+args = ["--tracked", "-e", "rs"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-exclude-dir"
+args = ["--tracked", "-E", "sub"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-exclude-path"
+args = ["--tracked", "-E", "sub/*.rs"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-cap"
+args = ["--tracked", "--max-results", "2"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-quiet-miss"
+args = ["--tracked", "-q", "zzz"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-color"
+args = ["--tracked", "-c", "always", "b"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-command"
+args = ["--tracked", "b.rs", "-x", "echo"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-base"
+args = ["--tracked", "-C", "sub"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-missing-root"
+args = ["--tracked", "", "nope"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-file-root"
+args = ["--tracked", "", "a.txt"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-empty-type"
+args = ["--tracked", "-t", "e"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x22", "a.txt" = "12", "untracked" = "", "sub/b.rs" = "" }
+escape = true
+
+[[case]]
+name = "tracked-index-v3"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x03\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40\\x04\\x40\\x00\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40\\x05\\x40\\x00\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40\\x04\\x40\\x00\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40\\x03\\x40\\x00\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40\\x08\\x40\\x00\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40\\x0d\\x40\\x00\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x10\\xb9\\xaf\\xf5\\xbb\\x46\\xe8\\x99\\xa9\\xbd\\xfe\\xdb\\x8f\\x65\\x22\\x36\\xfb\\x02\\xda\\xee" }
+escape = true
+
+[[case]]
+name = "tracked-index-v4"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x04\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x00\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x04\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x05\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x04\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x03\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x04\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x1b\\x4b\\x29\\x13\\xe1\\x2f\\xd2\\x74\\x23\\x0d\\x0c\\x0d\\x5a\\x54\\x70\\x92\\x47\\x2b\\x99\\x60" }
+escape = true
+
+[[case]]
+name = "tracked-index-sha256"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\xca\\xaf\\xf2\\x36\\x3b\\xde\\x6d\\x07\\x09\\xb2\\xef\\xf2\\x23\\xb0\\x4f\\x4b\\x7c\\xb3\\x9c\\xf4\\x41\\xa5\\x48\\xf2\\xf8\\xd0\\x07\\x82\\x78\\x35\\xa1\\x3d" }
+escape = true
+
+[[case]]
+name = "tracked-index-optional-extension"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x54\\x52\\x45\\x45\\x00\\x00\\x00\\x02\\x78\\x78\\x7f\\xb9\\x62\\xf9\\x40\\xc8\\x97\\x6a\\x69\\x03\\x78\\x46\\xb6\\x6b\\xc9\\xaa\\x89\\xaa\\xd1\\x60" }
+escape = true
+
+[[case]]
+name = "tracked-index-required-extension"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\xad\\xce\\xc7\\xe3\\x6a\\x36\\x00\\xa2\\xcc\\xb9\\x81\\xfe\\x92\\x16\\xfc\\xc6\\x66\\x86\\x9d\\xb9" }
+escape = true
+
+[[case]]
+name = "tracked-index-bad-extension"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x54\\x52\\x45\\x45\\x00\\x00\\x00\\x09\\xd5\\x5a\\x0f\\xcc\\x50\\x2d\\x03\\xae\\x92\\x5a\\xa5\\xc4\\xbf\\x33\\xbc\\x4f\\xbc\\x51\\xac\\x0d" }
+escape = true
+
+[[case]]
+name = "tracked-index-bad-checksum"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x06\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x68\\x2f\\x78\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x05\\x61\\x2e\\x74\\x78\\x74\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xa0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x6c\\x69\\x6e\\x6b\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xe0\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x03\\x6d\\x6f\\x64\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x08\\x73\\x75\\x62\\x2f\\x62\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0d\\x73\\x75\\x62\\x2f\\x64\\x65\\x65\\x70\\x2f\\x63\\x2e\\x72\\x73\\x00\\x00\\x00\\x00\\x00\\x8b\\xba\\x67\\x3f\\x63\\x04\\xae\\x18\\x3f\\x98\\x96\\x05\\x37\\xfd\\x14\\xbd\\xdb\\xec\\x72\\x00" }
+escape = true
+
+[[case]]
+name = "tracked-index-not-an-index"
+args = ["--tracked"]
+files = { ".git/index" = "\\x4e\\x4f\\x50\\x45\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00" }
+escape = true
+
+[[case]]
+name = "tracked-index-version-5"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x05\\x00\\x00\\x00\\x00\\x15\\xb0\\x8b\\x67\\x12\\xc6\\x49\\x92\\x86\\x5c\\xb2\\xfe\\x3b\\x0b\\xe6\\xaa\\x98\\x22\\x66\\x90" }
+escape = true
+
+[[case]]
+name = "tracked-index-short"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43" }
+escape = true
+
+[[case]]
+name = "tracked-index-count-too-big"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x63\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00" }
+escape = true
+
+[[case]]
+name = "tracked-index-extended-in-v2"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x40\\x01\\x40\\x00\\x61\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x7f\\x42\\x43\\x10\\xfe\\xe2\\x0f\\x00\\xd5\\xaa\\xd2\\x08\\x19\\x62\\x20\\x46\\x9c\\x8f\\xfc\\xa7" }
+escape = true
+
+[[case]]
+name = "tracked-index-escaping-path"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x04\\x2e\\x2e\\x2f\\x61\\x00\\x00\\x00\\x00\\x00\\x00\\x3b\\xd8\\xd6\\x92\\xad\\xe4\\xff\\x67\\xab\\x5d\\xb9\\x6d\\x0f\\xf0\\x48\\x41\\x6e\\x80\\x21\\xe5" }
+escape = true
+
+[[case]]
+name = "tracked-index-git-path"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x06\\x2e\\x67\\x69\\x74\\x2f\\x61\\x00\\x00\\x00\\x00\\x41\\x9c\\xb8\\x22\\xba\\x98\\xe3\\x05\\x21\\x0e\\x10\\x07\\xa9\\xd3\\x35\\xd3\\x42\\x1f\\x7e\\x46" }
+escape = true
+
+[[case]]
+name = "tracked-index-truncated-entry"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00" }
+escape = true
+
+[[case]]
+name = "tracked-index-empty"
+args = ["--tracked"]
+files = { ".git/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x00\\x39\\xd8\\x90\\x13\\x9e\\xe5\\x35\\x6c\\x7e\\xf5\\x72\\x21\\x6c\\xeb\\xcd\\x27\\xaa\\x41\\xf9\\xdf" }
+escape = true
+
+[[case]]
+name = "tracked-no-index"
+args = ["--tracked"]
+files = { ".git/HEAD" = "" }
+escape = true
+
+[[case]]
+name = "tracked-no-repository"
+args = ["--tracked"]
+files = { "a" = "" }
+escape = true
+
+[[case]]
+name = "tracked-pointer-file"
+args = ["--tracked", "", "w"]
+files = { "w/.git" = "gitdir: ../g\\x0a", "g/index" = "\\x44\\x49\\x52\\x43\\x00\\x00\\x00\\x02\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x81\\xa4\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x01\\x61\\x00\\xc9\\x7a\\x63\\x82\\x32\\x02\\x82\\x88\\x45\\x9c\\xe9\\x03\\xad\\x6b\\x9a\\x44\\x37\\x4e\\x5a\\x1c" }
+escape = true
+
+[[case]]
+name = "tracked-pointer-broken"
+args = ["--tracked"]
+files = { ".git" = "nonsense" }
+escape = true

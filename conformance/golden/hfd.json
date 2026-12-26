@@ -1,0 +1,3942 @@
+{
+  "base-child-runs-there": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "base-dots": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c.rs\ndeep/\ndeep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "base-explicit-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./c.rs\n./deep/\n./deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "base-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: --base-directory 'a.txt': not a directory\n"
+    }
+  },
+  "base-missing": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: --base-directory 'nope': No such file or directory\n"
+    }
+  },
+  "base-relative-results": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c.rs\ndeep/\ndeep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "base-root-below": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "batch-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "batch-argument-count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "9\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "batch-fails": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "batch-no-results": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "batch-placeholder": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x d y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "batch-size": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d\n./d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "batch-stacked": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1 ./d\n2 ./d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cluster-after-help-is-checked": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "color-auto-in-a-pipe": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-folded": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.\u001b[1;32mb\u001b[0m.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-force-zero": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-forced": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.\u001b[1;32mb\u001b[0m.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-full-path": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32md/a\u001b[0m.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-glob-colors-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/\u001b[1;32ma.b.c\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-never": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-no-color-wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-nothing-to-color": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/\nd/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "color-span": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.\u001b[1;32mb\u001b[0m.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-bash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version> — a file finder in Rust\n\nusage: hfd [OPTIONS] [PATTERN] [PATH...]\n\n  -e, --extension EXT     only files with this extension (repeatable)\n  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n  -d, --max-depth N       do not descend deeper than N\n      --min-depth N       only entries at least N deep\n      --exact-depth N     only entries exactly N deep\n  -H, --hidden            include hidden entries (--no-hidden overrides it)\n  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n      --ignore-vcs        undo --no-ignore-vcs\n      --no-ignore-parent  skip .gitignore/.ignore/.fdignore above each search root\n      --ignore-parent     undo --no-ignore-parent\n      --no-require-git    apply git ignore files outside a repository too\n      --require-git       undo --no-require-git (the default)\n      --ignore-file FILE  also read FILE as a .gitignore-format rule file (repeatable, lowest tier)\n      --ignore-contain NAME   skip a directory holding an entry named NAME (e.g. CACHEDIR.TAG)\n  -u, --unrestricted      -H -I\n  -L, --follow            follow symbolic links\n      --no-follow         do not follow symbolic links (default)\n  -E, --exclude GLOB      skip entries matching GLOB (repeatable; a malformed glob is refused)\n  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n      --search-path DIR   an alternative root set to a positional PATH (repeatable)\n      --tracked           list Git's tracked files under each PATH (reads .git/index, no tree walk)\n      --and PATTERN       also require PATTERN (repeatable; a regex unless -g/-F/--exact)\n  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n      --changed-within WHEN   only entries modified in the last WHEN (10min, 2h, 3d, 1w, 1mo, 1y, 2 hours) or after a date (2020-01-01, 2020-01-01T12:00:00Z)\n      --change-newer-than WHEN, --newer WHEN, --changed-after WHEN   aliases of --changed-within\n      --changed-before WHEN   only entries modified before that same kind of WHEN\n      --change-older-than WHEN, --older WHEN   aliases of --changed-before\n  -o, --owner USER:GROUP  only entries owned by USER and/or GROUP (a numeric id, a name from\n                          /etc/passwd or /etc/group, or on macOS a Directory Services account;\n                          a leading ! excludes; POSIX only, refused on Windows)\n  -x, --exec CMD...       run CMD once per result instead of printing it\n  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n      --batch-size N      the most results one -X child takes (0 = hfd's own cap)\n  -j, --threads N         worker threads for parallel search (0 = auto: up to 32, or 8 on\n                          macOS; 1 = serial)\n  -1                      stop after the first result\n  -l, --list-details      list results like 'ls -l -h' (one row per entry, as fd's batch ls)\n      --max-results N     stop after N results\n      --prune             do not descend into directories that match\n      --one-file-system   do not cross filesystem boundaries\n  -F, --fixed-strings     PATTERN is a plain substring (alias: --literal)\n  -g, --glob              PATTERN is a shell glob\n      --exact             PATTERN must equal the whole name (or path with -p), literally\n      --regex             PATTERN is a regular expression (the default; undoes -g)\n  -p, --full-path         match the full absolute path, as fd does\n  -i, --ignore-case       fold ASCII case (default: smart case)\n  -s, --case-sensitive    never fold case\n  -0, --print0            end each path with NUL\n  -a, --absolute-path     print absolute paths (--relative-path overrides it)\n      --relative-path     undo -a/--absolute-path\n      --path-separator SEP    print SEP between path components instead of the native separator\n      --format TEMPLATE   print TEMPLATE per result: {}, {/}, {//}, {.}, {/.}; {{ and }} are literal\n      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto; keeps ./ for -0, -x/-X, or explicit PATH)\n  -c, --color WHEN        never, always or auto\n      --hyperlink[=auto|always|never]  wrap each path in an OSC 8 file:// link (bare = auto)\n  -q, --quiet             no output; stop at the first match\n      --has-results       alias for --quiet: exit 1 when nothing matched\n      --show-errors       report entries the walk could not read (fd is quiet by default)\n  -h, --help              this text\n  -V, --version           the version\n\n.fdignore rules outrank .ignore, .gitignore and the global gitignore, as in fd.\n--tracked reads the file set from Git's index: exactly the paths 'git ls-files' names under each\nPATH, so untracked and ignored files never appear and a deleted path still does. It reads\n<git_dir>/index and lists nothing else, stat'ing a worktree file only for -t e, -t x, -S and\n--changed-*. Dot-entries stay hidden unless -H is passed, -t d matches only submodule entries, and -I/-u/-L/\n--prune/--one-file-system have nothing to act on. Outside a repository it exits 1.\nExits 0 after a search that ran (1 only for -q/--has-results with no match, when no\nroot could be searched, or when --tracked found no repository), 2 on a bad command line.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '--completions' but none was supplied\n"
+    }
+  },
+  "completions-unknown-shell": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value 'foo' for '--completions': expected bash, zsh or fish\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "dash-name-in-path-match": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '-n' found\n\n  tip: to pass '-n' as a value, use '-- -n'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "dash-name-keeps-dot-slash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./-n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dash-root": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-d/x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-exact": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/deep/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-max": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-max-cluster": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".f\n.hid/\n.hid/e.txt\nB.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-min": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-min-over-max": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-min-zero": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-plus-sign": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-zero": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth-zero-quiet": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-anchored": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\nt/\nt/s/\nt/s/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-beats-hidden-flag": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\ns/\ns/a.x\ns/b\nt/\nt/s/\nt/s/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-brace-paths": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\nt/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-braces": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\ns/\ns/a.x\nt/\nt/s/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-dir": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\nt/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-dir-only": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\ns/\ns/a.x\ns/b\nt/\nt/s/\nt/s/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\ns/\ns/a.x\ns/b\nt/\nt/s/\nt/s/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-globstar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\ns/\nt/\nt/s/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-leaf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "s/\ns/b\nt/\nt/s/\nt/s/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-negated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exclude-path": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.x\ns/\ns/b\nt/\nt/s/\nt/s/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-append": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d\n./d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-braces": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{} {x} ./d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-cannot-start": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: could not run 'nosuchprogram0': No such file or directory\n"
+    }
+  },
+  "exec-fails": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-inline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "pre./d/a.b.cpost\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-inline-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-keeps-flags-after-command": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-no-results": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-not-executable": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: could not run './d/a.b.c': Permission denied\n"
+    }
+  },
+  "exec-output-order": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "out\n"
+    },
+    "stderr": {
+      "text": "err\n"
+    }
+  },
+  "exec-placeholders": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d/a.b.c a.b.c ./d d/a.b a.b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-serial": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d\n./d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-signal": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-stacked": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1 ./d\n2 ./d\n1 ./d/a.b.c\n2 ./d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-stacked-stops": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-stdin-is-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exec-with-print0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./d/a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ext-case": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ext-compound": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ext-dotfile-has-none": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ext-dots": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ext-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ext-plain": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ext-several": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "follow-without-links": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d/a.b.c|a.b.c|d|d/a.b|a.b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-dir-has-no-slash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d|d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-dot-stem": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[s][]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-leading-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-literal-braces": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{} {x} {.}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-no-color": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format-separator": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d::a.b.c/d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-default": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "keep.log\ns/\ns/top\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-hidden": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".env\n.git/\n.git/x\n.gitignore\nkeep.log\ns/\ns/top\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-info-exclude": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ex2\nsub/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-info-exclude-from-below": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-no-hidden": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "keep.log\ns/\ns/top\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-no-ignore": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.log\nkeep.log\nlogs/\nlogs/x\ns/\ns/b.log\ns/logs/\ns/logs/y\ns/top\ntop\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-no-vcs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.log\nkeep.log\nlogs/\nlogs/x\ns/\ns/b.log\ns/logs/\ns/logs/y\ns/top\ntop\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-unrestricted": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".env\n.git/\n.git/x\n.gitignore\na.log\nkeep.log\nlogs/\nlogs/x\ns/\ns/b.log\ns/logs/\ns/logs/y\ns/top\ntop\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-unrestricted-off": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "keep.log\ns/\ns/top\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "git-vcs-again": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "keep.log\ns/\ns/top\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "gitignore-needs-a-repository": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.log\nkeep.log\nlogs/\nlogs/x\ns/\ns/b.log\ns/logs/\ns/logs/y\ns/top\ntop\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "has-results-miss": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version> — a file finder in Rust\n\nusage: hfd [OPTIONS] [PATTERN] [PATH...]\n\n  -e, --extension EXT     only files with this extension (repeatable)\n  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n  -d, --max-depth N       do not descend deeper than N\n      --min-depth N       only entries at least N deep\n      --exact-depth N     only entries exactly N deep\n  -H, --hidden            include hidden entries (--no-hidden overrides it)\n  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n      --ignore-vcs        undo --no-ignore-vcs\n      --no-ignore-parent  skip .gitignore/.ignore/.fdignore above each search root\n      --ignore-parent     undo --no-ignore-parent\n      --no-require-git    apply git ignore files outside a repository too\n      --require-git       undo --no-require-git (the default)\n      --ignore-file FILE  also read FILE as a .gitignore-format rule file (repeatable, lowest tier)\n      --ignore-contain NAME   skip a directory holding an entry named NAME (e.g. CACHEDIR.TAG)\n  -u, --unrestricted      -H -I\n  -L, --follow            follow symbolic links\n      --no-follow         do not follow symbolic links (default)\n  -E, --exclude GLOB      skip entries matching GLOB (repeatable; a malformed glob is refused)\n  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n      --search-path DIR   an alternative root set to a positional PATH (repeatable)\n      --tracked           list Git's tracked files under each PATH (reads .git/index, no tree walk)\n      --and PATTERN       also require PATTERN (repeatable; a regex unless -g/-F/--exact)\n  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n      --changed-within WHEN   only entries modified in the last WHEN (10min, 2h, 3d, 1w, 1mo, 1y, 2 hours) or after a date (2020-01-01, 2020-01-01T12:00:00Z)\n      --change-newer-than WHEN, --newer WHEN, --changed-after WHEN   aliases of --changed-within\n      --changed-before WHEN   only entries modified before that same kind of WHEN\n      --change-older-than WHEN, --older WHEN   aliases of --changed-before\n  -o, --owner USER:GROUP  only entries owned by USER and/or GROUP (a numeric id, a name from\n                          /etc/passwd or /etc/group, or on macOS a Directory Services account;\n                          a leading ! excludes; POSIX only, refused on Windows)\n  -x, --exec CMD...       run CMD once per result instead of printing it\n  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n      --batch-size N      the most results one -X child takes (0 = hfd's own cap)\n  -j, --threads N         worker threads for parallel search (0 = auto: up to 32, or 8 on\n                          macOS; 1 = serial)\n  -1                      stop after the first result\n  -l, --list-details      list results like 'ls -l -h' (one row per entry, as fd's batch ls)\n      --max-results N     stop after N results\n      --prune             do not descend into directories that match\n      --one-file-system   do not cross filesystem boundaries\n  -F, --fixed-strings     PATTERN is a plain substring (alias: --literal)\n  -g, --glob              PATTERN is a shell glob\n      --exact             PATTERN must equal the whole name (or path with -p), literally\n      --regex             PATTERN is a regular expression (the default; undoes -g)\n  -p, --full-path         match the full absolute path, as fd does\n  -i, --ignore-case       fold ASCII case (default: smart case)\n  -s, --case-sensitive    never fold case\n  -0, --print0            end each path with NUL\n  -a, --absolute-path     print absolute paths (--relative-path overrides it)\n      --relative-path     undo -a/--absolute-path\n      --path-separator SEP    print SEP between path components instead of the native separator\n      --format TEMPLATE   print TEMPLATE per result: {}, {/}, {//}, {.}, {/.}; {{ and }} are literal\n      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto; keeps ./ for -0, -x/-X, or explicit PATH)\n  -c, --color WHEN        never, always or auto\n      --hyperlink[=auto|always|never]  wrap each path in an OSC 8 file:// link (bare = auto)\n  -q, --quiet             no output; stop at the first match\n      --has-results       alias for --quiet: exit 1 when nothing matched\n      --show-errors       report entries the walk could not read (fd is quiet by default)\n  -h, --help              this text\n  -V, --version           the version\n\n.fdignore rules outrank .ignore, .gitignore and the global gitignore, as in fd.\n--tracked reads the file set from Git's index: exactly the paths 'git ls-files' names under each\nPATH, so untracked and ignored files never appear and a deleted path still does. It reads\n<git_dir>/index and lists nothing else, stat'ing a worktree file only for -t e, -t x, -S and\n--changed-*. Dot-entries stay hidden unless -H is passed, -t d matches only submodule entries, and -I/-u/-L/\n--prune/--one-file-system have nothing to act on. Outside a repository it exits 1.\nExits 0 after a search that ran (1 only for -q/--has-results with no match, when no\nroot could be searched, or when --tracked found no repository), 2 on a bad command line.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version> — a file finder in Rust\n\nusage: hfd [OPTIONS] [PATTERN] [PATH...]\n\n  -e, --extension EXT     only files with this extension (repeatable)\n  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n  -d, --max-depth N       do not descend deeper than N\n      --min-depth N       only entries at least N deep\n      --exact-depth N     only entries exactly N deep\n  -H, --hidden            include hidden entries (--no-hidden overrides it)\n  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n      --ignore-vcs        undo --no-ignore-vcs\n      --no-ignore-parent  skip .gitignore/.ignore/.fdignore above each search root\n      --ignore-parent     undo --no-ignore-parent\n      --no-require-git    apply git ignore files outside a repository too\n      --require-git       undo --no-require-git (the default)\n      --ignore-file FILE  also read FILE as a .gitignore-format rule file (repeatable, lowest tier)\n      --ignore-contain NAME   skip a directory holding an entry named NAME (e.g. CACHEDIR.TAG)\n  -u, --unrestricted      -H -I\n  -L, --follow            follow symbolic links\n      --no-follow         do not follow symbolic links (default)\n  -E, --exclude GLOB      skip entries matching GLOB (repeatable; a malformed glob is refused)\n  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n      --search-path DIR   an alternative root set to a positional PATH (repeatable)\n      --tracked           list Git's tracked files under each PATH (reads .git/index, no tree walk)\n      --and PATTERN       also require PATTERN (repeatable; a regex unless -g/-F/--exact)\n  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n      --changed-within WHEN   only entries modified in the last WHEN (10min, 2h, 3d, 1w, 1mo, 1y, 2 hours) or after a date (2020-01-01, 2020-01-01T12:00:00Z)\n      --change-newer-than WHEN, --newer WHEN, --changed-after WHEN   aliases of --changed-within\n      --changed-before WHEN   only entries modified before that same kind of WHEN\n      --change-older-than WHEN, --older WHEN   aliases of --changed-before\n  -o, --owner USER:GROUP  only entries owned by USER and/or GROUP (a numeric id, a name from\n                          /etc/passwd or /etc/group, or on macOS a Directory Services account;\n                          a leading ! excludes; POSIX only, refused on Windows)\n  -x, --exec CMD...       run CMD once per result instead of printing it\n  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n      --batch-size N      the most results one -X child takes (0 = hfd's own cap)\n  -j, --threads N         worker threads for parallel search (0 = auto: up to 32, or 8 on\n                          macOS; 1 = serial)\n  -1                      stop after the first result\n  -l, --list-details      list results like 'ls -l -h' (one row per entry, as fd's batch ls)\n      --max-results N     stop after N results\n      --prune             do not descend into directories that match\n      --one-file-system   do not cross filesystem boundaries\n  -F, --fixed-strings     PATTERN is a plain substring (alias: --literal)\n  -g, --glob              PATTERN is a shell glob\n      --exact             PATTERN must equal the whole name (or path with -p), literally\n      --regex             PATTERN is a regular expression (the default; undoes -g)\n  -p, --full-path         match the full absolute path, as fd does\n  -i, --ignore-case       fold ASCII case (default: smart case)\n  -s, --case-sensitive    never fold case\n  -0, --print0            end each path with NUL\n  -a, --absolute-path     print absolute paths (--relative-path overrides it)\n      --relative-path     undo -a/--absolute-path\n      --path-separator SEP    print SEP between path components instead of the native separator\n      --format TEMPLATE   print TEMPLATE per result: {}, {/}, {//}, {.}, {/.}; {{ and }} are literal\n      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto; keeps ./ for -0, -x/-X, or explicit PATH)\n  -c, --color WHEN        never, always or auto\n      --hyperlink[=auto|always|never]  wrap each path in an OSC 8 file:// link (bare = auto)\n  -q, --quiet             no output; stop at the first match\n      --has-results       alias for --quiet: exit 1 when nothing matched\n      --show-errors       report entries the walk could not read (fd is quiet by default)\n  -h, --help              this text\n  -V, --version           the version\n\n.fdignore rules outrank .ignore, .gitignore and the global gitignore, as in fd.\n--tracked reads the file set from Git's index: exactly the paths 'git ls-files' names under each\nPATH, so untracked and ignored files never appear and a deleted path still does. It reads\n<git_dir>/index and lists nothing else, stat'ing a worktree file only for -t e, -t x, -S and\n--changed-*. Dot-entries stay hidden unless -H is passed, -t d matches only submodule entries, and -I/-u/-L/\n--prune/--one-file-system have nothing to act on. Outside a repository it exits 1.\nExits 0 after a search that ran (1 only for -q/--has-results with no match, when no\nroot could be searched, or when --tracked found no repository), 2 on a bad command line.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-inside-cluster": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version> — a file finder in Rust\n\nusage: hfd [OPTIONS] [PATTERN] [PATH...]\n\n  -e, --extension EXT     only files with this extension (repeatable)\n  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n  -d, --max-depth N       do not descend deeper than N\n      --min-depth N       only entries at least N deep\n      --exact-depth N     only entries exactly N deep\n  -H, --hidden            include hidden entries (--no-hidden overrides it)\n  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n      --ignore-vcs        undo --no-ignore-vcs\n      --no-ignore-parent  skip .gitignore/.ignore/.fdignore above each search root\n      --ignore-parent     undo --no-ignore-parent\n      --no-require-git    apply git ignore files outside a repository too\n      --require-git       undo --no-require-git (the default)\n      --ignore-file FILE  also read FILE as a .gitignore-format rule file (repeatable, lowest tier)\n      --ignore-contain NAME   skip a directory holding an entry named NAME (e.g. CACHEDIR.TAG)\n  -u, --unrestricted      -H -I\n  -L, --follow            follow symbolic links\n      --no-follow         do not follow symbolic links (default)\n  -E, --exclude GLOB      skip entries matching GLOB (repeatable; a malformed glob is refused)\n  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n      --search-path DIR   an alternative root set to a positional PATH (repeatable)\n      --tracked           list Git's tracked files under each PATH (reads .git/index, no tree walk)\n      --and PATTERN       also require PATTERN (repeatable; a regex unless -g/-F/--exact)\n  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n      --changed-within WHEN   only entries modified in the last WHEN (10min, 2h, 3d, 1w, 1mo, 1y, 2 hours) or after a date (2020-01-01, 2020-01-01T12:00:00Z)\n      --change-newer-than WHEN, --newer WHEN, --changed-after WHEN   aliases of --changed-within\n      --changed-before WHEN   only entries modified before that same kind of WHEN\n      --change-older-than WHEN, --older WHEN   aliases of --changed-before\n  -o, --owner USER:GROUP  only entries owned by USER and/or GROUP (a numeric id, a name from\n                          /etc/passwd or /etc/group, or on macOS a Directory Services account;\n                          a leading ! excludes; POSIX only, refused on Windows)\n  -x, --exec CMD...       run CMD once per result instead of printing it\n  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n      --batch-size N      the most results one -X child takes (0 = hfd's own cap)\n  -j, --threads N         worker threads for parallel search (0 = auto: up to 32, or 8 on\n                          macOS; 1 = serial)\n  -1                      stop after the first result\n  -l, --list-details      list results like 'ls -l -h' (one row per entry, as fd's batch ls)\n      --max-results N     stop after N results\n      --prune             do not descend into directories that match\n      --one-file-system   do not cross filesystem boundaries\n  -F, --fixed-strings     PATTERN is a plain substring (alias: --literal)\n  -g, --glob              PATTERN is a shell glob\n      --exact             PATTERN must equal the whole name (or path with -p), literally\n      --regex             PATTERN is a regular expression (the default; undoes -g)\n  -p, --full-path         match the full absolute path, as fd does\n  -i, --ignore-case       fold ASCII case (default: smart case)\n  -s, --case-sensitive    never fold case\n  -0, --print0            end each path with NUL\n  -a, --absolute-path     print absolute paths (--relative-path overrides it)\n      --relative-path     undo -a/--absolute-path\n      --path-separator SEP    print SEP between path components instead of the native separator\n      --format TEMPLATE   print TEMPLATE per result: {}, {/}, {//}, {.}, {/.}; {{ and }} are literal\n      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto; keeps ./ for -0, -x/-X, or explicit PATH)\n  -c, --color WHEN        never, always or auto\n      --hyperlink[=auto|always|never]  wrap each path in an OSC 8 file:// link (bare = auto)\n  -q, --quiet             no output; stop at the first match\n      --has-results       alias for --quiet: exit 1 when nothing matched\n      --show-errors       report entries the walk could not read (fd is quiet by default)\n  -h, --help              this text\n  -V, --version           the version\n\n.fdignore rules outrank .ignore, .gitignore and the global gitignore, as in fd.\n--tracked reads the file set from Git's index: exactly the paths 'git ls-files' names under each\nPATH, so untracked and ignored files never appear and a deleted path still does. It reads\n<git_dir>/index and lists nothing else, stat'ing a worktree file only for -t e, -t x, -S and\n--changed-*. Dot-entries stay hidden unless -H is passed, -t d matches only submodule entries, and -I/-u/-L/\n--prune/--one-file-system have nothing to act on. Outside a repository it exits 1.\nExits 0 after a search that ran (1 only for -q/--has-results with no match, when no\nroot could be searched, or when --tracked found no repository), 2 on a bad command line.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version> — a file finder in Rust\n\nusage: hfd [OPTIONS] [PATTERN] [PATH...]\n\n  -e, --extension EXT     only files with this extension (repeatable)\n  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n  -d, --max-depth N       do not descend deeper than N\n      --min-depth N       only entries at least N deep\n      --exact-depth N     only entries exactly N deep\n  -H, --hidden            include hidden entries (--no-hidden overrides it)\n  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n      --ignore-vcs        undo --no-ignore-vcs\n      --no-ignore-parent  skip .gitignore/.ignore/.fdignore above each search root\n      --ignore-parent     undo --no-ignore-parent\n      --no-require-git    apply git ignore files outside a repository too\n      --require-git       undo --no-require-git (the default)\n      --ignore-file FILE  also read FILE as a .gitignore-format rule file (repeatable, lowest tier)\n      --ignore-contain NAME   skip a directory holding an entry named NAME (e.g. CACHEDIR.TAG)\n  -u, --unrestricted      -H -I\n  -L, --follow            follow symbolic links\n      --no-follow         do not follow symbolic links (default)\n  -E, --exclude GLOB      skip entries matching GLOB (repeatable; a malformed glob is refused)\n  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n      --search-path DIR   an alternative root set to a positional PATH (repeatable)\n      --tracked           list Git's tracked files under each PATH (reads .git/index, no tree walk)\n      --and PATTERN       also require PATTERN (repeatable; a regex unless -g/-F/--exact)\n  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n      --changed-within WHEN   only entries modified in the last WHEN (10min, 2h, 3d, 1w, 1mo, 1y, 2 hours) or after a date (2020-01-01, 2020-01-01T12:00:00Z)\n      --change-newer-than WHEN, --newer WHEN, --changed-after WHEN   aliases of --changed-within\n      --changed-before WHEN   only entries modified before that same kind of WHEN\n      --change-older-than WHEN, --older WHEN   aliases of --changed-before\n  -o, --owner USER:GROUP  only entries owned by USER and/or GROUP (a numeric id, a name from\n                          /etc/passwd or /etc/group, or on macOS a Directory Services account;\n                          a leading ! excludes; POSIX only, refused on Windows)\n  -x, --exec CMD...       run CMD once per result instead of printing it\n  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n      --batch-size N      the most results one -X child takes (0 = hfd's own cap)\n  -j, --threads N         worker threads for parallel search (0 = auto: up to 32, or 8 on\n                          macOS; 1 = serial)\n  -1                      stop after the first result\n  -l, --list-details      list results like 'ls -l -h' (one row per entry, as fd's batch ls)\n      --max-results N     stop after N results\n      --prune             do not descend into directories that match\n      --one-file-system   do not cross filesystem boundaries\n  -F, --fixed-strings     PATTERN is a plain substring (alias: --literal)\n  -g, --glob              PATTERN is a shell glob\n      --exact             PATTERN must equal the whole name (or path with -p), literally\n      --regex             PATTERN is a regular expression (the default; undoes -g)\n  -p, --full-path         match the full absolute path, as fd does\n  -i, --ignore-case       fold ASCII case (default: smart case)\n  -s, --case-sensitive    never fold case\n  -0, --print0            end each path with NUL\n  -a, --absolute-path     print absolute paths (--relative-path overrides it)\n      --relative-path     undo -a/--absolute-path\n      --path-separator SEP    print SEP between path components instead of the native separator\n      --format TEMPLATE   print TEMPLATE per result: {}, {/}, {//}, {.}, {/.}; {{ and }} are literal\n      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto; keeps ./ for -0, -x/-X, or explicit PATH)\n  -c, --color WHEN        never, always or auto\n      --hyperlink[=auto|always|never]  wrap each path in an OSC 8 file:// link (bare = auto)\n  -q, --quiet             no output; stop at the first match\n      --has-results       alias for --quiet: exit 1 when nothing matched\n      --show-errors       report entries the walk could not read (fd is quiet by default)\n  -h, --help              this text\n  -V, --version           the version\n\n.fdignore rules outrank .ignore, .gitignore and the global gitignore, as in fd.\n--tracked reads the file set from Git's index: exactly the paths 'git ls-files' names under each\nPATH, so untracked and ignored files never appear and a deleted path still does. It reads\n<git_dir>/index and lists nothing else, stat'ing a worktree file only for -t e, -t x, -S and\n--changed-*. Dot-entries stay hidden unless -H is passed, -t d matches only submodule entries, and -I/-u/-L/\n--prune/--one-file-system have nothing to act on. Outside a repository it exits 1.\nExits 0 after a search that ran (1 only for -q/--has-results with no match, when no\nroot could be searched, or when --tracked found no repository), 2 on a bad command line.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-contain": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ok/\nok/y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-contain-root": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-contain-several": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "cache/\ncache/CACHEDIR.TAG\ncache/x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".f\nB.rs\nrules\nsub/\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-file-anchor": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-file-directory": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": "hfd: sub: Is a directory\n"
+    }
+  },
+  "ignore-file-endless-device": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-file-missing": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": "hfd: nope: No such file or directory\n"
+    }
+  },
+  "ignore-file-not-utf8": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": "hfd: ./.ignore could not be read\n"
+    }
+  },
+  "ignore-file-survives-no-ignore": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".f\nB.rs\nrules\nsub/\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-parent-again": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/d\nsub/deep/\nsub/deep/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-anchors": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b/\nx/\nx/a\nx/b/\nx/b/c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-bom-and-cr": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-braces": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "q/\nq/s\nz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-classes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d\nxy\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-comment": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "#a\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-escapes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-globstar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b/\nc/\nc/1/\nc/1/2/\nc/1/2/e\nx/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-negation-order": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\ns/\ns/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-odd-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-question": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "ab\nabc.t\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-syntax-spaces": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a \nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-tiers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".shown\nx.g\ny.i\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore-tiers-without-vcs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".shown\nx.g\ny.i\nz.g\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "kelvin-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "later-cap-wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "w/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-results-zero-is-no-cap": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "w/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nested-repository-hides-outer-rules": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "n/\nn/a.o\nn/m/\nn/m/d.o\np/\np/b.p\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-ignore-parent": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/a\nsub/b\nsub/c\nsub/d\nsub/deep/\nsub/deep/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-match-is-success": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-require-git": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "keep.log\ns/\ns/top\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "one-file-system": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "one-result": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "w/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "owner-nobody": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "owner-noop": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "owner-not-that-id": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "parent-rules": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/d\nsub/deep/\nsub/deep/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-case-sensitive": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-dash-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-exact": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-exact-folds": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-exact-no-substring": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-fixed": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/c.rs\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-full-path-glob": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-full-path-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-glob": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-glob-class": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-glob-off-again": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-glob-question": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-ignore-case": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-literal-alias": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-no-match": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-regex": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-regex-and": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-regex-undoes-glob": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-smart-case-lower": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "pattern-smart-case-upper": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "print0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./only.txt\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "print0-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "only.txt\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "prune": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "prune-keeps-other-dirs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/deep/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "quiet-hit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "quiet-miss": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "refuse-and-bad-glob": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error parsing glob '[': unclosed character class; missing ']'\n"
+    }
+  },
+  "refuse-bad-color": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value 'foo' for '--color <COLOR>': expected one of: never, always, auto\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-bad-date": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: '2020-02-30' is not a valid date or duration\n"
+    }
+  },
+  "refuse-bad-duration": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: 'nonsense' is not a valid date or duration\n"
+    }
+  },
+  "refuse-bad-exclude-glob": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error parsing glob '[': unclosed character class; missing ']'\n"
+    }
+  },
+  "refuse-bad-hyperlink": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value 'x' for '--hyperlink <HYPERLINK>': expected one of: auto, always, never\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-bad-size": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: invalid value '1z' for '--size'\n"
+    }
+  },
+  "refuse-bad-size-inline-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: invalid value 'nonsense' for '--size'\n"
+    }
+  },
+  "refuse-bad-size-inline-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-bad-type": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: invalid value 'q' for '--type'\n"
+    }
+  },
+  "refuse-batch-placeholder-program": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-batch-size-without-batch": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--batch-size' requires '--exec-batch'\n"
+    }
+  },
+  "refuse-batch-two-placeholders": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-duration-past-the-calendar": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: '999999999999d' is not a valid date or duration\n"
+    }
+  },
+  "refuse-empty-long-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '--=x' found\n\n  tip: to pass '--=x' as a value, use '-- --=x'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-exact-depth-with-min": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-exact-depth-with-prune": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--prune' cannot be used with '--exact-depth'\n"
+    }
+  },
+  "refuse-exact-with-glob": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--exact' cannot be used with '--glob' or '--fixed-strings'\n"
+    }
+  },
+  "refuse-exec-dangling": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-exec-empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-exec-then-batch": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-exec-with-cap": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--exec' cannot be used with '--quiet' or '--max-results'\n"
+    }
+  },
+  "refuse-exec-with-list-details": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--list-details' cannot be used with '--exec'\n"
+    }
+  },
+  "refuse-exec-with-quiet": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--exec' cannot be used with '--quiet' or '--max-results'\n"
+    }
+  },
+  "refuse-format-with-list-details": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--format' cannot be used with '--list-details'\n"
+    }
+  },
+  "refuse-fractional-day": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: '1.5d' is not a valid date or duration\n"
+    }
+  },
+  "refuse-glob-bad-range": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error parsing glob '[z-a]': invalid range; 'z' > 'a'\n"
+    }
+  },
+  "refuse-glob-unclosed-brace": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error parsing glob '{a': unclosed alternate group; missing '}' (escape it with '[{]')\n"
+    }
+  },
+  "refuse-glob-unclosed-class": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error parsing glob '[': unclosed character class; missing ']'\n"
+    }
+  },
+  "refuse-glob-unopened-brace": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error parsing glob 'a}': unopened alternate group; missing '{' (escape it with '[}]')\n"
+    }
+  },
+  "refuse-help-with-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected value 'x' for '--help' found; no more were expected\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-missing-and": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '--and' but none was supplied\n"
+    }
+  },
+  "refuse-missing-exclude": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '--exclude <glob>' but none was supplied\n"
+    }
+  },
+  "refuse-missing-format": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '--format <fmt>' but none was supplied\n"
+    }
+  },
+  "refuse-missing-size": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '--size <size>' but none was supplied\n"
+    }
+  },
+  "refuse-missing-value-before-flag": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '--extension <ext>' but none was supplied\n"
+    }
+  },
+  "refuse-missing-value-cluster": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '-Hd' but none was supplied\n"
+    }
+  },
+  "refuse-missing-value-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a value is required for '-d' but none was supplied\n"
+    }
+  },
+  "refuse-number-empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value '' for '--threads <num>': expected a number\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-number-inline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value '=2' for '--max-depth <depth>': expected a number\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-number-negative": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value '-5' for '--max-results <count>': expected a number\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-number-not-a-number": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value 'abc' for '--max-depth <depth>': expected a number\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-number-too-big": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value '99999999999999999999' for '--max-depth <depth>': expected a number at most 18446744073709551615\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-one-result-has-no-long-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-only-dashes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '---' found\n\n  tip: to pass '---' as a value, use '-- ---'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-owner-bare-negation": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: invalid value '!' for '--owner <user:group>'\n"
+    }
+  },
+  "refuse-owner-id-too-big": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: invalid value '99999999999' for '--owner <user:group>'\n"
+    }
+  },
+  "refuse-owner-too-many-parts": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: more than one ':' present in owner string 'a:b:c'. See 'hfd --help'.\n"
+    }
+  },
+  "refuse-owner-unknown-user": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: 'nosuchuser0' is not a recognized user name\n"
+    }
+  },
+  "refuse-prune-with-size": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--prune' cannot be used with '--size'\n"
+    }
+  },
+  "refuse-quiet-with-max-results": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--quiet' cannot be used with '--max-results'\n"
+    }
+  },
+  "refuse-search-path-with-path": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--search-path' cannot be used with '[PATH]...'\n"
+    }
+  },
+  "refuse-separator-in-leaf-pattern": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the pattern holds a path separator, so it can only match a whole path; add -p/--full-path\n"
+    }
+  },
+  "refuse-size-without-unit": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: invalid value '100' for '--size'\n"
+    }
+  },
+  "refuse-strip-bad-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: bad command line; try `hfd -h`\n"
+    }
+  },
+  "refuse-strip-with-path": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: the argument '--strip-cwd-prefix' cannot be used with explicit paths\n"
+    }
+  },
+  "refuse-switch-bad-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: invalid value 'maybe' for '--hidden': expected true or false\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-unknown-in-cluster": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-unknown-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-unknown-long-near-miss": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '--hiden' found\n\n  tip: a similar argument exists: '--hidden'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-unknown-non-ascii-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '-é' found\n\n  tip: to pass '-é' as a value, use '-- -é'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-unknown-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "refuse-wrong-dash-count": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: error: unexpected argument '---hidden' found\n\n  tip: a similar argument exists: '--hidden'\n\nUsage: hfd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "regex-accepted-00": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-02": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B-1\na.txt\nx y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-03": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-04": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-05": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B-1\nabab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-06": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B-1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-07": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B-1\na.txt\nx y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-09": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nx y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-10": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B-1\na.txt\nabab\nx y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-11": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-12": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nabab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-13": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-14": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B-1\na.txt\nabab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-accepted-15": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-refused-00": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a group needs `)` (bytes 0..1)\n"
+    }
+  },
+  "regex-refused-01": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: an unmatched `)` (bytes 0..1)\n"
+    }
+  },
+  "regex-refused-02": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: an unclosed character class (bytes 0..1)\n"
+    }
+  },
+  "regex-refused-03": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a repetition bound needs `}` (bytes 1..2)\n"
+    }
+  },
+  "regex-refused-04": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a repetition bound ends before it starts (bytes 1..6)\n"
+    }
+  },
+  "regex-refused-05": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a repetition is unrolled and may span at most 4096 (bytes 1..8)\n"
+    }
+  },
+  "regex-refused-06": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a repetition has nothing before it to repeat (bytes 0..1)\n"
+    }
+  },
+  "regex-refused-07": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a repetition has nothing before it to repeat (bytes 2..3)\n"
+    }
+  },
+  "regex-refused-08": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a possessive repeat needs one class or scalar, not a group (bytes 4..5)\n"
+    }
+  },
+  "regex-refused-09": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: `(?=...)` is refused; only `(?!X)` with one symbol (bytes 0..3)\n"
+    }
+  },
+  "regex-refused-10": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: lookaround is not supported, as fd refuses it too (use -g or -F for a literal) (bytes 0..5)\n"
+    }
+  },
+  "regex-refused-11": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: an assertion may name one class or scalar, no more (bytes 0..6)\n"
+    }
+  },
+  "regex-refused-12": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: lookbehind is refused (bytes 0..4)\n"
+    }
+  },
+  "regex-refused-13": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: duplicate capture group name (bytes 10..11)\n"
+    }
+  },
+  "regex-refused-14": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a capture group name may not be empty (bytes 0..4)\n"
+    }
+  },
+  "regex-refused-15": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: only `(?P<name>...)` is supported here (bytes 0..4)\n"
+    }
+  },
+  "regex-refused-16": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: an unknown group prefix is refused (bytes 0..3)\n"
+    }
+  },
+  "regex-refused-17": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: duplicate flag (bytes 3..4)\n"
+    }
+  },
+  "regex-refused-18": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: dangling flag negation `-` (bytes 3..4)\n"
+    }
+  },
+  "regex-refused-19": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: an unknown escape (bytes 0..2)\n"
+    }
+  },
+  "regex-refused-20": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: an unknown escape (bytes 0..2)\n"
+    }
+  },
+  "regex-refused-21": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: this escape is refused; only classes, `$` and `(?!X)` are read (bytes 0..2)\n"
+    }
+  },
+  "regex-refused-22": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a class range needs one scalar on each side, in order (bytes 2..4)\n"
+    }
+  },
+  "regex-refused-23": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a class range needs one scalar on each side, in order (bytes 3..4)\n"
+    }
+  },
+  "regex-refused-24": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: unknown POSIX character class (bytes 1..8)\n"
+    }
+  },
+  "regex-refused-25": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: no Unicode property or script is called that (bytes 0..7)\n"
+    }
+  },
+  "regex-refused-26": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: no Unicode property or script is called that (bytes 0..6)\n"
+    }
+  },
+  "regex-refused-27": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: no Unicode property or script is called that (bytes 0..10)\n"
+    }
+  },
+  "regex-refused-28": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: no Unicode property or script is called that (bytes 0..14)\n"
+    }
+  },
+  "regex-refused-29": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: hex escape needs 2 hexadecimal digits (bytes 2..3)\n"
+    }
+  },
+  "regex-refused-30": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: hex escape names a scalar past U+10FFFF (bytes 3..9)\n"
+    }
+  },
+  "regex-refused-31": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: hex escape names a UTF-16 surrogate (bytes 3..8)\n"
+    }
+  },
+  "regex-refused-32": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: Unicode property escape is not allowed under `(?-u)` (bytes 5..8)\n"
+    }
+  },
+  "regex-refused-33": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: mixing Unicode and ASCII word boundaries in one pattern is refused (bytes 0..10)\n"
+    }
+  },
+  "regex-refused-34": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a group needs `)` (bytes 2..3)\n"
+    }
+  },
+  "regex-refused-folded-0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: `(?=...)` is refused; only `(?!X)` with one symbol (bytes 0..3)\n"
+    }
+  },
+  "regex-refused-folded-1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: a group needs `)` (bytes 1..2)\n"
+    }
+  },
+  "regex-span-0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32ma\u001b[0m.txt\n\u001b[1;32mab\u001b[0mab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-span-1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32ma\u001b[0m.txt\n\u001b[1;32mab\u001b[0mab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-span-2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32ma\u001b[0m.txt\n\u001b[1;32ma\u001b[0mbab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-span-3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32ma\u001b[0m.txt\n\u001b[1;32ma\u001b[0mbab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-span-4": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\u001b[1;32mbab\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-span-5": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mabab\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "regex-span-6": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mB\u001b[0m-1\na\u001b[1;32mba\u001b[0mb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "require-git-again": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.log\nkeep.log\nlogs/\nlogs/x\ns/\ns/b.log\ns/logs/\ns/logs/y\ns/top\ntop\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-dot": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./B.rs\n./a.txt\n./sub/\n./sub/c.rs\n./sub/deep/\n./sub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-dot-slash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./sub/c.rs\n./sub/deep/\n./sub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-double-slash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".//sub/c.rs\n.//sub/deep/\n.//sub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-empty": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: : No such file or directory\n"
+    }
+  },
+  "root-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a.txt: is not a directory\n"
+    }
+  },
+  "root-missing": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: nope: No such file or directory\n"
+    }
+  },
+  "root-missing-beside-good": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": "hfd: nope: No such file or directory\n"
+    }
+  },
+  "root-named": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-parent": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/../B.rs\nsub/../a.txt\nsub/../sub/\nsub/../sub/c.rs\nsub/../sub/deep/\nsub/../sub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-search-path": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-search-paths": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".hid/e.txt\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-trailing-slash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/c.rs\nsub/deep/\nsub/deep/\nsub/deep/d.tar.gz\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-two": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".hid/e.txt\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "separator": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d::a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "separator-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "da.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "separator-in-commands": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "._d_a.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "separator-on-dirs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d_\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "separator-with-color": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "d::\u001b[1;32ma\u001b[0m.b.c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "show-errors-quiet-when-fine": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-at-least": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1000\n1024\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-at-most": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\n1\n1000\n999\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-binary": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1024\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-dirs-never": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-exact": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1000\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-inline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1024\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-range": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n999\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-zero": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strip-always": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strip-auto": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strip-never": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./B.rs\n./a.txt\n./sub/\n./sub/c.rs\n./sub/deep/\n./sub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "threads-many": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "threads-serial": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "threads-serial-full-path": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "threads-serial-ignore": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".f\n.hid/\n.hid/e.txt\nB.rs\na.txt\nsub/\nsub/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "threads-two": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-after-date": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-before": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-before-epoch": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-compact-date": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-newer-alias": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-saturates": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-within": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "time-within-zero": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\nsub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-base": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b.rs\ndeep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-cap": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-color": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/\u001b[1;32mb\u001b[0m.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-command": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "./sub/b.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-depth": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-dirs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "mod/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-empty-type": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/b.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-exclude-dir": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-exclude-path": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-ext": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-file-root": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: a.txt: not a directory (--tracked lists the files under a directory)\n"
+    }
+  },
+  "tracked-files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nsub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-from-below": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-hidden": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ".h/x\na.txt\nlink\nmod/\nsub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-index-bad-checksum": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index checksum does not match (at byte 471)\n"
+    }
+  },
+  "tracked-index-bad-extension": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index holds a malformed extension (at byte 452)\n"
+    }
+  },
+  "tracked-index-count-too-big": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index is truncated (at byte 12)\n"
+    }
+  },
+  "tracked-index-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-index-escaping-path": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index holds a malformed path (at byte 12)\n"
+    }
+  },
+  "tracked-index-extended-in-v2": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index holds a malformed entry (at byte 12)\n"
+    }
+  },
+  "tracked-index-git-path": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index holds a malformed path (at byte 12)\n"
+    }
+  },
+  "tracked-index-not-an-index": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index is not a DIRC index\n"
+    }
+  },
+  "tracked-index-optional-extension": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\nsub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-index-required-extension": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index needs a split or sparse-directory extension (signature 1818848875)\n"
+    }
+  },
+  "tracked-index-sha256": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\nsub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-index-short": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index ends early (at byte 4)\n"
+    }
+  },
+  "tracked-index-truncated-entry": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index is truncated (at byte 12)\n"
+    }
+  },
+  "tracked-index-v3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\nsub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-index-v4": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\nlink\nmod/\nsub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-index-version-5": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the git index version 5 is not supported (2 through 4)\n"
+    }
+  },
+  "tracked-links": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "link\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-missing-root": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: nope: No such file or directory\n"
+    }
+  },
+  "tracked-no-index": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-no-repository": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: not a git repository (no .git directory found above it)\n"
+    }
+  },
+  "tracked-pattern": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/b.rs\nsub/deep/c.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-pointer-broken": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: .: the .git file holds no usable git directory\n"
+    }
+  },
+  "tracked-pointer-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "w/a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-quiet-miss": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tracked-size": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-dir": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/\nsub/deep/\nvoid/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/deep/d.tar.gz\nvoid/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-empty-dir": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "void/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-empty-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-exec": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-exec-dir": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "sub/\nsub/deep/\nvoid/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/c.rs\nsub/deep/d.tar.gz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-file-and-dir": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "B.rs\na.txt\nsub/\nsub/c.rs\nsub/deep/\nsub/deep/d.tar.gz\nvoid/\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-link": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-socket": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-digit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "１２３\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-exact": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "CAFÉ.md\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "CAFÉ.md\ncafé.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-glob": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "日本語.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-highlight": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "CAF\u001b[1;32mÉ\u001b[0m.md\ncaf\u001b[1;32mé\u001b[0m.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-literal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "日本語.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-regex-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "CAFÉ.md\ncafé.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-word": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "αβγ\nKelvin\n１２３\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-beats-later-errors": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfd <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "worktree-pointer-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "main/\nw/\nw/kept\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}

@@ -1,0 +1,1153 @@
+== literal-any: exit 0
+Foo_upper.txt
+foo/
+foo_lower.txt
+== literal-none: exit 0
+== fixed-strings: exit 0
+a.tar.gz
+== regex-anchored: exit 0
+b.rs
+foo/bar.rs
+== glob-rust: exit 0
+b.rs
+c.RS
+foo/bar.rs
+sub/deep/inner.rs
+== glob-full-path: exit 0
+b.rs
+c.RS
+foo/bar.rs
+sub/deep/inner.rs
+== glob-full-path-deep: exit 0
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== smart-case-upper: exit 0
+Foo_upper.txt
+== ignore-case: exit 0
+Foo_upper.txt
+foo/
+foo_lower.txt
+== case-sensitive-lower: exit 0
+foo/
+foo_lower.txt
+== path-pattern-needs-full: exit 1
+stderr: hfd: the pattern holds a path separator, so it can only match a whole path; add -p/--full-path
+== path-pattern-full: exit 0
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== full-path-absolute-glob: exit 0
+foo/bar.rs
+== full-path-absolute-deep: exit 0
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== full-path-absolute-literal: exit 0
+.hid/inner.rs
+== full-path-relative-anchor: exit 0
+== full-path-relative-dot: exit 0
+== full-path-absolute-none: exit 0
+== full-path-relative-root: exit 0
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== full-path-relative-root-dir: exit 0
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== full-path-dash-strip-never: exit 0
+./-weird.txt
+== type-file: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/new2021
+dated/old2019
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== type-dir: exit 0
+dated/
+empty_dir/
+foo/
+olds/
+sub/
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+== type-link: exit 0
+link_broken
+link_dir
+link_file
+loop_a
+loop_b
+== type-exec: exit 0
+exec.sh
+== type-empty: exit 0
+dated/new2021
+dated/old2019
+empty.txt
+empty_dir/
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+== type-file-and-dir: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/
+dated/new2021
+dated/old2019
+empty.txt
+empty_dir/
+exec.sh
+foo/
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+olds/
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== type-file-long: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/new2021
+dated/old2019
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== type-directory-long: exit 0
+dated/
+empty_dir/
+foo/
+olds/
+sub/
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+== type-dir-long: exit 0
+dated/
+empty_dir/
+foo/
+olds/
+sub/
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+== type-symlink-long: exit 0
+link_broken
+link_dir
+link_file
+loop_a
+loop_b
+== type-executable-long: exit 0
+exec.sh
+== type-empty-long: exit 0
+dated/new2021
+dated/old2019
+empty.txt
+empty_dir/
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+== type-pipe-long: exit 0
+fifo
+== type-pipe-short: exit 0
+fifo
+== ext-rs: exit 0
+b.rs
+c.RS
+foo/bar.rs
+sub/deep/inner.rs
+== ext-dot-rs: exit 0
+b.rs
+c.RS
+foo/bar.rs
+sub/deep/inner.rs
+== ext-compound: exit 0
+a.tar.gz
+== ext-upper: exit 0
+b.rs
+c.RS
+foo/bar.rs
+sub/deep/inner.rs
+== exclude-glob: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/
+dated/new2021
+dated/old2019
+empty.txt
+empty_dir/
+exec.sh
+fifo
+foo/
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+link_broken
+link_dir
+link_file
+loop_a
+loop_b
+olds/
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== exclude-dir: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/
+dated/new2021
+dated/old2019
+empty.txt
+empty_dir/
+exec.sh
+fifo
+foo/
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+link_broken
+link_dir
+link_file
+loop_a
+loop_b
+olds/
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== hidden: exit 0
+.hid/inner.rs
+sub/deep/inner.rs
+== no-ignore: exit 0
+from_ignore.txt
+== unrestricted: exit 0
+.hid/inner.rs
+sub/deep/inner.rs
+== depth-one: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/
+empty.txt
+empty_dir/
+exec.sh
+fifo
+foo/
+foo_lower.txt
+keep.ign
+link_broken
+link_dir
+link_file
+loop_a
+loop_b
+olds/
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/
+== min-depth: exit 0
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== exact-depth: exit 0
+dated/new2021
+dated/old2019
+foo/bar.rs
+foo/baz.txt
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+sub/deep/
+== prune-dirs: exit 0
+sub/
+== follow-links: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/new2021
+dated/old2019
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+link_dir/deep/deeper/deepest/leaf.txt
+link_dir/deep/inner.rs
+link_file
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== size-exact: exit 0
+size100
+== size-exact-binary: exit 0
+size1024
+== size-min: exit 0
+size1000
+size1024
+size1500
+size2000
+== size-max: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/new2021
+dated/old2019
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+link_file
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== size-two-filters: exit 0
+size100
+size1000
+size1024
+size1500
+size2000
+== size-dirs-never: exit 0
+== changed-within-hours: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== changed-within-days: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== changed-within-month: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+olds/old3d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== changed-before-day: exit 0
+dated/new2021
+dated/old2019
+olds/old3d
+olds/old40d
+olds/old420d
+== changed-before-days: exit 0
+dated/new2021
+dated/old2019
+olds/old40d
+olds/old420d
+== changed-date-before: exit 0
+dated/old2019
+== changed-date-within: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/new2021
+empty.txt
+exec.sh
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== changed-window: exit 0
+olds/old40d
+== changed-within-extension: exit 0
+b.rs
+c.RS
+foo/bar.rs
+sub/deep/inner.rs
+== empty-and-extension: exit 0
+== strip-always: exit 0
+./-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+c.RS
+dated/
+dated/new2021
+dated/old2019
+empty.txt
+empty_dir/
+exec.sh
+fifo
+foo/
+foo/bar.rs
+foo/baz.txt
+foo_lower.txt
+keep.ign
+link_broken
+link_dir
+link_file
+loop_a
+loop_b
+olds/
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub/
+sub/deep/
+sub/deep/deeper/
+sub/deep/deeper/deepest/
+sub/deep/deeper/deepest/leaf.txt
+sub/deep/inner.rs
+== strip-never: exit 0
+./-weird.txt
+./A_UP.TXT
+./Foo_upper.txt
+./a.tar.gz
+./a.txt
+./b.rs
+./c.RS
+./dated/
+./dated/new2021
+./dated/old2019
+./empty.txt
+./empty_dir/
+./exec.sh
+./fifo
+./foo/
+./foo/bar.rs
+./foo/baz.txt
+./foo_lower.txt
+./keep.ign
+./link_broken
+./link_dir
+./link_file
+./loop_a
+./loop_b
+./olds/
+./olds/old3d
+./olds/old40d
+./olds/old420d
+./olds/old90m
+./plain.sh
+./size100
+./size1000
+./size1024
+./size1500
+./size2000
+./sub/
+./sub/deep/
+./sub/deep/deeper/
+./sub/deep/deeper/deepest/
+./sub/deep/deeper/deepest/leaf.txt
+./sub/deep/inner.rs
+== exec-path: exit 0
+./-weird.txt
+./A_UP.TXT
+./Foo_upper.txt
+./a.tar.gz
+./a.txt
+./b.rs
+./c.RS
+./dated
+./dated/new2021
+./dated/old2019
+./empty.txt
+./empty_dir
+./exec.sh
+./fifo
+./foo
+./foo/bar.rs
+./foo/baz.txt
+./foo_lower.txt
+./keep.ign
+./link_broken
+./link_dir
+./link_file
+./loop_a
+./loop_b
+./olds
+./olds/old3d
+./olds/old40d
+./olds/old420d
+./olds/old90m
+./plain.sh
+./size100
+./size1000
+./size1024
+./size1500
+./size2000
+./sub
+./sub/deep
+./sub/deep/deeper
+./sub/deep/deeper/deepest
+./sub/deep/deeper/deepest/leaf.txt
+./sub/deep/inner.rs
+== exec-basename: exit 0
+-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+bar.rs
+baz.txt
+c.RS
+empty.txt
+exec.sh
+foo_lower.txt
+inner.rs
+keep.ign
+leaf.txt
+new2021
+old2019
+old3d
+old40d
+old420d
+old90m
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+== exec-parent: exit 0
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+./dated
+./dated
+./foo
+./foo
+./olds
+./olds
+./olds
+./olds
+./sub/deep
+./sub/deep/deeper/deepest
+== exec-no-ext: exit 0
+-weird
+A_UP
+Foo_upper
+a
+a.tar
+b
+c
+dated/new2021
+dated/old2019
+empty
+exec
+foo/bar
+foo/baz
+foo_lower
+keep
+olds/old3d
+olds/old40d
+olds/old420d
+olds/old90m
+plain
+size100
+size1000
+size1024
+size1500
+size2000
+sub/deep/deeper/deepest/leaf
+sub/deep/inner
+== exec-basename-no-ext: exit 0
+-weird
+A_UP
+Foo_upper
+a
+a.tar
+b
+bar
+baz
+c
+empty
+exec
+foo_lower
+inner
+keep
+leaf
+new2021
+old2019
+old3d
+old40d
+old420d
+old90m
+plain
+size100
+size1000
+size1024
+size1500
+size2000
+== exec-inline: exit 0
+pre./-weird.txtpost
+pre./A_UP.TXTpost
+pre./Foo_upper.txtpost
+pre./a.tar.gzpost
+pre./a.txtpost
+pre./b.rspost
+pre./c.RSpost
+pre./dated/new2021post
+pre./dated/old2019post
+pre./empty.txtpost
+pre./exec.shpost
+pre./foo/bar.rspost
+pre./foo/baz.txtpost
+pre./foo_lower.txtpost
+pre./keep.ignpost
+pre./olds/old3dpost
+pre./olds/old40dpost
+pre./olds/old420dpost
+pre./olds/old90mpost
+pre./plain.shpost
+pre./size1000post
+pre./size100post
+pre./size1024post
+pre./size1500post
+pre./size2000post
+pre./sub/deep/deeper/deepest/leaf.txtpost
+pre./sub/deep/inner.rspost
+== exec-repeat: exit 0
+A ./-weird.txt
+A ./A_UP.TXT
+A ./Foo_upper.txt
+A ./a.tar.gz
+A ./a.txt
+A ./b.rs
+A ./c.RS
+A ./dated
+A ./dated/new2021
+A ./dated/old2019
+A ./empty.txt
+A ./empty_dir
+A ./exec.sh
+A ./fifo
+A ./foo
+A ./foo/bar.rs
+A ./foo/baz.txt
+A ./foo_lower.txt
+A ./keep.ign
+A ./link_broken
+A ./link_dir
+A ./link_file
+A ./loop_a
+A ./loop_b
+A ./olds
+A ./olds/old3d
+A ./olds/old40d
+A ./olds/old420d
+A ./olds/old90m
+A ./plain.sh
+A ./size100
+A ./size1000
+A ./size1024
+A ./size1500
+A ./size2000
+A ./sub
+A ./sub/deep
+A ./sub/deep/deeper
+A ./sub/deep/deeper/deepest
+A ./sub/deep/deeper/deepest/leaf.txt
+A ./sub/deep/inner.rs
+B ./-weird.txt
+B ./A_UP.TXT
+B ./Foo_upper.txt
+B ./a.tar.gz
+B ./a.txt
+B ./b.rs
+B ./c.RS
+B ./dated
+B ./dated/new2021
+B ./dated/old2019
+B ./empty.txt
+B ./empty_dir
+B ./exec.sh
+B ./fifo
+B ./foo
+B ./foo/bar.rs
+B ./foo/baz.txt
+B ./foo_lower.txt
+B ./keep.ign
+B ./link_broken
+B ./link_dir
+B ./link_file
+B ./loop_a
+B ./loop_b
+B ./olds
+B ./olds/old3d
+B ./olds/old40d
+B ./olds/old420d
+B ./olds/old90m
+B ./plain.sh
+B ./size100
+B ./size1000
+B ./size1024
+B ./size1500
+B ./size2000
+B ./sub
+B ./sub/deep
+B ./sub/deep/deeper
+B ./sub/deep/deeper/deepest
+B ./sub/deep/deeper/deepest/leaf.txt
+B ./sub/deep/inner.rs
+== bad-root: exit 1
+stderr: hfd: /nonexistent-bfd-root: No such file or directory
+== mixed-roots: exit 0
+./-weird.txt
+./A_UP.TXT
+./Foo_upper.txt
+./a.tar.gz
+./a.txt
+./b.rs
+./c.RS
+./dated/
+./dated/new2021
+./dated/old2019
+./empty.txt
+./empty_dir/
+./exec.sh
+./fifo
+./foo/
+./foo/bar.rs
+./foo/baz.txt
+./foo_lower.txt
+./keep.ign
+./link_broken
+./link_dir
+./link_file
+./loop_a
+./loop_b
+./olds/
+./olds/old3d
+./olds/old40d
+./olds/old420d
+./olds/old90m
+./plain.sh
+./size100
+./size1000
+./size1024
+./size1500
+./size2000
+./sub/
+./sub/deep/
+./sub/deep/deeper/
+./sub/deep/deeper/deepest/
+./sub/deep/deeper/deepest/leaf.txt
+./sub/deep/inner.rs
+stderr: hfd: /nonexistent-bfd-root: No such file or directory
+== bad-size: exit 2
+stderr: hfd: invalid value 'nonsense' for '--size'
+== bad-duration: exit 1
+stderr: hfd: 'nonsense' is not a valid date or duration
+== exact-and-min: exit 2
+stderr: hfd: bad command line; try `hfd -h`
+== max-results: exit 0
+3 lines
+== first-result: exit 0
+1 lines
+== quiet-has-results: exit 1
+0 lines
+== exec-failing: exit 1
+0 lines
+== exec-dangling: exit 2
+0 lines
+stderr: hfd: bad command line; try `hfd -h`
+== exec-batch-failing: exit 1
+0 lines
+== exec-batch: exit 0
+./-weird.txt
+./A_UP.TXT
+./Foo_upper.txt
+./a.tar.gz
+./a.txt
+./b.rs
+./c.RS
+./dated
+./dated/new2021
+./dated/old2019
+./empty.txt
+./empty_dir
+./exec.sh
+./fifo
+./foo
+./foo/bar.rs
+./foo/baz.txt
+./foo_lower.txt
+./keep.ign
+./link_broken
+./link_dir
+./link_file
+./loop_a
+./loop_b
+./olds
+./olds/old3d
+./olds/old40d
+./olds/old420d
+./olds/old90m
+./plain.sh
+./size100
+./size1000
+./size1024
+./size1500
+./size2000
+./sub
+./sub/deep
+./sub/deep/deeper
+./sub/deep/deeper/deepest
+./sub/deep/deeper/deepest/leaf.txt
+./sub/deep/inner.rs
+== exec-batch-args: exit 0
+./-weird.txt
+./A_UP.TXT
+./Foo_upper.txt
+./a.tar.gz
+./a.txt
+./b.rs
+./c.RS
+./dated
+./dated/new2021
+./dated/old2019
+./empty.txt
+./empty_dir
+./exec.sh
+./fifo
+./foo
+./foo/bar.rs
+./foo/baz.txt
+./foo_lower.txt
+./keep.ign
+./link_broken
+./link_dir
+./link_file
+./loop_a
+./loop_b
+./olds
+./olds/old3d
+./olds/old40d
+./olds/old420d
+./olds/old90m
+./plain.sh
+./size100
+./size1000
+./size1024
+./size1500
+./size2000
+./sub
+./sub/deep
+./sub/deep/deeper
+./sub/deep/deeper/deepest
+./sub/deep/deeper/deepest/leaf.txt
+./sub/deep/inner.rs
+post
+pre
+== exec-batch-basename: exit 0
+-weird.txt
+A_UP.TXT
+Foo_upper.txt
+a.tar.gz
+a.txt
+b.rs
+bar.rs
+baz.txt
+c.RS
+dated
+deep
+deeper
+deepest
+empty.txt
+empty_dir
+exec.sh
+fifo
+foo
+foo_lower.txt
+inner.rs
+keep.ign
+leaf.txt
+link_broken
+link_dir
+link_file
+loop_a
+loop_b
+new2021
+old2019
+old3d
+old40d
+old420d
+old90m
+olds
+plain.sh
+size100
+size1000
+size1024
+size1500
+size2000
+sub
+== print0: exit 0
+./-weird.txt
+./A_UP.TXT
+./Foo_upper.txt
+./a.tar.gz
+./a.txt
+./b.rs
+./c.RS
+./dated/
+./dated/new2021
+./dated/old2019
+./empty.txt
+./empty_dir/
+./exec.sh
+./fifo
+./foo/
+./foo/bar.rs
+./foo/baz.txt
+./foo_lower.txt
+./keep.ign
+./link_broken
+./link_dir
+./link_file
+./loop_a
+./loop_b
+./olds/
+./olds/old3d
+./olds/old40d
+./olds/old420d
+./olds/old90m
+./plain.sh
+./size100
+./size1000
+./size1024
+./size1500
+./size2000
+./sub/
+./sub/deep/
+./sub/deep/deeper/
+./sub/deep/deeper/deepest/
+./sub/deep/deeper/deepest/leaf.txt
+./sub/deep/inner.rs

@@ -1,0 +1,44 @@
+# 120k files in 6k directories, with ignore files at two levels.
+setup = """
+python3 -I - <<'PY'
+import os
+for a in range(40):
+    for b in range(15):
+        for c in range(10):
+            d = f"src{a}/mod{b}/part{c}"
+            os.makedirs(d)
+            for f in range(20):
+                ext = ("rs", "txt", "o", "json")[f % 4]
+                with open(f"{d}/file_{f}.{ext}", "w") as h:
+                    h.write("x" * (f * 100 if f >= 15 else 0))
+    with open(f"src{a}/.gitignore", "w") as h:
+        h.write("*.o\\n/mod3/\\n")
+os.mkdir(".git")
+with open(".ignore", "w") as h:
+    h.write("part7\\n")
+PY
+"""
+
+[[workload]]
+name = "list-everything"
+args = ["-u", "."]
+original = ["fd", "-u", "."]
+compare = "sort"
+
+[[workload]]
+name = "glob-with-ignore-rules"
+args = ["-g", "*.rs"]
+original = ["fd", "-g", "*.rs"]
+compare = "sort"
+
+[[workload]]
+name = "regex"
+args = ["-I", "^file_1[0-9]\\.(rs|json)$"]
+original = ["fd", "-I", "^file_1[0-9]\\.(rs|json)$"]
+compare = "sort"
+
+[[workload]]
+name = "size-filter"
+args = ["-I", "-S", "+1500b"]
+original = ["fd", "-I", "-S", "+1500b"]
+compare = "sort"
