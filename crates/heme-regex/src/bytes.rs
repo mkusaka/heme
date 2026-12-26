@@ -95,8 +95,12 @@ pub fn from_scalar(c: u32) -> String {
 pub fn from_utf8_lossy(d: &[u8]) -> String {
     String::from_utf8_lossy(d).into_owned()
 }
-/// The simple lowercase mapping: a scalar whose full mapping is longer maps to itself.
+/// The simple lowercase mapping.
 pub fn lower_char(c: u32) -> u32 {
+    if c == 0x130 {
+        // The only scalar whose full mapping is longer than its simple one.
+        return 0x69;
+    }
     let Some(ch) = char::from_u32(c) else {
         return c;
     };

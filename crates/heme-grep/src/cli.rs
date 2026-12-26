@@ -1,10 +1,27 @@
-//! Command line: argument scanning, config files, option values and the resulting [`Options`].
-use crate::engine;
-use crate::glob::{self, Glob};
-use crate::types::{Defs, Filter};
-use std::collections::VecDeque;
+//! Typed `@derive(cli.Command)` CLI schema, validation, output defaults, and help text for `bgrep`.
+use crate::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+mod parse;
+
+pub use parse::*;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    Usage { msg: String },
+    Help,
+    Version,
+    TypeList,
+}
+
+/// Stdout flushing mode: auto line-buffers interactive terminals (`is_tty(1)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BufferMode {
+    Auto,
+    Line,
+    Block,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Lines,
     Files,
@@ -14,39 +31,72 @@ pub enum Mode {
     FilesWithoutMatch,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Case-folding policy chosen by `-s`, `-i`, and `-S`; the last flag on the command line wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaseMode {
     Sensitive,
     Insensitive,
     Smart,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Regex engine policy chosen by `-P`/`--pcre2`, `--no-pcre2`, `--auto-hybrid-regex`, and `--engine`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegexEngine {
     Default,
     Pcre2,
     Auto,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// File byte encoding mode chosen by `-E`/`--encoding` and `--no-encoding`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
     Auto,
     None,
     Utf8,
+    Utf16,
     Utf16Le,
     Utf16Be,
     Latin1,
+    Windows1252,
 }
 
-/// How ripgrep would read a named file, which decides where a late NUL byte stops output.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Mmap {
+/// Which binary check a named file gets, mirroring ripgrep's memory-map choice: `Always` (its
+/// mapped slice, NUL-checked only in the first 64 KiB), `Never` (its 64 KiB read buffer), or
+/// `Auto`, which `mmap_for_run` settles once per run into one of the other two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MmapMode {
     Auto,
     Always,
     Never,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Whether printed paths carry an OSC-8 hyperlink (`--hyperlink-format`): `none`, or the default
+/// `file://` target that terminals and editors turn into a clickable path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HyperlinkFormat {
+    None,
+    Default,
+}
+
+/// Output ordering chosen by `--sort`/`--sortr` (`None` by default, matching `rg`): path
+/// order, or file metadata ascending (`Modified`/`Accessed`/`Created`) with the `*Rev` twins
+/// descending. The `Path` family streams through the walker; the metadata family collects every
+/// path first because a file's time is only known after `stat`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortMode {
+    None,
+    Path,
+    PathRev,
+    Modified,
+    ModifiedRev,
+    Accessed,
+    AccessedRev,
+    Created,
+    CreatedRev,
+}
+
+/// The metadata key `--sort` names, independent of direction (see `SortMode.key`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortKey {
     None,
     Path,
@@ -55,53 +105,309 @@ pub enum SortKey {
     Created,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Buffering {
-    Auto,
-    Line,
-    Block,
+/// Foreground or background color configured via `--colors`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TermColor {
+    None,
+    Ansi { code: u8 },
+    Ansi256 { code: u8 },
+    Rgb { r: u8, g: u8, b: u8 },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ColorWhen {
-    Never,
-    Always,
-    Auto,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Color {
-    Ansi(u8),
-    Ansi256(u8),
-    Rgb(u8, u8, u8),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Style {
-    pub fg: Option<Color>,
-    pub bg: Option<Color>,
+/// Terminal attributes for one `--colors` output role (`path`, `line`, `column`, `match`, `highlight`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorSpec {
+    pub fg: TermColor,
+    pub bg: TermColor,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
     pub intense: bool,
 }
-
-impl Style {
-    pub fn is_plain(&self) -> bool {
-        self.fg.is_none() && self.bg.is_none() && !self.bold && !self.italic && !self.underline
+impl Default for ColorSpec {
+    fn default() -> ColorSpec {
+        ColorSpec {
+            fg: TermColor::None,
+            bg: TermColor::None,
+            bold: false,
+            italic: false,
+            underline: false,
+            intense: false,
+        }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Styles {
-    pub path: Style,
-    pub line: Style,
-    pub column: Style,
-    pub matched: Style,
-    pub highlight: Style,
+impl ColorSpec {
+    #[inline]
+    pub fn is_empty(self) -> bool {
+        matches!(self.fg, TermColor::None)
+            && matches!(self.bg, TermColor::None)
+            && !self.bold
+            && !self.italic
+            && !self.underline
+    }
 }
 
-#[derive(Clone)]
+impl ColorSpec {
+    #[inline]
+    pub fn default_path() -> ColorSpec {
+        ColorSpec {
+            fg: TermColor::Ansi { code: 5 },
+            ..ColorSpec::default()
+        }
+    }
+}
+
+impl ColorSpec {
+    #[inline]
+    pub fn default_line() -> ColorSpec {
+        ColorSpec {
+            fg: TermColor::Ansi { code: 2 },
+            ..ColorSpec::default()
+        }
+    }
+}
+
+impl ColorSpec {
+    #[inline]
+    pub fn default_match() -> ColorSpec {
+        ColorSpec {
+            fg: TermColor::Ansi { code: 1 },
+            bold: true,
+            ..ColorSpec::default()
+        }
+    }
+}
+
+/// All five ripgrep `--colors` role specs (`copy` so `Format` carries them with zero allocation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorSpecs {
+    pub path: ColorSpec,
+    pub line: ColorSpec,
+    pub column: ColorSpec,
+    pub matched: ColorSpec,
+    pub highlight: ColorSpec,
+}
+
+impl Default for ColorSpecs {
+    #[inline]
+    fn default() -> ColorSpecs {
+        ColorSpecs {
+            path: ColorSpec::default_path(),
+            line: ColorSpec::default_line(),
+            column: ColorSpec::default(),
+            matched: ColorSpec::default_match(),
+            highlight: ColorSpec::default(),
+        }
+    }
+}
+
+pub fn parse_color_u8(text: &str) -> Option<u8> {
+    if text.is_empty() {
+        return None;
+    }
+    if text.len() >= 3
+        && text.as_bytes()[0] == b'0'
+        && (text.as_bytes()[1] == b'x' || text.as_bytes()[1] == b'X')
+    {
+        let mut n: usize = 0;
+        for i in 2..text.len() {
+            let c = text.as_bytes()[i];
+            let d: usize = if c.is_ascii_digit() {
+                (c - b'0') as usize
+            } else if (b'a'..=b'f').contains(&c) {
+                (c - b'a') as usize + 10
+            } else if (b'A'..=b'F').contains(&c) {
+                (c - b'A') as usize + 10
+            } else {
+                return None;
+            };
+            n = n * 16 + d;
+            if n > 255 {
+                return None;
+            }
+        }
+        return Some(n as u8);
+    }
+    let mut n: usize = 0;
+    for i in 0..text.len() {
+        let c = text.as_bytes()[i];
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        n = n * 10 + (c - b'0') as usize;
+        if n > 255 {
+            return None;
+        }
+    }
+    Some(n as u8)
+}
+
+pub fn parse_term_color(arg: &str, raw_spec: &str) -> Result<TermColor, Fault> {
+    if arg == "black" {
+        return Ok(TermColor::Ansi { code: 0 });
+    }
+    if arg == "red" {
+        return Ok(TermColor::Ansi { code: 1 });
+    }
+    if arg == "green" {
+        return Ok(TermColor::Ansi { code: 2 });
+    }
+    if arg == "yellow" {
+        return Ok(TermColor::Ansi { code: 3 });
+    }
+    if arg == "blue" {
+        return Ok(TermColor::Ansi { code: 4 });
+    }
+    if arg == "magenta" {
+        return Ok(TermColor::Ansi { code: 5 });
+    }
+    if arg == "cyan" {
+        return Ok(TermColor::Ansi { code: 6 });
+    }
+    if arg == "white" {
+        return Ok(TermColor::Ansi { code: 7 });
+    }
+    let comma1 = find_byte(arg.as_bytes(), 0, arg.len(), 44);
+    if comma1 < arg.len() {
+        let comma2 = find_byte(arg.as_bytes(), comma1 + 1, arg.len(), 44);
+        if comma2 >= arg.len() || find_byte(arg.as_bytes(), comma2 + 1, arg.len(), 44) < arg.len() {
+            return Err(usage_err(format!(
+                "hgrep: error parsing flag --colors: invalid RGB color in '{raw_spec}'"
+            )));
+        }
+        let Some(r) = parse_color_u8(&arg[..comma1]) else {
+            return Err(usage_err(format!(
+                "hgrep: error parsing flag --colors: invalid RGB color in '{raw_spec}'"
+            )));
+        };
+        let Some(g) = parse_color_u8(&arg[comma1 + 1..comma2]) else {
+            return Err(usage_err(format!(
+                "hgrep: error parsing flag --colors: invalid RGB color in '{raw_spec}'"
+            )));
+        };
+        let Some(b) = parse_color_u8(&arg[comma2 + 1..]) else {
+            return Err(usage_err(format!(
+                "hgrep: error parsing flag --colors: invalid RGB color in '{raw_spec}'"
+            )));
+        };
+        return Ok(TermColor::Rgb { r, g, b });
+    }
+    if !arg.is_empty() {
+        let b0 = arg.as_bytes()[0];
+        if b0.is_ascii_digit() {
+            if let Some(n) = parse_color_u8(arg) {
+                return Ok(TermColor::Ansi256 { code: n });
+            }
+            return Err(usage_err(format!(
+                "hgrep: error parsing flag --colors: unrecognized ansi256 color '{arg}'"
+            )));
+        }
+    }
+    Err(usage_err(format!(
+        "hgrep: error parsing flag --colors: unrecognized color name '{arg}'"
+    )))
+}
+
+pub fn apply_role_spec(spec: &mut ColorSpec, rest: &str, raw_spec: &str) -> Result<(), Fault> {
+    if rest == "none" {
+        *spec = ColorSpec::default();
+        return Ok(());
+    }
+    let c2 = find_byte(rest.as_bytes(), 0, rest.len(), 58);
+    if c2 >= rest.len() {
+        return Err(usage_err(format!(
+            "hgrep: error parsing flag --colors: unrecognized color spec '{raw_spec}'"
+        )));
+    }
+    let attr = &rest[..c2];
+    let arg = &rest[c2 + 1..];
+    if arg.is_empty() || find_byte(arg.as_bytes(), 0, arg.len(), 58) < arg.len() {
+        return Err(usage_err(format!(
+            "hgrep: error parsing flag --colors: unrecognized color spec '{raw_spec}'"
+        )));
+    }
+    if attr == "fg" {
+        spec.fg = parse_term_color(arg, raw_spec)?;
+        Ok(())
+    } else if attr == "bg" {
+        spec.bg = parse_term_color(arg, raw_spec)?;
+        Ok(())
+    } else if attr == "style" {
+        if arg == "bold" {
+            spec.bold = true;
+            Ok(())
+        } else if arg == "nobold" {
+            spec.bold = false;
+            Ok(())
+        } else if arg == "intense" {
+            spec.intense = true;
+            Ok(())
+        } else if arg == "nointense" {
+            spec.intense = false;
+            Ok(())
+        } else if arg == "underline" {
+            spec.underline = true;
+            Ok(())
+        } else if arg == "nounderline" {
+            spec.underline = false;
+            Ok(())
+        } else if arg == "italic" {
+            spec.italic = true;
+            Ok(())
+        } else if arg == "noitalic" {
+            spec.italic = false;
+            Ok(())
+        } else {
+            Err(usage_err(format!(
+                "hgrep: error parsing flag --colors: unrecognized style attribute '{arg}'"
+            )))
+        }
+    } else {
+        Err(usage_err(format!(
+            "hgrep: error parsing flag --colors: unrecognized attribute '{attr}'"
+        )))
+    }
+}
+
+/// Validates and applies one `--colors TYPE:ATTR:VALUE` (or `TYPE:none`) spec into `specs`.
+pub fn apply_color_spec(specs: &mut ColorSpecs, val: &str) -> Result<(), Fault> {
+    if val.is_empty() {
+        return Err(usage_err(
+            "hgrep: error parsing flag --colors: invalid empty color spec".to_string(),
+        ));
+    }
+    let c1 = find_byte(val.as_bytes(), 0, val.len(), 58);
+    if c1 >= val.len() {
+        return Err(usage_err(format!(
+            "hgrep: error parsing flag --colors: unrecognized color spec '{val}'"
+        )));
+    }
+    let role = &val[..c1];
+    let rest = &val[c1 + 1..];
+    if role == "path" {
+        apply_role_spec(&mut specs.path, rest, val)?;
+        Ok(())
+    } else if role == "line" {
+        apply_role_spec(&mut specs.line, rest, val)?;
+        Ok(())
+    } else if role == "column" {
+        apply_role_spec(&mut specs.column, rest, val)?;
+        Ok(())
+    } else if role == "match" {
+        apply_role_spec(&mut specs.matched, rest, val)?;
+        Ok(())
+    } else if role == "highlight" {
+        apply_role_spec(&mut specs.highlight, rest, val)?;
+        Ok(())
+    } else {
+        Err(usage_err(format!(
+            "hgrep: error parsing flag --colors: unrecognized output type '{role}'"
+        )))
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Options {
     pub mode: Mode,
     pub json: bool,
@@ -109,20 +415,13 @@ pub struct Options {
     pub no_ignore: bool,
     pub no_ignore_vcs: bool,
     pub no_ignore_parent: bool,
-    pub no_ignore_dot: bool,
-    pub no_ignore_global: bool,
-    pub no_ignore_exclude: bool,
-    pub no_ignore_files: bool,
-    pub ignore_file_case_insensitive: bool,
     pub no_require_git: bool,
-    pub one_file_system: bool,
     pub follow: bool,
     pub vimgrep: bool,
     pub stats: bool,
     pub passthru: bool,
     pub crlf: bool,
     pub ignore_case: bool,
-    pub case_mode: CaseMode,
     pub fixed: bool,
     pub no_messages: bool,
     pub quiet: bool,
@@ -135,998 +434,837 @@ pub struct Options {
     pub search_zip: bool,
     pub encoding: Encoding,
     pub cache: Option<bool>,
-    pub mmap: Mmap,
+    pub fragments: Option<FragmentCache>,
+    pub mmap: MmapMode,
+    /// Whether serial walked regular files in `HUGE..=WALK_MMAP_MAX` may use read-only `mmap` on Linux (disabled by `--no-mmap`).
+    pub walk_mmap: bool,
     pub multiline: bool,
-    /// `-U` was given together with `--null-data`, whose records replace it.
+    /// Preserve `-U` when `--null-data` selects the record scanner.
     pub multiline_requested: bool,
     pub multiline_dotall: bool,
     pub engine: RegexEngine,
-    pub no_unicode: bool,
     pub include_zero: bool,
-    pub max_columns: Option<usize>,
     pub max_columns_preview: bool,
     pub trim: bool,
-    pub with_filename: Option<bool>,
-    pub line_number: Option<bool>,
-    pub heading: Option<bool>,
-    pub column: Option<bool>,
-    pub byte_offset: bool,
+    pub with_filename: bool,
+    pub line_number: bool,
+    pub heading: bool,
     pub null_sep: bool,
     pub null_data: bool,
     pub path_separator: Option<u8>,
-    pub hyperlink: bool,
-    pub sort: SortKey,
-    pub sort_reverse: bool,
-    pub buffering: Buffering,
-    pub color: ColorWhen,
-    pub styles: Styles,
-    pub before: u64,
-    pub after: u64,
-    pub threads: u64,
-    pub limit: Option<u64>,
-    pub max_depth: Option<u64>,
-    pub max_filesize: Option<u64>,
-    pub replace: Option<String>,
-    pub match_sep: Vec<u8>,
-    pub context_sep: Vec<u8>,
-    pub group_sep: Option<String>,
-    pub patterns: Vec<String>,
-    pub pattern_files: Vec<Vec<u8>>,
-    pub ignore_files: Vec<Vec<u8>>,
-    pub roots: Vec<Vec<u8>>,
-    /// No path was given, so the working directory is walked and `./` is not printed.
+    pub hyperlink: HyperlinkFormat,
+    pub column: bool,
+    pub byte_offset: bool,
+    pub explicit_filename: bool,
+    pub explicit_line_number: bool,
+    pub explicit_heading: bool,
+    pub explicit_column: bool,
     pub implicit_root: bool,
-    pub globs: Vec<Glob>,
-    pub types: Filter,
+    /// Whether the pattern came from the first positional operand (rather than `-e`/`-f`).
+    pub pattern_from_positional: bool,
+    pub sort_mode: SortMode,
+    pub buffer: BufferMode,
+    pub color: sys::ColorMode,
+    pub colors: ColorSpecs,
+    pub before: usize,
+    pub after: usize,
+    pub threads: usize,
+    pub limit: Option<usize>,
+    pub max_depth: Option<usize>,
+    pub max_filesize: Option<usize>,
+    pub max_columns: Option<usize>,
+    pub replace: Option<String>,
+    pub case_mode: CaseMode,
+    pub field_sep: FieldSep,
+    pub field_context_sep: FieldSep,
+    pub context_separator: Option<String>,
+    pub glob_case_insensitive: bool,
+    pub no_glob_case_insensitive: bool,
+    pub no_unicode: bool,
+    // Ignore-rule hooks parsed now, wired into `pkg/walk` by the walk lane: each is one line of
+    // `walk.Options` plumbing, never a second code path.
+    pub no_ignore_dot: bool,
+    pub no_ignore_global: bool,
+    pub no_ignore_exclude: bool,
+    pub no_ignore_files: bool,
+    pub ignore_file_case_insensitive: bool,
+    pub one_file_system: bool,
+    pub query: String,
+    pub patterns: Vec<String>,
+    pub pattern_files: Vec<String>,
+    pub raw_pattern_files: Vec<path::OsPath>,
+    pub ignore_files: Vec<String>,
+    pub raw_ignore_files: Vec<path::OsPath>,
+    pub roots: Vec<Vec<u8>>,
+    pub globs: Vec<walker::Glob>,
+    pub types: TypeFilter,
 }
 
 impl Options {
-    pub fn message(&self, text: &str) {
-        if !self.no_messages {
-            eprintln!("hgrep: {text}");
+    pub fn new() -> Options {
+        Options {
+            types: TypeFilter::empty(),
+            context_separator: Some("--".to_string()),
+            mode: Mode::Lines,
+            json: false,
+            hidden: false,
+            no_ignore: false,
+            no_ignore_vcs: false,
+            no_ignore_parent: false,
+            no_require_git: false,
+            follow: false,
+            vimgrep: false,
+            stats: false,
+            passthru: false,
+            crlf: false,
+            ignore_case: false,
+            fixed: false,
+            no_messages: false,
+            quiet: false,
+            invert: false,
+            word: false,
+            line_regexp: false,
+            only_matching: false,
+            text: false,
+            binary: false,
+            search_zip: false,
+            encoding: Encoding::Auto,
+            cache: None,
+            fragments: None,
+            mmap: MmapMode::Auto,
+            walk_mmap: false,
+            multiline: false,
+            multiline_requested: false,
+            multiline_dotall: false,
+            engine: RegexEngine::Default,
+            include_zero: false,
+            max_columns_preview: false,
+            trim: false,
+            with_filename: true,
+            line_number: true,
+            heading: false,
+            null_sep: false,
+            null_data: false,
+            path_separator: None,
+            hyperlink: HyperlinkFormat::None,
+            column: false,
+            byte_offset: false,
+            explicit_filename: false,
+            explicit_line_number: false,
+            explicit_heading: false,
+            explicit_column: false,
+            implicit_root: false,
+            pattern_from_positional: false,
+            sort_mode: SortMode::None,
+            buffer: BufferMode::Auto,
+            color: sys::ColorMode::Auto,
+            colors: ColorSpecs::default(),
+            before: 0,
+            after: 0,
+            threads: 0,
+            limit: None,
+            max_depth: None,
+            max_filesize: None,
+            max_columns: None,
+            replace: None,
+            case_mode: CaseMode::Sensitive,
+            field_sep: FieldSep::default(),
+            field_context_sep: FieldSep::default(),
+            glob_case_insensitive: false,
+            no_glob_case_insensitive: false,
+            no_unicode: false,
+            no_ignore_dot: false,
+            no_ignore_global: false,
+            no_ignore_exclude: false,
+            no_ignore_files: false,
+            ignore_file_case_insensitive: false,
+            one_file_system: false,
+            query: String::new(),
+            patterns: Vec::new(),
+            pattern_files: Vec::new(),
+            raw_pattern_files: Vec::new(),
+            ignore_files: Vec::new(),
+            raw_ignore_files: Vec::new(),
+            roots: Vec::new(),
+            globs: Vec::new(),
         }
     }
+}
 
-    pub fn is_count(&self) -> bool {
-        matches!(self.mode, Mode::Count | Mode::CountMatches)
+impl Default for Options {
+    fn default() -> Self {
+        Self::new()
     }
+}
 
-    /// `-q` can stop at the first match unless a summary needs every file.
+impl Options {
+    #[inline]
+    pub fn is_sorted(&self) -> bool {
+        !matches!(self.sort_mode, SortMode::None)
+    }
+}
+
+impl SortMode {
+    /// The metadata key `o.sort_mode` orders by (`SortKey.None` means `--sort none`).
+    pub fn key(self) -> SortKey {
+        match self {
+            SortMode::None => SortKey::None,
+            SortMode::Path | SortMode::PathRev => SortKey::Path,
+            SortMode::Modified | SortMode::ModifiedRev => SortKey::Modified,
+            SortMode::Accessed | SortMode::AccessedRev => SortKey::Accessed,
+            SortMode::Created | SortMode::CreatedRev => SortKey::Created,
+        }
+    }
+}
+
+impl SortMode {
+    /// Whether `m` orders descending (`--sortr`).
+    #[inline]
+    pub fn reverse(self) -> bool {
+        matches!(self, SortMode::PathRev)
+            || matches!(self, SortMode::ModifiedRev)
+            || matches!(self, SortMode::AccessedRev)
+            || matches!(self, SortMode::CreatedRev)
+    }
+}
+
+impl Options {
+    /// Whether `o` asks for a metadata order, which needs every path collected before searching.
+    #[inline]
+    pub fn sorts_by_time(&self) -> bool {
+        matches!(self.sort_mode.key(), SortKey::Modified)
+            || matches!(self.sort_mode.key(), SortKey::Accessed)
+            || matches!(self.sort_mode.key(), SortKey::Created)
+    }
+}
+
+impl Options {
+    /// Whether `-q` can short-circuit after the first match (`false` under `--stats` or `--json`).
+    #[inline]
     pub fn stop_on_match(&self) -> bool {
         self.quiet && !self.stats && !self.json
     }
-
-    pub fn sorts_by_time(&self) -> bool {
-        !matches!(self.sort, SortKey::None | SortKey::Path)
-    }
-
-    pub fn use_heading(&self) -> bool {
-        self.heading == Some(true) && !self.json && !self.vimgrep && self.mode == Mode::Lines
-    }
-
-    pub fn show_name(&self) -> bool {
-        self.with_filename == Some(true)
-    }
-
-    pub fn show_line_number(&self) -> bool {
-        self.line_number == Some(true)
-    }
-
-    pub fn show_column(&self) -> bool {
-        self.column == Some(true)
-    }
-
-    /// Fills the defaults that depend on the terminal and on what is searched.
-    pub fn resolve_output(&mut self, tty: bool, single_file: bool, sole_stdin: bool) {
-        let name = *self
-            .with_filename
-            .get_or_insert(self.vimgrep || !single_file);
-        let column = *self.column.get_or_insert(self.vimgrep);
-        self.line_number
-            .get_or_insert(self.vimgrep || (tty && !sole_stdin) || column || self.json);
-        self.heading.get_or_insert(!self.vimgrep && tty && name);
-    }
 }
 
-/// Why parsing did not produce options.
-pub enum Stop {
-    Usage(String),
-    Help,
-    Version,
-    TypeList(String),
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BgrepCli {
+    pub type_list: bool,
+    pub no_encoding: bool,
+    pub json: bool,
+    pub files: bool,
+    pub count: bool,
+    pub count_matches: bool,
+    pub include_zero: bool,
+    pub no_include_zero: bool,
+    pub files_with_matches: bool,
+    pub files_without_match: bool,
+    pub hidden: bool,
+    pub no_hidden: bool,
+    pub no_ignore: bool,
+    pub no_ignore_vcs: bool,
+    pub no_ignore_parent: bool,
+    pub no_require_git: bool,
+    pub follow: bool,
+    pub no_follow: bool,
+    // ripgrep's memory-map switch, which decides how far a named file is checked for NUL (`MmapMode`).
+    pub mmap: bool,
+    pub no_mmap: bool,
+    pub cache: bool,
+    pub no_cache: bool,
+    pub vimgrep: bool,
+    pub stats: bool,
+    pub passthru: bool,
+    pub trim: bool,
+    pub crlf: bool,
+    pub no_crlf: bool,
+    pub unrestricted: bool,
+    pub ignore_case: bool,
+    pub case_sensitive: bool,
+    pub smart_case: bool,
+    pub fixed_strings: bool,
+    pub multiline: bool,
+    pub no_multiline: bool,
+    pub multiline_dotall: bool,
+    pub no_multiline_dotall: bool,
+    pub pcre2: bool,
+    pub no_pcre2: bool,
+    pub auto_hybrid_regex: bool,
+    pub text: bool,
+    pub binary: bool,
+    pub search_zip: bool,
+    pub no_search_zip: bool,
+    pub no_messages: bool,
+    pub invert_match: bool,
+    pub word_regexp: bool,
+    pub line_regexp: bool,
+    pub only_matching: bool,
+    pub quiet: bool,
+    pub pretty: bool,
+    pub null_sep: bool,
+    pub null_data: bool,
+    pub path_separator: Option<String>,
+    pub hyperlink_format: Option<String>,
+    pub no_unicode: bool,
+    pub no_pcre2_unicode: bool,
+    // rg's positive twins share one global Unicode switch across engines: the four flags' last
+    // appearance wins, so `--no-unicode --unicode` folds Unicode and the reverse stays ASCII.
+    pub unicode: bool,
+    pub pcre2_unicode: bool,
+    pub no_glob_case_insensitive: bool,
+    pub no_ignore_dot: bool,
+    pub no_ignore_global: bool,
+    pub no_ignore_exclude: bool,
+    pub no_ignore_files: bool,
+    pub ignore_file_case_insensitive: bool,
+    pub one_file_system: bool,
+    pub require_git: bool,
+    pub column: bool,
+    pub no_column: bool,
+    pub byte_offset: bool,
+    pub no_byte_offset: bool,
+    pub no_config: bool,
+    pub heading: bool,
+    pub no_heading: bool,
+    pub with_filename: bool,
+    pub no_filename: bool,
+    pub line_number: bool,
+    pub no_line_number: bool,
+    pub max_columns_preview: bool,
+    pub no_max_columns_preview: bool,
+    pub line_buffered: bool,
+    pub block_buffered: bool,
+    pub threads: Option<String>,
+    pub sort: Vec<String>,
+    pub sortr: Vec<String>,
+    pub sort_files: bool,
+    pub no_sort_files: bool,
+    pub after_context: Option<String>,
+    pub before_context: Option<String>,
+    pub context: Option<String>,
+    pub max_count: Option<String>,
+    pub max_depth: Option<String>,
+    pub maxdepth: Option<String>,
+    pub max_filesize: Option<String>,
+    pub max_columns: Option<String>,
+    pub replace: Option<String>,
+    pub color: Option<String>,
+    pub colors: Vec<String>,
+    pub field_match_separator: Option<String>,
+    pub field_context_separator: Option<String>,
+    pub context_separator: Option<String>,
+    pub no_context_separator: bool,
+    pub glob: Vec<String>,
+    pub glob_not: Vec<String>,
+    pub iglob: Vec<String>,
+    pub glob_case_insensitive: bool,
+    pub ignore_file: Vec<path::OsPath>,
+    pub type_add: Vec<String>,
+    pub type_clear: Vec<String>,
+    pub want_type: Vec<String>,
+    pub type_not: Vec<String>,
+    pub encoding: Option<String>,
+    pub engine: Option<String>,
+    pub regexp: Vec<String>,
+    pub file: Vec<path::OsPath>,
+    pub positionals: Vec<path::OsPath>,
 }
 
-type Res<T> = Result<T, Stop>;
-
-fn usage<T>(msg: impl Into<String>) -> Res<T> {
-    Err(Stop::Usage(msg.into()))
+pub fn usage_err(msg: String) -> Fault {
+    Fault::Usage { msg }
 }
 
-#[derive(Clone, Copy)]
-struct Flag {
-    long: &'static str,
-    short: u8,
-    value: bool,
+/// `--path-separator`'s value with its C escapes unescaped via `unescape_field_sep` (matching
+/// `rg`'s `bstr::unescape_bytes` rules, including malformed `\x` consuming failed nibble byte(s)
+/// before resuming). Returns the last unescaped byte (or `0` when empty) and the byte count,
+/// which is the length `rg` measures; bytes are raw, so `\x80` is one byte.
+pub fn unescape_sep(raw: &str) -> (u8, usize) {
+    let out = unescape_field_sep(raw);
+    let n = out.len();
+    if n == 0 { (0, 0) } else { (out[n - 1], n) }
 }
 
-const fn f(long: &'static str, short: u8) -> Flag {
-    Flag {
-        long,
-        short,
-        value: false,
-    }
-}
-
-const fn v(long: &'static str, short: u8) -> Flag {
-    Flag {
-        long,
-        short,
-        value: true,
-    }
-}
-
-#[rustfmt::skip]
-const FLAGS: &[Flag] = &[
-    f("type-list", 0), f("no-encoding", 0), f("json", 0), f("files", 0), f("count", b'c'),
-    f("count-matches", 0), f("include-zero", 0), f("no-include-zero", 0),
-    f("files-with-matches", b'l'), f("files-without-match", 0), f("hidden", b'.'),
-    f("no-hidden", 0), f("no-ignore", 0), f("no-ignore-vcs", 0), f("no-ignore-parent", 0),
-    f("no-require-git", 0), f("follow", b'L'), f("no-follow", 0), f("mmap", 0), f("no-mmap", 0),
-    f("cache", 0), f("no-cache", 0), f("vimgrep", 0), f("stats", 0), f("passthru", 0),
-    f("trim", 0), f("crlf", 0), f("no-crlf", 0), f("unrestricted", b'u'), f("ignore-case", b'i'),
-    f("case-sensitive", b's'), f("smart-case", b'S'), f("fixed-strings", b'F'),
-    f("multiline", b'U'), f("no-multiline", 0), f("multiline-dotall", 0),
-    f("no-multiline-dotall", 0), f("pcre2", b'P'), f("no-pcre2", 0), f("auto-hybrid-regex", 0),
-    f("text", b'a'), f("binary", 0), f("search-zip", b'z'), f("no-search-zip", 0),
-    f("no-messages", 0), f("invert-match", b'v'), f("word-regexp", b'w'), f("line-regexp", b'x'),
-    f("only-matching", b'o'), f("quiet", b'q'), f("pretty", b'p'), f("null", b'0'),
-    f("null-data", 0), v("path-separator", 0), v("hyperlink-format", 0), f("no-unicode", 0),
-    f("no-pcre2-unicode", 0), f("unicode", 0), f("pcre2-unicode", 0),
-    f("no-glob-case-insensitive", 0), f("no-ignore-dot", 0), f("no-ignore-global", 0),
-    f("no-ignore-exclude", 0), f("no-ignore-files", 0), f("ignore-file-case-insensitive", 0),
-    f("one-file-system", 0), f("require-git", 0), f("column", 0), f("no-column", 0),
-    f("byte-offset", b'b'), f("no-byte-offset", 0), f("no-config", 0), f("heading", 0),
-    f("no-heading", 0), f("with-filename", b'H'), f("no-filename", b'I'), f("line-number", b'n'),
-    f("no-line-number", b'N'), f("max-columns-preview", 0), f("no-max-columns-preview", 0),
-    f("line-buffered", 0), f("block-buffered", 0), v("threads", b'j'), v("sort", 0),
-    v("sortr", 0), f("sort-files", 0), f("no-sort-files", 0), v("after-context", b'A'),
-    v("before-context", b'B'), v("context", b'C'), v("max-count", b'm'), v("max-depth", b'd'),
-    v("maxdepth", 0), v("max-filesize", 0), v("max-columns", b'M'), v("replace", b'r'),
-    v("color", 0), v("colors", 0), v("field-match-separator", 0),
-    v("field-context-separator", 0), v("context-separator", 0), f("no-context-separator", 0),
-    v("glob", b'g'), v("glob-not", b'G'), v("iglob", 0), f("glob-case-insensitive", 0),
-    v("ignore-file", 0), v("type-add", 0), v("type-clear", 0), v("type", b't'),
-    v("type-not", b'T'), v("encoding", b'E'), v("engine", 0), v("regexp", b'e'), v("file", b'f'),
-    f("help", b'h'), f("version", b'V'), v("completions", 0),
-];
-
-fn long_flag(name: &[u8]) -> Option<&'static Flag> {
-    FLAGS.iter().find(|f| f.long.as_bytes() == name)
-}
-
-fn short_flag(b: u8) -> Option<&'static Flag> {
-    FLAGS.iter().find(|f| f.short == b && b != 0)
-}
-
-/// One argument of the command line.
-enum Token<'a> {
-    /// A flag and its value if it takes one.
-    Flag(&'static Flag, Option<&'a [u8]>),
-    Unknown(String),
-    /// A value given to a flag that takes none.
-    Extra(String, &'a [u8]),
-    MissingValue,
-    Word(&'a [u8]),
-}
-
-/// Splits arguments the way the option table reads them.
-fn tokens(args: &[Vec<u8>]) -> Vec<(usize, Token<'_>)> {
-    let mut out = vec![];
-    let mut it = args.iter().enumerate();
-    while let Some((i, a)) = it.next() {
-        if a == b"--" {
-            out.extend(it.by_ref().map(|(i, a)| (i, Token::Word(a))));
-            break;
-        }
-        if let Some(body) = a.strip_prefix(b"--") {
-            let eq = body.iter().position(|b| *b == b'=');
-            let name = &body[..eq.unwrap_or(body.len())];
-            let shown = format!("--{}", String::from_utf8_lossy(name));
-            let inline = eq.map(|e| &body[e + 1..]);
-            let tok = match (long_flag(name), inline) {
-                (None, _) => Token::Unknown(shown),
-                (Some(f), v) if f.value => match v.or_else(|| it.next().map(|(_, a)| &a[..])) {
-                    None => Token::MissingValue,
-                    v => Token::Flag(f, v),
-                },
-                (Some(_), Some(v)) => Token::Extra(shown, v),
-                (Some(f), None) => Token::Flag(f, None),
-            };
-            out.push((i, tok));
-            continue;
-        }
-        if a.len() < 2 || a[0] != b'-' {
-            out.push((i, Token::Word(a)));
-            continue;
-        }
-        let mut k = 1;
-        while k < a.len() {
-            let Some(f) = short_flag(a[k]) else {
-                let rest = String::from_utf8_lossy(&a[k..]);
-                let c = rest.chars().next().unwrap_or('\0');
-                out.push((i, Token::Unknown(format!("-{c}"))));
-                k += c.len_utf8();
-                continue;
-            };
-            k += 1;
-            if !f.value {
-                out.push((i, Token::Flag(f, None)));
-                continue;
-            }
-            let value = if k == a.len() {
-                it.next().map(|(_, a)| &a[..])
-            } else {
-                Some(a[k..].strip_prefix(b"=").unwrap_or(&a[k..]))
-            };
-            out.push((
-                i,
-                match value {
-                    None => Token::MissingValue,
-                    v => Token::Flag(f, v),
-                },
-            ));
-            break;
-        }
-    }
-    out
-}
-
-/// Reports the first argument that must be UTF-8 and is not. Paths may hold any bytes.
-fn check_utf8(args: &[Vec<u8>]) -> Res<()> {
-    let bad = |i: usize, base: usize, b: &[u8]| -> Res<()> {
-        match std::str::from_utf8(b) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                let at = e.valid_up_to();
-                usage(format!(
-                    "argument {} is not valid UTF-8 (byte {}: 0x{:02x})",
-                    i + 1,
-                    base + at,
-                    b[at]
-                ))
-            }
-        }
-    };
-    const PATTERN: &str = "pattern given is not valid UTF-8";
-    let given = |names: &[&str]| {
-        tokens(args)
-            .iter()
-            .any(|(_, t)| matches!(t, Token::Flag(f, ..) if names.contains(&f.long)))
-    };
-    let mut pattern_seen = given(&["regexp", "file", "files"]);
-    let mut i = 0;
-    let mut only_words = false;
-    let value = |i: usize, base: usize, long: &str, b: &[u8]| match long {
-        "regexp" if std::str::from_utf8(b).is_err() => usage(PATTERN),
-        "replace" if std::str::from_utf8(b).is_err() => {
-            usage("error parsing flag -r: replacement value is not valid UTF-8")
-        }
-        "file" | "ignore-file" => Ok(()),
-        _ => bad(i, base, b),
-    };
-    while i < args.len() {
-        let a = &args[i];
+/// Unescapes `--field-match-separator` and `--field-context-separator` values using ripgrep's
+/// (`bstr::unescape_bytes`) rules: `\0`, `\\`, `\r`, `\n`, `\t`, and `\xHH` (two ASCII hex digits,
+/// producing any raw byte `0x00..=0xff`, including non-UTF-8). Any other escape stays literal; a
+/// malformed `\x` consumes the failed first byte (and, when the first byte is a hex digit, the
+/// failed second byte) before resuming scanning.
+pub fn unescape_field_sep(raw: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i: usize = 0;
+    while i < raw.len() {
+        let c = raw.as_bytes()[i];
         i += 1;
-        if only_words || a.len() < 2 || a[0] != b'-' {
-            if !pattern_seen {
-                pattern_seen = true;
-                if std::str::from_utf8(a).is_err() {
-                    return usage(PATTERN);
-                }
-            }
-            continue;
-        }
-        if a == b"--" {
-            only_words = true;
-            continue;
-        }
-        if a.starts_with(b"--") {
-            let eq = a.iter().position(|b| *b == b'=').unwrap_or(a.len());
-            bad(i - 1, 0, &a[..eq])?;
-            let flag = long_flag(&a[2..eq]).filter(|f| f.value);
-            if eq < a.len() {
-                value(i - 1, eq + 1, flag.map_or("", |f| f.long), &a[eq + 1..])?;
-            } else if let Some(f) = flag
-                && i < args.len()
-            {
-                value(i, 0, f.long, &args[i])?;
-                i += 1;
-            }
-            continue;
-        }
-        let k = (1..a.len())
-            .find(|k| a[*k] >= 0x80 || short_flag(a[*k]).is_some_and(|f| f.value))
-            .unwrap_or(a.len());
-        match a.get(k).and_then(|b| short_flag(*b)) {
-            Some(f) if k + 1 < a.len() => {
-                let at = k + 1 + usize::from(a[k + 1] == b'=');
-                value(i - 1, at, f.long, &a[at..])?;
-            }
-            Some(f) if i < args.len() => {
-                value(i, 0, f.long, &args[i])?;
-                i += 1;
-            }
-            Some(_) => {}
-            None => bad(i - 1, 0, a)?,
-        }
-    }
-    Ok(())
-}
-
-/// Puts the arguments of the config file named by the environment before `args`.
-fn with_config(args: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
-    use std::os::unix::ffi::OsStrExt;
-    let off = tokens(&args)
-        .iter()
-        .any(|(_, t)| matches!(t, Token::Flag(f, ..) if f.long == "no-config"));
-    let found = [
-        "HGREP_CONFIG_PATH",
-        "BGREP_CONFIG_PATH",
-        "RIPGREP_CONFIG_PATH",
-    ]
-    .iter()
-    .find_map(|n| {
-        let v = std::env::var_os(n).filter(|v| !v.is_empty())?;
-        Some((n, v))
-    });
-    let Some((name, path)) = found.filter(|_| !off) else {
-        return args;
-    };
-    let data = match std::fs::read(&path) {
-        Ok(d) => d,
-        Err(e) => {
-            let shown = String::from_utf8_lossy(path.as_bytes());
-            let kind = config_error(&e);
-            eprintln!("hgrep: failed to read the file specified in {name}: {shown}: {kind}");
-            return args;
-        }
-    };
-    let data = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data);
-    let mut out: Vec<Vec<u8>> = data
-        .split(|b| *b == b'\n')
-        .map(|l| String::from_utf8_lossy(l).trim().to_string())
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(String::into_bytes)
-        .collect();
-    out.extend(args);
-    out
-}
-
-fn config_error(e: &std::io::Error) -> String {
-    crate::os::error_text(e)
-}
-
-fn unescape(raw: &str) -> Vec<u8> {
-    let b = raw.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut it = b.iter().copied().collect::<VecDeque<u8>>();
-    while let Some(c) = it.pop_front() {
-        if c != b'\\' {
+        if c != b'\\' || i >= raw.len() {
             out.push(c);
             continue;
         }
-        let Some(e) = it.pop_front() else {
-            out.push(c);
-            break;
-        };
-        match e {
-            b'0' => out.push(0),
-            b'\\' => out.push(b'\\'),
-            b'r' => out.push(13),
-            b'n' => out.push(10),
-            b't' => out.push(9),
-            b'x' => {
-                let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
-                let mut seen = b"\\x".to_vec();
-                let mut value = Some(0u8);
-                for _ in 0..2 {
-                    let Some(d) = it.pop_front() else {
-                        value = None;
-                        break;
-                    };
-                    seen.push(d);
-                    value = value.zip(hex(d)).map(|(v, d)| v << 4 | d);
-                    if value.is_none() {
-                        break;
+        let e = raw.as_bytes()[i];
+        i += 1;
+        if e == b'0' {
+            out.push(0);
+        } else if e == b'\\' {
+            out.push(b'\\');
+        } else if e == b'r' {
+            out.push(13);
+        } else if e == b'n' {
+            out.push(10);
+        } else if e == b't' {
+            out.push(9);
+        } else if e == b'x' {
+            if i >= raw.len() {
+                out.extend_from_slice(b"\\x");
+            } else {
+                let b1 = raw.as_bytes()[i];
+                i += 1;
+                match hex_nibble(b1) {
+                    None => {
+                        out.extend_from_slice(b"\\x");
+                        out.push(b1);
+                    }
+                    Some(hi) => {
+                        if i >= raw.len() {
+                            out.extend_from_slice(b"\\x");
+                            out.push(b1);
+                        } else {
+                            let b2 = raw.as_bytes()[i];
+                            i += 1;
+                            match hex_nibble(b2) {
+                                None => {
+                                    out.extend_from_slice(b"\\x");
+                                    out.push(b1);
+                                    out.push(b2);
+                                }
+                                Some(lo) => {
+                                    out.push(hi * 16 + lo);
+                                }
+                            }
+                        }
                     }
                 }
-                match value {
-                    Some(v) => out.push(v),
-                    None => out.extend(seen),
-                }
             }
-            _ => out.extend([b'\\', e]),
+        } else {
+            out.push(b'\\');
+            out.push(e);
         }
     }
     out
 }
 
-fn count_value(text: &str, flag: &str) -> Res<u64> {
-    let digits = text.strip_prefix('+').unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return usage(format!("invalid number '{text}' for '{flag}'"));
-    }
-    digits.parse().or_else(|_| {
-        usage(format!(
-            "invalid number '{text}' for '{flag}': number too large"
-        ))
-    })
+/// Raw byte separator for `--field-match-separator` and `--field-context-separator`.
+/// Leaves `bytes` unallocated until explicitly set so default `:` / `-` options allocate nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct FieldSep {
+    pub custom: bool,
+    pub bytes: Vec<u8>,
 }
 
-fn file_size(text: &str) -> Res<u64> {
-    const P: &str = "error parsing flag --max-filesize:";
-    if text.is_empty() {
-        return usage(format!("{P} invalid empty size"));
-    }
-    let (digits, mult) = match text.as_bytes()[text.len() - 1].to_ascii_lowercase() {
-        b'k' => (&text[..text.len() - 1], 1u64 << 10),
-        b'm' => (&text[..text.len() - 1], 1 << 20),
-        b'g' => (&text[..text.len() - 1], 1 << 30),
-        _ => (text, 1),
-    };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return usage(format!("{P} invalid size '{text}'"));
-    }
-    match digits.parse::<u64>().ok().and_then(|n| n.checked_mul(mult)) {
-        Some(n) => Ok(n),
-        None => usage(format!("{P} size '{text}' too large")),
-    }
-}
-
-fn encoding(v: &str) -> Res<Encoding> {
-    Ok(match v.to_ascii_lowercase().as_str() {
-        "auto" => Encoding::Auto,
-        "none" => Encoding::None,
-        "utf-8" | "utf8" => Encoding::Utf8,
-        "utf-16" | "utf16" | "utf-16le" | "utf16le" => Encoding::Utf16Le,
-        "utf-16be" | "utf16be" => Encoding::Utf16Be,
-        // WHATWG treats Latin-1 as an alias of windows-1252.
-        "latin1" | "latin-1" | "iso-8859-1" | "iso_8859_1" | "l1" | "iso-ir-100" | "cp819"
-        | "ibm819" | "windows-1252" | "cp1252" | "win1252" | "x-cp1252" | "ascii" | "us-ascii"
-        | "ansi_x3.4-1968" => Encoding::Latin1,
-        _ => return usage(format!("error parsing flag -E: unknown encoding '{v}'")),
-    })
-}
-
-fn sort_key(v: &str) -> Res<SortKey> {
-    Ok(match v {
-        "none" => SortKey::None,
-        "path" => SortKey::Path,
-        "modified" => SortKey::Modified,
-        "accessed" => SortKey::Accessed,
-        "created" => SortKey::Created,
-        _ => {
-            return usage(format!(
-                "invalid sort '{v}' (expected none, path, modified, accessed, or created)"
-            ));
+impl FieldSep {
+    #[inline]
+    pub fn or_default<'a>(&'a self, fallback: &'a [u8]) -> &'a [u8] {
+        if self.custom {
+            &self.bytes[..]
+        } else {
+            fallback
         }
-    })
+    }
 }
 
-fn color(arg: &str, spec: &str) -> Res<Color> {
-    const P: &str = "error parsing flag --colors:";
-    const NAMES: [&str; 8] = [
-        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-    ];
-    if let Some(i) = NAMES.iter().position(|n| *n == arg) {
-        return Ok(Color::Ansi(i as u8));
-    }
-    let byte = |s: &str| {
-        let hex = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"));
-        let (digits, radix) = hex.map_or((s, 10), |h| (h, 16));
-        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
+#[inline]
+pub fn clone_field_sep(s: &FieldSep) -> FieldSep {
+    if s.custom {
+        FieldSep {
+            custom: true,
+            bytes: s.bytes.clone(),
         }
-        u32::from_str_radix(digits, radix)
-            .ok()
-            .and_then(|n| u8::try_from(n).ok())
-    };
-    if arg.contains(',') {
-        let parts: Vec<Option<u8>> = arg.split(',').map(byte).collect();
-        return match parts[..] {
-            [Some(r), Some(g), Some(b)] => Ok(Color::Rgb(r, g, b)),
-            _ => usage(format!("{P} invalid RGB color in '{spec}'")),
-        };
+    } else {
+        FieldSep::default()
     }
-    if arg.starts_with(|c: char| c.is_ascii_digit()) {
-        return byte(arg).map(Color::Ansi256).map_or_else(
-            || usage(format!("{P} unrecognized ansi256 color '{arg}'")),
-            Ok,
-        );
-    }
-    usage(format!("{P} unrecognized color name '{arg}'"))
 }
 
-fn apply_color(styles: &mut Styles, val: &str) -> Res<()> {
-    const P: &str = "error parsing flag --colors:";
-    if val.is_empty() {
-        return usage(format!("{P} invalid empty color spec"));
+#[inline]
+pub fn field_sep_bytes(opts: &Options) -> &[u8] {
+    opts.field_sep.or_default(b":")
+}
+
+#[inline]
+pub fn field_context_sep_bytes(opts: &Options) -> &[u8] {
+    opts.field_context_sep.or_default(b"-")
+}
+
+/// Parses `-E`/`--encoding` value (case-insensitive) matching ripgrep's encoding aliases.
+pub fn parse_encoding_mode(val: &str) -> Result<Encoding, Fault> {
+    let low = text::ascii_lower_str(val);
+    if low == "auto" {
+        Ok(Encoding::Auto)
+    } else if low == "none" {
+        Ok(Encoding::None)
+    } else if low == "utf-8" || low == "utf8" {
+        Ok(Encoding::Utf8)
+    } else if low == "utf-16" || low == "utf16" {
+        Ok(Encoding::Utf16)
+    } else if low == "utf-16le" || low == "utf16le" {
+        Ok(Encoding::Utf16Le)
+    } else if low == "utf-16be" || low == "utf16be" {
+        Ok(Encoding::Utf16Be)
+    } else if low == "latin1"
+        || low == "latin-1"
+        || low == "iso-8859-1"
+        || low == "iso_8859_1"
+        || low == "l1"
+        || low == "iso-ir-100"
+        || low == "cp819"
+        || low == "ibm819"
+    {
+        Ok(Encoding::Latin1)
+    } else if low == "windows-1252"
+        || low == "cp1252"
+        || low == "win1252"
+        || low == "x-cp1252"
+        || low == "ascii"
+        || low == "us-ascii"
+        || low == "ansi_x3.4-1968"
+    {
+        Ok(Encoding::Windows1252)
+    } else {
+        Err(usage_err(format!(
+            "hgrep: error parsing flag -E: unknown encoding '{val}'"
+        )))
     }
-    let bad = || usage(format!("{P} unrecognized color spec '{val}'"));
-    let Some((role, rest)) = val.split_once(':') else {
-        return bad();
-    };
-    let style = match role {
-        "path" => &mut styles.path,
-        "line" => &mut styles.line,
-        "column" => &mut styles.column,
-        "match" => &mut styles.matched,
-        "highlight" => &mut styles.highlight,
-        _ => return usage(format!("{P} unrecognized output type '{role}'")),
-    };
-    if rest == "none" {
-        *style = Style::default();
-        return Ok(());
+}
+
+/// Parses `--engine` value (`default`, `pcre2`, or `auto`).
+pub fn parse_engine_mode(val: &str) -> Result<RegexEngine, Fault> {
+    if val == "default" {
+        Ok(RegexEngine::Default)
+    } else if val == "pcre2" {
+        Ok(RegexEngine::Pcre2)
+    } else if val == "auto" {
+        Ok(RegexEngine::Auto)
+    } else {
+        Err(usage_err(format!(
+            "hgrep: error parsing flag --engine: unrecognized regex engine '{val}'"
+        )))
     }
-    let Some((attr, arg)) = rest.split_once(':') else {
-        return bad();
+}
+
+/// A count argument: optional leading `+` followed by decimal digits; rejects overflow past `u64.MAX`.
+pub fn count_value(text: &str, flag: &str) -> Result<usize, Fault> {
+    let start: usize = if !text.is_empty() && text.as_bytes()[0] == b'+' {
+        1
+    } else {
+        0
     };
-    if arg.is_empty() || arg.contains(':') {
-        return bad();
+    if start >= text.len() {
+        return Err(usage_err(format!(
+            "hgrep: invalid number '{text}' for '{flag}'"
+        )));
     }
-    match attr {
-        "fg" => style.fg = Some(color(arg, val)?),
-        "bg" => style.bg = Some(color(arg, val)?),
-        "style" => {
-            let (on, name) = match arg.strip_prefix("no") {
-                Some(n) => (false, n),
-                None => (true, arg),
-            };
-            *match name {
-                "bold" => &mut style.bold,
-                "intense" => &mut style.intense,
-                "underline" => &mut style.underline,
-                "italic" => &mut style.italic,
-                _ => return usage(format!("{P} unrecognized style attribute '{arg}'")),
-            } = on;
+    let mut n: usize = 0;
+    for i in start..text.len() {
+        let c = text.as_bytes()[i];
+        if !c.is_ascii_digit() {
+            return Err(usage_err(format!(
+                "hgrep: invalid number '{text}' for '{flag}'"
+            )));
         }
-        _ => return usage(format!("{P} unrecognized attribute '{attr}'")),
+        let d = (c - b'0') as usize;
+        if n > (usize::MAX - d) / 10 {
+            return Err(usage_err(format!(
+                "hgrep: invalid number '{text}' for '{flag}': number too large"
+            )));
+        }
+        n = n * 10 + d;
     }
-    Ok(())
+    Ok(n)
 }
 
-fn defaults() -> Options {
-    let fg = |c| Style {
-        fg: Some(Color::Ansi(c)),
-        ..Style::default()
+/// Validates a `--glob` / `-g` pattern for syntax errors that ripgrep rejects with exit code 2.
+pub fn validate_glob(raw: &str) -> Result<(), Fault> {
+    let mut i: usize = if !raw.is_empty() && raw.as_bytes()[0] == b'!' {
+        1
+    } else {
+        0
     };
-    Options {
-        mode: Mode::Lines,
-        json: false,
-        hidden: false,
-        no_ignore: false,
-        no_ignore_vcs: false,
-        no_ignore_parent: false,
-        no_ignore_dot: false,
-        no_ignore_global: false,
-        no_ignore_exclude: false,
-        no_ignore_files: false,
-        ignore_file_case_insensitive: false,
-        no_require_git: false,
-        one_file_system: false,
-        follow: false,
-        vimgrep: false,
-        stats: false,
-        passthru: false,
-        crlf: false,
-        ignore_case: false,
-        case_mode: CaseMode::Sensitive,
-        fixed: false,
-        no_messages: false,
-        quiet: false,
-        invert: false,
-        word: false,
-        line_regexp: false,
-        only_matching: false,
-        text: false,
-        binary: false,
-        search_zip: false,
-        encoding: Encoding::Auto,
-        cache: None,
-        mmap: Mmap::Auto,
-        multiline: false,
-        multiline_requested: false,
-        multiline_dotall: false,
-        engine: RegexEngine::Default,
-        no_unicode: false,
-        include_zero: false,
-        max_columns: None,
-        max_columns_preview: false,
-        trim: false,
-        with_filename: None,
-        line_number: None,
-        heading: None,
-        column: None,
-        byte_offset: false,
-        null_sep: false,
-        null_data: false,
-        path_separator: None,
-        hyperlink: false,
-        sort: SortKey::None,
-        sort_reverse: false,
-        buffering: Buffering::Auto,
-        color: ColorWhen::Auto,
-        styles: Styles {
-            path: fg(5),
-            line: fg(2),
-            column: Style::default(),
-            matched: Style {
-                bold: true,
-                ..fg(1)
-            },
-            highlight: Style::default(),
-        },
-        before: 0,
-        after: 0,
-        threads: 0,
-        limit: None,
-        max_depth: None,
-        max_filesize: None,
-        replace: None,
-        match_sep: b":".to_vec(),
-        context_sep: b"-".to_vec(),
-        group_sep: Some("--".into()),
-        patterns: vec![],
-        pattern_files: vec![],
-        ignore_files: vec![],
-        roots: vec![],
-        implicit_root: false,
-        globs: vec![],
-        types: Filter::default(),
-    }
-}
-
-/// Reads the command line, with the config file's arguments in front.
-pub fn parse(args: Vec<Vec<u8>>) -> Res<Options> {
-    check_utf8(&args)?;
-    parse_args(&with_config(args))
-}
-
-fn parse_args(args: &[Vec<u8>]) -> Res<Options> {
-    let toks = tokens(args);
-    // An information flag wins over any later mistake, but not over an earlier one.
-    let mut info: Option<Stop> = None;
-    for (_, t) in &toks {
-        match t {
-            Token::Unknown(name) if info.is_none() => {
-                return usage(format!("unrecognized flag '{name}'"));
+    let mut brace_depth: usize = 0;
+    while i < raw.len() {
+        let c = raw.as_bytes()[i];
+        if c == b'\\' {
+            if i + 1 >= raw.len() {
+                return Err(usage_err(format!(
+                    "hgrep: error parsing glob '{raw}': dangling '\\'"
+                )));
             }
-            Token::Extra(name, v) if info.is_none() => {
-                let v = String::from_utf8_lossy(v);
-                return usage(format!(
-                    "unexpected value '{v}' for '{name}' found; no more were expected"
-                ));
+            i += 2;
+            continue;
+        }
+        if c == b'[' {
+            i += 1;
+            if i < raw.len() && (raw.as_bytes()[i] == b'!' || raw.as_bytes()[i] == b'^') {
+                i += 1;
             }
-            Token::MissingValue if info.is_none() => {
-                let last = String::from_utf8_lossy(&args[args.len() - 1]);
-                let name = if last.starts_with("--") {
-                    last.to_string()
+            let body_start = i;
+            let mut closed = false;
+            let mut has_prev = false;
+            let mut prev_cp: u32 = 0;
+            while i < raw.len() {
+                let b = raw.as_bytes()[i];
+                // A POSIX class (`[[:alpha:]]`) owns its inner `[:name:]`, so its `]` never closes
+                // the outer class — the same skip `pkg/walk`'s glob parser makes.
+                if b == b'['
+                    && i + 1 < raw.len()
+                    && (raw.as_bytes()[i + 1] == b':'
+                        || raw.as_bytes()[i + 1] == b'.'
+                        || raw.as_bytes()[i + 1] == b'=')
+                {
+                    let kind = raw.as_bytes()[i + 1];
+                    let mut j = i + 2;
+                    while j + 1 < raw.len()
+                        && !(raw.as_bytes()[j] == kind && raw.as_bytes()[j + 1] == b']')
+                    {
+                        j += 1;
+                    }
+                    if j + 1 < raw.len() {
+                        i = j + 2;
+                        has_prev = false;
+                        continue;
+                    }
+                }
+                if b == b']' && i > body_start {
+                    closed = true;
+                    i += 1;
+                    break;
+                }
+                if b == b'-' && has_prev && i + 1 < raw.len() && raw.as_bytes()[i + 1] != b']' {
+                    let mut hi = i + 1;
+                    if raw.as_bytes()[hi] == b'\\' {
+                        if hi + 1 >= raw.len() {
+                            break;
+                        }
+                        hi += 1;
+                    }
+                    let hb = raw.as_bytes()[hi];
+                    let hi_cp: u32 = if hb >= 128 {
+                        scalar_at(raw, hi)
+                    } else {
+                        hb as u32
+                    };
+                    if prev_cp > hi_cp {
+                        return Err(usage_err(format!(
+                            "hgrep: error parsing glob '{raw}': invalid character range"
+                        )));
+                    }
+                    has_prev = false;
+                    i = hi + (if hb >= 128 { scalar_len(hb) } else { 1 });
+                    continue;
+                }
+                let at: usize = if b == b'\\' {
+                    if i + 1 >= raw.len() {
+                        break;
+                    }
+                    i + 1
                 } else {
-                    format!("-{}", last.chars().last().unwrap_or('-'))
+                    i
                 };
-                return usage(format!("flag '{name}' requires a value"));
-            }
-            Token::Flag(f, ..) if f.long == "help" => drop(info.get_or_insert(Stop::Help)),
-            Token::Flag(f, ..) if f.long == "version" => {
-                info.get_or_insert(Stop::Version);
-            }
-            Token::Flag(f, Some(v)) if f.long == "completions" && info.is_none() => {
-                if ![&b"bash"[..], b"zsh", b"fish"].contains(v) {
-                    let v = String::from_utf8_lossy(v);
-                    return usage(format!(
-                        "invalid value '{v}' for '--completions': expected bash, zsh or fish"
-                    ));
-                }
-                info = Some(Stop::Help);
-            }
-            _ => {}
-        }
-    }
-    if let Some(s) = info {
-        return Err(s);
-    }
-    let mut o = defaults();
-    let mut words: Vec<Vec<u8>> = vec![];
-    let mut unrestricted = 0;
-    let (mut ctx, mut before, mut after) = (None, None, None);
-    let mut type_list = false;
-    let mut defs: Option<Defs> = None;
-    let mut types: Vec<(String, bool)> = vec![];
-    let mut globs: Vec<(String, bool)> = vec![];
-    let mut glob_fold = false;
-    // Errors name the last spelling of a flag anywhere on the line.
-    let label = |long: &str, short: u8| {
-        for a in args.iter().rev() {
-            if !a.is_ascii() {
-                continue;
-            }
-            let a = String::from_utf8_lossy(a);
-            if a == long || a.starts_with(&format!("{long}=")) {
-                return long.to_string();
-            }
-            if a.len() >= 2
-                && a.starts_with('-')
-                && !a.starts_with("--")
-                && a.contains(short as char)
-            {
-                return format!("-{}", short as char);
-            }
-        }
-        long.to_string()
-    };
-    for (_, t) in &toks {
-        let (flag, value) = match t {
-            Token::Word(w) => {
-                words.push(w.to_vec());
-                continue;
-            }
-            Token::Flag(f, v) => (f.long, v.unwrap_or_default()),
-            _ => continue,
-        };
-        let text = || String::from_utf8_lossy(value).into_owned();
-        let number = |long: &str, short: u8| count_value(&text(), &label(long, short));
-        match flag {
-            "type-list" => type_list = true,
-            "no-encoding" => o.encoding = Encoding::Auto,
-            "json" => (o.json, o.mode) = (true, Mode::Lines),
-            "files" => (o.json, o.mode) = (false, Mode::Files),
-            "count" => (o.json, o.mode) = (false, Mode::Count),
-            "count-matches" => (o.json, o.mode) = (false, Mode::CountMatches),
-            "files-with-matches" => (o.json, o.mode) = (false, Mode::List),
-            "files-without-match" => (o.json, o.mode) = (false, Mode::FilesWithoutMatch),
-            "include-zero" => o.include_zero = true,
-            "no-include-zero" => o.include_zero = false,
-            "sort-files" => (o.sort, o.sort_reverse) = (SortKey::Path, false),
-            "no-sort-files" => (o.sort, o.sort_reverse) = (SortKey::None, false),
-            "hidden" => o.hidden = true,
-            "no-hidden" => o.hidden = false,
-            "no-ignore" => o.no_ignore = true,
-            "no-ignore-vcs" => o.no_ignore_vcs = true,
-            "no-ignore-parent" => o.no_ignore_parent = true,
-            "no-require-git" => o.no_require_git = true,
-            "require-git" => o.no_require_git = false,
-            "follow" => o.follow = true,
-            "no-follow" => o.follow = false,
-            "vimgrep" => o.vimgrep = true,
-            "stats" => o.stats = true,
-            "passthru" => {
-                o.passthru = true;
-                (ctx, before, after) = (None, None, None);
-            }
-            "trim" => o.trim = true,
-            "crlf" => (o.crlf, o.null_data) = (true, false),
-            "no-crlf" => o.crlf = false,
-            "null-data" => (o.crlf, o.null_data) = (false, true),
-            "unrestricted" => {
-                unrestricted += 1;
-                match unrestricted {
-                    1 => o.no_ignore = true,
-                    2 => o.hidden = true,
-                    3 => (o.binary, o.text) = (true, false),
-                    _ => {}
-                }
-            }
-            "ignore-case" => o.case_mode = CaseMode::Insensitive,
-            "case-sensitive" => o.case_mode = CaseMode::Sensitive,
-            "smart-case" => o.case_mode = CaseMode::Smart,
-            "fixed-strings" => o.fixed = true,
-            "multiline" => o.multiline = true,
-            "no-multiline" => o.multiline = false,
-            "multiline-dotall" => o.multiline_dotall = true,
-            "no-multiline-dotall" => o.multiline_dotall = false,
-            "pcre2" => o.engine = RegexEngine::Pcre2,
-            "no-pcre2" => o.engine = RegexEngine::Default,
-            "auto-hybrid-regex" => o.engine = RegexEngine::Auto,
-            "text" => (o.text, o.binary) = (true, false),
-            "binary" => (o.text, o.binary) = (false, true),
-            "search-zip" => o.search_zip = true,
-            "no-search-zip" => o.search_zip = false,
-            "cache" => o.cache = Some(true),
-            "no-cache" => o.cache = Some(false),
-            "mmap" => o.mmap = Mmap::Always,
-            "no-mmap" => o.mmap = Mmap::Never,
-            "no-messages" => o.no_messages = true,
-            "invert-match" => o.invert = true,
-            "word-regexp" => (o.word, o.line_regexp) = (true, false),
-            "line-regexp" => (o.word, o.line_regexp) = (false, true),
-            "only-matching" => o.only_matching = true,
-            "quiet" => o.quiet = true,
-            "pretty" => {
-                o.color = ColorWhen::Always;
-                (o.heading, o.line_number) = (Some(true), Some(true));
-            }
-            "null" => o.null_sep = true,
-            "no-unicode" | "no-pcre2-unicode" => o.no_unicode = true,
-            "unicode" | "pcre2-unicode" => o.no_unicode = false,
-            "glob-case-insensitive" => glob_fold = true,
-            "no-glob-case-insensitive" => glob_fold = false,
-            "no-ignore-dot" => o.no_ignore_dot = true,
-            "no-ignore-global" => o.no_ignore_global = true,
-            "no-ignore-exclude" => o.no_ignore_exclude = true,
-            "no-ignore-files" => o.no_ignore_files = true,
-            "ignore-file-case-insensitive" => o.ignore_file_case_insensitive = true,
-            "one-file-system" => o.one_file_system = true,
-            "column" => o.column = Some(true),
-            "no-column" => o.column = Some(false),
-            "byte-offset" => o.byte_offset = true,
-            "no-byte-offset" => o.byte_offset = false,
-            "heading" => o.heading = Some(true),
-            "no-heading" => o.heading = Some(false),
-            "with-filename" => o.with_filename = Some(true),
-            "no-filename" => o.with_filename = Some(false),
-            "line-number" => o.line_number = Some(true),
-            "no-line-number" => o.line_number = Some(false),
-            "no-context-separator" => o.group_sep = None,
-            "max-columns-preview" => o.max_columns_preview = true,
-            "no-max-columns-preview" => o.max_columns_preview = false,
-            "line-buffered" => o.buffering = Buffering::Line,
-            "block-buffered" => o.buffering = Buffering::Block,
-            "ignore-file" => o.ignore_files.push(value.to_vec()),
-            "file" => o.pattern_files.push(value.to_vec()),
-            "threads" => o.threads = number("--threads", b'j')?,
-            "sort" | "sortr" => {
-                o.sort = sort_key(&text())?;
-                o.sort_reverse = flag == "sortr";
-            }
-            "after-context" => {
-                after = Some(number("--after-context", b'A')?);
-                o.passthru = false;
-            }
-            "before-context" => {
-                before = Some(number("--before-context", b'B')?);
-                o.passthru = false;
-            }
-            "context" => {
-                ctx = Some(number("--context", b'C')?);
-                o.passthru = false;
-            }
-            "max-count" => o.limit = Some(number("--max-count", b'm')?),
-            "max-depth" => o.max_depth = Some(number("--max-depth", b'd')?),
-            "maxdepth" => o.max_depth = Some(number("--maxdepth", b'd')?),
-            "max-filesize" => o.max_filesize = Some(file_size(&text())?),
-            "max-columns" => {
-                let n = number("--max-columns", b'M')?;
-                o.max_columns = (n > 0).then_some(n as usize);
-            }
-            "replace" => o.replace = Some(text()),
-            "color" => {
-                o.color = match text().as_str() {
-                    "never" | "no" => ColorWhen::Never,
-                    "always" | "yes" | "ansi" => ColorWhen::Always,
-                    "auto" => ColorWhen::Auto,
-                    t => {
-                        return usage(format!(
-                            "invalid color '{t}' (expected never, always, auto, or ansi)"
-                        ));
-                    }
-                }
-            }
-            "colors" => apply_color(&mut o.styles, &text())?,
-            "field-match-separator" => o.match_sep = unescape(&text()),
-            "field-context-separator" => o.context_sep = unescape(&text()),
-            "path-separator" => {
-                const P: &str = "error parsing flag --path-separator:";
-                let raw = text();
-                o.path_separator = match unescape(&raw)[..] {
-                    [] => None,
-                    [b] if b < 128 => Some(b),
-                    [_] => {
-                        return usage(format!(
-                            "{P} a separator byte at or above \\x80 is not valid UTF-8"
-                        ));
-                    }
-                    ref s => {
-                        return usage(format!(
-                            "{P} A path separator must be exactly one byte, but the given \
-                             separator is {} bytes: {raw}",
-                            s.len()
-                        ));
-                    }
+                let nb = raw.as_bytes()[at];
+                prev_cp = if nb >= 128 {
+                    scalar_at(raw, at)
+                } else {
+                    nb as u32
                 };
+                has_prev = true;
+                i = at + (if nb >= 128 { scalar_len(nb) } else { 1 });
             }
-            "hyperlink-format" => {
-                o.hyperlink = match text().as_str() {
-                    "none" => false,
-                    "default" | "file" | "grep+" | "kitty" | "vscode" | "vscode-insiders" => true,
-                    t if t.starts_with("file://") => true,
-                    t => {
-                        return usage(format!(
-                            "invalid hyperlink format '{t}' (expected none or default)"
-                        ));
-                    }
-                }
+            if !closed {
+                return Err(usage_err(format!(
+                    "hgrep: error parsing glob '{raw}': unclosed character class"
+                )));
             }
-            "context-separator" => o.group_sep = Some(text()),
-            "glob" | "iglob" | "glob-not" => {
-                let mut g = text();
-                if flag == "glob-not" {
-                    g = match g.strip_prefix('!') {
-                        Some(r) => r.to_string(),
-                        None => format!("!{g}"),
-                    };
-                }
-                if let Err(e) = glob::validate(&g) {
-                    return usage(format!("error parsing glob '{g}': {e}"));
-                }
-                globs.push((g, flag == "iglob"));
+            continue;
+        }
+        if c == b'{' {
+            brace_depth += 1;
+        } else if c == b'}' {
+            if brace_depth == 0 {
+                return Err(usage_err(format!(
+                    "hgrep: error parsing glob '{raw}': unopened alternate group"
+                )));
             }
-            "type-add" => defs
-                .get_or_insert_with(Defs::builtin)
-                .add(&text())
-                .map_err(Stop::Usage)?,
-            "type-clear" => defs.get_or_insert_with(Defs::builtin).clear(&text()),
-            "type" => types.push((text(), true)),
-            "type-not" => types.push((text(), false)),
-            "encoding" => o.encoding = encoding(&text())?,
-            "engine" => {
-                o.engine = match text().as_str() {
-                    "default" => RegexEngine::Default,
-                    "pcre2" => RegexEngine::Pcre2,
-                    "auto" => RegexEngine::Auto,
-                    t => {
-                        return usage(format!(
-                            "error parsing flag --engine: unrecognized regex engine '{t}'"
-                        ));
-                    }
-                }
-            }
-            "regexp" => o.patterns.push(text()),
-            _ => {}
+            brace_depth -= 1;
         }
+        i += 1;
     }
-    if type_list {
-        return Err(Stop::TypeList(defs.unwrap_or_else(Defs::builtin).list()));
+    if brace_depth > 0 {
+        return Err(usage_err(format!(
+            "hgrep: error parsing glob '{raw}': unclosed alternate group"
+        )));
     }
-    o.globs = globs
-        .iter()
-        .map(|(g, fold)| Glob::parse(g.as_bytes(), *fold || glob_fold))
-        .filter(|g| !g.is_empty())
-        .collect();
-    if !types.is_empty() {
-        let defs = defs.unwrap_or_else(Defs::builtin);
-        for (name, include) in types {
-            o.types.add(&defs, &name, include).map_err(Stop::Usage)?;
-        }
-    }
-    o.before = before.or(ctx).unwrap_or(0);
-    o.after = after.or(ctx).unwrap_or(0);
-    if o.mode != Mode::Files && o.patterns.is_empty() && o.pattern_files.is_empty() {
-        if words.is_empty() {
-            return usage("");
-        }
-        match String::from_utf8(words.remove(0)) {
-            Ok(p) => o.patterns.push(p),
-            Err(_) => return usage("pattern given is not valid UTF-8"),
-        }
-    }
-    o.roots = words;
-    if o.null_data {
-        o.text = true;
-    }
-    o.resolve_case();
-    if o.roots.is_empty() {
-        o.implicit_root = true;
-        o.roots.push(b".".to_vec());
-    }
-    Ok(o)
+    Ok(())
 }
 
-impl Options {
-    pub fn resolve_case(&mut self) {
-        self.ignore_case = match self.case_mode {
-            CaseMode::Sensitive => false,
-            CaseMode::Insensitive => true,
-            CaseMode::Smart => !self.patterns.iter().any(|p| engine::has_upper(p, self)),
-        };
+/// `--color`'s value: `never`/`no`, `always`/`yes`/`ansi`, or `auto`.
+pub fn color_value(text: &str) -> Result<sys::ColorMode, Fault> {
+    if text == "no" {
+        Ok(sys::ColorMode::Never)
+    } else if text == "yes" || text == "ansi" {
+        Ok(sys::ColorMode::Always)
+    } else {
+        Ok(match sys::ColorMode::parse(text) {
+            Ok(v) => v,
+            Err(Malformed { .. }) => {
+                return Err(usage_err(format!(
+                    "hgrep: invalid color '{text}' (expected never, always, auto, or ansi)"
+                )));
+            }
+        })
+    }
+}
+
+/// `--sort` / `--sortr`'s value: `none` (default, streaming), `path` (deterministic walk
+/// order), or a file timestamp (`modified`, `accessed`, `created`).
+pub fn sort_value(text: &str, reverse: bool) -> Result<SortMode, Fault> {
+    if text == "path" {
+        if reverse {
+            Ok(SortMode::PathRev)
+        } else {
+            Ok(SortMode::Path)
+        }
+    } else if text == "modified" {
+        if reverse {
+            Ok(SortMode::ModifiedRev)
+        } else {
+            Ok(SortMode::Modified)
+        }
+    } else if text == "accessed" {
+        if reverse {
+            Ok(SortMode::AccessedRev)
+        } else {
+            Ok(SortMode::Accessed)
+        }
+    } else if text == "created" {
+        if reverse {
+            Ok(SortMode::CreatedRev)
+        } else {
+            Ok(SortMode::Created)
+        }
+    } else if text == "none" {
+        Ok(SortMode::None)
+    } else {
+        Err(usage_err(format!(
+            "hgrep: invalid sort '{text}' (expected none, path, modified, accessed, or created)"
+        )))
+    }
+}
+
+/// `--hyperlink-format`'s value: ripgrep's `none`, or any target format (`default`, `file`,
+/// `grep+`, `kitty`, `vscode`, `vscode-insiders`, `file://<host>`) which all mean one `file://`
+/// OSC-8 hyperlink here.
+pub fn hyperlink_value(text: &str) -> Result<HyperlinkFormat, Fault> {
+    if text == "none" {
+        Ok(HyperlinkFormat::None)
+    } else if text == "default"
+        || text == "file"
+        || text == "grep+"
+        || text == "kitty"
+        || text == "vscode"
+        || text == "vscode-insiders"
+        || text.starts_with("file://")
+    {
+        Ok(HyperlinkFormat::Default)
+    } else {
+        Err(usage_err(format!(
+            "hgrep: invalid hyperlink format '{text}' (expected none or default)"
+        )))
+    }
+}
+
+pub fn opt_max_cols(n: usize) -> Option<usize> {
+    if n == 0 { None } else { Some(n) }
+}
+
+/// Parses a `--max-filesize` value: non-empty decimal digits with an optional case-insensitive
+/// `K`/`M`/`G` suffix (1024-based, matching `rg`).
+pub fn parse_filesize(text: &str) -> Result<usize, Fault> {
+    if text.is_empty() {
+        return Err(usage_err(
+            "hgrep: error parsing flag --max-filesize: invalid empty size".to_string(),
+        ));
+    }
+    let last = text.as_bytes()[text.len() - 1];
+    let (digits_end, mult) = if last == b'K' || last == b'k' {
+        (text.len() - 1, 1024)
+    } else if last == b'M' || last == b'm' {
+        (text.len() - 1, 1_048_576)
+    } else if last == b'G' || last == b'g' {
+        (text.len() - 1, 1_073_741_824)
+    } else {
+        (text.len(), 1)
+    };
+    if digits_end == 0 {
+        return Err(usage_err(format!(
+            "hgrep: error parsing flag --max-filesize: invalid size '{text}'"
+        )));
+    }
+    let mut n: usize = 0;
+    for i in 0..digits_end {
+        let c = text.as_bytes()[i];
+        if !c.is_ascii_digit() {
+            return Err(usage_err(format!(
+                "hgrep: error parsing flag --max-filesize: invalid size '{text}'"
+            )));
+        }
+        let d = (c - b'0') as usize;
+        if n > (usize::MAX - d) / 10 {
+            return Err(usage_err(format!(
+                "hgrep: error parsing flag --max-filesize: size '{text}' too large"
+            )));
+        }
+        n = n * 10 + d;
+    }
+    if mult > 1 && n > usize::MAX / mult {
+        return Err(usage_err(format!(
+            "hgrep: error parsing flag --max-filesize: size '{text}' too large"
+        )));
+    }
+    Ok(n * mult)
+}
+
+/// Synthetic internal error code signalling `regex.MatchLimitExceeded` in `PcreMatcher`.
+pub const ERR_PCRE_MATCH_LIMIT: i32 = -7001;
+
+/// Formats an OS or PCRE2 match-limit error (`bgrep: <path>: <message>`); the path is raw bytes
+/// and only this diagnostic decodes it, so output and file names stay lossless.
+pub fn fmt_errno_msg(path: &[u8], code: i32) -> String {
+    let p = path_lossy(path);
+    if code == ERR_PCRE_MATCH_LIMIT {
+        format!("hgrep: {p}: PCRE2: error matching: match limit exceeded")
+    } else if is_zip_err(code) {
+        format!("hgrep: {p}: {}", zip_err_message(code))
+    } else {
+        format!("hgrep: {p}: {}", os::Errno { code }.message())
+    }
+}
+
+/// Terminal and root-arity environment used to resolve ripgrep's default output flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputEnv {
+    pub stdout_tty: bool,
+    pub single_file: bool,
+    pub sole_stdin: bool,
+}
+
+/// Resolves ripgrep's TTY / pipe / single-file defaults without overriding explicit CLI flags.
+pub fn apply_output_defaults(opts: &mut Options, env: OutputEnv) {
+    if !opts.explicit_filename {
+        opts.with_filename = opts.vimgrep || !env.single_file;
+    }
+    if !opts.explicit_column && opts.vimgrep {
+        opts.column = true;
+    }
+    if !opts.explicit_line_number {
+        opts.line_number =
+            opts.vimgrep || (env.stdout_tty && !env.sole_stdin) || opts.column || opts.json;
+    }
+    if !opts.explicit_heading {
+        opts.heading = !opts.vimgrep && env.stdout_tty && opts.with_filename;
     }
 }

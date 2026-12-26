@@ -1,310 +1,139 @@
-//! `hgrep`: a recursive line searcher with ripgrep's flags and output, ported from Blood's bgrep.
-mod cache;
+//! `hgrep`, a recursive searcher with ripgrep's contract: a Rust port of Blood's `apps/bgrep`,
+//! file by file. `docs/tools/hgrep.md` maps the files.
+//!
+//! Offsets, counts and 64-bit masks are all `usize`, where Blood has `u64`.
+
+// Blood walks buffers by index and passes tables as separate arguments. Keeping both makes the port
+// comparable line by line with its source.
+#![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
+// Branches with equal results stay apart where Blood explains them apart, a file may share the name
+// of its directory, and `try` blocks become closures that are called at once.
+#![allow(
+    clippy::if_same_then_else,
+    clippy::module_inception,
+    clippy::redundant_closure_call,
+    clippy::len_without_is_empty,
+    clippy::large_enum_variant
+)]
+
+mod alt;
+mod app;
+mod args;
 mod cli;
-mod decode;
+mod compress;
 mod engine;
-mod glob;
-mod ignore;
-mod multiline;
+mod file;
+mod fragments;
 mod os;
 mod output;
-mod parallel;
-mod regex;
+mod path;
+mod pattern;
+mod prefilter;
+mod readmap;
 mod search;
-mod sink;
-mod types;
+mod std_misc;
+mod sync;
+mod sys;
+mod tasks;
 mod walk;
-mod zip;
+mod walker;
 
-use cli::{Buffering, ColorWhen, Mmap, Mode, Options, SortKey, Stop};
-use engine::Engine;
-use output::Totals;
-use search::{Carry, Env, Origin};
-use sink::{Fail, Flush, Sink};
-use std::io::Read;
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::MetadataExt;
-use std::process::ExitCode;
-use std::time::Instant;
-use walk::{Found, Run, Walker};
+// The port keeps Blood's flat namespace: every module sees every item.
+pub use alt::*;
+pub use app::*;
+pub use cli::*;
+pub use engine::*;
+pub use file::*;
+pub use fragments::*;
+pub use output::*;
+pub use pattern::*;
+pub use prefilter::*;
+pub use search::*;
+pub use walk::*;
 
-const VERSION: &str = concat!("hgrep ", env!("CARGO_PKG_VERSION"));
-const HELP: &str = include_str!("help.txt");
+pub use bytes::Malformed;
+pub use heme_regex::{
+    M8x32, U8x32, ascii_lower, encode_utf8_at, find_byte, find_byte2, find_byte3, find_non_ascii,
+    find_pair_offsets, find_run, from_scalar, from_utf8_lossy, hex_digit_upper, hex_nibble,
+    is_ascii, is_ascii_alnum, is_ascii_alpha, is_ascii_digit, load_u16_le, load_u32_le,
+    load_u64_le, lower_char, mask64, mask64_2, mask64_3, scalar_at, scalar_len, to_str, utf8_step,
+};
+pub use os::DirFdExt;
+pub use readmap::ReadMap;
+pub use std::cmp::Ordering;
+pub use std::collections::{HashMap, HashSet};
+pub use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
+pub use std_misc::*;
 
-fn fail(text: &str) -> ExitCode {
-    eprintln!("hgrep: {text}");
-    ExitCode::from(2)
+/// The text was not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotFound;
+
+/// Declares an error type for functions that can fail in more than one way.
+macro_rules! errors {
+    ($(#[$doc:meta])* $name:ident { $($variant:ident($from:ty),)* }) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub enum $name { $($variant($from),)* }
+        $(impl From<$from> for $name {
+            fn from(e: $from) -> $name {
+                $name::$variant(e)
+            }
+        })*
+    };
 }
-
-/// Prints a finished text, treating a failed standard output as an error.
-fn info(text: &str) -> ExitCode {
-    match sink::write_stdout(format!("{text}\n").as_bytes()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => fail(&os::error_text(&e)),
+errors! {
+    /// Why a search stopped.
+    SearchError { Errno(os::Errno), NotFound(NotFound), }
+}
+errors! {
+    /// Why a decompressing reader stopped.
+    StreamError { Errno(os::Errno), Decompress(DecompressError), }
+}
+errors! {
+    /// Why a run stopped.
+    Failure {
+        Errno(os::Errno),
+        Io(sys::IoError),
+        NotFound(NotFound),
+        Malformed(Malformed),
+        Refused(heme_regex::Refused),
+        Fault(Fault),
     }
 }
-
-/// Reads `-f` files into the pattern list; returns whether one of them was stdin.
-fn load_patterns(o: &mut Options) -> Result<bool, String> {
-    let mut used_stdin = false;
-    for f in std::mem::take(&mut o.pattern_files) {
-        let mut data = vec![];
-        let dash = f == b"-";
-        let shown = if dash { &b"<stdin>"[..] } else { &f };
-        let read = if dash {
-            used_stdin = true;
-            std::io::stdin().read_to_end(&mut data).map(|_| ())
-        } else {
-            std::fs::read(os::path(&f)).map(|d| data = d)
-        };
-        read.map_err(|e| os::path_error(shown, &e))?;
-        let body = data.strip_suffix(b"\n").unwrap_or(&data);
-        if data.is_empty() {
-            continue;
+impl From<SearchError> for Failure {
+    fn from(e: SearchError) -> Failure {
+        match e {
+            SearchError::Errno(e) => Failure::Errno(e),
+            SearchError::NotFound(e) => Failure::NotFound(e),
         }
-        for line in body.split(|b| *b == b'\n') {
-            let line = line.strip_suffix(b"\r").unwrap_or(line);
-            let p = std::str::from_utf8(line).map_err(|_| {
-                let shown = String::from_utf8_lossy(shown);
-                format!("{shown}: found invalid UTF-8 in pattern")
-            })?;
-            o.patterns.push(p.to_string());
-        }
-    }
-    o.resolve_case();
-    Ok(used_stdin)
-}
-
-fn color_enabled(o: &Options, tty: bool) -> bool {
-    match o.color {
-        ColorWhen::Never => false,
-        ColorWhen::Always => true,
-        ColorWhen::Auto => {
-            tty && std::env::var_os("NO_COLOR").is_none()
-                && std::env::var_os("CLICOLOR").is_none_or(|v| v != "0")
-                && std::env::var_os("TERM").is_some_and(|v| v != "dumb")
-        }
     }
 }
 
-/// ripgrep memory-maps named files unless it is given many paths; it never does on macOS.
-fn resolve_mmap(o: &Options) -> Mmap {
-    if cfg!(target_os = "macos") {
-        return Mmap::Never;
-    }
-    let regular = |r: &Vec<u8>| std::fs::metadata(os::path(r)).is_ok_and(|m| m.is_file());
-    match o.mmap {
-        Mmap::Auto if !o.implicit_root && o.roots.len() <= 10 && o.roots.iter().all(regular) => {
-            Mmap::Always
-        }
-        Mmap::Auto => Mmap::Never,
-        m => m,
+/// Runs its closure when the scope ends.
+pub struct Defer<F: FnMut()>(pub F);
+impl<F: FnMut()> Drop for Defer<F> {
+    fn drop(&mut self) {
+        (self.0)();
     }
 }
-
-fn main() -> ExitCode {
-    os::reset_sigpipe();
-    let args = std::env::args_os().skip(1).map(OsStringExt::into_vec);
-    let mut o = match cli::parse(args.collect()) {
-        Ok(o) => o,
-        Err(Stop::Help) => return info(&format!("{VERSION}\n{HELP}")),
-        Err(Stop::Version) => return info(VERSION),
-        Err(Stop::TypeList(t)) => return info(&t),
-        Err(Stop::Usage(m)) if m.is_empty() => {
-            eprintln!("usage: hgrep [OPTIONS] PATTERN [PATH ...]");
-            return ExitCode::from(2);
-        }
-        Err(Stop::Usage(m)) => return fail(&m),
-    };
-    let from_files = !o.pattern_files.is_empty();
-    let stdin_patterns = match load_patterns(&mut o) {
-        Ok(b) => b,
-        Err(m) => return fail(&m),
-    };
-    let no_patterns = o.patterns.is_empty() && from_files && !o.invert;
-    if o.mode != Mode::Files && (o.limit == Some(0) || no_patterns) {
-        return ExitCode::from(1);
-    }
-    let start = Instant::now();
-    let e = match Engine::new(&o) {
-        Ok(e) => e,
-        Err(r) => return fail(&format!("regex: {} (bytes {}..{})", r.why, r.from, r.to)),
-    };
-    engine::normalize_multiline(&mut o);
-    let tty = os::is_tty(1);
-    let color = color_enabled(&o, tty);
-    let flush = match o.buffering {
-        Buffering::Line => Flush::Eager,
-        Buffering::Auto if tty => Flush::Eager,
-        _ => Flush::Full,
-    };
-    let searching = o.mode != Mode::Files;
-    let implicit_stdin = o.implicit_root && !stdin_patterns && searching && os::stdin_is_readable();
-    let sole_stdin = implicit_stdin || (searching && o.roots == [b"-"]);
-    let single = sole_stdin
-        || (!o.implicit_root
-            && o.roots.len() == 1
-            && (o.roots[0] == b"-"
-                || std::fs::metadata(os::path(&o.roots[0])).is_ok_and(|m| !m.is_dir())));
-    o.resolve_output(tty, single, sole_stdin);
-    o.mmap = resolve_mmap(&o);
-    let env = Env {
-        o: &o,
-        e: &e,
-        color,
-        extends: engine::extends_after_matches(&o),
-    };
-    let mut run = Run {
-        env,
-        sink: Sink::new(flush),
-        carry: Carry::default(),
-        totals: Totals::default(),
-        matched: false,
-        failed: false,
-        workers: parallel::threads(o.threads),
-        cache: None,
-        held: None,
-    };
-    if !sole_stdin {
-        run.cache = cache::open(&env);
-    }
-    let result = search_all(&mut run, sole_stdin).and_then(|()| {
-        let total = start.elapsed().as_nanos() as u64;
-        run.totals.summary(&o, total, &mut run.sink.buf);
-        run.sink.flush()
-    });
-    if let Some(c) = run.cache.take() {
-        c.save();
-    }
-    if let Err(Fail::Write(e)) = result {
-        return fail(&os::error_text(&e));
-    }
-    ExitCode::from(match (run.matched, run.failed) {
-        (true, true) if o.quiet => 0,
-        (_, true) => 2,
-        (true, false) => 0,
-        (false, false) => 1,
-    })
-}
-
-fn search_all(run: &mut Run, sole_stdin: bool) -> sink::Res<()> {
-    let o = run.env.o;
-    if sole_stdin {
-        return run.stdin();
-    }
-    if o.sorts_by_time() {
-        sorted_by_time(run)?;
+/// Takes out the item at `i`; not found past the end.
+pub fn remove_at<T>(v: &mut Vec<T>, i: usize) -> Result<T, NotFound> {
+    if i < v.len() {
+        Ok(v.remove(i))
     } else {
-        let mut dirs: Vec<Vec<u8>> = vec![];
-        // Runs of directories are walked together; everything else keeps its place.
-        let batch = o.sort == SortKey::None && run.workers > 1;
-        for r in &o.roots {
-            if run.done() {
-                break;
-            }
-            let stdin = r == b"-" && o.mode != Mode::Files;
-            let is_dir = if stdin {
-                false
-            } else {
-                match std::fs::metadata(os::path(r)) {
-                    Ok(m) => m.is_dir(),
-                    Err(e) => {
-                        run.failed = true;
-                        o.message(&os::path_error(r, &e));
-                        continue;
-                    }
-                }
-            };
-            if is_dir && batch {
-                dirs.push(r.clone());
-                continue;
-            }
-            if !dirs.is_empty() {
-                run.dirs(&std::mem::take(&mut dirs))?;
-                if run.done() {
-                    break;
-                }
-            }
-            if is_dir {
-                run.dirs(std::slice::from_ref(r))?;
-            } else if stdin {
-                run.stdin()?;
-            } else {
-                run.file(r, Origin::Explicit)?;
-            }
-        }
-        if !dirs.is_empty() && !run.done() {
-            run.dirs(&dirs)?;
-        }
+        Err(NotFound)
     }
-    if o.implicit_root && o.mode != Mode::Files && run.totals.searches == 0 {
-        run.failed = true;
-        o.message(
-            "No files were searched, which means hgrep probably applied a filter you didn't \
-             expect.\nTry running with --no-ignore or --hidden.",
-        );
-    }
-    Ok(())
+}
+/// Appends the UTF-8 form of the scalar `c`.
+pub fn push_scalar(out: &mut Vec<u8>, c: u32) {
+    let ch = char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER);
+    out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
 }
 
-/// `--sort modified|accessed|created`: every path is collected first, because a time is only known
-/// after a stat. Equal times fall back to path order.
-fn sorted_by_time(run: &mut Run) -> sink::Res<()> {
-    let o = run.env.o;
-    let time = |m: &std::fs::Metadata| match o.sort {
-        SortKey::Accessed => (m.atime(), m.atime_nsec()),
-        #[cfg(target_os = "macos")]
-        SortKey::Created => {
-            use std::os::macos::fs::MetadataExt;
-            (m.st_birthtime(), m.st_birthtime_nsec())
-        }
-        #[cfg(not(target_os = "macos"))]
-        SortKey::Created => (m.ctime(), m.ctime_nsec()),
-        _ => (m.mtime(), m.mtime_nsec()),
-    };
-    let mut entries = vec![];
-    let mut stdin = false;
-    for r in &o.roots {
-        if r == b"-" {
-            stdin = true;
-            continue;
-        }
-        let meta = match std::fs::metadata(os::path(r)) {
-            Ok(m) => m,
-            Err(e) => {
-                run.failed = true;
-                o.message(&os::path_error(r, &e));
-                continue;
-            }
-        };
-        if !meta.is_dir() {
-            entries.push((time(&meta), r.clone(), Origin::Explicit));
-            continue;
-        }
-        let w = Walker::new(run.env, false);
-        for p in w.collect(r) {
-            match std::fs::metadata(os::path(&p)) {
-                Ok(m) => entries.push((time(&m), p, Origin::Walked)),
-                Err(e) => {
-                    run.failed = true;
-                    o.message(&os::path_error(&p, &e));
-                }
-            }
-        }
-        run.failed |= w.failed();
-    }
-    entries.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    if o.sort_reverse {
-        entries.reverse();
-    }
-    if stdin {
-        run.stdin()?;
-    }
-    run.ordered(move |push| {
-        for (_, path, origin) in entries {
-            if !push(Found { path, origin }) {
-                break;
-            }
-        }
-    })
+fn main() -> std::process::ExitCode {
+    app::start().into()
 }
+
+#[cfg(test)]
+mod tests;

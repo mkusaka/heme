@@ -161,7 +161,7 @@ and then corrected and formatted by hand, so the functions, their order and thei
 | `std/bytes/set.blood` | `bytes/set.rs` | same |
 | `std/bytes/ops.blood` | `bytes/ops.rs` | same, only the searches the engine uses |
 | other `std` helpers | `bytes.rs` | replaced by Rust's `core` and `std` |
-| `std.simd` | `simd.rs` | same operations on NEON or SSE2 |
+| `std.simd` | `simd.rs` | same operations on NEON or SSE2, including those that only `hgrep` uses |
 
 Differences that follow from the language:
 
@@ -173,7 +173,7 @@ Differences that follow from the language:
 ## Test map
 
 All 410 of Blood's tests are ported, one Rust test each, with the same inputs and expectations and a name made
-from the original one.
+from the original one. `simd.rs` has one more of its own.
 
 | Blood | Tests | Rust | Ported |
 | --- | --- | --- | --- |

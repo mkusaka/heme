@@ -612,8 +612,8 @@ pub(crate) fn column_pair(
     c1: usize,
     starts: usize,
 ) -> Option<ColumnPair<'_>> {
-    let s0 = column_slice(data, c0, starts).unwrap();
-    let s1 = column_slice(data, c1, starts).unwrap();
+    let s0 = column_slice(data, c0, starts)?;
+    let s1 = column_slice(data, c1, starts)?;
     Some(ColumnPair { s0, s1 })
 }
 
@@ -625,9 +625,9 @@ pub(crate) fn column_triple(
     c2: usize,
     starts: usize,
 ) -> Option<ColumnTriple<'_>> {
-    let s0 = column_slice(data, c0, starts).unwrap();
-    let s1 = column_slice(data, c1, starts).unwrap();
-    let s2 = column_slice(data, c2, starts).unwrap();
+    let s0 = column_slice(data, c0, starts)?;
+    let s1 = column_slice(data, c1, starts)?;
+    let s2 = column_slice(data, c2, starts)?;
     Some(ColumnTriple { s0, s1, s2 })
 }
 

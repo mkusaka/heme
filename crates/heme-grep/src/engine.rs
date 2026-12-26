@@ -1,907 +1,1886 @@
-//! Turns the query options into a compiled matcher, and finds matching lines and spans with it.
-use crate::cli::{Mode, Options, RegexEngine};
-use crate::regex::backtrack::{Backtrack, LimitExceeded};
-use crate::regex::dfa::{Dfa, Haystack};
-use crate::regex::dialect;
-use crate::regex::parse::{self, Bound, Flags, Part, Refused, Res, Tree};
-use crate::regex::sets::Set;
-use memchr::memchr;
-use std::collections::HashMap;
+//! Pattern and regex engine compilation, multiline eligibility, and option cloning for `bgrep`.
+use crate::*;
 
-pub const NL: u8 = b'\n';
-
-pub type Span = (usize, usize);
-
-/// Which searcher the reference implementation would pick; a few output rules depend on it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
-    Literal,
-    Literals,
-    Regex,
-    Pcre,
-}
-
-enum Matcher {
-    Nothing,
-    Dfa(Dfa),
-    Back(Box<Backtrack>),
-}
-
-pub struct Engine {
-    pub kind: Kind,
-    m: Matcher,
-    /// An empty literal is among the patterns, so every line matches.
-    has_empty: bool,
-    hay: Haystack,
-    names: HashMap<String, usize>,
-}
-
+/// The matcher one query needs: a single literal, multiple fixed literals, or a compiled Unicode
+/// regex DFA paired with an optional flat ASCII fast-path DFA.
 #[derive(Clone, Debug)]
-pub struct LineMatch {
-    pub number: u64,
-    pub start: usize,
-    pub full_end: usize,
-    pub spans: Vec<Span>,
+pub enum Engine {
+    Literal {
+        needle: Vec<u8>,
+        fold: bool,
+        fold_needle: Option<FoldNeedle>,
+        probe: Option<LitScanProbe>,
+        has_nl: bool,
+    },
+    Literals {
+        plan: AltPlan,
+        fold_needles: Vec<FoldNeedle>,
+        has_empty: bool,
+        probe: Option<LitScanProbe>,
+        has_nl: bool,
+        sk_teddy: Option<heme_regex::Teddy>,
+    },
+    Regex {
+        matcher: heme_regex::Matcher,
+        ascii_matcher: Option<heme_regex::Matcher>,
+        anchor: Option<AnchorWindow>,
+        lit_anchor: Option<LitAnchor>,
+        hints: Vec<Vec<u8>>,
+        hint_plan: Option<AltPlan>,
+        req_lits: Vec<Vec<u8>>,
+        req_fold: bool,
+        hint_fold: bool,
+        slice: LineSlice,
+        fold: bool,
+        has_lazy: bool,
+        whole_buf_ok: bool,
+        non_ascii_req: bool,
+        dot_pair: Option<DotPair>,
+        class_pair: Option<ClassPair>,
+        anchored_matcher: Option<heme_regex::Matcher>,
+        anchored_skip: usize,
+        suffix_check: Option<SuffixCheck>,
+        alt_req_plan: Option<AltPlan>,
+        min_one: bool,
+    },
+    Pcre {
+        matcher: heme_regex::PcreMatcher,
+        fold: bool,
+    },
 }
 
-pub fn has_byte(s: &str, b: u8) -> bool {
-    memchr(b, s.as_bytes()).is_some()
-}
-
-pub fn needs_regex(q: &str) -> bool {
-    q.bytes().any(is_meta)
-}
-
-fn is_meta(b: u8) -> bool {
-    b"^$.*+?()[]{}|\\".contains(&b)
-}
-
-fn escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 4);
-    for c in s.chars() {
-        if c.is_ascii() && is_meta(c as u8) {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
-fn combine(patterns: &[String]) -> String {
-    let parts: Vec<String> = patterns.iter().map(|p| format!("(?:{p})")).collect();
-    parts.join("|")
-}
-
-fn assemble(patterns: &[String], o: &Options) -> String {
-    let escaped: Vec<String>;
-    let pats = if o.fixed {
-        escaped = patterns.iter().map(|p| escape(p)).collect();
-        &escaped
+/// A Unicode fold needle exists only while Unicode mode is on: under `--no-unicode` the literal
+/// keeps its ASCII twin walk (`fold`), never the `ſ`/`K` one.
+pub fn make_literal_engine(needle: Vec<u8>, fold: bool, no_unicode: bool) -> Engine {
+    let fold_needle: Option<FoldNeedle> = if fold && !no_unicode && needs_uni_fold(&needle[..]) {
+        build_fold_needle(&needle[..])
     } else {
-        patterns
+        None
     };
-    let body = if pats.len() == 1 {
-        pats[0].clone()
+    let nv = &needle[..];
+    let probe: Option<LitScanProbe> = Some(make_lit_probe(nv, fold));
+    let has_nl = find_byte(nv, 0, nv.len(), NL) < nv.len();
+    Engine::Literal {
+        needle,
+        fold,
+        fold_needle,
+        probe,
+        has_nl,
+    }
+}
+
+pub fn make_literals_engine(
+    needles: &[Vec<u8>],
+    fold: bool,
+    has_empty: bool,
+    no_unicode: bool,
+) -> Engine {
+    let fold_needles = if fold && !no_unicode && any_needs_uni_fold(needles) {
+        build_fold_needles(needles)
     } else {
-        combine(pats)
+        Vec::new()
     };
-    if o.line_regexp {
-        format!("^(?:{body})$")
+    let probe: Option<LitScanProbe> = if needles.len() == 1 {
+        Some(make_lit_probe(&needles[0][..], fold))
     } else {
-        body
+        None
+    };
+    let has_nl = if needles.len() == 1 {
+        let n = &needles[0][..];
+        find_byte(n, 0, n.len(), NL) < n.len()
+    } else {
+        false
+    };
+    let sk_teddy: Option<heme_regex::Teddy> = if fold
+        && !no_unicode
+        && needles.len() >= 2
+        && all_needles_ascii(needles)
+        && any_needs_uni_fold(needles)
+    {
+        build_sk_teddy(needles)
+    } else {
+        None
+    };
+    Engine::Literals {
+        plan: AltPlan::build(needles, fold),
+        fold_needles,
+        has_empty,
+        probe,
+        has_nl,
+        sk_teddy,
     }
 }
 
-fn parse_default(q: &str, o: &Options) -> Res<Tree> {
-    parse::parse(q, Flags::new(!o.no_unicode))
+/// Compact inline byte-range precheck (up to 6 fixed-offset ASCII ranges, narrowest first) run
+/// before the anchored flat DFA in `drive_regex_prefix_anchored`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SuffixCheck {
+    pub exact: bool,
+    pub min_len: u8,
+    pub n: u8,
+    pub offs: [u8; 6],
+    pub los: [u8; 6],
+    pub his: [u8; 6],
 }
 
-fn parse_plain(q: &str) -> Res<Tree> {
-    parse::parse(q, Flags::new(true))
-}
-
-fn routes_to_pcre(p: &str, engine: RegexEngine) -> bool {
-    match engine {
-        RegexEngine::Default => false,
-        RegexEngine::Auto => dialect::needs_pcre(p),
-        RegexEngine::Pcre2 => dialect::pcre_only_semantics(p),
-    }
-}
-
-/// Smart case: whether a pattern has an uppercase literal.
-pub fn has_upper(p: &str, o: &Options) -> bool {
-    if !o.fixed {
-        if o.engine == RegexEngine::Pcre2 {
-            return dialect::has_upper_pcre(p);
+pub fn count_sk_bytes(nv: &[u8]) -> usize {
+    let mut sk: usize = 0;
+    for j in 0..nv.len() {
+        let b = nv[j] | 32;
+        if b == b's' || b == b'k' {
+            sk += 1;
         }
-        if needs_regex(p) {
-            return match parse_plain(p) {
-                Ok(t) => t.has_upper || dialect::has_upper_regex(p),
-                Err(_) if o.engine == RegexEngine::Auto && dialect::needs_pcre(p) => {
-                    dialect::has_upper_pcre(p)
+    }
+    sk
+}
+
+/// Expands pure-ASCII `-i` alternation needles across `s`/`S`/`ſ` and `k`/`K`/`K` in arm order
+/// when the expanded set fits within Teddy's 64-literal budget.
+pub fn build_sk_teddy(needles: &[Vec<u8>]) -> Option<heme_regex::Teddy> {
+    let mut total: usize = 0;
+    for i in 0..needles.len() {
+        let nv = &needles[i][..];
+        if nv.is_empty() {
+            return None;
+        }
+        let sk = count_sk_bytes(nv);
+        if sk > 6 || total + (1 << sk) > 64 {
+            return None;
+        }
+        total += 1 << sk;
+    }
+    if total < 2 {
+        return None;
+    }
+    let mut expanded = Vec::with_capacity(total);
+    for i in 0..needles.len() {
+        let nv = &needles[i][..];
+        let sk = count_sk_bytes(nv);
+        for mask in 0..(1 << sk) {
+            let mut out = Vec::with_capacity(nv.len() + sk * 2);
+            let mut bit: usize = 1;
+            for j in 0..nv.len() {
+                let b = nv[j];
+                let lb = b | 32;
+                if lb == b's' {
+                    if (mask & bit) != 0 {
+                        out.push(0xC5);
+                        out.push(0xBF);
+                    } else {
+                        out.push(b's');
+                    }
+                    bit <<= 1;
+                } else if lb == b'k' {
+                    if (mask & bit) != 0 {
+                        out.push(0xE2);
+                        out.push(0x84);
+                        out.push(0xAA);
+                    } else {
+                        out.push(b'k');
+                    }
+                    bit <<= 1;
+                } else {
+                    out.push(b);
                 }
-                Err(_) => true,
-            };
-        }
-    }
-    dialect::has_upper_plain(p)
-}
-
-fn reject_newline(p: &str, o: &Options) -> Res<()> {
-    let (nl, cr) = if o.fixed || !needs_regex(p) {
-        (memchr(NL, p.as_bytes()), memchr(b'\r', p.as_bytes()))
-    } else if routes_to_pcre(p, o.engine) {
-        dialect::literal_breaks(p)
-    } else {
-        match parse_plain(p) {
-            Ok(t) => (t.newline_at, t.cr_at),
-            Err(e) if o.engine == RegexEngine::Default => return Err(e),
-            Err(_) => dialect::literal_breaks(p),
-        }
-    };
-    let fail = |at: usize, what: &str| {
-        Err(Refused {
-            from: at,
-            to: at + 1,
-            why: format!("the literal \"{what}\" is not allowed in a pattern"),
-        })
-    };
-    if let Some(at) = nl {
-        return fail(at, "\\n");
-    }
-    match cr {
-        Some(at) if o.crlf => fail(at, "\\r"),
-        _ => Ok(()),
-    }
-}
-
-fn nul_at(p: &str, fixed: bool) -> Option<usize> {
-    if fixed || !needs_regex(p) {
-        memchr(0, p.as_bytes())
-    } else {
-        parse_plain(p).ok()?.nul_at
-    }
-}
-
-fn reject_nul(patterns: &[String], o: &Options) -> Res<()> {
-    match patterns.iter().find_map(|p| nul_at(p, o.fixed)) {
-        Some(at) => Err(Refused {
-            from: at,
-            to: at + 1,
-            why: "the literal \"\\0\" is not allowed in a regex".into(),
-        }),
-        None => Ok(()),
-    }
-}
-
-fn has_text_anchor(o: &Options) -> bool {
-    !o.fixed
-        && o.patterns.iter().any(|p| {
-            (p.contains(r"\A") || p.contains(r"\z") || p.contains("(?"))
-                && parse_default(&format!("(?m){p}"), o).is_ok_and(|t| {
-                    t.parts
-                        .iter()
-                        .any(|p| matches!(p, Part::AtStart | Part::AtEnd))
-                })
-        })
-}
-
-/// Whether the search would run line by line in ripgrep's fast mode, whose `-A` tail after a spent
-/// `-m` budget still recognizes matches.
-pub fn line_extends_after_matches(o: &Options) -> bool {
-    match o.engine {
-        RegexEngine::Pcre2 => return false,
-        RegexEngine::Auto => {
-            let uses = |p: &String| {
-                (!o.fixed && dialect::needs_pcre(p))
-                    || (o.null_data && nul_at(p, o.fixed).is_some())
-            };
-            if o.patterns.iter().any(uses) {
-                return false;
             }
+            expanded.push(out);
         }
-        RegexEngine::Default => {}
     }
-    o.null_data || !has_text_anchor(o)
+    heme_regex::Teddy::from_vecs(&expanded, true)
 }
 
-pub fn extends_after_matches(o: &Options) -> bool {
-    o.multiline || o.multiline_requested || line_extends_after_matches(o)
+pub fn is_quant_byte(b: u8) -> bool {
+    b == b'?' || b == b'*' || b == b'+' || b == b'{'
 }
 
-/// Whether `pat` has an unescaped `^`, `$` or `.` outside character classes.
-fn has_crlf_meta(pat: &str) -> bool {
-    let p = pat.as_bytes();
-    let (mut depth, mut first, mut i) = (0, false, 0);
-    while i < p.len() {
-        match p[i] {
-            b'\\' => {
-                i += 1;
-                first = false;
+pub fn is_class_range_special(b: u8) -> bool {
+    b == b'\\' || b == b'[' || b == b']' || b == b'-' || b == b'&' || b == b'~'
+}
+
+/// Returns the index after the `[...]` class at `open`, tracking leading `]`, `[:...:]`, and nested depth.
+pub fn skip_char_class(pat: &str, open: usize) -> Option<usize> {
+    let mut i = open + 1;
+    if i < pat.len() && pat.as_bytes()[i] == b'^' {
+        i += 1;
+    }
+    let mut depth: usize = 1;
+    let mut first = true;
+    while i < pat.len() {
+        let c = pat.as_bytes()[i];
+        if c == b'\\' {
+            i += if i + 1 < pat.len() { 2 } else { 1 };
+            first = false;
+            continue;
+        }
+        if c == b']' && !first {
+            depth -= 1;
+            i += 1;
+            if depth == 0 {
+                return Some(i);
             }
-            b'[' => {
-                if depth > 0
-                    && let Some(k @ (b':' | b'.' | b'=')) = p.get(i + 1)
-                    && let Some(e) = pat[i + 2..].find(&format!("{}]", *k as char))
-                {
-                    i += e + 4;
+            first = false;
+            continue;
+        }
+        if c == b'[' {
+            if i + 1 < pat.len() && pat.as_bytes()[i + 1] == b':' {
+                let mut j = i + 2;
+                if j < pat.len() && pat.as_bytes()[j] == b'^' {
+                    j += 1;
+                }
+                while j < pat.len() {
+                    let b = pat.as_bytes()[j];
+                    if b == b':' || b == b']' || b == b'[' || b == b'\n' {
+                        break;
+                    }
+                    j += 1;
+                }
+                if j + 1 < pat.len() && pat.as_bytes()[j] == b':' && pat.as_bytes()[j + 1] == b']' {
+                    i = j + 2;
                     first = false;
                     continue;
                 }
-                depth += 1;
-                first = true;
-                if p.get(i + 1) == Some(&b'^') {
+            }
+            depth += 1;
+            first = true;
+            i += 1;
+            if i < pat.len() && pat.as_bytes()[i] == b'^' {
+                i += 1;
+            }
+            continue;
+        }
+        first = false;
+        i += 1;
+    }
+    None
+}
+
+/// Bit 0: unescaped top-level `|` at depth 0; bit 1: any `(?...)` other than `(?:...)` (`3u8` on malformed nesting).
+pub fn q_scan_flags(q: &str) -> u8 {
+    let mut i: usize = 0;
+    let mut depth: usize = 0;
+    let mut flags: u8 = 0;
+    while i < q.len() {
+        let c = q.as_bytes()[i];
+        if c == b'\\' {
+            i += if i + 1 < q.len() { 2 } else { 1 };
+            continue;
+        }
+        if c == b'[' {
+            let Some(nx) = skip_char_class(q, i) else {
+                return 3;
+            };
+            i = nx;
+            continue;
+        }
+        if c == b'(' {
+            if i + 1 < q.len()
+                && q.as_bytes()[i + 1] == b'?'
+                && (i + 2 >= q.len() || q.as_bytes()[i + 2] != b':')
+            {
+                flags |= 2;
+            }
+            depth += 1;
+        } else if c == b')' {
+            if depth == 0 {
+                return 3;
+            }
+            depth -= 1;
+        } else if c == b'|' && depth == 0 {
+            flags |= 1;
+        }
+        i += 1;
+    }
+    if depth != 0 { 3 } else { flags }
+}
+
+/// Extracts up to 6 leading fixed-offset ASCII byte ranges (narrowest first) from `body`.
+pub fn try_build_suffix_check(body: &str, ascii_digits: bool) -> Option<SuffixCheck> {
+    let mut sc = SuffixCheck {
+        exact: false,
+        min_len: 0,
+        n: 0,
+        offs: [0; 6],
+        los: [0; 6],
+        his: [0; 6],
+    };
+    let mut i: usize = 0;
+    let mut pos: usize = 0;
+    while i < body.len() && pos < 32 {
+        let c = body.as_bytes()[i];
+        let lo: u8;
+        let hi: u8;
+        if c == b'\\' && i + 1 < body.len() {
+            let ec = body.as_bytes()[i + 1];
+            if ec == b'd' && ascii_digits {
+                lo = b'0';
+                hi = b'9';
+                i += 2;
+            } else if is_regex_meta(ec) {
+                lo = ec;
+                hi = ec;
+                i += 2;
+            } else {
+                break;
+            }
+        } else if c == b'[' && i + 2 < body.len() && body.as_bytes()[i + 1] != b'^' {
+            let a = body.as_bytes()[i + 1];
+            if !(32..127).contains(&a) || a == b'\\' || a == b'[' || a == b']' {
+                break;
+            }
+            if body.as_bytes()[i + 2] == b']' {
+                lo = a;
+                hi = a;
+                i += 3;
+            } else if i + 4 < body.len()
+                && body.as_bytes()[i + 2] == b'-'
+                && body.as_bytes()[i + 4] == b']'
+            {
+                let b = body.as_bytes()[i + 3];
+                if b >= a && b < 127 && !is_class_range_special(a) && !is_class_range_special(b) {
+                    lo = a;
+                    hi = b;
+                    i += 5;
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        } else if (32..127).contains(&c) && !is_regex_meta(c) {
+            lo = c;
+            hi = c;
+            i += 1;
+        } else {
+            break;
+        }
+        let mut min_rep: usize = 1;
+        let mut is_var = false;
+        if i < body.len() {
+            let qc = body.as_bytes()[i];
+            if qc == b'?' || qc == b'*' {
+                break;
+            }
+            if qc == b'+' {
+                is_var = true;
+                i += 1;
+                if i < body.len() && body.as_bytes()[i] == b'?' {
                     i += 1;
                 }
+                if i < body.len() && is_quant_byte(body.as_bytes()[i]) {
+                    return None;
+                }
+            } else if qc == b'{' {
+                let mut k = i + 1;
+                let mut mv: usize = 0;
+                let mut saw = false;
+                while k < body.len() && body.as_bytes()[k] >= b'0' && body.as_bytes()[k] <= b'9' {
+                    saw = true;
+                    if mv <= 32 {
+                        mv = mv * 10 + (body.as_bytes()[k] - b'0') as usize;
+                    }
+                    k += 1;
+                }
+                if !saw || mv == 0 || mv > 32 {
+                    break;
+                }
+                if k < body.len() && body.as_bytes()[k] == b',' {
+                    is_var = true;
+                    k += 1;
+                    while k < body.len() && body.as_bytes()[k] >= b'0' && body.as_bytes()[k] <= b'9'
+                    {
+                        k += 1;
+                    }
+                }
+                if k >= body.len() || body.as_bytes()[k] != b'}' {
+                    break;
+                }
+                min_rep = mv;
+                i = k + 1;
+                if i < body.len() && body.as_bytes()[i] == b'?' {
+                    i += 1;
+                }
+                if i < body.len() && is_quant_byte(body.as_bytes()[i]) {
+                    return None;
+                }
             }
-            b']' if depth > 0 && !first => depth -= 1,
-            b'^' | b'$' | b'.' if depth == 0 => return true,
-            _ => first = false,
+        }
+        let span = hi - lo;
+        for _r in 0..min_rep {
+            if pos >= 32 {
+                break;
+            }
+            let cnt = sc.n as usize;
+            let mut ins = cnt;
+            while ins > 0 && (sc.his[ins - 1] - sc.los[ins - 1]) > span {
+                ins -= 1;
+            }
+            if ins < 6 {
+                let mut j: usize = if cnt < 6 { cnt } else { 5 };
+                while j > ins {
+                    sc.offs[j] = sc.offs[j - 1];
+                    sc.los[j] = sc.los[j - 1];
+                    sc.his[j] = sc.his[j - 1];
+                    j -= 1;
+                }
+                sc.offs[ins] = pos as u8;
+                sc.los[ins] = lo;
+                sc.his[ins] = hi;
+                if cnt < 6 {
+                    sc.n = (cnt + 1) as u8;
+                }
+            }
+            pos += 1;
+        }
+        if is_var {
+            break;
+        }
+    }
+    if sc.n == 0 {
+        None
+    } else {
+        sc.min_len = pos as u8;
+        sc.exact = i == body.len() && sc.n as usize == pos;
+        Some(sc)
+    }
+}
+
+pub fn non_ascii_skip_sound(required: bool, matcher: &heme_regex::Matcher) -> bool {
+    if !required {
+        return false;
+    }
+    let mut asc = Vec::with_capacity(128);
+    for b in 0..128 {
+        asc.push(b as u8);
+    }
+    !heme_regex::is_match_bytes(matcher, &asc[..])
+}
+
+/// Parses a pattern for the engine: the pinned Unicode tables by default, and the runtime byte
+/// mode under `--no-unicode`, where `.` and negated classes step single bytes, `\xFF` names the
+/// raw byte, and `\w`, `\d`, `\s`, `\b` and `(?i)` cover ASCII only (an inline `(?u)` re-enables
+/// Unicode).
+pub fn parse_engine(
+    text: &str,
+    no_unicode: bool,
+) -> Result<heme_regex::Parsed, heme_regex::Refused> {
+    if no_unicode {
+        heme_regex::parse_runtime_bytes(text)
+    } else {
+        heme_regex::parse_runtime(text)
+    }
+}
+
+/// Returns `(min_freq, second_min_freq)` for `lit` under `regex.BYTE_FREQ` (lower is rarer).
+pub fn lit_min_freqs(lit: &[u8], fold: bool) -> (usize, usize) {
+    let mut m1 = usize::MAX;
+    let mut m2 = usize::MAX;
+    for i in 0..lit.len() {
+        let b = lit[i];
+        let f: usize = if fold {
+            freq_fold(b)
+        } else {
+            heme_regex::BYTE_FREQ[b as usize] as usize
+        };
+        if f < m1 {
+            m2 = m1;
+            m1 = f;
+        } else if f < m2 {
+            m2 = f;
+        }
+    }
+    (m1, m2)
+}
+
+/// Whether `cand` is strictly rarer than `cur` by rarest byte, second-rarest byte, then length.
+pub fn lit_is_rarer(cand: &[u8], cand_fold: bool, cur: &[u8], cur_fold: bool) -> bool {
+    let (c1, c2) = lit_min_freqs(cand, cand_fold);
+    let (r1, r2) = lit_min_freqs(cur, cur_fold);
+    if c1 != r1 {
+        return c1 < r1;
+    }
+    if c2 != r2 {
+        return c2 < r2;
+    }
+    cand.len() > cur.len()
+}
+
+/// Order-independent equality of two literal arm sets.
+pub fn alts_equal(a: &[Vec<u8>], b: &[Vec<u8>]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for i in 0..a.len() {
+        let av = &a[i][..];
+        let found = 'scan: {
+            for j in 0..b.len() {
+                let bv = &b[j][..];
+                if av == bv {
+                    break 'scan true;
+                }
+            }
+            false
+        };
+        if !found {
+            return false;
+        }
+    }
+    for i in 0..b.len() {
+        let bv = &b[i][..];
+        let found = 'scan2: {
+            for j in 0..a.len() {
+                let av = &a[j][..];
+                if av == bv {
+                    break 'scan2 true;
+                }
+            }
+            false
+        };
+        if !found {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether every candidate arm starts with at least one non-empty hint.
+pub fn alts_share_hint_prefix(cands: &[Vec<u8>], hints: &[Vec<u8>]) -> bool {
+    for i in 0..cands.len() {
+        let cv = &cands[i][..];
+        let ok = 'scan: {
+            for j in 0..hints.len() {
+                let hv = &hints[j][..];
+                if !hv.is_empty() && cv.len() >= hv.len() && &cv[..hv.len()] == hv {
+                    break 'scan true;
+                }
+            }
+            false
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
+/// Picks the best required-literal alternation set (`2..=8` arms) for a regex hint plan:
+/// disjoint from the hint prefix first, then fewer arms, then the rarer worst arm.
+pub fn pick_alt_req_plan(sets: &[Vec<String>], hints: &[Vec<u8>]) -> Option<AltPlan> {
+    let mut best_plan: Option<AltPlan> = None;
+    let mut best_disjoint = false;
+    let mut best_n: usize = 0;
+    let mut best_f: usize = 0;
+    let mut have = false;
+    for i in 0..sets.len() {
+        let set = sets[i].clone();
+        let n = set.len();
+        if !(2..=8).contains(&n) {
+            continue;
+        }
+        let mut bs = Vec::with_capacity(n);
+        for a in &set {
+            bs.push(a.as_bytes().to_vec());
+        }
+        let mut worst_f: usize = 0;
+        for k in 0..bs.len() {
+            let bv = &bs[k][..];
+            let (f1, _f2) = lit_min_freqs(bv, false);
+            if f1 > worst_f {
+                worst_f = f1;
+            }
+        }
+        if any_has_nl(&bs) || alts_equal(&bs[..], hints) {
+            continue;
+        }
+        let disjoint = !alts_share_hint_prefix(&bs[..], hints);
+        let beats = if !have {
+            true
+        } else if disjoint != best_disjoint {
+            disjoint
+        } else if n != best_n {
+            n < best_n
+        } else if worst_f != best_f {
+            worst_f < best_f
+        } else {
+            false
+        };
+        if beats {
+            let ap = AltPlan::build(&bs, false);
+            if !ap.each {
+                best_plan = Some(ap);
+                best_disjoint = disjoint;
+                best_n = n;
+                best_f = worst_f;
+                have = true;
+            }
+        }
+    }
+    best_plan
+}
+
+pub fn compile_regex_engine(
+    q: &str,
+    fold: bool,
+    word: bool,
+    opts: &Options,
+) -> Result<Engine, heme_regex::Refused> {
+    let no_unicode = query_no_unicode(opts);
+    // `--null-data` searches one NUL record as a single haystack, so `^`/`$` are record anchors:
+    // the line-shaped `^lit`/`lit$`/`-x` shortcuts (which accept a record-inner newline as a
+    // boundary) must stay off or `^bbb` would match inside `aaa\nbbb`.
+    let line_anchors = !opts.null_data;
+    let parsed = parse_engine(q, no_unicode)?;
+    let info = parsed.info();
+    let has_lazy = info.has_lazy;
+    let mixed_or_multi = info.mixed_anchor || info.has_multiline;
+    let wq = if word {
+        format!("(?:{q})")
+    } else {
+        q.to_string()
+    };
+    let text = if fold { format!("(?i){wq}") } else { wq };
+    // For boolean presence, lazy quantifiers recognize the same language as greedy; clearing
+    // `has_lazy` lets `pkg/regex` build the flat DFA while keeping lazy ops in `prog` for PikeVM.
+    let matcher = if word {
+        heme_regex::Matcher::compile(
+            &text,
+            heme_regex::CompileOptions {
+                unicode: !no_unicode,
+                word: true,
+                budget: heme_regex::BudgetMode::Runtime,
+                ..heme_regex::CompileOptions::default()
+            },
+        )?
+    } else if !mixed_or_multi && has_lazy {
+        let mut p = if !fold {
+            parsed.clone()
+        } else {
+            parse_engine(&text, no_unicode)?
+        };
+        p.clear_lazy();
+        match heme_regex::Matcher::from_parsed(
+            &p,
+            heme_regex::CompileOptions {
+                budget: heme_regex::BudgetMode::Runtime,
+                ..heme_regex::CompileOptions::default()
+            },
+        ) {
+            Ok(v) => v,
+            Err(heme_regex::Refused { .. }) => heme_regex::Matcher::from_parsed(
+                &parse_engine(&text, no_unicode)?,
+                heme_regex::CompileOptions {
+                    budget: heme_regex::BudgetMode::Runtime,
+                    ..heme_regex::CompileOptions::default()
+                },
+            )?,
+        }
+    } else if !fold {
+        heme_regex::Matcher::from_parsed(
+            &parsed,
+            heme_regex::CompileOptions {
+                budget: heme_regex::BudgetMode::Runtime,
+                ..heme_regex::CompileOptions::default()
+            },
+        )?
+    } else {
+        heme_regex::Matcher::from_parsed(
+            &parse_engine(&text, no_unicode)?,
+            heme_regex::CompileOptions {
+                budget: heme_regex::BudgetMode::Runtime,
+                ..heme_regex::CompileOptions::default()
+            },
+        )?
+    };
+    let mut ascii_matcher: Option<heme_regex::Matcher> = if !no_unicode
+        && !mixed_or_multi
+        && !matcher.has_fast_wide_class()
+        && !matcher.uses_pike()
+        && info.allows_ascii_fast
+    {
+        (|| -> Result<Option<heme_regex::Matcher>, heme_regex::Refused> {
+            let am = compile_ascii_matcher(&text, word, has_lazy)?;
+            if am.uses_pike() {
+                Ok(None)
+            } else {
+                Ok(Some(am))
+            }
+        })()
+        .unwrap_or(None)
+    } else {
+        None
+    };
+    // Derive required literals and non-ASCII facts from the folded tree when `fold` is active.
+    let folded_info;
+    let eff_info = if fold {
+        folded_info = parse_engine(&text, no_unicode)?.info();
+        &folded_info
+    } else {
+        &info
+    };
+    let mut req_lits = Vec::with_capacity(eff_info.required_literals.len());
+    let mut req_fold = false;
+    for rl in &eff_info.required_literals {
+        req_lits.push(rl.text.as_bytes().to_vec());
+        if rl.fold {
+            req_fold = true;
+        }
+    }
+    let mut hints = Vec::with_capacity(info.lead_literals.len());
+    for h in &info.lead_literals {
+        hints.push(h.as_bytes().to_vec());
+    }
+    let mut hint_fold = fold;
+    let mut used_req_as_hints = false;
+    if hints.is_empty() && !req_lits.is_empty() && !any_has_nl(&req_lits) {
+        // Use sound inner/folded required literals (e.g. `_SUSPEND`, `(?i)\bTODO(`) as a
+        // full-line SIMD prefilter whenever no leading literal was available.
+        let mut min_req = req_lits[0].len();
+        for rl in &req_lits {
+            if rl.len() < min_req {
+                min_req = rl.len();
+            }
+        }
+        if min_req >= 2 {
+            for rl in &req_lits {
+                hints.push(rl.to_vec());
+            }
+            hint_fold = req_fold;
+            used_req_as_hints = true;
+        }
+    } else if hints.len() == 1
+        && req_lits.len() == 1
+        && !any_has_nl(&req_lits)
+        && req_lits[0].len() >= 2
+        && (!req_fold || hint_fold)
+        && lit_is_rarer(&req_lits[0][..], req_fold, &hints[0][..], hint_fold)
+    {
+        hints.clear();
+        hints.push(req_lits[0].clone());
+        hint_fold = req_fold;
+        used_req_as_hints = true;
+    }
+    let hint_plan: Option<AltPlan> =
+        if hints.len() >= 2 && hints.len() <= 256 && !any_has_nl(&hints) {
+            Some(AltPlan::build(&hints, hint_fold))
+        } else {
+            None
+        };
+    let slice = if used_req_as_hints {
+        LineSlice::FullLine
+    } else if info.anchored_start {
+        LineSlice::Anchored
+    } else if mixed_or_multi
+        || word
+        || q.contains("\\b")
+        || q.contains("\\B")
+        || q.contains("\\<")
+        || q.contains("\\>")
+    {
+        LineSlice::FullLine
+    } else {
+        LineSlice::Tail
+    };
+    let short_hint = hints.is_empty() || (hints.len() == 1 && hints[0].len() == 1);
+    let whole_ok = !word
+        && !opts.word
+        && !opts.line_regexp
+        && !opts.crlf
+        && !info.anchored_start
+        && !matcher.is_anchored();
+    let dot_pair: Option<DotPair> = if !no_unicode
+        && !opts.multiline
+        && !opts.null_data
+        && !info.can_match_newline
+        && !mixed_or_multi
+        && !info.has_lookaround
+        && !matches!(matcher.prefilter(), heme_regex::Prefilter::Pair { .. })
+        && short_hint
+    {
+        try_build_dot_pair(q, fold).map(|dp| DotPair {
+            whole: dp.whole && whole_ok,
+            ..dp
+        })
+    } else {
+        None
+    };
+    let class_pair: Option<ClassPair> = if (!no_unicode || !fold)
+        && !opts.multiline
+        && !opts.null_data
+        && !info.can_match_newline
+        && !mixed_or_multi
+        && !info.has_lookaround
+        && dot_pair.is_none()
+        && !matches!(matcher.prefilter(), heme_regex::Prefilter::Pair { .. })
+        && short_hint
+    {
+        try_build_class_pair(q, fold).map(|cp| ClassPair {
+            whole: cp.whole && whole_ok,
+            ..cp
+        })
+    } else {
+        None
+    };
+    if ascii_matcher.is_none()
+        && matcher.has_fast_wide_class()
+        && dot_pair.is_none()
+        && class_pair.is_none()
+        && !no_unicode
+        && !mixed_or_multi
+        && !matcher.uses_pike()
+        && info.allows_ascii_fast
+        && !matches!(matcher.prefilter(), heme_regex::Prefilter::Pair { .. })
+        && short_hint
+    {
+        let pair_am: Option<heme_regex::Matcher> =
+            (|| -> Result<Option<heme_regex::Matcher>, heme_regex::Refused> {
+                let am = compile_ascii_matcher(&text, word, has_lazy)?;
+                if !am.uses_pike() && matches!(am.prefilter(), heme_regex::Prefilter::Pair { .. }) {
+                    Ok(Some(am))
+                } else {
+                    Ok(None)
+                }
+            })()
+            .unwrap_or(None);
+        ascii_matcher = pair_am;
+    }
+    let anchor: Option<AnchorWindow> =
+        if !line_anchors || info.anchored_start || mixed_or_multi || word {
+            None
+        } else {
+            try_build_anchor_window(q, fold)
+        };
+    let lit_anchor: Option<LitAnchor> = if !line_anchors || info.mixed_anchor {
+        None
+    } else {
+        try_build_lit_anchor(q, fold)
+    };
+    let non_empty = !heme_regex::is_match_bytes(&matcher, b"");
+    let min_one = non_empty
+        && !q.contains("\\b")
+        && !q.contains("\\B")
+        && !q.contains("\\<")
+        && !q.contains("\\>");
+    let whole_buf_ok = !info.can_match_newline
+        && !info.anchored_start
+        && !mixed_or_multi
+        && !word
+        && (matcher.has_flat_dfa() || matcher.teddy_is_full())
+        && parsed.allows_whole_buf()
+        && non_empty;
+    // `(?i)` folds `ſ` to `s`/`S` and `K` to `k`/`K`, so the fact must be read from
+    // the folded tree the matcher runs; the unfolded one would skip the ASCII file that matches.
+    let required_non_ascii = if no_unicode {
+        false
+    } else {
+        eff_info.required_non_ascii_atom
+    };
+    let non_ascii_req = whole_buf_ok && non_ascii_skip_sound(required_non_ascii, &matcher);
+    let anchored_ok = hints.len() == 1
+        && matches!(slice, LineSlice::Tail)
+        && !matcher.is_anchored()
+        && !info.anchored_start
+        && !info.can_match_newline
+        && !mixed_or_multi
+        && !word
+        && !opts.line_regexp
+        && !has_lazy
+        && !opts.crlf
+        && !fold
+        && !hint_fold
+        && hints[0].len() >= 2
+        && is_ascii(&hints[0][..])
+        && !q.contains("^")
+        && !q.contains("$")
+        && !q.contains("\\z")
+        && !q.contains("\\Z")
+        && !q.contains("\\A")
+        && !q.contains("\\G")
+        && !q.contains("\\b")
+        && !q.contains("\\B")
+        && (q_scan_flags(q) & 2) == 0;
+    let mut anchored_skip: usize = 0;
+    let mut suffix_check: Option<SuffixCheck> = None;
+    let alt_req_plan: Option<AltPlan> = if !hints.is_empty()
+        && !mixed_or_multi
+        && !fold
+        && !hint_fold
+        && !opts.fixed
+        && opts.patterns.len() <= 1
+        && !opts.multiline
+        && !opts.null_data
+        && !opts.line_regexp
+        && !opts.crlf
+    {
+        pick_alt_req_plan(&parsed.required_literal_sets(), &hints)
+    } else {
+        None
+    };
+    let anchored_matcher: Option<heme_regex::Matcher> = if anchored_ok {
+        let hv = &hints[0][..];
+        let hlen = hv.len();
+        let no_top_alt = (q_scan_flags(q) & 1) == 0;
+        let mut plain_pref = q.len() > hlen && no_top_alt;
+        if plain_pref {
+            let mut k: usize = 0;
+            while k < hlen {
+                let qb = q.as_bytes()[k];
+                if qb != hv[k] || !is_plain_ascii_regex_byte(qb) {
+                    plain_pref = false;
+                    break;
+                }
+                k += 1;
+            }
+            if plain_pref {
+                let nx = q.as_bytes()[hlen];
+                if nx == b'?' || nx == b'*' || nx == b'+' || nx == b'{' || nx == b'|' {
+                    plain_pref = false;
+                }
+            }
+        }
+        let body_a = if plain_pref {
+            q[hlen..].to_string()
+        } else {
+            q.to_string()
+        };
+        let aq = format!("^(?:{body_a})");
+        let compiled: Option<heme_regex::Matcher> =
+            (|| -> Result<Option<heme_regex::Matcher>, heme_regex::Refused> {
+                Ok(Some(heme_regex::Matcher::from_parsed(
+                    &parse_engine(&aq, no_unicode)?,
+                    heme_regex::CompileOptions {
+                        budget: heme_regex::BudgetMode::Runtime,
+                        ..heme_regex::CompileOptions::default()
+                    },
+                )?))
+            })()
+            .unwrap_or(None);
+        match &compiled {
+            Some(am) => {
+                if am.is_anchored() && am.has_flat_dfa() {
+                    if plain_pref {
+                        anchored_skip = hlen;
+                        suffix_check = try_build_suffix_check(&body_a, no_unicode);
+                    }
+                    Some(am.clone())
+                } else {
+                    None
+                }
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+    Ok(Engine::Regex {
+        matcher,
+        ascii_matcher,
+        anchor,
+        lit_anchor,
+        hints,
+        hint_plan,
+        req_lits,
+        req_fold,
+        hint_fold,
+        slice,
+        fold,
+        has_lazy,
+        whole_buf_ok,
+        non_ascii_req,
+        dot_pair,
+        class_pair,
+        anchored_matcher,
+        anchored_skip,
+        suffix_check,
+        alt_req_plan,
+        min_one,
+    })
+}
+
+pub fn pattern_routes_to_pcre(pat: &str, engine: RegexEngine) -> bool {
+    match engine {
+        RegexEngine::Default => false,
+        RegexEngine::Auto => heme_regex::needs_pcre(pat),
+        RegexEngine::Pcre2 => heme_regex::pcre_only_semantics(pat),
+    }
+}
+
+pub fn any_routes_to_pcre(patterns: &[String], engine: RegexEngine) -> bool {
+    for p in patterns {
+        if pattern_routes_to_pcre(p, engine) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The first literal `\n` and `\r` (0x0D) `pat` spells, which line mode and `--crlf` refuse the way
+/// `rg` does. A fixed string is scanned as bytes; a parsed pattern asks its own tree, and the
+/// PCRE-only syntax `pkg/regex` refuses to parse falls back to its PCRE text scanner.
+pub fn pcre_breaks_line(
+    pat: &str,
+    fixed: bool,
+    engine: RegexEngine,
+) -> Result<(Option<usize>, Option<usize>), heme_regex::Refused> {
+    let plain = fixed || !needs_regex(pat);
+    if plain {
+        let nl = find_byte(pat.as_bytes(), 0, pat.len(), NL);
+        let cr = find_byte(pat.as_bytes(), 0, pat.len(), 13);
+        return Ok((
+            if nl < pat.len() { Some(nl) } else { None },
+            if cr < pat.len() { Some(cr) } else { None },
+        ));
+    }
+    if pattern_routes_to_pcre(pat, engine) {
+        return Ok((
+            heme_regex::pcre_literal_nl_at(pat),
+            heme_regex::pcre_literal_cr_at(pat),
+        ));
+    }
+    if matches!(engine, RegexEngine::Default) {
+        let info = heme_regex::analyze_runtime(pat)?;
+        return Ok((info.literal_newline_at, info.literal_cr_at));
+    }
+    let info = match heme_regex::analyze_runtime(pat) {
+        Ok(v) => v,
+        Err(heme_regex::Refused { .. }) => {
+            return Ok((
+                heme_regex::pcre_literal_nl_at(pat),
+                heme_regex::pcre_literal_cr_at(pat),
+            ));
+        }
+    };
+    Ok((info.literal_newline_at, info.literal_cr_at))
+}
+
+pub fn reject_pattern_newline(
+    pat: &str,
+    fixed: bool,
+    crlf: bool,
+    engine: RegexEngine,
+) -> Result<(), heme_regex::Refused> {
+    let (nl_at, cr_at) = pcre_breaks_line(pat, fixed, engine)?;
+    if let Some(at) = nl_at {
+        return Err(heme_regex::Refused {
+            from: at,
+            to: at + 1,
+            why: "the literal \"\\n\" is not allowed in a pattern".to_string(),
+        });
+    }
+    if crlf && let Some(at) = cr_at {
+        return Err(heme_regex::Refused {
+            from: at,
+            to: at + 1,
+            why: "the literal \"\\r\" is not allowed in a pattern".to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// The first byte `pat` spells as a literal NUL: raw bytes for a fixed string, else the span the
+/// parser remembered (a class of NUL alone is a literal, `[a\x00]` and `[\x00-\x01]` are not).
+pub fn pattern_nul_at(pat: &str, fixed: bool) -> Result<Option<usize>, heme_regex::Refused> {
+    if fixed || !needs_regex(pat) {
+        let at = find_byte(pat.as_bytes(), 0, pat.len(), 0);
+        return Ok(if at < pat.len() { Some(at) } else { None });
+    }
+    Ok(heme_regex::analyze_runtime(pat)?.literal_nul_at)
+}
+
+/// Refuses a pattern that names a NUL while NUL terminates every record (`--null-data`), the way
+/// `rg` refuses "the literal \"\\0\" is not allowed in a regex". A pattern `pkg/regex` refuses for
+/// another reason is left to the compiler's own fallback.
+pub fn reject_pattern_nul(patterns: &[String], opts: &Options) -> Result<(), heme_regex::Refused> {
+    for p in patterns {
+        let at_opt: Option<usize> = pattern_nul_at(p, opts.fixed).unwrap_or_default();
+        if let Some(at) = at_opt {
+            return Err(heme_regex::Refused {
+                from: at,
+                to: at + 1,
+                why: "the literal \"\\0\" is not allowed in a regex".to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+pub fn pcre_enabled(opts: &Options) -> bool {
+    matches!(opts.engine, RegexEngine::Pcre2) || matches!(opts.engine, RegexEngine::Auto)
+}
+
+/// Whether the query turns Unicode mode off (`--no-unicode` and its `--no-pcre2-unicode` alias
+/// both write `opts.no_unicode`). Literal fold needles, the default regex engine and PCRE2 all
+/// read this one fact, so a query can never be ASCII in one path and Unicode-folded in another.
+pub fn query_no_unicode(opts: &Options) -> bool {
+    opts.no_unicode
+}
+
+pub fn any_needs_pcre(patterns: &[String]) -> bool {
+    for p in patterns {
+        if heme_regex::needs_pcre(p) {
+            return true;
+        }
+    }
+    false
+}
+
+/// With implicit line anchors, only whole-haystack assertions remain AtStart/AtEnd.
+pub fn pattern_has_text_anchor(pat: &str, opts: &Options) -> bool {
+    if !(pat.contains("\\A") || pat.contains("\\z") || pat.contains("(?")) {
+        return false;
+    }
+    let Some(parsed) = parse_engine(&format!("(?m){pat}"), query_no_unicode(opts)).ok() else {
+        return false;
+    };
+    parsed.has_text_anchor()
+}
+
+pub fn has_text_anchor(opts: &Options) -> bool {
+    if opts.fixed {
+        return false;
+    }
+    if opts.patterns.is_empty() {
+        return pattern_has_text_anchor(&opts.query, opts);
+    }
+    for pat in &opts.patterns {
+        if pattern_has_text_anchor(pat, opts) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn auto_uses_pcre(pat: &str, opts: &Options) -> bool {
+    (!opts.fixed && heme_regex::needs_pcre(pat))
+        || (opts.null_data && pattern_nul_at(pat, opts.fixed).unwrap_or(None).is_some())
+}
+
+/// ripgrep's slow line search emits only context after `-m`. Use the selected dialect:
+/// even a literal compiled from a PCRE2 query follows that rule.
+pub fn opts_extends_after_matches(opts: &Options) -> bool {
+    opts.multiline || opts.multiline_requested || line_extends_after_matches(opts)
+}
+
+pub fn line_extends_after_matches(opts: &Options) -> bool {
+    if matches!(opts.engine, RegexEngine::Pcre2) {
+        return false;
+    }
+    if matches!(opts.engine, RegexEngine::Auto) {
+        if opts.patterns.is_empty() && auto_uses_pcre(&opts.query, opts) {
+            return false;
+        }
+        for pat in &opts.patterns {
+            if auto_uses_pcre(pat, opts) {
+                return false;
+            }
+        }
+    }
+    opts.null_data || !has_text_anchor(opts)
+}
+
+/// Whether `pat` contains an unescaped `^`, `$`, or `.` outside `[...]` character classes
+/// (which requires CRLF-aware line anchors / dot semantics under `-U --crlf`).
+pub fn pattern_has_crlf_meta(pat: &str) -> bool {
+    let mut cls_depth: usize = 0;
+    let mut cls_first = false;
+    let mut i: usize = 0;
+    while i < pat.len() {
+        let c = pat.as_bytes()[i];
+        if cls_depth > 0 {
+            if c == b'\\' && i + 1 < pat.len() {
+                i += 2;
+                cls_first = false;
+                continue;
+            }
+            if c == b']' && !cls_first {
+                cls_depth -= 1;
+                cls_first = false;
+                i += 1;
+                continue;
+            }
+            if c == b'[' && i + 1 < pat.len() {
+                let nb = pat.as_bytes()[i + 1];
+                if nb == b':' || nb == b'.' || nb == b'=' {
+                    let mut j = i + 2;
+                    while j + 1 < pat.len()
+                        && !(pat.as_bytes()[j] == nb && pat.as_bytes()[j + 1] == b']')
+                    {
+                        j += 1;
+                    }
+                    if j + 1 < pat.len() {
+                        i = j + 2;
+                        cls_first = false;
+                        continue;
+                    }
+                }
+                cls_depth += 1;
+                cls_first = true;
+                i += 1;
+                if i < pat.len() && pat.as_bytes()[i] == b'^' {
+                    i += 1;
+                }
+                continue;
+            }
+            cls_first = false;
+            i += 1;
+            continue;
+        }
+        if c == b'\\' {
+            i += if i + 1 < pat.len() { 2 } else { 1 };
+            continue;
+        }
+        if c == b'[' {
+            cls_depth = 1;
+            cls_first = true;
+            i += 1;
+            if i < pat.len() && pat.as_bytes()[i] == b'^' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == b'^' || c == b'$' || c == b'.' {
+            return true;
         }
         i += 1;
     }
     false
 }
 
-/// Whether a `-U` search can run as an ordinary line search.
-fn allows_line_mode(o: &Options) -> bool {
-    if o.engine == RegexEngine::Pcre2 || o.line_regexp {
+pub fn any_has_crlf_meta(patterns: &[String]) -> bool {
+    for p in patterns {
+        if pattern_has_crlf_meta(p) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `-U` (`opts.multiline`) with `patterns` cannot match `\n` (nor `\r` under `--crlf`)
+/// and uses no line/text boundary anchors, so `rg` runs its standard streaming line searcher.
+pub fn patterns_allow_line_mode(patterns: &[String], opts: &Options) -> bool {
+    if matches!(opts.engine, RegexEngine::Pcre2) || opts.line_regexp {
         return false;
     }
-    if o.fixed {
-        return !o
-            .patterns
-            .iter()
-            .any(|p| has_byte(p, NL) || (o.crlf && (p.is_empty() || has_byte(p, b'\r'))));
+    if opts.fixed {
+        for p in patterns {
+            if find_byte(p.as_bytes(), 0, p.len(), NL) < p.len() {
+                return false;
+            }
+            if opts.crlf && (p.is_empty() || find_byte(p.as_bytes(), 0, p.len(), 13) < p.len()) {
+                return false;
+            }
+        }
+        return true;
     }
-    if o.patterns.iter().any(|p| dialect::needs_pcre(p)) {
+    if any_needs_pcre(patterns) {
         return false;
     }
-    let body = if o.patterns.len() == 1 {
-        o.patterns[0].clone()
+    let prefix = if opts.multiline_dotall {
+        "(?ms)".to_string()
     } else {
-        combine(&o.patterns)
+        "(?m)".to_string()
     };
-    let flags = Flags {
-        icase: o.ignore_case,
-        multiline: true,
-        dotall: o.multiline_dotall,
-        ..Flags::new(true)
+    let body = if patterns.len() == 1 {
+        patterns[0].clone()
+    } else {
+        combine_regex(patterns)
     };
-    let Ok(mut tree) = parse::parse(&body, flags) else {
-        return false;
+    let full = if opts.ignore_case {
+        format!("(?i){prefix}{body}")
+    } else {
+        format!("{prefix}{body}")
     };
-    if o.crlf && o.patterns.iter().any(|p| has_crlf_meta(p)) {
-        match parse::parse_pcre(
-            &body,
-            Flags {
+    match heme_regex::parse_runtime(&full).ok() {
+        Some(parsed) => {
+            if !opts.crlf || !any_has_crlf_meta(patterns) {
+                return parsed.allows_line_mode(opts.crlf);
+            }
+            let popts = heme_regex::PcreOptions {
+                case_insensitive: opts.ignore_case,
+                multi_line: true,
+                dot_all: opts.multiline_dotall,
                 crlf: true,
-                ..flags
-            },
-        ) {
-            Ok(t) => tree = t,
-            Err(_) => return false,
+                need_captures: false,
+            };
+            match heme_regex::compile_pcre_with(&body, popts).ok() {
+                Some(pm) => pm.allows_line_mode(true),
+                None => false,
+            }
         }
+        None => false,
     }
-    tree.parts.iter().all(|p| match p {
-        Part::AtStart
-        | Part::AtEnd
-        | Part::LineStart(_)
-        | Part::LineEnd(_)
-        | Part::Not { .. }
-        | Part::EndTextOptNl(_)
-        | Part::StartSearch
-        | Part::Look { .. }
-        | Part::Backref { .. }
-        | Part::Grapheme { .. } => false,
-        Part::Sym(s) => {
-            let s = &tree.sets[*s];
-            !(s.contains(10) || (o.crlf && s.contains(13)))
+}
+
+pub fn multiline_can_use_line_mode(opts: &Options) -> bool {
+    if !opts.multiline {
+        return false;
+    }
+    if matches!(opts.mode, Mode::Files) {
+        return true;
+    }
+    if opts.patterns.is_empty() && !opts.pattern_files.is_empty() {
+        return true;
+    }
+    if !opts.patterns.is_empty() {
+        patterns_allow_line_mode(&opts.patterns[..], opts)
+    } else {
+        let one: Vec<String> = vec![opts.query.clone()];
+        patterns_allow_line_mode(&one[..], opts)
+    }
+}
+
+/// One answer for `-U`: when the pattern cannot cross a line, `rg` runs its standard streaming line
+/// searcher, so `multiline` is cleared once at the entry point and no later stage re-asks it.
+pub fn normalize_multiline(opts: &mut Options) {
+    // Records span newlines, but `-U` still determines how the `-m` tail is searched.
+    if opts.null_data {
+        if opts.multiline {
+            opts.multiline_requested = true;
+            // PCRE2 multiline counts individual matches even within a single record.
+            if matches!(opts.mode, Mode::Count) && !line_extends_after_matches(opts) {
+                opts.mode = Mode::CountMatches;
+            }
         }
-        _ => true,
+        opts.multiline = false;
+        opts.multiline_dotall = false;
+        return;
+    }
+    if opts.multiline && multiline_can_use_line_mode(opts) {
+        opts.multiline = false;
+        opts.multiline_dotall = false;
+    }
+}
+
+/// A full copy of `opts`: `Options` owns vectors and option strings, so copies are explicit.
+pub fn copy_options(opts: &Options) -> Options {
+    let mut o = Options::new();
+    o.mode = opts.mode;
+    o.json = opts.json;
+    o.hidden = opts.hidden;
+    o.no_ignore = opts.no_ignore;
+    o.no_ignore_vcs = opts.no_ignore_vcs;
+    o.no_ignore_parent = opts.no_ignore_parent;
+    o.no_require_git = opts.no_require_git;
+    o.follow = opts.follow;
+    o.vimgrep = opts.vimgrep;
+    o.stats = opts.stats;
+    o.passthru = opts.passthru;
+    o.crlf = opts.crlf;
+    o.ignore_case = opts.ignore_case;
+    o.fixed = opts.fixed;
+    o.no_messages = opts.no_messages;
+    o.quiet = opts.quiet;
+    o.invert = opts.invert;
+    o.word = opts.word;
+    o.line_regexp = opts.line_regexp;
+    o.only_matching = opts.only_matching;
+    o.text = opts.text;
+    o.binary = opts.binary;
+    o.search_zip = opts.search_zip;
+    o.encoding = opts.encoding;
+    o.cache = opts.cache;
+    o.mmap = opts.mmap;
+    o.walk_mmap = opts.walk_mmap;
+    o.multiline = opts.multiline;
+    o.multiline_requested = opts.multiline_requested;
+    o.multiline_dotall = opts.multiline_dotall;
+    o.engine = opts.engine;
+    o.include_zero = opts.include_zero;
+    o.max_columns_preview = opts.max_columns_preview;
+    o.trim = opts.trim;
+    o.with_filename = opts.with_filename;
+    o.line_number = opts.line_number;
+    o.heading = opts.heading;
+    o.null_sep = opts.null_sep;
+    o.column = opts.column;
+    o.byte_offset = opts.byte_offset;
+    o.explicit_filename = opts.explicit_filename;
+    o.explicit_line_number = opts.explicit_line_number;
+    o.explicit_heading = opts.explicit_heading;
+    o.explicit_column = opts.explicit_column;
+    o.implicit_root = opts.implicit_root;
+    o.pattern_from_positional = opts.pattern_from_positional;
+    o.sort_mode = opts.sort_mode;
+    o.buffer = opts.buffer;
+    o.color = opts.color;
+    o.before = opts.before;
+    o.after = opts.after;
+    o.threads = opts.threads;
+    o.limit = opts.limit;
+    o.max_depth = opts.max_depth;
+    o.max_filesize = opts.max_filesize;
+    o.max_columns = opts.max_columns;
+    o.case_mode = opts.case_mode;
+    o.field_sep = clone_field_sep(&opts.field_sep);
+    o.path_separator = opts.path_separator;
+    o.context_separator = opts.context_separator.as_ref().map(|s| s.to_string());
+    o.glob_case_insensitive = opts.glob_case_insensitive;
+    o.no_glob_case_insensitive = opts.no_glob_case_insensitive;
+    o.no_unicode = opts.no_unicode;
+    o.no_ignore_dot = opts.no_ignore_dot;
+    o.no_ignore_global = opts.no_ignore_global;
+    o.no_ignore_exclude = opts.no_ignore_exclude;
+    o.no_ignore_files = opts.no_ignore_files;
+    o.ignore_file_case_insensitive = opts.ignore_file_case_insensitive;
+    o.one_file_system = opts.one_file_system;
+    o.null_data = opts.null_data;
+    o.hyperlink = opts.hyperlink;
+    o.field_context_sep = clone_field_sep(&opts.field_context_sep);
+    o.query = opts.query.clone();
+    o.replace = opts.replace.as_ref().map(|t| t.to_string());
+    let mut pats = Vec::with_capacity(opts.patterns.len());
+    for p in &opts.patterns {
+        pats.push(p.to_string());
+    }
+    o.patterns = pats;
+    let mut pfs = Vec::with_capacity(opts.pattern_files.len());
+    for pf in &opts.pattern_files {
+        pfs.push(pf.to_string());
+    }
+    o.pattern_files = pfs;
+    o.raw_pattern_files = opts.raw_pattern_files.clone();
+    // The walk filters travel with the copy: a time sort collects through `--files` mode, so
+    // positive `-g`, `-t`, `--ignore-file`, `--colors` and the roots must all survive it.
+    o.globs = clone_globs(&opts.globs);
+    o.types = clone_type_filter(&opts.types);
+    o.ignore_files = opts.ignore_files.clone();
+    o.raw_ignore_files = opts.raw_ignore_files.clone();
+    o.colors = opts.colors;
+    o.roots = opts.roots.clone();
+    o
+}
+
+pub fn compile_pcre_engine_with_fold(
+    raw: &str,
+    fold: bool,
+    opts: &Options,
+) -> Result<Engine, heme_regex::Refused> {
+    let mut shaped = if opts.word {
+        format!("(?<!\\w)(?:{raw})(?!\\w)")
+    } else {
+        raw.to_string()
+    };
+    // `--no-unicode` (and its `--no-pcre2-unicode` alias) scopes the whole PCRE2 pattern,
+    // word boundaries included, to ASCII.
+    if opts.no_unicode {
+        shaped = format!("(?-u){shaped}");
+    }
+    let popts = heme_regex::PcreOptions {
+        case_insensitive: fold,
+        multi_line: opts.multiline || opts.crlf,
+        dot_all: opts.multiline && opts.multiline_dotall,
+        crlf: opts.crlf,
+        need_captures: opts.replace.is_some(),
+    };
+    let matcher = heme_regex::compile_pcre_with(&shaped, popts)?;
+    Ok(Engine::Pcre { matcher, fold })
+}
+
+pub fn compile_pcre_engine(raw: &str, opts: &Options) -> Result<Engine, heme_regex::Refused> {
+    compile_pcre_engine_with_fold(raw, opts.ignore_case, opts)
+}
+
+/// Compiles `q` through `Engine.Regex`, falling back to `PcreMatcher` whenever `q` is valid in
+/// the active dialect (`allow_pcre`, `opts.fixed`, or `regex.parse_runtime(q)` passes) and only
+/// exceeded `PAT_CLASSES = 64` or `Pike`'s 16,384-op table budget.
+pub fn compile_regex_or_fallback(
+    q: &str,
+    pcre_pat: &str,
+    fold: bool,
+    opts: &Options,
+) -> Result<Engine, heme_regex::Refused> {
+    Ok(match compile_regex_engine(q, fold, opts.word, opts) {
+        Ok(v) => v,
+        Err(heme_regex::Refused { from, to, why }) => {
+            if !opts.fixed && !pcre_enabled(opts) {
+                let _ = match parse_engine(q, query_no_unicode(opts)) {
+                    Ok(v) => v,
+                    Err(heme_regex::Refused {
+                        from: sf,
+                        to: st,
+                        why: sw,
+                    }) => {
+                        return Err(heme_regex::Refused {
+                            from: sf,
+                            to: st,
+                            why: sw,
+                        });
+                    }
+                };
+            }
+            let _ = (from, to, why);
+            compile_pcre_engine_with_fold(pcre_pat, fold, opts)?
+        }
     })
 }
 
-/// Settles `-U` once, after the engine is built: a pattern that cannot cross a line runs as a line
-/// search, and `--null-data` records replace it.
-pub fn normalize_multiline(o: &mut Options) {
-    if !o.multiline {
-        return;
+pub fn compile_multiline_patterns(
+    patterns: &[String],
+    opts: &Options,
+) -> Result<Engine, heme_regex::Refused> {
+    // `--null-data` searches each NUL-terminated record as its own haystack, so `(?m)` anchors must
+    // apply to the record's inner newlines even when a pattern cannot itself cross one.
+    if !opts.null_data && patterns_allow_line_mode(patterns, opts) {
+        return compile_line_patterns(patterns, &opts_without_multiline(opts), false);
     }
-    if o.null_data {
-        o.multiline_requested = true;
-        if o.mode == Mode::Count && !line_extends_after_matches(o) {
-            o.mode = Mode::CountMatches;
+    let allow_pcre = pcre_enabled(opts);
+    if (!opts.fixed && any_routes_to_pcre(patterns, opts.engine))
+        || (matches!(opts.engine, RegexEngine::Pcre2) && opts.word)
+    {
+        let pat = assemble_patterns(patterns, opts.line_regexp, opts.fixed);
+        return compile_pcre_engine(&pat, opts);
+    }
+    // `--null-data` makes NUL the record terminator, so a pattern naming it can never match a
+    // record: only rg's default engine refuses it. PCRE2 keeps its own byte patterns, and
+    // `--auto-hybrid-regex` hands the pattern to PCRE2 instead of refusing it.
+    if opts.null_data && matches!(opts.engine, RegexEngine::Default) {
+        reject_pattern_nul(patterns, opts)?;
+    }
+    if opts.fixed
+        && patterns.len() == 1
+        && !patterns[0].is_empty()
+        && !opts.word
+        && !opts.line_regexp
+        && opts.replace.is_none()
+    {
+        return Ok(make_literal_engine(
+            patterns[0].as_bytes().to_vec(),
+            opts.ignore_case,
+            query_no_unicode(opts),
+        ));
+    }
+    let body = assemble_patterns(patterns, opts.line_regexp, opts.fixed);
+    if opts.crlf && (opts.line_regexp || (!opts.fixed && pattern_has_crlf_meta(&body))) {
+        if !opts.fixed && !allow_pcre {
+            let _ = parse_engine(&body, query_no_unicode(opts))?;
         }
-    } else if !(o.mode == Mode::Files || o.patterns.is_empty() || allows_line_mode(o)) {
-        return;
+        return compile_pcre_engine(&body, opts);
     }
+    let prefix = if opts.multiline_dotall {
+        "(?ms)".to_string()
+    } else {
+        "(?m)".to_string()
+    };
+    let q = format!("{prefix}{body}");
+    compile_regex_or_fallback(&q, &body, opts.ignore_case, opts)
+}
+
+pub fn compile_ascii_matcher(
+    text: &str,
+    word: bool,
+    has_lazy: bool,
+) -> Result<heme_regex::Matcher, heme_regex::Refused> {
+    if word {
+        heme_regex::Matcher::compile_with_unicode(
+            text,
+            &heme_regex::ascii(),
+            heme_regex::CompileOptions {
+                word: true,
+                budget: heme_regex::BudgetMode::Runtime,
+                ..heme_regex::CompileOptions::default()
+            },
+        )
+    } else if has_lazy {
+        let mut ap = heme_regex::parse_runtime_with_unicode(text, &heme_regex::ascii())?;
+        ap.clear_lazy();
+        heme_regex::Matcher::from_parsed(
+            &ap,
+            heme_regex::CompileOptions {
+                budget: heme_regex::BudgetMode::Runtime,
+                ..heme_regex::CompileOptions::default()
+            },
+        )
+    } else {
+        heme_regex::Matcher::compile_with_unicode(
+            text,
+            &heme_regex::ascii(),
+            heme_regex::CompileOptions {
+                budget: heme_regex::BudgetMode::Runtime,
+                ..heme_regex::CompileOptions::default()
+            },
+        )
+    }
+}
+
+pub fn assemble_patterns(patterns: &[String], line_regexp: bool, fixed: bool) -> String {
+    if line_regexp {
+        wrap_line_regexp(patterns, fixed)
+    } else if fixed {
+        let mut esc = Vec::with_capacity(patterns.len());
+        for p in patterns {
+            esc.push(escape_regex(p));
+        }
+        if esc.len() == 1 {
+            esc[0].clone()
+        } else {
+            combine_regex(&esc[..])
+        }
+    } else if patterns.len() == 1 {
+        patterns[0].clone()
+    } else {
+        combine_regex(patterns)
+    }
+}
+
+pub fn compile_patterns(
+    patterns: &[String],
+    opts: &Options,
+) -> Result<Engine, heme_regex::Refused> {
+    if opts.multiline {
+        return compile_multiline_patterns(patterns, opts);
+    }
+    compile_line_patterns(patterns, opts, true)
+}
+
+pub fn compile_line_patterns(
+    patterns: &[String],
+    opts: &Options,
+    check_nl: bool,
+) -> Result<Engine, heme_regex::Refused> {
+    let allow_pcre = pcre_enabled(opts);
+    if check_nl && !opts.null_data {
+        for p in patterns {
+            reject_pattern_newline(p, opts.fixed, opts.crlf, opts.engine)?;
+        }
+    }
+    if (!opts.fixed && any_routes_to_pcre(patterns, opts.engine))
+        || (matches!(opts.engine, RegexEngine::Pcre2) && opts.word)
+    {
+        let pat = assemble_patterns(patterns, opts.line_regexp, opts.fixed);
+        return compile_pcre_engine(&pat, opts);
+    }
+    // The line-shaped searcher reaches `--null-data` records too, so the literal-NUL refusal
+    // runs here as well (PCRE2 and `--auto-hybrid-regex` keep their own byte patterns).
+    if opts.null_data && matches!(opts.engine, RegexEngine::Default) {
+        reject_pattern_nul(patterns, opts)?;
+    }
+    if opts.crlf && (opts.line_regexp || (!opts.fixed && any_has_crlf_meta(patterns))) {
+        if !opts.fixed && !allow_pcre {
+            for p in patterns {
+                let _ = parse_engine(p, query_no_unicode(opts))?;
+            }
+        }
+        let pat = assemble_patterns(patterns, opts.line_regexp, opts.fixed);
+        return compile_pcre_engine(&pat, opts);
+    }
+    if opts.line_regexp {
+        let pat = wrap_line_regexp(patterns, opts.fixed);
+        return compile_regex_or_fallback(&pat, &pat, opts.ignore_case, opts);
+    }
+    if patterns.len() == 1 {
+        let raw_q = &patterns[0];
+        if raw_q.is_empty() && opts.word {
+            return compile_regex_engine("", opts.ignore_case, true, opts);
+        }
+        let byte_word = opts.word && query_no_unicode(opts);
+        if (opts.fixed || !needs_regex(raw_q)) && !byte_word {
+            return Ok(make_literal_engine(
+                raw_q.as_bytes().to_vec(),
+                opts.ignore_case,
+                query_no_unicode(opts),
+            ));
+        }
+        if opts.fixed {
+            // `-F` under byte-mode `-w` still reaches here, so skip inline `(?i)` hoisting and
+            // literal-alternation rewriting: escape the literal before the regex engine sees it
+            // so `a.b` stays three bytes, `a[0` compiles instead of exiting 2, and `(?i)ABC`
+            // stays case-sensitive unless `-i` is set.
+            let esc_q = escape_regex(raw_q);
+            return compile_regex_or_fallback(&esc_q, &esc_q, opts.ignore_case, opts);
+        }
+        let hoist = raw_q.len() > 4 && raw_q.starts_with("(?i)");
+        let q = if hoist {
+            raw_q[4..].to_string()
+        } else {
+            raw_q.to_string()
+        };
+        let fold = opts.ignore_case || hoist;
+        if opts.replace.is_none() {
+            let (ilo, ihi) = strip_outer_parens_range(&q);
+            let inner = &q[ilo..ihi];
+            let hoist_in = inner.len() > 4 && inner.starts_with("(?i)");
+            let cand_q = if hoist_in {
+                q[ilo + 4..ihi].to_string()
+            } else {
+                q[ilo..ihi].to_string()
+            };
+            let cand_fold = fold || hoist_in;
+            if alternatives_literal(&cand_q) && !byte_word {
+                // The tree splits `a|b|c` into its arms; a plain list always parses, and a refusal
+                // only falls back to the regex engine below.
+                let alts = (|| -> Result<Vec<String>, heme_regex::Refused> {
+                    Ok(heme_regex::analyze_runtime(&cand_q)?.literal_alts)
+                })()
+                .unwrap_or_default();
+                let mut needles = Vec::with_capacity(alts.len());
+                for a in &alts {
+                    needles.push(a.as_bytes().to_vec());
+                }
+                if needles.len() == 1 && !any_has_nl(&needles) {
+                    return Ok(make_literal_engine(
+                        needles[0].clone(),
+                        cand_fold,
+                        query_no_unicode(opts),
+                    ));
+                }
+                if needles.len() >= 2 && needles.len() <= 512 && !any_has_nl(&needles) {
+                    return Ok(make_literals_engine(
+                        &needles,
+                        cand_fold,
+                        false,
+                        query_no_unicode(opts),
+                    ));
+                }
+            }
+        }
+        let pat = q.clone();
+        return compile_regex_or_fallback(&pat, &pat, fold, opts);
+    }
+    let all_literal = opts.fixed
+        || ('scan: {
+            for p in patterns {
+                if needs_regex(p) {
+                    break 'scan false;
+                }
+            }
+            true
+        });
+    let any_empty = 'scan2: {
+        for p in patterns {
+            if p.is_empty() {
+                break 'scan2 true;
+            }
+        }
+        false
+    };
+    // Under `--null-data` a literal newline is a legal record byte, but the multi-literal scanner
+    // searches a record line by line; such patterns keep the escaped-regex path that walks the
+    // whole record.
+    let record_newline = opts.null_data
+        && ('scan3: {
+            for p in patterns {
+                if p.contains("\n") {
+                    break 'scan3 true;
+                }
+            }
+            false
+        });
+    let byte_word = opts.word && query_no_unicode(opts);
+    if all_literal && !record_newline && !(opts.word && any_empty) && !byte_word {
+        if opts.replace.is_some() {
+            let mut esc = Vec::with_capacity(patterns.len());
+            for p in patterns {
+                esc.push(if opts.fixed {
+                    escape_regex(p)
+                } else {
+                    p.to_string()
+                });
+            }
+            let comb_esc = combine_regex(&esc[..]);
+            let reg_opt: Option<Engine> = (|| -> Result<Option<Engine>, heme_regex::Refused> {
+                Ok(Some(compile_regex_or_fallback(
+                    &comb_esc,
+                    &comb_esc,
+                    opts.ignore_case,
+                    opts,
+                )?))
+            })()
+            .unwrap_or(None);
+            if let Some(reg) = &reg_opt {
+                return Ok(reg.clone());
+            }
+        }
+        let mut needles: Vec<Vec<u8>> = Vec::new();
+        let has_empty = 'scan4: {
+            for p in patterns {
+                if p.is_empty() {
+                    break 'scan4 true;
+                } else {
+                    let b = p.as_bytes().to_vec();
+                    if find_byte(&b[..], 0, b.len(), NL) == b.len() {
+                        needles.push(b);
+                    }
+                }
+            }
+            false
+        };
+        if !has_empty && needles.len() == 1 {
+            return Ok(make_literal_engine(
+                needles[0].clone(),
+                opts.ignore_case,
+                query_no_unicode(opts),
+            ));
+        }
+        return Ok(make_literals_engine(
+            &needles,
+            opts.ignore_case,
+            has_empty,
+            query_no_unicode(opts),
+        ));
+    }
+    if opts.fixed {
+        let mut esc = Vec::with_capacity(patterns.len());
+        for p in patterns {
+            esc.push(escape_regex(p));
+        }
+        let comb_fix = combine_regex(&esc[..]);
+        return compile_regex_or_fallback(&comb_fix, &comb_fix, opts.ignore_case, opts);
+    }
+    let comb = combine_regex(patterns);
+    compile_regex_or_fallback(&comb, &comb, opts.ignore_case, opts)
+}
+
+pub fn opts_without_multiline(opts: &Options) -> Options {
+    let mut o = copy_options(opts);
     o.multiline = false;
     o.multiline_dotall = false;
+    o
 }
 
-/// Wraps the tree in half word boundaries, which is what `-w` means.
-fn wrap_word(t: &mut Tree, unicode: bool) {
-    let word = if unicode {
-        crate::regex::sets::class(r"\w").unwrap_or_default()
-    } else {
-        crate::regex::sets::ascii_word()
-    };
-    t.sets.push(word);
-    let set = t.sets.len() - 1;
-    let mut push = |p| {
-        t.parts.push(p);
-        t.parts.len() - 1
-    };
-    let bound = |kind| Part::WordBound { set, unicode, kind };
-    let (a, b) = (push(bound(Bound::StartHalf)), push(bound(Bound::EndHalf)));
-    t.root = push(Part::Series(vec![a, t.root, b]));
-}
-
-/// A tree matching any of `needles` literally, in order of preference.
-fn literal_tree(needles: &[&str], fold: bool, unicode: bool) -> Tree {
-    let mut t = Tree {
-        root: 0,
-        parts: vec![],
-        sets: vec![],
-        captures: 0,
-        names: HashMap::new(),
-        has_upper: false,
-        newline_at: None,
-        cr_at: None,
-        nul_at: None,
-        group_bodies: vec![],
-        look_top_alts: vec![],
-        unicode_at_end: unicode,
-    };
-    let mut syms: HashMap<char, usize> = HashMap::new();
-    let mut arms = vec![];
-    for n in needles {
-        let mut kids = vec![];
-        for c in n.chars() {
-            let id = *syms.entry(c).or_insert_with(|| {
-                let s = Set::one(c as u32);
-                t.sets.push(match (fold, unicode) {
-                    (false, _) => s,
-                    (true, true) => s.fold_unicode(),
-                    (true, false) => s.fold_ascii(),
-                });
-                t.parts.push(Part::Sym(t.sets.len() - 1));
-                t.parts.len() - 1
-            });
-            kids.push(id);
-        }
-        t.parts.push(Part::Series(kids));
-        arms.push(t.parts.len() - 1);
+/// The patterns the engine compiles. Under `--null-data` every record is searched as its own
+/// haystack, so `^`/`$`/`-x` anchor at the record's edges through single-line mode (the default),
+/// and an explicit pattern `\n` still matches inside it. An explicit `-U`/`--multiline-dotall`
+/// is left alone, so it compiles the multi-line engine it asks for.
+pub fn engine_opts(opts: &Options) -> Options {
+    if !opts.null_data {
+        return copy_options(opts);
     }
-    t.root = if arms.len() == 1 {
-        arms[0]
-    } else {
-        t.parts.push(Part::Choice(arms));
-        t.parts.len() - 1
-    };
-    t
+    let mut o = copy_options(opts);
+    // The record is the haystack: `multiline` stays whatever the user asked for, so `-U` still
+    // crosses the record's newlines (`^` after one, `.` over one with `--multiline-dotall`). The
+    // record-at-a-time searcher itself does not depend on it: `normalize_multiline` settles that
+    // after the engine is built.
+    o.multiline = opts.multiline || opts.multiline_requested;
+    o.crlf = false;
+    o
 }
 
 impl Engine {
-    pub fn new(opts: &Options) -> Res<Engine> {
-        if opts.mode == Mode::Files || opts.patterns.is_empty() {
-            return Ok(Engine {
-                kind: Kind::Literals,
-                m: Matcher::Nothing,
-                has_empty: false,
-                hay: Haystack::Lines,
-                names: HashMap::new(),
+    pub fn new(opts: &Options) -> Result<Engine, heme_regex::Refused> {
+        if matches!(opts.mode, Mode::Files) {
+            return Ok(Engine::Literal {
+                needle: Vec::new(),
+                fold: false,
+                fold_needle: None,
+                probe: None,
+                has_nl: false,
             });
         }
-        let mut o = opts.clone();
-        if o.null_data {
-            o.multiline |= o.multiline_requested;
-            o.crlf = false;
+        let o = engine_opts(opts);
+        // `--no-unicode -w` stays on the default engine: `Matcher.compile(..., unicode: false, word: true, budget: .Runtime)` wraps the
+        // pattern in ASCII boundaries and keeps `\xff` a raw byte, where PCRE2 would judge the input
+        // as UTF-8 (rg searches bytes here).
+        if o.patterns.is_empty() && !o.pattern_files.is_empty() {
+            return Ok(make_literals_engine(
+                &Vec::new(),
+                o.ignore_case,
+                false,
+                query_no_unicode(&o),
+            ));
         }
-        if !o.multiline {
-            return compile_lines(&o, true);
-        }
-        if !o.null_data && allows_line_mode(&o) {
-            o.multiline = false;
-            o.multiline_dotall = false;
-            return compile_lines(&o, false);
-        }
-        compile_multiline(&o)
-    }
-
-    fn from_tree(mut t: Tree, kind: Kind, text_len: usize, o: &Options) -> Res<Engine> {
-        let hay = if o.multiline || o.null_data {
-            Haystack::Whole
+        if !o.patterns.is_empty() {
+            compile_patterns(&o.patterns[..], &o)
         } else {
-            Haystack::Lines
-        };
-        if o.word && kind != Kind::Pcre {
-            wrap_word(&mut t, !o.no_unicode);
-        }
-        let m = match (kind != Kind::Pcre).then(|| Dfa::new(&t, hay)).flatten() {
-            Some(d) => Matcher::Dfa(d),
-            None => Matcher::Back(Box::new(Backtrack::new(&t, text_len)?)),
-        };
-        Ok(Engine {
-            kind,
-            m,
-            has_empty: false,
-            hay,
-            names: t.names,
-        })
-    }
-
-    fn literals(needles: &[&str], has_empty: bool, single: bool, o: &Options) -> Res<Engine> {
-        let kind = if single {
-            Kind::Literal
-        } else {
-            Kind::Literals
-        };
-        if needles.is_empty() {
-            return Ok(Engine {
-                kind,
-                m: Matcher::Nothing,
-                has_empty: has_empty && !o.word,
-                hay: if o.null_data {
-                    Haystack::Whole
-                } else {
-                    Haystack::Lines
-                },
-                names: HashMap::new(),
-            });
-        }
-        let t = literal_tree(needles, o.ignore_case, !o.no_unicode);
-        let mut e = Engine::from_tree(t, kind, 0, o)?;
-        e.has_empty = has_empty && !o.word;
-        Ok(e)
-    }
-
-    fn regex(q: &str, fold: bool, o: &Options, pcre_src: &str) -> Res<Engine> {
-        // Offsets in refusals index `q`, so folding is a starting flag rather than a prefix.
-        let flags = Flags {
-            icase: fold,
-            multiline: o.multiline,
-            dotall: o.multiline && o.multiline_dotall,
-            ..Flags::new(!o.no_unicode)
-        };
-        match parse::parse(q, flags) {
-            Ok(t) => Engine::from_tree(t, Kind::Regex, q.len(), o),
-            Err(e) if o.engine == RegexEngine::Default && !o.fixed => Err(e),
-            Err(_) => Engine::pcre(pcre_src, fold, o),
+            let one: Vec<String> = vec![o.query.clone()];
+            compile_patterns(&one[..], &o)
         }
     }
-
-    fn pcre(raw: &str, fold: bool, o: &Options) -> Res<Engine> {
-        let mut shaped = if o.word {
-            format!("(?<!\\w)(?:{raw})(?!\\w)")
-        } else {
-            raw.to_string()
-        };
-        if o.no_unicode {
-            shaped = format!("(?-u){shaped}");
-        }
-        let flags = Flags {
-            icase: fold,
-            multiline: o.multiline || o.crlf,
-            dotall: o.multiline && o.multiline_dotall,
-            crlf: o.crlf,
-            ..Flags::new(true)
-        };
-        let t = parse::parse_pcre(&shaped, flags)?;
-        Engine::from_tree(t, Kind::Pcre, shaped.len(), o)
-    }
-
-    /// Every match span in `hay`, with ripgrep's rule for empty matches: one that touches the end
-    /// of the previous match is dropped, and the search resumes one byte later.
-    pub fn spans(&self, hay: &[u8]) -> Result<Vec<Span>, LimitExceeded> {
-        let mut out = vec![];
-        self.each_span(hay, |s| out.push(s), |_| {})?;
-        Ok(out)
-    }
-
-    /// Calls `found` for each match and `touching` for each empty match dropped because it touches
-    /// the end of the previous one.
-    pub fn each_span(
-        &self,
-        hay: &[u8],
-        mut found: impl FnMut(Span),
-        mut touching: impl FnMut(usize),
-    ) -> Result<(), LimitExceeded> {
-        let mut at = 0;
-        let mut last_end = None;
-        while at <= hay.len() {
-            let Some((lo, hi)) = self.find(hay, at)? else {
-                break;
-            };
-            if lo == hi && last_end == Some(lo) {
-                touching(lo);
-                at += 1;
-                continue;
-            }
-            found((lo, hi));
-            if lo < hi {
-                last_end = Some(hi);
-                at = if hi > at { hi } else { at + 1 };
-            } else {
-                at = hi.max(at) + 1;
-            }
-        }
-        Ok(())
-    }
-
-    /// Whether the pattern can match the empty string at `at`; unknown for the backtracker.
-    pub fn matches_empty_at(&self, hay: &[u8], at: usize) -> bool {
-        matches!(&self.m, Matcher::Dfa(d) if d.matches_empty_at(hay, at))
-    }
-
-    /// The leftmost match at or after `at`.
-    pub fn find(&self, hay: &[u8], at: usize) -> Result<Option<Span>, LimitExceeded> {
-        let found = match &self.m {
-            Matcher::Nothing => None,
-            Matcher::Dfa(d) => d.find(hay, at),
-            Matcher::Back(b) => b.find(hay, at)?.map(|(lo, hi)| (lo, hi.max(lo))),
-        };
-        if self.has_empty && found.is_none_or(|(lo, _)| lo > at) {
-            return Ok((at <= hay.len()).then_some((at, at)));
-        }
-        Ok(found)
-    }
-
-    fn is_match(&self, hay: &[u8]) -> Result<bool, LimitExceeded> {
-        Ok(self.has_empty
-            || match &self.m {
-                Matcher::Nothing => false,
-                Matcher::Dfa(d) => d.find_end(hay, 0).is_some(),
-                Matcher::Back(b) => b.find(hay, 0)?.is_some(),
-            })
-    }
-
-    /// The next line at or after `at` (a line start) with a match: its start, text end and end.
-    pub fn next_line(
-        &self,
-        data: &[u8],
-        mut at: usize,
-        crlf: bool,
-    ) -> Result<Option<(usize, usize, usize)>, LimitExceeded> {
-        // `--crlf` hides the final `\r` from everything but plain literals, so a candidate still has
-        // to be checked on its line.
-        let trim = crlf && (self.has_empty || matches!(self.kind, Kind::Regex | Kind::Pcre));
-        while at < data.len() {
-            let mut start = at;
-            let mut exact = false;
-            if !self.has_empty {
-                match &self.m {
-                    Matcher::Nothing => return Ok(None),
-                    Matcher::Dfa(d) if self.hay == Haystack::Lines => {
-                        let Some(end) = d.find_end(data, at) else {
-                            return Ok(None);
-                        };
-                        // A match ends on the line it starts on.
-                        start = line_begin(data, end).max(at);
-                        if start >= data.len() {
-                            return Ok(None);
-                        }
-                        exact = !trim;
-                    }
-                    Matcher::Back(b) => {
-                        if let Some(lit) = b.required().filter(|l| !l.needle().contains(&NL)) {
-                            let Some(k) = lit.find(&data[at..]) else {
-                                return Ok(None);
-                            };
-                            start = line_begin(data, at + k);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            let nl = memchr(NL, &data[start..]).map_or(data.len(), |k| start + k);
-            let full_end = (nl + 1).min(data.len());
-            let text_end = text_end(data, start, nl, trim);
-            if exact || self.is_match(&data[start..text_end])? {
-                return Ok(Some((start, text_end, full_end)));
-            }
-            at = full_end;
-        }
-        Ok(None)
-    }
-
-    /// Spans printed for one matching line. An empty match at the end of an unterminated last line
-    /// is dropped, although the line still counts as matching.
-    pub fn line_spans(&self, body: &[u8], has_nl: bool) -> Result<Vec<Span>, LimitExceeded> {
-        let mut spans = self.spans(body)?;
-        let end = (body.len(), body.len());
-        let keep = has_nl || (self.kind == Kind::Pcre && body.is_empty());
-        if !keep && spans.last() == Some(&end) {
-            spans.pop();
-        }
-        Ok(spans)
-    }
-
-    /// Scans whole lines of `data`, stopping after `limit` matching lines.
-    pub fn scan(
-        &self,
-        data: &[u8],
-        limit: Option<u64>,
-        want_spans: bool,
-        crlf: bool,
-    ) -> Result<Vec<LineMatch>, LimitExceeded> {
-        let mut out = vec![];
-        let (mut at, mut number, mut counted) = (0, 1, 0);
-        while limit.is_none_or(|n| (out.len() as u64) < n) {
-            let Some((start, text_end, full_end)) = self.next_line(data, at, crlf)? else {
-                break;
-            };
-            number += count_byte(NL, &data[counted..start]);
-            counted = start;
-            let spans = if want_spans {
-                let has_nl = data[full_end - 1] == NL;
-                self.line_spans(&data[start..text_end], has_nl)?
-            } else {
-                vec![]
-            };
-            out.push(LineMatch {
-                number,
-                start,
-                full_end,
-                spans,
-            });
-            at = full_end;
-        }
-        Ok(out)
-    }
-
-    /// Counts matching lines without collecting them.
-    pub fn count(&self, data: &[u8], limit: Option<u64>, crlf: bool) -> Result<u64, LimitExceeded> {
-        let (mut n, mut at) = (0, 0);
-        while limit.is_none_or(|l| n < l) {
-            let Some((_, _, end)) = self.next_line(data, at, crlf)? else {
-                break;
-            };
-            n += 1;
-            at = end;
-        }
-        Ok(n)
-    }
-
-    fn captures_at(&self, hay: &[u8], at: usize) -> Option<Vec<Option<Span>>> {
-        match &self.m {
-            Matcher::Nothing => None,
-            Matcher::Dfa(d) => d.captures(hay, at),
-            // A match limit here follows a successful match, so the groups are just left empty.
-            Matcher::Back(b) => b.captures(hay, at).ok().flatten(),
-        }
-    }
-
-    fn captures_for(&self, hay: &[u8], span: Span) -> Option<Vec<Option<Span>>> {
-        let same = |c: &Vec<Option<Span>>| c[0].is_some_and(|(lo, hi)| (lo, hi.max(lo)) == span);
-        if let Some(c) = self.captures_at(hay, span.0).filter(same) {
-            return Some(c);
-        }
-        // After `\K` the reported start is past the real one, so replay from the beginning.
-        let mut at = 0;
-        while at <= span.0 {
-            let c = self.captures_at(hay, at)?;
-            if same(&c) {
-                return Some(c);
-            }
-            let (lo, hi) = c[0]?;
-            at = if hi > at && hi > lo { hi } else { at + 1 };
-        }
-        None
-    }
-
-    /// Appends the `-r` template `tpl` expanded for the match `span` of `hay`.
-    pub fn expand(&self, tpl: &str, hay: &[u8], span: Span, out: &mut Vec<u8>) {
-        let mut caps: Option<Option<Vec<Option<Span>>>> = None;
-        let mut push = |key: &str, out: &mut Vec<u8>| {
-            let idx = if key.bytes().all(|b| b.is_ascii_digit()) {
-                key.parse::<usize>().ok()
-            } else {
-                self.names.get(key).copied()
-            };
-            match idx {
-                // A span can include a record's final newline, which `hay` then lacks.
-                Some(0) => out.extend_from_slice(hay.get(span.0..span.1).unwrap_or_default()),
-                Some(i) => {
-                    let caps = caps.get_or_insert_with(|| self.captures_for(hay, span));
-                    if let Some(Some((lo, hi))) = caps.as_ref().and_then(|c| c.get(i)) {
-                        out.extend_from_slice(&hay[*lo..*hi]);
-                    }
-                }
-                None => {}
-            }
-        };
-        let is_ident = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
-        let mut rest = tpl;
-        while let Some(k) = rest.find('$') {
-            out.extend_from_slice(&rest.as_bytes()[..k]);
-            rest = &rest[k + 1..];
-            let ident = |s: &str| s.bytes().take_while(is_ident).count();
-            if let Some(r) = rest.strip_prefix('$') {
-                out.push(b'$');
-                rest = r;
-                continue;
-            }
-            if let Some(r) = rest.strip_prefix('{') {
-                let n = ident(r);
-                if n > 0 && r[n..].starts_with('}') {
-                    push(&r[..n], out);
-                    rest = &r[n + 1..];
-                    continue;
-                }
-            }
-            let n = ident(rest);
-            if n > 0 {
-                push(&rest[..n], out);
-                rest = &rest[n..];
-            } else {
-                out.push(b'$');
-            }
-        }
-        out.extend_from_slice(rest.as_bytes());
-    }
-}
-
-fn compile_lines(o: &Options, check_nl: bool) -> Res<Engine> {
-    let pats = &o.patterns;
-    if check_nl && !o.null_data {
-        for p in pats {
-            reject_newline(p, o)?;
-        }
-    }
-    let pcre2 = o.engine == RegexEngine::Pcre2;
-    if (!o.fixed && pats.iter().any(|p| routes_to_pcre(p, o.engine))) || (pcre2 && o.word) {
-        return Engine::pcre(&assemble(pats, o), o.ignore_case, o);
-    }
-    if o.null_data && o.engine == RegexEngine::Default {
-        reject_nul(pats, o)?;
-    }
-    if o.crlf && (o.line_regexp || (!o.fixed && pats.iter().any(|p| has_crlf_meta(p)))) {
-        if !o.fixed && o.engine == RegexEngine::Default {
-            for p in pats {
-                parse_default(p, o)?;
-            }
-        }
-        return Engine::pcre(&assemble(pats, o), o.ignore_case, o);
-    }
-    if o.line_regexp {
-        let q = assemble(pats, o);
-        return Engine::regex(&q, o.ignore_case, o, &q);
-    }
-    let byte_word = o.word && o.no_unicode;
-    if let [raw] = &pats[..] {
-        if raw.is_empty() && o.word {
-            return Engine::regex("", o.ignore_case, o, "");
-        }
-        if (o.fixed || !needs_regex(raw)) && !byte_word {
-            let needles: &[&str] = if raw.is_empty() { &[] } else { &[raw] };
-            return Engine::literals(needles, raw.is_empty(), true, o);
-        }
-        if o.fixed {
-            let q = escape(raw);
-            return Engine::regex(&q, o.ignore_case, o, &q);
-        }
-        let (q, fold) = match raw.strip_prefix("(?i)") {
-            Some(q) if !q.is_empty() => (q, true),
-            _ => (raw.as_str(), o.ignore_case),
-        };
-        if o.replace.is_none()
-            && !byte_word
-            && let Some((alts, fold)) = literal_alternation(q, fold)
-        {
-            return Engine::literals(&alts, false, alts.len() == 1, o_fold(o, fold).as_ref());
-        }
-        return Engine::regex(q, fold, o, q);
-    }
-    let all_literal = o.fixed || !pats.iter().any(|p| needs_regex(p));
-    let any_empty = pats.iter().any(String::is_empty);
-    let record_newline = o.null_data && pats.iter().any(|p| has_byte(p, NL));
-    if all_literal && !record_newline && !(o.word && any_empty) && !byte_word && o.replace.is_none()
-    {
-        // Patterns after an empty one can never win, because the empty one always matches first.
-        let needles: Vec<&str> = pats
-            .iter()
-            .map(String::as_str)
-            .take_while(|p| !p.is_empty())
-            .collect();
-        return Engine::literals(&needles, any_empty, needles.len() == 1 && !any_empty, o);
-    }
-    let escaped: Vec<String>;
-    let q = if o.fixed {
-        escaped = pats.iter().map(|p| escape(p)).collect();
-        combine(&escaped)
-    } else {
-        combine(pats)
-    };
-    Engine::regex(&q, o.ignore_case, o, &q)
-}
-
-fn o_fold(o: &Options, fold: bool) -> std::borrow::Cow<'_, Options> {
-    if o.ignore_case == fold {
-        return std::borrow::Cow::Borrowed(o);
-    }
-    std::borrow::Cow::Owned(Options {
-        ignore_case: fold,
-        ..o.clone()
-    })
-}
-
-/// `a|b|c` made only of plain characters, possibly inside one redundant pair of parentheses.
-fn literal_alternation(q: &str, fold: bool) -> Option<(Vec<&str>, bool)> {
-    let mut inner = q;
-    loop {
-        let body = inner
-            .strip_prefix("(?:")
-            .or_else(|| inner.strip_prefix('(').filter(|b| !b.starts_with('?')));
-        match body.and_then(|b| b.strip_suffix(')')) {
-            Some(b) if !b.contains(['(', ')', '\\', '[']) => inner = b,
-            _ => break,
-        }
-    }
-    let (inner, fold) = match inner.strip_prefix("(?i)") {
-        Some(b) if !b.is_empty() => (b, true),
-        _ => (inner, fold),
-    };
-    let alts: Vec<&str> = inner.split('|').collect();
-    let plain = |a: &&str| !a.is_empty() && !needs_regex(a) && !has_byte(a, NL);
-    (alts.len() <= 512 && alts.iter().all(plain)).then_some((alts, fold))
-}
-
-fn compile_multiline(o: &Options) -> Res<Engine> {
-    let pats = &o.patterns;
-    let default = o.engine == RegexEngine::Default;
-    if (!o.fixed && pats.iter().any(|p| routes_to_pcre(p, o.engine)))
-        || (o.engine == RegexEngine::Pcre2 && o.word)
-    {
-        return Engine::pcre(&assemble(pats, o), o.ignore_case, o);
-    }
-    if o.null_data && default {
-        reject_nul(pats, o)?;
-    }
-    if let ([p], true) = (&pats[..], o.fixed)
-        && !p.is_empty()
-        && !o.word
-        && !o.line_regexp
-        && o.replace.is_none()
-    {
-        return Engine::literals(&[p], false, true, o);
-    }
-    let body = assemble(pats, o);
-    if o.crlf && (o.line_regexp || (!o.fixed && has_crlf_meta(&body))) {
-        if !o.fixed && default {
-            parse_default(&body, o)?;
-        }
-        return Engine::pcre(&body, o.ignore_case, o);
-    }
-    // The reference prefixes the flags to the pattern, and its offsets count that prefix.
-    let shift = if o.multiline_dotall { 5 } else { 4 };
-    Engine::regex(&body, o.ignore_case, o, &body).map_err(|e| {
-        if o.fixed || default {
-            Refused {
-                from: e.from + shift,
-                to: e.to + shift,
-                why: e.why,
-            }
-        } else {
-            e
-        }
-    })
-}
-
-/// The start of the line holding byte `at`.
-pub fn line_begin(data: &[u8], at: usize) -> usize {
-    memchr::memrchr(NL, &data[..at]).map_or(0, |k| k + 1)
-}
-
-fn text_end(data: &[u8], start: usize, end: usize, crlf: bool) -> usize {
-    if crlf && end > start && data[end - 1] == b'\r' {
-        end - 1
-    } else {
-        end
-    }
-}
-
-pub fn count_byte(b: u8, data: &[u8]) -> u64 {
-    memchr::memchr_iter(b, data).count() as u64
 }

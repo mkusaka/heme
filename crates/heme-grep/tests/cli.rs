@@ -492,8 +492,12 @@ fn the_cache_never_changes_results() {
     let cache = tempfile::tempdir().unwrap();
     let old = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     let search = |pattern| {
-        let mut c = hgrep(t.path(), &["--cache", "--sort", "path", pattern, "d"]);
-        shown(c.env("HGREP_CACHE_DIR", cache.path()).output().unwrap())
+        // Only an unsorted walk uses the cache.
+        let mut c = hgrep(t.path(), &["--cache", pattern, "d"]);
+        let (code, out, err) = shown(c.env("HGREP_CACHE_DIR", cache.path()).output().unwrap());
+        let mut lines: Vec<&str> = out.split_inclusive('\n').collect();
+        lines.sort_unstable();
+        (code, lines.concat(), err)
     };
     // Entries are only learned once the change time is in the past.
     std::thread::sleep(Duration::from_millis(2100));

@@ -1,823 +1,712 @@
-//! Output formats: human lines with prefixes and colours, `--vimgrep`, `-o`, JSON records, counts,
-//! notices and statistics.
-use crate::cli::{Color, Options, Style};
-use crate::engine::{Engine, Span};
-use std::fmt::Write as _;
+//! ripgrep's two line shapes: the human `path:line:text` form with its colours, headings,
+//! columns, byte offsets, replacements, max-column omission, and context lines, and the `--json`
+//! records. One bounded window decides every context line, so whole files and streamed huge files
+//! share identical formatting.
+use crate::*;
 
-const RESET: &[u8] = b"\x1b[0m";
+mod body;
+mod context;
+mod multiline;
+mod render;
 
-/// Everything needed to print lines of one file.
-pub struct Printer<'a> {
-    pub o: &'a Options,
-    pub e: &'a Engine,
-    pub color: bool,
-    /// The path as displayed.
-    pub path: Vec<u8>,
-    /// The path as opened, which JSON records name.
-    pub raw_path: &'a [u8],
+pub use body::*;
+pub use context::*;
+pub use multiline::*;
+pub use render::*;
+
+/// What one output line is: the pattern matched it, or it sits beside a match as context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    Match,
+    Context,
 }
 
-pub fn number(out: &mut Vec<u8>, n: u64) {
-    let mut buf = [0u8; 20];
-    let (mut i, mut n) = (20, n);
-    loop {
-        i -= 1;
-        buf[i] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 {
+/// Which binary-file notice ripgrep prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryNotice {
+    Matches,
+    StoppedAfterMatch,
+}
+
+/// Whether a file heading is the first printed output or needs a separating blank line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeadingGap {
+    First,
+    AfterFile,
+}
+
+/// Converts a `printed_any` flag to a typed `HeadingGap`.
+pub fn heading_gap(printed_any: bool) -> HeadingGap {
+    if printed_any {
+        HeadingGap::AfterFile
+    } else {
+        HeadingGap::First
+    }
+}
+
+/// Prefix, colour, and truncation toggles for human line rendering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Format {
+    pub color: bool,
+    pub show_path: bool,
+    pub show_line: bool,
+    pub null_sep: bool,
+    pub show_col: bool,
+    pub show_offset: bool,
+    pub crlf: bool,
+    /// The byte that ends one printed record: NUL under `--null-data`, else `\n`.
+    pub term: u8,
+    pub trim: bool,
+    pub max_columns: Option<usize>,
+    pub max_columns_preview: bool,
+    pub colors: ColorSpecs,
+    /// `--hyperlink-format default`: wraps printed paths in an OSC-8 `file://` link.
+    pub hyperlink: HyperlinkFormat,
+}
+
+impl Format {
+    #[inline]
+    pub fn has_match_color(self) -> bool {
+        self.color && !self.colors.matched.is_empty()
+    }
+}
+
+impl Format {
+    #[inline]
+    pub fn has_highlight_color(self) -> bool {
+        self.color && !self.colors.highlight.is_empty()
+    }
+}
+
+/// Whether output emits a file-path heading line above each file's matches instead of repeating
+/// the path on every line.
+#[inline]
+pub fn use_heading(opts: &Options) -> bool {
+    opts.heading && !opts.json && !opts.vimgrep && matches!(opts.mode, Mode::Lines)
+}
+
+/// The byte that ends one printed record: NUL under `--null-data`, else `\n`. Inter-file gaps are
+/// records too, so they use it as well rather than a stray newline.
+pub fn record_term(opts: &Options) -> u8 {
+    if opts.null_data { 0 } else { NL }
+}
+
+/// Builds a line `Format` from `opts` and resolved `color` (suppressing per-line path when
+/// heading mode prints the path once per file).
+#[inline]
+pub fn fmt_for(opts: &Options, color: bool) -> Format {
+    Format {
+        color,
+        show_path: opts.with_filename && !use_heading(opts),
+        show_line: opts.line_number,
+        null_sep: opts.null_sep,
+        show_col: opts.column,
+        show_offset: opts.byte_offset,
+        crlf: opts.crlf,
+        term: record_term(opts),
+        trim: opts.trim,
+        max_columns: opts.max_columns,
+        max_columns_preview: opts.max_columns_preview,
+        colors: opts.colors,
+        hyperlink: opts.hyperlink,
+    }
+}
+
+/// The default colours ripgrep writes: path magenta, line number green, match bold red, then a reset.
+pub const ANSI_RESET: &str = "\x1b[0m";
+
+pub const ANSI_PATH: &str = "\x1b[0m\x1b[35m";
+
+pub const ANSI_NUMBER: &str = "\x1b[0m\x1b[32m";
+
+pub const ANSI_MATCH: &str = "\x1b[0m\x1b[1m\x1b[31m";
+
+/// Appends one context-group separator line: `sep` (default `--`) unless `--no-context-separator`.
+pub fn push_context_sep(out: &mut Vec<u8>, sep: Option<&str>, fmt: Format) {
+    if let Some(s) = sep {
+        out.extend_from_slice(s.as_bytes());
+        push_line_term(out, fmt);
+    }
+}
+
+pub fn push_term_color_sgr(out: &mut Vec<u8>, col: TermColor, fg: bool, intense: bool) {
+    match col {
+        TermColor::None => {}
+        TermColor::Ansi { code } => {
+            if intense {
+                out.extend_from_slice(
+                    (if fg {
+                        "\x1b[38;5;".to_string()
+                    } else {
+                        "\x1b[48;5;".to_string()
+                    })
+                    .as_bytes(),
+                );
+                push_u64(out, (code + 8) as usize);
+                out.push(109);
+            } else {
+                out.extend_from_slice(
+                    (if fg {
+                        "\x1b[3".to_string()
+                    } else {
+                        "\x1b[4".to_string()
+                    })
+                    .as_bytes(),
+                );
+                out.push(48 + code);
+                out.push(109);
+            }
+        }
+        TermColor::Ansi256 { code } => {
+            out.extend_from_slice(
+                (if fg {
+                    "\x1b[38;5;".to_string()
+                } else {
+                    "\x1b[48;5;".to_string()
+                })
+                .as_bytes(),
+            );
+            push_u64(out, code as usize);
+            out.push(109);
+        }
+        TermColor::Rgb { r, g, b } => {
+            out.extend_from_slice(
+                (if fg {
+                    "\x1b[38;2;".to_string()
+                } else {
+                    "\x1b[48;2;".to_string()
+                })
+                .as_bytes(),
+            );
+            push_u64(out, r as usize);
+            out.push(59);
+            push_u64(out, g as usize);
+            out.push(59);
+            push_u64(out, b as usize);
+            out.push(109);
+        }
+    }
+}
+
+/// Appends `termcolor::Ansi::set_color` SGR escape sequence for `spec`.
+pub fn push_color_open(out: &mut Vec<u8>, spec: ColorSpec) {
+    out.extend_from_slice(ANSI_RESET.as_bytes());
+    if spec.bold {
+        out.extend_from_slice("\x1b[1m".as_bytes());
+    }
+    if spec.italic {
+        out.extend_from_slice("\x1b[3m".as_bytes());
+    }
+    if spec.underline {
+        out.extend_from_slice("\x1b[4m".as_bytes());
+    }
+    push_term_color_sgr(out, spec.fg, true, spec.intense);
+    push_term_color_sgr(out, spec.bg, false, spec.intense);
+}
+
+/// Counts visible (uncolored) output bytes in `data` for `--stats` accounting.
+/// Returns `data.len` in O(1) when `!strip_ansi`; otherwise strips CSI SGR sequences (`\x1b[[0-9;]*m`).
+pub fn stats_visible_len(data: &[u8], strip_ansi: bool) -> usize {
+    if !strip_ansi || data.is_empty() {
+        return data.len();
+    }
+    let mut visible: usize = 0;
+    let mut i: usize = 0;
+    while i < data.len() {
+        let esc = find_byte(data, i, data.len(), 27);
+        visible += esc - i;
+        if esc >= data.len() {
             break;
         }
-    }
-    out.extend_from_slice(&buf[i..]);
-}
-
-fn color_code(out: &mut Vec<u8>, c: Color, fg: bool, intense: bool) {
-    let mut s = String::from("\x1b[");
-    let _ = match (c, intense) {
-        (Color::Ansi(n), false) => write!(s, "{}{n}m", if fg { 3 } else { 4 }),
-        (Color::Ansi(n), true) => write!(s, "{}8;5;{}m", if fg { 3 } else { 4 }, n + 8),
-        (Color::Ansi256(n), _) => write!(s, "{}8;5;{n}m", if fg { 3 } else { 4 }),
-        (Color::Rgb(r, g, b), _) => write!(s, "{}8;2;{r};{g};{b}m", if fg { 3 } else { 4 }),
-    };
-    out.extend_from_slice(s.as_bytes());
-}
-
-fn open(out: &mut Vec<u8>, s: &Style) {
-    out.extend_from_slice(RESET);
-    for (on, code) in [
-        (s.bold, b"\x1b[1m"),
-        (s.italic, b"\x1b[3m"),
-        (s.underline, b"\x1b[4m"),
-    ] {
-        if on {
-            out.extend_from_slice(code);
-        }
-    }
-    if let Some(c) = s.fg {
-        color_code(out, c, true, s.intense);
-    }
-    if let Some(c) = s.bg {
-        color_code(out, c, false, s.intense);
-    }
-}
-
-/// Length of `data` without SGR colour sequences.
-pub fn visible_len(data: &[u8], color: bool) -> u64 {
-    if !color {
-        return data.len() as u64;
-    }
-    let (mut n, mut i) = (0, 0);
-    while i < data.len() {
-        if data[i] == 0x1b && data.get(i + 1) == Some(&b'[') {
-            let k = data[i + 2..]
-                .iter()
-                .take_while(|b| b.is_ascii_digit() || **b == b';')
-                .count();
-            if data.get(i + 2 + k) == Some(&b'm') {
-                i += k + 3;
+        if esc + 2 < data.len() && data[esc + 1] == 91 {
+            let mut k = esc + 2;
+            while k < data.len() && ((data[k] >= 48 && data[k] <= 57) || data[k] == 59) {
+                k += 1;
+            }
+            if k < data.len() && data[k] == 109 {
+                i = k + 1;
                 continue;
             }
         }
-        n += 1;
-        i += 1;
+        visible += 1;
+        i = esc + 1;
     }
-    n
+    visible
 }
 
-fn is_ws(b: u8) -> bool {
-    b == b' ' || (9..=13).contains(&b)
+/// Appends `x` in decimal.
+pub fn push_num(out: &mut Vec<u8>, x: usize) {
+    push_u64(out, x);
 }
 
-fn trim_start(v: &[u8]) -> &[u8] {
-    &v[v.iter().take_while(|b| is_ws(**b)).count()..]
-}
-
-fn shift(spans: &[Span], cut: usize) -> Vec<Span> {
-    spans
-        .iter()
-        .map(|s| (s.0.saturating_sub(cut), s.1.saturating_sub(cut)))
-        .collect()
-}
-
-/// The byte offset after at most `max` characters.
-fn preview_cut(body: &[u8], max: usize) -> usize {
-    let mut pos = 0;
-    for _ in 0..max {
-        if pos >= body.len() {
-            break;
-        }
-        pos += crate::regex::backtrack::decode(body, pos).map_or(1, |d| d.1);
+/// Appends the record terminator path and count lists share: `\r\n` under `--crlf`, else `\n`.
+/// `--files` keeps its plain `\n` (its list predates line search), matching `ripgrep`.
+pub fn push_list_term(out: &mut Vec<u8>, opts: &Options) {
+    // `--null-data` ends every printed record with NUL (`--files` is a plain list and keeps `\n`).
+    if opts.null_data && !matches!(opts.mode, Mode::Files) {
+        out.push(0);
+        return;
     }
-    pos.min(body.len())
+    if opts.crlf && !matches!(opts.mode, Mode::Files) {
+        out.push(13);
+    }
+    out.push(NL);
 }
 
-/// Applies `--path-separator`.
-pub fn shown_path(path: &[u8], o: &Options) -> Vec<u8> {
-    match o.path_separator {
-        None => path.to_vec(),
-        Some(s) => path
-            .iter()
-            .map(|b| if *b == b'/' { s } else { *b })
-            .collect(),
+/// Writes `path` followed by NUL (`-0`) or the list terminator (`--files`, `-l`,
+/// `--files-without-match`). `path` is the file's raw OS bytes, written exactly.
+pub fn push_path(out: &mut Vec<u8>, path: &[u8], opts: &Options, color: bool) {
+    if !color && opts.path_separator.is_none() {
+        out.extend_from_slice(path);
+    } else {
+        push_path_display(out, path, opts.path_separator, fmt_for(opts, color));
+    }
+    if opts.null_sep {
+        out.push(0);
+    } else {
+        push_list_term(out, opts);
     }
 }
 
-impl<'a> Printer<'a> {
-    pub fn new(path: &'a [u8], o: &'a Options, e: &'a Engine, color: bool) -> Printer<'a> {
-        Printer {
-            o,
-            e,
-            color,
-            path: shown_path(path, o),
-            raw_path: path,
-        }
+/// Writes `path:count` (with NUL separator under `-0`), or `count` when `!opts.with_filename`,
+/// through the list terminator.
+pub fn push_count(out: &mut Vec<u8>, path: &[u8], n: usize, opts: &Options, color: bool) {
+    if opts.with_filename {
+        push_path_display(out, path, opts.path_separator, fmt_for(opts, color));
+        out.push(if opts.null_sep { 0 } else { 58 });
     }
+    push_u64(out, n);
+    push_list_term(out, opts);
+}
 
-    fn match_color(&self) -> bool {
-        self.color && !self.o.styles.matched.is_plain()
+/// Appends `path` as a coloured/plain heading terminated by `\n` (or `\0` under `-0`),
+/// preceded by a blank line when `gap` is `HeadingGap.AfterFile`; when `!show_name` (`-I --heading`),
+/// only the inter-file blank line is written.
+pub fn push_heading(out: &mut Vec<u8>, path: &[u8], fmt: Format, show_name: bool, gap: HeadingGap) {
+    if matches!(gap, HeadingGap::AfterFile) {
+        out.push(fmt.term);
     }
-
-    /// The byte that ends a printed record.
-    pub fn term(&self) -> u8 {
-        if self.o.null_data { 0 } else { b'\n' }
-    }
-
-    pub fn line_term(&self, out: &mut Vec<u8>) {
-        if self.o.crlf {
-            out.push(b'\r');
-        }
-        out.push(self.term());
-    }
-
-    fn finish_line(&self, out: &mut Vec<u8>, text: &[u8]) {
-        if text.last() != Some(&self.term()) {
-            self.line_term(out);
-        }
-    }
-
-    /// Length of `text` without its terminator.
-    pub fn body_len(&self, text: &[u8]) -> usize {
-        let mut n = text.len();
-        if n > 0 && text[n - 1] == self.term() {
-            n -= 1;
-        }
-        if self.o.crlf && n > 0 && text[n - 1] == b'\r' {
-            n -= 1;
-        }
-        n
-    }
-
-    fn paint(&self, out: &mut Vec<u8>, text: &[u8]) {
-        if self.match_color() && !text.is_empty() {
-            open(out, &self.o.styles.matched);
-            out.extend_from_slice(text);
-            out.extend_from_slice(RESET);
-        } else {
-            out.extend_from_slice(text);
-        }
-    }
-
-    pub fn styled_path(&self, out: &mut Vec<u8>) {
-        let link = self.color && self.o.hyperlink;
-        if link {
-            out.extend_from_slice(b"\x1b]8;;file://");
-            for &b in &self.path {
-                if b.is_ascii_alphanumeric() || b"/:-._~".contains(&b) {
-                    out.push(b);
-                } else {
-                    out.extend_from_slice(format!("%{b:02X}").as_bytes());
-                }
-            }
-            out.extend_from_slice(b"\x1b\\");
-        }
-        if self.color {
-            open(out, &self.o.styles.path);
-        }
-        out.extend_from_slice(&self.path);
-        if self.color {
-            out.extend_from_slice(RESET);
-        }
-        if link {
-            out.extend_from_slice(b"\x1b]8;;\x1b\\");
-        }
-    }
-
-    pub fn heading(&self, out: &mut Vec<u8>, first: bool) {
-        if !first {
-            out.push(self.term());
-        }
-        if self.o.show_name() {
-            self.styled_path(out);
-            if self.o.null_sep {
-                out.push(0);
-            } else {
-                self.line_term(out);
-            }
-        }
-    }
-
-    pub fn group_sep(&self, out: &mut Vec<u8>) {
-        if let Some(s) = &self.o.group_sep {
-            out.extend_from_slice(s.as_bytes());
-            self.line_term(out);
-        }
-    }
-
-    fn list_term(&self, out: &mut Vec<u8>) {
-        if self.o.mode == crate::cli::Mode::Files {
-            out.push(b'\n');
-        } else if self.o.null_data {
+    if show_name {
+        push_path_styled(out, path, fmt);
+        if fmt.null_sep {
             out.push(0);
         } else {
-            self.line_term(out);
-        }
-    }
-
-    pub fn path_line(&self, out: &mut Vec<u8>) {
-        self.styled_path(out);
-        if self.o.null_sep {
-            out.push(0);
-        } else {
-            self.list_term(out);
-        }
-    }
-
-    pub fn count_line(&self, out: &mut Vec<u8>, n: u64) {
-        if self.o.show_name() {
-            self.styled_path(out);
-            out.push(if self.o.null_sep { 0 } else { b':' });
-        }
-        number(out, n);
-        self.list_term(out);
-    }
-
-    pub fn binary_notice(&self, out: &mut Vec<u8>, stopped: bool, at: u64) {
-        if self.o.show_name() {
-            self.styled_path(out);
-            out.extend_from_slice(b": ");
-        }
-        let what = if stopped {
-            "WARNING: stopped searching binary file after match"
-        } else {
-            "binary file matches"
-        };
-        out.extend_from_slice(
-            format!("{what} (found \"\\0\" byte around offset {at})\n").as_bytes(),
-        );
-    }
-
-    pub fn prefix(
-        &self,
-        out: &mut Vec<u8>,
-        line: u64,
-        col: Option<usize>,
-        offset: u64,
-        matched: bool,
-    ) {
-        let o = self.o;
-        let sep = if matched {
-            &o.match_sep
-        } else {
-            &o.context_sep
-        };
-        self.prefix_with(out, line, col, offset, sep);
-    }
-
-    fn prefix_with(
-        &self,
-        out: &mut Vec<u8>,
-        line: u64,
-        col: Option<usize>,
-        offset: u64,
-        sep: &[u8],
-    ) {
-        let o = self.o;
-        if o.show_name() && !o.use_heading() {
-            self.styled_path(out);
-            if o.null_sep {
-                out.push(0);
-            } else {
-                out.extend_from_slice(sep);
+            if fmt.crlf {
+                out.push(13);
             }
+            out.push(fmt.term);
         }
-        let mut field = |style: &Style, n: u64| {
-            if self.color {
-                open(out, style);
-            }
-            number(out, n);
-            if self.color {
-                out.extend_from_slice(RESET);
-            }
-            out.extend_from_slice(sep);
-        };
-        if o.show_line_number() {
-            field(&o.styles.line, line);
-        }
-        if let (true, Some(c)) = (o.show_column(), col) {
-            field(&o.styles.column, c as u64);
-        }
-        if o.byte_offset {
-            field(&o.styles.column, offset);
-        }
-    }
-
-    fn omitted(&self, out: &mut Vec<u8>, matched: bool, spans: usize) {
-        let s = match (matched, spans) {
-            (false, _) => "[Omitted long context line]".to_string(),
-            (true, 0) => "[Omitted long matching line]".to_string(),
-            (true, n) => format!("[Omitted long line with {n} matches]"),
-        };
-        out.extend_from_slice(s.as_bytes());
-        self.line_term(out);
-    }
-
-    fn preview(&self, out: &mut Vec<u8>, body: &[u8], spans: &[Span], matched: bool, max: usize) {
-        let cut = preview_cut(body, max);
-        let head = &body[..cut];
-        if !matched || spans.is_empty() {
-            out.extend_from_slice(head);
-            out.extend_from_slice(b" [... omitted end of long line]");
-            self.line_term(out);
-            return;
-        }
-        let clipped: Vec<Span> = spans
-            .iter()
-            .filter(|s| s.0 < cut)
-            .map(|s| (s.0, s.1.min(cut)))
-            .collect();
-        self.highlighted(out, head, &merge(&clipped));
-        let rest = spans.len() - clipped.len();
-        let s = if rest == 1 { "match" } else { "matches" };
-        out.extend_from_slice(format!(" [... {rest} more {s}]").as_bytes());
-        self.line_term(out);
-    }
-
-    fn highlighted(&self, out: &mut Vec<u8>, body: &[u8], spans: &[Span]) {
-        if !self.match_color() {
-            out.extend_from_slice(body);
-            return;
-        }
-        let mut at = 0;
-        for s in spans {
-            out.extend_from_slice(&body[at..s.0.max(at)]);
-            self.paint(out, &body[s.0.max(at)..s.1]);
-            at = s.1;
-        }
-        out.extend_from_slice(&body[at..]);
-    }
-
-    /// The line after `-r`, and where each replacement landed.
-    pub fn replaced(&self, tpl: &str, body: &[u8], spans: &[Span]) -> (Vec<u8>, Vec<Span>) {
-        let mut out = Vec::with_capacity(body.len() + tpl.len());
-        let mut landed = Vec::with_capacity(spans.len());
-        let mut at = 0;
-        for s in spans {
-            if s.0 > at {
-                out.extend_from_slice(&body[at..s.0]);
-            }
-            let from = out.len();
-            self.e.expand(tpl, body, *s, &mut out);
-            landed.push((from, out.len()));
-            at = s.1;
-        }
-        out.extend_from_slice(&body[at.min(body.len())..]);
-        (out, landed)
-    }
-
-    /// Prints a line's text, applying `--trim`, `-r`, `-M` and colours.
-    pub fn body(
-        &self,
-        out: &mut Vec<u8>,
-        text: &[u8],
-        spans: &[Span],
-        matched: bool,
-        replace: Option<&str>,
-    ) {
-        let o = self.o;
-        if let (Some(tpl), false) = (replace, spans.is_empty()) {
-            let n = self.body_len(text);
-            let suffix = &text[n..];
-            let (line, mut landed) = self.replaced(tpl, &text[..n], spans);
-            let mut line = &line[..];
-            if o.trim {
-                let t = trim_start(line);
-                landed = shift(&landed, line.len() - t.len());
-                line = t;
-            }
-            if let Some(max) = o.max_columns
-                && line.len() + suffix.len() > max
-            {
-                if o.max_columns_preview {
-                    self.preview(out, line, &landed, matched, max);
-                } else {
-                    self.omitted(out, matched, spans.len());
-                }
-                return;
-            }
-            if o.trim || o.max_columns.is_some() {
-                self.highlighted(out, line, &landed);
-            } else {
-                self.highlighted(out, line, &merge(&landed));
-            }
-            out.extend_from_slice(suffix);
-            self.finish_line(out, suffix);
-            return;
-        }
-        let trimmed;
-        let (mut text, mut spans) = (text, spans);
-        if o.trim {
-            let n = self.body_len(text);
-            let cut = n - trim_start(&text[..n]).len();
-            trimmed = shift(spans, cut);
-            (text, spans) = (&text[cut..], &trimmed);
-        }
-        if let Some(max) = o.max_columns
-            && text.len() > max
-        {
-            if o.max_columns_preview {
-                self.preview(out, &text[..self.body_len(text)], spans, matched, max);
-            } else {
-                self.omitted(out, matched, spans.len());
-            }
-            return;
-        }
-        let highlight = self.color && matched && !o.styles.highlight.is_plain();
-        if !highlight {
-            self.highlighted(out, text, &merge(spans));
-            self.finish_line(out, text);
-            return;
-        }
-        let end = self.body_len(text);
-        open(out, &o.styles.highlight);
-        let mut at = 0;
-        if self.match_color() {
-            let inside: Vec<Span> = spans.iter().copied().filter(|s| s.1 <= end).collect();
-            for s in merge(&inside) {
-                out.extend_from_slice(&text[at..s.0]);
-                open(out, &o.styles.matched);
-                out.extend_from_slice(&text[s.0..s.1]);
-                open(out, &o.styles.highlight);
-                at = s.1;
-            }
-        }
-        out.extend_from_slice(&text[at..end]);
-        out.extend_from_slice(RESET);
-        out.extend_from_slice(&text[end..]);
-        self.finish_line(out, text);
-    }
-
-    /// One piece of a match under `-o`, limited by `-M`.
-    pub fn piece(&self, out: &mut Vec<u8>, text: &[u8]) {
-        let text = if self.o.trim { trim_start(text) } else { text };
-        match self.o.max_columns {
-            Some(max) if text.len() > max => {
-                if self.o.max_columns_preview {
-                    self.paint(out, &text[..preview_cut(text, max)]);
-                    out.extend_from_slice(b" [... 0 more matches]");
-                } else {
-                    out.extend_from_slice(b"[Omitted long matching line]");
-                }
-            }
-            _ => self.paint(out, text),
-        }
-        self.line_term(out);
-    }
-
-    fn only_matching(
-        &self,
-        out: &mut Vec<u8>,
-        line: u64,
-        offset: u64,
-        text: &[u8],
-        spans: &[Span],
-        matched: bool,
-    ) {
-        if spans.is_empty() {
-            self.prefix(out, line, None, offset, matched);
-            self.body(out, text, spans, matched, None);
-            return;
-        }
-        let body = &text[..self.body_len(text)];
-        match &self.o.replace {
-            Some(tpl) => {
-                let (new, landed) = self.replaced(tpl, body, spans);
-                for (lo, hi) in landed {
-                    self.prefix(out, line, Some(lo + 1), offset + lo as u64, matched);
-                    self.piece(out, &new[lo..hi]);
-                }
-            }
-            None => {
-                for &(lo, hi) in spans {
-                    self.prefix(out, line, Some(lo + 1), offset + lo as u64, matched);
-                    self.piece(out, &text[lo..hi]);
-                }
-            }
-        }
-    }
-
-    fn vimgrep(
-        &self,
-        out: &mut Vec<u8>,
-        line: u64,
-        offset: u64,
-        text: &[u8],
-        spans: &[Span],
-        matched: bool,
-    ) {
-        let o = self.o;
-        if spans.is_empty() {
-            self.prefix(out, line, None, offset, matched);
-            self.body(out, text, spans, matched, o.replace.as_deref());
-            return;
-        }
-        let n = self.body_len(text);
-        let (new, landed);
-        let (row, spans) = match &o.replace {
-            Some(tpl) => {
-                let (mut r, l) = self.replaced(tpl, &text[..n], spans);
-                r.extend_from_slice(&text[n..]);
-                (new, landed) = (r, l);
-                (&new[..], &landed[..])
-            }
-            None => (text, spans),
-        };
-        let cut = if o.trim {
-            let b = self.body_len(row);
-            b - trim_start(&row[..b]).len()
-        } else {
-            0
-        };
-        let long = o.max_columns.filter(|m| row.len() - cut > *m);
-        for s in spans {
-            self.prefix(out, line, Some(s.0 + 1), offset + s.0 as u64, matched);
-            match long {
-                Some(max) if o.max_columns_preview => {
-                    let row = &row[cut..];
-                    let body = &row[..self.body_len(row)];
-                    self.preview(out, body, &shift(spans, cut), matched, max);
-                }
-                Some(_) => self.omitted(out, matched, spans.len()),
-                None if o.replace.is_some() => {
-                    let row = &row[cut..];
-                    self.highlighted(out, row, &shift(&[*s], cut));
-                    self.finish_line(out, &text[n..]);
-                }
-                None => self.body(out, text, &[*s], matched, None),
-            }
-        }
-    }
-
-    /// Prints one line in the selected human format. `matched` picks the separators.
-    pub fn line(
-        &self,
-        out: &mut Vec<u8>,
-        line: u64,
-        offset: u64,
-        text: &[u8],
-        spans: &[Span],
-        matched: bool,
-    ) {
-        if self.o.only_matching {
-            self.only_matching(out, line, offset, text, spans, matched);
-        } else if self.o.vimgrep {
-            self.vimgrep(out, line, offset, text, spans, matched);
-        } else {
-            let col = spans.first().map(|s| s.0 + 1);
-            self.prefix(out, line, col, offset, matched);
-            self.body(out, text, spans, matched, self.o.replace.as_deref());
-        }
-    }
-
-    pub fn json_begin(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(b"{\"type\":\"begin\",\"data\":{\"path\":");
-        json_data(out, self.raw_path);
-        out.extend_from_slice(b"}}\n");
-    }
-
-    /// One `match` or `context` record. `whole` keeps a multiline block's newlines matchable.
-    #[allow(clippy::too_many_arguments)]
-    pub fn json_line(
-        &self,
-        out: &mut Vec<u8>,
-        line: u64,
-        offset: u64,
-        text: &[u8],
-        spans: &[Span],
-        matched: bool,
-        whole: bool,
-    ) {
-        out.extend_from_slice(b"{\"type\":\"");
-        out.extend_from_slice(if matched { b"match" } else { b"context" });
-        out.extend_from_slice(b"\",\"data\":{\"path\":");
-        json_data(out, self.raw_path);
-        out.extend_from_slice(b",\"lines\":");
-        json_data(out, text);
-        out.extend_from_slice(b",\"line_number\":");
-        if self.o.show_line_number() {
-            number(out, line);
-        } else {
-            out.extend_from_slice(b"null");
-        }
-        out.extend_from_slice(b",\"absolute_offset\":");
-        number(out, offset);
-        out.extend_from_slice(b",\"submatches\":[");
-        let body = match text.last() {
-            Some(b'\n') if !whole => &text[..text.len() - 1],
-            _ => text,
-        };
-        for (k, s) in spans.iter().enumerate() {
-            if k > 0 {
-                out.push(b',');
-            }
-            out.extend_from_slice(b"{\"match\":");
-            json_data(out, &text[s.0..s.1]);
-            if let Some(tpl) = &self.o.replace {
-                let mut r = vec![];
-                self.e.expand(tpl, body, *s, &mut r);
-                out.extend_from_slice(b",\"replacement\":");
-                json_data(out, &r);
-            }
-            out.extend_from_slice(b",\"start\":");
-            number(out, s.0 as u64);
-            out.extend_from_slice(b",\"end\":");
-            number(out, s.1 as u64);
-            out.push(b'}');
-        }
-        out.extend_from_slice(b"]}}\n");
-    }
-
-    pub fn json_end(&self, out: &mut Vec<u8>, h: &Hit, binary: Option<u64>, with_match: bool) {
-        out.extend_from_slice(b"{\"type\":\"end\",\"data\":{\"path\":");
-        json_data(out, self.raw_path);
-        out.extend_from_slice(b",\"binary_offset\":");
-        match binary {
-            Some(n) => number(out, n),
-            None => out.extend_from_slice(b"null"),
-        }
-        let s = format!(
-            ",\"stats\":{{\"elapsed\":{{\"secs\":{},\"nanos\":{},\"human\":\"{}s\"}},\"searches\":1,\
-             \"searches_with_match\":{},\"bytes_searched\":{},\"bytes_printed\":{},\
-             \"matched_lines\":{},\"matches\":{}}}}}}}\n",
-            h.elapsed / 1_000_000_000,
-            h.elapsed % 1_000_000_000,
-            seconds(h.elapsed),
-            u8::from(with_match),
-            h.searched,
-            h.printed,
-            h.lines,
-            h.matches,
-        );
-        out.extend_from_slice(s.as_bytes());
     }
 }
 
-/// Joins spans that touch, so one colour run covers them.
-fn merge(spans: &[Span]) -> Vec<Span> {
-    let mut out: Vec<Span> = vec![];
-    for s in spans.iter().filter(|s| s.1 > s.0) {
-        match out.last_mut() {
-            Some(l) if l.1 == s.0 => l.1 = s.1,
-            _ => out.push(*s),
+/// Writes ripgrep's JSON `ArbitraryData` object: `{"text":"..."}` when `data` is valid UTF-8,
+/// or `{"bytes":"<base64>"}` for invalid UTF-8 so byte offsets in `submatches` stay in bounds.
+pub fn json_data(out: &mut Vec<u8>, data: &[u8]) {
+    if std::str::from_utf8(data).is_ok() {
+        out.reserve(data.len() + 12);
+        out.extend_from_slice("{\"text\":".as_bytes());
+        json::push_str_bytes(out, data);
+        out.push(125);
+    } else {
+        out.extend_from_slice("{\"bytes\":\"".as_bytes());
+        let mut b64 = String::new();
+        enc::push_base64(&mut b64, data, data.len(), enc::Base64::Standard);
+        out.extend_from_slice(b64.as_bytes());
+        out.extend_from_slice("\"}".as_bytes());
+    }
+}
+
+/// Streams a JSON `ArbitraryData` object through `sink` directly to fd 1 once `data` outgrows one
+/// cache-resident chunk, bypassing double-copying clean runs into `sink`, and returns exact bytes
+/// written. A `\0` run escapes in one tight six-bytes-per-byte loop (a 64 MiB NUL line would
+/// otherwise cost 64M `find_escape` calls), and invalid UTF-8 base64s in 48 KiB chunks (a multiple
+/// of 3, so every chunk encodes without padding and RAM stays O(1) for any line length).
+pub fn stream_json_data(sink: &mut Vec<u8>, data: &[u8]) -> Result<usize, os::Errno> {
+    // A line this small costs less to escape into one `str` than to track run by run.
+    if data.len() < 4096 {
+        let before = sink.len();
+        json_data(sink, data);
+        return Ok(sink.len() - before);
+    }
+    if std::str::from_utf8(data).is_ok() {
+        let mut n: usize = 0;
+        sink.extend_from_slice("{\"text\":\"".as_bytes());
+        n += 9;
+        // One reserve for the whole loop: `push_str` never reallocates while flushing.
+        sink.reserve(OUT_CHUNK + 64);
+        let mut i: usize = 0;
+        while i < data.len() {
+            let esc = json::find_escape(data, i);
+            if esc > i {
+                let run = &data[i..esc];
+                write_bytes(sink, run)?;
+                n += run.len();
+            }
+            if esc >= data.len() {
+                break;
+            }
+            if data[esc] == 0 {
+                // NUL (the classic binary-padding line) is the one escape worth batching.
+                let mut j = esc;
+                while j < data.len() && data[j] == 0 {
+                    sink.extend_from_slice("\\u0000".as_bytes());
+                    n += 6;
+                    j += 1;
+                    if sink.len() >= OUT_CHUNK {
+                        flush(sink)?;
+                    }
+                }
+                i = j;
+                continue;
+            }
+            let eb = sink.len();
+            json::push_escape_byte(sink, data[esc]);
+            n += sink.len() - eb;
+            if sink.len() >= OUT_CHUNK {
+                flush(sink)?;
+            }
+            i = esc + 1;
         }
+        sink.extend_from_slice("\"}".as_bytes());
+        n += 2;
+        if sink.len() >= OUT_CHUNK {
+            flush(sink)?;
+        }
+        return Ok(n);
+    }
+    // 49152 = 48 KiB is divisible by 3: each full chunk encodes to exactly 64 KiB of RFC 4648
+    // base64 with no padding, so only the final chunk can pad and memory stays O(1).
+    let mut n: usize = 0;
+    sink.extend_from_slice("{\"bytes\":\"".as_bytes());
+    n += 10;
+    let mut at: usize = 0;
+    while at < data.len() {
+        let take: usize = if data.len() - at > 49152 {
+            49152
+        } else {
+            data.len() - at
+        };
+        let mut b64 = String::new();
+        enc::push_base64(&mut b64, &data[at..at + take], take, enc::Base64::Standard);
+        sink.extend_from_slice(b64.as_bytes());
+        n += b64.len();
+        at += take;
+        if sink.len() >= OUT_CHUNK {
+            flush(sink)?;
+        }
+    }
+    sink.extend_from_slice("\"}".as_bytes());
+    n += 2;
+    if sink.len() >= OUT_CHUNK {
+        flush(sink)?;
+    }
+    Ok(n)
+}
+
+/// Streams one huge JSON `match` record directly to fd 1 without growing `sink` to `text.len`,
+/// returning exact bytes emitted for `bytes_printed` accounting.
+pub fn stream_json_line_record(
+    sink: &mut Vec<u8>,
+    path: &[u8],
+    show_line: bool,
+    number: usize,
+    offset: usize,
+    text: &[u8],
+    subs: &[Submatch],
+    replace: Option<&str>,
+    e: &Engine,
+) -> Result<usize, os::Errno> {
+    let mut emitted: usize = 0;
+    let b0 = sink.len();
+    sink.extend_from_slice("{\"type\":\"match\",\"data\":{\"path\":".as_bytes());
+    json_data(sink, path);
+    sink.extend_from_slice(",\"lines\":".as_bytes());
+    emitted += sink.len() - b0;
+    emitted += stream_json_data(sink, text)?;
+    let b1 = sink.len();
+    sink.extend_from_slice(",\"line_number\":".as_bytes());
+    if show_line {
+        push_num(sink, number);
+    } else {
+        sink.extend_from_slice("null".as_bytes());
+    }
+    sink.extend_from_slice(",\"absolute_offset\":".as_bytes());
+    push_num(sink, offset);
+    sink.extend_from_slice(",\"submatches\":[".as_bytes());
+    emitted += sink.len() - b1;
+    let body = &text[..line_body_len(text)];
+    let caps = match replace {
+        Some(tpl) => {
+            if !subs.is_empty() {
+                line_captures_for(body, tpl, e)
+            } else {
+                Vec::new()
+            }
+        }
+        None => Vec::new(),
+    };
+    let mut rep = Vec::new();
+    let mut pcre_cur = PcreReplayCursor::default();
+    for k in 0..subs.len() {
+        let sm = subs[k];
+        let bk = sink.len();
+        if k > 0 {
+            sink.push(b',');
+        }
+        sink.extend_from_slice("{\"match\":".as_bytes());
+        emitted += sink.len() - bk;
+        emitted += stream_json_data(sink, &text[sm.start..sm.end])?;
+        if let Some(tpl) = replace {
+            rep.clear();
+            push_expanded_match_cur(&mut rep, body, sm, k, &caps, tpl, e, &mut pcre_cur);
+            let br = sink.len();
+            sink.extend_from_slice(",\"replacement\":".as_bytes());
+            emitted += sink.len() - br;
+            emitted += stream_json_data(sink, &rep[..])?;
+        }
+        let be = sink.len();
+        sink.extend_from_slice(",\"start\":".as_bytes());
+        push_num(sink, sm.start);
+        sink.extend_from_slice(",\"end\":".as_bytes());
+        push_num(sink, sm.end);
+        sink.push(125);
+        emitted += sink.len() - be;
+        if sink.len() >= OUT_CHUNK {
+            flush(sink)?;
+        }
+    }
+    let bf = sink.len();
+    sink.extend_from_slice("]}}\n".as_bytes());
+    emitted += sink.len() - bf;
+    if sink.len() >= OUT_CHUNK {
+        flush(sink)?;
+    }
+    Ok(emitted)
+}
+
+/// Appends ripgrep's binary-file notice (`binary file matches` for explicit CLI files, or
+/// `WARNING: stopped searching binary file after match` when a NUL appears after output).
+pub fn push_binary_notice(
+    out: &mut Vec<u8>,
+    path: &[u8],
+    fmt: Format,
+    notice: BinaryNotice,
+    at: usize,
+) {
+    if fmt.show_path {
+        push_path_styled(out, path, fmt);
+        out.extend_from_slice(": ".as_bytes());
+    }
+    match notice {
+        BinaryNotice::StoppedAfterMatch => {
+            out.extend_from_slice("WARNING: stopped searching binary file after match (found \"\\0\" byte around offset ".as_bytes());
+        }
+        BinaryNotice::Matches => {
+            out.extend_from_slice(
+                "binary file matches (found \"\\0\" byte around offset ".as_bytes(),
+            );
+        }
+    }
+    push_u64(out, at);
+    out.extend_from_slice(")\n".as_bytes());
+}
+
+/// The path a JSON record names: `rg` keeps the file's real path there, so `--path-separator`
+/// rewrites displayed paths only and never `path.text` in `--json` output.
+#[inline]
+pub fn json_path(path: &[u8], _opts: &Options) -> Vec<u8> {
+    path_bytes(path)
+}
+
+/// `path` with every separator replaced by `sep` (`--path-separator`). Raw bytes in and out:
+/// separators are spliced one byte at a time, so a non-UTF-8 name crosses over unchanged.
+pub fn shown_path_bytes_in(flavor: path::PathFlavor, path: &[u8], sep: Option<u8>) -> Vec<u8> {
+    let Some(s) = sep else {
+        return path_bytes(path);
+    };
+    let mut out = Vec::with_capacity(path.len() + 8);
+    let mut run_start: usize = 0;
+    for k in 0..path.len() {
+        if path::is_sep_in(flavor, path[k]) {
+            if k > run_start {
+                out.extend_from_slice(&path[run_start..k]);
+            }
+            out.push(s);
+            run_start = k + 1;
+        }
+    }
+    if run_start < path.len() {
+        out.extend_from_slice(&path[run_start..]);
     }
     out
 }
 
-/// What searching one file found.
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Hit {
-    pub matched: bool,
-    pub lines: u64,
-    pub matches: u64,
-    pub searched: u64,
-    pub printed: u64,
-    pub elapsed: u64,
+pub fn shown_path_bytes(path: &[u8], sep: Option<u8>) -> Vec<u8> {
+    shown_path_bytes_in(path::host_flavor(), path, sep)
 }
 
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Totals {
-    pub searches: u64,
-    pub files: u64,
-    pub sum: Hit,
-}
-
-impl Totals {
-    pub fn add(&mut self, h: &Hit) {
-        self.searches += 1;
-        self.files += u64::from(h.lines > 0);
-        self.sum.matched |= h.matched;
-        self.sum.lines += h.lines;
-        self.sum.matches += h.matches;
-        self.sum.searched += h.searched;
-        self.sum.printed += h.printed;
-        self.sum.elapsed += h.elapsed;
-    }
-
-    pub fn merge(&mut self, t: &Totals) {
-        let (searches, files) = (self.searches + t.searches, self.files + t.files);
-        self.add(&t.sum);
-        (self.searches, self.files) = (searches, files);
-    }
-
-    /// The closing JSON record or `--stats` block.
-    pub fn summary(&self, o: &Options, total: u64, out: &mut Vec<u8>) {
-        let s = &self.sum;
-        let dur = |n: u64| {
-            format!(
-                "{{\"human\":\"{}s\",\"nanos\":{},\"secs\":{}}}",
-                seconds(n),
-                n % 1_000_000_000,
-                n / 1_000_000_000
-            )
-        };
-        let text = if o.json {
-            format!(
-                "{{\"data\":{{\"elapsed_total\":{},\"stats\":{{\"bytes_printed\":{},\
-                 \"bytes_searched\":{},\"elapsed\":{},\"matched_lines\":{},\"matches\":{},\
-                 \"searches\":{},\"searches_with_match\":{}}}}},\"type\":\"summary\"}}\n",
-                dur(total),
-                s.printed,
-                s.searched,
-                dur(s.elapsed),
-                s.lines,
-                s.matches,
-                self.searches,
-                self.files
-            )
-        } else if o.stats && o.mode != crate::cli::Mode::Files {
-            format!(
-                "\n{} matches\n{} matched lines\n{} files contained matches\n{} files searched\n\
-                 {} bytes printed\n{} bytes searched\n{} seconds spent searching\n\
-                 {} seconds total\n",
-                s.matches,
-                s.lines,
-                self.files,
-                self.searches,
-                s.printed,
-                s.searched,
-                seconds(s.elapsed),
-                seconds(total)
-            )
-        } else {
-            return;
-        };
-        out.extend_from_slice(text.as_bytes());
-    }
-}
-
-fn seconds(ns: u64) -> String {
-    let us = (ns + 500) / 1000;
-    format!("{}.{:06}", us / 1_000_000, us % 1_000_000)
-}
-
-/// `{"text":...}` for UTF-8, `{"bytes":...}` in base64 for anything else.
-pub fn json_data(out: &mut Vec<u8>, data: &[u8]) {
-    if std::str::from_utf8(data).is_err() {
-        out.extend_from_slice(b"{\"bytes\":\"");
-        base64(out, data);
-        out.extend_from_slice(b"\"}");
-        return;
-    }
-    out.extend_from_slice(b"{\"text\":\"");
-    let mut from = 0;
-    for (i, &b) in data.iter().enumerate() {
-        let esc: &[u8] = match b {
-            b'"' => b"\\\"",
-            b'\\' => b"\\\\",
-            b'\n' => b"\\n",
-            b'\r' => b"\\r",
-            b'\t' => b"\\t",
-            8 => b"\\b",
-            12 => b"\\f",
-            0..32 => b"",
-            _ => continue,
-        };
-        out.extend_from_slice(&data[from..i]);
-        from = i + 1;
-        if esc.is_empty() {
-            out.extend_from_slice(format!("\\u{b:04x}").as_bytes());
-        } else {
-            out.extend_from_slice(esc);
+/// Writes `path` after `--path-separator` rewriting: with no separator the raw bytes stream
+/// straight out, and only a set separator builds a spliced copy.
+pub fn push_path_display(out: &mut Vec<u8>, path: &[u8], sep: Option<u8>, fmt: Format) {
+    match sep {
+        None => {
+            push_path_styled(out, path, fmt);
+        }
+        Some(_) => {
+            let shown = shown_path_bytes(path, sep);
+            push_path_styled(out, &shown[..], fmt);
         }
     }
-    out.extend_from_slice(&data[from..]);
-    out.extend_from_slice(b"\"}");
 }
 
-fn base64(out: &mut Vec<u8>, data: &[u8]) {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for c in data.chunks(3) {
-        let n = c
-            .iter()
-            .chain([&0, &0])
-            .take(3)
-            .fold(0u32, |n, b| n << 8 | u32::from(*b));
-        for k in 0..4 {
-            out.push(if k <= c.len() {
-                A[(n >> (18 - 6 * k) & 63) as usize]
-            } else {
-                b'='
-            });
+/// Writes a heading for `path` with `--path-separator` applied: raw bytes stream straight out
+/// when no separator is set, and only a set separator builds a spliced copy.
+pub fn push_heading_display(
+    out: &mut Vec<u8>,
+    path: &[u8],
+    sep: Option<u8>,
+    fmt: Format,
+    show_name: bool,
+    gap: HeadingGap,
+) {
+    match sep {
+        None => {
+            push_heading(out, path, fmt, show_name, gap);
         }
+        Some(_) => {
+            let shown = shown_path_bytes(path, sep);
+            push_heading(out, &shown[..], fmt, show_name, gap);
+        }
+    }
+}
+
+/// Percent-encodes one raw path byte for an OSC-8 `file://` URL: only RFC 3986 unreserved
+/// bytes plus `/` and `:` pass literally (with `\` mapped to `/` on Windows). Every control byte
+/// (ESC, BEL, C0/C1, DEL), whitespace, `%`, `#`, `?`, and non-ASCII byte becomes `%XX`, so a
+/// crafted filename can never terminate or inject into the OSC-8 escape sequence.
+pub fn push_osc8_url_byte(out: &mut Vec<u8>, b: u8) {
+    if b.is_ascii_digit()
+        || b.is_ascii_uppercase()
+        || b.is_ascii_lowercase()
+        || b == b'/'
+        || b == b':'
+        || b == b'-'
+        || b == b'.'
+        || b == b'_'
+        || b == b'~'
+    {
+        out.push(b);
+    } else if b == b'\\' && os::target_os() == 2 {
+        out.push(b'/');
+    } else {
+        out.push(b'%');
+        out.push(hex_digit_upper((b >> 4) as usize));
+        out.push(hex_digit_upper(b as usize));
+    }
+}
+
+/// Writes `path` (raw OS bytes) wrapped in an OSC-8 `file://` hyperlink under
+/// `--hyperlink-format default` with colour on.
+pub fn push_path_styled(out: &mut Vec<u8>, path: &[u8], fmt: Format) {
+    let link = fmt.color && matches!(fmt.hyperlink, HyperlinkFormat::Default);
+    if link {
+        out.extend_from_slice("\x1b]8;;file://".as_bytes());
+        for i in 0..path.len() {
+            push_osc8_url_byte(out, path[i]);
+        }
+        out.extend_from_slice("\x1b\\".as_bytes());
+    }
+    if fmt.color {
+        push_color_open(out, fmt.colors.path);
+    }
+    out.extend_from_slice(path);
+    if fmt.color {
+        out.extend_from_slice(ANSI_RESET.as_bytes());
+    }
+    if link {
+        out.extend_from_slice("\x1b]8;;\x1b\\".as_bytes());
+    }
+}
+
+/// Writes a match line's `path`, `line`, `column`, and `byte_offset` prefixes.
+#[inline]
+pub fn push_match_prefix(
+    out: &mut Vec<u8>,
+    path: &[u8],
+    number: usize,
+    col: Option<usize>,
+    offset: usize,
+    field_sep: &[u8],
+    fmt: Format,
+) {
+    push_prefix_at(
+        out,
+        path,
+        number,
+        col,
+        offset,
+        LineKind::Match,
+        field_sep,
+        field_sep,
+        fmt,
+    );
+}
+
+/// Writes optional `path`, `line`, `column` (match lines only), and `byte_offset` prefixes.
+pub fn push_prefix_at(
+    out: &mut Vec<u8>,
+    path: &[u8],
+    number: usize,
+    col: Option<usize>,
+    offset: usize,
+    kind: LineKind,
+    field_sep: &[u8],
+    ctx_sep: &[u8],
+    fmt: Format,
+) {
+    let sep = if matches!(kind, LineKind::Match) {
+        field_sep
+    } else {
+        ctx_sep
+    };
+    if fmt.show_path {
+        push_path_styled(out, path, fmt);
+        if fmt.null_sep {
+            out.push(0);
+        } else {
+            out.extend_from_slice(sep);
+        }
+    }
+    if fmt.show_line {
+        if fmt.color {
+            push_color_open(out, fmt.colors.line);
+        }
+        push_u64(out, number);
+        if fmt.color {
+            out.extend_from_slice(ANSI_RESET.as_bytes());
+        }
+        out.extend_from_slice(sep);
+    }
+    if fmt.show_col
+        && let Some(c) = col
+    {
+        if fmt.color {
+            push_color_open(out, fmt.colors.column);
+        }
+        push_u64(out, c);
+        if fmt.color {
+            out.extend_from_slice(ANSI_RESET.as_bytes());
+        }
+        out.extend_from_slice(sep);
+    }
+    if fmt.show_offset {
+        if fmt.color {
+            push_color_open(out, fmt.colors.column);
+        }
+        push_u64(out, offset);
+        if fmt.color {
+            out.extend_from_slice(ANSI_RESET.as_bytes());
+        }
+        out.extend_from_slice(sep);
     }
 }

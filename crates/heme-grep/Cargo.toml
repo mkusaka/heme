@@ -12,17 +12,16 @@ name = "hgrep"
 path = "src/main.rs"
 
 [dependencies]
-bstr = { version = "1", default-features = false, features = ["std", "unicode"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+heme-regex = { path = "../heme-regex", version = "0.1.0" }
+heme-walk = { path = "../heme-walk", version = "0.1.0" }
 libc = "0.2"
 memchr = "2"
-regex-automata = "0.4"
-regex-syntax = "0.8"
 ruzstd = "0.8"
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
 
 [dev-dependencies]
-libc = "0.2"
+serde_json = "1"
 tempfile = "3"
 
 [lints]
