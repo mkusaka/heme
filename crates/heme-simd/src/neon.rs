@@ -223,3 +223,12 @@ pub fn halves(a: &[u8; 8], b: &[u8; 8]) -> R16 {
     // SAFETY: NEON is part of the aarch64 baseline, and both references have 8 bytes.
     R16(unsafe { vcombine_u8(vld1_u8(a.as_ptr()), vld1_u8(b.as_ptr())) })
 }
+
+/// Every byte in a lane of 16 bits.
+#[inline(always)]
+pub fn widen8(v: R16) -> R32 {
+    // SAFETY: NEON is part of the aarch64 baseline.
+    let (a, b) = unsafe { (vmovl_u8(vget_low_u8(v.0)), vmovl_high_u8(v.0)) };
+    // SAFETY: as above.
+    unsafe { Two(R16(vreinterpretq_u8_u16(a)), R16(vreinterpretq_u8_u16(b))) }
+}

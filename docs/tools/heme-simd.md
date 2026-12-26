@@ -49,12 +49,12 @@ Blood builds for x86-64-v3 and its programs do not start on older processors. Th
 | Blood | Rust | Kind | Notes |
 |---|---|---|---|
 | `std.simd.u8x16`, `u8x32`, `u8x64` | `lib.rs`: `U8` | same | |
-| `std.simd.i8x*`, `i16x*`, `u32x*` | `lib.rs`: `I8`, `I16`, `U32` | partial | Only what the tools and the SQL engine use. `U32` has `+`, `-`, `*` and `reduce_add`, which wrap. `load_slice` is `load`, and `load` from bytes is `load_bytes` |
-| `std.simd.boolx16`, `boolx32`, `boolx64` | `lib.rs`: `M8`, `M16`, `M32` | same | A type for each lane size |
+| `std.simd.i8x*`, `i16x*`, `u32x*` | `lib.rs`: `I8`, `I16`, `U32` | partial | Only what the tools and the SQL engine use. `U32` has `+`, `-`, `*` and `reduce_add`, which wrap. `load_slice` is `load`, and `load` from bytes is `load_bytes`. `i16x16.widen_u8` is `I16x16::widen` |
+| `std.simd.boolx16`, `boolx32`, `boolx64` | `lib.rs`: `M8`, `M16`, `M32` | same | A type for each lane size. On x86-64 a bit mask passes an empty `asm!`, as in Blood: LLVM otherwise takes it apart into single bits |
 | `alignr`, `load_tail`, `compress` | the same names | same | `compress` is there for 16 bytes, and as `compress8` for 8 |
 | Code generation of `simd<T, N>` | `raw.rs`, `neon.rs`, `x86.rs`, `scalar.rs` | replaced | `core::arch`. LLVM splits a wide vector for Blood; here `Two` does it |
 
-Not ported because no tool needs them: floating-point and `i32` vectors, conversions, dot products and `madd`, `u16x16`, saturating `i8` and `i16`, `rotate`, `clamp`, `lane`, and `boolx2` to `boolx8`.
+Not ported because no tool needs them: floating-point and `i32` vectors, conversions, dot products and `madd`, `u16x16`, saturating `i8` and `i16`, `rotate`, `clamp`, and `boolx2` to `boolx8`.
 
 Additions: `in_range`, `has`, `high`, `first`, `count`, `to_u8`, `and_not`, `low_nibbles`, `high_nibbles`, `after1`, `after2`, `join` and `low`. Blood's tools spell these out.
 

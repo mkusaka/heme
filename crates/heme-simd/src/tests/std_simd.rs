@@ -149,6 +149,9 @@ fn i8x16_32_64_u16x16_i16x8_16_u32x4_8_and_i32x4_8_16_simd_ops_match_scalar_lane
             assert_eq!(v.min(w).to_array(), low(pair(i16::min)));
             assert_eq!(v.max(w).to_array(), low(pair(i16::max)));
             let bytes: [u8; 16] = t.bytes();
+            let wide = I16x16::widen(U8x16::from_array(bytes));
+            assert_eq!(wide.to_array(), bytes.map(i16::from));
+            assert_eq!(wide.lane(15), i16::from(bytes[15]));
             assert_eq!(I16x16::widen_u8(&bytes).to_array(), bytes.map(i16::from));
 
             let (a, b): ([i8; 32], [i8; 32]) =

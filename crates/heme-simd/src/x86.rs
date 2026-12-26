@@ -373,3 +373,20 @@ pub fn halves(a: &[u8; 8], b: &[u8; 8]) -> R16 {
         R16(_mm_unpacklo_epi64(load(a), load(b)))
     }
 }
+
+/// Every byte in a lane of 16 bits.
+#[inline(always)]
+pub fn widen8(v: R16) -> R32 {
+    #[cfg(target_feature = "avx2")]
+    // SAFETY: the build has AVX2.
+    return R32(unsafe { _mm256_cvtepu8_epi16(v.0) });
+    #[cfg(not(target_feature = "avx2"))]
+    // SAFETY: SSE2 is part of the x86-64 baseline.
+    unsafe {
+        let zero = _mm_setzero_si128();
+        crate::raw::Two(
+            R16(_mm_unpacklo_epi8(v.0, zero)),
+            R16(_mm_unpackhi_epi8(v.0, zero)),
+        )
+    }
+}

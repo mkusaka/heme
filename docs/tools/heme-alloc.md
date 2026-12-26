@@ -25,6 +25,7 @@ Everything else goes to the system unchanged.
 
 - **It is worth it for programs that build several large vectors.** While a block is copied, both exist, so a program that builds a single vector has a higher peak: a vector that doubles needs one and a half times its new size for a moment.
 - `mallopt` is not called if another thread runs, if glibc cannot tell (before 2.32), or if the user set `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_` or `GLIBC_TUNABLES`. A program that starts its threads first is therefore not tuned.
+  The programs that use the crate are: `htoml` has no other threads, `hsqlite` starts one only for very deep expressions, and `hgrep` makes a block of 128 KiB before its first worker in every mode that was looked at (search, count, sorted, a list of patterns, `--files`).
 - Musl is left out when the crate is compiled, so nothing there refers to `mallopt`.
 
 ## Effect
@@ -83,7 +84,7 @@ Additions:
 
 - `src/tests.rs`: blocks around 32 MiB, zeroed blocks after dirty ones, a refused block, and a copy that finds no memory and leaves the old block alone.
 - `tests/footprint.rs`: 32 rounds of large vectors use the same memory. With the system's `realloc` they take 220 MiB more on macOS 27, and the test fails.
-- `tests/glibc.rs`: asks glibc which blocks are mapped, in a process with one thread. It runs on Linux only.
+- `tests/glibc.rs`: runs `heme-alloc-probe`, which asks glibc which blocks are mapped and counts the page faults of growing vectors. It is a program of its own because the test harness runs every test in a second thread, where the limits are not set. It runs on Linux only; `cargo nextest run -p heme-alloc --success-output final` shows the numbers.
 
 Miri checks the unsafe code of `src/lib.rs` for both systems:
 

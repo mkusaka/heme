@@ -143,6 +143,10 @@ fn two_registers_become_one() {
         let (x, y) = (a.first_chunk().unwrap(), b.first_chunk().unwrap());
         assert_eq!(bytes(arch::halves(x, y)), [*x, *y].concat());
         assert_eq!(bytes(scalar::halves(x, y)), [*x, *y].concat());
+        assert_eq!(
+            bytes(arch::widen8(load(&a))),
+            bytes(scalar::widen8(load(&a)))
+        );
         assert_eq!(bytes(scalar::low(load(&want))), a);
     });
 }

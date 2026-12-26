@@ -588,6 +588,11 @@ macro_rules! words {
             }
         }
         $(impl $x {
+            /// Lane `i`. Panics if there is none.
+            #[inline(always)]
+            pub fn lane(self, i: usize) -> $lane {
+                self.to_array()[i]
+            }
             #[inline(always)]
             pub fn from_array(v: [$lane; $n]) -> $x {
                 $name::load(&v, 0)
@@ -689,6 +694,15 @@ macro_rules! widen {
 widen! {
     I16x8 8;
     I16x16 16;
+}
+
+impl I16x16 {
+    /// The bytes of `v` as lanes of 16 bits, `std.simd.i16x16.widen_u8` in Blood.
+    /// [`widen_u8`](Self::widen_u8) reads them from an array.
+    #[inline(always)]
+    pub fn widen(v: U8x16) -> I16x16 {
+        I16(arch::widen8(v.0))
+    }
 }
 
 #[cfg(test)]

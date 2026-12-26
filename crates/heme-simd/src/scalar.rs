@@ -163,3 +163,9 @@ pub fn low(v: R32) -> R16 {
 pub fn halves(a: &[u8; 8], b: &[u8; 8]) -> R16 {
     R16(from_fn(|i| if i < 8 { a[i] } else { b[i - 8] }))
 }
+
+/// Every byte in a lane of 16 bits.
+pub fn widen8(v: R16) -> R32 {
+    let lane = |i: usize| u16::from(v.0[i / 2]).to_ne_bytes()[i % 2];
+    Two(R16(from_fn(lane)), R16(from_fn(|i| lane(16 + i))))
+}

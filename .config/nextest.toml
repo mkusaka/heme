@@ -13,3 +13,8 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 [[profile.ci.overrides]]
 filter = "package(heme-sqlite-engine) and binary(interop)"
 success-output = "final"
+
+# Prints which blocks glibc mapped and how many page faults the setting saved.
+[[profile.ci.overrides]]
+filter = "package(heme-alloc) and binary(glibc)"
+success-output = "final"

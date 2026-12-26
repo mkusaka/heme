@@ -7,6 +7,12 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+# Run by the tests only.
+[[bin]]
+name = "heme-alloc-probe"
+test = false
+doc = false
+
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2"
 
