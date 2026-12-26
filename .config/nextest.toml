@@ -8,3 +8,8 @@ fail-fast = false
 [[profile.default.overrides]]
 filter = "package(heme-sqlite-engine)"
 slow-timeout = { period = "60s", terminate-after = 10 }
+
+# These tests skip parts that the system's sqlite3 cannot do. Show what was skipped.
+[[profile.ci.overrides]]
+filter = "package(heme-sqlite-engine) and binary(interop)"
+success-output = "final"

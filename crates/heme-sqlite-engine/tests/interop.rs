@@ -1,7 +1,7 @@
 //! The engine and other SQLite implementations on the same database files.
 //!
-//! The tests that need `sqlite3` do nothing where it is not installed. The comparison with Blood is
-//! ignored by default: set `HEME_BLOOD_BIN` to the directory of `bsqlite` and run it with
+//! The tests that need `sqlite3`, or its FTS5, say so and do nothing where it is missing. The
+//! comparison with Blood is ignored by default: set `HEME_BLOOD_BIN` to the directory of `bsqlite` and run it with
 //! `cargo nextest run -p heme-sqlite-engine --test interop --run-ignored only`.
 use heme_sqlite_engine::{Database, error_text, execute_script};
 use std::fs::File;
@@ -54,7 +54,11 @@ fn engine(db: &str, sql: &str) -> String {
 
 fn have_sqlite3() -> bool {
     let run = Command::new("sqlite3").arg("-version").output();
-    run.is_ok_and(|o| o.status.success())
+    let found = run.is_ok_and(|o| o.status.success());
+    if !found {
+        eprintln!("skipped: sqlite3 is not installed");
+    }
+    found
 }
 
 #[track_caller]
@@ -78,27 +82,23 @@ fn piped(program: &str, args: &[&str], stdin: &str) -> String {
     String::from_utf8(o.stdout).unwrap()
 }
 
-/// Runs a script with `sqlite3`. The macOS build keeps `-wal` and `-shm` after the last connection
-/// closes; the first command restores the usual behavior.
+/// Runs a script with `sqlite3`. Vendor builds change defaults: some keep `-wal` and `-shm` when the
+/// last connection closes, or create databases with auto-vacuum or an old schema format, which the
+/// engine does not write. The first commands restore the usual behavior and hide what they print.
 #[track_caller]
 fn sqlite3(db: &str, sql: &str) -> String {
-    let quiet = if cfg!(target_os = "macos") {
-        ".filectrl persist_wal 0\n"
-    } else {
-        ""
-    };
-    let out = piped(
-        "sqlite3",
-        &["-batch", "-list", db],
-        &format!("{quiet}{sql}"),
-    );
-    let out = if quiet.is_empty() {
-        &out
-    } else {
-        // The command prints the new setting.
-        out.split_once('\n').map_or("", |x| x.1)
-    };
-    out.into()
+    let mut args = vec!["-batch", "-list"];
+    for setup in [
+        ".output /dev/null",
+        ".filectrl persist_wal 0",
+        ".dbconfig legacy_file_format off",
+        "PRAGMA auto_vacuum=0;",
+        ".output stdout",
+    ] {
+        args.extend(["-cmd", setup]);
+    }
+    args.push(db);
+    piped("sqlite3", &args, sql)
 }
 
 const SCHEMA: &str = "
@@ -133,9 +133,10 @@ COMMIT;
     )
 }
 
-/// Every value with its type.
+/// Every value with its type. How a real is written depends on the version of SQLite, also in
+/// `quote`, so `c` is split into its integer part and 55 bits of fraction, which loses nothing.
 const CONTENTS: &str = "
-SELECT quote(id)||'|'||quote(a)||'|'||quote(b)||'|'||quote(c)||'|'||quote(d) FROM t ORDER BY id;
+SELECT quote(id)||'|'||quote(a)||'|'||quote(b)||'|'||typeof(c)||'|'||CAST(c AS INTEGER)||'|'||CAST((c-CAST(c AS INTEGER))*(1<<55) AS INTEGER)||'|'||quote(d) FROM t ORDER BY id;
 SELECT id FROM t WHERE a LIKE 'key0%' ORDER BY a COLLATE NOCASE, id DESC;
 SELECT quote(k)||'|'||quote(v) FROM w ORDER BY k;
 SELECT n||'|'||note FROM s ORDER BY n;
@@ -156,12 +157,30 @@ fn header((journal, page): (&str, u32)) -> String {
     format!("PRAGMA page_size={page}; PRAGMA journal_mode={journal};")
 }
 
+/// Fails with the first line that differs.
+#[track_caller]
+fn same(what: &str, sqlite3: &str, engine: &str) {
+    if sqlite3 == engine {
+        return;
+    }
+    let (mut a, mut b) = (sqlite3.lines(), engine.lines());
+    let mut n = 1;
+    loop {
+        let (x, y) = (a.next(), b.next());
+        assert!(
+            x == y && x.is_some(),
+            "{what}: line {n} differs\nsqlite3: {x:?}\nengine:  {y:?}"
+        );
+        n += 1;
+    }
+}
+
 /// Both engines read the same contents and find nothing wrong.
 #[track_caller]
 fn agree(db: &str) {
     let ours = engine(db, CONTENTS);
     assert!(ours.lines().count() > 100);
-    assert!(sqlite3(db, CONTENTS) == ours, "different contents in {db}");
+    same(db, &sqlite3(db, CONTENTS), &ours);
     let check = "PRAGMA integrity_check; PRAGMA foreign_key_check;";
     assert_eq!(sqlite3(db, check), "ok\n");
     assert_eq!(engine(db, check), "ok\n");
@@ -231,6 +250,11 @@ fn an_fts5_index_works_for_both() {
     if !have_sqlite3() {
         return;
     }
+    let modules = "SELECT count(*) FROM pragma_module_list WHERE name='fts5';";
+    if sqlite3(":memory:", modules) != "1\n" {
+        eprintln!("skipped: this sqlite3 has no FTS5");
+        return;
+    }
     let d = Dir::new();
     let db = d.at("f.db");
     let add = |from: i64| {
@@ -262,7 +286,7 @@ fn left_by_sqlite3(d: &Dir, name: &str, sql: &str) -> String {
         .iter()
         .map(|x| format!(".shell cp '{live}{x}' '{dead}{x}' 2>/dev/null || true\n"))
         .collect();
-    piped("sqlite3", &["-batch", &live], &format!("{sql}\n{copy}"));
+    sqlite3(&live, &format!("{sql}\n{copy}"));
     dead
 }
 
