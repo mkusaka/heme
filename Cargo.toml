@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "conformance"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/mkusaka/heme"
+rust-version = "1.90"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# For quick iteration. Always use release for published measurements.
+[profile.fast]
+inherits = "release"
+lto = "thin"
+codegen-units = 16

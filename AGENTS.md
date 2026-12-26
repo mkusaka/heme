@@ -1,0 +1,34 @@
+# Heme
+
+Rust ports of 20 command-line tools written in Blood. The pinned upstream is described in `conformance/upstream.toml`.
+
+## Rules
+
+- Write everything in this repository in English: docs, comments, test names, and messages.
+- The observed behavior of the pinned Blood binaries is the compatibility baseline. If Blood itself differs from the original CLI, document the difference instead of fixing it.
+- Read the Blood source and understand its design before writing code. Literal translation is not required, and Rust crates are welcome.
+- Never wrap the original CLI or a Blood binary.
+- Never ignore an unimplemented option silently: report it on stderr and exit non-zero.
+- Give every `unsafe` block a `// SAFETY:` comment and keep it small (enforced by clippy).
+- Every crate must be installable on its own. Extract code into `libs/` only once two or more crates actually duplicate it.
+- Targets are Linux x86-64, Linux ARM64, and macOS ARM64. Put OS-specific code behind `cfg` and keep a path for other systems.
+
+## Checks
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo nextest run --workspace
+cargo shear
+cargo build --release && target/release/heme-conformance <binary>
+```
+
+For faster local iteration, [Ohm](https://github.com/astral-experiments/ohm) can run the same commands as `cargo +ohm <command>`.
+It is experimental and may be unsound, so use the official toolchain for final checks, benchmarks, CI, and releases.
+
+See `conformance/README.md` for adding cases and `benchmarks/README.md` for measurements.
+
+## Records
+
+Keep each tool's analysis, limitations, differences, and verification results in `docs/tools/<binary>.md`, and progress in `docs/STATUS.md`.
+A finished implementation alone does not make a port complete. Do not state performance that has not been measured.
