@@ -1,0 +1,13 @@
+# fish completion for hpm -- from the option table in src/main.rs.
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'sort' -r -d 'sort by cpu, mem, pid, name or start' -F
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'reverse' -f -d 'reverse the sort order'
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'filter' -r -d 'only processes whose name, command, user or pid matches TEXT' -F
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'tree' -f -d 'show processes under their parents'
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'json' -f -d 'print a JSON snapshot'
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'once' -f -d 'print one snapshot even on a terminal'
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'tui' -f -d 'run the interactive view even when stdout is not a terminal'
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'interval' -r -d 'refresh period of the interactive view' -F
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'kernel' -f -d 'list kernel threads'
+complete -c 'hpm' -n '__fish_use_subcommand' -l 'no-kernel' -f -d 'hide kernel threads (the default)'
+complete -c 'hpm' -n '__fish_use_subcommand' -s h -l help -f -d 'Print help'
+complete -c 'hpm' -n '__fish_use_subcommand' -s V -l version -f -d 'Print version'

@@ -1,0 +1,224 @@
+# The process table changes constantly, so only output that does not depend on it is recorded.
+# Each filter is unique because cases run at the same time and would otherwise list each other.
+# Everything else is in crates/heme-pm/tests.
+
+[[case]]
+name = "help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "help-all"
+args = ["--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "version-short"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "completions-bash"
+args = ["--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "completions-zsh"
+args = ["--completions", "zsh"]
+rename_stdout = true
+
+[[case]]
+name = "completions-fish"
+args = ["--completions", "fish"]
+rename_stdout = true
+
+[[case]]
+name = "args-unknown-long"
+args = ["--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "args-unknown-suggestion"
+args = ["--sotr", "cpu"]
+rename_stdout = true
+
+[[case]]
+name = "args-unknown-short"
+args = ["-x"]
+rename_stdout = true
+
+[[case]]
+name = "args-unknown-after-help"
+args = ["-hx"]
+rename_stdout = true
+
+[[case]]
+name = "args-operand"
+args = ["x"]
+rename_stdout = true
+
+[[case]]
+name = "args-operand-after-dashes"
+args = ["--", "x"]
+rename_stdout = true
+
+[[case]]
+name = "args-dash"
+args = ["-"]
+rename_stdout = true
+
+[[case]]
+name = "args-empty"
+args = [""]
+rename_stdout = true
+
+[[case]]
+name = "args-missing-value"
+args = ["--sort"]
+rename_stdout = true
+
+[[case]]
+name = "args-flag-with-value"
+args = ["--json=1"]
+rename_stdout = true
+
+[[case]]
+name = "args-version-with-value"
+args = ["--version=1"]
+rename_stdout = true
+
+[[case]]
+name = "args-negated-flag"
+args = ["--no-tree"]
+rename_stdout = true
+
+[[case]]
+name = "args-interval-text"
+args = ["--interval", "x"]
+rename_stdout = true
+
+[[case]]
+name = "args-interval-negative"
+args = ["--interval=-1"]
+rename_stdout = true
+
+[[case]]
+name = "args-interval-huge"
+args = ["--interval", "99999999999999999999"]
+rename_stdout = true
+
+[[case]]
+name = "args-interval-zero"
+args = ["--interval", "0"]
+rename_stdout = true
+
+[[case]]
+name = "args-interval-over-a-day"
+args = ["--interval", "86400001"]
+rename_stdout = true
+
+[[case]]
+name = "args-sort-unknown"
+args = ["--sort", "pcpu"]
+rename_stdout = true
+
+[[case]]
+name = "args-sort-empty"
+args = ["--sort="]
+rename_stdout = true
+
+[[case]]
+name = "args-last-sort-wins"
+args = ["--sort", "pid", "--sort", "zz"]
+rename_stdout = true
+
+[[case]]
+name = "args-json-and-tui"
+args = ["--json", "--tui"]
+rename_stdout = true
+
+[[case]]
+name = "args-once-and-tui"
+args = ["--once", "--tui"]
+rename_stdout = true
+
+[[case]]
+name = "args-kernel-both-ways"
+args = ["--kernel", "--no-kernel"]
+rename_stdout = true
+
+[[case]]
+name = "args-completions-missing"
+args = ["--completions"]
+rename_stdout = true
+
+[[case]]
+name = "args-completions-unknown"
+args = ["--completions", "tcsh"]
+rename_stdout = true
+
+[[case]]
+name = "args-first-problem-wins"
+args = ["--bogus", "--help"]
+rename_stdout = true
+
+[[case]]
+name = "args-help-wins-when-first"
+args = ["--help", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "args-tui-without-terminal"
+args = ["--tui"]
+rename_stdout = true
+
+[[case]]
+name = "args-invalid-utf8"
+args = ['\xff']
+escape = true
+rename_stdout = true
+
+[[case]]
+name = "no-match-once"
+args = ["--once", "--filter", "no-such-process-0-é"]
+rename_stdout = true
+
+[[case]]
+name = "no-match-piped"
+args = ["--filter", "no-such-process-1-é"]
+rename_stdout = true
+
+[[case]]
+name = "no-match-json"
+args = ["--json", "--filter", "no-such-process-2-é"]
+rename_stdout = true
+
+[[case]]
+name = "no-match-json-tree"
+args = ["--json", "--tree", "--filter", "no-such-process-3-é"]
+rename_stdout = true
+
+[[case]]
+name = "no-match-tree"
+args = ["--tree", "--kernel", "--filter", "no-such-process-4-é"]
+rename_stdout = true
+
+[[case]]
+name = "no-match-every-sort-option"
+args = ["--sort", "mem", "--reverse", "--no-kernel", "--interval", "5", "--filter", "no-such-process-5-é"]
+rename_stdout = true
+
+[[case]]
+name = "no-match-last-filter-wins"
+args = ["--once", "--filter", "a", "--filter=no-such-process-last"]
+rename_stdout = true

@@ -1,0 +1,23 @@
+[package]
+name = "heme-pm"
+description = "Rust port of Blood's bpm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hpm"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+unicode-width = "0.2"
+
+[dev-dependencies]
+serde_json = "1"
+vt100 = "0.16"
+
+[lints]
+workspace = true

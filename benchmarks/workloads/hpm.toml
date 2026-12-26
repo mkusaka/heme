@@ -1,0 +1,14 @@
+# A snapshot takes two readings 200 ms apart, so wall time cannot go below 0.2 s.
+# User and system time show the cost of the readings.
+
+[[workload]]
+name = "json snapshot"
+args = ["--json"]
+compare = "none"
+reason = "the process table changes between runs"
+
+[[workload]]
+name = "filtered plain snapshot"
+args = ["--once", "--sort", "mem", "--filter", "no-such-process-bench"]
+compare = "none"
+reason = "the benchmark's own processes can match"

@@ -1,0 +1,19 @@
+#compdef hpm
+# zsh completion for hpm -- from the option table in src/main.rs.
+_hpm_complete() {
+    _arguments -C \
+        '*--sort=[sort by cpu, mem, pid, name or start]:KEY:_files' \
+        '--reverse[reverse the sort order]' \
+        '*--filter=[only processes whose name, command, user or pid matches TEXT]:TEXT:_files' \
+        '--tree[show processes under their parents]' \
+        '--json[print a JSON snapshot]' \
+        '--once[print one snapshot even on a terminal]' \
+        '--tui[run the interactive view even when stdout is not a terminal]' \
+        '*--interval=[refresh period of the interactive view]:MS:_files' \
+        '--kernel[list kernel threads]' \
+        '--no-kernel[hide kernel threads (the default)]' \
+        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \
+        '(-V --version)-V[Print version]' '(-V --version)--version[Print version]' \
+        '*::arg:->args'
+}
+_hpm_complete "$@"
