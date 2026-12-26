@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compare the original, Blood, and Heme binaries. See benchmarks/README.md."""
-import argparse, json, os, platform, shutil, statistics, subprocess, sys, tempfile, time, tomllib
+import argparse, json, os, platform, shlex, shutil, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,21 +12,34 @@ def capture(cmd, cwd):
     return p.returncode, p.stdout
 
 
-def launch(cmd, cwd):
-    """Runs cmd once and returns wall, user, and system seconds and the peak RSS in bytes."""
-    start = time.perf_counter()
-    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # wait4 gives a per-child value; RUSAGE_CHILDREN does not.
-    _, status, ru = os.wait4(p.pid, 0)
-    wall = time.perf_counter() - start
-    p.returncode = os.waitstatus_to_exitcode(status)
-    return wall, ru.ru_utime, ru.ru_stime, ru.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+METRICS = {"time_wall_clock": "wall", "time_user": "user", "time_system": "system",
+           "memory_peak_resident": "peak_rss", "instructions": "instructions"}
 
 
-def stats(times):
-    return {"median": statistics.median(times), "mean": statistics.fmean(times),
-            "stddev": statistics.stdev(times) if len(times) > 1 else 0.0,
-            "min": min(times), "max": max(times), "times": times}
+def hyperfine_version(exe):
+    out = subprocess.run([exe, "--version"], capture_output=True, text=True).stdout.split()
+    if len(out) != 2 or int(out[1].split(".")[0]) < 2:
+        raise SystemExit(f"{exe}: hyperfine 2 or later is required, found {' '.join(out) or 'nothing'}")
+    return out[1]
+
+
+def measure(exe, cmds, cwd, runs):
+    """Returns summaries and raw values per command, in seconds, bytes, and instruction counts."""
+    out = Path(cwd) / ".hyperfine.json"
+    # Failing exit codes are expected (diff, grep); their equality was checked before.
+    subprocess.run([exe, "--shell=none", "--ignore-failure", "--style=none", f"--warmup={WARMUP}", f"--runs={runs}",
+                    "--metrics=" + ",".join(METRICS), f"--export-json={out}", *map(shlex.join, cmds.values())],
+                   cwd=cwd, check=True, stdin=subprocess.DEVNULL)
+    data = json.loads(out.read_text())
+    out.unlink()
+    entries = {}
+    for key, r in zip(cmds, data["results"]):
+        entries[key] = {}
+        for metric, name in METRICS.items():
+            if metric in r["summary"]:  # instructions need hardware counters
+                values = [m[metric]["value"] for m in r["measurements"]]
+                entries[key][name] = {**r["summary"][metric], "values": values}
+    return entries
 
 
 def normalize(out, mode):
@@ -45,6 +58,12 @@ def version(path):
         return "unknown"
 
 
+def brief(name, e):
+    cpu = e["user"]["median"] + e["system"]["median"]
+    text = f"{name} wall {e['wall']['median']*1000:.1f}ms cpu {cpu*1000:.1f}ms rss {e['peak_rss']['max']/2**20:.0f}MiB"
+    return text + (f" {e['instructions']['median']/1e6:.0f}Minstr" if "instructions" in e else "")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tools", nargs="+")
@@ -52,6 +71,7 @@ def main():
     ap.add_argument("--heme-dir", default=ROOT / "target/release")
     ap.add_argument("--runs", type=int, default=10)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--hyperfine", default=os.environ.get("HYPERFINE", "hyperfine"), help="hyperfine 2 or later")
     a = ap.parse_args()
     if not a.blood_dir:
         ap.error("--blood-dir or HEME_BLOOD_BIN is required")
@@ -61,7 +81,8 @@ def main():
     dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True).stdout)
     report = {"blood": {k: upstream[k] for k in ("tag", "commit")}, "heme_commit": rev, "heme_dirty": dirty,
               "os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
-              "load_before": os.getloadavg(), "runs": a.runs, "results": []}
+              "load_before": os.getloadavg(), "runs": a.runs,
+              "hyperfine": hyperfine_version(a.hyperfine), "results": []}
     failed = False
     for tool in a.tools:
         spec = tomllib.loads((ROOT / f"benchmarks/workloads/{tool}.toml").read_text())
@@ -91,20 +112,10 @@ def main():
                     print(f"{tool}/{w['name']}: {row['error']}")
                     report["results"].append(row)
                     continue
-                runs = {k: [] for k in cmds}
-                # Taking turns spreads changes in the machine's load over all programs.
-                for i in range(WARMUP + a.runs):
-                    for k, c in cmds.items():
-                        sample = launch(c, cwd)
-                        if i >= WARMUP:
-                            runs[k].append(sample)
-                for k, c in cmds.items():
-                    wall, user, system, rss = zip(*runs[k])
-                    row["entries"][k] = {"version": version(c[0]), "binary_bytes": os.path.getsize(c[0]),
-                                         "peak_rss_bytes": max(rss), **stats(wall),
-                                         "user": statistics.median(user), "system": statistics.median(system)}
-                print(f"{tool}/{w['name']}: " + "  ".join(
-                    f"{k} {e['median']*1000:.1f}ms/{e['peak_rss_bytes']/2**20:.0f}MiB" for k, e in row["entries"].items()))
+                for k, e in measure(a.hyperfine, cmds, cwd, a.runs).items():
+                    exe = cmds[k][0]
+                    row["entries"][k] = {"version": version(exe), "binary_bytes": os.path.getsize(exe), **e}
+                print(f"{tool}/{w['name']}: " + "  ".join(brief(k, e) for k, e in row["entries"].items()), flush=True)
                 report["results"].append(row)
     report["load_after"] = os.getloadavg()
     if a.out:

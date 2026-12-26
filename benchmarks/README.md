@@ -1,6 +1,6 @@
 # Benchmarks
 
-`run.py` first checks that the original, Blood, and Heme outputs are equivalent. It then runs them in turns and measures wall, user, and system time and peak RSS for each launch.
+`run.py` first checks that the original, Blood, and Heme outputs are equivalent. It then measures them with [hyperfine](https://github.com/sharkdp/hyperfine) 2 or later (`--hyperfine` or `HYPERFINE` selects another binary): wall, user, and system time, peak RSS, and, where hardware counters are available, instructions. Instruction counts barely depend on the machine's load.
 
 ```sh
 cargo build --release
