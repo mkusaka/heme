@@ -1,22 +1,27 @@
 //! `hsed`: a POSIX and GNU `sed` for the C locale, a port of Blood's `bsed`.
 #![cfg_attr(not(test), no_main)]
 
-mod backtrack;
 mod entry;
 mod err;
 mod fast;
 mod io;
+mod needle;
 mod regex;
 mod script;
+mod simd;
 mod subst;
+mod sys;
+#[cfg(test)]
+mod tests;
+mod translate;
 mod vm;
 
 use err::{Res, SedError, os_message};
 use io::{InPlace, Output, Reader, WriteFiles};
-use regex::Dialect;
 use script::{Break, Options, Script};
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Read;
+use translate::Dialect;
 use vm::{Mode, Outcome, Shared};
 
 const VERSION: &str = concat!("hsed ", env!("CARGO_PKG_VERSION"), "\n");
@@ -225,7 +230,7 @@ fn parse_args(args: Vec<Vec<u8>>, env_posix: bool) -> Res<Command> {
 fn read_script(path: &str) -> Res<Vec<u8>> {
     let mut v = vec![];
     if path == "-" {
-        entry::plain(std::io::stdin())
+        sys::stdin()
             .and_then(|mut f| f.read_to_end(&mut v))
             .map_err(|e| {
                 let m = os_message(&e);
@@ -233,7 +238,7 @@ fn read_script(path: &str) -> Res<Vec<u8>> {
             })?;
         return Ok(v);
     }
-    std::fs::read(path)
+    std::fs::read(sys::path(path))
         .map_err(|e| SedError::fatal(format!("couldn't open file {path}: {}", os_message(&e))))
 }
 
@@ -288,6 +293,26 @@ fn run_stream(
     }
 }
 
+/// Edits one file whose temporary is open. The temporary goes away unless all went well.
+fn edit_in_place(
+    script: &mut Script,
+    mode: Mode,
+    file: &String,
+    (target, mut out): (InPlace, Output),
+    suffix: &str,
+    wfiles: &mut WriteFiles,
+    shared: &mut Shared,
+) -> Res<Outcome> {
+    let one = std::slice::from_ref(file);
+    let r = run_stream(script, mode, one, &mut out, wfiles, shared)?;
+    if !r.failed {
+        InPlace::finish(out)?;
+        wfiles.flush()?;
+        target.commit(suffix)?;
+    }
+    Ok(r)
+}
+
 /// Edits every file through its own temporary. `q` ends the run after committing its file.
 fn run_in_place(
     script: &mut Script,
@@ -299,25 +324,26 @@ fn run_in_place(
     let mut shared = Shared::new(script);
     let mut status = 0;
     for file in files {
-        let (target, mut out) = match InPlace::begin(file) {
+        let (target, out) = match InPlace::begin(file) {
             Ok(x) => x,
             Err(e) if e.code == 4 => {
                 return Err(SedError::fatal(format!("couldn't edit {file}: {}", e.msg)));
             }
             Err(e) => {
-                eprintln!("hsed: can't read {file}: {}", e.msg);
+                sys::warn(&format!("can't read {file}: {}", e.msg));
                 status = if status == 0 { e.code } else { status };
                 continue;
             }
         };
-        let one = std::slice::from_ref(file);
-        let r = run_stream(script, mode, one, &mut out, wfiles, &mut shared)?;
-        if !r.failed {
-            InPlace::finish(&mut out)?;
-            drop(out);
-            wfiles.flush()?;
-            target.commit(suffix)?;
-        }
+        let r = edit_in_place(
+            script,
+            mode,
+            file,
+            (target, out),
+            suffix,
+            wfiles,
+            &mut shared,
+        )?;
         if status == 0 {
             status = r.code;
         }
@@ -358,20 +384,18 @@ fn run(c: &Config) -> Res<u8> {
 }
 
 fn start(args: Vec<Vec<u8>>) -> u8 {
-    let env_posix = std::env::var_os("POSIXLY_CORRECT").is_some();
+    let env_posix = sys::posixly_correct();
     let r = parse_args(args, env_posix).and_then(|cmd| match cmd {
         Command::Run(c) => run(&c),
-        Command::Print(text) => {
-            match entry::plain(std::io::stdout()).and_then(|mut f| f.write_all(text.as_bytes())) {
-                Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
-                    Err(SedError::fatal(format!("write error: {}", os_message(&e))))
-                }
-                _ => Ok(0),
+        Command::Print(text) => match sys::write_stdout(text.as_bytes()) {
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+                Err(SedError::fatal(format!("write error: {}", os_message(&e))))
             }
-        }
+            _ => Ok(0),
+        },
     });
     r.unwrap_or_else(|e| {
-        eprintln!("hsed: {}", e.msg);
+        sys::warn(&e.msg);
         e.code
     })
 }
@@ -388,14 +412,4 @@ pub unsafe extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_cha
     // SAFETY: the caller passes the process arguments.
     let args = unsafe { entry::arguments(argc, argv) };
     libc::c_int::from(start(args))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn exit_codes() {
-        let start = |a: &[&str]| super::start(a.iter().map(|a| a.as_bytes().to_vec()).collect());
-        assert_eq!(start(&["--bogus"]), 2);
-        assert_eq!(start(&["-n", "$d", "/dev/null"]), 0);
-    }
 }

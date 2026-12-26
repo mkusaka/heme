@@ -31,9 +31,9 @@ enum Hit {
 /// State that survives from one `-i` file to the next.
 pub struct Shared {
     /// What `//` reuses: the last regex that was evaluated.
-    last_regex: Option<usize>,
+    pub last_regex: Option<usize>,
     /// Regexes already checked against (or compiled for) an `s` command's group references.
-    checked: Vec<bool>,
+    pub checked: Vec<bool>,
 }
 
 impl Shared {
@@ -96,6 +96,26 @@ impl Space {
         self.start -= need;
         self.buf[self.start..self.start + data.len()].copy_from_slice(data);
         self.buf[self.start + data.len()] = sep;
+    }
+}
+
+/// How `l` shows a byte: the text and its length.
+pub fn list_form(b: u8) -> ([u8; 4], usize) {
+    let named = |c| ([b'\\', c, 0, 0], 2);
+    match b {
+        b'\\' => named(b'\\'),
+        b' '..=b'~' => ([b, 0, 0, 0], 1),
+        7 => named(b'a'),
+        8 => named(b'b'),
+        12 => named(b'f'),
+        b'\n' => named(b'n'),
+        b'\r' => named(b'r'),
+        b'\t' => named(b't'),
+        11 => named(b'v'),
+        _ => {
+            let d = |n: u8| b'0' + (b >> n & 7);
+            ([b'\\', d(6), d(3), d(0)], 4)
+        }
     }
 }
 
@@ -252,22 +272,7 @@ impl Vm<'_> {
         let (sep, out) = (self.mode.sep, &mut self.out.buf);
         let mut col = 0;
         for &b in self.ps.view() {
-            let named = |c| ([b'\\', c, 0, 0], 2);
-            let (form, len) = match b {
-                b'\\' => named(b'\\'),
-                b' '..=b'~' => ([b, 0, 0, 0], 1),
-                7 => named(b'a'),
-                8 => named(b'b'),
-                12 => named(b'f'),
-                b'\n' => named(b'n'),
-                b'\r' => named(b'r'),
-                b'\t' => named(b't'),
-                11 => named(b'v'),
-                _ => {
-                    let d = |n: u8| b'0' + (b >> n & 7);
-                    ([b'\\', d(6), d(3), d(0)], 4)
-                }
-            };
+            let (form, len) = list_form(b);
             if width > 0 && col + len as u64 >= width {
                 out.extend_from_slice(&[b'\\', sep]);
                 col = 0;

@@ -1,10 +1,9 @@
 //! Input lines, output streams, `w` files and in-place targets.
-use crate::entry::plain;
 use crate::err::{Res, SedError, os_message};
+use crate::sys::{self, Source};
 use memchr::memchr;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const BUF: usize = 256 * 1024;
@@ -32,6 +31,13 @@ impl Output {
         }
     }
 
+    pub fn to_file(file: File) -> Self {
+        Self {
+            file: Some(file),
+            ..Self::stdout()
+        }
+    }
+
     pub fn is_stdout(&self) -> bool {
         self.file.is_none()
     }
@@ -40,11 +46,15 @@ impl Output {
         let r = if self.closed || self.buf.is_empty() {
             Ok(())
         } else if let Some(f) = &mut self.file {
-            f.write_all(&self.buf)
+            sys::write_temp(f, &self.buf)
         } else {
-            raw_stdout(&self.buf)
+            sys::write_stdout(&self.buf)
         };
         self.buf.clear();
+        self.settle(r)
+    }
+
+    fn settle(&mut self, r: io::Result<()>) -> Res<()> {
         match r {
             Err(e) if self.file.is_none() && e.kind() == io::ErrorKind::BrokenPipe => {
                 self.closed = true;
@@ -54,16 +64,29 @@ impl Output {
         }
     }
 
+    /// Writes `data` after everything buffered so far. Large pieces are not copied first.
+    pub fn write(&mut self, data: &[u8]) -> Res<()> {
+        if data.len() < BUF / 4 {
+            self.buf.extend_from_slice(data);
+            return self.flush_if_full();
+        }
+        self.flush()?;
+        if self.closed {
+            return Ok(());
+        }
+        let r = match &mut self.file {
+            Some(f) => sys::write_temp(f, data),
+            None => sys::write_stdout(data),
+        };
+        self.settle(r)
+    }
+
     pub fn flush_if_full(&mut self) -> Res<()> {
         if self.buf.len() >= BUF {
             self.flush()?;
         }
         Ok(())
     }
-}
-
-fn raw_stdout(data: &[u8]) -> io::Result<()> {
-    plain(io::stdout())?.write_all(data)
 }
 
 enum Sink {
@@ -93,7 +116,7 @@ impl WriteFiles {
             let sink = match p.as_str() {
                 "/dev/stdout" => Sink::Stdout,
                 "/dev/stderr" => Sink::Stderr,
-                _ => Sink::File(File::create(p).map_err(|e| {
+                _ => Sink::File(File::create(sys::path(p)).map_err(|e| {
                     SedError::fatal(format!("couldn't open file {p}: {}", os_message(&e)))
                 })?),
             };
@@ -108,6 +131,26 @@ impl WriteFiles {
             unbuffered,
             stdout_closed: false,
         })
+    }
+
+    /// One open file.
+    #[cfg(test)]
+    pub fn of(file: File) -> Self {
+        let file = WriteFile {
+            sink: Sink::File(file),
+            buf: vec![],
+            pending: false,
+        };
+        Self {
+            files: vec![file],
+            unbuffered: false,
+            stdout_closed: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn pending(&mut self, i: usize) -> &mut bool {
+        &mut self.files[i].pending
     }
 
     pub fn is_stdout(&self, i: usize) -> bool {
@@ -135,14 +178,14 @@ impl WriteFiles {
         let r = match &mut f.sink {
             _ if f.buf.is_empty() => Ok(()),
             Sink::Stdout if self.stdout_closed => Ok(()),
-            Sink::Stdout => match raw_stdout(&f.buf) {
+            Sink::Stdout => match sys::write_stdout(&f.buf) {
                 Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
                     self.stdout_closed = true;
                     Ok(())
                 }
                 r => r,
             },
-            Sink::Stderr => plain(io::stderr()).and_then(|mut e| e.write_all(&f.buf)),
+            Sink::Stderr => sys::write_stderr(&f.buf),
             Sink::File(file) => file.write_all(&f.buf),
         };
         f.buf.clear();
@@ -165,28 +208,46 @@ impl WriteFiles {
 // ---- Input ----
 
 pub fn open_input(path: &str) -> io::Result<File> {
-    let f = File::open(path)?;
+    let f = File::open(sys::path(path))?;
     if f.metadata()?.is_dir() {
         return Err(io::Error::from_raw_os_error(libc::EISDIR));
     }
     Ok(f)
 }
 
-/// Reads at least one more byte onto `buf`; `false` at end of input.
-fn fill(file: &mut File, buf: &mut Vec<u8>, whence: &str) -> Res<bool> {
-    let len = buf.len();
-    let want = BUF.max(len);
-    buf.resize(len + want, 0);
-    loop {
-        match file.read(&mut buf[len..]) {
-            Ok(n) => {
-                buf.truncate(len + n);
-                return Ok(n > 0);
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(e) => {
-                let m = os_message(&e);
-                return Err(SedError::fatal(format!("read error{whence}: {m}")));
+/// Input read so far. `Vec` alone would have to clear the space for every read first.
+#[derive(Default)]
+struct Input {
+    space: Vec<u8>,
+    len: usize,
+}
+
+impl Input {
+    fn text(&self) -> &[u8] {
+        &self.space[..self.len]
+    }
+
+    fn drop_front(&mut self, n: usize) {
+        self.space.copy_within(n..self.len, 0);
+        self.len -= n;
+    }
+
+    /// Reads at least one more byte; `false` at end of input.
+    fn fill(&mut self, file: &mut Source, whence: &str) -> Res<bool> {
+        if self.space.len() < self.len + BUF {
+            self.space.resize(self.len + BUF.max(self.len), 0);
+        }
+        loop {
+            match file.read(&mut self.space[self.len..]) {
+                Ok(n) => {
+                    self.len += n;
+                    return Ok(n > 0);
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => {
+                    let m = os_message(&e);
+                    return Err(SedError::fatal(format!("read error{whence}: {m}")));
+                }
             }
         }
     }
@@ -201,8 +262,8 @@ pub struct Record {
 pub struct Reader<'a> {
     files: &'a [String],
     next: usize,
-    current: Option<File>,
-    buf: Vec<u8>,
+    current: Option<Source>,
+    buf: Input,
     pos: usize,
     /// How far `buf` has been searched for a separator.
     searched: usize,
@@ -223,7 +284,7 @@ impl<'a> Reader<'a> {
             files,
             next: 0,
             current: None,
-            buf: vec![],
+            buf: Input::default(),
             pos: 0,
             searched: 0,
             eof: false,
@@ -245,20 +306,20 @@ impl<'a> Reader<'a> {
             let name = self.files.get(self.next).map_or("-", String::as_str);
             self.next += 1;
             let opened = if name == "-" {
-                plain(io::stdin())
+                sys::stdin()
             } else {
-                open_input(name)
+                open_input(name).map(Source::File)
             };
             match opened {
                 Ok(f) => {
                     self.current = Some(f);
-                    self.buf.clear();
+                    self.buf.len = 0;
                     (self.pos, self.searched, self.eof) = (0, 0, false);
                     return true;
                 }
                 Err(e) => {
                     self.failed = true;
-                    eprintln!("hsed: can't read {name}: {}", os_message(&e));
+                    sys::warn(&format!("can't read {name}: {}", os_message(&e)));
                 }
             }
         }
@@ -268,7 +329,7 @@ impl<'a> Reader<'a> {
     /// Makes at least one unread byte available, moving on to later files if `advance`.
     fn has_more(&mut self, advance: bool) -> Res<bool> {
         loop {
-            if self.pos < self.buf.len() {
+            if self.pos < self.buf.len {
                 return Ok(true);
             }
             if self.current.is_some() && !self.eof {
@@ -283,7 +344,7 @@ impl<'a> Reader<'a> {
     }
 
     fn refill(&mut self) -> Res<()> {
-        self.buf.drain(..self.pos);
+        self.buf.drop_front(self.pos);
         self.searched -= self.pos;
         self.pos = 0;
         let whence = if self.anonymous {
@@ -292,7 +353,7 @@ impl<'a> Reader<'a> {
             format!(" on {}", self.name(self.next - 1))
         };
         let file = self.current.as_mut().unwrap();
-        self.eof = !fill(file, &mut self.buf, &whence)?;
+        self.eof = !self.buf.fill(file, &whence)?;
         Ok(())
     }
 
@@ -307,16 +368,16 @@ impl<'a> Reader<'a> {
         }
         self.searched = self.pos;
         let terminated = loop {
-            if let Some(n) = memchr(self.sep, &self.buf[self.searched..]) {
+            if let Some(n) = memchr(self.sep, &self.buf.text()[self.searched..]) {
                 let end = self.searched + n;
-                out.extend_from_slice(&self.buf[self.pos..end]);
+                out.extend_from_slice(&self.buf.text()[self.pos..end]);
                 self.pos = end + 1;
                 break true;
             }
-            self.searched = self.buf.len();
+            self.searched = self.buf.len;
             if self.eof {
-                out.extend_from_slice(&self.buf[self.pos..]);
-                self.pos = self.buf.len();
+                out.extend_from_slice(&self.buf.text()[self.pos..]);
+                self.pos = self.buf.len;
                 break false;
             }
             self.refill()?;
@@ -330,6 +391,13 @@ impl<'a> Reader<'a> {
         }))
     }
 
+    /// Gives up on the rest of the current file.
+    pub fn skip_file(&mut self) {
+        self.current = None;
+        self.buf.len = 0;
+        (self.pos, self.searched) = (0, 0);
+    }
+
     /// For whole-buffer plans: hands over the next run of complete lines (or the unterminated
     /// tail of a file) and says which file it came from.
     pub fn read_block(&mut self) -> Res<Option<(&mut [u8], usize)>> {
@@ -339,18 +407,18 @@ impl<'a> Reader<'a> {
         let file = self.next - 1;
         self.searched = self.pos;
         let end = loop {
-            if let Some(n) = memchr::memrchr(self.sep, &self.buf[self.searched..]) {
+            if let Some(n) = memchr::memrchr(self.sep, &self.buf.text()[self.searched..]) {
                 break self.searched + n + 1;
             }
-            self.searched = self.buf.len();
+            self.searched = self.buf.len;
             if self.eof {
-                break self.buf.len();
+                break self.buf.len;
             }
             self.refill()?;
         };
         let start = std::mem::replace(&mut self.pos, end);
         self.searched = end;
-        Ok(Some((&mut self.buf[start..end], file)))
+        Ok(Some((&mut self.buf.space[start..end], file)))
     }
 }
 
@@ -359,7 +427,7 @@ impl<'a> Reader<'a> {
 /// A sibling temporary that replaces the original only once the whole edit succeeded.
 pub struct InPlace {
     path: String,
-    tmp: PathBuf,
+    pub tmp: PathBuf,
     done: bool,
 }
 
@@ -367,14 +435,6 @@ fn parent(path: &str) -> &Path {
     match Path::new(path).parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
-    }
-}
-
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    match File::open(dir)?.sync_all() {
-        // Some file systems cannot sync a directory at all.
-        Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP)) => Ok(()),
-        r => r,
     }
 }
 
@@ -392,8 +452,8 @@ impl InPlace {
         if path.is_empty() || path.ends_with('/') {
             return Err(SedError::fatal(DIRECTORY));
         }
-        let meta =
-            std::fs::metadata(path).map_err(|_| SedError::usage("cannot stat input file"))?;
+        let (meta, mode) = sys::permissions(Path::new(path))
+            .map_err(|_| SedError::usage("cannot stat input file"))?;
         if meta.is_dir() {
             return Err(SedError::fatal(DIRECTORY));
         }
@@ -404,7 +464,7 @@ impl InPlace {
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or_else(|| SedError::fatal(DIRECTORY))?;
-        File::open(path).map_err(|_| SedError::usage("cannot open input file"))?;
+        File::open(sys::path(path)).map_err(|_| SedError::usage("cannot open input file"))?;
         let dir = Path::new(path).parent().unwrap_or(Path::new(""));
         let pid = std::process::id();
         for n in 0..1000 {
@@ -413,24 +473,15 @@ impl InPlace {
             let max = leaf.len().min(254 - suffix.len());
             let keep = (0..=max).rfind(|n| leaf.is_char_boundary(*n)).unwrap();
             let tmp = dir.join(format!(".{}{suffix}", &leaf[..keep]));
-            let opened = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&tmp);
-            match opened {
+            match sys::create_temp(&tmp) {
                 Ok(f) => {
-                    // As in Blood, a refused chmod is not an error.
-                    let mode = meta.permissions().mode() & 0o777;
-                    let _ = f.set_permissions(PermissionsExt::from_mode(mode));
-                    let mut out = Output::stdout();
-                    out.file = Some(f);
+                    sys::chmod_temp(&f, mode & 0o777);
                     let me = Self {
                         path: path.into(),
                         tmp,
                         done: false,
                     };
-                    return Ok((me, out));
+                    return Ok((me, Output::to_file(f)));
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(_) => break,
@@ -439,20 +490,25 @@ impl InPlace {
         Err(SedError::fatal("cannot create temporary file"))
     }
 
-    /// Flushes and syncs the temporary. It must be durable before it replaces the original.
-    pub fn finish(out: &mut Output) -> Res<()> {
-        out.flush()?;
-        match &out.file {
-            Some(f) => f.sync_all().map_err(|_| SedError::fatal("sync error")),
-            None => Ok(()),
+    /// Flushes, syncs and closes the temporary. It must be durable before it replaces the
+    /// original.
+    pub fn finish(mut out: Output) -> Res<()> {
+        let mut done = out.flush();
+        let Some(f) = out.file.take() else {
+            return done;
+        };
+        if done.is_ok() {
+            done = sys::sync_temp(&f).map_err(|_| SedError::fatal("sync error"));
         }
+        done.and(sys::close_temp(f).map_err(|_| SedError::fatal("close error")))
     }
 
     pub fn commit(mut self, suffix: &str) -> Res<()> {
         let rename = |from: &Path, to: &Path| {
-            std::fs::rename(from, to).map_err(|_| SedError::fatal("cannot rename file"))
+            sys::rename(from, to).map_err(|_| SedError::fatal("cannot rename file"))
         };
-        let sync = |dir: &Path| sync_dir(dir).map_err(|_| SedError::fatal("cannot sync directory"));
+        let sync =
+            |dir: &Path| sys::sync_dir(dir).map_err(|_| SedError::fatal("cannot sync directory"));
         let path = Path::new(&self.path);
         let dir = parent(&self.path);
         if suffix.is_empty() {
@@ -467,10 +523,14 @@ impl InPlace {
                 sync(backup_dir)
             };
             if let Err(e) = step.and_then(|()| rename(&self.tmp, path)) {
-                if std::fs::rename(&backup, path).is_ok() {
+                if sys::rename(Path::new(&backup), path).is_ok() {
                     let _ = sync(dir);
+                    if backup_dir != dir {
+                        let _ = sync(backup_dir);
+                    }
                     return Err(e);
                 }
+                let _ = sync(backup_dir);
                 return Err(SedError::fatal(format!(
                     "{} (failed to restore backup {backup})",
                     e.msg
@@ -486,7 +546,7 @@ impl InPlace {
 impl Drop for InPlace {
     fn drop(&mut self) {
         if !self.done {
-            let _ = std::fs::remove_file(&self.tmp);
+            sys::remove(&self.tmp);
         }
     }
 }

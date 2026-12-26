@@ -2444,10 +2444,8 @@ stdin = "x\r\n\f\b\"\\\n"
 name = "byte-mode-empty-match"
 args = ["(?-u)(?!q)", "."]
 stdin = "日"
-divergence = "After a top-level (?-u) Blood also finds empty matches between the bytes of one character."
 
 [[case]]
 name = "compile-budget"
 args = [".*a.{20}", "X"]
 stdin = "foo bar foo\nab aab\n"
-divergence = "Blood's compile-time DFA budget refuses this pattern."

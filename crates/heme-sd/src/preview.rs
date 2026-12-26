@@ -1,5 +1,6 @@
 //! Unified diff preview and the JSON summary.
-use crate::replace::{Hit, Replacer};
+use crate::replace::{Engine, Found};
+use heme_regex::Span;
 use memchr::{memchr, memchr_iter, memrchr};
 use std::io::Write;
 
@@ -15,8 +16,7 @@ fn line_end(d: &[u8], pos: usize) -> usize {
     memchr(b'\n', &d[pos..]).map_or(d.len(), |p| pos + p + 1)
 }
 
-fn hit_end(d: &[u8], h: &Hit) -> usize {
-    let s = h.span;
+fn hit_end(d: &[u8], s: Span) -> usize {
     if s.hi > s.lo && d[s.hi - 1] == b'\n' {
         s.hi
     } else {
@@ -46,7 +46,11 @@ fn forward(d: &[u8], mut pos: usize) -> usize {
 
 fn emit(out: &mut Vec<u8>, text: &[u8], prefix: u8) -> u64 {
     let mut n = 0;
-    for l in text.split_inclusive(|b| *b == b'\n') {
+    let mut at = 0;
+    while at < text.len() {
+        let end = line_end(text, at);
+        let l = &text[at..end];
+        at = end;
         out.push(prefix);
         out.extend_from_slice(l);
         if !l.ends_with(b"\n") {
@@ -67,7 +71,11 @@ fn header_line(base: i64, count: u64) -> i64 {
 }
 
 /// Appends a unified diff of `d` with two lines of context.
-pub fn diff(out: &mut Vec<u8>, label: &[u8], d: &[u8], hits: &[Hit], r: &Replacer) {
+pub fn append_preview(out: &mut Vec<u8>, label: &[u8], d: &[u8], found: &Found, engine: &Engine) {
+    let hits = &found.spans;
+    if hits.is_empty() {
+        return;
+    }
     out.extend_from_slice(b"--- ");
     out.extend_from_slice(label);
     out.extend_from_slice(b"\n+++ ");
@@ -77,7 +85,7 @@ pub fn diff(out: &mut Vec<u8>, label: &[u8], d: &[u8], hits: &[Hit], r: &Replace
     let (mut counted, mut line, mut delta) = (0, 1i64, 0i64);
     let (mut i, mut previous_end) = (0, 0);
     while i < hits.len() {
-        let first = line_start(d, hits[i].span.lo, previous_end);
+        let first = line_start(d, hits[i].lo, previous_end);
         let start = back(d, first, previous_end);
         line += memchr_iter(b'\n', &d[counted..start]).count() as i64;
         counted = start;
@@ -86,7 +94,7 @@ pub fn diff(out: &mut Vec<u8>, label: &[u8], d: &[u8], hits: &[Hit], r: &Replace
         let (mut cursor, mut end) = (start, start);
         let mut j = i;
         while j < hits.len() {
-            let lo = hits[j].span.lo;
+            let lo = hits[j].lo;
             let from = if j == i {
                 first
             } else if lo > end {
@@ -103,22 +111,21 @@ pub fn diff(out: &mut Vec<u8>, label: &[u8], d: &[u8], hits: &[Hit], r: &Replace
                 old_count += n;
                 new_count += n;
             }
-            let mut to = hit_end(d, &hits[j]);
+            let mut to = hit_end(d, hits[j]);
             new.clear();
             let mut pos = from;
             loop {
-                while let Some(h) = hits.get(j) {
-                    let s = h.span;
+                while let Some(&s) = hits.get(j) {
                     if s.lo > to && line_start(d, s.lo, to) > to {
                         break;
                     }
                     let after_newline =
                         s.lo == to && s.hi == to && to < d.len() && to > 0 && d[to - 1] == b'\n';
                     if s.hi > to || after_newline {
-                        to = to.max(hit_end(d, h));
+                        to = to.max(hit_end(d, s));
                     }
                     new.extend_from_slice(&d[pos..s.lo]);
-                    r.expand(d, h, &mut new);
+                    engine.push_repl(d, found, j, &mut new);
                     pos = s.hi;
                     j += 1;
                 }
@@ -170,11 +177,12 @@ fn json_string(out: &mut Vec<u8>, mut s: &[u8]) {
         } else if b < b' ' {
             let _ = write!(out, "\\u{b:04x}");
         } else {
-            let (c, len) = crate::pike::decode(s, 0);
-            n = len;
-            match c {
-                Some(_) => out.extend_from_slice(&s[..n]),
-                None => out.extend_from_slice(b"\\ufffd"),
+            match heme_regex::utf8_step(s, 0) {
+                Ok(width) => {
+                    n = width;
+                    out.extend_from_slice(&s[..n]);
+                }
+                Err(_) => out.extend_from_slice(b"\\ufffd"),
             }
         }
         s = &s[n..];
@@ -182,7 +190,12 @@ fn json_string(out: &mut Vec<u8>, mut s: &[u8]) {
     out.push(b'"');
 }
 
-pub fn json(scanned: u64, changed: u64, replacements: u64, preview: Option<&[u8]>) -> Vec<u8> {
+pub fn format_json(
+    scanned: u64,
+    changed: u64,
+    replacements: u64,
+    preview: Option<&[u8]>,
+) -> Vec<u8> {
     let mut out = format!(
         "{{\"files_scanned\":{scanned},\"files_changed\":{changed},\"replacements\":{replacements}"
     )

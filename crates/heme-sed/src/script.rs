@@ -1,6 +1,7 @@
 //! Script parser: joins every `-e`/`-f` source into one program of resolved instructions.
 use crate::err::{Res, SedError};
-use crate::regex::{Dialect, EscapedLf, Flags, Regex, gnu_escape};
+use crate::regex::Regex;
+use crate::translate::{Dialect, EscapedLf, Flags, gnu_escape};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -165,6 +166,20 @@ fn bad<T>(m: impl Into<String>) -> Res<T> {
     Err(SedError::usage(m))
 }
 
+pub fn is_blank(b: u8) -> bool {
+    matches!(b, b' ' | b'\t')
+}
+
+/// Whether an address can start with `b`.
+pub fn starts_addr(b: u8) -> bool {
+    matches!(b, b'0'..=b'9' | b'$' | b'/' | b'\\')
+}
+
+/// The commands `--posix` refuses.
+pub fn is_gnu_only(cmd: u8) -> bool {
+    b"QTRWFz".contains(&cmd)
+}
+
 fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
@@ -220,7 +235,7 @@ impl Parser<'_> {
     }
 
     fn skip_blanks(&mut self) {
-        while let Some(b' ' | b'\t') = self.peek() {
+        while self.peek().is_some_and(is_blank) {
             self.pos += 1;
         }
     }
@@ -447,7 +462,7 @@ impl Parser<'_> {
     }
 
     fn starts_addr(&self) -> bool {
-        matches!(self.peek(), Some(b'0'..=b'9' | b'$' | b'/' | b'\\'))
+        self.peek().is_some_and(starts_addr)
     }
 
     fn address(&mut self) -> Res<Address> {
@@ -754,7 +769,7 @@ impl Parser<'_> {
 
     fn command(&mut self, cmd: u8, addr: Address) -> Res<()> {
         let unknown = || bad(format!("unknown command: `{}'", lossy(&[cmd])));
-        if self.opt.posix && b"QTRWFz".contains(&cmd) {
+        if self.opt.posix && is_gnu_only(cmd) {
             return unknown();
         }
         self.pos += 1;

@@ -140,14 +140,14 @@ fn number(v: &str) -> Result<u64, String> {
     })
 }
 
-fn match_flags(groups: &[String]) -> Result<Flags, String> {
+pub fn parse_flags(groups: &[String]) -> Result<Flags, String> {
     let mut f = Flags::default();
     for c in groups.iter().flat_map(|g| g.chars()) {
         match c {
             'i' => f.ignore_case = true,
             'c' => f.ignore_case = false,
-            'm' => f.single_line = false,
-            'e' => f.single_line = true,
+            'm' => f.multiline = true,
+            'e' => f.multiline = false,
             's' => f.dot_all = true,
             'w' => f.whole_word = true,
             _ => {
@@ -333,7 +333,7 @@ impl Parser {
         for v in &self.max {
             max = number(v)?;
         }
-        let flags = match_flags(&self.flags)?;
+        let flags = parse_flags(&self.flags)?;
         let mut targets = self.targets;
         if self.stdin && !matches!(targets[..], [] | [Target::Stdin]) {
             return Err("--stdin cannot be combined with file paths (try `hsd --help`)".into());

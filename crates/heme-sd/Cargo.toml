@@ -12,10 +12,9 @@ name = "hsd"
 path = "src/main.rs"
 
 [dependencies]
+heme-regex = { path = "../heme-regex", version = "0.1.0" }
 libc = "0.2"
 memchr = "2.7"
-regex-automata = "0.4"
-regex-syntax = "0.8"
 
 [dev-dependencies]
 tempfile = "3"

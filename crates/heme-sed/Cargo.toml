@@ -12,10 +12,9 @@ name = "hsed"
 path = "src/main.rs"
 
 [dependencies]
+heme-regex = { path = "../heme-regex", version = "0.1.0" }
 libc = "0.2"
 memchr = "2.7"
-regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "perf", "meta", "nfa", "dfa-onepass", "hybrid"] }
-regex-syntax = { version = "0.8", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tempfile = "3"

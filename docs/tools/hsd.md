@@ -13,30 +13,32 @@ Port of `blood-sd` (`apps/blood-sd`, which uses `pkg/regex`). The reference is B
   sync, rename, sync the directory. A file without a match is not touched.
 - Symlinks and special files are refused, except in a preview. Single threaded.
 
-## Port
+## Port map
 
-| File | Role |
-|---|---|
-| `cli.rs` | Arguments, with Blood's clap-style messages |
-| `pattern.rs` | Parser for Blood's regex dialect, including its messages and byte ranges |
-| `matcher.rs` | Literal, `class+`, `class+ c class+`, `regex-automata`, or the Pike VM |
-| `pike.rs` | Pike VM for `(?!X)` and possessive repeats |
-| `replace.rs` | Escapes, `$` templates, match iteration |
-| `preview.rs` | Unified diff and JSON |
-| `entry.rs` | C entry point that keeps closed standard streams unusable |
-| `main.rs` | Streaming and atomic file edits |
+"Same" means the same algorithm and structure in Rust.
 
-- The dialect is close to Rust's `regex`, but refusals are part of the interface (they print a byte
-  range), so the parser is a port rather than a translation to `regex` syntax. Unicode tables come
-  from `regex-syntax`.
-- Blood uses its DFA, which prefers the longest match, for patterns without alternation, lazy
-  repeats or line anchors when the replacement needs no groups. `a?(ab)?` therefore matches `ab` as
-  a whole. The port follows the same rule.
-- Files and standard input share one loop. A file is scanned first, and the temporary is only
-  created at the first match, starting with a copy of the text before it. Memory stays at one block
-  plus the longest line.
-- Before the rename, the path must still be the inode that was opened. Blood checks this for files
-  over 256 KiB only.
+| Blood (`apps/blood-sd`) | Heme (`src`) | State |
+|---|---|---|
+| `main.blood`: options | `cli.rs` | same, with Blood's clap-style messages |
+| `main.blood`: runs, streams, file edits | `main.rs`, `stream.rs` | same; edits (1) |
+| `compile.blood` | `compile.rs` | same |
+| `replace.blood` | `replace.rs`, `buf.rs` | same |
+| `literal.blood` | `literal.rs`, `needle.rs` | same; one search loop (2) |
+| `class.blood` | `class.rs` | same |
+| `pivot.blood`: pivot pairs | `pivot.rs` | same |
+| `pivot.blood`: literal chains | `litchain.rs` | same |
+| `regex.blood` | `regex.rs` | same |
+| `preview.blood` | `preview.rs` | same |
+| `std.simd` | `simd.rs` | NEON or SSE2, 64 bytes at a time (3) |
+| `pkg/regex` | `heme-regex` | same |
+| none | `entry.rs` | C entry point that keeps closed standard streams unusable |
+
+1. Before the rename, the path must still be the inode that was opened. Blood checks this for files over
+   256 KiB only.
+2. Blood has separate loops for exact and case-insensitive needles, and for collecting, patching and
+   writing. Here `Needle::walk` is the only one.
+3. SSE2 has no byte shuffle, so on x86-64 a class mask tests each range and deleting one byte works byte by
+   byte.
 
 ## Behaviour kept from Blood
 
@@ -47,20 +49,53 @@ Port of `blood-sd` (`apps/blood-sd`, which uses `pkg/regex`). The reference is B
 
 ## Differences
 
-- Blood refuses some patterns because its compile-time DFA budget runs out, such as `.*a.{20}`. hsd
-  accepts them.
-- After a top-level `(?-u)`, Blood also finds empty matches between the bytes of one character.
-  hsd steps over whole characters.
-- FIND over 4096 bytes is accepted when it is a case-sensitive literal. Blood also accepts it for
-  case-insensitive and `^`/`$`-anchored literals.
 - The temporary is called `.NAME.heme-tmp-PID-N`.
 - After one file failed, Blood stops a following `-` after its first block and drops the rest. hsd
   rewrites the whole stream. Both exit with status 2.
 
+## Test map
+
+All 61 of Blood's tests are ported, one Rust test each, with the same inputs and expectations.
+
+| Blood | Tests | Rust (`src/tests`) | Ported |
+|---|---|---|---|
+| `class_tests.blood` | 2 | `class.rs` | 2 |
+| `cli_path_fidelity_tests.blood` | 1 | `cli_path_fidelity.rs` | 1 |
+| `literal_tests.blood` | 12 | `literal.rs` | 12 |
+| `pivot_tests.blood` | 3 | `pivot.rs` | 3 |
+| `preview_tests.blood` | 1 | `preview.rs` | 1 |
+| `regex_tests.blood` | 21 | `regex.rs` | 21 |
+| `sd_tests.blood` | 15 | `sd.rs` | 15 |
+| `stream_tests.blood` | 6 | `stream.rs` | 6 |
+
+Parts of these tests that differ:
+
+- The program is called `hsd`.
+- Standard streams are in memory as in Blood, files are real ones. The device that Blood fakes in its file
+  system is a FIFO.
+- `patch_pivot_byte_in_place` takes a slice instead of a length, so Blood's check of a length past the end
+  has no counterpart.
+- The engines carry a prepared needle, so the tests do not pass its offsets and bytes around.
+
 ## Checks
 
 - `conformance/cases/hsd.toml`: 476 cases for the command line, dialect, templates, flags, bytes,
-  edges, file edits and previews. The two known differences above are recorded as divergences.
+  edges, file edits and previews, without a known divergence.
 - `crates/heme-sd/tests/cli.rs`: permissions, links, special files, failed writes, long names,
   pipes, and agreement between streamed, in-place and single-block results.
 - Random patterns, templates and inputs were compared with `blood-sd` during development.
+
+## Performance
+
+CPU time and peak memory with `benchmarks/run.py`, ten runs on a loaded Apple M-series Mac, 600,000 lines.
+
+| Workload | `blood-sd` | `hsd` |
+|---|---|---|
+| `no-match` | 10.3 ms, 3 MiB | 8.1 ms, 2 MiB |
+| `literal-in-place` | 20.4 ms, 3 MiB | 15.3 ms, 2 MiB |
+| `captures-in-place` (pivot byte) | 13.9 ms, 3 MiB | 13.3 ms, 2 MiB |
+| `captures-in-place-general` (Pike VM) | 837 ms, 4 MiB | 760 ms, 3 MiB |
+| `preview` | 11.2 ms, 31 MiB | 10.7 ms, 30 MiB |
+
+`captures-in-place-general` spends its time in the Pike VM of `heme-regex`, as Blood does. An earlier version
+of hsd on `regex-automata` took 153 ms for the same replacement.

@@ -485,10 +485,9 @@ version = "0.1.0"
 name = "heme-sd"
 version = "0.1.0"
 dependencies = [
+ "heme-regex",
  "libc",
  "memchr",
- "regex-automata",
- "regex-syntax",
  "tempfile",
 ]
 
@@ -496,10 +495,9 @@ dependencies = [
 name = "heme-sed"
 version = "0.1.0"
 dependencies = [
+ "heme-regex",
  "libc",
  "memchr",
- "regex-automata",
- "regex-syntax",
  "tempfile",
 ]
 

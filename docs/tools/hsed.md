@@ -16,31 +16,43 @@ targets `LC_ALL=C` GNU sed 4.9.
 - `-i` writes a sibling temporary (mode 0600, then the original's mode), syncs it, renames it, and
   syncs the directory.
 
-## Port
+## Port map
 
-| File | Role |
-|---|---|
-| `script.rs` | Script parser and label resolution |
-| `regex.rs` | BRE/ERE parser, byte sets, leftmost-longest search and captures |
-| `backtrack.rs` | Backtracking VM for backreferences, with Blood's step limit |
-| `subst.rs` | `s` semantics: empty matches, `Ng`, case conversion |
-| `vm.rs` | The cycle, addresses, spaces, append queue |
-| `fast.rs` | Whole-buffer plans |
-| `entry.rs` | C entry point that keeps closed standard streams unusable |
-| `io.rs` | Input lookahead, output, `w` files, in-place commit |
+"Same" means the same algorithm and structure in Rust. The reasons for replacements follow below.
 
-- Without backreferences a pattern compiles to `regex-automata`. Its leftmost-first match gives the
-  start. When the end could differ, an anchored lazy DFA with "all matches" semantics finds the
-  longest end. A static check skips that second pass when greedy matching is provably longest.
-- If the longest span differs from the first-priority one, captures are recomputed with the pattern
-  anchored to the end of that span, as Blood does.
-- `[class]+` and `[class]+c[class]+` are matched with byte tables and a byte search instead.
-- The plans search a whole block with a variant of the pattern that cannot cross a line. A global `s`
-  that never matches the empty string is applied to the block directly. Otherwise the search finds
-  candidate lines and the per-line logic runs on those.
-  They cover copy, `y`, chains of `s`, one-regex filters and line slices. `-u` always uses the VM,
-  which the tests use to check that both paths agree.
-- `G;h;$!d` prepends to the hold space instead of copying it, so reversing a file stays linear.
+| Blood (`apps/bsed`) | Heme (`src`) | State |
+|---|---|---|
+| `main.blood` | `main.rs` | same |
+| `parser.blood`, `types.blood` | `script.rs` | same |
+| `bre/parse.blood`, `bre/translate.blood` | `translate.rs` | same |
+| `bre/compile.blood` | `regex.rs`, the detectors in `translate.rs` | same |
+| `bre/match.blood`: search, captures | `regex.rs` | same; block search added (1) |
+| `bre/match.blood`: replacement, case conversion | `subst.rs` | same |
+| `bre.blood` (`BrePivotPair`, `BreClassPlus`) | `translate.rs` (`Pair`), `regex.rs` (`Run`) | same |
+| `vm.blood`, `vm/addr.blood`, `vm/io.blood` | `vm.rs` | same |
+| `io.blood` | `io.rs`, `sys.rs` | same |
+| `fast.blood` | `fast/mod.rs` | same; block search added (1) |
+| `fast/plan.blood` | `fast/plan.rs` | same, all ten plans |
+| `fast/scan.blood`, `fast/scan/icase_chain.blood` | `fast/chain.rs`, `needle.rs` | search replaced (2) |
+| `fast/scan/translit_filter.blood` | `fast/translit.rs`, `fast/filter.rs`, `fast/slice.rs` | same; tables (3) |
+| `fast/subst.blood` | `fast/subst.rs` | same |
+| `fast/pipeline.blood` | `fast/pipeline.rs` | same |
+| `std.simd` | `simd.rs` | NEON or SSE2, 64 bytes at a time |
+| `pkg/regex` | `heme-regex` | same |
+| none | `entry.rs` | C entry point that keeps closed standard streams unusable |
+
+1. A pattern that cannot match a newline is searched over the whole block instead of line by line,
+   unless it has line anchors or a required literal to jump to, which Blood uses in every case. The
+   lines found are the same.
+2. `memchr::memmem` searches for case-sensitive literals. Searches without case use one loop
+   (`needle.rs`) that compares the two rarest bytes at 64 positions at once, like Blood's
+   `fast_icase_find_from`, but without a separate version for each caller.
+3. A `y` that moves more than one run of bytes looks all of them up in a 256-byte table with NEON.
+   Blood does this byte by byte. On x86-64 up to six runs are shifted and the rest goes byte by byte,
+   and class masks test each range, because SSE2 has no byte shuffle.
+
+`sys.rs` is the seam that Blood's effect layers are: test builds send the standard streams, file names and
+the steps of an in-place edit to a fake.
 
 ## Behaviour kept from Blood
 
@@ -62,12 +74,30 @@ targets `LC_ALL=C` GNU sed 4.9.
   and leaves the files alone.
 - With standard input closed, naming `/dev/stdin` gives "Permission denied" instead of "Bad file
   descriptor". The status is the same.
-- The step limit for backreferences counts slightly different steps, so a pattern very close to the
-  limit may fail in one program only.
 - A read error in the middle of an input says `read error on NAME` or just `read error`, depending on
   whether a whole-buffer plan ran. The two programs do not use plans for exactly the same scripts.
-- Not measured: how Blood's internal budgets for very large patterns compare. Patterns over Blood's
-  node limit (2,097,152) or nesting limit (31 groups) are refused in the same way.
+
+## Test map
+
+All 47 of Blood's tests are ported, one Rust test each, with the same inputs and expectations.
+
+| Blood | Tests | Rust (`src/tests`) | Ported |
+|---|---|---|---|
+| `bsed_tests.blood` | 42 | `cli.rs` 3, `language.rs` 16, `fast.rs` 5, `files.rs` 4, `in_place.rs` 8, `seeded.rs` 6, tables in `tables.rs` | 42 |
+| `posix_tests.blood` | 5 | `posix.rs` | 5 |
+
+Parts of these tests that differ:
+
+- The program is called `hsed`, and its temporaries `.heme-tmp-`.
+- Files are real ones in a temporary directory instead of Blood's file system in memory.
+- Blood's power-cut test runs on its simulated disk. `disk.rs` replays the recorded steps of the edit up
+  to every point, with the last changes to names lost and unsynced text missing.
+- The seeded tests go through 16 fixed seeds with a generator of their own, so the inputs are not the ones
+  Blood's runner draws.
+- `fast_detect_shift` may allocate: it runs once per `y`, not per block. The other helpers keep their
+  budget of zero allocations.
+- Left out: a file system that does not know a file's mode (`stat` always does here), and the error for an
+  invalid number of a `w` file, which is a plain index into a `Vec` and panics instead.
 
 ## Checks
 
@@ -76,3 +106,18 @@ targets `LC_ALL=C` GNU sed 4.9.
 - `crates/heme-sed/tests/cli.rs`: pipes, permissions, links, failures, and plan/VM agreement over
   inputs larger than one block.
 - Random scripts and inputs were compared with `bsed` during development.
+
+## Performance
+
+CPU time and peak memory with `benchmarks/run.py`, ten runs on a loaded Apple M-series Mac, 600,000 lines.
+
+| Workload | `bsed` | `hsed` |
+|---|---|---|
+| `literal-global` | 13.5 ms, 4 MiB | 7.8 ms, 3 MiB |
+| `regex-captures` (pivot byte) | 15.8 ms, 4 MiB | 16.2 ms, 3 MiB |
+| `regex-captures-general` (Pike VM) | 919 ms, 5 MiB | 805 ms, 3 MiB |
+| `filter` | 32.1 ms, 3 MiB | 21.0 ms, 3 MiB |
+| `general-path` | 40.7 ms, 4 MiB | 27.0 ms, 3 MiB |
+
+`regex-captures-general` and `filter` spend their time in the Pike VM of `heme-regex`, as Blood does. An
+earlier version of hsed on `regex-automata` took 188 ms and 7 ms for them.

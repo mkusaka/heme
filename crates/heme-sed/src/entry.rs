@@ -3,10 +3,6 @@
 //! Rust's runtime opens `/dev/null` in place of a standard stream that was closed by the parent,
 //! so losing all output would look like a success. The program therefore starts at the C entry
 //! point and fills such a gap itself, in a way that makes every use of the stream fail.
-use std::fs::File;
-use std::io;
-use std::os::fd::AsFd;
-
 #[cfg(not(test))]
 /// Occupies closed standard descriptors with `/dev/null`, opened for the opposite direction.
 /// Reads and writes then fail with `EBADF`, as on the closed descriptor, and no file opened later
@@ -49,10 +45,4 @@ pub unsafe fn arguments(argc: libc::c_int, argv: *const *const libc::c_char) -> 
                 .to_vec()
         })
         .collect()
-}
-
-/// A standard stream as a plain file. The types in `std::io` add buffering and take `EBADF` for
-/// the end of input or a successful write.
-pub fn plain(stream: impl AsFd) -> io::Result<File> {
-    Ok(File::from(stream.as_fd().try_clone_to_owned()?))
 }

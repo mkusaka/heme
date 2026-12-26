@@ -19,3 +19,9 @@ args = ["--json", "([a-z]+)=([0-9]+)", "$1=$2", "app.log"]
 [[workload]]
 name = "preview"
 args = ["-p", "ERROR user1", "FATAL user1", "app.log"]
+
+# What follows the digits keeps this one with the regex engine; the workload above only needs a
+# search for the separator.
+[[workload]]
+name = "captures-in-place-general"
+args = ["--json", "([a-z]+)=([0-9]+)( |$)", "$1=$2$3", "app.log"]

@@ -23,7 +23,7 @@ fn emit(out: &mut Vec<u8>, bytes: &[u8], all: Option<Case>, next: &mut Option<Ca
     }
 }
 
-fn expand(parts: &[Part], hay: &[u8], caps: &Caps, out: &mut Vec<u8>) {
+pub fn expand(parts: &[Part], hay: &[u8], caps: &Caps, out: &mut Vec<u8>) {
     let (mut all, mut next) = (None, None);
     for p in parts {
         match p {
@@ -133,17 +133,4 @@ pub fn apply(sub: &Subst, re: &mut Regex, hay: &[u8], out: &mut Vec<u8>) -> Res<
         out.extend_from_slice(&hay[st.copied..]);
     }
     Ok(st.replaced)
-}
-
-/// `s///g` over a block of lines at once, with the block form of its regex. Only for patterns
-/// that cannot match the empty string: those need the per-line rules.
-pub fn apply_block(sub: &Subst, re: &mut Regex, block: &[u8], out: &mut Vec<u8>) -> Res<()> {
-    let mut st = State {
-        copied: 0,
-        seen: 0,
-        replaced: false,
-    };
-    segment(sub, re, block, (0, block.len()), &mut st, out)?;
-    out.extend_from_slice(&block[st.copied..]);
-    Ok(())
 }
