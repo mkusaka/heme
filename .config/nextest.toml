@@ -18,3 +18,10 @@ success-output = "final"
 [[profile.ci.overrides]]
 filter = "package(heme-alloc) and binary(glibc)"
 success-output = "final"
+
+# 24 commands of 100 ms across 8 workers must take less than 1.2 s, against 2.4 s one at a time. A
+# longer limit would prove nothing, so on a busy shared machine run it alone and try again.
+[[profile.ci.overrides]]
+filter = "package(heme-fd) and test(=tests::output::x_runs_results_across_j_workers_instead_of_one_at_a_time)"
+threads-required = "num-cpus"
+retries = 2
