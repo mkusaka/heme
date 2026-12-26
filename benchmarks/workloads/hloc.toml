@@ -1,0 +1,33 @@
+setup = """
+cat > gen.py <<'PY'
+import os, random
+random.seed(1)
+code = {
+    'rs': ['fn f(x: u32) -> u32 {', '    let s = "a // b";', '    // comment', '    /* block', '       more */', '', '    x + 1', '}'],
+    'js': ['const f = (x) => {', '  // comment', "  const s = 'a';", '  return x / 2 + y / 3', '  /* block */', '', '  return /[a-z]"/.test(x)', '}'],
+    'py': ['def f(x):', '    # comment', '    "doc"', '    return x', '', '    s = "a # b"'],
+    'yaml': ['a: b # c', 'b: "x"', '# comment', '', '- c: d'],
+    'md': ['# title', '', 'text text text'],
+}
+for i in range(12000):
+    e = random.choice(list(code))
+    d = f'tree/d{i % 40}/e{i % 23}'
+    os.makedirs(d, exist_ok=True)
+    with open(f'{d}/f{i}.{e}', 'w') as f:
+        f.write('\\n'.join(random.choices(code[e], k=random.randint(5, 800))) + '\\n')
+with open('tree/.gitignore', 'w') as f:
+    f.write('*.log\\ntarget/\\n/d1/e1\\n**/f7*.md\\n')
+PY
+python3 -I gen.py
+"""
+
+[[workload]]
+name = "tree-12000-files"
+args = ["tree"]
+original = ["tokei", "tree"]
+compare = "none"
+reason = "tokei prints another table and counts Markdown as comments"
+
+[[workload]]
+name = "files-json"
+args = ["--files", "--json", "tree"]

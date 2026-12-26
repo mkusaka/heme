@@ -1,0 +1,1332 @@
+{
+  "backslash-in-name": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "======================================================\nLanguage   Files  Lines  Code  Comments  Blanks  Bytes\n------------------------------------------------------\nRust           1      1     1         0       0      2\n  a\\\\b.rs             1     1         0       0      2\n======================================================\nTotal          1      1     1         0       0      2\n======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          1      1     1         0       0      1\n  b.rs               1     1         0       0      1\n=====================================================\nTotal         1      1     1         0       0      1\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "byte-order-mark": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nPython        1      0     0         0       0      3\nRust          1      1     0         1       0      8\n=====================================================\nTotal         2      1     0         1       0     11\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli ---": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '---' found\n\n  tip: to pass '---' as a value, use '-- ---'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --bogus": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --completions": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--completions' but none was supplied\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --completions x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value 'x' for '--completions': expected bash, zsh or fish\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--file' found\n\n  tip: a similar argument exists: '--files'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --files=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected value '1' for '--files' found; no more were expected\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --help=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected value '1' for '--help' found; no more were expected\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --no-hidden": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--no-hidden' found\n\n  tip: a similar argument exists: '--hidden'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --sort": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--sort <KEY>' but none was supplied\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --sotr x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--sotr' found\n\n  tip: a similar argument exists: '--sort'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --threads=": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '' for '--threads <N>': expected a number\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli --é": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--é' found\n\n  tip: to pass '--é' as a value, use '-- --é'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -HQ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-Q' found\n\n  tip: to pass '-Q' as a value, use '-- -Q'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -Q": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-Q' found\n\n  tip: to pass '-Q' as a value, use '-- -Q'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -e": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--exclude <GLOB>' but none was supplied\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -hQ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-Q' found\n\n  tip: to pass '-Q' as a value, use '-- -Q'\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -j": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--threads <N>' but none was supplied\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -j +2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\n=====================================================\nTotal         0      0     0         0       0      0\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli -j -1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '-1' for '--threads <N>': expected a number\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -j 18446744073709551616": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '18446744073709551616' for '--threads <N>': expected a number at most 18446744073709551615\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -j x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value 'x' for '--threads <N>': expected a number\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli -t": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--type <LANG>' but none was supplied\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli bad-utf8-operand-after-help": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: argument 3 is not valid UTF-8 (byte 0: 0xff)\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli bad-utf8-option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: argument 1 is not valid UTF-8 (byte 1: 0xff)\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "cli bad-utf8-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: argument 1 is not valid UTF-8 (byte 7: 0xff)\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "compact": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Language Files Lines Code Comments Blanks Bytes\nPython       1     4    3        1      0    20\nRust         2     6    3        2      1    52\nMarkdown     1     3    2        0      1     9\nTotal        4    13    8        3      2    81\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions bash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# bash completion for hloc -- generated by std.cli; edit the spec, not this file.\n_hloc_complete() {\n    local cur prev path w cand skip opt seen_dd\n    cur=\"${COMP_WORDS[COMP_CWORD]}\"\n    prev=\"${COMP_WORDS[COMP_CWORD-1]}\"\n    path=\"\"\n    skip=0\n    opt=\"\"\n    seen_dd=0\n    for w in \"${COMP_WORDS[@]:1:$((COMP_CWORD - 1))}\"; do\n        if (( skip > 0 )); then\n            skip=$((skip - 1))\n            (( skip == 0 )) && opt=\"\"\n            continue\n        fi\n        if [[ \"$w\" == \"--\" ]]; then\n            seen_dd=1\n            break\n        fi\n        case \"$path\" in\n            \"\")\n                case \"$w\" in\n                '--threads'|'-j') skip=1; opt=\"$w\"; continue ;;\n                '--exclude'|'-e') skip=1; opt=\"$w\"; continue ;;\n                '--type'|'-t') skip=1; opt=\"$w\"; continue ;;\n                '--sort') skip=1; opt=\"$w\"; continue ;;\n                esac\n                ;;\n        esac\n        case \"${path:+$path }$w\" in\n        esac\n    done\n    if (( seen_dd )); then\n        COMPREPLY=()\n        return 0\n    fi\n    case \"$path\" in\n        \"\")\n        if (( skip > 0 )); then\n        case \"$opt\" in\n        '--threads'|'-j')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--exclude'|'-e')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--type'|'-t')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--sort')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        esac\n        fi\n            COMPREPLY=()\n            for cand in '-j' '--threads' '-H' '--hidden' '--no-ignore' '-e' '--exclude' '-t' '--type' '--sort' '--files' '--json' '--compact' '-h' '--help' '-V' '--version'; do\n                [[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )\n            done\n            ;;\n    esac\n}\ncomplete -o default -F _hloc_complete 'hloc'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions fish": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# fish completion for hloc -- generated by std.cli; edit the spec, not this file.\ncomplete -c 'hloc' -n '__fish_use_subcommand' -s 'j' -l 'threads' -r -d 'workers (0 = auto, 1 = serial, max 32)' -F\ncomplete -c 'hloc' -n '__fish_use_subcommand' -s 'H' -l 'hidden' -f -d 'include hidden files and directories'\ncomplete -c 'hloc' -n '__fish_use_subcommand' -l 'no-ignore' -f -d 'do not read .gitignore, .ignore, .rgignore or global ignore'\ncomplete -c 'hloc' -n '__fish_use_subcommand' -s 'e' -l 'exclude' -r -d 'skip entries matching GLOB (repeatable)' -F\ncomplete -c 'hloc' -n '__fish_use_subcommand' -s 't' -l 'type' -r -d 'count only matching languages or extensions (repeatable, comma-separated)' -F\ncomplete -c 'hloc' -n '__fish_use_subcommand' -l 'sort' -r -d 'files|lines|code|comments|blanks|bytes|name (default: code)' -F\ncomplete -c 'hloc' -n '__fish_use_subcommand' -l 'files' -f -d 'show per-file breakdown under each language'\ncomplete -c 'hloc' -n '__fish_use_subcommand' -l 'json' -f -d 'emit compact deterministic JSON'\ncomplete -c 'hloc' -n '__fish_use_subcommand' -l 'compact' -f -d 'tight table without divider rules'\ncomplete -c 'hloc' -n '__fish_use_subcommand' -s h -l help -f -d 'Print help'\ncomplete -c 'hloc' -n '__fish_use_subcommand' -s V -l version -f -d 'Print version'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions zsh": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "#compdef hloc\n# zsh completion for hloc -- generated by std.cli; edit the spec, not this file.\n_hloc_complete() {\n    _arguments -C \\\n        '*-j+[workers (0 = auto, 1 = serial, max 32)]:N:_files' '*--threads=[workers (0 = auto, 1 = serial, max 32)]:N:_files' \\\n        '(-H --hidden)-H[include hidden files and directories]' '(-H --hidden)--hidden[include hidden files and directories]' \\\n        '--no-ignore[do not read .gitignore, .ignore, .rgignore or global ignore]' \\\n        '*-e+[skip entries matching GLOB (repeatable)]:GLOB:_files' '*--exclude=[skip entries matching GLOB (repeatable)]:GLOB:_files' \\\n        '*-t+[count only matching languages or extensions (repeatable, comma-separated)]:LANG:_files' '*--type=[count only matching languages or extensions (repeatable, comma-separated)]:LANG:_files' \\\n        '*--sort=[files|lines|code|comments|blanks|bytes|name (default\\: code)]:KEY:_files' \\\n        '--files[show per-file breakdown under each language]' \\\n        '--json[emit compact deterministic JSON]' \\\n        '--compact[tight table without divider rules]' \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '(-V --version)-V[Print version]' '(-V --version)--version[Print version]' \\\n        '*:PATH:_files'\n}\n_hloc_complete \"$@\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-bytes-in-name": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "============================================================\nLanguage         Files  Lines  Code  Comments  Blanks  Bytes\n------------------------------------------------------------\nRust                 1      1     1         0       0      2\n  a\\x0ab\\x09.rs             1     1         0       0      2\n============================================================\nTotal                1      1     1         0       0      2\n============================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control-bytes-in-name-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},\"languages\":[{\"name\":\"Rust\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"a\\nb\\t\\u0001\\\".rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf-and-other-white-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          1      4     1         1       2     16\n=====================================================\nTotal         1      4     1         1       2     16\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          1      0     0         0       0      0\n  a.rs               0     0         0       0      0\n=====================================================\nTotal         1      0     0         0       0      0\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-tree": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\n=====================================================\nTotal         0      0     0         0       0      0\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-tree-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":0,\"lines\":0,\"code\":0,\"comments\":0,\"blanks\":0,\"bytes\":0},\"languages\":[]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-compact": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Language   Files Lines Code Comments Blanks Bytes\nPython         1     4    3        1      0    20\n  src/c.py           4    3        1      0    20\nRust           2     6    3        2      1    52\n  a.rs               5    2        2      1    35\n  src/d.rs           1    1        0      0    17\nMarkdown       1     3    2        0      1     9\n  b.md               3    2        0      1     9\nTotal          4    13    8        3      2    81\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":13,\"code\":8,\"comments\":3,\"blanks\":2,\"bytes\":81},\"languages\":[{\"name\":\"Python\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":20,\"reports\":[{\"path\":\"src/c.py\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":20}]},{\"name\":\"Rust\",\"files\":2,\"lines\":6,\"code\":3,\"comments\":2,\"blanks\":1,\"bytes\":52,\"reports\":[{\"path\":\"a.rs\",\"lines\":5,\"code\":2,\"comments\":2,\"blanks\":1,\"bytes\":35},{\"path\":\"src/d.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":17}]},{\"name\":\"Markdown\",\"files\":1,\"lines\":3,\"code\":2,\"comments\":0,\"blanks\":1,\"bytes\":9,\"reports\":[{\"path\":\"b.md\",\"lines\":3,\"code\":2,\"comments\":0,\"blanks\":1,\"bytes\":9}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "global from gitconfig": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "global from xdg": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "global gitignore": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":6,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":12},\"languages\":[{\"name\":\"Rust\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\".d.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hloc <version> — fast code line counter\n\nUsage: hloc [OPTIONS] [PATH]...\n\nArguments:\n  [PATH]...  paths to count (default: .)\n\nOptions:\n  -j, --threads <N>     workers (0 = auto, 1 = serial, max 32) [default: 0]\n  -H, --hidden          include hidden files and directories\n      --no-ignore       do not read .gitignore, .ignore, .rgignore or global ignore\n  -e, --exclude <GLOB>  skip entries matching GLOB (repeatable)\n  -t, --type <LANG>     count only matching languages or extensions (repeatable, comma-separated)\n      --sort <KEY>      files|lines|code|comments|blanks|bytes|name (default: code)\n      --files           show per-file breakdown under each language\n      --json            emit compact deterministic JSON\n      --compact         tight table without divider rules\n  -h, --help            Print help\n  -V, --version         Print version\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hloc <version> — fast code line counter\n\nUsage: hloc [OPTIONS] [PATH]...\n\nArguments:\n  [PATH]...  paths to count (default: .)\n\nOptions:\n  -j, --threads <N>     workers (0 = auto, 1 = serial, max 32) [default: 0]\n  -H, --hidden          include hidden files and directories\n      --no-ignore       do not read .gitignore, .ignore, .rgignore or global ignore\n  -e, --exclude <GLOB>  skip entries matching GLOB (repeatable)\n  -t, --type <LANG>     count only matching languages or extensions (repeatable, comma-separated)\n      --sort <KEY>      files|lines|code|comments|blanks|bytes|name (default: code)\n      --files           show per-file breakdown under each language\n      --json            emit compact deterministic JSON\n      --compact         tight table without divider rules\n  -h, --help            Print help\n  -V, --version         Print version\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-then-bad": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hloc <version> — fast code line counter\n\nUsage: hloc [OPTIONS] [PATH]...\n\nArguments:\n  [PATH]...  paths to count (default: .)\n\nOptions:\n  -j, --threads <N>     workers (0 = auto, 1 = serial, max 32) [default: 0]\n  -H, --hidden          include hidden files and directories\n      --no-ignore       do not read .gitignore, .ignore, .rgignore or global ignore\n  -e, --exclude <GLOB>  skip entries matching GLOB (repeatable)\n  -t, --type <LANG>     count only matching languages or extensions (repeatable, comma-separated)\n      --sort <KEY>      files|lines|code|comments|blanks|bytes|name (default: code)\n      --files           show per-file breakdown under each language\n      --json            emit compact deterministic JSON\n      --compact         tight table without divider rules\n  -h, --help            Print help\n  -V, --version         Print version\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore above repository-bound": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Rust\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore above root": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},\"languages\":[{\"name\":\"Rust\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore crlf-and-bom": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8},\"languages\":[{\"name\":\"Rust\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore defaults": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":6,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":12},\"languages\":[{\"name\":\"Rust\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore directory-named-gitignore": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":6,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":12},\"languages\":[{\"name\":\"Rust\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore directory-only": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8},\"languages\":[{\"name\":\"Rust\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore double-star": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8},\"languages\":[{\"name\":\"Rust\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore exclude": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore exclude-braces": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore exclude-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":5,\"lines\":5,\"code\":5,\"comments\":0,\"blanks\":0,\"bytes\":10},\"languages\":[{\"name\":\"Rust\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore exclude-git": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":8,\"lines\":8,\"code\":8,\"comments\":0,\"blanks\":0,\"bytes\":16},\"languages\":[{\"name\":\"Rust\",\"files\":6,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":12,\"reports\":[{\"path\":\".d.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\".h/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore exclude-negated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\".d.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore exclude-path": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8},\"languages\":[{\"name\":\"Rust\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore gitdir-pointer": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":5,\"lines\":5,\"code\":5,\"comments\":0,\"blanks\":0,\"bytes\":10},\"languages\":[{\"name\":\"Rust\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore gitignore": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8},\"languages\":[{\"name\":\"Rust\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore globs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Rust\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore hidden": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":8,\"lines\":8,\"code\":8,\"comments\":0,\"blanks\":0,\"bytes\":16},\"languages\":[{\"name\":\"Rust\",\"files\":6,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":12,\"reports\":[{\"path\":\".d.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\".h/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore invalid-utf8": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          1      1     1         0       0      1\n  b.rs               1     1         0       0      1\n=====================================================\nTotal         1      1     1         0       0      1\n=====================================================\n"
+    },
+    "stderr": {
+      "text": "hloc: ./.gitignore: could not be read\n"
+    }
+  },
+  "ignore negated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8},\"languages\":[{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore negated-hidden": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":9,\"lines\":9,\"code\":9,\"comments\":0,\"blanks\":0,\"bytes\":18},\"languages\":[{\"name\":\"Rust\",\"files\":7,\"lines\":7,\"code\":7,\"comments\":0,\"blanks\":0,\"bytes\":14,\"reports\":[{\"path\":\".d.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\".git/z.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\".h/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore nested": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8},\"languages\":[{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore nested-repository": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6},\"languages\":[{\"name\":\"Rust\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore no-ignore": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":6,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":12},\"languages\":[{\"name\":\"Rust\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore spaces-and-escapes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":5,\"lines\":5,\"code\":5,\"comments\":0,\"blanks\":0,\"bytes\":10},\"languages\":[{\"name\":\"Rust\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Python\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/y/k.py\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore tiers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":5,\"lines\":5,\"code\":5,\"comments\":0,\"blanks\":0,\"bytes\":10},\"languages\":[{\"name\":\"Rust\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x/y/a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x/b.c\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore without-a-repository": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4},\"languages\":[{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"a.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"b.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid-utf8": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          1      2     1         1       0      7\n=====================================================\nTotal         1      2     1         1       0      7\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":13,\"code\":8,\"comments\":3,\"blanks\":2,\"bytes\":81},\"languages\":[{\"name\":\"Python\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":20},{\"name\":\"Rust\",\"files\":2,\"lines\":6,\"code\":3,\"comments\":2,\"blanks\":1,\"bytes\":52},{\"name\":\"Markdown\",\"files\":1,\"lines\":3,\"code\":2,\"comments\":0,\"blanks\":1,\"bytes\":9}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "last-sort-wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          2      6     3         2       1     52\nPython        1      4     3         1       0     20\nMarkdown      1      3     2         0       1      9\n=====================================================\nTotal         4     13     8         3       2     81\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing blood": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":5,\"code\":4,\"comments\":1,\"blanks\":0,\"bytes\":36},\"languages\":[{\"name\":\"Blood\",\"files\":1,\"lines\":5,\"code\":4,\"comments\":1,\"blanks\":0,\"bytes\":36,\"reports\":[{\"path\":\"a.blood\",\"lines\":5,\"code\":4,\"comments\":1,\"blanks\":0,\"bytes\":36}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing c": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":4,\"lines\":16,\"code\":13,\"comments\":2,\"blanks\":1,\"bytes\":131},\"languages\":[{\"name\":\"C\",\"files\":1,\"lines\":8,\"code\":6,\"comments\":1,\"blanks\":1,\"bytes\":49,\"reports\":[{\"path\":\"a.c\",\"lines\":8,\"code\":6,\"comments\":1,\"blanks\":1,\"bytes\":49}]},{\"name\":\"C++\",\"files\":1,\"lines\":5,\"code\":5,\"comments\":0,\"blanks\":0,\"bytes\":65,\"reports\":[{\"path\":\"a.cpp\",\"lines\":5,\"code\":5,\"comments\":0,\"blanks\":0,\"bytes\":65}]},{\"name\":\"C Header\",\"files\":1,\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\"a.h\",\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":6}]},{\"name\":\"Objective-C\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":11,\"reports\":[{\"path\":\"a.m\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":11}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing css": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":6,\"code\":3,\"comments\":3,\"blanks\":0,\"bytes\":39},\"languages\":[{\"name\":\"CSS\",\"files\":1,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":24,\"reports\":[{\"path\":\"a.css\",\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":24}]},{\"name\":\"SCSS\",\"files\":1,\"lines\":3,\"code\":0,\"comments\":3,\"blanks\":0,\"bytes\":15,\"reports\":[{\"path\":\"a.scss\",\"lines\":3,\"code\":0,\"comments\":3,\"blanks\":0,\"bytes\":15}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing data": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":3,\"lines\":17,\"code\":15,\"comments\":1,\"blanks\":1,\"bytes\":154},\"languages\":[{\"name\":\"YAML\",\"files\":1,\"lines\":10,\"code\":9,\"comments\":1,\"blanks\":0,\"bytes\":106,\"reports\":[{\"path\":\"a.yaml\",\"lines\":10,\"code\":9,\"comments\":1,\"blanks\":0,\"bytes\":106}]},{\"name\":\"TOML\",\"files\":1,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":32,\"reports\":[{\"path\":\"a.toml\",\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":32}]},{\"name\":\"JSON\",\"files\":1,\"lines\":3,\"code\":2,\"comments\":0,\"blanks\":1,\"bytes\":16,\"reports\":[{\"path\":\"a.json\",\"lines\":3,\"code\":2,\"comments\":0,\"blanks\":1,\"bytes\":16}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing functional": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":3,\"lines\":10,\"code\":7,\"comments\":3,\"blanks\":0,\"bytes\":71},\"languages\":[{\"name\":\"Elixir\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":16,\"reports\":[{\"path\":\"a.ex\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":16}]},{\"name\":\"Haskell\",\"files\":1,\"lines\":3,\"code\":2,\"comments\":1,\"blanks\":0,\"bytes\":32,\"reports\":[{\"path\":\"a.hs\",\"lines\":3,\"code\":2,\"comments\":1,\"blanks\":0,\"bytes\":32}]},{\"name\":\"OCaml\",\"files\":1,\"lines\":3,\"code\":2,\"comments\":1,\"blanks\":0,\"bytes\":23,\"reports\":[{\"path\":\"a.ml\",\"lines\":3,\"code\":2,\"comments\":1,\"blanks\":0,\"bytes\":23}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing go": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":31},\"languages\":[{\"name\":\"Go\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":31,\"reports\":[{\"path\":\"a.go\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":31}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing js": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":3,\"lines\":15,\"code\":14,\"comments\":1,\"blanks\":0,\"bytes\":249},\"languages\":[{\"name\":\"TypeScript\",\"files\":1,\"lines\":8,\"code\":8,\"comments\":0,\"blanks\":0,\"bytes\":96,\"reports\":[{\"path\":\"a.ts\",\"lines\":8,\"code\":8,\"comments\":0,\"blanks\":0,\"bytes\":96}]},{\"name\":\"JavaScript\",\"files\":2,\"lines\":7,\"code\":6,\"comments\":1,\"blanks\":0,\"bytes\":153,\"reports\":[{\"path\":\"a.js\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":71},{\"path\":\"c.js\",\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":82}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing jsx": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":156},\"languages\":[{\"name\":\"JSX\",\"files\":1,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":72,\"reports\":[{\"path\":\"a.jsx\",\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":72}]},{\"name\":\"TSX\",\"files\":1,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":84,\"reports\":[{\"path\":\"a.tsx\",\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":84}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing jvm": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":3,\"lines\":6,\"code\":5,\"comments\":1,\"blanks\":0,\"bytes\":42},\"languages\":[{\"name\":\"Java\",\"files\":1,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":19,\"reports\":[{\"path\":\"a.java\",\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":19}]},{\"name\":\"Kotlin\",\"files\":1,\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":14,\"reports\":[{\"path\":\"a.kt\",\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":14}]},{\"name\":\"Scala\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":9,\"reports\":[{\"path\":\"a.scala\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":9}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing lua": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":8,\"code\":5,\"comments\":3,\"blanks\":0,\"bytes\":68},\"languages\":[{\"name\":\"Lua\",\"files\":1,\"lines\":8,\"code\":5,\"comments\":3,\"blanks\":0,\"bytes\":68,\"reports\":[{\"path\":\"a.lua\",\"lines\":8,\"code\":5,\"comments\":3,\"blanks\":0,\"bytes\":68}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing make": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":8,\"code\":7,\"comments\":1,\"blanks\":0,\"bytes\":62},\"languages\":[{\"name\":\"Dockerfile\",\"files\":1,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":25,\"reports\":[{\"path\":\"Dockerfile\",\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":25}]},{\"name\":\"Makefile\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":37,\"reports\":[{\"path\":\"Makefile\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":37}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing markup": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":15,\"code\":12,\"comments\":3,\"blanks\":0,\"bytes\":169},\"languages\":[{\"name\":\"HTML\",\"files\":1,\"lines\":11,\"code\":9,\"comments\":2,\"blanks\":0,\"bytes\":123,\"reports\":[{\"path\":\"a.html\",\"lines\":11,\"code\":9,\"comments\":2,\"blanks\":0,\"bytes\":123}]},{\"name\":\"XML\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":46,\"reports\":[{\"path\":\"a.xml\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":46}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing other": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":6,\"lines\":20,\"code\":12,\"comments\":8,\"blanks\":0,\"bytes\":115},\"languages\":[{\"name\":\"Nix\",\"files\":1,\"lines\":7,\"code\":4,\"comments\":3,\"blanks\":0,\"bytes\":32,\"reports\":[{\"path\":\"a.nix\",\"lines\":7,\"code\":4,\"comments\":3,\"blanks\":0,\"bytes\":32}]},{\"name\":\"GraphQL\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":16,\"reports\":[{\"path\":\"a.gql\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":16}]},{\"name\":\"Zig\",\"files\":1,\"lines\":3,\"code\":2,\"comments\":1,\"blanks\":0,\"bytes\":30,\"reports\":[{\"path\":\"a.zig\",\"lines\":3,\"code\":2,\"comments\":1,\"blanks\":0,\"bytes\":30}]},{\"name\":\"LLVM IR\",\"files\":1,\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":12,\"reports\":[{\"path\":\"a.ll\",\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":12}]},{\"name\":\"Protobuf\",\"files\":1,\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":12,\"reports\":[{\"path\":\"a.proto\",\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":12}]},{\"name\":\"TeX\",\"files\":1,\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":13,\"reports\":[{\"path\":\"a.tex\",\"lines\":2,\"code\":1,\"comments\":1,\"blanks\":0,\"bytes\":13}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing python": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":7,\"code\":7,\"comments\":0,\"blanks\":0,\"bytes\":56},\"languages\":[{\"name\":\"Python\",\"files\":1,\"lines\":7,\"code\":7,\"comments\":0,\"blanks\":0,\"bytes\":56,\"reports\":[{\"path\":\"a.py\",\"lines\":7,\"code\":7,\"comments\":0,\"blanks\":0,\"bytes\":56}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing ruby-shell": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":2,\"lines\":8,\"code\":8,\"comments\":0,\"blanks\":0,\"bytes\":69},\"languages\":[{\"name\":\"Shell\",\"files\":1,\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":48,\"reports\":[{\"path\":\"a.sh\",\"lines\":6,\"code\":6,\"comments\":0,\"blanks\":0,\"bytes\":48}]},{\"name\":\"Ruby\",\"files\":1,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":21,\"reports\":[{\"path\":\"a.rb\",\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":21}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing rust": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":14,\"code\":13,\"comments\":1,\"blanks\":0,\"bytes\":130},\"languages\":[{\"name\":\"Rust\",\"files\":1,\"lines\":14,\"code\":13,\"comments\":1,\"blanks\":0,\"bytes\":130,\"reports\":[{\"path\":\"a.rs\",\"lines\":14,\"code\":13,\"comments\":1,\"blanks\":0,\"bytes\":130}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing sql": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":34},\"languages\":[{\"name\":\"SQL\",\"files\":1,\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":34,\"reports\":[{\"path\":\"a.sql\",\"lines\":4,\"code\":3,\"comments\":1,\"blanks\":0,\"bytes\":34}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing swift": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":1,\"lines\":7,\"code\":6,\"comments\":1,\"blanks\":0,\"bytes\":53},\"languages\":[{\"name\":\"Swift\",\"files\":1,\"lines\":7,\"code\":6,\"comments\":1,\"blanks\":0,\"bytes\":53,\"reports\":[{\"path\":\"a.swift\",\"lines\":7,\"code\":6,\"comments\":1,\"blanks\":0,\"bytes\":53}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lexing unterminated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":6,\"lines\":9,\"code\":5,\"comments\":1,\"blanks\":3,\"bytes\":23},\"languages\":[{\"name\":\"JavaScript\",\"files\":2,\"lines\":3,\"code\":2,\"comments\":0,\"blanks\":1,\"bytes\":8,\"reports\":[{\"path\":\"c.js\",\"lines\":2,\"code\":1,\"comments\":0,\"blanks\":1,\"bytes\":4},{\"path\":\"e.js\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":4}]},{\"name\":\"Python\",\"files\":1,\"lines\":2,\"code\":1,\"comments\":0,\"blanks\":1,\"bytes\":5,\"reports\":[{\"path\":\"b.py\",\"lines\":2,\"code\":1,\"comments\":0,\"blanks\":1,\"bytes\":5}]},{\"name\":\"Rust\",\"files\":2,\"lines\":3,\"code\":1,\"comments\":1,\"blanks\":1,\"bytes\":9,\"reports\":[{\"path\":\"f.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":3},{\"path\":\"a.rs\",\"lines\":2,\"code\":0,\"comments\":1,\"blanks\":1,\"bytes\":6}]},{\"name\":\"Shell\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":1,\"reports\":[{\"path\":\"d.sh\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":1}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "literal-operand": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          1      1     1         0       0      2\n=====================================================\nTotal         1      1     1         0       0      2\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hloc: nope: No such file or directory\n"
+    }
+  },
+  "missing-and-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          1      5     2         2       1     35\n=====================================================\nTotal         1      5     2         2       1     35\n=====================================================\n"
+    },
+    "stderr": {
+      "text": "hloc: nope: No such file or directory\n"
+    }
+  },
+  "missing-escapes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hloc: a\\\\b\\xff: No such file or directory\n"
+    }
+  },
+  "missing-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":0,\"lines\":0,\"code\":0,\"comments\":0,\"blanks\":0,\"bytes\":0},\"languages\":[]}\n"
+    },
+    "stderr": {
+      "text": "hloc: nope: No such file or directory\n"
+    }
+  },
+  "names": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":15,\"lines\":15,\"code\":15,\"comments\":0,\"blanks\":0,\"bytes\":30},\"languages\":[{\"name\":\"Dockerfile\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"Containerfile.x.y\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"Dockerfile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"dockerfile.dev\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x.dockerfile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Shell\",\"files\":3,\"lines\":3,\"code\":3,\"comments\":0,\"blanks\":0,\"bytes\":6,\"reports\":[{\"path\":\".bashrc\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\".profile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\".zshrc\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Makefile\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"GNUmakefile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"MAKEFILE\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Ruby\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"Gemfile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"Rakefile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Rust\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\".foo.rs\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"A.RS\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"GraphQL\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x.graphql\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"TypeScript\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"a.b.ts\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "names-without-hidden": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"total\":{\"files\":11,\"lines\":11,\"code\":11,\"comments\":0,\"blanks\":0,\"bytes\":22},\"languages\":[{\"name\":\"Dockerfile\",\"files\":4,\"lines\":4,\"code\":4,\"comments\":0,\"blanks\":0,\"bytes\":8,\"reports\":[{\"path\":\"Containerfile.x.y\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"Dockerfile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"dockerfile.dev\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"x.dockerfile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Makefile\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"GNUmakefile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"MAKEFILE\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Ruby\",\"files\":2,\"lines\":2,\"code\":2,\"comments\":0,\"blanks\":0,\"bytes\":4,\"reports\":[{\"path\":\"Gemfile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2},{\"path\":\"Rakefile\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"GraphQL\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"x.graphql\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"Rust\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"A.RS\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]},{\"name\":\"TypeScript\",\"files\":1,\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2,\"reports\":[{\"path\":\"a.b.ts\",\"lines\":1,\"code\":1,\"comments\":0,\"blanks\":0,\"bytes\":2}]}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option cut off inside a character": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: argument 1 is not valid UTF-8 (byte 9: 0x00)\n\nUsage: hloc [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "root-file-filtered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\n=====================================================\nTotal         0      0     0         0       0      0\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-file-without-language": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\n=====================================================\nTotal         0      0     0         0       0      0\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-parent": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "root-with-slash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nPython        1      4     3         1       0     20\n  c.py               4     3         1       0     20\nRust          1      1     1         0       0     17\n  d.rs               1     1         0       0     17\n=====================================================\nTotal         2      5     4         1       0     37\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "same-root-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=========================================================\nLanguage      Files  Lines  Code  Comments  Blanks  Bytes\n---------------------------------------------------------\nPython            2      8     6         2       0     40\n  ./src/c.py             4     3         1       0     20\n  ./src/c.py             4     3         1       0     20\nRust              4     12     6         4       2    104\n  ./a.rs                 5     2         2       1     35\n  ./a.rs                 5     2         2       1     35\n  ./src/d.rs             1     1         0       0     17\n  ./src/d.rs             1     1         0       0     17\nMarkdown          2      6     4         0       2     18\n  ./b.md                 3     2         0       1      9\n  ./b.md                 3     2         0       1      9\n=========================================================\nTotal             8     26    16         6       4    162\n=========================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort blanks": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort bytes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort code": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort comments": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort name": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nMarkdown        1      3     2         0       1      9\n  b.md                 3     2         0       1      9\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\n=======================================================\nTotal           4     13     8         3       2     81\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-bad": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hloc: invalid --sort value 'x'; expected files, lines, code, comments, blanks, bytes, or name\n"
+    }
+  },
+  "sort-bad-before-type": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hloc: invalid --sort value 'x'; expected files, lines, code, comments, blanks, bytes, or name\n"
+    }
+  },
+  "table": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nPython        1      4     3         1       0     20\nRust          2      6     3         2       1     52\nMarkdown      1      3     2         0       1      9\n=====================================================\nTotal         4     13     8         3       2     81\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "threads-many": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nPython        1      4     3         1       0     20\nRust          2      6     3         2       1     52\nMarkdown      1      3     2         0       1      9\n=====================================================\nTotal         4     13     8         3       2     81\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "threads-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nPython        1      4     3         1       0     20\nRust          2      6     3         2       1     52\nMarkdown      1      3     2         0       1      9\n=====================================================\nTotal         4     13     8         3       2     81\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "two-roots": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=======================================================\nLanguage    Files  Lines  Code  Comments  Blanks  Bytes\n-------------------------------------------------------\nPython          1      4     3         1       0     20\n  src/c.py             4     3         1       0     20\nRust            2      6     3         2       1     52\n  a.rs                 5     2         2       1     35\n  src/d.rs             1     1         0       0     17\n=======================================================\nTotal           3     10     6         3       1     72\n=======================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type .PY": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nPython        1      4     3         1       0     20\n=====================================================\nTotal         1      4     3         1       0     20\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type C++": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nC++           1      1     1         0       0      2\n=====================================================\nTotal         1      1     1         0       0      2\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type Markdown , rs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          2      6     3         2       1     52\nMarkdown      1      3     2         0       1      9\n=====================================================\nTotal         3      9     5         2       2     61\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type objc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "========================================================\nLanguage     Files  Lines  Code  Comments  Blanks  Bytes\n--------------------------------------------------------\nObjective-C      1      1     1         0       0      2\n========================================================\nTotal            1      1     1         0       0      2\n========================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type rs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          2      6     3         2       1     52\n=====================================================\nTotal         2      6     3         2       1     52\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type rust,md": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nRust          2      6     3         2       1     52\nMarkdown      1      3     2         0       1      9\n=====================================================\nTotal         3      9     5         2       2     61\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-dot": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hloc: unknown language type '.'; try `hloc --help`\n"
+    }
+  },
+  "type-empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hloc: empty language type in -t/--type\n"
+    }
+  },
+  "type-repeated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "=====================================================\nLanguage  Files  Lines  Code  Comments  Blanks  Bytes\n-----------------------------------------------------\nPython        1      4     3         1       0     20\nRust          2      6     3         2       1     52\n=====================================================\nTotal         3     10     6         3       1     72\n=====================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "type-unknown": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hloc: unknown language type 'foo'; try `hloc --help`\n"
+    }
+  },
+  "unicode-names": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "========================================================\nLanguage     Files  Lines  Code  Comments  Blanks  Bytes\n--------------------------------------------------------\nMarkdown         1      1     1         0       0      1\n  é.md                 1     1         0       0      1\nRust             1      1     1         0       0      2\n  漢字.rs             1     1         0       0      2\n========================================================\nTotal            2      2     2         0       0      3\n========================================================\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hloc <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}

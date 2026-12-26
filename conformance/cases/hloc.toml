@@ -1,0 +1,641 @@
+[[case]]
+name = "table"
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "compact"
+args = ["--compact"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "json"
+args = ["--json"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "files"
+args = ["--files"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "files-json"
+args = ["--files", "--json"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "files-compact"
+args = ["--files", "--compact"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort files"
+args = ["--files", "--sort", "files"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort lines"
+args = ["--files", "--sort", "lines"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort code"
+args = ["--files", "--sort", "code"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort comments"
+args = ["--files", "--sort", "comments"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort blanks"
+args = ["--files", "--sort", "blanks"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort bytes"
+args = ["--files", "--sort", "bytes"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort name"
+args = ["--files", "--sort", "name"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "last-sort-wins"
+args = ["--sort", "name", "--sort", "bytes"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort-bad"
+args = ["--sort", "x"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "sort-bad-before-type"
+args = ["-t", "zz", "--sort", "x"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "type rs"
+args = ["-t", "rs"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n", "x.mm" = "a\n", "y.cc" = "b\n" }
+
+[[case]]
+name = "type rust,md"
+args = ["-t", "rust,md"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n", "x.mm" = "a\n", "y.cc" = "b\n" }
+
+[[case]]
+name = "type .PY"
+args = ["-t", ".PY"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n", "x.mm" = "a\n", "y.cc" = "b\n" }
+
+[[case]]
+name = "type objc"
+args = ["-t", "objc"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n", "x.mm" = "a\n", "y.cc" = "b\n" }
+
+[[case]]
+name = "type Markdown , rs"
+args = ["-t", "Markdown , rs"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n", "x.mm" = "a\n", "y.cc" = "b\n" }
+
+[[case]]
+name = "type C++"
+args = ["-t", "C++"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n", "x.mm" = "a\n", "y.cc" = "b\n" }
+
+[[case]]
+name = "type-repeated"
+args = ["-trs", "--type=py"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "type-unknown"
+args = ["-t", "rs,foo"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "type-empty"
+args = ["-t", "rs,"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "type-dot"
+args = ["-t", "."]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "empty-tree"
+
+[[case]]
+name = "empty-tree-json"
+args = ["--json"]
+
+[[case]]
+name = "empty-file"
+args = ["--files"]
+files = { "a.rs" = "" }
+
+[[case]]
+name = "missing"
+args = ["nope"]
+
+[[case]]
+name = "missing-json"
+args = ["--json", "nope"]
+
+[[case]]
+name = "missing-and-file"
+args = ["nope", "a.rs"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "missing-escapes"
+args = ['a\\b\xff']
+escape = true
+
+[[case]]
+name = "two-roots"
+args = ["--files", "src", "a.rs"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "same-root-twice"
+args = ["--files", ".", "."]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "root-with-slash"
+args = ["--files", "src/"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "root-parent"
+args = ["--files", "src/.."]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "root-file-without-language"
+args = ["x.zzz"]
+files = { "x.zzz" = "a\n" }
+
+[[case]]
+name = "root-file-filtered"
+args = ["-tmd", "a.rs"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "literal-operand"
+args = ["--", "-x.rs"]
+files = { "-x.rs" = "a\n" }
+
+[[case]]
+name = "threads-one"
+args = ["-j1"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "threads-many"
+args = ["-j", "99"]
+files = { "a.rs" = "fn main() {}\n// x\n\n/* a\n b */ code\n", "b.md" = "# t\n\ntext", "src/c.py" = "# c\nx = '''\n# s\n'''\n", "src/d.rs" = "let s = \"// no\";\n" }
+
+[[case]]
+name = "cli -j x"
+args = ["-j", "x"]
+
+[[case]]
+name = "cli -j"
+args = ["-j"]
+
+[[case]]
+name = "cli -j -1"
+args = ["-j", "-1"]
+
+[[case]]
+name = "cli -j 18446744073709551616"
+args = ["-j", "18446744073709551616"]
+
+[[case]]
+name = "cli --threads="
+args = ["--threads="]
+
+[[case]]
+name = "cli -j +2"
+args = ["-j", "+2"]
+
+[[case]]
+name = "cli --bogus"
+args = ["--bogus"]
+
+[[case]]
+name = "cli --file"
+args = ["--file"]
+
+[[case]]
+name = "cli --no-hidden"
+args = ["--no-hidden"]
+
+[[case]]
+name = "cli --sotr x"
+args = ["--sotr", "x"]
+
+[[case]]
+name = "cli -Q"
+args = ["-Q"]
+
+[[case]]
+name = "cli -HQ"
+args = ["-HQ"]
+
+[[case]]
+name = "cli -hQ"
+args = ["-hQ"]
+
+[[case]]
+name = "cli --files=1"
+args = ["--files=1"]
+
+[[case]]
+name = "cli --help=1"
+args = ["--help=1"]
+
+[[case]]
+name = "cli --completions"
+args = ["--completions"]
+
+[[case]]
+name = "cli --completions x"
+args = ["--completions", "x"]
+
+[[case]]
+name = "cli -e"
+args = ["-e"]
+
+[[case]]
+name = "cli -t"
+args = ["-t"]
+
+[[case]]
+name = "cli --sort"
+args = ["--sort"]
+
+[[case]]
+name = "cli ---"
+args = ["---"]
+
+[[case]]
+name = "cli --é"
+args = ["--é"]
+
+[[case]]
+name = "cli bad-utf8-value"
+args = ['--sort=\xff']
+escape = true
+
+[[case]]
+name = "cli bad-utf8-option"
+args = ['-\xff']
+escape = true
+
+[[case]]
+name = "cli bad-utf8-operand-after-help"
+args = ["-h", "--bogus", '\xff']
+escape = true
+
+[[case]]
+name = "help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "help-then-bad"
+args = ["--help", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "completions bash"
+args = ["--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "completions zsh"
+args = ["--completions", "zsh"]
+rename_stdout = true
+
+[[case]]
+name = "completions fish"
+args = ["--completions", "fish"]
+rename_stdout = true
+
+[[case]]
+name = "names"
+args = ["-H", "--files", "--json"]
+files = { "Makefile" = "x\n", "MAKEFILE" = "x\n", "GNUmakefile" = "x\n", "gnumakefile" = "x\n", "Dockerfile" = "x\n", "dockerfile.dev" = "x\n", "x.dockerfile" = "x\n", "Containerfile.x.y" = "x\n", "Rakefile" = "x\n", "Gemfile" = "x\n", "rakefile" = "x\n", ".bashrc" = "x\n", ".zshrc" = "x\n", ".profile" = "x\n", ".foo.rs" = "x\n", "A.RS" = "x\n", "a.rs.bak" = "x\n", "rs" = "x\n", "x." = "x\n", "a.b.ts" = "x\n", "x.graphql" = "x\n", "y.toolongext" = "x\n" }
+
+[[case]]
+name = "names-without-hidden"
+args = ["--files", "--json"]
+files = { "Makefile" = "x\n", "MAKEFILE" = "x\n", "GNUmakefile" = "x\n", "gnumakefile" = "x\n", "Dockerfile" = "x\n", "dockerfile.dev" = "x\n", "x.dockerfile" = "x\n", "Containerfile.x.y" = "x\n", "Rakefile" = "x\n", "Gemfile" = "x\n", "rakefile" = "x\n", ".bashrc" = "x\n", ".zshrc" = "x\n", ".profile" = "x\n", ".foo.rs" = "x\n", "A.RS" = "x\n", "a.rs.bak" = "x\n", "rs" = "x\n", "x." = "x\n", "a.b.ts" = "x\n", "x.graphql" = "x\n", "y.toolongext" = "x\n" }
+
+[[case]]
+name = "control-bytes-in-name"
+args = ["--files"]
+files = { "a\nb\t.rs" = "x\n" }
+
+[[case]]
+name = "control-bytes-in-name-json"
+args = ["--files", "--json"]
+files = { "a\nb\t\u0001\"\u007f.rs" = "x\n" }
+
+[[case]]
+name = "backslash-in-name"
+args = ["--files"]
+files = { 'a\b.rs' = "x\n" }
+
+[[case]]
+name = "unicode-names"
+args = ["--files"]
+files = { "漢字.rs" = "x\n", "é.md" = "y" }
+
+[[case]]
+name = "binary"
+args = ["--files"]
+files = { "a.rs" = 'x\x00\x0a', "b.rs" = "y" }
+escape = true
+
+[[case]]
+name = "invalid-utf8"
+files = { "a.rs" = 'x\xff\x0a//\xfe\x0a' }
+escape = true
+
+[[case]]
+name = "byte-order-mark"
+files = { "a.rs" = '\xef\xbb\xbf// c\x0a', "b.py" = '\xef\xbb\xbf' }
+escape = true
+
+[[case]]
+name = "crlf-and-other-white-space"
+files = { "a.rs" = '\x0d\x0a \x0c\x0b\x0d\x0a// c\x0d\x0ax\x0d\x0a' }
+escape = true
+
+[[case]]
+name = "lexing rust"
+args = ["--files", "--json"]
+files = { "a.rs" = "/* a /* b */ c\n*/ x\n'\"' // q\n'\\'' /* z */\nr#\"\n// in\n\"#; // out\nbr##\"\"# \n\"## x\nxr\"\\\"\n// s\nlet a: &'a str; // c\n'\\u{1F600}' /* o\n*/\n" }
+
+[[case]]
+name = "lexing blood"
+args = ["--files", "--json"]
+files = { "a.blood" = "/* not a comment */\n// c\nr\"\n// in\n\"\n" }
+
+[[case]]
+name = "lexing c"
+args = ["--files", "--json"]
+files = { "a.c" = "/* a /* b */ x\n\"/*\" // y\n'\"' /* z\n\n*/\n\"a\\\n// b\n\"\n", "a.h" = "//\\\nx\n", "a.cpp" = "R\"x(\n// a )\" )x\" ; // c\nu8R\"( )\" // d\nLR\"0123456789abcdefg(\n// e\n", "a.m" = "@\"//\" // c\n" }
+
+[[case]]
+name = "lexing go"
+args = ["--files", "--json"]
+files = { "a.go" = "x := `\n// raw \\`\n// c\n'`' // d\n" }
+
+[[case]]
+name = "lexing js"
+args = ["--files", "--json"]
+files = { "a.ts" = "a = /\"/ // c\nb = 1 / 2 /* c\n*/ / 3\nreturn /[/\"]/ // c\nx = `\n// s ${a}\n`\nif (x) /'/.test(y) // c\n", "a.js" = "const r = a++ / b // \"\n(a) / '/*' /* c\n*/\ncase x ? /'/ : /\"/: /`/ // c\n", "c.js" = "for (const x of /\"/.exec(y)) z // c\nclass A { x = /'/ }\nf(function(){} / 2, '/*')\n" }
+
+[[case]]
+name = "lexing jsx"
+args = ["--files", "--json"]
+files = { "a.jsx" = "return <a href=\"/*\">it's // text</a> // c\nconst x = 'y' // z\n<b/> / /'/\n", "a.tsx" = "const f = <T extends A>(x: T) => x // it's\n<p>don't /* c */ stop</p>\nreturn'x' // c\n" }
+
+[[case]]
+name = "lexing python"
+args = ["--files", "--json"]
+files = { "a.py" = "'''\n# doc\n''' # c\n\"\"\"\"q\"\"\"\" # d\nx = \"# no\" # c\n'a\\\n# s'\n" }
+
+[[case]]
+name = "lexing swift"
+args = ["--files", "--json"]
+files = { "a.swift" = "#\"\n// a \" \n\"# // c\n##\"\"\"\n// b \"\"\"#\n\"\"\"## /* /* */\n*/\n" }
+
+[[case]]
+name = "lexing jvm"
+args = ["--files", "--json"]
+files = { "a.java" = "\"\"\"\n// t\n\"\"\"; // c\n", "a.kt" = "/* /* */\n*/ x\n", "a.scala" = "'\"' // c\n" }
+
+[[case]]
+name = "lexing ruby-shell"
+args = ["--files", "--json"]
+files = { "a.rb" = "it\\'s # c\n\"#{x}\" # d\n", "a.sh" = "echo a#b '\\' # c\n${#x} it\\'s # d\n;# e\n\"a\n# in\n\"\n" }
+
+[[case]]
+name = "lexing lua"
+args = ["--files", "--json"]
+files = { "a.lua" = "--[==[\n]] x\n]==] y -- c\nz = [[\n-- in\n]] -- c\n-- [[ line\na[1] = '--'\n" }
+
+[[case]]
+name = "lexing sql"
+args = ["--files", "--json"]
+files = { "a.sql" = "-- c\nselect '--''\n-- s' /* c\n*/ x\n" }
+
+[[case]]
+name = "lexing markup"
+args = ["--files", "--json"]
+files = { "a.html" = "<!-- a\n--> x\n<p title=\"<!--\">it's <!-- c\n-->\n<script>\nvar a = '<!--'\n</script>\n<style>\n/* s */\n</style>\n1 < 2 \"<!-- c -->\"\n", "a.xml" = "<?xml a='<!--'?>\n<!DOCTYPE x>\n<!-- c -->\n<a/>\n" }
+
+[[case]]
+name = "lexing css"
+args = ["--files", "--json"]
+files = { "a.css" = "/* a */ b\n// no\nc: '/*'\n", "a.scss" = "// yes\n/* a\n*/\n" }
+
+[[case]]
+name = "lexing data"
+args = ["--files", "--json"]
+files = { "a.json" = "// {\n\"a\": \"/*\"\n\n", "a.yaml" = "# c\na: 'it''s # no' # c\nb: it's # c\nc: [ \"# x\", 'y' ] # c\n--- # c\n- \"a\n  # in\"\n!t 'x # y'\nk: x#y\n&a \"# z\"\n", "a.toml" = "a = '''\n# s\n''' # c\nb = '\\' # c\n" }
+
+[[case]]
+name = "lexing make"
+args = ["--files", "--json"]
+files = { "Makefile" = "a: b # c\n\techo \"x\n# c\n\techo it's # c\n", "Dockerfile" = "FROM x # c\nRUN 'a\n# in\n'\n" }
+
+[[case]]
+name = "lexing functional"
+args = ["--files", "--json"]
+files = { "a.hs" = "{- a {- b -}\n-} x -- c\n'\"' -- d\n", "a.ml" = "(* a (* b *)\n*) x\n\"(*\"\n", "a.ex" = "\"\"\"\n# d\n\"\"\"\n# c\n" }
+
+[[case]]
+name = "lexing other"
+args = ["--files", "--json"]
+files = { "a.ll" = "; c\n\";\" ; d\n", "a.nix" = "# c\n''\n# in\n''\n/* a\n*/ b\n\\\" # c\n", "a.proto" = "// c\n'//' x\n", "a.gql" = "\"\"\"\n# d\n\"\"\"\n# c\n", "a.tex" = "% c\n\\% x % y\n", "a.zig" = "// c\n\\\\ \"\nconst a = 'x'; // c\n" }
+
+[[case]]
+name = "lexing unterminated"
+args = ["--files", "--json"]
+files = { "a.rs" = "/* x\n\n", "b.py" = "'''\n\n", "c.js" = "`a\n\n", "d.sh" = "'", "e.js" = "/abc", "f.rs" = '"a\' }
+
+[[case]]
+name = "ignore defaults"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n" }
+
+[[case]]
+name = "ignore hidden"
+args = ["--files", "--json", "-H"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n" }
+
+[[case]]
+name = "ignore gitignore"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "/a.rs\n# c\n\n*.c\n" }
+
+[[case]]
+name = "ignore without-a-repository"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "x/\n" }
+
+[[case]]
+name = "ignore no-ignore"
+args = ["--files", "--json", "--no-ignore"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "*\n" }
+
+[[case]]
+name = "ignore negated"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "*.rs\n!b.rs\n!/x/a.rs\n" }
+
+[[case]]
+name = "ignore negated-hidden"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "!.h/\n!.d.rs\n!.git\n" }
+
+[[case]]
+name = "ignore nested"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "*.py\n", "x/.gitignore" = "!k.py\n/a.rs\n", "x/y/.gitignore" = "a.rs\n" }
+
+[[case]]
+name = "ignore tiers"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "a.rs\n", ".ignore" = "!a.rs\nb.rs\n", ".rgignore" = "!b.rs\nk.py\n", "x/.gitignore" = "!k.py\n" }
+
+[[case]]
+name = "ignore exclude-file"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".git/info/exclude" = "b.rs\n", ".gitignore" = "!b.rs\nk.py\n" }
+
+[[case]]
+name = "ignore nested-repository"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "a.rs\n", ".ignore" = "*.c\n", "x/.git/HEAD" = "", "x/.git/info/exclude" = "k.py\n" }
+
+[[case]]
+name = "ignore gitdir-pointer"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", "x/.git" = "gitdir: ../g/w\n", "g/w/commondir" = "..\n", "g/info/exclude" = "*.py\n" }
+
+[[case]]
+name = "ignore globs"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "x/**/a.rs\n[ab].c\n{b,q}.rs\n" }
+
+[[case]]
+name = "ignore spaces-and-escapes"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "b.rs  \na.rs\\ \n\\!x\nx\\\n" }
+
+[[case]]
+name = "ignore crlf-and-bom"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "﻿b.rs\r\n*.c\r\n" }
+
+[[case]]
+name = "ignore directory-named-gitignore"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore/" = "" }
+
+[[case]]
+name = "ignore double-star"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "**/y/**\n" }
+
+[[case]]
+name = "ignore directory-only"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "a.rs/\ny/\n" }
+
+[[case]]
+name = "ignore invalid-utf8"
+args = ["--files"]
+files = { "a.rs" = "1", "b.rs" = "1", ".gitignore" = '\xff\x0aa.rs\x0a' }
+escape = true
+
+[[case]]
+name = "ignore exclude"
+args = ["--files", "--json", "-e", "*.rs"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n" }
+
+[[case]]
+name = "ignore exclude-negated"
+args = ["--files", "--json", "-e", "!.d.rs", "-e", "!b.rs", "--exclude=x"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "*\n" }
+
+[[case]]
+name = "ignore exclude-path"
+args = ["--files", "--json", "-e", "x/y"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n" }
+
+[[case]]
+name = "ignore exclude-braces"
+args = ["--files", "--json", "-e", "{x/y,/b.rs}", "-e", "*.{c,d}"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n" }
+
+[[case]]
+name = "ignore exclude-git"
+args = ["--files", "--json", "-H", "-e", "!.git", "--no-ignore"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n" }
+
+[[case]]
+name = "ignore above root"
+args = ["--files", "--json", "x"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "/x/a.rs\nk.py\n", ".ignore" = "x/*.c\n" }
+
+[[case]]
+name = "ignore above repository-bound"
+args = ["--files", "--json", "x/y"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", ".gitignore" = "*.rs\n", "x/.git/HEAD" = "", "x/.gitignore" = "*.c\n" }
+
+[[case]]
+name = "global gitignore"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", "h/.config/git/ignore" = "b.rs\n!.d.rs\n" }
+env = { HOME = "h" }
+
+[[case]]
+name = "global from gitconfig"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", "h/.gitconfig" = "[core]\n excludesFile = \"~/ig\" ; c\n", "h/ig" = "x\n" }
+env = { HOME = "h" }
+
+[[case]]
+name = "global from xdg"
+args = ["--files", "--json"]
+files = { "a.rs" = "1\n", "b.rs" = "1\n", "x/a.rs" = "1\n", "x/b.c" = "1\n", "x/y/a.rs" = "1\n", "x/y/k.py" = "1\n", ".h/a.rs" = "1\n", ".d.rs" = "1\n", ".git/z.rs" = "1\n", "h/git/ignore" = "x\n" }
+env = { XDG_CONFIG_HOME = "h" }
+
+[[case]]
+name = "option cut off inside a character"
+args = ["--bogus\\xe3\\x81"]
+escape = true
