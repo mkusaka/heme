@@ -123,6 +123,11 @@ pub struct Pin {
 #[cfg(target_os = "linux")]
 pub fn pin(cpu: u64) -> Result<Pin, Failure> {
     use crate::binary::os_text;
+    let max = libc::CPU_SETSIZE as u64;
+    if cpu >= max {
+        let text = format!("--pin CPU index ({cpu}) must be less than {max}");
+        return Err(Kind::Unsupported.because(text));
+    }
     let size = std::mem::size_of::<libc::cpu_set_t>();
     let fail = |f: &str| {
         let e = std::io::Error::last_os_error();
@@ -134,7 +139,7 @@ pub fn pin(cpu: u64) -> Result<Pin, Failure> {
     if unsafe { libc::sched_getaffinity(0, size, &mut saved) } != 0 {
         return Err(fail("sched_getaffinity"));
     }
-    // SAFETY: the CLI limits `cpu` to 0..1024, the capacity of the set.
+    // SAFETY: `cpu` was checked against the capacity of the set.
     unsafe { libc::CPU_SET(cpu as usize, &mut want) };
     // SAFETY: `want` is a valid set of `size` bytes.
     if unsafe { libc::sched_setaffinity(0, size, &want) } != 0 {
