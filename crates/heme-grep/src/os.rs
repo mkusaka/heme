@@ -351,8 +351,14 @@ impl DirFdExt for DirFd {
     }
 }
 
-/// A read-only mapping of a file, or an empty view that maps nothing.
+/// Maps the first `len` bytes of an open regular file; a zero `len` maps nothing. Fails with
+/// `EINVAL` when `fd` is not a regular file or is shorter than `len`: the kernel would accept such
+/// a mapping, but pages past the end of the file fault with `SIGBUS` on access.
 pub fn mmap_ro_fd(fd: BorrowedFd, len: usize) -> Res<crate::ReadMap> {
+    let st = fd.fstat()?;
+    if !st.is_regular() || usize::try_from(st.size()).map_or(true, |size| size < len) {
+        return Err(Errno { code: EINVAL });
+    }
     crate::ReadMap::new(fd.0, len)
 }
 
@@ -496,3 +502,7 @@ pub fn open_dir_path(path: &[u8], follow_final: bool) -> Res<DirFd> {
 pub fn stdin_fd() -> ManuallyDrop<Fd> {
     ManuallyDrop::new(from_raw(0))
 }
+
+#[cfg(test)]
+#[path = "tests/os.rs"]
+mod tests;

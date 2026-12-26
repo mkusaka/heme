@@ -24,6 +24,21 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Blood stops on integer overflow. Release builds of Rust wrap, which could corrupt a database.
+[profile.release.package.heme-sqlite-engine]
+overflow-checks = true
+
+# These crates have tests that move tens of megabytes or have a time limit. Overflow checks and debug
+# assertions stay on.
+[profile.dev.package.heme-sqlite-engine]
+opt-level = 1
+
+[profile.dev.package.heme-grep]
+opt-level = 1
+
+[profile.dev.package.heme-regex]
+opt-level = 1
+
 # For quick iteration. Always use release for published measurements.
 [profile.fast]
 inherits = "release"

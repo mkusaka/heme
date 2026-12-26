@@ -20,7 +20,8 @@ impl ReadMap {
             len: 0,
         }
     }
-    /// Maps the first `len` bytes of the open file `fd`.
+    /// Maps the first `len` bytes of the open file `fd`, which the caller has checked to be that
+    /// long; see [`crate::os::mmap_ro_fd`].
     pub fn new(fd: i32, len: usize) -> Result<ReadMap, Errno> {
         if len == 0 {
             return Ok(ReadMap::empty());

@@ -120,7 +120,8 @@ language:
 ## Test map
 
 450 of Blood's 451 tests are ported, one Rust test each, with the same inputs and expectations and a name made
-from the original one.
+from the original one. `tests/os.rs` adds the test of `mmap_ro_fd` from Blood's `std/os/fd_tests.blood`, since
+that function is handwritten here.
 
 | Blood | Tests | Rust (`src`) | Ported |
 | --- | --- | --- | --- |
@@ -167,7 +168,10 @@ compares 150 random searches with bgrep.
   with overflow checks on.
 - The 49 cases of the bconform suite against ripgrep give the same result for hgrep and bgrep, as do the
   manifest cases.
-- The Linux code has been type-checked but not run.
+- The branches for Linux (mapped files, trusting short reads, stripes) do nothing on macOS. A build with them
+  forced on passed the tests on macOS except seven that need `/proc` or names that are not UTF-8, which only
+  Linux can run, and gave bgrep's output in random searches. The exceptions were mapped files with a NUL past
+  64 KiB, which are read differently by design; with `--no-mmap` those matched as well.
 
 ## Performance
 

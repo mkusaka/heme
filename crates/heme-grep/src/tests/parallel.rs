@@ -1,6 +1,20 @@
 //! Parallel search and exhaustive scheduler verification.
 use super::*;
 
+/// Asserts that a mapped scan declined the file and left everything it was given as it was, one
+/// condition at a time so that a failure names the one that broke.
+macro_rules! assert_declined {
+    ($scan:expr, $sink:ident, $carry:ident $(, $fd:ident)?) => {
+        match $scan {
+            Ok(hit) => assert!(hit.is_none(), "is_none: the scan accepted the file"),
+            Err(_) => panic!("unwrap: the scan failed"),
+        }
+        assert!($sink.is_empty(), "sink: {} bytes written", $sink.len());
+        assert!($carry.is_empty(), "carry: {} bytes kept", $carry.len());
+        $(assert_eq!($fd.lseek(0, os::SEEK_CUR).unwrap(), 0, "lseek: the offset moved");)?
+    };
+}
+
 /// Exhaustive `pkg/verify` formal proof of `bgrep`'s parallel walk + FD permit gate + bounded
 /// reorder frontier + wake protocol (`apps/bgrep/walk/par.blood`,
 /// `apps/bgrep/walk/reorder_sink.blood`, `apps/bgrep/walk/unsorted.blood`):
@@ -4595,7 +4609,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         if on_linux {
             match pos_c {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 3 && hit.searched == hlen);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 3);
+                    assert_eq!(hit.searched, hlen);
                 }
                 None => {
                     unreachable!();
@@ -4627,7 +4643,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         if on_linux {
             match pos_en {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 3 && hit.searched == hlen);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 3);
+                    assert_eq!(hit.searched, hlen);
                 }
                 None => {
                     unreachable!();
@@ -4657,7 +4675,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         if on_linux {
             match pos_h {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 3 && hit.searched == hlen);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 3);
+                    assert_eq!(hit.searched, hlen);
                 }
                 None => {
                     unreachable!();
@@ -4688,7 +4708,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         if on_linux {
             match pos_lo {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 2 && hit.searched == HUGE);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 2);
+                    assert_eq!(hit.searched, HUGE);
                 }
                 None => {
                     unreachable!();
@@ -4720,7 +4742,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         if on_linux {
             match pos_iw {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 3 && hit.searched == hlen);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 3);
+                    assert_eq!(hit.searched, hlen);
                 }
                 None => {
                     unreachable!();
@@ -4752,7 +4776,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         .unwrap();
         match pos_ie {
             Some(hit) => {
-                assert!(hit.matched && hit.matched_lines == 3 && hit.searched == hlen);
+                assert!(hit.matched);
+                assert_eq!(hit.matched_lines, 3);
+                assert_eq!(hit.searched, hlen);
             }
             None => {
                 unreachable!();
@@ -4831,7 +4857,7 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         carry.clear();
         sink.clear();
         assert_eq!(hfd.lseek(0, os::SEEK_SET).unwrap(), 0);
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_f,
@@ -4844,14 +4870,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_notext,
@@ -4864,14 +4888,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_h_notext,
@@ -4884,14 +4906,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint_h,
                 sh_h,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_bin,
@@ -4904,14 +4924,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_ml,
@@ -4924,14 +4942,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_nd,
@@ -4944,14 +4960,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_js,
@@ -4964,14 +4978,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_st,
@@ -4984,14 +4996,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_o,
@@ -5004,14 +5014,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::LineFlush
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_frag,
@@ -5024,14 +5032,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_enc_utf8,
@@ -5044,14 +5050,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_enc_u16,
@@ -5064,14 +5068,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_enc_u16le,
@@ -5084,14 +5086,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_enc_u16be,
@@ -5104,14 +5104,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_enc_lat1,
@@ -5124,14 +5122,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_enc_w1252,
@@ -5144,14 +5140,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_o,
@@ -5164,14 +5158,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_o,
@@ -5184,17 +5176,15 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
         // Overflow-safety check on u64::MAX (no POSIX regular file can exceed i64::MAX; exact
         // WALK_MMAP_MAX + 1 bound is verified below on a sparse file whose actual st_size >=
         // requested length so mmap_ro_fd's size < bytes check cannot mask it).
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_o,
@@ -5207,14 +5197,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_o,
@@ -5227,15 +5215,13 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
         // Pre-map shrunk file (claimed size > actual file_len) returns .None without mutating sink, carry, or fd offset.
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_o,
@@ -5248,14 +5234,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_o,
@@ -5268,14 +5252,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 sp,
                 &base_o,
@@ -5288,15 +5270,13 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && sfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            sfd
         );
         // Unsupported inner output modes (neither count-only nor direct-human).
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_h_om,
@@ -5309,14 +5289,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint_h,
                 sh_h,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &o_h_crlf,
@@ -5329,14 +5307,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint_h,
                 sh_h,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 hp,
                 &base_h,
@@ -5349,15 +5325,13 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint_h_color,
                 sh_h,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
         // Direct search_mapped_lines_inner guards against the same >= HUGE fd for both origins.
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &base_o,
@@ -5371,13 +5345,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &base_o,
@@ -5391,13 +5363,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &base_o,
@@ -5411,13 +5381,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &base_f,
@@ -5431,13 +5399,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_notext,
@@ -5451,13 +5417,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_h_notext,
@@ -5471,13 +5435,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint_h,
                 sh_h,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_frag,
@@ -5491,13 +5453,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_bin,
@@ -5511,13 +5471,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_ml,
@@ -5531,13 +5489,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_nd,
@@ -5551,13 +5507,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_js,
@@ -5571,13 +5525,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_st,
@@ -5591,13 +5543,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &base_o,
@@ -5611,13 +5561,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::LineFlush
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_enc_u16le,
@@ -5631,13 +5579,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_h_om,
@@ -5651,13 +5597,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint_h,
                 sh_h,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &base_o,
@@ -5671,18 +5615,16 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
-                && hfd.lseek(0, os::SEEK_CUR).unwrap() == 0
+            ),
+            sink,
+            carry,
+            hfd
         );
         let mut o_exp_nm = copy_options(&base_o);
         o_exp_nm.mmap = MmapMode::Never;
         let mut o_exp_auto = copy_options(&base_o);
         o_exp_auto.mmap = MmapMode::Auto;
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_exp_nm,
@@ -5696,13 +5638,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_exp_auto,
@@ -5716,13 +5656,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 hp,
                 &o_exp_mm,
@@ -5736,11 +5674,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
         // Unmasked boundary checks on sparse regular files stored outside wdir (cleaned by defer t_cleanup(root)).
         // Each file writes a 24-byte needle line at offset 0, seeks to target_len - 1, and writes '\n' so
@@ -5859,9 +5795,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             if on_linux {
                 match pos_swm_full {
                     Some(hit) => {
-                        assert!(
-                            hit.matched && hit.matched_lines == 1 && hit.searched == sw_max_len
-                        );
+                        assert!(hit.matched);
+                        assert_eq!(hit.matched_lines, 1);
+                        assert_eq!(hit.searched, sw_max_len);
                     }
                     None => {
                         unreachable!();
@@ -5892,9 +5828,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             if on_linux {
                 match pos_swm_m1 {
                     Some(hit) => {
-                        assert!(
-                            hit.matched && hit.matched_lines == 1 && hit.searched == sw_max_len
-                        );
+                        assert!(hit.matched);
+                        assert_eq!(hit.matched_lines, 1);
+                        assert_eq!(hit.searched, sw_max_len);
                     }
                     None => {
                         unreachable!();
@@ -5959,9 +5895,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             if on_linux {
                 match pos_swm_iw {
                     Some(hit) => {
-                        assert!(
-                            hit.matched && hit.matched_lines == 1 && hit.searched == sw_max_len
-                        );
+                        assert!(hit.matched);
+                        assert_eq!(hit.matched_lines, 1);
+                        assert_eq!(hit.searched, sw_max_len);
                     }
                     None => {
                         unreachable!();
@@ -5976,7 +5912,7 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             carry.clear();
             sink.clear();
             assert_eq!(sw_over_fd.lseek(0, os::SEEK_SET).unwrap(), 0);
-            assert!(
+            assert_declined!(
                 try_search_walked_mapped(
                     swo_p,
                     &base_o,
@@ -5989,14 +5925,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint,
                     sh,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && sw_over_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                sw_over_fd
             );
-            assert!(
+            assert_declined!(
                 try_search_walked_mapped(
                     swo_p,
                     &o_m1,
@@ -6009,14 +5943,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint,
                     sh,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && sw_over_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                sw_over_fd
             );
-            assert!(
+            assert_declined!(
                 try_search_walked_mapped(
                     swo_p,
                     &base_h,
@@ -6029,14 +5961,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint_h,
                     sh_h,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && sw_over_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                sw_over_fd
             );
-            assert!(
+            assert_declined!(
                 try_search_walked_mapped(
                     swo_p,
                     &o_h_m1,
@@ -6049,14 +5979,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint_h,
                     sh_h,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && sw_over_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                sw_over_fd
             );
-            assert!(
+            assert_declined!(
                 search_mapped_lines_inner(
                     swo_p,
                     &base_o,
@@ -6070,14 +5998,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint,
                     sh,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && sw_over_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                sw_over_fd
             );
-            assert!(
+            assert_declined!(
                 search_mapped_lines_inner(
                     swo_p,
                     &o_m1,
@@ -6091,12 +6017,10 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint,
                     sh,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && sw_over_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                sw_over_fd
             );
             // Same sw_over_fd at WALK_MMAP_MAX + 1 succeeds for PathOrigin.Explicit.
             let pos_swo_exp: Option<FileHit> = search_mapped_lines_inner(
@@ -6116,7 +6040,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             .unwrap();
             match pos_swo_exp {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 1 && hit.searched == sw_over_len);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 1);
+                    assert_eq!(hit.searched, sw_over_len);
                 }
                 None => {
                     unreachable!();
@@ -6144,7 +6070,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             .unwrap();
             match pos_large_ie {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 1 && hit.searched == large_len);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 1);
+                    assert_eq!(hit.searched, large_len);
                 }
                 None => {
                     unreachable!();
@@ -6171,7 +6099,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             .unwrap();
             match pos_large_he {
                 Some(hit) => {
-                    assert!(hit.matched && hit.matched_lines == 1 && hit.searched == large_len);
+                    assert!(hit.matched);
+                    assert_eq!(hit.matched_lines, 1);
+                    assert_eq!(hit.searched, large_len);
                 }
                 None => {
                     unreachable!();
@@ -6182,7 +6112,7 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
             carry.clear();
             sink.clear();
             assert_eq!(large_fd.lseek(0, os::SEEK_SET).unwrap(), 0);
-            assert!(
+            assert_declined!(
                 try_search_walked_mapped(
                     large_p,
                     &base_o,
@@ -6195,14 +6125,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint,
                     sh,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && large_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                large_fd
             );
-            assert!(
+            assert_declined!(
                 search_mapped_lines_inner(
                     large_p,
                     &base_o,
@@ -6216,14 +6144,12 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint,
                     sh,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && large_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                large_fd
             );
-            assert!(
+            assert_declined!(
                 search_mapped_lines_inner(
                     large_p,
                     &o_m1,
@@ -6237,12 +6163,10 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                     &paint,
                     sh,
                     SinkMode::Buffer
-                )
-                .unwrap()
-                .is_none()
-                    && sink.is_empty()
-                    && carry.is_empty()
-                    && large_fd.lseek(0, os::SEEK_CUR).unwrap() == 0
+                ),
+                sink,
+                carry,
+                large_fd
             );
             carry.clear();
             sink.clear();
@@ -6251,7 +6175,7 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
         let dfd = sys::Fs::open(&wdir, sys::OpenHow::Read).unwrap();
 
         let rp_v = wdir.as_bytes().to_vec();
-        assert!(
+        assert_declined!(
             try_search_walked_mapped(
                 &rp_v[..],
                 &base_o,
@@ -6264,13 +6188,11 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
-        assert!(
+        assert_declined!(
             search_mapped_lines_inner(
                 &rp_v[..],
                 &base_o,
@@ -6284,11 +6206,9 @@ fn w4_try_search_walked_mapped_guards_copy_options_and_walked_mmap_vs_no_mmap_pa
                 &paint,
                 sh,
                 SinkMode::Buffer
-            )
-            .unwrap()
-            .is_none()
-                && sink.is_empty()
-                && carry.is_empty()
+            ),
+            sink,
+            carry
         );
         // Production 1-worker directory traversal via par_search_dir(..., 1u64, ...), which routes
         // unconditionally to seq_search_dir_fd (plan.workers <= 1) with WalkFileCfg.allow_mmap = opts.walk_mmap,
