@@ -413,12 +413,8 @@ pub fn o_nofollow() -> i32 {
 pub const fn target_os() -> u8 {
     if cfg!(target_os = "macos") { 1 } else { 0 }
 }
-/// The processors this process may use, asked once and kept, as Blood does: the scan asks for each
-/// directory, and one answer costs about 20 system calls on Linux, where it reads the cgroup files.
-pub fn cpu_count() -> usize {
-    static CPUS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *CPUS.get_or_init(heme_walk::os::cpu_count)
-}
+/// The processors this process may use. The answer is kept, because the scan asks for each directory.
+pub use heme_walk::os::cpu_count;
 
 fn std_err(raw: i32) -> ManuallyDrop<File> {
     // SAFETY: the file is never dropped, so the descriptor stays with its owner.

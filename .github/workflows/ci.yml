@@ -45,6 +45,9 @@ jobs:
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with: { tool: nextest }
       - run: cargo nextest run --workspace --locked --profile ci
+        env:
+          # On the shared macOS machines a bare 12 ms wait takes 28 to 106 ms, so limits of 20 ms cannot hold.
+          HEME_TEST_TIME_SCALE: ${{ runner.os == 'macOS' && '8' || '1' }}
       # Releases for x86-64 are also built for x86-64-v3, which selects other SIMD code.
       - name: SIMD tests with AVX2
         if: runner.arch == 'X64'

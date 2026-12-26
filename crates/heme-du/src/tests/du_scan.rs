@@ -2169,7 +2169,7 @@ pub(crate) fn run_farm_pipe_once(
 #[test]
 fn the_processor_count_is_asked_once_and_kept() {
     let kept = os::cpu_count();
-    assert!(kept >= 1 && kept == heme_walk::os::cpu_count());
+    assert!(kept >= 1);
     thread::spawn(move || {
         // SAFETY: `cpu_set_t` is a plain bit set, for which all zeroes is the empty set.
         let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
@@ -2178,7 +2178,7 @@ fn the_processor_count_is_asked_once_and_kept() {
         // SAFETY: `set` is a live set of the given size; 0 is the calling thread, which ends here.
         let ok = unsafe { libc::sched_setaffinity(0, size_of_val(&set), &set) };
         assert_eq!(ok, 0);
-        assert_eq!(heme_walk::os::cpu_count(), 1);
+        assert_eq!(thread::available_parallelism().unwrap().get(), 1);
         assert_eq!(os::cpu_count(), kept);
     })
     .join()
