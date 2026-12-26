@@ -2352,8 +2352,8 @@ fn key_only_multi_charges_key_arena_backing_capacity_and_enforces_max_retained()
     {
         let cols: [ColSpec; 2] = [
             ColSpec {
-                name: "a".to_string(),
-                decl: "BLOB".to_string(),
+                name: "a".into(),
+                decl: "BLOB".into(),
                 affinity: Affinity::Blob,
                 coll: Collation::Binary,
                 pk: false,
@@ -2372,8 +2372,8 @@ fn key_only_multi_charges_key_arena_backing_capacity_and_enforces_max_retained()
                 is_json_tvf_val: false,
             },
             ColSpec {
-                name: "b".to_string(),
-                decl: "INTEGER".to_string(),
+                name: "b".into(),
+                decl: "INTEGER".into(),
                 affinity: Affinity::Integer,
                 coll: Collation::Binary,
                 pk: false,

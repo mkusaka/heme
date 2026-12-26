@@ -5,7 +5,8 @@ pub fn lex_spelling_inline_zero_alloc(
     t_plain: Token,
     n_plain: &[u8],
     tn_plain: Token,
-) -> (String, String) {
+) -> (CompactString, CompactString) {
+    let _budget = AllocBudget::new(0);
     let r1 = span_text(q_plain, t_plain);
     let r2 = numeric_spelling(n_plain, tn_plain);
     (r1, r2)

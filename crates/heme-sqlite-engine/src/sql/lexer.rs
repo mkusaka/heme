@@ -79,11 +79,11 @@ pub fn tok_punct(b: &[u8], t: Token, c: u8) -> bool {
     t.kind == TK_PUNCT && t.len == 1 && b[t.off as usize] == c
 }
 
-pub fn raw_text(b: &[u8], t: Token) -> String {
-    bytes_to_str(&b[t.off as usize..tok_after(t) as usize]).unwrap_or_default()
+pub fn raw_text(b: &[u8], t: Token) -> CompactString {
+    CompactString::from_utf8(&b[t.off as usize..tok_after(t) as usize]).unwrap_or_default()
 }
 
-pub fn span_text(b: &[u8], t: Token) -> String {
+pub fn span_text(b: &[u8], t: Token) -> CompactString {
     if t.kind != TK_QUOTED && t.kind != TK_STR && t.kind != TK_BLOB {
         return raw_text(b, t);
     }
@@ -95,11 +95,11 @@ pub fn span_text(b: &[u8], t: Token) -> String {
     let end: u64 = tok_after(t) - 1;
     let quote = b[(start - 1) as usize];
     if quote == b'[' {
-        return bytes_to_str(&b[start as usize..end as usize]).unwrap_or_default();
+        return CompactString::from_utf8(&b[start as usize..end as usize]).unwrap_or_default();
     }
     let hit = find_byte(b, start, end, quote);
     if hit == end {
-        return bytes_to_str(&b[start as usize..end as usize]).unwrap_or_default();
+        return CompactString::from_utf8(&b[start as usize..end as usize]).unwrap_or_default();
     }
     let mut out = Bytes::with_capacity((end - start) as usize);
     let mut i = start;
@@ -115,9 +115,7 @@ pub fn span_text(b: &[u8], t: Token) -> String {
         i = if stop + 1 < end { stop + 2 } else { end };
         stop = find_byte(b, i, end, quote);
     }
-    String::from_utf8(out)
-        .map_err(|_| Malformed)
-        .unwrap_or_default()
+    CompactString::from_utf8(out).unwrap_or_default()
 }
 
 /// Numeric prefixes in stored TEXT follow different rules from SQL literals:
@@ -173,12 +171,12 @@ pub fn decimal_end(b: &[u8], at: u64, kind: Digits) -> u64 {
     i
 }
 
-pub fn numeric_spelling(b: &[u8], t: Token) -> String {
+pub fn numeric_spelling(b: &[u8], t: Token) -> CompactString {
     let start = t.off;
     let end = tok_after(t);
     let hit = find_byte(b, start, end, b'_');
     if hit == end {
-        return bytes_to_str(&b[start as usize..end as usize]).unwrap_or_default();
+        return CompactString::from_utf8(&b[start as usize..end as usize]).unwrap_or_default();
     }
     let mut s = Bytes::with_capacity((end - start) as usize);
     let mut i = start;
@@ -193,9 +191,7 @@ pub fn numeric_spelling(b: &[u8], t: Token) -> String {
         i = stop + 1;
         stop = find_byte(b, i, end, b'_');
     }
-    String::from_utf8(s)
-        .map_err(|_| Malformed)
-        .unwrap_or_default()
+    CompactString::from_utf8(s).unwrap_or_default()
 }
 
 pub fn literal_number(b: &[u8], t: Token) -> Option<Val> {

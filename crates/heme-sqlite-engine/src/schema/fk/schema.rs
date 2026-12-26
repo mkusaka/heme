@@ -353,13 +353,13 @@ pub fn reference_rules(
     for site in entries {
         let mut parent_columns: Vec<String> = Vec::new();
         for &token in site.targets.iter() {
-            parent_columns.push(span_text(sql.as_bytes(), token));
+            parent_columns.push(span_text(sql.as_bytes(), token).into());
         }
         let mut rule = ReferenceRule {
             owner: table,
             ordinal: rules.len() as u64 as u32,
             columns: site.columns,
-            parent_name: span_text(sql.as_bytes(), site.parent),
+            parent_name: span_text(sql.as_bytes(), site.parent).into(),
             parent_columns,
             resolved: None,
             remove: site.remove,

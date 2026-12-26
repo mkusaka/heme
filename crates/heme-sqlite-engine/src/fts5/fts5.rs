@@ -926,7 +926,7 @@ pub fn fts_build_shape(name: &str, cols: &[String]) -> Table {
     let mut i: u64 = 0;
     while i < cols.len() as u64 {
         specs.push(result_column(
-            cols[i as usize].to_string(),
+            CompactString::from(&*cols[i as usize]),
             Affinity::None,
             Collation::Binary,
             i,
@@ -934,13 +934,13 @@ pub fn fts_build_shape(name: &str, cols: &[String]) -> Table {
         i += 1;
     }
     specs.push(result_column(
-        name.to_string(),
+        CompactString::from(name),
         Affinity::None,
         Collation::Binary,
         cols.len() as u64,
     ));
     specs.push(result_column(
-        "rank".to_string(),
+        "rank".into(),
         Affinity::None,
         Collation::Binary,
         cols.len() as u64 + 1,
@@ -1051,13 +1051,13 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
                 if has_content {
                     return Err(Error::Sql(t0.off));
                 }
-                content = val;
+                content = val.into();
                 has_content = true;
             } else if name_eq(&key, "content_rowid") {
                 if has_rowid {
                     return Err(Error::Sql(t0.off));
                 }
-                content_rowid = val;
+                content_rowid = val.into();
                 has_rowid = true;
             } else if name_eq(&key, "contentless_delete") {
                 if has_cd {
@@ -1110,7 +1110,7 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
             if cols.len() as u64 >= FTS_MAX_COLS {
                 return Err(Error::Unsupported);
             }
-            cols.push(col);
+            cols.push(col.into());
         }
     }
     if cols.is_empty() {
@@ -1148,7 +1148,7 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
     let shape = fts_build_shape(&name, &cols);
     Ok((
         FtsTable {
-            name,
+            name: name.into(),
             cols,
             content: mode,
             content_rowid,

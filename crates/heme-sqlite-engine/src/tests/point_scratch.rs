@@ -1,5 +1,35 @@
 use super::*;
 
+// Frozen public consumer tests, kept verbatim with the same-file helpers they
+// (or another public file) use.
+#[test]
+fn a_warm_rowid_seek_allocates_only_the_owned_projection_and_column_metadata() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        fs::write("/p", &fixture(&FIXTURE_BASIC))?;
+        let db = Database::open("/p")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let sql = "SELECT c AS amount FROM t WHERE a=?";
+        let _ = db.query_params(sql, &[OwnedVal::Int(1)])?;
+        let _ = db.query_params(sql, &[OwnedVal::Int(2)])?;
+        // Hold a read transaction so MemFs per-statement stat/lock allocations stay outside the seek count.
+        let _ = db.exec("BEGIN")?;
+        let start = heap_allocs();
+        let hit = db.query_params(sql, &[OwnedVal::Int(-3)])?;
+        let allocs = heap_allocs() - start;
+        let _ = db.exec("COMMIT")?;
+        assert!(matches!(hit.outcome.plan, Plan::RowidSeek(key) if key == -3));
+        assert_eq!(hit.rows.len() as u64, 1);
+        assert_eq!(&*hit.columns[0].name, "amount");
+        assert!(matches!(hit.columns[0].affinity, Affinity::Real));
+        // The label fits inline: one vector each for columns, rows and values.
+        assert!(allocs <= 3);
+        Ok(())
+    }
+}
+
 #[test]
 fn rebinding_across_overflow_and_misses_preserves_projected_bytes_and_collation() -> TestResult {
     {

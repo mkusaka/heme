@@ -772,7 +772,7 @@ pub fn sub_refs_enclosing_alias(
                 }
                 if !clash {
                     sib_cols.push(result_column(
-                        sal.to_string(),
+                        CompactString::from(sal),
                         Affinity::None,
                         Collation::Binary,
                         sib_cols.len() as u64,
@@ -802,7 +802,7 @@ pub fn sub_refs_enclosing_alias(
         let synth = OuterScope {
             name: String::new(),
             cols: vec![result_column(
-                alias.to_string(),
+                CompactString::from(alias),
                 Affinity::None,
                 Collation::Binary,
                 0,

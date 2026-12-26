@@ -65,3 +65,65 @@ fn a_script_answer_allocates_nothing_per_row() -> TestResult {
     }
     Ok(())
 }
+
+// Short labels live inside the column, so more columns cost no more
+// allocations on a warm seek.
+#[test]
+fn more_columns_do_not_allocate_more() -> TestResult {
+    let _fs = MemRoot::new();
+    table_with(3)?;
+    let mut db = Database::open("/n")?;
+    db.exec("BEGIN")?;
+    let mut seek = |cols: &str| -> Result<u64, Error> {
+        let sql = format!("SELECT {cols} FROM t WHERE id=?");
+        for id in [1, 2] {
+            db.query_params(&sql, &[OwnedVal::Int(id)])?;
+        }
+        let start = heap_allocs();
+        let hit = db.query_params(&sql, &[OwnedVal::Int(1)])?;
+        let n = heap_allocs() - start;
+        assert_eq!(hit.rows.len(), 1);
+        Ok(n)
+    };
+    let one = seek("b AS one")?;
+    let four = seek("b AS one, id AS two, b AS three, id AS four")?;
+    let longer = seek("b AS a_name_longer_than_twenty_four_bytes")?;
+    db.exec("COMMIT")?;
+    Database::close(db);
+    assert_eq!((one, four), (3, 3));
+    // A long label must allocate, which shows that the count sees labels.
+    assert!(longer > one);
+    Ok(())
+}
+
+// CompactString keeps 24 bytes inline and Blood's str 23. Neither limit may show.
+#[test]
+fn names_around_the_inline_limit_behave_alike() -> TestResult {
+    let _fs = MemRoot::new();
+    for n in [1, 22, 23, 24, 25, 26, 200] {
+        for c in ["n", "\u{e9}"] {
+            let name = c.repeat(n / c.len() + n % c.len());
+            let mut db = Database::open_writer(&format!("/c{n}{}", c.len()), "/")?;
+            db.exec(&format!(
+                "CREATE TABLE \"{name}\"(\"{name}\" \"{name}\", other INT)"
+            ))?;
+            db.exec(&format!("INSERT INTO \"{name}\" VALUES('v', 1)"))?;
+            for sql in [
+                format!("SELECT \"{name}\", other AS \"{name}\" FROM \"{name}\""),
+                format!(
+                    "SELECT a.\"{name}\", other AS \"{name}\" FROM (SELECT * FROM \"{name}\") AS a"
+                ),
+            ] {
+                let got = db.query(&sql)?;
+                assert_eq!(got.columns[0].name, name.as_str());
+                assert_eq!(got.columns[1].name, name.as_str());
+                assert!(matches!(&got.rows[0].vals[0], OwnedVal::Text(t) if t == b"v"));
+            }
+            let info = db.query(&format!("PRAGMA table_info(\"{name}\")"))?;
+            assert!(matches!(&info.rows[0].vals[1], OwnedVal::Text(t) if t == name.as_bytes()));
+            assert!(matches!(&info.rows[0].vals[2], OwnedVal::Text(t) if t == name.as_bytes()));
+            Database::close(db);
+        }
+    }
+    Ok(())
+}

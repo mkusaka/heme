@@ -4,8 +4,8 @@ pub const J_TVF_MAX_DEPTH: u64 = 256;
 
 pub fn j_tvf_describe_rel() -> Relation {
     let mut rel = relation();
-    let mut rid = result_column("rowid".to_string(), Affinity::Integer, Collation::Binary, 0);
-    rid.decl = "INTEGER".to_string();
+    let mut rid = result_column("rowid".into(), Affinity::Integer, Collation::Binary, 0);
+    rid.decl = "INTEGER".into();
     rid.visibility = Visibility::Rowid;
     rid.has_coll = false;
     rel.cols.push(rid);
@@ -24,7 +24,7 @@ pub fn j_tvf_describe_rel() -> Relation {
     let mut i: u64 = 0;
     while i < 8 {
         let mut c = result_column(
-            vis_names[i as usize].to_string(),
+            CompactString::from(&*vis_names[i as usize]),
             Affinity::None,
             Collation::Binary,
             i + 1,
@@ -37,12 +37,12 @@ pub fn j_tvf_describe_rel() -> Relation {
         rel.in_coll.push(Collation::Binary);
         i += 1;
     }
-    let mut jcol = result_column("json".to_string(), Affinity::None, Collation::Binary, 9);
+    let mut jcol = result_column("json".into(), Affinity::None, Collation::Binary, 9);
     jcol.visibility = Visibility::Hidden;
     rel.cols.push(jcol);
     rel.set_coll.push(Some(Collation::Binary));
     rel.in_coll.push(Collation::Binary);
-    let mut rcol = result_column("root".to_string(), Affinity::None, Collation::Binary, 10);
+    let mut rcol = result_column("root".into(), Affinity::None, Collation::Binary, 10);
     rcol.visibility = Visibility::Hidden;
     rel.cols.push(rcol);
     rel.set_coll.push(Some(Collation::Binary));

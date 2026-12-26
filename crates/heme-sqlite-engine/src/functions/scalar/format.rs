@@ -623,10 +623,10 @@ pub fn eval_math(
             return Ok(Val::Null);
         }
         if matches!(f, MathFn::Atan2) {
-            return Ok(math_result(x.atan2(y)));
+            return Ok(math_result(heme_math::atan2(x, y)));
         }
         if matches!(f, MathFn::Pow) {
-            return Ok(math_result(x.powf(y)));
+            return Ok(math_result(heme_math::pow(x, y)));
         }
         if matches!(f, MathFn::Mod) {
             if y == 0.0 {
@@ -638,7 +638,7 @@ pub fn eval_math(
         if x <= 0.0 || x == 1.0 || y <= 0.0 {
             return Ok(Val::Null);
         }
-        return Ok(math_result(y.ln() / x.ln()));
+        return Ok(math_result(heme_math::ln(y) / heme_math::ln(x)));
     }
     let av = arg_at(q, row, args, 0, tmp)?;
     let buf = row.buf(q, tmp);
@@ -670,24 +670,24 @@ pub fn eval_math(
             if x < -1.0 || x > 1.0 {
                 return Ok(Val::Null);
             } else {
-                x.acos()
+                heme_math::acos(x)
             }
         }
         MathFn::Acosh => {
             if x < 1.0 {
                 return Ok(Val::Null);
             } else if x >= 1.0e8 {
-                x.ln() + LN2
+                heme_math::ln(x) + LN2
             } else {
                 let t = x - 1.0;
-                (t + (2.0 * t + t * t).sqrt()).ln_1p()
+                heme_math::log1p(t + (2.0 * t + t * t).sqrt())
             }
         }
         MathFn::Asin => {
             if x < -1.0 || x > 1.0 {
                 return Ok(Val::Null);
             } else {
-                x.asin()
+                heme_math::asin(x)
             }
         }
         MathFn::Asinh => {
@@ -696,60 +696,60 @@ pub fn eval_math(
                 x
             } else {
                 let res = if ax >= 1.0e8 {
-                    ax.ln() + LN2
+                    heme_math::ln(ax) + LN2
                 } else {
                     let sq = ax * ax;
-                    (ax + sq / ((sq + 1.0).sqrt() + 1.0)).ln_1p()
+                    heme_math::log1p(ax + sq / ((sq + 1.0).sqrt() + 1.0))
                 };
                 res.copysign(x)
             }
         }
-        MathFn::Atan => x.atan(),
+        MathFn::Atan => heme_math::atan(x),
         MathFn::Atanh => {
             if x <= -1.0 || x >= 1.0 {
                 return Ok(Val::Null);
             } else {
                 let ax = x.abs();
-                (0.5 * ((2.0 * ax) / (1.0 - ax)).ln_1p()).copysign(x)
+                (0.5 * heme_math::log1p((2.0 * ax) / (1.0 - ax))).copysign(x)
             }
         }
         MathFn::Ceil => x.ceil(),
-        MathFn::Cos => x.cos(),
-        MathFn::Cosh => x.cosh(),
+        MathFn::Cos => heme_math::cos(x),
+        MathFn::Cosh => heme_math::cosh(x),
         MathFn::Degrees => x * 57.29577951308232,
-        MathFn::Exp => x.exp(),
+        MathFn::Exp => heme_math::exp(x),
         MathFn::Floor => x.floor(),
         MathFn::Ln => {
             if x <= 0.0 {
                 return Ok(Val::Null);
             } else {
-                x.ln()
+                heme_math::ln(x)
             }
         }
         MathFn::Log => {
             if x <= 0.0 {
                 return Ok(Val::Null);
             } else {
-                x.log10()
+                heme_math::log10(x)
             }
         }
         MathFn::Log10 => {
             if x <= 0.0 {
                 return Ok(Val::Null);
             } else {
-                x.log10()
+                heme_math::log10(x)
             }
         }
         MathFn::Log2 => {
             if x <= 0.0 {
                 return Ok(Val::Null);
             } else {
-                x.log2()
+                heme_math::log2(x)
             }
         }
         MathFn::Radians => x * 0.017453292519943295,
-        MathFn::Sin => x.sin(),
-        MathFn::Sinh => x.sinh(),
+        MathFn::Sin => heme_math::sin(x),
+        MathFn::Sinh => heme_math::sinh(x),
         MathFn::Sqrt => {
             if x < 0.0 {
                 return Ok(Val::Null);
@@ -757,8 +757,8 @@ pub fn eval_math(
                 x.sqrt()
             }
         }
-        MathFn::Tan => x.tan(),
-        MathFn::Tanh => x.tanh(),
+        MathFn::Tan => heme_math::tan(x),
+        MathFn::Tanh => heme_math::tanh(x),
         MathFn::Trunc => x.trunc(),
         _ => return Ok(Val::Null),
     };

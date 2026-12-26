@@ -372,3 +372,56 @@ fn describe_sqlite(args: &[String]) {
         }
     }
 }
+
+/// Blood's `@budget(max_heap_allocs: n)`: fails when the function it guards
+/// allocates more.
+#[derive(Debug)]
+pub struct AllocBudget {
+    start: u64,
+    max: u64,
+}
+
+impl AllocBudget {
+    pub fn new(max: u64) -> Self {
+        Self {
+            start: heap_allocs(),
+            max,
+        }
+    }
+}
+
+impl Drop for AllocBudget {
+    fn drop(&mut self) {
+        let used = heap_allocs() - self.start;
+        if !std::thread::panicking() {
+            assert!(
+                used <= self.max,
+                "{used} allocations, the budget is {}",
+                self.max
+            );
+        }
+    }
+}
+
+/// The wall clock as the tests replace it (`std.sys.Clock`).
+pub trait Clock {
+    fn wall_ns(&self) -> i64;
+}
+
+pub static CLOCK: Service<dyn Clock> = Service::new();
+
+/// A wall clock that stands still.
+#[derive(Debug)]
+pub struct ClockAt(i64);
+
+impl ClockAt {
+    pub fn provide(ns: i64) -> Rc<Self> {
+        Rc::new(Self(ns))
+    }
+}
+
+impl Clock for ClockAt {
+    fn wall_ns(&self) -> i64 {
+        self.0
+    }
+}

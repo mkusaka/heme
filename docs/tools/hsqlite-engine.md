@@ -5,9 +5,8 @@ Port of Blood's `pkg/bsqlite` to Rust. Crate: `crates/heme-sqlite-engine`. It is
 ## Status
 
 - Every file the CLI can reach is translated.
-- 1,577 of the 1,644 upstream tests in scope are ported and pass on macOS. The Test map lists the other 67 with the reason for each; 58 of them need the C interface.
-- The ported tests include power loss, I/O errors, a full disk and lock races, on a simulated disk.
-- One upstream limit is not met yet: a warm rowid seek makes 5 allocations where Blood makes 3.
+- 1,582 of the 1,644 upstream tests in scope are ported and pass. The Test map lists the other 62 with the reason for each; 58 of them need the C interface.
+- The ported tests include power loss, I/O errors, a full disk and lock races, on a simulated disk, and Blood's allocation budgets.
 - `hsqlite` still uses `rusqlite`. See Limits for databases that would stop working with this engine.
 
 ## Scope
@@ -38,6 +37,14 @@ SQLite accepts databases that this engine does not. Blood has the same limits, c
 The read test counted the rows of an ordinary table in the same file, and the write test inserted one row into it. The write fails even when the statement does not touch the unsupported part. The list is not complete.
 
 These worked for both: reserved bytes of 12 (what macOS creates) and 32, 8192-byte pages, `AUTOINCREMENT`, `STRICT`, generated columns, `CHECK`, views and plain indexes.
+
+### Where Blood crashes and this engine answers
+
+These are deliberate differences.
+
+- A chain of about 2,000 generated columns that each read the one before: Blood runs out of stack. This engine computes it, and answers `query exceeds resource limit` where even a large stack would end (`tests/corrupt_schema.rs`).
+- A table with 30,000 columns. No test in this crate covers it.
+- Damaged databases that trap in Blood get an error here. Which error is not compared.
 
 ## Layers
 
@@ -77,8 +84,26 @@ Replacements in `rt`:
 | Blood `std` | Rust |
 |---|---|
 | Decimal float parser | `str::parse`. Blood documents the same grammar and rounding. |
-| SIMD byte searches | portable loops; not measured yet |
+| SIMD byte searches | the shared crate `heme-simd` |
+| Mathematical functions | the shared crate `heme-math` |
+| `str` for column labels and short spellings | `compact_str::CompactString`. It has the size of `String` and keeps 24 bytes inside; Blood keeps 23. Chosen over `smol_str` because the code edits these strings. |
 | Read-write shared map registry | `Arc` and `Weak` around one mapping |
+
+## Checks that must stay
+
+Each of these was switched off once, on damaged databases. The engine then panicked or never returned. Do not remove or weaken them for speed.
+
+| Check | Without it |
+|---|---|
+| `storage/admit/catalog.rs` `prove_free` | panic |
+| `storage/format.rs` `SerialCursor::field` | panic |
+| `storage/pager.rs` `read_exact` | endless loop |
+| `storage/pager.rs` `install_log` | panic |
+| `storage/undo_journal.rs` `journal_header` | panic |
+| `storage/undo_journal.rs` `uj_segment_count` | panic |
+| `tree/btree.rs` `check_freeblocks` | endless loop |
+| `tree/btree.rs` `local_extent` | panic |
+| `tree/node.rs` `layout_next` | panic |
 
 ## Lints
 
@@ -90,8 +115,8 @@ The crate allows the style lints that ask for a different arithmetic or control 
 
 ## Remaining work
 
-1. Keep short column labels inside the struct, as Blood's `str` does, to meet the allocation limit above.
-2. Decide what `hsqlite` does with the databases listed under Limits.
+1. Decide what `hsqlite` does with the databases listed under Limits.
+2. Use inline strings in more places if a measurement shows a gain.
 
 ## Port map
 
@@ -116,7 +141,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `fts5/query.blood` | 999 | `src/fts5/query.rs` | 1629 | translated |
 | `fts5/segment.blood` | 1092 | `src/fts5/segment.rs` | 1745 | translated |
 | `fts5/tombstone.blood` | 243 | `src/fts5/tombstone.rs` | 361 | translated |
-| `functions/datetime.blood` | 1127 | `src/functions/datetime.rs` | 1620 | translated |
+| `functions/datetime.blood` | 1127 | `src/functions/datetime.rs` | 1614 | translated |
 | `functions/json1.blood` | 908 | `src/functions/json1.rs` | 1332 | translated |
 | `functions/json1/eval.blood` | 820 | `src/functions/json1/eval.rs` | 1215 | translated |
 | `functions/json1/path_ops.blood` | 765 | `src/functions/json1/path_ops.rs` | 1402 | translated |
@@ -128,10 +153,10 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `oracle/acid/kill_matrix.blood` | 1066 | - | | out of scope |
 | `oracle/acid/main.blood` | 1033 | - | | out of scope |
 | `output.blood` | 405 | `src/output.rs` | 606 | translated |
-| `query.blood` | 749 | `src/query.rs` | 1468 | translated |
+| `query.blood` | 749 | `src/query.rs` | 1463 | translated |
 | `query/aggregate.blood` | 786 | `src/query/aggregate.rs` | 1222 | translated |
 | `query/aggregate/finish.blood` | 807 | `src/query/aggregate/finish.rs` | 1314 | translated |
-| `query/compound.blood` | 501 | `src/query/compound.rs` | 903 | translated |
+| `query/compound.blood` | 501 | `src/query/compound.rs` | 923 | translated |
 | `query/ctes.blood` | 289 | `src/query/ctes.rs` | 460 | translated |
 | `query/exec.blood` | 1240 | `src/query/exec.rs` | 2085 | translated |
 | `query/fast_scan.blood` | 1304 | `src/query/fast_scan.rs` | 2514 | translated |
@@ -142,13 +167,13 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `query/index/plan.blood` | 1072 | `src/query/index/plan.rs` | 1807 | translated |
 | `query/index/seek.blood` | 1354 | `src/query/index/seek.rs` | 2265 | translated |
 | `query/join.blood` | 1669 | `src/query/join.rs` | 3039 | translated |
-| `query/join/plan.blood` | 1112 | `src/query/join/plan.rs` | 2230 | translated |
+| `query/join/plan.blood` | 1112 | `src/query/join/plan.rs` | 2229 | translated |
 | `query/join/probe.blood` | 1098 | `src/query/join/probe.rs` | 2080 | translated |
 | `query/join/scan.blood` | 1282 | `src/query/join/scan.rs` | 2596 | translated |
 | `query/local_scan.blood` | 940 | `src/query/local_scan.rs` | 1620 | translated |
 | `query/relation.blood` | 1145 | `src/query/relation.rs` | 1921 | translated |
 | `query/results.blood` | 625 | `src/query/results.rs` | 1052 | translated |
-| `query/results/project.blood` | 631 | `src/query/results/project.rs` | 1057 | translated |
+| `query/results/project.blood` | 631 | `src/query/results/project.rs` | 1059 | translated |
 | `query/subquery.blood` | 2829 | `src/query/subquery.rs` | 5192 | translated |
 | `query/subquery/bind.blood` | 1329 | `src/query/subquery/bind.rs` | 2566 | translated |
 | `query/subquery/row_set.blood` | 895 | `src/query/subquery/row_set.rs` | 1844 | translated |
@@ -187,7 +212,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `sql/clauses.blood` | 860 | `src/sql/clauses.rs` | 1639 | translated |
 | `sql/eval.blood` | 330 | `src/sql/eval.rs` | 571 | translated |
 | `sql/expr.blood` | 900 | `src/sql/expr.rs` | 1558 | translated |
-| `sql/lexer.blood` | 293 | `src/sql/lexer.rs` | 460 | translated |
+| `sql/lexer.blood` | 293 | `src/sql/lexer.rs` | 456 | translated |
 | `sql/parameters.blood` | 193 | `src/sql/parameters.rs` | 397 | translated |
 | `sql/slots.blood` | 503 | `src/sql/slots.rs` | 889 | translated |
 | `storage/admit.blood` | 1477 | `src/storage/admit.rs` | 2466 | translated |
@@ -243,7 +268,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `write/upsert.blood` | 677 | `src/write/upsert.rs` | 1149 | translated |
 | `write/upsert/apply.blood` | 656 | `src/write/upsert/apply.rs` | 1358 | translated |
 | `write/view.blood` | 356 | `src/write/view.rs` | 814 | translated |
-| **ported files** | **101419** | | **178025** | |
+| **ported files** | **101419** | | **178031** | |
 <!-- port:end -->
 
 ## Test map
@@ -258,7 +283,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 - The two `wal_concurrency` tests with a second task use a thread.
 - `size_of::<ExprNode>()` may be at most 72. Blood asserts exactly 72, which is its own layout. The test guards against growth, and Rust packs the node into 56.
 - Tests that call `sqlite3` first ask for stock defaults (`persist_wal` 0, `auto_vacuum` 0, schema format 4), because vendor builds change them.
-- `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, and a script answer allocates nothing per row.
+- `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, a script answer allocates nothing per row, more columns do not allocate more, and names of 22 to 26 bytes behave alike.
 
 <!-- tests:begin -->
 | Blood test file | Tests | Unit | Rust file | Ported | Not ported |
@@ -277,7 +302,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `dst_cut_tests.blood` | 3 | T1 | `src/tests/dst_cut.rs` | 3 |  |
 | `dst_regress_tests.blood` | 15 | T1 | `src/tests/dst_regress.rs` | 15 |  |
 | `durability_audit_tests.blood` | 13 | T1 | `src/tests/durability_audit.rs` | 13 |  |
-| `ergonomics_tests.blood` | 16 | T6 | `src/tests/ergonomics.rs` | 11 | 5: pending |
+| `ergonomics_tests.blood` | 16 | T6 | `src/tests/ergonomics.rs` | 15 | 1: pending |
 | `exclusive_wal_tests.blood` | 9 | T1 | `src/tests/exclusive_wal.rs` | 8 | 1: pending |
 | `fast_dml_slab_tests.blood` | 14 | T7 | `src/tests/fast_dml_slab.rs` | 14 |  |
 | `fast_insert_tests.blood` | 14 | T7 | `src/tests/fast_insert.rs` | 14 |  |
@@ -311,7 +336,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `pager_memo_tests.blood` | 9 | T1 | `src/tests/pager_memo.rs` | 9 |  |
 | `pager_pool_tests.blood` | 52 | T1 | `src/tests/pager_pool.rs` | 52 |  |
 | `perf_regress_tests.blood` | 4 | T8 | `src/tests/perf_regress.rs` | 4 |  |
-| `point_scratch_tests.blood` | 7 | T2 | `src/tests/point_scratch.rs` | 6 | 1: pending |
+| `point_scratch_tests.blood` | 7 | T2 | `src/tests/point_scratch.rs` | 7 |  |
 | `poison_tests.blood` | 1 | T1 | `src/tests/poison.rs` | 1 |  |
 | `pragma_bool_tests.blood` | 1 | T3 | `src/tests/pragma_bool.rs` | 1 |  |
 | `prepared_write_tests.blood` | 11 | T6 | `src/tests/prepared_write.rs` | 11 |  |
@@ -374,7 +399,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `write/mutation_tests.blood` | 61 | T7 | `src/tests/write_mutation.rs` | 61 |  |
 | `write/upsert_tests.blood` | 14 | T7 | `src/tests/write_upsert.rs` | 14 |  |
 | `write/view_tests.blood` | 5 | T7 | `src/tests/write_view.rs` | 5 |  |
-| **total** | **1683** | | | **1577** | 39 out of scope |
+| **total** | **1683** | | | **1582** | 39 out of scope |
 <!-- tests:end -->
 
 ### Tests not ported yet
@@ -398,11 +423,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `drain_batch::drain_index_batch_rejected_phase_b_lookup_rolls_back_speculative_request_and_leaf_memo` | C interface: ChildCall |
 | `drain_batch::drain_range_batch_leaf_boundary_rewind_refunds_unconsumed_popped_leaf_on_eviction` | C interface: ChildCall |
 | `drain_batch::drain_range_batch_3_leaf_partial_rewind_lifo_leaf_boundary_refund_and_malformed_divider` | C interface: ChildCall |
-| `ergonomics::database_transaction_commits_on_normal_return_and_rolls_back_on_failure` | Database::transaction has no caller error type yet |
-| `ergonomics::database_transaction_handles_closure_local_early_return_nesting_and_manual_end` | Database::transaction has no caller error type yet |
-| `ergonomics::database_transaction_rolls_back_on_deferred_fk_commit_failure_and_preserves_primary_error_when_rollback_fails` | Database::transaction has no caller error type yet |
 | `ergonomics::database_satisfies_std_portable_and_open_memory_rw_creates_a_writable_private_db` | uses assert_database_portable: Blood's std.Portable has no Rust counterpart |
-| `ergonomics::database_transaction_immediate_acquires_write_lock_upfront_commits_and_rolls_back_on_error` | Database::transaction has no caller error type yet |
 | `exclusive_wal::exclusive_wal_try_step_fast_dml_returns_done_when_wal_is_pinned_and_skip_when_wal_is_absent` | C interface: ChildCall |
 | `fast_range::fastrange_shapes_types_boundaries_and_mid_range_reset_match_fast_paths_1_0` | uses w8_run_range_shapes: C interface: ChildCall |
 | `fast_range::fastrange_type_coercion_null_int_real_text_blob_and_out_of_range_stale_ffi_handles` | C interface: ChildCall |
@@ -418,7 +439,6 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `index_scan_perf::count_predicates_affinity_collation_clauses_partial_index_and_stale_dangling_index_safety` | uses rs_scope: C interface: claim_db |
 | `memory::a_private_volume_writes_spills_unwinds_indexes_vacuums_and_exports_with_no_file_service_call` | uses mm_export: C interface: export_volume |
 | `memory::an_abi_private_volume_steps_resets_finishes_exports_and_reopens_with_no_mount_or_file_service_call` | C interface: ChildCall |
-| `point_scratch::a_warm_rowid_seek_allocates_only_the_owned_projection_and_column_metadata` | fails: 5 allocations, Blood allows 3; the two column labels need inline strings |
 | `real_edge::try_pop_range_buf_and_bas_finish_gate_enforce_drain_buf_is_int2_c124` | C interface: opens the statement behind a C handle |
 | `resident::a_private_volume_steps_warm_point_reads_without_mounting_and_falls_back_exactly` | C interface: ChildCall |
 | `resident::a_private_volume_falls_back_on_overflow_rows_and_cold_pages_and_still_answers_exactly` | C interface: ChildCall |

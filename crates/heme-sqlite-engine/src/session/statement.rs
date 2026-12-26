@@ -150,8 +150,8 @@ pub struct PreparedSql {
     pub expire: Epoch,
     pub body: PreparedBody,
     pub source: String,
-    pub single_name: String,
-    pub single_decl: String,
+    pub single_name: CompactString,
+    pub single_decl: CompactString,
     pub columns: Vec<ColSpec>,
     pub fragments: Vec<ReadFragment>,
     pub fast: Option<FastDml>,
@@ -516,27 +516,27 @@ pub fn find_point_col(b: &[u8], sp: StrSpan, table: &Table) -> Option<u32> {
     None
 }
 
-pub fn point_col_label(table: &Table, ci: u32) -> String {
+pub fn point_col_label(table: &Table, ci: u32) -> CompactString {
     if ci == ROWID_COL {
         if let Some(a) = table.rowid_alias {
-            table.cols[a as usize].name.to_string()
+            table.cols[a as usize].name.clone()
         } else {
-            "rowid".to_string()
+            "rowid".into()
         }
     } else {
-        table.cols[ci as usize].name.to_string()
+        table.cols[ci as usize].name.clone()
     }
 }
 
-pub fn point_col_decl(table: &Table, ci: u32) -> String {
+pub fn point_col_decl(table: &Table, ci: u32) -> CompactString {
     if ci == ROWID_COL {
         if let Some(a) = table.rowid_alias {
-            table.cols[a as usize].decl.to_string()
+            table.cols[a as usize].decl.clone()
         } else {
-            "INTEGER".to_string()
+            "INTEGER".into()
         }
     } else {
-        table.cols[ci as usize].decl.to_string()
+        table.cols[ci as usize].decl.clone()
     }
 }
 
@@ -566,7 +566,7 @@ pub fn bind_point_syntax(
                 budget: MAX_BUFFERED_RECORD,
                 source: FastSource::Once,
             },
-            name,
+            name: name.into(),
             decl: String::new(),
             arity,
         });
@@ -687,8 +687,8 @@ pub fn bind_point_syntax(
             if fs + 1 > need {
                 need = fs + 1;
             }
-            let mut spec = result_column(col.name.to_string(), col.affinity, col.coll, k);
-            spec.decl = col.decl.to_string();
+            let mut spec = result_column(col.name.clone(), col.affinity, col.coll, k);
+            spec.decl = col.decl.clone();
             spec.has_coll = true;
             columns.push(spec);
         }
@@ -746,8 +746,8 @@ pub fn bind_point_syntax(
         };
         return Some(PointPlan::Single {
             fast,
-            name: point_col_label(table, ci),
-            decl: point_col_decl(table, ci),
+            name: point_col_label(table, ci).into(),
+            decl: point_col_decl(table, ci).into(),
             arity,
         });
     }
@@ -787,8 +787,8 @@ pub fn bind_point_syntax(
             if fs + 1 > need {
                 need = fs + 1;
             }
-            let mut spec = result_column(col.name.to_string(), col.affinity, col.coll, k);
-            spec.decl = col.decl.to_string();
+            let mut spec = result_column(col.name.clone(), col.affinity, col.coll, k);
+            spec.decl = col.decl.clone();
             spec.has_coll = true;
             columns.push(spec);
         }
@@ -1057,8 +1057,8 @@ pub fn prepare_sql_checked(
                             expire,
                             body: PreparedBody::Single(fast),
                             source: String::new(),
-                            single_name: name,
-                            single_decl: decl,
+                            single_name: CompactString::from(name),
+                            single_decl: CompactString::from(decl),
                             columns: Vec::new(),
                             fragments: Vec::new(),
                             fast: None,
@@ -1085,8 +1085,8 @@ pub fn prepare_sql_checked(
                             expire,
                             body: PreparedBody::Point(point),
                             source: String::new(),
-                            single_name: String::new(),
-                            single_decl: String::new(),
+                            single_name: CompactString::default(),
+                            single_decl: CompactString::default(),
                             columns: cols,
                             fragments: Vec::new(),
                             fast: None,
@@ -1291,7 +1291,7 @@ pub fn prepare_sql_checked(
                 columns = Vec::new();
                 (name, decl)
             } else {
-                (String::new(), String::new())
+                Default::default()
             };
             s.pager.observed.compiles += 1;
             return Ok(PreparedSql {
@@ -1381,7 +1381,7 @@ pub fn prepare_sql_checked(
                 if rule.reference_default && s.rules.foreign_keys {
                     let message = "sqlite_fail('Cannot add a REFERENCES column with non-NULL default value', 1)";
                     columns.push(result_column(
-                        message.to_string(),
+                        CompactString::from(message),
                         Affinity::None,
                         Collation::Binary,
                         0,
@@ -1391,7 +1391,7 @@ pub fn prepare_sql_checked(
                 {
                     let message = "sqlite_fail('Cannot add a column with non-constant default', 1)";
                     columns.push(result_column(
-                        message.to_string(),
+                        CompactString::from(message),
                         Affinity::None,
                         Collation::Binary,
                         0,
@@ -1399,14 +1399,14 @@ pub fn prepare_sql_checked(
                 } else if rule.stored_added && !alter_table_empty(&mut s.pager, cat, rule.table)? {
                     let message = "sqlite_fail('cannot add a STORED column', 1)";
                     columns.push(result_column(
-                        message.to_string(),
+                        CompactString::from(message),
                         Affinity::None,
                         Collation::Binary,
                         0,
                     ));
                 } else if let Some(label) = &rule.label {
                     columns.push(result_column(
-                        label.to_string(),
+                        CompactString::from(label),
                         Affinity::None,
                         Collation::Binary,
                         0,
@@ -1459,8 +1459,8 @@ pub fn prepare_sql_checked(
             expire: s.expire,
             body,
             source: String::new(),
-            single_name: String::new(),
-            single_decl: String::new(),
+            single_name: CompactString::default(),
+            single_decl: CompactString::default(),
             columns,
             fragments,
             fast,

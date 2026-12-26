@@ -301,6 +301,7 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
     {
         let _fs = MemRoot::new();
         let _layer_1 = provide(&STDIO, Capture::provide());
+        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         // The scratch directory does not exist: a small answer must not need it.
@@ -348,6 +349,7 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
     {
         let _fs = MemRoot::new();
         let _layer_1 = provide(&STDIO, BrokenPipe::provide());
+        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         assert!(
@@ -385,6 +387,7 @@ fn a_number_ending_within_flush_at_stays_in_memory_and_an_answer_past_it_needs_s
     {
         let _fs = MemRoot::new();
         let _layer_1 = provide(&STDIO, Capture::provide());
+        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         let _ = execute_script_stdio("/s.db", &format!("SELECT '{near}', 1"), false, "/scratch")?;
@@ -666,6 +669,7 @@ fn a_65536_byte_select_followed_by_an_empty_output_insert_never_opens_scratch() 
     {
         let _fs = MemRoot::new();
         let _layer_1 = provide(&STDIO, Capture::provide());
+        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         let script = format!("SELECT '{exact}', 1; INSERT INTO empty VALUES (1, 2);");

@@ -1,6 +1,7 @@
 use super::*;
 
-pub fn dt_format_inline_zero_alloc(sample: i64) -> (String, String, String) {
+pub fn dt_format_inline_zero_alloc(sample: i64) -> (CompactString, CompactString, CompactString) {
+    let _budget = AllocBudget::new(0);
     let r1 = dt_date_str(sample);
     let r2 = dt_time_str(sample, true);
     let r3 = dt_datetime_str(sample, true);
@@ -426,18 +427,22 @@ fn dt_date_str_dt_time_str_and_dt_datetime_str_stack_fast_path_and_year_boundary
 }
 
 pub fn dt_computed_date_budget(p: DtParts, tmp: &mut Bytes) -> Result<Val, Error> {
+    let _budget = AllocBudget::new(0);
     dt_computed_date(p, tmp)
 }
 
 pub fn dt_computed_time_budget(p: DtParts, sub: bool, tmp: &mut Bytes) -> Result<Val, Error> {
+    let _budget = AllocBudget::new(0);
     dt_computed_time(p, sub, tmp)
 }
 
 pub fn dt_computed_dt_budget(p: DtParts, sub: bool, tmp: &mut Bytes) -> Result<Val, Error> {
+    let _budget = AllocBudget::new(0);
     dt_computed_datetime(p, sub, tmp)
 }
 
 pub fn default_int_text_budget(lits: &mut Vec<u8>, n: i64) -> Result<Val, Error> {
+    let _budget = AllocBudget::new(0);
     default_int_val(lits, n, Affinity::Text)
 }
 

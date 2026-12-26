@@ -77,8 +77,8 @@ pub enum Visibility {
 /// One column definition parsed out of `CREATE TABLE`.
 #[derive(Clone, Debug)]
 pub struct ColSpec {
-    pub name: String,
-    pub decl: String,
+    pub name: CompactString,
+    pub decl: CompactString,
     pub affinity: Affinity,
     pub coll: Collation,
     pub has_coll: bool,
@@ -570,7 +570,7 @@ pub fn parse_column_def(b: &[u8], from: u64, to: u64, desc: &mut bool) -> Option
     let integer_pk = pk && !*desc && decl_eq_integer(&decl);
     Some(ColSpec {
         name,
-        decl,
+        decl: CompactString::from(decl),
         affinity: aff,
         pk,
         integer_pk,
@@ -622,7 +622,7 @@ pub fn default_token(b: &[u8], t: Token, sign: u8, depth: u64) -> (Dflt, Option<
             if sign == b'-' {
                 Dflt::Unsupported
             } else {
-                Dflt::Text(span_text(b, t))
+                Dflt::Text(span_text(b, t).into())
             },
             None,
         );
@@ -630,7 +630,7 @@ pub fn default_token(b: &[u8], t: Token, sign: u8, depth: u64) -> (Dflt, Option<
     if t.kind == TK_QUOTED {
         return (
             if depth == 0 && sign == 0 {
-                Dflt::Text(span_text(b, t))
+                Dflt::Text(span_text(b, t).into())
             } else {
                 Dflt::Unsupported
             },
@@ -705,7 +705,7 @@ pub fn parse_default_inner(b: &[u8], at: u64, to: u64, depth: u64) -> ParsedDefa
     }
     if t.kind == TK_BLOB {
         return ParsedDefault {
-            value: Dflt::Blob(span_text(b, t)),
+            value: Dflt::Blob(span_text(b, t).into()),
             next: tok_after(t),
             int_min: None,
         };
@@ -800,7 +800,7 @@ pub fn parse_default_inner(b: &[u8], at: u64, to: u64, depth: u64) -> ParsedDefa
         && (!ddl_word_in(b, lit_tok, &DDL_TYPE_WORDS) || tok_is(b, lit_tok, "INDEXED"))
     {
         return ParsedDefault {
-            value: Dflt::Text(raw_text(b, lit_tok)),
+            value: Dflt::Text(raw_text(b, lit_tok).into()),
             next,
             int_min: None,
         };
@@ -1242,7 +1242,7 @@ pub fn parse_create_view(sql: &str, fallback: &str) -> Option<CommonTable> {
             {
                 return None;
             }
-            columns.push(span_text(b, col));
+            columns.push(span_text(b, col).into());
         }
         d.at = close + 1;
     }

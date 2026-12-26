@@ -5886,8 +5886,8 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
         // while keeping ordinary TEXT columns and 1-arg json_valid(ordinary_col) infallible.
         let mut g_plain = parse_select("SELECT 1 FROM p WHERE json_valid(k)")?;
         let g_plain_cols: Vec<ColSpec> = vec![ColSpec {
-            name: "k".to_string(),
-            decl: "TEXT".to_string(),
+            name: "k".into(),
+            decl: "TEXT".into(),
             affinity: Affinity::Text,
             coll: Collation::Binary,
             pk: false,
@@ -5906,8 +5906,8 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             autoincrement: false,
         }];
         let g_tvf_cols: Vec<ColSpec> = vec![ColSpec {
-            name: "k".to_string(),
-            decl: "TEXT".to_string(),
+            name: "k".into(),
+            decl: "TEXT".into(),
             affinity: Affinity::Text,
             coll: Collation::Binary,
             pk: false,
@@ -6224,8 +6224,8 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             });
         }
         let qs_cols: Vec<ColSpec> = vec![ColSpec {
-            name: "x".to_string(),
-            decl: "INT".to_string(),
+            name: "x".into(),
+            decl: "INT".into(),
             affinity: Affinity::Integer,
             coll: Collation::Binary,
             pk: false,
@@ -7041,8 +7041,8 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
         }
         let qg_cols: Vec<ColSpec> = vec![
             ColSpec {
-                name: "x".to_string(),
-                decl: "INT".to_string(),
+                name: "x".into(),
+                decl: "INT".into(),
                 affinity: Affinity::Integer,
                 coll: Collation::Binary,
                 source: 0,
@@ -7061,8 +7061,8 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 is_json_tvf_val: false,
             },
             ColSpec {
-                name: "y".to_string(),
-                decl: "INT".to_string(),
+                name: "y".into(),
+                decl: "INT".into(),
                 affinity: Affinity::Integer,
                 coll: Collation::Binary,
                 source: 1,
@@ -7081,8 +7081,8 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 is_json_tvf_val: false,
             },
             ColSpec {
-                name: "z".to_string(),
-                decl: "INT".to_string(),
+                name: "z".into(),
+                decl: "INT".into(),
                 affinity: Affinity::Integer,
                 coll: Collation::Binary,
                 source: 2,
@@ -7756,8 +7756,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
             name: "p".to_string(),
             cols: vec![
                 ColSpec {
-                    name: "k".to_string(),
-                    decl: "INT".to_string(),
+                    name: "k".into(),
+                    decl: "INT".into(),
                     affinity: Affinity::Integer,
                     coll: Collation::Binary,
                     source: 0,
@@ -7776,8 +7776,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     is_json_tvf_val: false,
                 },
                 ColSpec {
-                    name: "v".to_string(),
-                    decl: "INT".to_string(),
+                    name: "v".into(),
+                    decl: "INT".into(),
                     affinity: Affinity::Integer,
                     coll: Collation::Binary,
                     source: 0,
@@ -8504,8 +8504,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
         }
         let cols: [ColSpec; 2] = [
             ColSpec {
-                name: "x".to_string(),
-                decl: "INT".to_string(),
+                name: "x".into(),
+                decl: "INT".into(),
                 affinity: Affinity::Integer,
                 coll: Collation::Binary,
                 source: 0,
@@ -8524,8 +8524,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 is_json_tvf_val: false,
             },
             ColSpec {
-                name: "y".to_string(),
-                decl: "INT".to_string(),
+                name: "y".into(),
+                decl: "INT".into(),
                 affinity: Affinity::Integer,
                 coll: Collation::Binary,
                 source: 1,
@@ -8982,8 +8982,8 @@ fn guard_expr_may_fail_preserves_exprwalk_guardmayfail_bounds_and_fail_closed_se
 -> TestResult {
     let mut q = parse_select("SELECT 1 FROM p WHERE json_valid(k)")?;
     let plain_cols: Vec<ColSpec> = vec![ColSpec {
-        name: "k".to_string(),
-        decl: "TEXT".to_string(),
+        name: "k".into(),
+        decl: "TEXT".into(),
         affinity: Affinity::Text,
         coll: Collation::Binary,
         pk: false,
@@ -9002,8 +9002,8 @@ fn guard_expr_may_fail_preserves_exprwalk_guardmayfail_bounds_and_fail_closed_se
         autoincrement: false,
     }];
     let tvf_cols: Vec<ColSpec> = vec![ColSpec {
-        name: "k".to_string(),
-        decl: "TEXT".to_string(),
+        name: "k".into(),
+        decl: "TEXT".into(),
         affinity: Affinity::Text,
         coll: Collation::Binary,
         pk: false,
@@ -9022,8 +9022,8 @@ fn guard_expr_may_fail_preserves_exprwalk_guardmayfail_bounds_and_fail_closed_se
         autoincrement: false,
     }];
     let virt_cols: Vec<ColSpec> = vec![ColSpec {
-        name: "k".to_string(),
-        decl: "TEXT".to_string(),
+        name: "k".into(),
+        decl: "TEXT".into(),
         affinity: Affinity::Text,
         coll: Collation::Binary,
         pk: false,

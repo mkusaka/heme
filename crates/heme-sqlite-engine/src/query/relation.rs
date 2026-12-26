@@ -80,9 +80,9 @@ pub fn relation_names(cols: &mut Vec<ColSpec>, hash_key: SipKey) {
     let mut seen = SecureMap::with_key(hash_key);
     for i in 0..cols.len() as u64 {
         if is_truth_name(&cols[i as usize].name) {
-            cols[i as usize].name = format!("column{}", i + 1);
+            cols[i as usize].name = compact_str::format_compact!("column{}", i + 1);
         }
-        let folded = cols[i as usize].name.to_ascii_lowercase();
+        let folded = cols[i as usize].name.as_str().to_ascii_lowercase();
         if seen.contains(&folded) {
             let mut end = folded.len() as u64;
             while end > 0 && is_digit(folded.as_bytes()[(end - 1) as usize]) {
@@ -103,7 +103,7 @@ pub fn relation_names(cols: &mut Vec<ColSpec>, hash_key: SipKey) {
                 seen.insert(base.to_string(), n + 1);
             }
             let spelling = &cols[i as usize].name[..end as usize];
-            cols[i as usize].name = format!("{spelling}:{n}");
+            cols[i as usize].name = compact_str::format_compact!("{spelling}:{n}");
         } else {
             seen.insert(folded, 1);
         }
@@ -116,7 +116,7 @@ pub fn name_relation(rel: &mut Relation, names: &[String], hash_key: SipKey) -> 
             return Err(Error::Unsupported);
         }
         for i in 0..rel.cols.len() as u64 {
-            rel.cols[i as usize].name = names[i as usize].to_string();
+            rel.cols[i as usize].name = CompactString::from(&*names[i as usize]);
         }
     }
     relation_names(&mut rel.cols, hash_key);
@@ -1300,11 +1300,16 @@ pub fn table_description(table: &Table, rowid: bool) -> Relation {
         } else {
             "rowid".to_string()
         };
-        let mut id = result_column(label, Affinity::Integer, Collation::Binary, 0);
+        let mut id = result_column(
+            CompactString::from(label),
+            Affinity::Integer,
+            Collation::Binary,
+            0,
+        );
         id.decl = if let Some(ci) = table.rowid_alias {
-            table.cols[ci as usize].decl.to_string()
+            table.cols[ci as usize].decl.clone()
         } else {
-            "INTEGER".to_string()
+            "INTEGER".into()
         };
         id.visibility = Visibility::Rowid;
         id.has_coll = false;
@@ -1314,13 +1319,8 @@ pub fn table_description(table: &Table, rowid: bool) -> Relation {
     }
     for i in 0..table.cols.len() as u64 {
         let c = &table.cols[i as usize];
-        let mut col = result_column(
-            c.name.to_string(),
-            c.affinity,
-            c.coll,
-            rel.cols.len() as u64,
-        );
-        col.decl = c.decl.to_string();
+        let mut col = result_column(c.name.clone(), c.affinity, c.coll, rel.cols.len() as u64);
+        col.decl = c.decl.clone();
         if table.rowid_alias == Some(i as u32) {
             col.integer_pk = true;
         }
@@ -1895,9 +1895,9 @@ pub fn prepare_sources(
                     c.coll
                 };
             let mut copy_col =
-                result_column(c.name.to_string(), c.affinity, eff_coll, cols.len() as u64);
+                result_column(c.name.clone(), c.affinity, eff_coll, cols.len() as u64);
             if q.arms.is_empty() {
-                copy_col.decl = c.decl.to_string();
+                copy_col.decl = c.decl.clone();
                 copy_col.integer_pk = c.integer_pk;
                 copy_col.is_json_tvf_val = c.is_json_tvf_val;
             }

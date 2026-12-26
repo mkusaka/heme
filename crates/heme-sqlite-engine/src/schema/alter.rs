@@ -98,7 +98,7 @@ pub fn alter_op(
     if d.accept("DROP") {
         if d.accept("CONSTRAINT") {
             let tok = d.take_name()?;
-            return Ok(AlterOp::DropConstraint(span_text(d.b, tok)));
+            return Ok(AlterOp::DropConstraint(span_text(d.b, tok).into()));
         }
         let _ = d.accept("COLUMN");
         return Ok(AlterOp::DropColumn(alter_column(t, d)?));
@@ -128,14 +128,14 @@ pub fn alter_op(
             let token = d.take_name()?;
             let name = span_text(d.b, token);
             ddl_reserved(&name, token.off)?;
-            return Ok(AlterOp::RenameTable(name));
+            return Ok(AlterOp::RenameTable(name.into()));
         }
         let _ = d.accept("COLUMN");
         let col = alter_column(t, d)?;
         d.expect("TO")?;
         let token = d.take_name()?;
         *quoted = token.kind != TK_IDENT;
-        return Ok(AlterOp::RenameColumn(col, span_text(d.b, token)));
+        return Ok(AlterOp::RenameColumn(col, span_text(d.b, token).into()));
     }
     Err(Error::Sql(d.peek().off))
 }

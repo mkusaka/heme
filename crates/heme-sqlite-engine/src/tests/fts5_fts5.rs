@@ -1180,42 +1180,52 @@ pub fn assert_fts5_outer_scope_case(
 
 // Zero-allocation wrappers (called exclusively from the dedicated budget test)
 pub fn budget_fts_is_diacritic(cp: u32) -> bool {
+    let _budget = AllocBudget::new(0);
     fts_is_diacritic(cp)
 }
 
 pub fn budget_fts_is_sep(cp: u32) -> bool {
+    let _budget = AllocBudget::new(0);
     fts_is_sep(cp)
 }
 
 pub fn budget_fts_decode_utf8(b: &[u8], at: u64) -> (u32, u64) {
+    let _budget = AllocBudget::new(0);
     fts_decode_utf8(b, at)
 }
 
 pub fn budget_fts_fold_cp_mode(cp: u32, mode: u8) -> u32 {
+    let _budget = AllocBudget::new(0);
     fts_fold_cp_mode(cp, mode)
 }
 
 pub fn budget_fts_porter_stem(tok: &mut Vec<u8>) {
+    let _budget = AllocBudget::new(0);
     fts_porter_stem(tok);
 }
 
 pub fn budget_fts_tomb_page_shape(page: &[u8]) -> Result<(u64, u64), Error> {
+    let _budget = AllocBudget::new(0);
     fts_tomb_page_shape(page)
 }
 
 pub fn budget_fts_tomb_page_has(page: &[u8], n_pg: u64, key: u64) -> Result<bool, Error> {
+    let _budget = AllocBudget::new(0);
     fts_tomb_page_has(page, n_pg, key)
 }
 
 pub fn budget_fts_varint_end(pv: &[u8], pi: u64) -> u64 {
+    let _budget = AllocBudget::new(0);
     fts_varint_end(pv, pi)
 }
 
 pub fn budget_fts_is_q_bare(c: u8) -> bool {
+    let _budget = AllocBudget::new(0);
     fts_is_q_bare(c)
 }
 
 pub fn budget_fts_has_i64(sorted: &[i64], target: i64) -> bool {
+    let _budget = AllocBudget::new(0);
     fts_has_i64(sorted, target)
 }
 
@@ -1627,8 +1637,8 @@ fn fts5_tombstone_page_shape_format_constants_and_pure_helpers() -> TestResult {
 fn fts5_fts_guard_missing_skips_out_of_bounds_table_ids() -> TestResult {
     let mut r0 = relation();
     r0.cols.push(ColSpec {
-        name: "rowid".to_string(),
-        decl: "INTEGER".to_string(),
+        name: "rowid".into(),
+        decl: "INTEGER".into(),
         affinity: Affinity::Integer,
         coll: Collation::Binary,
         pk: true,
@@ -1647,8 +1657,8 @@ fn fts5_fts_guard_missing_skips_out_of_bounds_table_ids() -> TestResult {
         is_json_tvf_val: false,
     });
     r0.cols.push(ColSpec {
-        name: "body".to_string(),
-        decl: "TEXT".to_string(),
+        name: "body".into(),
+        decl: "TEXT".into(),
         affinity: Affinity::Text,
         coll: Collation::Binary,
         pk: false,

@@ -241,25 +241,25 @@ pub fn parse_pragma_inner(sql: &[u8]) -> Result<PragmaOp, Error> {
         return Ok(PragmaOp::SetDeferForeignKeys(on));
     }
     if !signed && name_eq(&name, "foreign_key_check") {
-        return Ok(PragmaOp::ForeignKeyCheckTable(text));
+        return Ok(PragmaOp::ForeignKeyCheckTable(text.into()));
     }
     if !signed && name_eq(&name, "foreign_key_list") {
-        return Ok(PragmaOp::ForeignKeyList(Some(text)));
+        return Ok(PragmaOp::ForeignKeyList(Some(text.into())));
     }
     if !signed && name_eq(&name, "table_info") {
-        return Ok(PragmaOp::TableInfo(Some(text)));
+        return Ok(PragmaOp::TableInfo(Some(text.into())));
     }
     if !signed && name_eq(&name, "table_xinfo") {
-        return Ok(PragmaOp::TableXInfo(Some(text)));
+        return Ok(PragmaOp::TableXInfo(Some(text.into())));
     }
     if !signed && name_eq(&name, "index_list") {
-        return Ok(PragmaOp::IndexList(Some(text)));
+        return Ok(PragmaOp::IndexList(Some(text.into())));
     }
     if !signed && name_eq(&name, "index_info") {
-        return Ok(PragmaOp::IndexInfo(Some(text)));
+        return Ok(PragmaOp::IndexInfo(Some(text.into())));
     }
     if !signed && name_eq(&name, "index_xinfo") {
-        return Ok(PragmaOp::IndexXInfo(Some(text)));
+        return Ok(PragmaOp::IndexXInfo(Some(text.into())));
     }
     if name_eq(&name, "journal_mode") {
         if name_eq(&text, "wal") {
@@ -637,7 +637,7 @@ pub fn pragma_columns(op: &PragmaOp) -> Vec<ColSpec> {
     let mut cols: Vec<ColSpec> = Vec::new();
     for name in pragma_labels(op).iter() {
         cols.push(result_column(
-            name.to_string(),
+            CompactString::from(name),
             Affinity::None,
             Collation::Binary,
             cols.len() as u64,

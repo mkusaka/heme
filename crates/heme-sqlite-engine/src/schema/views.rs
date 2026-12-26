@@ -84,7 +84,7 @@ pub fn bind_view(sql: &str) -> Result<CommonTable, Error> {
             if columns.len() >= 2000 {
                 return Err(Error::ResourceLimit);
             }
-            columns.push(span_text(sql.as_bytes(), tok));
+            columns.push(span_text(sql.as_bytes(), tok).into());
             if !d.punct(b',') {
                 break;
             }
@@ -102,7 +102,7 @@ pub fn bind_view(sql: &str) -> Result<CommonTable, Error> {
     let mut statements = 0u64;
     check_read_tree(&body, None, SyntaxSource::Stored, 0, &mut statements)?;
     Ok(CommonTable {
-        name,
+        name: name.into(),
         columns,
         sql: body,
         definition: sql.to_string(),

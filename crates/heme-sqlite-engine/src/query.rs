@@ -129,18 +129,18 @@ pub struct Run {
     pub trusted_indexes: bool,
 }
 
-pub fn column_label(c: &ProjCol) -> String {
+pub fn column_label(c: &ProjCol) -> CompactString {
     if let Some(name) = &c.alias {
-        name.to_string()
+        CompactString::from(name.as_str())
     } else {
-        c.label.to_string()
+        CompactString::from(c.label.as_str())
     }
 }
 
-pub fn result_column(name: String, aff: Affinity, coll: Collation, slot: u64) -> ColSpec {
+pub fn result_column(name: CompactString, aff: Affinity, coll: Collation, slot: u64) -> ColSpec {
     ColSpec {
         name,
-        decl: String::new(),
+        decl: CompactString::default(),
         affinity: aff,
         coll,
         slot: slot as i64,
@@ -165,7 +165,7 @@ pub fn schema_columns() -> Vec<ColSpec> {
     for &name in ["type", "name", "tbl_name", "rootpage", "sql"].iter() {
         let numeric = cols.len() == 3;
         let mut col = result_column(
-            name.to_string(),
+            CompactString::from(name),
             if numeric {
                 Affinity::Integer
             } else {
@@ -174,12 +174,7 @@ pub fn schema_columns() -> Vec<ColSpec> {
             Collation::Binary,
             cols.len() as u64,
         );
-        col.decl = (if numeric {
-            "INT".to_string()
-        } else {
-            "TEXT".to_string()
-        })
-        .to_string();
+        col.decl = if numeric { "INT" } else { "TEXT" }.into();
         cols.push(col);
     }
     cols
@@ -212,15 +207,15 @@ pub fn describe(q: &Query, t: TableRef<'_>, rel: &mut Relation) {
         if node.collate.is_none() {
             match node.kind {
                 ExprKind::Col(ci) if (ci as u64) < t.cols.len() as u64 => {
-                    spec.decl = t.cols[ci as usize].decl.to_string();
+                    spec.decl = t.cols[ci as usize].decl.clone();
                 }
                 ExprKind::Rowid => {
                     spec.decl = if let Some(ci) = t.rowid_alias
                         && (ci as u64) < t.cols.len() as u64
                     {
-                        t.cols[ci as usize].decl.to_string()
+                        t.cols[ci as usize].decl.clone()
                     } else {
-                        "INTEGER".to_string()
+                        "INTEGER".into()
                     };
                 }
                 _ => {}

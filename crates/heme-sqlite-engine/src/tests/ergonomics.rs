@@ -9,6 +9,34 @@ pub struct ErgAppErr {
 pub struct ErgOtherErr {
     pub tag: u8,
 }
+/// What one closure can fail with; Blood lists the three types on the closure.
+#[derive(Debug)]
+pub enum ErgErr {
+    Engine(Error),
+    App(ErgAppErr),
+    Other(ErgOtherErr),
+}
+impl std::fmt::Display for ErgErr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for ErgErr {}
+impl From<Error> for ErgErr {
+    fn from(e: Error) -> Self {
+        Self::Engine(e)
+    }
+}
+impl From<ErgAppErr> for ErgErr {
+    fn from(e: ErgAppErr) -> Self {
+        Self::App(e)
+    }
+}
+impl From<ErgOtherErr> for ErgErr {
+    fn from(e: ErgOtherErr) -> Self {
+        Self::Other(e)
+    }
+}
 
 pub fn erg_check_val_zero_alloc(
     v_null: &OwnedVal,
@@ -19,6 +47,7 @@ pub fn erg_check_val_zero_alloc(
     v_text: &OwnedVal,
     v_blob: &OwnedVal,
 ) -> bool {
+    let _budget = AllocBudget::new(0);
     if !v_null.is_null() {
         return false;
     }
@@ -80,6 +109,7 @@ pub fn erg_check_val_zero_alloc(
 }
 
 pub fn erg_check_rowset_zero_alloc(empty: &RowSet, filled: &RowSet) -> bool {
+    let _budget = AllocBudget::new(0);
     if empty.len() != 0 || !empty.is_empty() {
         return false;
     }
@@ -369,6 +399,220 @@ fn database_exec_params_executes_parameterized_dml_safely_and_returns_affected_r
     }
 }
 
+#[test]
+fn database_transaction_commits_on_normal_return_and_rolls_back_on_failure() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = erg_open_mem()?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT UNIQUE)")?;
+        assert!(!db.is_in_transaction());
+        // Normal commit returning a value.
+        let total = db.transaction(|tx: &mut Database| {
+            assert!(tx.is_in_transaction());
+            let a = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(1), OwnedVal::Text(b"one".to_vec())],
+            )?;
+            let b = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(2), OwnedVal::Text(b"two".to_vec())],
+            )?;
+            Ok::<_, Error>(a + b)
+        })?;
+        assert_eq!(total, 2);
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 2);
+        // Rollback on Error.Constraint.
+        let dup = db.transaction(|tx: &mut Database| {
+            let _ = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(3), OwnedVal::Text(b"three".to_vec())],
+            )?;
+            let _ = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(4), OwnedVal::Text(b"one".to_vec())],
+            )?;
+            Ok(())
+        });
+        assert!(matches!(dup, Err(Error::Constraint)));
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 2);
+        // Rollback on custom caller error (multi-error closure with Error + ErgAppErr + ErgOtherErr).
+        let caught: u64 = match db.transaction(|tx: &mut Database| {
+            let _ = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(5), OwnedVal::Text(b"five".to_vec())],
+            )?;
+            if erg_count(tx, "SELECT count(*) FROM t")? == 99 {
+                return Err(ErgOtherErr { tag: 9 }.into());
+            }
+            Err(ErgAppErr { code: 77 }.into())
+        }) {
+            Ok(v) => v,
+            Err(ErgErr::App(ErgAppErr { code })) => code,
+            Err(ErgErr::Other(ErgOtherErr { tag })) => tag as u64,
+            Err(e) => return Err(e.into()),
+        };
+        assert_eq!(caught, 77);
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 2);
+        // Infallible closure returning a non-Copy owned value.
+        let label = db.transaction(|_tx: &mut Database| {
+            Ok::<_, Error>("done-without-errors-in-body".to_string())
+        })?;
+        assert_eq!(&*label, "done-without-errors-in-body");
+        assert!(!db.is_in_transaction());
+        Ok(())
+    }
+}
+
+#[test]
+fn database_transaction_handles_closure_local_early_return_nesting_and_manual_end() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = erg_open_mem()?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT)")?;
+        assert_eq!(erg_early_return_tx(db, true)?, 11);
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 1);
+        let _ = db.exec("DELETE FROM t")?;
+        assert_eq!(erg_early_return_tx(db, false)?, 22);
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 2);
+        // Nested transaction fails Transaction without rolling back the outer transaction.
+        db.transaction(|tx: &mut Database| {
+            let _ = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(3), OwnedVal::Text(b"outer".to_vec())],
+            )?;
+            let nested = tx.transaction(|inner: &mut Database| {
+                let _ = inner.exec_params(
+                    "INSERT INTO t(id, name) VALUES(?, ?)",
+                    &[OwnedVal::Int(4), OwnedVal::Text(b"inner".to_vec())],
+                )?;
+                Ok(())
+            });
+            assert!(matches!(nested, Err(Error::Transaction)));
+            assert!(tx.is_in_transaction());
+            Ok::<_, Error>(())
+        })?;
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 3);
+        // Manually rolling back inside body and returning fails Transaction on trailing COMMIT.
+        let manual_ok = db.transaction(|tx: &mut Database| {
+            let _ = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(5), OwnedVal::Text(b"gone".to_vec())],
+            )?;
+            let _ = tx.exec("ROLLBACK")?;
+            Ok(())
+        });
+        assert!(matches!(manual_ok, Err(Error::Transaction)));
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 3);
+        // Manually rolling back inside body and then failing preserves the caller error.
+        let manual_err: u64 = match db.transaction(|tx: &mut Database| {
+            let _ = tx.exec_params(
+                "INSERT INTO t(id, name) VALUES(?, ?)",
+                &[OwnedVal::Int(6), OwnedVal::Text(b"gone".to_vec())],
+            )?;
+            let _ = tx.exec("ROLLBACK")?;
+            Err(ErgAppErr { code: 55 }.into())
+        }) {
+            Ok(v) => v,
+            Err(ErgErr::App(ErgAppErr { code })) => code,
+            Err(e) => return Err(e.into()),
+        };
+        assert_eq!(manual_err, 55);
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 3);
+        Ok(())
+    }
+}
+
+#[test]
+fn database_transaction_rolls_back_on_deferred_fk_commit_failure_and_preserves_primary_error_when_rollback_fails()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = erg_open_mem()?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("PRAGMA foreign_keys = ON; CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(pid INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)")?;
+        let fk_fail = db.transaction(|tx: &mut Database| {
+            let _ = tx.exec_params("INSERT INTO c(pid) VALUES(?)", &[OwnedVal::Int(999)])?;
+            Ok(())
+        });
+        assert!(matches!(fk_fail, Err(Error::Constraint)));
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM c")?, 0);
+    }
+    // Poisoned connection: COMMIT EIO poisons the pager so ROLLBACK fails Error.Io,
+    // yet the primary ErgAppErr from body is preserved.
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/erg_poison.db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ =
+                db.exec("PRAGMA journal_mode=WAL; CREATE TABLE q(k INT); INSERT INTO q VALUES(0)")?;
+            let primary: u64 = match db.transaction(|tx: &mut Database| {
+                let _ = tx.exec_params("UPDATE q SET k = ?", &[OwnedVal::Int(1)])?;
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 1,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                assert!(matches!(tx.exec("COMMIT"), Err(Error::Io)));
+                assert!(tx.is_in_transaction());
+                Err(ErgAppErr { code: 314 }.into())
+            }) {
+                Ok(v) => v,
+                Err(ErgErr::App(ErgAppErr { code })) => code,
+                Err(e) => return Err(e.into()),
+            };
+            assert_eq!(primary, 314);
+        }
+    }
+    // Read-only connection: exec_params refuses DML with Transaction; read-only transaction commits.
+    {
+        let _fs = MemRoot::new();
+
+        fs::write("/erg_ro.db", &fixture(&FIXTURE_BASIC))?;
+        let ro = Database::open("/erg_ro.db")?;
+        let mut ro_scope = Scoped::new(ro, Database::close);
+        let ro = &mut *ro_scope;
+        assert!(matches!(
+            ro.exec_params("DELETE FROM t WHERE a = ?", &[OwnedVal::Int(1)]),
+            Err(Error::Transaction)
+        ));
+        let n = ro.transaction(|tx: &mut Database| erg_count(tx, "SELECT count(*) FROM t"))?;
+        assert_eq!(n, 8);
+        assert!(!ro.is_in_transaction());
+        Ok(())
+    }
+}
+
 pub fn erg_open_rw_err(path: &str) -> Option<Error> {
     let db = match Database::open_rw(path) {
         Ok(v) => v,
@@ -624,7 +868,7 @@ fn database_returning_params_collects_insert_update_delete_returning_empty_sets_
             );
             assert!(matches!(bad, Err(Error::Constraint)));
             assert!(tx.is_in_transaction());
-            Ok(())
+            Ok::<_, Error>(())
         })?;
         assert_eq!(erg_count(db, "SELECT count(*) FROM extra")?, 1);
         // Validation errors match exec_params and release cleanly.
@@ -700,6 +944,105 @@ fn database_returning_executes_parameterless_returning_statements_and_validates_
 }
 
 #[test]
+fn database_transaction_immediate_acquires_write_lock_upfront_commits_and_rolls_back_on_error()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_memory_rw()?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE jobs(id INTEGER PRIMARY KEY, state TEXT)")?;
+        assert!(!db.is_in_transaction());
+        // Normal commit returning value.
+        let claimed = db.transaction_immediate(|tx: &mut Database| {
+            assert!(tx.is_in_transaction());
+            let rs = tx.returning_params(
+                "INSERT INTO jobs(state) VALUES(?) RETURNING id",
+                &[OwnedVal::text("running")],
+            )?;
+            if let Some(v) = rs.cell(0, 0) {
+                Ok::<_, Error>(v.as_i64().unwrap_or_else(|| -1))
+            } else {
+                Ok(-1)
+            }
+        })?;
+        assert_eq!(claimed, 1);
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM jobs")?, 1);
+        // Rollback on custom error.
+        let err_code: u64 = match db.transaction_immediate(|tx: &mut Database| {
+            let _ = tx.exec_params(
+                "INSERT INTO jobs(state) VALUES(?)",
+                &[OwnedVal::text("aborted")],
+            )?;
+            Err(ErgAppErr { code: 88 }.into())
+        }) {
+            Ok(v) => v,
+            Err(ErgErr::App(ErgAppErr { code })) => code,
+            Err(e) => return Err(e.into()),
+        };
+        assert_eq!(err_code, 88);
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM jobs")?, 1);
+        // Nesting fails Transaction without rolling back the outer transaction.
+        db.transaction_immediate(|tx: &mut Database| {
+            let _ = tx.exec_params(
+                "INSERT INTO jobs(state) VALUES(?)",
+                &[OwnedVal::text("kept")],
+            )?;
+            let nested = tx.transaction_immediate(|_inner: &mut Database| Ok(()));
+            assert!(matches!(nested, Err(Error::Transaction)));
+            assert!(tx.is_in_transaction());
+            Ok::<_, Error>(())
+        })?;
+        assert!(!db.is_in_transaction());
+        assert_eq!(erg_count(db, "SELECT count(*) FROM jobs")?, 2);
+        // Read-only database rejects BEGIN IMMEDIATE with Transaction.
+        fs::write("/erg_imm_ro.db", &fixture(&FIXTURE_BASIC))?;
+        let ro = Database::open("/erg_imm_ro.db")?;
+        let mut ro_scope = Scoped::new(ro, Database::close);
+        let ro = &mut *ro_scope;
+        assert!(matches!(
+            ro.transaction_immediate(|_tx: &mut Database| Ok(())),
+            Err(Error::Transaction)
+        ));
+        assert!(!ro.is_in_transaction());
+    }
+    // On POSIX WAL, BEGIN IMMEDIATE takes the write lock before any DML runs,
+    // so a second writer fails Busy on BEGIN IMMEDIATE (and open_rw creates nested dir on disk).
+    if target_os() as u8 != 2 {
+        {
+            let tmp = TempDir::with_prefix("erg-imm-wal")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let db_path = format!("{}/nested/wal.db", tmp.path());
+            let w1 = Database::open_rw(&db_path)?;
+            let mut w1_scope = Scoped::new(w1, Database::close);
+            let w1 = &mut *w1_scope;
+            let _ = w1.exec("PRAGMA journal_mode=WAL; CREATE TABLE q(x INT)")?;
+            let w2 = Database::open_rw(&db_path)?;
+            let mut w2_scope = Scoped::new(w2, Database::close);
+            let w2 = &mut *w2_scope;
+            w1.transaction_immediate(|_tx: &mut Database| {
+                // w1 has issued no write yet, yet w2 cannot begin IMMEDIATE.
+                let rival = w2.transaction_immediate(|_t2: &mut Database| Ok(()));
+                assert!(matches!(rival, Err(Error::Busy)));
+                assert!(!w2.is_in_transaction());
+                Ok::<_, Error>(())
+            })?;
+            // Once w1 commits, w2 can enter transaction_immediate immediately.
+            w2.transaction_immediate(|tx: &mut Database| {
+                let _ = tx.exec_params("INSERT INTO q(x) VALUES(?)", &[OwnedVal::Int(1)])?;
+                Ok::<_, Error>(())
+            })?;
+            assert_eq!(erg_count(w1, "SELECT count(*) FROM q")?, 1);
+        }
+    };
+    Ok(())
+}
+
+#[test]
 fn database_returning_params_rolls_back_active_drain_on_mid_drain_resourcelimit() -> TestResult {
     {
         let _fs = MemRoot::new();
@@ -754,7 +1097,7 @@ fn database_returning_params_rolls_back_active_drain_on_mid_drain_resourcelimit(
                 tx.exec_params("INSERT INTO t(v) VALUES(?)", &[OwnedVal::text("after-tx")])?,
                 1
             );
-            Ok(())
+            Ok::<_, Error>(())
         })?;
         assert!(!db.is_in_transaction());
         assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 4);

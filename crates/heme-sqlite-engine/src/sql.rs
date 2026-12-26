@@ -974,7 +974,7 @@ impl Parser<'_> {
         {
             return Err(Error::Sql(t.off));
         }
-        Ok(span_text(self.b, t))
+        Ok(span_text(self.b, t).into())
     }
 }
 

@@ -622,7 +622,7 @@ pub fn ddl_column(
     }
     let name = span_text(b, name_tok);
     let mut col = ColDdl {
-        name,
+        name: name.into(),
         at: name_tok.off,
         not_null: false,
         coll: Collation::Binary,
@@ -1483,7 +1483,7 @@ pub fn table_definition_with_key_mode(
         &mut autos,
     );
     let mut table = Table {
-        name,
+        name: name.into(),
         root: 0,
         sql: canonical,
         cols: specs,
@@ -1652,7 +1652,7 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
         &b[after_name as usize..rest_end as usize],
     )?;
     Ok(DbIndex {
-        name,
+        name: name.into(),
         table: table.name.to_string(),
         root: 0,
         unique,
@@ -1710,7 +1710,7 @@ pub fn ddl_name(sql: &str) -> Result<String, Error> {
         } else if !tok_punct(b, after, b'(') && !tok_is(b, after, "AS") {
             return Err(Error::Sql(after.off));
         }
-        return Ok(name);
+        return Ok(name.into());
     }
     if tok_is(b, verb, "DROP") {
         d.take();
@@ -1745,7 +1745,7 @@ pub fn ddl_name(sql: &str) -> Result<String, Error> {
                 return Err(Error::Sql(q.name.off));
             }
         }
-        return Ok(name);
+        return Ok(name.into());
     }
     Err(Error::Unsupported)
 }

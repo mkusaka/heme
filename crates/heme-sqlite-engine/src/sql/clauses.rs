@@ -389,7 +389,7 @@ pub fn parse_alias(p: &mut Parser<'_>) -> Result<Option<String>, Error> {
             return Err(Error::Sql(t.off));
         }
         p.pos += 1;
-        return Ok(Some(span_text(p.b, t)));
+        return Ok(Some(span_text(p.b, t).into()));
     }
     if explicit {
         return Err(Error::Sql(t.off));

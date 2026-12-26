@@ -1856,6 +1856,7 @@ fn outcome_ran_reports_whether_a_statement_executed_on_database_exec_and_script_
     {
         let _fs = MemRoot::new();
         let _layer_1 = provide(&STDIO, Capture::provide());
+        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
 
         service(&STDIO).clear();
         for &s in [

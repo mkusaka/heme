@@ -140,7 +140,7 @@ pub fn trigger_header(sql: &str, id: ObjectRef, target: ObjectRef) -> Result<Tri
                 if update_of.len() >= 2000 {
                     return Err(Error::ResourceLimit);
                 }
-                update_of.push(span_text(sql.as_bytes(), d.take_name()?));
+                update_of.push(span_text(sql.as_bytes(), d.take_name()?).into());
                 if !d.punct(b',') {
                     break;
                 }
@@ -218,8 +218,8 @@ pub fn trigger_header(sql: &str, id: ObjectRef, target: ObjectRef) -> Result<Tri
         update_of,
         guard,
         body,
-        name,
-        owner,
+        name: name.into(),
+        owner: owner.into(),
         definition,
     })
 }

@@ -4203,6 +4203,7 @@ fn dml_prefix_seeks_untrusted_numeric_single_column_int_index_and_without_rowid_
 }
 
 pub fn check_trim_unique_zero_alloc(ts: &mut TrimSeen) -> Result<(), Error> {
+    let _budget = AllocBudget::new(0);
     trim_seen_check_unique(ts, None)
 }
 

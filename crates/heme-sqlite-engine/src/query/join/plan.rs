@@ -841,9 +841,8 @@ pub fn compile_join_read(p: &Pager, schema: &Schema, mut q: Query) -> Result<Com
         cols.reserve(w as usize);
         for k in 0..w {
             let c = &desc.cols[k as usize];
-            let mut copy_col =
-                result_column(c.name.to_string(), c.affinity, c.coll, cols.len() as u64);
-            copy_col.decl = c.decl.to_string();
+            let mut copy_col = result_column(c.name.clone(), c.affinity, c.coll, cols.len() as u64);
+            copy_col.decl = c.decl.clone();
             copy_col.integer_pk = c.integer_pk;
             copy_col.has_coll = c.has_coll;
             if c.generated_virtual {

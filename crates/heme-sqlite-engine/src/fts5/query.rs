@@ -379,8 +379,8 @@ pub fn fts_reject_unlowered(q: &Query) -> Result<(), Error> {
 
 pub fn fts_describe_rel(ft: &FtsTable) -> Relation {
     let mut rel = relation();
-    let mut id = result_column("rowid".to_string(), Affinity::Integer, Collation::Binary, 0);
-    id.decl = "INTEGER".to_string();
+    let mut id = result_column("rowid".into(), Affinity::Integer, Collation::Binary, 0);
+    id.decl = "INTEGER".into();
     id.visibility = Visibility::Rowid;
     id.has_coll = false;
     rel.cols.push(id);
@@ -389,7 +389,7 @@ pub fn fts_describe_rel(ft: &FtsTable) -> Relation {
     let mut i: u64 = 0;
     while i < ft.cols.len() as u64 {
         let col = result_column(
-            ft.cols[i as usize].to_string(),
+            CompactString::from(&*ft.cols[i as usize]),
             Affinity::None,
             Collation::Binary,
             i + 1,

@@ -115,46 +115,42 @@ byte_lanes! {
     U8x16 M8x16;
 }
 
-/// Eight words for the WAL checksum. `heme_simd` has no sums or products of words, and the
-/// compiler turns these loops into vectors.
+/// Eight words. Sums and products wrap.
 #[derive(Clone, Copy, Debug)]
-pub struct U32x8(pub [u32; 8]);
+pub struct U32x8(heme_simd::U32x8);
 
 impl U32x8 {
     #[inline(always)]
     pub fn splat(v: u32) -> Self {
-        Self([v; 8])
+        Self(heme_simd::U32x8::splat(v))
     }
     #[inline(always)]
     pub fn load_slice(b: &[u32], at: u64) -> Self {
-        Self(*b[at as usize..].first_chunk().expect("load past the end"))
+        Self(heme_simd::U32x8::load(b, at as usize))
     }
     /// Eight little-endian words from the bytes at `at`.
     #[inline(always)]
     pub fn load(b: &[u8], at: u64) -> Self {
-        let b: &[u8; 32] = b[at as usize..].first_chunk().expect("load past the end");
-        Self(std::array::from_fn(|i| {
-            u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
-        }))
+        Self(heme_simd::U32x8::load_bytes(b, at as usize))
     }
     /// The wrapping sum of every lane.
     #[inline(always)]
     pub fn reduce_add(self) -> u32 {
-        self.0.iter().fold(0, |a, &b| a.wrapping_add(b))
+        self.0.reduce_add()
     }
 }
 impl Add for U32x8 {
     type Output = Self;
     #[inline(always)]
     fn add(self, o: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i].wrapping_add(o.0[i])))
+        Self(self.0 + o.0)
     }
 }
 impl Mul for U32x8 {
     type Output = Self;
     #[inline(always)]
     fn mul(self, o: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i].wrapping_mul(o.0[i])))
+        Self(self.0 * o.0)
     }
 }
 
@@ -241,5 +237,23 @@ mod tests {
                 assert_eq!(bytes(v.to_ascii_lower()), each(&|x| x.to_ascii_lowercase()));
             }
         }
+    }
+
+    #[test]
+    fn words_wrap_like_u32() {
+        let bytes: Vec<u8> = (0..80u32).map(|i| (i * 157 + 91) as u8).collect();
+        let word = |at: usize| u32::from_le_bytes(*bytes[at..].first_chunk().unwrap());
+        for at in 0..40 {
+            let (a, b) = (U32x8::load(&bytes, at as u64), U32x8::splat(0x9E37_79B9));
+            let sum = |f: &dyn Fn(u32) -> u32| {
+                let words = (0..8).map(|i| f(word(at + 4 * i)));
+                words.fold(0, u32::wrapping_add)
+            };
+            assert_eq!(a.reduce_add(), sum(&|x| x));
+            assert_eq!((a + b).reduce_add(), sum(&|x| x.wrapping_add(0x9E37_79B9)));
+            assert_eq!((a * b).reduce_add(), sum(&|x| x.wrapping_mul(0x9E37_79B9)));
+        }
+        let words: Vec<u32> = (0..12).map(|i| 1 << (2 * i)).collect();
+        assert_eq!(U32x8::load_slice(&words, 3).reduce_add(), 0x0015_5540);
     }
 }

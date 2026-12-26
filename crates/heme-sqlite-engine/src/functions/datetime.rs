@@ -1177,50 +1177,44 @@ pub fn dt_time_fits_stack(p: DtParts) -> bool {
         && p.milli <= 999
 }
 
-pub fn dt_date_str(ms: i64) -> String {
+pub fn dt_date_str(ms: i64) -> CompactString {
     let p = dt_parts(ms);
     if dt_date_fits_stack(p) {
         let mut buf = [0; 24];
         dt_write_date_4y(&mut buf, p);
-        return bytes_to_str(&buf[..10]).unwrap_or_default();
+        return CompactString::from_utf8(&buf[..10]).unwrap_or_default();
     }
     let mut out = Bytes::with_capacity(16);
     dt_push_date(&mut out, p);
-    String::from_utf8(out)
-        .map_err(|_| Malformed)
-        .unwrap_or_default()
+    CompactString::from_utf8(out).unwrap_or_default()
 }
 
-pub fn dt_time_str(ms: i64, subsec: bool) -> String {
+pub fn dt_time_str(ms: i64, subsec: bool) -> CompactString {
     let p = dt_parts(ms);
     if dt_time_fits_stack(p) {
         let mut buf = [0; 24];
         let len = dt_write_time_at(&mut buf, 0, p, subsec);
-        return bytes_to_str(&buf[..len as usize]).unwrap_or_default();
+        return CompactString::from_utf8(&buf[..len as usize]).unwrap_or_default();
     }
     let mut out = Bytes::with_capacity(16);
     dt_push_time(&mut out, p, subsec);
-    String::from_utf8(out)
-        .map_err(|_| Malformed)
-        .unwrap_or_default()
+    CompactString::from_utf8(out).unwrap_or_default()
 }
 
-pub fn dt_datetime_str(ms: i64, subsec: bool) -> String {
+pub fn dt_datetime_str(ms: i64, subsec: bool) -> CompactString {
     let p = dt_parts(ms);
     if dt_date_fits_stack(p) && dt_time_fits_stack(p) {
         let mut buf = [0; 24];
         dt_write_date_4y(&mut buf, p);
         buf[10] = b' ';
         let len = dt_write_time_at(&mut buf, 11, p, subsec);
-        return bytes_to_str(&buf[..len as usize]).unwrap_or_default();
+        return CompactString::from_utf8(&buf[..len as usize]).unwrap_or_default();
     }
     let mut out = Bytes::with_capacity(24);
     dt_push_date(&mut out, p);
     out.push(b' ');
     dt_push_time(&mut out, p, subsec);
-    String::from_utf8(out)
-        .map_err(|_| Malformed)
-        .unwrap_or_default()
+    CompactString::from_utf8(out).unwrap_or_default()
 }
 
 pub fn dt_computed_date(p: DtParts, tmp: &mut Bytes) -> Result<Val, Error> {
@@ -1261,15 +1255,15 @@ pub fn dt_computed_datetime(p: DtParts, subsec: bool, tmp: &mut Bytes) -> Result
 }
 
 pub fn current_date_text(now_ns: i64) -> String {
-    dt_date_str(dt_div_floor(now_ns, 1_000_000))
+    dt_date_str(dt_div_floor(now_ns, 1_000_000)).into()
 }
 
 pub fn current_time_text(now_ns: i64) -> String {
-    dt_time_str(dt_div_floor(now_ns, 1_000_000), false)
+    dt_time_str(dt_div_floor(now_ns, 1_000_000), false).into()
 }
 
 pub fn current_timestamp_text(now_ns: i64) -> String {
-    dt_datetime_str(dt_div_floor(now_ns, 1_000_000), false)
+    dt_datetime_str(dt_div_floor(now_ns, 1_000_000), false).into()
 }
 
 pub fn dt_weekday_sun(days: i64) -> i64 {

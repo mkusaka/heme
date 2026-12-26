@@ -90,6 +90,8 @@ pub use tree::*;
 pub use value::*;
 pub use write::*;
 
+/// Text that Blood's `str` would keep inside the struct when it is short.
+pub use compact_str::CompactString;
 pub use rt::bytes::*;
 pub use rt::fs::{self, *};
 pub use rt::num::*;

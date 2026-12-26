@@ -561,12 +561,12 @@ pub fn statement_columns(st: &Statement) -> Result<Vec<ColSpec>, Error> {
     live_statement(st)?;
     if matches!(st.plan.body, PreparedBody::Single(_)) {
         let mut col = result_column(
-            st.plan.single_name.to_string(),
+            st.plan.single_name.clone(),
             Affinity::None,
             Collation::Binary,
             0,
         );
-        col.decl = st.plan.single_decl.to_string();
+        col.decl = st.plan.single_decl.clone();
         return Ok(vec![col]);
     }
     let mut cols = Vec::with_capacity(st.plan.columns.len());
@@ -752,13 +752,13 @@ impl Database {
     /// a normal return fails `Error.Transaction` on the trailing `COMMIT`, while
     /// a failing `body` skips the redundant `ROLLBACK`.
     #[inline]
-    pub fn transaction<T>(
+    pub fn transaction<T, E: From<Error>>(
         &mut self,
-        mut body: impl FnMut(&mut Database) -> Result<T, Error>,
-    ) -> Result<T, Error> {
+        mut body: impl FnMut(&mut Database) -> Result<T, E>,
+    ) -> Result<T, E> {
         let _ = self.exec("BEGIN")?;
         let mut committed = false;
-        let result: Result<_, Error> = (|| {
+        let result: Result<T, E> = (|| {
             let value = body(self)?;
             let _ = self.exec("COMMIT")?;
             committed = true;
@@ -777,13 +777,13 @@ impl Database {
     /// commit, rollback-on-exit, error-preservation, and non-nesting rules as
     /// `Database.transaction`.
     #[inline]
-    pub fn transaction_immediate<T>(
+    pub fn transaction_immediate<T, E: From<Error>>(
         &mut self,
-        mut body: impl FnMut(&mut Database) -> Result<T, Error>,
-    ) -> Result<T, Error> {
+        mut body: impl FnMut(&mut Database) -> Result<T, E>,
+    ) -> Result<T, E> {
         let _ = self.exec("BEGIN IMMEDIATE")?;
         let mut committed = false;
-        let result: Result<_, Error> = (|| {
+        let result: Result<T, E> = (|| {
             let value = body(self)?;
             let _ = self.exec("COMMIT")?;
             committed = true;

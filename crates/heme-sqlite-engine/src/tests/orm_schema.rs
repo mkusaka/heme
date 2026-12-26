@@ -1713,8 +1713,8 @@ fn orm_blocker_regressions_introspection_fallbacks_and_views() -> TestResult {
         "0\ta\tINT\t0\t(1)\t0\n1\tc\tINT\t0\t1\t0\n"
     );
     let c1 = ColSpec {
-        name: "a".to_string(),
-        decl: "INT".to_string(),
+        name: "a".into(),
+        decl: "INT".into(),
         affinity: Affinity::Integer,
         coll: Collation::Binary,
         pk: false,
@@ -1733,8 +1733,8 @@ fn orm_blocker_regressions_introspection_fallbacks_and_views() -> TestResult {
         is_json_tvf_val: false,
     };
     let c2 = ColSpec {
-        name: "b".to_string(),
-        decl: "INT".to_string(),
+        name: "b".into(),
+        decl: "INT".into(),
         affinity: Affinity::Integer,
         coll: Collation::Binary,
         pk: false,
