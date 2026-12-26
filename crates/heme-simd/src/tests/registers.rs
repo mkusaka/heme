@@ -52,6 +52,8 @@ fn agree<A: Raw, B: Raw>(mut t: Tape) {
             popcount8();
             add16(&b);
             sub16(&b);
+            mul16(&b);
+            madd16(&b);
             min16(&b);
             max16(&b);
             eq16(&b);

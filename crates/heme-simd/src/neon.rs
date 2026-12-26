@@ -94,6 +94,12 @@ impl Raw for R16 {
         popcount8(a) = vcntq_u8(a);
         add16(a, b) = wide!(vaddq_s16, a, b);
         sub16(a, b) = wide!(vsubq_s16, a, b);
+        mul16(a, b) = wide!(vmulq_s16, a, b);
+        madd16(a, b) = {
+            let (a, b) = (vreinterpretq_s16_u8(a), vreinterpretq_s16_u8(b));
+            let low = vmull_s16(vget_low_s16(a), vget_low_s16(b));
+            vreinterpretq_u8_s32(vpaddq_s32(low, vmull_high_s16(a, b)))
+        };
         min16(a, b) = wide!(vminq_s16, a, b);
         max16(a, b) = wide!(vmaxq_s16, a, b);
         eq16(a, b) = wide_test!(vceqq_s16, a, b);

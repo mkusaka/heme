@@ -84,6 +84,7 @@ impl Raw for R16 {
     lanes16! {
         add16 = i16::wrapping_add;
         sub16 = i16::wrapping_sub;
+        mul16 = i16::wrapping_mul;
         min16 = i16::min;
         max16 = i16::max;
         eq16 = |a, b| -i16::from(a == b);
@@ -100,6 +101,14 @@ impl Raw for R16 {
     }
     fn shr8<const K: i32>(self) -> R16 {
         R16(self.0.map(|b| b >> K))
+    }
+    fn madd16(self, o: R16) -> R16 {
+        let half =
+            |w: u32, i: usize| i32::from(i16::from_ne_bytes(w.to_ne_bytes().as_chunks().0[i]));
+        self.pair32(o, |a, b| {
+            let product = |i| half(a, i) * half(b, i);
+            product(0).wrapping_add(product(1)).cast_unsigned()
+        })
     }
     fn add32(self, o: R16) -> R16 {
         self.pair32(o, u32::wrapping_add)

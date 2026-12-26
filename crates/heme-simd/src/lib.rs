@@ -117,10 +117,12 @@ types! {
     U8: U8x16 U8x32 U8x64 16 32 64;
     /// Signed bytes.
     I8: I8x16 I8x32 I8x64 16 32 64;
-    /// Signed 16-bit lanes. Additions and subtractions wrap.
+    /// Signed 16-bit lanes. Additions, subtractions and products wrap.
     I16: I16x8 I16x16 I16x32 8 16 32;
     /// 32-bit lanes. Additions, subtractions and products wrap.
     U32: U32x4 U32x8 U32x16 4 8 16;
+    /// Signed 32-bit lanes, the result of [`I16::madd`].
+    I32: I32x4 I32x8 I32x16 4 8 16;
     /// The result of a comparison of bytes.
     M8: M8x16 M8x32 M8x64 16 32 64;
     /// The result of a comparison of 16-bit lanes.
@@ -172,6 +174,11 @@ macro_rules! bytes {
     )*};
     (@array $name:ident $x:ident $n:literal $lane:ty) => {
         impl $x {
+            /// Lane `i`. Panics if there is none.
+            #[inline(always)]
+            pub fn lane(self, i: usize) -> $lane {
+                self.to_array()[i]
+            }
             #[inline(always)]
             pub fn from_array(b: [$lane; $n]) -> $x {
                 // SAFETY: the array has as many bytes as the vector.
@@ -609,6 +616,7 @@ macro_rules! words {
 words! {
     I16 M16 i16, splat16 eq16 2: I16x8 8 I16x16 16 I16x32 32;
     U32 M32 u32, splat32 eq32 4: U32x4 4 U32x8 8 U32x16 16;
+    I32 M32 i32, splat_i32 eq32 4: I32x4 4 I32x8 8 I32x16 16;
 }
 
 impl<R: Raw> U32<R> {
@@ -617,6 +625,12 @@ impl<R: Raw> U32<R> {
     #[inline(always)]
     pub fn load_bytes(d: &[u8], at: usize) -> Self {
         U32(load(d, at))
+    }
+    /// Overwrites the bytes at `at`, in the byte order of the target. Panics if they run past the end
+    /// of `d`.
+    #[inline(always)]
+    pub fn store_bytes(self, d: &mut [u8], at: usize) {
+        U8(self.0).store(d, at);
     }
     /// The sum of all lanes. It wraps.
     #[inline(always)]
@@ -670,6 +684,20 @@ impl<R: Raw> Add for I16<R> {
     #[inline(always)]
     fn add(self, o: Self) -> Self {
         I16(self.0.add16(o.0))
+    }
+}
+impl<R: Raw> I16<R> {
+    /// Products of all lanes, added in pairs.
+    #[inline(always)]
+    pub fn madd(self, o: Self) -> I32<R> {
+        I32(self.0.madd16(o.0))
+    }
+}
+impl<R: Raw> Mul for I16<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn mul(self, o: Self) -> Self {
+        I16(self.0.mul16(o.0))
     }
 }
 impl<R: Raw> Sub for I16<R> {

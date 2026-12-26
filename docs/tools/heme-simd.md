@@ -20,7 +20,7 @@ fn newlines(block: &[u8; 64]) -> u64 {
 | Item | Purpose |
 |---|---|
 | `U8x16`, `U8x32`, `U8x64`, `I8x*` | Bytes |
-| `I16x8`, `I16x16`, `I16x32`, `U32x4`, `U32x8`, `U32x16` | Wider lanes |
+| `I16x8`, `I16x16`, `I16x32`, `U32x4`, `U32x8`, `U32x16`, `I32x*` | Wider lanes. `I32` has only what `I16::madd` needs |
 | `M8x*`, `M16x*`, `M32x*` | What a comparison returns: every lane is all ones or all zeros |
 | `U8<R>` and the others with `R: Raw` | The same types for code that is generic over the width |
 | `HAS_SWIZZLE` | Whether the build has a table lookup. Without one, compare with every member of a set instead |
@@ -54,7 +54,7 @@ Blood builds for x86-64-v3 and its programs do not start on older processors. Th
 | `alignr`, `load_tail`, `compress` | the same names | same | `compress` is there for 16 bytes, and as `compress8` for 8 |
 | Code generation of `simd<T, N>` | `raw.rs`, `neon.rs`, `x86.rs`, `scalar.rs` | replaced | `core::arch`. LLVM splits a wide vector for Blood; here `Two` does it |
 
-Not ported because no tool needs them: floating-point and `i32` vectors, conversions, dot products and `madd`, `u16x16`, saturating `i8` and `i16`, `rotate`, `clamp`, and `boolx2` to `boolx8`.
+Not ported because no tool needs them: floating-point vectors, conversions, dot products, `u16x16`, saturating `i8` and `i16`, `rotate`, `clamp`, and `boolx2` to `boolx8`.
 
 Additions: `in_range`, `has`, `high`, `first`, `count`, `to_u8`, `and_not`, `low_nibbles`, `high_nibbles`, `after1`, `after2`, `join` and `low`. Blood's tools spell these out.
 
@@ -69,7 +69,7 @@ RUSTFLAGS="-C target-cpu=x86-64-v3" cargo nextest run -p heme-simd
 
 `avx2_is_used_if_the_build_has_it` fails if the second build falls back to SSE2.
 
-Of the 22 tests in `std/simd_tests.blood`, 9 are in `tests/std_simd.rs` under their own names, without the types that are not ported:
+Of the 22 tests in `std/simd_tests.blood`, 10 are in `tests/std_simd.rs` under their own names, without the types that are not ported:
 
 | Blood | Ported |
 |---|---|
@@ -81,7 +81,7 @@ Of the 22 tests in `std/simd_tests.blood`, 9 are in `tests/std_simd.rs` under th
 | boolx2, boolx4, … masks match exhaustive small masks and wide edges | yes |
 | u8x16, u8x32, and u8x64 usdot and compress … | `compress` only |
 | integer and mask SIMD loads, stores, and lanes trap bounds_check … | yes |
-| dot-product, madd, and compress …; sdot, udot, madd, and widening … | no: no dot products. `compress` is covered above |
+| dot-product, madd, and compress …; sdot, udot, madd, and widening … | `madd` of the first only: no dot products. `compress` is covered above |
 | u32x4/8, i8x16/32/64, … companions cover min, max, sat, wrap, popcount, rotate, and clamp edges | the sums, differences and splats of `u32`. The others are not ported, or are in `registers.rs` |
 | Seven tests of floating-point vectors and conversions | no: no such vectors |
 | typed-slice and byte load/store round-trips … and fused DSP loops | no: floating-point loops |

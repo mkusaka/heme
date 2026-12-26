@@ -199,6 +199,10 @@ fn unaligned_byte_and_typed_slice_simd_loads_and_stores_preserve_untouched_neigh
             let raw = words.map(u32::to_ne_bytes);
             let from = U32x4::load_bytes(raw.as_flattened(), 12);
             assert_eq!(from.to_array(), words[3..7]);
+            let mut to = [fill; 40];
+            U32x8::load(&words, 0).store_bytes(&mut to, 5);
+            assert_eq!(to[5..37], *raw.as_flattened());
+            assert!(to[..5].iter().chain(&to[37..]).all(|b| *b == fill));
             assert!(
                 buf[..at]
                     .iter()
@@ -405,4 +409,30 @@ fn u32x4_8_i8x16_32_64_i16x8_16_and_i32x4_8_16_companions_cover_min_max_sat_wrap
     let sum = a.into_iter().fold(0, u32::wrapping_add);
     assert_eq!(U32x8::from_array(a).reduce_add(), sum);
     assert_eq!(U32x16::splat(0x1000_0001).reduce_add(), 16);
+}
+
+#[test]
+fn dot_product_madd_and_compress_simd_ops_match_wrapping_scalar_references() {
+    seeded(|mut t| {
+        for _ in 0..64 {
+            let (a, b): ([u8; 64], [u8; 64]) = (t.bytes(), t.bytes());
+            let word = |d: &[u8; 64], i: usize| i16::from_le_bytes([d[2 * i], d[2 * i + 1]]);
+            let (x, y): ([i16; 16], [i16; 16]) = (
+                std::array::from_fn(|i| word(&a, i)),
+                std::array::from_fn(|i| word(&b, i)),
+            );
+            let want: [i32; 8] = std::array::from_fn(|i| {
+                let product = |i: usize| i32::from(x[i]) * i32::from(y[i]);
+                product(2 * i).wrapping_add(product(2 * i + 1))
+            });
+            let sums = I16x16::from_array(x).madd(I16x16::from_array(y));
+            assert_eq!(sums.to_array(), want);
+            let half = I16x8::load(&x, 0).madd(I16x8::load(&y, 0));
+            assert_eq!(half.to_array(), want[..4]);
+            assert_eq!(half.lane(3), want[3]);
+            let low = I16x16::from_array(x) * I16x16::from_array(y);
+            assert_eq!(low.lane(9), x[9].wrapping_mul(y[9]));
+            assert_eq!(U8x16::load(&a, 0).lane(15), a[15]);
+        }
+    });
 }

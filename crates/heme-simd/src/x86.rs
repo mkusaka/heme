@@ -92,6 +92,8 @@ impl Raw for R16 {
         };
         add16(a, b) = _mm_add_epi16(a, b);
         sub16(a, b) = _mm_sub_epi16(a, b);
+        mul16(a, b) = _mm_mullo_epi16(a, b);
+        madd16(a, b) = _mm_madd_epi16(a, b);
         min16(a, b) = _mm_min_epi16(a, b);
         max16(a, b) = _mm_max_epi16(a, b);
         eq16(a, b) = _mm_cmpeq_epi16(a, b);
@@ -264,6 +266,8 @@ impl Raw for R32 {
         };
         add16(a, b) = _mm256_add_epi16(a, b);
         sub16(a, b) = _mm256_sub_epi16(a, b);
+        mul16(a, b) = _mm256_mullo_epi16(a, b);
+        madd16(a, b) = _mm256_madd_epi16(a, b);
         min16(a, b) = _mm256_min_epi16(a, b);
         max16(a, b) = _mm256_max_epi16(a, b);
         eq16(a, b) = _mm256_cmpeq_epi16(a, b);

@@ -22,6 +22,10 @@ pub trait Raw: Copy {
     fn splat8(b: u8) -> Self;
     fn splat16(v: i16) -> Self;
     fn splat32(v: u32) -> Self;
+    #[inline(always)]
+    fn splat_i32(v: i32) -> Self {
+        Self::splat32(v.cast_unsigned())
+    }
 
     fn and(self, o: Self) -> Self;
     fn or(self, o: Self) -> Self;
@@ -56,6 +60,10 @@ pub trait Raw: Copy {
 
     fn add16(self, o: Self) -> Self;
     fn sub16(self, o: Self) -> Self;
+    /// The lower 16 bits of every product.
+    fn mul16(self, o: Self) -> Self;
+    /// Products of signed 16-bit lanes, added in pairs to 32-bit lanes.
+    fn madd16(self, o: Self) -> Self;
     /// Signed.
     fn min16(self, o: Self) -> Self;
     /// Signed.
@@ -196,6 +204,8 @@ impl<R: Double> Raw for Two<R> {
         popcount8();
         add16(o);
         sub16(o);
+        mul16(o);
+        madd16(o);
         min16(o);
         max16(o);
         eq16(o);
