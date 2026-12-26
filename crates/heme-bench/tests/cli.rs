@@ -163,7 +163,9 @@ fn hooks_surround_every_launch_and_see_the_child_environment() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     // One parity check, one warmup and two timed runs.
     let log = std::fs::read_to_string(d.path().join("log")).unwrap();
-    assert_eq!(log, "pxrc".repeat(4));
+    // Linux adds an untimed one under ptrace when the child's peak RSS is hidden by our own.
+    let probed = cfg!(target_os = "linux") && log == "pxrc".repeat(5);
+    assert!(probed || log == "pxrc".repeat(4), "{log}");
 }
 
 #[test]

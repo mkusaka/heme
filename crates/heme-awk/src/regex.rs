@@ -51,7 +51,7 @@ fn invalid<T>(msg: &'static str) -> Res<T> {
 
 enum Engine {
     Empty,
-    Literal(memmem::Finder<'static>),
+    Literal(Box<memmem::Finder<'static>>),
     /// One byte of a set, or a run of them. In UTF-8 mode the set is ASCII only.
     Set(Box<[bool; 256]>, bool),
     General(Box<General>),
@@ -193,7 +193,9 @@ impl Regex {
                 return done(Engine::Empty);
             }
             if let Some(lit) = literal(pat, utf8) {
-                return done(Engine::Literal(memmem::Finder::new(&lit).into_owned()));
+                return done(Engine::Literal(Box::new(
+                    memmem::Finder::new(&lit).into_owned(),
+                )));
             }
             if let Some((set, plus)) = byte_set(pat, utf8) {
                 return done(Engine::Set(set, plus));

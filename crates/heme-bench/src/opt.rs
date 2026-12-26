@@ -316,7 +316,7 @@ impl Spec {
                     }
                     continue;
                 }
-                let neg = name.strip_prefix("no-").and_then(&find);
+                let neg = name.strip_prefix("no-").and_then(find);
                 if let Some(i) = neg.filter(|i| self.args[*i].negatable) {
                     match inline {
                         None => hits.push(Hit {
