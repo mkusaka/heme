@@ -64,21 +64,20 @@ fn zero_allocation_helpers_match_scalar_references_and_enforce_allocation_budget
 
     let identity: [u8; 256] = std::array::from_fn(|i| i as u8);
     let upper = identity.map(|b| b.to_ascii_uppercase());
-    // Finding the runs may allocate here: it happens once per `y` command, not per block.
-    assert_eq!(Shift::detect(&identity), None);
+    assert_eq!(budget(|| Shift::detect(&identity)), None);
     let shift = Shift {
         lo: b'a',
         span: 25,
         delta: 224,
     };
-    assert_eq!(Shift::detect(&upper), Some(shift));
+    assert_eq!(budget(|| Shift::detect(&upper)), Some(shift));
     let newline = usize::from(b'\n');
     assert_eq!(budget(|| effective(&identity, b'\n'))[newline], b'\n');
     let mut moved = identity;
     moved[newline] = b'X';
     let fixed = budget(|| effective(&moved, b'\n'));
     assert_eq!(fixed[newline], b'\n');
-    assert_eq!(Shift::detect(&fixed), None);
+    assert_eq!(budget(|| Shift::detect(&fixed)), None);
 
     assert_eq!(find_literal_icase(b"Abc DEF", 0, b"def"), 4);
     assert_eq!(find_literal_icase(b"Abc DEF", 5, b"def"), 8);

@@ -42,10 +42,16 @@ impl Shift {
 
     /// `None` unless exactly one run of bytes moves.
     pub fn detect(lut: &[u8; 256]) -> Option<Self> {
-        match shifts(lut)[..] {
-            [one] => Some(one),
-            _ => None,
-        }
+        let moved = |i: &usize| usize::from(lut[*i]) != *i;
+        let lo = (0..256).find(moved)?;
+        let hi = (0..256).rfind(moved)?;
+        let delta = lut[lo].wrapping_sub(lo as u8);
+        let one_run = (lo..=hi).all(|i| lut[i] == (i as u8).wrapping_add(delta));
+        one_run.then_some(Shift {
+            lo: lo as u8,
+            span: (hi - lo) as u8,
+            delta,
+        })
     }
 }
 

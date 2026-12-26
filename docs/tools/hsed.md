@@ -37,7 +37,7 @@ targets `LC_ALL=C` GNU sed 4.9.
 | `fast/scan/translit_filter.blood` | `fast/translit.rs`, `fast/filter.rs`, `fast/slice.rs` | same; tables (3) |
 | `fast/subst.blood` | `fast/subst.rs` | same |
 | `fast/pipeline.blood` | `fast/pipeline.rs` | same |
-| `std.simd` | `simd.rs` | NEON or SSE2, 64 bytes at a time |
+| `std.simd` | [`heme-simd`](heme-simd.md), `simd.rs` | 64 bytes at a time |
 | `pkg/regex` | `heme-regex` | same |
 | none | `entry.rs` | C entry point that keeps closed standard streams unusable |
 
@@ -49,7 +49,7 @@ targets `LC_ALL=C` GNU sed 4.9.
    `fast_icase_find_from`, but without a separate version for each caller.
 3. A `y` that moves more than one run of bytes looks all of them up in a 256-byte table with NEON.
    Blood does this byte by byte. On x86-64 up to six runs are shifted and the rest goes byte by byte,
-   and class masks test each range, because SSE2 has no byte shuffle.
+   and in a default build class masks test each range, because SSE2 has no byte shuffle.
 
 `sys.rs` is the seam that Blood's effect layers are: test builds send the standard streams, file names and
 the steps of an in-place edit to a fake.
@@ -94,8 +94,6 @@ Parts of these tests that differ:
   to every point, with the last changes to names lost and unsynced text missing.
 - The seeded tests go through 16 fixed seeds with a generator of their own, so the inputs are not the ones
   Blood's runner draws.
-- `fast_detect_shift` may allocate: it runs once per `y`, not per block. The other helpers keep their
-  budget of zero allocations.
 - Left out: a file system that does not know a file's mode (`stat` always does here), and the error for an
   invalid number of a `w` file, which is a plain index into a `Vec` and panics instead.
 
@@ -119,5 +117,6 @@ CPU time and peak memory with `benchmarks/run.py`, ten runs on a loaded Apple M-
 | `filter` | 32.1 ms, 3 MiB | 21.0 ms, 3 MiB |
 | `general-path` | 40.7 ms, 4 MiB | 27.0 ms, 3 MiB |
 
-`regex-captures-general` and `filter` spend their time in the Pike VM of `heme-regex`, as Blood does. An
-earlier version of hsed on `regex-automata` took 188 ms and 7 ms for them.
+`regex-captures-general` and `filter` spend their time in the Pike VM of `heme-regex`, as Blood does.
+Candidate for later work: at commit `8a8676a`, on `regex-automata`, hsed took 188 ms and 7.4 ms of CPU for
+them (release build, same log and machine under load, least user plus system time of seven runs).
