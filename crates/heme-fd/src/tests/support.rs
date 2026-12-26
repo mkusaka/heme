@@ -41,8 +41,14 @@ impl Drop for TempTree {
 
 /// An empty directory without links in its path. It lives as long as the test.
 pub(super) fn fresh(name: &str) -> String {
+    // Digits only: tests look for short names such as "up" in printed paths, and random letters
+    // would sometimes contain them.
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let time = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
     let dir = tempfile::Builder::new()
-        .prefix(&format!("{name}-"))
+        .prefix(&format!("{name}-{}-{count}-{time}", std::process::id()))
+        .rand_bytes(0)
         .tempdir_in("/tmp")
         .unwrap();
     let path = std::fs::canonicalize(dir.path()).unwrap();
