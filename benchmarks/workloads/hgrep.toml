@@ -1,0 +1,49 @@
+# One 100 MB log for single-file searches and 20k small files for the walk.
+setup = """
+python3 -I - <<'PY'
+import os
+words = "request timeout server client error warning handler session cache buffer stream packet".split()
+seed = 1
+def step():
+    global seed
+    seed = seed * 48271 % 2147483647
+    return seed
+block = "".join(
+    f"{i:06d} {words[step() % 12]} {words[step() % 12]} id={step():x} {'needle' if step() % 500 == 0 else 'plain'} caf\u00e9\\n"
+    for i in range(50000))
+with open("big.log", "w") as h:
+    h.write(block * (100_000_000 // len(block.encode())))
+for a in range(20):
+    for b in range(50):
+        d = f"tree/m{a}/p{b}"
+        os.makedirs(d)
+        for f in range(20):
+            with open(f"{d}/f{f}.{('rs', 'txt', 'o', 'md')[f % 4]}", "w") as h:
+                at = step() % 40000
+                h.write(block[at:at + 4000])
+os.mkdir("tree/.git")
+with open("tree/.gitignore", "w") as h:
+    h.write("*.o\\n/m3/\\n")
+PY
+"""
+
+[[workload]]
+name = "literal-large-file"
+args = ["-n", "needle", "big.log"]
+original = ["rg", "-n", "needle", "big.log"]
+
+[[workload]]
+name = "regex-large-file"
+args = ["-c", "(error|warning) \\w+ id=[0-9a-f]*ff\\b", "big.log"]
+original = ["rg", "-c", "(error|warning) \\w+ id=[0-9a-f]*ff\\b", "big.log"]
+
+[[workload]]
+name = "walk-literal"
+args = ["needle", "tree"]
+original = ["rg", "needle", "tree"]
+compare = "sort"
+
+[[workload]]
+name = "walk-ignore-case-sorted"
+args = ["-i", "-n", "--sort", "path", "TIMEOUT handler", "tree"]
+original = ["rg", "-i", "-n", "--sort", "path", "TIMEOUT handler", "tree"]
