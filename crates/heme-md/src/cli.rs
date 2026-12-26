@@ -1,5 +1,5 @@
 //! Command line of `bmd`, with the wording of Blood's `std.cli`.
-use crate::Flavor;
+use heme_md::Flavor;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 

@@ -9,19 +9,58 @@ pub struct Cluster {
 }
 
 /// Scalar at `at` and the offset after it. A malformed byte reads as U+FFFD.
+#[inline]
 pub fn decode(s: &[u8], at: usize) -> (u32, usize) {
-    let b0 = s[at];
-    let len = match b0 {
-        0..=0x7f => return (b0 as u32, at + 1),
-        0xc2..=0xdf => 2,
-        0xe0..=0xef => 3,
-        0xf0..=0xf4 => 4,
-        _ => return (0xfffd, at + 1),
-    };
-    match s.get(at..at + len).map(std::str::from_utf8) {
-        Some(Ok(t)) => (t.chars().next().map_or(0xfffd, |c| c as u32), at + len),
+    let low = |b: u8| u32::from(b & 0x3f);
+    match s[at..] {
+        [a @ 0..=0x7f, ..] => (u32::from(a), at + 1),
+        [a @ 0xc2..=0xdf, b @ 0x80..=0xbf, ..] => (u32::from(a & 0x1f) << 6 | low(b), at + 2),
+        [a @ 0xe0..=0xef, b @ 0x80..=0xbf, c @ 0x80..=0xbf, ..]
+            if (a != 0xe0 || b >= 0xa0) && (a != 0xed || b < 0xa0) =>
+        {
+            let cp = u32::from(a & 0xf) << 12 | low(b) << 6 | low(c);
+            (cp, at + 3)
+        }
+        [
+            a @ 0xf0..=0xf4,
+            b @ 0x80..=0xbf,
+            c @ 0x80..=0xbf,
+            d @ 0x80..=0xbf,
+            ..,
+        ] if (a != 0xf0 || b >= 0x90) && (a != 0xf4 || b < 0x90) => {
+            let cp = u32::from(a & 7) << 18 | low(b) << 12 | low(c) << 6 | low(d);
+            (cp, at + 4)
+        }
         _ => (0xfffd, at + 1),
     }
+}
+
+/// `decode` for text the parser looks at: a malformed sequence is read by its lead byte and up to
+/// three continuation bytes, never past the first byte that is not one.
+#[inline]
+pub fn scalar(s: &[u8], at: usize) -> (u32, usize) {
+    let tail = |i: usize| s.get(i).filter(|b| **b & 0xc0 == 0x80);
+    if let 0xe0..0xf0 = s[at]
+        && let (Some(b), Some(c), None) = (tail(at + 1), tail(at + 2), tail(at + 3))
+    {
+        let low = |b: u8| u32::from(b & 0x3f);
+        return (
+            u32::from(s[at] & 0xf) << 12 | low(*b) << 6 | low(*c),
+            at + 3,
+        );
+    }
+    let mask = match s[at] {
+        ..0xe0 => 0x1f,
+        0xe0..0xf0 => 0xf,
+        _ => 7,
+    };
+    let mut cp = u32::from(s[at] & mask);
+    let mut i = at + 1;
+    while i < s.len() && i - at < 4 && s[i] & 0xc0 == 0x80 {
+        cp = cp << 6 | u32::from(s[i] & 0x3f);
+        i += 1;
+    }
+    (cp, i)
 }
 
 fn record(c: u32) -> u8 {
@@ -121,20 +160,45 @@ pub fn push_fold(out: &mut Vec<u8>, cp: u32) {
 
 /// Class of a delimiter run's neighbour, reduced to one representative byte (space, symbol or
 /// letter) when it is not ASCII. `at` may be any byte of the neighbouring scalar.
+#[inline(always)]
 pub fn flank_byte(s: &[u8], at: usize) -> u8 {
     if s[at] < 128 {
-        return s[at];
+        s[at]
+    } else {
+        flank_scalar(s, at)
     }
+}
+
+fn flank_scalar(s: &[u8], at: usize) -> u8 {
     let mut i = at;
     while i > 0 && s[i] & 0xc0 == 0x80 {
         i -= 1;
     }
-    let (cp, _) = decode(s, i);
+    let (cp, _) = scalar(s, i);
+    // The common letters first.
+    if matches!(
+        cp,
+        0x4e00..=0xa48f
+            | 0xc0..=0xd6
+            | 0xd8..=0xf6
+            | 0xf8..=0x2c1
+            | 0x3040..=0x309a
+            | 0x30a1..=0x30fa
+            | 0x388..=0x3f5
+            | 0x3f7..=0x481
+            | 0x483..=0x559
+            | 0xabec..=0xfb28
+    ) {
+        return b'a';
+    }
     if matches!(
         cp,
         0xa0 | 0x1680 | 0x2000..=0x200a | 0x202f | 0x205f | 0x3000
     ) {
         return b' ';
+    }
+    if matches!(cp, 0xab | 0xbb | 0x2010..=0x2027 | 0x3001..=0x3004 | 0x3008..=0x3020) {
+        return b'!';
     }
     let k = SYMBOL_RANGES.partition_point(|r| r.1 < cp);
     if SYMBOL_RANGES.get(k).is_some_and(|r| r.0 <= cp) {
@@ -165,6 +229,24 @@ mod tests {
         assert_eq!(width("👩‍👩‍👧"), [(18, 2)]);
         assert_eq!(width("🇯🇵🇺🇸"), [(8, 2), (8, 2)]);
         assert_eq!(width("❤\u{fe0f}"), [(6, 2)]);
+    }
+
+    #[test]
+    fn decoding_agrees_with_std() {
+        for c in (0..=0x10ffff).filter_map(char::from_u32) {
+            let mut buf = [0; 4];
+            let s = c.encode_utf8(&mut buf).as_bytes();
+            assert_eq!(decode(s, 0), (c as u32, s.len()));
+        }
+        for s in [
+            &b"\xc3"[..],
+            b"\xe0\x9f\xbf",
+            b"\xed\xa0\x80",
+            b"\xf4\x90\x80\x80",
+            b"\x80",
+        ] {
+            assert_eq!(decode(s, 0), (0xfffd, 1));
+        }
     }
 
     #[test]

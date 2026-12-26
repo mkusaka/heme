@@ -1,12 +1,14 @@
 //! Inline structure: one lexical pass over the text produces tokens, then a pass over the
 //! delimiter runs resolves emphasis inside each link's scope.
 use crate::Flavor;
-use crate::autolink::{self, Auto, AutoKind};
+use crate::autolink::{self, Auto, AutoKind, bare_next, bare_next_from};
 use crate::bytes::*;
 use crate::entity;
 use crate::raw::{self, RawScan};
 use crate::reference::{Origin, RefBook, Target, inline_target};
+use crate::simd::{V16, load32, tz};
 use crate::unicode::flank_byte;
+use crate::url;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,9 +25,13 @@ pub enum Tok {
     TextPool(usize, usize),
     Code(usize, usize),
     Html(usize, usize),
-    Auto(Auto),
+    // One variant per kind keeps a token at 24 bytes.
+    AutoUri(usize, usize),
     /// An angle URI whose character references were decoded.
-    AutoPool(usize, usize),
+    AutoUriPool(usize, usize),
+    AutoEmail(usize, usize),
+    AutoAddress(usize, usize),
+    AutoWww(usize, usize),
     Open(usize),
     Close(usize),
     Break {
@@ -34,9 +40,45 @@ pub enum Tok {
     Delim(usize),
 }
 
-const NONE: usize = usize::MAX;
+impl Tok {
+    fn auto(a: Auto) -> Tok {
+        let (st, en) = (a.st, a.en());
+        match a.kind() {
+            AutoKind::Uri => Tok::AutoUri(st, en),
+            AutoKind::Email => Tok::AutoEmail(st, en),
+            AutoKind::Address => Tok::AutoAddress(st, en),
+            AutoKind::Www => Tok::AutoWww(st, en),
+        }
+    }
+}
 
-/// A linked list of tags; most runs carry at most one.
+const NONE: usize = usize::MAX;
+/// Heads of one-tag lists, so that a run paired once never touches `Inline::tags`.
+const ONE_EM: usize = usize::MAX - 3;
+const ONE_STRONG: usize = usize::MAX - 2;
+const ONE_DEL: usize = usize::MAX - 1;
+
+#[inline(always)]
+fn one(tag: Tag) -> usize {
+    match tag {
+        Tag::Em => ONE_EM,
+        Tag::Strong => ONE_STRONG,
+        Tag::Del => ONE_DEL,
+    }
+}
+
+/// The tag of a one-tag list head.
+#[inline(always)]
+fn single(head: usize) -> Option<Tag> {
+    match head {
+        ONE_EM => Some(Tag::Em),
+        ONE_STRONG => Some(Tag::Strong),
+        ONE_DEL => Some(Tag::Del),
+        _ => None,
+    }
+}
+
+/// Node of a longer tag list.
 #[derive(Clone, Copy)]
 struct TagNode {
     tag: Tag,
@@ -77,13 +119,14 @@ enum TextRun {
     Pool(usize, usize),
 }
 
-/// Finds the closer of a backtick run. The first miss builds a table for the whole text, so
+/// Finds the closer of a backtick run. The first miss arms a table for the whole text, so
 /// unmatched runs stay linear.
 #[derive(Default)]
-pub struct TickScan {
-    missed: bool,
-    table: HashMap<usize, usize>,
-    built: bool,
+pub enum TickScan {
+    #[default]
+    Direct,
+    Missed,
+    Built(Vec<usize>),
 }
 
 pub fn find_tick_run(s: &[u8], from: usize, want: usize) -> Option<usize> {
@@ -99,53 +142,66 @@ pub fn find_tick_run(s: &[u8], from: usize, want: usize) -> Option<usize> {
 }
 
 impl TickScan {
+    #[inline]
     pub fn closer(&mut self, s: &[u8], at: usize, n: usize) -> Option<usize> {
-        if !self.missed {
+        if let TickScan::Direct = self {
             let hit = find_tick_run(s, at + n, n);
-            self.missed = hit.is_none();
+            if hit.is_none() {
+                *self = TickScan::Missed;
+            }
             return hit;
         }
-        if !self.built {
-            self.built = true;
-            self.build(s);
+        if let TickScan::Missed = self {
+            *self = TickScan::Built(tick_table(s));
         }
-        self.table.get(&at).copied()
-    }
-
-    fn build(&mut self, s: &[u8]) {
-        let mut last: HashMap<usize, usize> = HashMap::new();
-        let mut i = s.len();
-        while let Some(k) = memchr::memrchr(b'`', &s[..i]) {
-            let end = k + 1;
-            i = k;
-            while i > 0 && s[i - 1] == b'`' {
-                i -= 1;
-            }
-            let len = end - i;
-            if let Some(found) = last.get(&len) {
-                self.table.insert(i, *found);
-            }
-            // A backslash can take the first tick of an opener, never of a closer.
-            if len > 1
-                && i > 0
-                && s[i - 1] == b'\\'
-                && let Some(found) = last.get(&(len - 1))
-            {
-                self.table.insert(i + 1, *found);
-            }
-            last.insert(len, i);
+        match self {
+            TickScan::Built(table) => table.get(at).copied().filter(|v| *v != NONE),
+            _ => None,
         }
     }
 }
 
+/// For each run of backticks, the next run of the same length.
+#[cold]
+fn tick_table(s: &[u8]) -> Vec<usize> {
+    let mut next = vec![NONE; s.len()];
+    let mut last: HashMap<usize, usize> = HashMap::new();
+    let mut i = s.len();
+    while i > 0 {
+        if s[i - 1] != b'`' {
+            i -= 1;
+            continue;
+        }
+        let end = i;
+        while i > 0 && s[i - 1] == b'`' {
+            i -= 1;
+        }
+        let len = end - i;
+        if let Some(found) = last.get(&len) {
+            next[i] = *found;
+        }
+        // A backslash can take the first tick of an opener, never of a closer.
+        if len > 1
+            && i > 0
+            && s[i - 1] == b'\\'
+            && let Some(found) = last.get(&(len - 1))
+        {
+            next[i + 1] = *found;
+        }
+        last.insert(len, i);
+    }
+    next
+}
+
 /// Openers available to a closer. Besides the global order there is one stack per class:
 /// `*` and `_` by (length mod 3, can close), which makes the rule of three an O(1) lookup, and
-/// `~` by length.
+/// `~` by length. `live` has a bit for each class that is not empty.
 #[derive(Default)]
 struct OpenerStack {
     all: Vec<usize>,
     floors: Vec<usize>,
     class: [Vec<usize>; 12],
+    live: u32,
 }
 
 const M0: usize = 0;
@@ -153,34 +209,50 @@ const M1_OPEN: usize = 1;
 const M1_BOTH: usize = 2;
 const M2_OPEN: usize = 3;
 const M2_BOTH: usize = 4;
+const TILDE: usize = 10;
 
 impl OpenerStack {
     fn clear(&mut self) {
-        self.all.clear();
-        self.floors.clear();
-        self.class.iter_mut().for_each(Vec::clear);
+        if !self.all.is_empty() || !self.floors.is_empty() {
+            self.floors.clear();
+            self.cut(0);
+        }
     }
 
+    #[inline]
     fn push(&mut self, d: &Delim, slot: usize) {
         let base = if d.ch == b'_' { 5 } else { 0 };
-        let class = match (d.ch, d.orig_len % 3, d.can_close) {
-            (b'~', ..) => 10 + usize::from(d.orig_len != 1),
-            (_, 0, _) => base + M0,
-            (_, 1, false) => base + M1_OPEN,
-            (_, 1, true) => base + M1_BOTH,
-            (_, _, false) => base + M2_OPEN,
-            (_, _, true) => base + M2_BOTH,
+        let class = if d.ch == b'~' {
+            TILDE + usize::from(d.orig_len != 1)
+        } else {
+            match (d.orig_len % 3, d.can_close) {
+                (0, _) => base + M0,
+                (1, false) => base + M1_OPEN,
+                (1, true) => base + M1_BOTH,
+                (_, false) => base + M2_OPEN,
+                (_, true) => base + M2_BOTH,
+            }
         };
         self.class[class].push(self.all.len());
+        self.live |= 1 << class;
         self.all.push(slot);
     }
 
+    #[inline]
     fn find(&self, d: &Delim) -> Option<usize> {
-        let top = |c: usize| self.class[c].last().copied();
+        let top = |c: usize| {
+            if self.live >> c & 1 == 0 {
+                return None;
+            }
+            self.class[c].last().copied()
+        };
         if d.ch == b'~' {
-            return top(10 + usize::from(d.orig_len != 1));
+            return top(TILDE + usize::from(d.orig_len != 1));
         }
         let base = if d.ch == b'_' { 5 } else { 0 };
+        if self.live >> base & 31 == 0 {
+            return None;
+        }
         let rem = d.orig_len % 3;
         let mut best = top(base + M0);
         if rem != 2 {
@@ -198,14 +270,25 @@ impl OpenerStack {
         best
     }
 
+    #[inline]
     fn cut(&mut self, len: usize) {
-        if self.all.len() <= len {
-            return;
+        if self.all.len() > len {
+            self.cut_classes(len);
         }
+    }
+
+    fn cut_classes(&mut self, len: usize) {
         self.all.truncate(len);
-        for v in &mut self.class {
+        let mut live = self.live;
+        while live != 0 {
+            let c = tz(live);
+            live &= live - 1;
+            let v = &mut self.class[c];
             while v.last().is_some_and(|i| *i >= len) {
                 v.pop();
+            }
+            if v.is_empty() {
+                self.live &= !(1 << c);
             }
         }
     }
@@ -224,11 +307,13 @@ pub struct Inline {
     openers: OpenerStack,
 }
 
+#[inline(always)]
 pub fn is_punct(b: u8) -> bool {
     b.is_ascii_punctuation()
 }
 
 /// (can open, can close) for the run `s[i..i + n]`.
+#[inline(always)]
 pub fn run_flanks(s: &[u8], i: usize, n: usize) -> (bool, bool) {
     let prev = if i > 0 { flank_byte(s, i - 1) } else { b' ' };
     let next = if i + n < s.len() {
@@ -249,6 +334,7 @@ pub fn run_flanks(s: &[u8], i: usize, n: usize) -> (bool, bool) {
 }
 
 /// Content of a code span without the one space or line feed stripped from each side.
+#[inline(always)]
 pub fn code_span(raw: &[u8]) -> &[u8] {
     let pad = |b: &u8| *b == b' ' || *b == b'\n';
     match raw {
@@ -258,22 +344,26 @@ pub fn code_span(raw: &[u8]) -> &[u8] {
 }
 
 /// The scanner stops at another `<`, so a run of unmatched openers stays linear.
-fn angle_at(s: &[u8], at: usize, flavor: Flavor) -> Option<Auto> {
+#[inline]
+fn angle_at(s: &[u8], at: usize, flavor: Flavor) -> Auto {
     let st = at + 1;
-    let en = st + memchr::memchr2(b'<', b'>', &s[st..])?;
-    if s[en] != b'>' {
-        return None;
-    }
+    let en = match memchr::memchr2(b'<', b'>', &s[st..]) {
+        Some(k) if s[st + k] == b'>' => st + k,
+        _ => return Auto::NONE,
+    };
     let u = &s[st..en];
-    let kind = autolink::angle_kind(u)?;
+    let Some(kind) = autolink::angle_kind(u) else {
+        return Auto::NONE;
+    };
     if flavor == Flavor::Document
+        && kind == AutoKind::Uri
         && [&b"https://"[..], b"http://", b"mailto:"]
             .iter()
             .any(|p| u.eq_ignore_ascii_case(p))
     {
-        return None;
+        return Auto::NONE;
     }
-    Some(Auto { kind, st, en })
+    Auto::new(kind, st, en)
 }
 
 impl Inline {
@@ -291,9 +381,25 @@ impl Inline {
         }
     }
 
+    /// Forgets the document's definitions, keeping scratch buffers.
+    pub fn reset(&mut self) {
+        self.refs.reset();
+        self.brackets.clear();
+        self.links.clear();
+        self.toks.clear();
+        self.delims.clear();
+        self.tags.clear();
+        self.openers.clear();
+        self.pool.clear();
+    }
+
     fn list(&self, head: usize) -> impl Iterator<Item = Tag> + '_ {
+        let mut one = single(head);
         let mut i = head;
         std::iter::from_fn(move || {
+            if let Some(tag) = one.take() {
+                return Some(tag);
+            }
             let node = self.tags.get(i)?;
             i = node.next;
             Some(node.tag)
@@ -318,43 +424,46 @@ impl Inline {
         }
     }
 
+    #[inline]
     pub fn dest<'a>(&'a self, s: &'a [u8], t: &Target) -> &'a [u8] {
         &self.target_bytes(s, t.origin)[t.dest.clone()]
     }
 
     /// Tokenizes `s`. Returns false, leaving no tokens, if it is plain text.
     pub fn parse(&mut self, s: &[u8]) -> bool {
-        let bare = self.first_bare(s);
-        let first = find_special(s, 0, bare.map_or(s.len(), |a| a.st));
+        let bare = if self.flavor == Flavor::Gfm {
+            bare_next(s, 0)
+        } else {
+            Auto::NONE
+        };
+        let first = find_special(s, 0, bare.st.min(s.len()));
         if first == s.len() {
             return false;
         }
-        self.parse_rest(s, 0, first, bare);
+        self.parse_rest(s, 0, first, bare, None);
         true
     }
 
-    pub fn first_bare(&self, s: &[u8]) -> Option<Auto> {
-        (self.flavor == Flavor::Gfm)
-            .then(|| autolink::bare_next(s, 0))
-            .flatten()
-    }
-
+    #[inline(always)]
     fn push_src(&mut self, run: &mut TextRun, s: &[u8], st: usize, en: usize) {
         if st >= en {
             return;
         }
-        *run = match *run {
-            TextRun::Empty => TextRun::Src(st, en),
-            TextRun::Src(a, b) if b == st => TextRun::Src(a, en),
-            _ => {
-                let a = self.open_pool(run, s);
-                self.pool.extend_from_slice(&s[st..en]);
-                TextRun::Pool(a, self.pool.len())
-            }
-        };
+        match *run {
+            TextRun::Empty => *run = TextRun::Src(st, en),
+            TextRun::Src(a, b) if b == st => *run = TextRun::Src(a, en),
+            _ => self.push_pool(run, s, st, en),
+        }
+    }
+
+    fn push_pool(&mut self, run: &mut TextRun, s: &[u8], st: usize, en: usize) {
+        let a = self.open_pool(run, s);
+        self.pool.extend_from_slice(&s[st..en]);
+        *run = TextRun::Pool(a, self.pool.len());
     }
 
     /// Moves the pending run into the pool and returns where it starts there.
+    #[inline]
     fn open_pool(&mut self, run: &TextRun, s: &[u8]) -> usize {
         let end = self.pool.len();
         match *run {
@@ -365,57 +474,98 @@ impl Inline {
         end
     }
 
+    #[inline(always)]
     fn flush(&mut self, run: &mut TextRun) {
         match std::mem::replace(run, TextRun::Empty) {
-            TextRun::Src(a, b) if b > a => self.toks.push(Tok::Text(a, b)),
-            TextRun::Pool(a, b) if b > a => self.toks.push(Tok::TextPool(a, b)),
-            _ => {}
+            TextRun::Empty => {}
+            TextRun::Src(a, b) => {
+                if b > a {
+                    self.toks.push(Tok::Text(a, b));
+                }
+            }
+            TextRun::Pool(a, b) => {
+                if b > a {
+                    self.toks.push(Tok::TextPool(a, b));
+                }
+            }
         }
     }
 
     /// Tokenizes `s[from..]`, whose first special byte is at `first`. The whole text is needed
-    /// because flanking still looks at the byte before `from`.
-    pub fn parse_rest(&mut self, s: &[u8], from: usize, first: usize, bare: Option<Auto>) {
+    /// because flanking still looks at the byte before `from`. The next bare autolink is either
+    /// known as `bare`, or not looked at yet beyond its first candidate at `probe`.
+    pub fn parse_rest(
+        &mut self,
+        s: &[u8],
+        from: usize,
+        first: usize,
+        bare: Auto,
+        probe: Option<usize>,
+    ) {
         let n = s.len();
-        let gfm = self.flavor == Flavor::Gfm;
         let mut bare = bare;
+        // `n` stands for "no unresolved candidate".
+        let mut probe = probe.unwrap_or(n);
+        let mut probe_from = from;
+        let mut stop = if probe < n {
+            autolink::min_start(s, from, probe)
+        } else {
+            bare.st.min(n)
+        };
         self.toks.clear();
         self.delims.clear();
         self.tags.clear();
         self.pool.clear();
         self.brackets.clear();
         self.links.clear();
-        let mut ticks = TickScan::default();
+        if n >= 64 {
+            self.toks.reserve((n >> 3).min(64));
+        }
+        let mut ticks = TickScan::Direct;
         let mut raw = RawScan::new();
+        let mut cursor = SpecialCursor::default();
         let mut last_link = 0;
         let mut paren = 0;
         let mut run = TextRun::Empty;
         self.push_src(&mut run, s, from, first);
         let mut i = first;
         while i < n {
-            if gfm && bare.is_some_and(|a| a.st < i) {
-                bare = autolink::bare_next(s, i);
+            if stop < i {
+                if probe < n && probe >= i {
+                    probe_from = i;
+                    stop = autolink::min_start(s, i, probe);
+                } else {
+                    probe = n;
+                    bare = bare_next(s, i);
+                    stop = bare.st.min(n);
+                }
             }
-            let stop = bare.map_or(n, |a| a.st);
-            let hit = if i == first {
-                i
-            } else {
-                find_special(s, i, stop)
-            };
-            self.push_src(&mut run, s, i, hit);
-            i = hit;
+            if i != first {
+                let hit = cursor.next(s, i, stop);
+                self.push_src(&mut run, s, i, hit);
+                i = hit;
+            }
             if i >= n {
                 break;
             }
-            if let Some(a) = bare.filter(|a| a.st == i) {
+            if i == stop && probe < n {
+                bare = bare_next_from(s, probe_from, probe);
+                probe = n;
+                stop = bare.st.min(n);
+                if i != stop {
+                    continue;
+                }
+            }
+            if i == stop && bare.is_some() {
                 // A bare URL inside a label cannot swallow the closing bracket.
                 if self.brackets.is_empty() {
-                    let a = autolink::bare_finish(s, a);
+                    let a = autolink::bare_finish(s, bare);
                     self.flush(&mut run);
-                    self.toks.push(Tok::Auto(a));
-                    i = a.en;
+                    self.toks.push(Tok::auto(a));
+                    i = a.en();
                 } else {
-                    bare = autolink::bare_next(s, a.en);
+                    bare = bare_next(s, bare.en());
+                    stop = bare.st.min(n);
                 }
                 continue;
             }
@@ -479,7 +629,7 @@ impl Inline {
                 }
                 b'[' | b'!' if b == b'[' || s.get(i + 1) == Some(&b'[') => {
                     // Without definitions no opener after the last ')' can matter.
-                    if i >= paren && bare.is_none() && self.refs.is_empty() {
+                    if i >= paren && probe >= n && !bare.is_some() && self.refs.is_empty() {
                         paren = find(s, i, n, b')');
                     }
                     if paren == n {
@@ -505,13 +655,16 @@ impl Inline {
                         i = next;
                         continue;
                     }
+                    // The `&` and the plain text after it stay one run.
+                    literal = cursor.next(s, i + 1, stop) - i;
                 }
                 b'<' => {
-                    if let Some(a) = angle_at(s, i, self.flavor) {
+                    let a = angle_at(s, i, self.flavor);
+                    if a.is_some() {
                         self.flush(&mut run);
                         let tok = self.angle_token(s, a);
                         self.toks.push(tok);
-                        i = a.en + 1;
+                        i = a.en() + 1;
                         continue;
                     }
                     if let Some(end) = raw::inline_end(s, i, &mut raw) {
@@ -540,9 +693,9 @@ impl Inline {
     }
 
     fn angle_token(&mut self, s: &[u8], a: Auto) -> Tok {
-        let raw = &s[a.st..a.en];
-        if a.kind != AutoKind::Uri {
-            return Tok::Auto(a);
+        let raw = &s[a.st..a.en()];
+        if a.kind() != AutoKind::Uri {
+            return Tok::auto(a);
         }
         // Character references are decoded, backslashes are not.
         let start = self.pool.len();
@@ -560,30 +713,39 @@ impl Inline {
             }
         }
         if seg == 0 {
-            return Tok::Auto(a);
+            return Tok::auto(a);
         }
         self.pool.extend_from_slice(&raw[seg..]);
-        Tok::AutoPool(start, self.pool.len())
+        Tok::AutoUriPool(start, self.pool.len())
     }
 
     /// Reserves one literal token per opener, so a failed match needs no rollback.
+    #[inline]
     fn push_brackets(&mut self, s: &[u8], from: usize, prior_link: usize) -> usize {
         let image = s[from] == b'!';
-        let unit: &[u8] = if image { b"![" } else { b"[" };
+        let step = if image { 2 } else { 1 };
         let first = self.toks.len();
+        let mut end = from + step;
+        while end + step <= s.len() && s[end] == s[from] && s[end + step - 1] == b'[' {
+            end += step;
+        }
+        if end > from + step {
+            // Room for the label, its close and the text after it as well.
+            self.toks.reserve((end - from) / step + 3);
+        }
         let mut i = from;
-        while s[i..].starts_with(unit) {
-            self.toks.push(Tok::Text(i, i + unit.len()));
-            i += unit.len();
+        while i < end {
+            self.toks.push(Tok::Text(i, i + step));
+            i += step;
         }
         self.brackets.push(Bracket {
-            at: i - 1,
+            at: end - 1,
             token: self.toks.len() - 1,
             first,
             image,
             prior_link,
         });
-        i
+        end
     }
 
     /// Tries to complete a link or image at `s[at] == ']'` and returns the offset after it.
@@ -606,7 +768,30 @@ impl Inline {
         if !image && open < *last_link {
             return None;
         }
-        let direct = if s.get(at + 1) == Some(&b'(') {
+        let paren = s.get(at + 1) == Some(&b'(');
+        if !image && paren && s.get(at + 2).is_some_and(|b| *b != b'<') {
+            let dest = at + 2;
+            let (end, verbatim) = simple_dest(s, dest);
+            if s.get(end) == Some(&b')') {
+                self.flush(run);
+                *last_link = at;
+                let slot = self.links.len();
+                self.links.push(Link {
+                    image: false,
+                    target: Target {
+                        origin: Origin::Source,
+                        dest: dest..end,
+                        title: None,
+                        safe: url::is_safe(&s[dest..end]),
+                        verbatim,
+                    },
+                });
+                self.toks[token] = Tok::Open(slot);
+                self.toks.push(Tok::Close(slot));
+                return Some(end + 1);
+            }
+        }
+        let direct = if paren {
             inline_target(s, at + 1, &mut self.pool)
         } else {
             None
@@ -643,21 +828,25 @@ impl Inline {
 
     fn resolve_delims(&mut self) {
         self.openers.clear();
+        let mut pending = NONE;
         if self.links.is_empty() {
+            // Without links the runs already are in token order and in one scope.
             for slot in 0..self.delims.len() {
-                self.resolve_delim(slot, 0);
+                self.resolve_delim(slot, 0, &mut pending);
             }
             return;
         }
         let mut floor = 0;
         for i in 0..self.toks.len() {
             match self.toks[i] {
-                Tok::Delim(slot) => self.resolve_delim(slot, floor),
+                Tok::Delim(slot) => self.resolve_delim(slot, floor, &mut pending),
                 Tok::Open(_) => {
+                    self.push_pending(&mut pending);
                     self.openers.floors.push(floor);
                     floor = self.openers.all.len();
                 }
                 Tok::Close(_) => {
+                    self.push_pending(&mut pending);
                     self.openers.cut(floor);
                     floor = self.openers.floors.pop().unwrap_or(0);
                 }
@@ -666,10 +855,29 @@ impl Inline {
         }
     }
 
-    fn resolve_delim(&mut self, slot: usize, floor: usize) {
+    #[inline(always)]
+    fn push_pending(&mut self, pending: &mut usize) {
+        let slot = std::mem::replace(pending, NONE);
+        if slot != NONE {
+            self.openers.push(&self.delims[slot], slot);
+        }
+    }
+
+    /// `pending` is an opener that has not reached the stacks yet: most are closed by the very
+    /// next run of the same length.
+    #[inline(always)]
+    fn resolve_delim(&mut self, slot: usize, floor: usize, pending: &mut usize) {
         let d = self.delims[slot];
+        if *pending != NONE {
+            let o = &self.delims[*pending];
+            if d.can_close && o.ch == d.ch && o.orig_len == d.orig_len {
+                let opener = std::mem::replace(pending, NONE);
+                return self.pair(opener, slot, d.orig_len);
+            }
+            self.push_pending(pending);
+        }
         let min = if d.ch == b'~' && d.orig_len > 1 { 2 } else { 1 };
-        if d.can_close {
+        if d.can_close && self.openers.all.len() > floor {
             while self.delims[slot].literal >= min
                 && let Some(found) = self.openers.find(&d).filter(|f| *f >= floor)
             {
@@ -688,45 +896,147 @@ impl Inline {
                 self.openers.cut(found + kept);
             }
         }
-        if d.can_open && self.delims[slot].literal >= min {
-            self.openers.push(&d, slot);
+        let left = self.delims[slot].literal;
+        if d.can_open && left >= min {
+            if d.orig_len <= 2 && left == d.orig_len {
+                *pending = slot;
+            } else {
+                self.openers.push(&d, slot);
+            }
         }
     }
 
+    #[inline(always)]
     fn pair(&mut self, opener: usize, closer: usize, used: usize) {
         let tag = match (self.delims[closer].ch, used) {
             (b'~', _) => Tag::Del,
             (_, 2) => Tag::Strong,
             _ => Tag::Em,
         };
-        let open = self.tags.len();
-        let close = open + 1;
         let o = &mut self.delims[opener];
         o.literal -= used;
-        self.tags.push(TagNode { tag, next: o.opens });
-        o.opens = open;
-        self.tags.push(TagNode { tag, next: NONE });
+        if o.opens == NONE {
+            o.opens = one(tag);
+        } else {
+            self.prepend_open(opener, tag);
+        }
         let c = &mut self.delims[closer];
         c.literal -= used;
-        let tail = std::mem::replace(&mut c.closes_tail, close);
-        if tail == NONE {
-            c.closes = close;
+        if c.closes == NONE {
+            c.closes = one(tag);
         } else {
-            self.tags[tail].next = close;
+            self.append_close(closer, tag);
         }
+    }
+
+    fn node(&mut self, tag: Tag, next: usize) -> usize {
+        self.tags.push(TagNode { tag, next });
+        self.tags.len() - 1
+    }
+
+    /// Later pairs are the outer ones, so their tag opens first.
+    #[cold]
+    fn prepend_open(&mut self, opener: usize, tag: Tag) {
+        let old = self.delims[opener].opens;
+        let next = match single(old) {
+            Some(first) => self.node(first, NONE),
+            None => old,
+        };
+        self.delims[opener].opens = self.node(tag, next);
+    }
+
+    #[cold]
+    fn append_close(&mut self, closer: usize, tag: Tag) {
+        let last = self.node(tag, NONE);
+        if let Some(first) = single(self.delims[closer].closes) {
+            self.delims[closer].closes = self.node(first, last);
+        } else {
+            let tail = self.delims[closer].closes_tail;
+            self.tags[tail].next = last;
+        }
+        self.delims[closer].closes_tail = last;
     }
 }
 
+/// End of the longest destination at `from` without titles, escapes, references or nested
+/// parentheses, and whether it can be written to an attribute unchanged.
+#[inline]
+fn simple_dest(s: &[u8], from: usize) -> (usize, bool) {
+    let stops = |b: u8| matches!(b, 0..=32 | b'&' | b'(' | b')' | b'\\' | 127..);
+    let mut i = from;
+    let mut verbatim = true;
+    while s.len() - i >= 32 {
+        let v = load32(s, i);
+        let stop = v
+            .map(|v| {
+                // `(` and `)` differ only in their lowest bit.
+                let paren = v.and(V16::splat(0xfe)).eq(V16::splat(b'('));
+                not_ascii(v, 33)
+                    .or(v.eq(V16::splat(b'&')).or(v.eq(V16::splat(b'\\'))))
+                    .or(paren)
+            })
+            .mask();
+        let bad = v.map(url::unsafe_lanes).mask();
+        if stop != 0 {
+            let k = tz(stop);
+            return (i + k, verbatim && bad & ((1 << k) - 1) == 0);
+        }
+        verbatim &= bad == 0;
+        i += 32;
+    }
+    while i < s.len() && !stops(s[i]) {
+        verbatim &= url::is_verbatim(s[i]);
+        i += 1;
+    }
+    (i, verbatim)
+}
+
 /// Drops the blanks before a line feed; two literal spaces make the break hard.
+#[inline]
 fn line_break(run: &mut TextRun, s: &[u8], at: usize) -> bool {
-    let n = s[..at]
-        .iter()
-        .rev()
-        .take_while(|b| is_wide_space(**b) && **b != b'\n')
-        .count();
-    match run {
-        TextRun::Src(_, en) | TextRun::Pool(_, en) => *en = en.saturating_sub(n),
-        TextRun::Empty => {}
+    let mut i = at;
+    while i > 0 && s[i - 1] != b'\n' && is_wide_space(s[i - 1]) {
+        i -= 1;
+    }
+    let n = at - i;
+    if n > 0 {
+        match run {
+            TextRun::Src(_, en) | TextRun::Pool(_, en) => *en = en.saturating_sub(n),
+            TextRun::Empty => {}
+        }
     }
     n >= 2 && s[at - 1] == b' ' && s[at - 2] == b' '
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_stay_small() {
+        assert_eq!(size_of::<Tok>(), 24);
+        assert_eq!(size_of::<Auto>(), 16);
+    }
+
+    #[test]
+    fn simple_destinations() {
+        for pad in 0..70 {
+            let head = "a".repeat(pad);
+            for (rest, end, verbatim) in [
+                (")", 0, true),
+                ("\"b)", 2, false),
+                ("%20;)\"", 4, true),
+                (" x", 0, true),
+                ("(x)", 0, true),
+                ("é)", 0, true),
+                ("", 0, true),
+            ] {
+                let s = format!("{head}{rest}{}", "\"".repeat(pad % 40));
+                let got = simple_dest(s.as_bytes(), 0);
+                if !rest.is_empty() {
+                    assert_eq!(got, (pad + end, verbatim), "{s}");
+                }
+            }
+        }
+    }
 }

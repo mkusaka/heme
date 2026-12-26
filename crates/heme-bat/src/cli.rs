@@ -146,10 +146,10 @@ pub struct Config {
     pub inputs: Vec<InputSpec>,
     pub file_names: Vec<String>,
     pub style: StyleFlags,
-    style_explicit: bool,
+    pub style_explicit: bool,
     pub plain_count: usize,
     /// `-n` was given and no later `-p` undid it. Unlike `--style`, it also numbers a pipe.
-    pub number: bool,
+    pub number_from_cli: bool,
     pub color: When,
     pub decorations: When,
     pub paging: When,
@@ -159,9 +159,9 @@ pub struct Config {
     pub language: Option<String>,
     pub theme: Option<String>,
     pub ranges: Vec<LineRange>,
-    pub highlight: Vec<LineRange>,
+    pub highlight_lines: Vec<LineRange>,
     pub show_all: bool,
-    pub notation: ShowAllNotation,
+    pub show_all_notation: ShowAllNotation,
     pub tabs: usize,
     pub wrap: WrapMode,
     pub terminal_width: Option<usize>,
@@ -595,14 +595,12 @@ fn parse_count(s: &str, label: &str) -> Res<usize> {
     parse_dec(s).ok_or_else(|| format!("{label} expects a number, not {s}"))
 }
 
-/// The variable's value when it is valid UTF-8.
-pub fn env_str(name: &str) -> Option<String> {
-    std::env::var(name).ok()
-}
+/// Looks up an environment variable; one that is not UTF-8 counts as unset.
+pub type Env = dyn Fn(&str) -> Option<String>;
 
 /// A default that is only a default when it has a value.
-fn env_default(name: &str) -> Option<String> {
-    env_str(name).filter(|v| !v.is_empty())
+fn env_default(env: &Env, name: &str) -> Option<String> {
+    env(name).filter(|v| !v.is_empty())
 }
 
 fn parse_when(s: &str) -> When {
@@ -621,7 +619,7 @@ impl Config {
             style: StyleFlags::DEFAULT,
             style_explicit: false,
             plain_count: 0,
-            number: false,
+            number_from_cli: false,
             color: When::Auto,
             decorations: When::Auto,
             paging: When::Auto,
@@ -630,9 +628,9 @@ impl Config {
             language: None,
             theme: None,
             ranges: Vec::new(),
-            highlight: Vec::new(),
+            highlight_lines: Vec::new(),
             show_all: false,
-            notation: ShowAllNotation::Unicode,
+            show_all_notation: ShowAllNotation::Unicode,
             tabs: 0,
             wrap: WrapMode::Auto,
             terminal_width: None,
@@ -647,20 +645,20 @@ impl Config {
 
     /// A style or tab width that the arguments replace is never read from the environment, so a
     /// broken one cannot fail the run.
-    fn apply_env(&mut self, m: &Matches) -> Res<()> {
-        self.theme = env_default("BAT_THEME");
-        self.language = env_default("BAT_LANGUAGE");
+    fn apply_env(&mut self, m: &Matches, env: &Env) -> Res<()> {
+        self.theme = env_default(env, "BAT_THEME");
+        self.language = env_default(env, "BAT_LANGUAGE");
         // An empty pager is an instruction not to page, so it must not fall through.
-        self.pager = env_str("BAT_PAGER").or_else(|| env_str("PAGER"));
+        self.pager = env("BAT_PAGER").or_else(|| env("PAGER"));
         let replaced = m.has(Opt::Number)
             || m.has(Opt::Plain)
             || m.values(Opt::Style).any(|s| !s.starts_with(['+', '-']));
-        if !replaced && let Some(v) = env_default("BAT_STYLE") {
+        if !replaced && let Some(v) = env_default(env, "BAT_STYLE") {
             parse_style(&v, &mut self.style)?;
             self.style_explicit = true;
         }
         if !m.has(Opt::Tabs)
-            && let Some(v) = env_default("BAT_TABS")
+            && let Some(v) = env_default(env, "BAT_TABS")
         {
             self.tabs = parse_tabs(&v, "BAT_TABS")?;
         }
@@ -677,7 +675,7 @@ impl Config {
                         ..StyleFlags::default()
                     };
                     self.style_explicit = true;
-                    self.number = true;
+                    self.number_from_cli = true;
                     self.plain_count = 0;
                     if self.paging == When::Never {
                         self.paging = self.paging_request.unwrap_or(When::Auto);
@@ -687,7 +685,7 @@ impl Config {
                     self.plain_count += 1;
                     self.style = StyleFlags::default();
                     self.style_explicit = true;
-                    self.number = false;
+                    self.number_from_cli = false;
                     if self.plain_count >= 2 {
                         self.paging = When::Never;
                     }
@@ -696,7 +694,7 @@ impl Config {
                     let mut style = self.style;
                     parse_style(v, &mut style)?;
                     // An active -n or -p forces its own style but never suppresses validation.
-                    if !self.number && self.plain_count == 0 {
+                    if !self.number_from_cli && self.plain_count == 0 {
                         self.style = style;
                     }
                     self.style_explicit = true;
@@ -748,8 +746,8 @@ impl Config {
                 (Opt::Color, v) => self.color = parse_when(v),
                 (Opt::Decorations, v) => self.decorations = parse_when(v),
                 (Opt::StripAnsi, v) => self.strip_ansi = parse_when(v),
-                (Opt::Notation, "caret") => self.notation = ShowAllNotation::Caret,
-                (Opt::Notation, _) => self.notation = ShowAllNotation::Unicode,
+                (Opt::Notation, "caret") => self.show_all_notation = ShowAllNotation::Caret,
+                (Opt::Notation, _) => self.show_all_notation = ShowAllNotation::Unicode,
                 (Opt::FileName, v) => self.file_names.push(v.into()),
                 _ => {}
             }
@@ -770,11 +768,11 @@ impl Config {
             self.ranges.push(parse_range(v)?);
         }
         for v in m.values(Opt::HighlightLine) {
-            self.highlight.push(parse_range(v)?);
+            self.highlight_lines.push(parse_range(v)?);
         }
         for (path, literal) in &m.files {
             self.inputs.push(InputSpec {
-                name: display_path(path),
+                path: display_path(path),
                 os_path: (*path).into(),
                 is_stdin: !literal && *path == "-",
             });
@@ -795,7 +793,7 @@ fn display_path(path: &OsStr) -> String {
     out
 }
 
-pub fn parse(args: &[OsString]) -> Res<Action> {
+pub fn parse(args: &[OsString], env: &Env) -> Res<Action> {
     let m = Matcher::run(args)?;
     check_choices(&m)?;
     // The first action wins, even inside a cluster such as `-LV`.
@@ -808,7 +806,7 @@ pub fn parse(args: &[OsString]) -> Res<Action> {
     });
     let mut cfg = Config::new();
     if action.is_none() {
-        cfg.apply_env(&m)?;
+        cfg.apply_env(&m, env)?;
     }
     cfg.apply_ordered(&m)?;
     cfg.apply_options(&m)?;
@@ -817,7 +815,7 @@ pub fn parse(args: &[OsString]) -> Res<Action> {
     }
     if cfg.inputs.is_empty() {
         cfg.inputs.push(InputSpec {
-            name: "-".into(),
+            path: "-".into(),
             os_path: "-".into(),
             is_stdin: true,
         });
@@ -842,10 +840,10 @@ mod tests {
     fn number_and_plain_cancel_each_other_in_order() {
         let run = |a: &[&str]| {
             let args: Vec<OsString> = a.iter().map(Into::into).collect();
-            let Ok(Action::Run(c)) = parse(&args) else {
+            let Ok(Action::Run(c)) = parse(&args, &|_| None) else {
                 panic!("{a:?}")
             };
-            (c.number, c.plain_count, c.paging)
+            (c.number_from_cli, c.plain_count, c.paging)
         };
         assert_eq!(run(&["-ppn"]), (true, 0, When::Auto));
         assert_eq!(run(&["-npp"]), (false, 2, When::Never));

@@ -300,23 +300,24 @@ pub enum ColorDepth {
 #[derive(Clone, Debug)]
 pub struct InputSpec {
     /// The path as printed: invalid UTF-8 bytes are escaped as `\xHH`.
-    pub name: String,
+    pub path: String,
     pub os_path: OsString,
     pub is_stdin: bool,
 }
 
 /// Parameters of rendering one input.
+#[derive(Clone)]
 pub struct RenderOpts<'a> {
     pub lang: Lang,
     pub color_enabled: bool,
     pub color_depth: ColorDepth,
     pub deco_enabled: bool,
     pub style: StyleFlags,
-    pub theme: &'static crate::theme::Theme,
+    pub theme: &'a crate::theme::Theme,
     pub sgr: &'a crate::theme::ThemeSgr,
     pub term_width: usize,
     pub show_all: bool,
-    pub notation: ShowAllNotation,
+    pub show_all_notation: ShowAllNotation,
     pub tabs: usize,
     pub wrap: WrapMode,
     pub squeeze_blank: bool,
@@ -325,7 +326,8 @@ pub struct RenderOpts<'a> {
     pub diff_only: bool,
     pub diff_context: usize,
     pub is_tty: bool,
-    pub first_file: bool,
+    /// How many inputs printed something before this one.
+    pub file_index: usize,
     pub file_size: Option<u64>,
 }
 
@@ -336,4 +338,12 @@ pub fn is_ascii_space(c: char) -> bool {
 pub fn push_num(out: &mut Vec<u8>, n: usize) {
     use std::io::Write;
     write!(out, "{n}").expect("writing to a Vec cannot fail");
+}
+
+/// The terminal as it was at startup.
+#[derive(Clone, Copy, Debug)]
+pub struct TermEnv {
+    pub stdout_tty: bool,
+    pub width: usize,
+    pub color_depth: ColorDepth,
 }

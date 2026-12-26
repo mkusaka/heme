@@ -12,11 +12,47 @@ pub enum AutoKind {
     Www,
 }
 
+/// An optional autolink in two registers: `st == usize::MAX` means none, and the kind sits in the
+/// low two bits beside the end.
 #[derive(Clone, Copy, Debug)]
 pub struct Auto {
-    pub kind: AutoKind,
     pub st: usize,
-    pub en: usize,
+    en_kind: usize,
+}
+
+impl Auto {
+    pub const NONE: Auto = Auto {
+        st: usize::MAX,
+        en_kind: 0,
+    };
+
+    #[inline(always)]
+    pub fn new(kind: AutoKind, st: usize, en: usize) -> Auto {
+        Auto {
+            st,
+            en_kind: en << 2 | kind as usize,
+        }
+    }
+
+    #[inline(always)]
+    pub fn is_some(self) -> bool {
+        self.st != usize::MAX
+    }
+
+    #[inline(always)]
+    pub fn en(self) -> usize {
+        self.en_kind >> 2
+    }
+
+    #[inline(always)]
+    pub fn kind(self) -> AutoKind {
+        match self.en_kind & 3 {
+            0 => AutoKind::Uri,
+            1 => AutoKind::Email,
+            2 => AutoKind::Address,
+            _ => AutoKind::Www,
+        }
+    }
 }
 
 fn angle_uri(s: &[u8]) -> bool {
@@ -54,6 +90,11 @@ pub fn angle_kind(s: &[u8]) -> Option<AutoKind> {
     } else {
         None
     }
+}
+
+/// Whether the text between `<` and `>` is a URI or email autolink.
+pub fn is_angle_autolink(s: &[u8]) -> bool {
+    !s.contains(&b'>') && angle_kind(s).is_some()
 }
 
 fn local_byte(b: u8) -> bool {
@@ -124,7 +165,7 @@ fn has_prefix(s: &[u8], from: usize, st: usize, prefix: &[u8]) -> bool {
         .is_some_and(|rest| !rest.last().is_some_and(u8::is_ascii_alphanumeric))
 }
 
-fn email_at(s: &[u8], mail: usize, from: usize) -> Option<Auto> {
+fn email_at(s: &[u8], mail: usize, from: usize) -> Auto {
     let mut st = mail;
     while st > from && local_byte(s[st - 1]) {
         st -= 1;
@@ -145,11 +186,10 @@ fn email_at(s: &[u8], mail: usize, from: usize) -> Option<Auto> {
         i += 1;
     }
     if st == mail || !dot || i == segment || !s[i - 1].is_ascii_alphanumeric() {
-        return None;
+        return Auto::NONE;
     }
-    let hit = |kind, st, en| Some(Auto { kind, st, en });
     if has_prefix(s, from, st, b"mailto:") {
-        return hit(AutoKind::Address, st - 7, i);
+        return Auto::new(AutoKind::Address, st - 7, i);
     }
     if has_prefix(s, from, st, b"xmpp:") {
         // One resource segment, which can itself look like an address.
@@ -163,57 +203,89 @@ fn email_at(s: &[u8], mail: usize, from: usize) -> Option<Auto> {
                 i += 1;
             }
         }
-        return hit(AutoKind::Address, st - 5, i);
+        return Auto::new(AutoKind::Address, st - 5, i);
     }
-    hit(AutoKind::Email, st, i)
+    Auto::new(AutoKind::Email, st, i)
 }
 
 /// Next bare URL or address at or after `from`, up to the end of its host only: it may turn out
 /// to sit inside a code span or link, and scanning whole paths first would be quadratic.
-pub fn bare_next(s: &[u8], from: usize) -> Option<Auto> {
-    let mut i = from;
+#[inline]
+pub fn bare_next(s: &[u8], from: usize) -> Auto {
+    let probe = find_auto(s, from);
+    if probe == s.len() {
+        return Auto::NONE;
+    }
+    bare_next_from(s, from, probe)
+}
+
+/// `bare_next` when the first candidate at or after `from` is already known.
+pub fn bare_next_from(s: &[u8], from: usize, probe: usize) -> Auto {
+    let mut t = probe;
     let mut skip_www = from;
-    loop {
-        let t = find_auto(s, i);
-        i = t + 1;
-        let (st, host, kind) = match s.get(t)? {
-            b'@' => match email_at(s, t, from) {
-                Some(hit) => return Some(hit),
-                None => continue,
-            },
-            b':' => match url_start(s, from, t) {
-                Some(st) => (st, t + 3, AutoKind::Uri),
-                None => continue,
-            },
-            _ => {
-                if t < skip_www || (t > 0 && !boundary(s[t - 1])) || !s[t..].starts_with(b"www.") {
-                    continue;
+    while t < s.len() {
+        let found = match s[t] {
+            b'@' => {
+                let hit = email_at(s, t, from);
+                if hit.is_some() {
+                    return hit;
                 }
-                (t, t + 4, AutoKind::Www)
+                None
             }
+            b':' => url_start(s, from, t).map(|st| (st, t + 3, AutoKind::Uri)),
+            _ if t >= skip_www && (t == 0 || boundary(s[t - 1])) && s[t..].starts_with(b"www.") => {
+                Some((t, t + 4, AutoKind::Www))
+            }
+            _ => None,
         };
-        let (en, ok) = domain(s, host, kind);
-        if ok {
-            return Some(Auto { kind, st, en });
+        if let Some((st, host, kind)) = found {
+            let (en, ok) = domain(s, host, kind);
+            if ok {
+                return Auto::new(kind, st, en);
+            }
+            skip_www = en;
         }
-        skip_www = en;
+        t = find_auto(s, t + 1);
+    }
+    Auto::NONE
+}
+
+/// Lower bound for the start of whatever the candidate at `probe` turns out to be, so that text
+/// before it can be parsed without resolving the candidate.
+#[inline]
+pub fn min_start(s: &[u8], from: usize, probe: usize) -> usize {
+    match s.get(probe) {
+        None => s.len(),
+        Some(b'w') => {
+            let mut st = probe;
+            while st > from && local_byte(s[st - 1]) {
+                st -= 1;
+            }
+            if st > from && s[st - 1] == b':' {
+                st = if st - from >= 7 { st - 7 } else { from };
+            }
+            st
+        }
+        Some(b':') if probe >= from + 6 => probe - 6,
+        Some(_) => from,
     }
 }
 
 /// Extends a committed bare URL over its path, minus trailing punctuation, unmatched closing
 /// parentheses and an entity-like suffix.
 pub fn bare_finish(s: &[u8], head: Auto) -> Auto {
-    if matches!(head.kind, AutoKind::Email | AutoKind::Address) {
+    if matches!(head.kind(), AutoKind::Email | AutoKind::Address) {
         return head;
     }
     let (mut open, mut close) = (0usize, 0usize);
-    let mut end = head.en;
+    let head_en = head.en();
+    let mut end = head_en;
     while let Some(b) = s.get(end).filter(|b| !is_wide_space(**b) && **b != b'<') {
         open += usize::from(*b == b'(');
         close += usize::from(*b == b')');
         end += 1;
     }
-    while end > head.en {
+    while end > head_en {
         match s[end - 1] {
             b'?' | b'!' | b'.' | b',' | b':' | b'*' | b'_' | b'~' | b'"' | b'\'' => end -= 1,
             b')' if close > open => {
@@ -222,10 +294,10 @@ pub fn bare_finish(s: &[u8], head: Auto) -> Auto {
             }
             b';' => {
                 let mut k = end - 1;
-                while k > head.en && s[k - 1].is_ascii_alphanumeric() {
+                while k > head_en && s[k - 1].is_ascii_alphanumeric() {
                     k -= 1;
                 }
-                if k == head.en || k == end - 1 || s[k - 1] != b'&' {
+                if k == head_en || k == end - 1 || s[k - 1] != b'&' {
                     break;
                 }
                 end = k - 1;
@@ -233,5 +305,5 @@ pub fn bare_finish(s: &[u8], head: Auto) -> Auto {
             _ => break,
         }
     }
-    Auto { en: end, ..head }
+    Auto::new(head.kind(), head.st, end)
 }

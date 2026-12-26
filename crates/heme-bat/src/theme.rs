@@ -14,23 +14,24 @@ pub const ANSI_ONLY: u8 = 8;
 /// RGB with its nearest ANSI-256 code and style flags.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ThemeColor {
-    r: u8,
-    g: u8,
-    b: u8,
-    ansi256: u8,
-    flags: u8,
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub ansi256: u8,
+    pub flags: u8,
 }
 
+#[derive(Clone, Copy)]
 pub struct Theme {
     pub name: &'static str,
-    aliases: &'static str,
+    pub aliases: &'static str,
     pub tokens: [ThemeColor; TOKEN_KIND_COUNT],
     pub gutter: ThemeColor,
     pub highlight_bg: ThemeColor,
     pub git_mod: ThemeColor,
     /// `None` is the gutter color in bold.
-    header_label: Option<ThemeColor>,
-    ansi_only: bool,
+    pub header_label: Option<ThemeColor>,
+    pub ansi_only: bool,
 }
 
 impl Theme {
@@ -464,10 +465,19 @@ pub fn resolve_theme(raw: Option<&str>) -> Option<&'static Theme> {
     let Some(raw) = raw else {
         return Some(&THEMES[0]);
     };
-    let key = raw.trim_matches(is_ascii_space);
+    theme_id(raw.trim_matches(is_ascii_space)).map(|i| &THEMES[i])
+}
+
+/// The index of the theme that `key` names exactly.
+pub fn theme_id(key: &str) -> Option<usize> {
     THEMES
         .iter()
-        .find(|t| key.eq_ignore_ascii_case(t.name) || list_has_ci(t.aliases, key.as_bytes()))
+        .position(|t| key.eq_ignore_ascii_case(t.name) || list_has_ci(t.aliases, key.as_bytes()))
+}
+
+/// The theme names, one per line.
+pub fn format_theme_list() -> String {
+    THEMES.each_ref().map(|t| t.name).join("\n")
 }
 
 /// Reference RGB values in terminal index order (normal, then bright).
@@ -579,14 +589,17 @@ fn push_sgr_token_hl(out: &mut Vec<u8>, theme: &Theme, c: ThemeColor, depth: Col
     out.push(b'm');
 }
 
+/// Tables by token kind are padded to a power of two, so masking an index replaces its check.
+pub const KIND_SLOTS: usize = 32;
+
 /// Every escape one (theme, depth) pair paints. A plain token escape is at most 28 bytes and
 /// sits in a 32-byte slot at `kind << 5`, so the emitters can copy a whole slot.
 pub struct ThemeSgr {
-    pub bytes: [u8; TOKEN_KIND_COUNT * 32],
-    pub len: [u8; TOKEN_KIND_COUNT],
+    pub bytes: [u8; KIND_SLOTS * 32],
+    pub len: [u8; KIND_SLOTS],
     hl: Vec<Vec<u8>>,
     /// The smallest kind with an identical color: such escapes are interchangeable.
-    pub color_id: [u8; TOKEN_KIND_COUNT],
+    pub color_id: [u8; KIND_SLOTS],
     pub underline_mask: u32,
     pub line_number: Vec<u8>,
     pub gutter: Vec<u8>,
@@ -596,10 +609,10 @@ impl ThemeSgr {
     /// The escapes of an uncolored run, which never reads them.
     pub fn none() -> Self {
         ThemeSgr {
-            bytes: [0; TOKEN_KIND_COUNT * 32],
-            len: [0; TOKEN_KIND_COUNT],
+            bytes: [0; KIND_SLOTS * 32],
+            len: [0; KIND_SLOTS],
             hl: Vec::new(),
-            color_id: [0; TOKEN_KIND_COUNT],
+            color_id: [0; KIND_SLOTS],
             underline_mask: 0,
             line_number: Vec::new(),
             gutter: Vec::new(),

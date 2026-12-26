@@ -4,32 +4,39 @@
 //! Every escape is built once per file. Neighbouring tokens with the same color share one
 //! escape, and a foreground color stays open across spaces and tabs, which have no pixels.
 //! Every physical row still ends SGR-balanced.
-use crate::ansi::{self, Pending};
+use crate::ansi::{self, Pending, Strip};
 use crate::buf::Buf;
 use crate::detect::{is_binary_chunk, is_utf16_bom};
 use crate::lex::{lex_line, scan_state_only};
 use crate::lut::{decode_utf8, find_byte, is_ascii_printable};
-use crate::sink::{Sink, SinkErr};
+use crate::sink::{Output, SinkErr};
 use crate::theme::*;
 use crate::types::*;
 use crate::width::char_width;
 
-mod parallel;
+#[allow(clippy::too_many_arguments)]
+pub mod emit;
+#[allow(clippy::too_many_arguments)]
+pub mod lines;
+
+use emit::render_fast_loop;
+use lines::*;
+pub use lines::{Dst, SCRATCH_CAP};
 
 const FLUSH: usize = 65_536;
 /// No color is open.
-const NONE: usize = 255;
+pub const NONE: usize = 255;
 const RESET: &[u8] = b"\x1b[0m";
 const RULE: &str = "─";
 
 /// Columns before the grid border (0 when the panel is off) and the columns left for content.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct PanelGeom {
-    width: usize,
-    number_width: usize,
-    content: usize,
-    grid: bool,
-    changes: bool,
+pub struct PanelGeom {
+    pub width: usize,
+    pub number_width: usize,
+    pub content: usize,
+    pub grid: bool,
+    pub changes: bool,
 }
 
 /// No decoration, color, rewriting or selection: the raw bytes can go straight to the sink.
@@ -48,7 +55,7 @@ pub fn can_passthrough(o: &RenderOpts, ranges: &[LineRange], hl: &[LineRange]) -
 
 /// `character` wraps a row the renderer owns: on a terminal, colored or decorated. `auto` also
 /// needs decorations, and a terminal or a grid.
-fn wrap_enabled(o: &RenderOpts) -> bool {
+pub fn wrap_enabled(o: &RenderOpts) -> bool {
     match o.wrap {
         WrapMode::Never => false,
         WrapMode::Character => o.color_enabled || o.deco_enabled || o.is_tty,
@@ -64,8 +71,19 @@ fn strip_on(o: &RenderOpts) -> bool {
     }
 }
 
+/// Colored, but undecorated, unwrapped, and free of tabs and highlights to rewrite: every row can
+/// skip the panel and the width bookkeeping.
+pub fn can_fast_plain(o: &RenderOpts, hl: &[LineRange]) -> bool {
+    o.color_enabled
+        && !o.deco_enabled
+        && !o.show_all
+        && o.tabs == 0
+        && hl.is_empty()
+        && !wrap_enabled(o)
+}
+
 /// Whole bytes below 1000, then one decimal of KB, MB or GB, rounded half up.
-fn format_file_size(size: u64) -> String {
+pub fn format_file_size(size: u64) -> String {
     let (unit, name) = match size {
         0..1000 => return format!("{size} B"),
         1000..=1_048_576 => (1000, "KB"),
@@ -77,47 +95,60 @@ fn format_file_size(size: u64) -> String {
     format!("{}.{} {name}", tenths / 10, tenths % 10)
 }
 
-/// Sorted, disjoint line ranges with a cursor, so a query per line stays O(1).
-struct Ranges {
-    list: Vec<LineRange>,
-    cursor: usize,
+/// `true` when `line_no` is inside any range. `empty_all` decides what an empty list means: `-r`
+/// without a range prints the whole file, `-H` without one highlights nothing.
+fn in_ranges(line_no: usize, ranges: &[LineRange], empty_all: bool) -> bool {
+    if ranges.is_empty() {
+        return empty_all;
+    }
+    ranges
+        .iter()
+        .any(|r| line_no >= r.start && (r.end == 0 || line_no <= r.end))
 }
 
-impl Ranges {
-    fn new(ranges: &[LineRange]) -> Self {
-        let mut all: Vec<LineRange> = ranges
-            .iter()
-            .map(|r| LineRange {
-                start: r.start.max(1),
-                end: if r.end == 0 { usize::MAX } else { r.end },
-            })
-            .collect();
-        all.sort_by_key(|r| (r.start, r.end));
-        let mut list: Vec<LineRange> = Vec::with_capacity(all.len());
-        for r in all {
-            match list.last_mut() {
-                Some(l) if r.start <= l.end.saturating_add(1) => l.end = l.end.max(r.end),
-                _ => list.push(r),
-            }
+/// User ranges and changed regions are independent filters. No user range means the whole file;
+/// no diff range under `--diff` means no line.
+pub fn shown(line_no: usize, ranges: &[LineRange], diff: &[LineRange], diff_only: bool) -> bool {
+    in_ranges(line_no, ranges, true) && (!diff_only || in_ranges(line_no, diff, false))
+}
+
+/// Disjoint ascending ranges with closed ends, for `cursor_hit`.
+fn merge_ranges(ranges: &[LineRange]) -> Vec<LineRange> {
+    let mut all: Vec<LineRange> = ranges
+        .iter()
+        .map(|r| LineRange {
+            start: r.start.max(1),
+            end: if r.end == 0 { usize::MAX } else { r.end },
+        })
+        .filter(|r| r.start <= r.end)
+        .collect();
+    all.sort_by_key(|r| (r.start, r.end));
+    let mut merged: Vec<LineRange> = Vec::with_capacity(all.len());
+    for r in all {
+        match merged.last_mut() {
+            Some(l) if r.start <= l.end.saturating_add(1) => l.end = l.end.max(r.end),
+            _ => merged.push(r),
         }
-        Ranges { list, cursor: 0 }
     }
+    merged
+}
 
-    /// `line` must not decrease between calls.
-    fn hit(&mut self, line: usize) -> bool {
-        while self.list.get(self.cursor).is_some_and(|r| line > r.end) {
-            self.cursor += 1;
-        }
-        self.list.get(self.cursor).is_some_and(|r| line >= r.start)
+/// Whether the merged `ranges` cover `line_no`, which must not decrease between calls: `idx`
+/// only moves forward, so a query costs O(1).
+#[inline]
+fn cursor_hit(line_no: usize, ranges: &[LineRange], idx: &mut usize) -> bool {
+    while ranges.get(*idx).is_some_and(|r| line_no > r.end) {
+        *idx += 1;
     }
+    ranges.get(*idx).is_some_and(|r| line_no >= r.start)
+}
 
-    fn first(&self) -> usize {
-        self.list.first().map_or(1, |r| r.start)
-    }
-
-    fn last(&self) -> usize {
-        self.list.last().map_or(usize::MAX, |r| r.end)
-    }
+/// The lowest start, and the highest end or `usize::MAX` when a range is open.
+fn range_bounds(ranges: &[LineRange]) -> (usize, usize) {
+    let first = ranges.iter().map(|r| r.start.max(1)).min();
+    let end = |r: &LineRange| if r.end == 0 { usize::MAX } else { r.end };
+    let last = ranges.iter().map(end).max();
+    (first.unwrap_or(1), last.unwrap_or(usize::MAX))
 }
 
 /// Highest line number, counting an unterminated last row.
@@ -136,20 +167,26 @@ fn count_newlines(data: &[u8]) -> usize {
         .sum()
 }
 
-/// Each changed line widened by `context` on both sides, clamped to the file.
-fn diff_ranges(changes: &[ChangeKind], context: usize, lines: usize) -> Vec<LineRange> {
-    changes
-        .iter()
-        .enumerate()
-        .filter(|(line, kind)| **kind != ChangeKind::None && *line <= lines)
-        .map(|(line, _)| LineRange {
-            start: line.saturating_sub(context).max(1),
-            end: line.saturating_add(context).min(lines),
-        })
-        .collect()
+/// Each changed line widened by `context` on both sides, merged with any range it touches and
+/// clamped to the file.
+pub fn diff_ranges(changes: &[ChangeKind], context: usize, lines: usize) -> Vec<LineRange> {
+    let mut ranges: Vec<LineRange> = Vec::new();
+    for (line, kind) in changes.iter().enumerate() {
+        // The table is 1-based: index 0 is a filler.
+        if *kind == ChangeKind::None || line > lines {
+            continue;
+        }
+        let start = line.saturating_sub(context).max(1);
+        let end = line.saturating_add(context).min(lines);
+        match ranges.last_mut() {
+            Some(l) if start <= l.end.saturating_add(1) => l.end = l.end.max(end),
+            _ => ranges.push(LineRange { start, end }),
+        }
+    }
+    ranges
 }
 
-fn panel_geom(o: &RenderOpts, changes: &[ChangeKind], data: &[u8], last: usize) -> PanelGeom {
+pub fn panel_geom(o: &RenderOpts, changes: &[ChangeKind], data: &[u8], last: usize) -> PanelGeom {
     let narrow = o.term_width < 12 && (o.style.numbers || o.style.grid);
     if !o.deco_enabled || narrow {
         return PanelGeom {
@@ -196,7 +233,7 @@ fn panel_geom(o: &RenderOpts, changes: &[ChangeKind], data: &[u8], last: usize) 
 
 /// Ready-made bytes with room behind them, which `Buf::put` copies in one move.
 #[derive(Default)]
-struct Piece {
+pub struct Piece {
     bytes: Vec<u8>,
     len: usize,
 }
@@ -215,7 +252,7 @@ impl Piece {
 }
 
 /// The parts of a row's panel that never change within a file.
-struct Panel {
+pub struct Panel {
     open: Piece,
     /// Between the number or marker and the content.
     mid: Piece,
@@ -310,51 +347,6 @@ fn push_line_no(out: &mut Buf, mut n: usize, width: usize) {
     out.put(&digits, at.min(31 - width), 32);
 }
 
-/// Paints the tokens of an unwrapped row as the lexer finds them.
-struct Direct<'a> {
-    sgr: &'a ThemeSgr,
-    out: &'a mut Buf,
-    src: &'a [u8],
-    /// The token being extended: tokens of one kind are painted together.
-    start: usize,
-    end: usize,
-    kind: TokenKind,
-    open: usize,
-}
-
-impl Direct<'_> {
-    #[inline]
-    fn paint(&mut self) {
-        if self.end > self.start {
-            self.open = paint_run(
-                self.sgr,
-                self.out,
-                self.src,
-                (self.start, self.end),
-                self.kind as usize,
-                self.open,
-            );
-        }
-    }
-}
-
-impl Tokens for Direct<'_> {
-    const LIVE: bool = true;
-
-    #[inline]
-    fn push(&mut self, end: usize, kind: TokenKind) {
-        if end <= self.end {
-            return;
-        }
-        if kind != self.kind {
-            self.paint();
-            self.start = self.end;
-            self.kind = kind;
-        }
-        self.end = end;
-    }
-}
-
 /// Whether plain text `run` can keep color `open`: spacing shows only an underline.
 #[inline(always)]
 fn invisible(sgr: &ThemeSgr, run: &[u8], open: usize) -> bool {
@@ -396,22 +388,22 @@ fn paint_run(
 }
 
 /// Everything about one file that its rows share.
-struct Painter<'a> {
-    o: &'a RenderOpts<'a>,
-    geom: PanelGeom,
-    panel: Panel,
-    changes: &'a [ChangeKind],
+pub struct Painter<'a> {
+    pub o: &'a RenderOpts<'a>,
+    pub geom: PanelGeom,
+    pub panel: Panel,
+    pub changes: &'a [ChangeKind],
     /// The tab stop used for measuring.
-    tab_width: usize,
+    pub tab_width: usize,
     /// Raw tabs reach the terminal, so their stops count from the start of the printed row.
-    row_start: usize,
-    can_wrap: bool,
+    pub row_start: usize,
+    pub can_wrap: bool,
     /// The input holds escapes that are kept in the output.
-    keeps_escapes: bool,
+    pub keeps_escapes: bool,
 }
 
 impl<'a> Painter<'a> {
-    fn new(o: &'a RenderOpts<'a>, geom: PanelGeom, changes: &'a [ChangeKind]) -> Self {
+    pub fn new(o: &'a RenderOpts<'a>, geom: PanelGeom, changes: &'a [ChangeKind]) -> Self {
         Painter {
             o,
             geom,
@@ -435,7 +427,7 @@ impl<'a> Painter<'a> {
     }
 
     fn caret(&self) -> bool {
-        self.o.notation == ShowAllNotation::Caret
+        self.o.show_all_notation == ShowAllNotation::Caret
     }
 
     /// Consume one display unit at `i`, `col` columns into its line: its end and its width.
@@ -565,49 +557,6 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Lex and paint a row in one pass. Returns `false`, having done nothing, when the row needs
-    /// its tokens listed first: wrapped, rewritten or holding escapes.
-    #[inline]
-    fn row_direct(
-        &self,
-        out: &mut Buf,
-        (src, n): (&[u8], usize),
-        lex_src: &[u8],
-        lex: &mut LexState,
-        line_no: usize,
-        had_nl: bool,
-    ) -> bool {
-        let o = self.o;
-        if !o.color_enabled
-            || o.show_all
-            || self.keeps_escapes
-            || n > u32::MAX as usize
-            || self.can_wrap && self.wrap_end(&src[..n], 0) < n
-            || o.tabs > 0 && src[..n].contains(&b'\t')
-        {
-            return false;
-        }
-        self.panel.push(out, &self.geom, line_no, self.changes);
-        let mut tokens = Direct {
-            sgr: o.sgr,
-            out,
-            src,
-            start: 0,
-            end: 0,
-            kind: TokenKind::Plain,
-            open: NONE,
-        };
-        lex_line(o.lang, lex_src, lex, &mut tokens);
-        tokens.paint();
-        let (end, mut open) = (tokens.end, tokens.open);
-        // What the lexer did not see, such as a `\r`, is a token of its own.
-        if end < n {
-            open = paint_run(o.sgr, out, src, (end, n), 0, open);
-        }
-        self.end_row(out, b"", open, had_nl, false);
-        true
-    }
-
     /// Lex one row and paint it.
     #[inline]
     #[allow(clippy::too_many_arguments)]
@@ -621,13 +570,11 @@ impl<'a> Painter<'a> {
         had_nl: bool,
         hl: bool,
     ) {
-        if hl || !self.row_direct(out, row, lex_src, lex, line_no, had_nl) {
-            spans.clear();
-            if self.o.color_enabled {
-                lex_line(self.o.lang, lex_src, lex, spans);
-            }
-            self.row(out, row, spans, line_no, had_nl, hl);
+        spans.clear();
+        if self.o.color_enabled {
+            lex_line(self.o.lang, lex_src, lex, spans);
         }
+        self.row(out, row, spans, line_no, had_nl, hl);
     }
 
     #[inline]
@@ -913,7 +860,7 @@ impl<'a> Painter<'a> {
     /// Everything above the content. Returns `true` when there is no content to print.
     fn head(&self, out: &mut Buf, data: &[u8], name: &str) -> bool {
         let o = self.o;
-        if !o.first_file && !o.style.grid {
+        if o.file_index > 0 && !o.style.grid {
             if o.style.rule {
                 self.push_gutter_color(out);
                 out.repeat(RULE.as_bytes(), o.term_width);
@@ -1006,7 +953,7 @@ fn push_char(out: &mut Buf, c: u32) {
     out.push(c.encode_utf8(&mut [0; 4]).as_bytes());
 }
 
-fn flush(sink: &mut Sink, out: &mut Buf) -> Result<(), SinkErr> {
+fn flush(sink: &mut dyn Output, out: &mut Buf) -> Result<(), SinkErr> {
     sink.write(out.as_slice())?;
     out.clear();
     Ok(())
@@ -1049,14 +996,16 @@ pub struct Selection<'a> {
 }
 
 /// Render one input. Returns whether it wrote anything, for the separator between files.
+#[allow(clippy::too_many_arguments)]
 pub fn render_bytes(
     data: &[u8],
     name: &str,
     o: &RenderOpts,
     sel: &Selection,
     out: &mut Buf,
+    scratch: &mut Dst,
     spans: &mut Vec<TokenSpan>,
-    sink: &mut Sink,
+    sink: &mut dyn Output,
 ) -> Result<bool, SinkErr> {
     if o.diff_only && (sel.changes.is_empty() || data.is_empty()) {
         return Ok(false);
@@ -1065,20 +1014,19 @@ pub fn render_bytes(
         sink.write(data)?;
         return Ok(!data.is_empty());
     }
-    let mut ranges = Ranges::new(sel.ranges);
-    let mut highlight = Ranges::new(sel.highlight);
-    let mut diff = Ranges::new(&if o.diff_only {
+    let diff = if o.diff_only {
         diff_ranges(sel.changes, o.diff_context, line_count(data))
     } else {
         Vec::new()
-    });
-    let (mut first, mut last) = (ranges.first(), ranges.last());
+    };
+    let (mut first, mut last) = range_bounds(sel.ranges);
     if o.diff_only {
-        if diff.list.is_empty() {
+        if diff.is_empty() {
             return Ok(false);
         }
-        first = first.max(diff.first());
-        last = last.min(diff.last());
+        let (diff_first, diff_last) = range_bounds(&diff);
+        first = first.max(diff_first);
+        last = last.min(diff_last);
         if first > last {
             return Ok(false);
         }
@@ -1092,12 +1040,8 @@ pub fn render_bytes(
     }
     let strip_on = strip_on(o);
     let all_shown = sel.ranges.is_empty() && !o.diff_only && !o.squeeze_blank;
-    let untouched = !o.deco_enabled
-        && !o.show_all
-        && o.tabs == 0
-        && sel.highlight.is_empty()
-        && !wrap_enabled(o);
-    if untouched && o.lang == Lang::Plaintext && all_shown && !strip_on {
+    let fast_plain = can_fast_plain(o, sel.highlight);
+    if fast_plain && o.lang == Lang::Plaintext && all_shown && !strip_on {
         flush(sink, out)?;
         sink.write(data)?;
         return Ok(true);
@@ -1117,20 +1061,45 @@ pub fn render_bytes(
     let skippable = !all_shown && !strip && (!o.color_enabled || stateless(o.lang));
     let skippable_blood = !all_shown && !strip && o.lang == Lang::Blood && !skippable;
 
-    if all_shown && !strip && o.color_enabled && parallel::pays_off(o.lang, data) {
+    let fast_deco = o.deco_enabled
+        && !o.show_all
+        && o.tabs == 0
+        && !geom.changes
+        && sel.highlight.is_empty()
+        && !(o.color_enabled && painter.keeps_escapes)
+        && geom.number_width <= 20;
+    let use_scratch = fast_plain || fast_deco;
+    let file_has_tab = painter.can_wrap && find_byte(data, 0, data.len(), b'\t') < data.len();
+    let mut panel = panel_cache_build(&painter, file_has_tab);
+    let mut wrote = out.len() > 0;
+    if use_scratch && all_shown && !strip && !painter.keeps_escapes {
         flush(sink, out)?;
-        parallel::render(&painter, data, sel.highlight, trim_cr, sink)?;
+        wrote |= render_fast_loop(
+            data, &painter, fast_deco, trim_cr, &mut panel, out, scratch, spans, sink,
+        )?;
         painter.footer(out);
         flush(sink, out)?;
-        return Ok(true);
+        return Ok(wrote);
     }
+    // Bytes assembled in `scratch`; they come before what `out` holds.
+    let mut sat = 0;
 
+    let ranges = if sel.ranges.len() > 1 {
+        merge_ranges(sel.ranges)
+    } else {
+        Vec::new()
+    };
+    let highlight = if sel.highlight.len() > 1 {
+        merge_ranges(sel.highlight)
+    } else {
+        Vec::new()
+    };
+    let (mut range_cur, mut diff_cur, mut hl_cur) = (0, 0, 0);
     let mut clean = Vec::new();
     let mut pending = Pending::None;
     let mut lex = lex_state_normal();
     let (mut pos, mut line_no) = (0, 1);
     let (mut printed, mut skipped, mut blank_run) = (false, false, 0);
-    let mut wrote = out.len() > 0;
     while pos < data.len() && line_no <= last {
         if (skippable || skippable_blood && lex.mode == LexMode::Normal) && line_no < first {
             let next = skip_lines(data, pos, &mut line_no, first, skippable_blood);
@@ -1147,8 +1116,16 @@ pub fn render_bytes(
         let line = &data[row_start..row_end];
         let mut shown = all_shown
             || line_no >= first
-                && (sel.ranges.is_empty() || ranges.hit(line_no))
-                && (!o.diff_only || diff.hit(line_no));
+                && if sel.ranges.len() <= 1 && diff.len() <= 1 {
+                    shown(line_no, sel.ranges, &diff, o.diff_only)
+                } else {
+                    let in_user = if sel.ranges.len() <= 1 {
+                        in_ranges(line_no, sel.ranges, true)
+                    } else {
+                        cursor_hit(line_no, &ranges, &mut range_cur)
+                    };
+                    in_user && (!o.diff_only || cursor_hit(line_no, &diff, &mut diff_cur))
+                };
         if !shown {
             skipped = true;
         } else if o.squeeze_blank {
@@ -1162,7 +1139,7 @@ pub fn render_bytes(
         let mut src = line;
         if strip {
             clean.clear();
-            ansi::strip_into(line, &mut pending, &mut clean);
+            ansi::strip_into(line, &mut pending, Strip::All, &mut clean);
             src = &clean;
         }
         line_no += 1;
@@ -1186,19 +1163,60 @@ pub fn render_bytes(
             return Ok(wrote);
         }
         if skipped && printed && o.deco_enabled && o.style.snip {
+            sink.write(&scratch[..sat])?;
+            sat = 0;
             painter.snip(out);
         }
         skipped = false;
-        let hl = !sel.highlight.is_empty() && highlight.hit(line_no - 1);
-        // Hand over the bytes past the row, so short tokens at its end copy fast too.
+        // The bytes past the row let short tokens at its end copy fast.
+        let window = if strip { src } else { &data[row_start..] };
+        if use_scratch {
+            wrote |= out.len() > 0;
+            flush(sink, out)?;
+            let before = sat;
+            if fast_plain {
+                render_line_fast_plain(
+                    src, window, lex_src, had_nl, &painter, out, scratch, &mut sat, spans, &mut lex,
+                );
+            } else {
+                render_line_fast_deco(
+                    src,
+                    window,
+                    lex_src,
+                    line_no - 1,
+                    had_nl,
+                    &painter,
+                    &mut panel,
+                    out,
+                    scratch,
+                    &mut sat,
+                    spans,
+                    &mut lex,
+                );
+            }
+            printed |= out.len() > 0 || sat != before;
+            wrote |= printed;
+            if out.len() > 0 {
+                flush(sink, out)?;
+            }
+            if sat >= SCRATCH_FLUSH {
+                sink.write(&scratch[..sat])?;
+                sat = 0;
+            }
+            continue;
+        }
+        let hl = if sel.highlight.len() <= 1 {
+            in_ranges(line_no - 1, sel.highlight, false)
+        } else {
+            cursor_hit(line_no - 1, &highlight, &mut hl_cur)
+        };
         let before = out.len();
-        let window = if strip { &clean } else { &data[row_start..] };
-        let row = (window, src.len());
+        let state = (&mut lex, &mut *spans);
         painter.lex_row(
             out,
-            row,
+            (window, src.len()),
             lex_src,
-            (&mut lex, spans),
+            state,
             line_no - 1,
             had_nl,
             hl,
@@ -1209,6 +1227,7 @@ pub fn render_bytes(
             flush(sink, out)?;
         }
     }
+    sink.write(&scratch[..sat])?;
     if !o.diff_only || printed {
         painter.footer(out);
     }

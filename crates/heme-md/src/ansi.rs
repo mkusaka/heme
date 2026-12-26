@@ -1,11 +1,13 @@
 //! Terminal output: SGR styles, grapheme-aware wrapping, nested quote and list prefixes, and
 //! column-fitted tables.
 use crate::Flavor;
-use crate::autolink::Auto;
 use crate::blocks::*;
 use crate::bytes::*;
-use crate::ctl::sequence_end;
+use crate::ctl::escape_end;
+use crate::html::push_number;
 use crate::inline::*;
+use crate::simd::{V16, is_utf8, load16, load32, tz};
+use crate::stage::Stage;
 use crate::unicode::{Cluster, cluster_at};
 
 /// Nesting never narrows the text below this many columns.
@@ -20,6 +22,10 @@ const NORMAL: &[u8] = b"\x1b[22m";
 const UNDERLINE: &[u8] = b"\x1b[4m";
 const NO_UNDERLINE: &[u8] = b"\x1b[24m";
 const RESET: &[u8] = b"\x1b[0m";
+/// SGR 22 also clears bold, so an enclosing bold span is turned on again.
+const NORMAL_BOLD: &[u8] = b"\x1b[22m\x1b[1m";
+const CODE: &[u8] = b"\x1b[36m";
+const END_CODE: &[u8] = b"\x1b[39m";
 
 fn nest_width(width: usize, step: usize) -> usize {
     if width <= MIN_NEST_WIDTH {
@@ -31,53 +37,51 @@ fn nest_width(width: usize, step: usize) -> usize {
 
 /// Nesting depth of each attribute, so that inner spans never clear an outer one.
 #[derive(Clone, Copy, Default)]
-struct Style {
-    bold: usize,
-    italic: usize,
-    underline: usize,
-    strike: usize,
-}
-
-fn enter(out: &mut Vec<u8>, depth: &mut usize, seq: &[u8]) {
-    if *depth == 0 {
-        out.extend_from_slice(seq);
-    }
-    *depth += 1;
-}
-
-fn leave(out: &mut Vec<u8>, depth: &mut usize, seq: &[u8]) {
-    if *depth == 0 {
-        return;
-    }
-    *depth -= 1;
-    if *depth == 0 {
-        out.extend_from_slice(seq);
-    }
+pub struct Style {
+    pub bold: usize,
+    pub italic: usize,
+    pub underline: usize,
+    pub strike: usize,
 }
 
 impl Style {
-    fn open(&mut self, out: &mut Vec<u8>, tag: Tag) {
+    #[inline(always)]
+    fn depth(&mut self, tag: Tag) -> &mut usize {
         match tag {
-            Tag::Em => enter(out, &mut self.italic, b"\x1b[3m"),
-            Tag::Strong => enter(out, &mut self.bold, BOLD),
-            Tag::Del => enter(out, &mut self.strike, b"\x1b[9m"),
+            Tag::Em => &mut self.italic,
+            Tag::Strong => &mut self.bold,
+            Tag::Del => &mut self.strike,
         }
     }
 
-    fn close(&mut self, out: &mut Vec<u8>, tag: Tag) {
-        match tag {
-            Tag::Em => leave(out, &mut self.italic, b"\x1b[23m"),
-            Tag::Strong => leave(out, &mut self.bold, NORMAL),
-            Tag::Del => leave(out, &mut self.strike, b"\x1b[29m"),
-        }
+    /// Sequence that turns the attribute of `tag` on, unless an outer span already has it.
+    #[inline(always)]
+    fn open(&mut self, tag: Tag) -> Option<&'static [u8]> {
+        let depth = self.depth(tag);
+        *depth += 1;
+        (*depth == 1).then_some(match tag {
+            Tag::Em => b"\x1b[3m",
+            Tag::Strong => BOLD,
+            Tag::Del => b"\x1b[9m",
+        })
     }
 
-    /// SGR 22 also clears bold, so an enclosing bold span is turned on again.
+    #[inline(always)]
+    fn close(&mut self, tag: Tag) -> Option<&'static [u8]> {
+        let depth = self.depth(tag);
+        if *depth == 0 {
+            return None;
+        }
+        *depth -= 1;
+        (*depth == 0).then_some(match tag {
+            Tag::Em => b"\x1b[23m",
+            Tag::Strong => NORMAL,
+            Tag::Del => b"\x1b[29m",
+        })
+    }
+
     fn leave_dim(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(NORMAL);
-        if self.bold > 0 {
-            out.extend_from_slice(BOLD);
-        }
+        out.extend_from_slice(if self.bold > 0 { NORMAL_BOLD } else { NORMAL });
     }
 }
 
@@ -86,10 +90,10 @@ impl Style {
 fn push_clean(out: &mut Vec<u8>, s: &[u8]) {
     let (mut seg, mut i) = (0, 0);
     loop {
-        i = find_unclean(s, i);
+        i = find_unclean(s, i, false);
         let Some(b) = s.get(i) else { break };
         let end = match (b, s.get(i + 1), s.get(i + 2)) {
-            (0x1b | 0xc2, ..) if sequence_end(s, i) > i => sequence_end(s, i),
+            (0x1b | 0xc2, ..) if escape_end(s, i) > i => escape_end(s, i),
             (0xd8, Some(0x9c), _) => i + 2,
             (0xe2, Some(0x80), Some(0x8e | 0x8f | 0xa8..=0xae))
             | (0xe2, Some(0x81), Some(0xa6..=0xa9)) => i + 3,
@@ -106,12 +110,60 @@ fn push_clean(out: &mut Vec<u8>, s: &[u8]) {
     out.extend_from_slice(&s[seg..]);
 }
 
+/// Width of common scalars that never join a neighbour, or 0 for all others.
+#[inline(always)]
+fn plain_width(cp: u32) -> usize {
+    match cp {
+        0xa0..=0xa8
+        | 0xaa..=0xac
+        | 0xaf..=0x2ff
+        | 0x400..=0x482
+        | 0x48a..=0x52f
+        | 0x2010..=0x2027
+        | 0x2030..=0x203b
+        | 0x20ac => 1,
+        0x3000..=0x3029
+        | 0x3041..=0x3096
+        | 0x30a1..=0x30fa
+        | 0x30fc
+        | 0x4e00..=0x9fff
+        | 0xff01..=0xff60 => 2,
+        _ => 0,
+    }
+}
+
+/// `plain_width` of the two- or three-byte scalar at `at`, with the offset after it.
+#[inline(always)]
+fn plain_scalar(s: &[u8], at: usize) -> (usize, usize) {
+    let low = |b: u8| u32::from(b & 0x3f);
+    match s[at..] {
+        [a @ 0xc2..=0xdf, b @ 0x80..=0xbf, ..] => {
+            (at + 2, plain_width(u32::from(a & 0x1f) << 6 | low(b)))
+        }
+        [a @ 0xe0..=0xef, b @ 0x80..=0xbf, c @ 0x80..=0xbf, ..] => {
+            let cp = u32::from(a & 0xf) << 12 | low(b) << 6 | low(c);
+            if cp < 0x800 {
+                return (at, 0);
+            }
+            (at + 3, plain_width(cp))
+        }
+        _ => (at, 0),
+    }
+}
+
+/// Whether nothing at `at` can extend the cluster before it.
+#[inline(always)]
+fn starts_apart(s: &[u8], at: usize) -> bool {
+    s.get(at).is_none_or(|b| *b < 128) || plain_scalar(s, at).1 != 0
+}
+
 /// Next run of printable ASCII from `low` up, or one grapheme cluster. The last character of a
-/// run stays back when a non-ASCII scalar follows, because the two could form one cluster.
+/// run stays back when the scalar after it could join it.
+#[inline]
 fn advance(s: &[u8], at: usize, low: u8) -> Cluster {
     if (low..127).contains(&s[at]) {
         let mut end = ascii_end(s, at, low);
-        if s.get(end).is_some_and(|b| *b >= 128) {
+        if !starts_apart(s, end) {
             end -= 1;
         }
         if end > at {
@@ -120,6 +172,11 @@ fn advance(s: &[u8], at: usize, low: u8) -> Cluster {
                 width: end - at,
             };
         }
+    } else if s[at] >= 128 {
+        let (end, width) = plain_scalar(s, at);
+        if width != 0 && starts_apart(s, end) {
+            return Cluster { end, width };
+        }
     }
     cluster_at(s, at)
 }
@@ -127,10 +184,12 @@ fn advance(s: &[u8], at: usize, low: u8) -> Cluster {
 fn width_of(s: &[u8]) -> usize {
     let (mut n, mut i) = (0, 0);
     while i < s.len() {
-        let end = sequence_end(s, i);
-        if end > i {
-            i = end;
-            continue;
+        if matches!(s[i], 0x1b | 0xc2) {
+            let end = escape_end(s, i);
+            if end > i {
+                i = end;
+                continue;
+            }
         }
         let c = advance(s, i, 32);
         n += c.width;
@@ -139,11 +198,59 @@ fn width_of(s: &[u8]) -> usize {
     n
 }
 
-/// (byte length, width) of the longest prefix within `width` columns.
-fn fit_prefix(s: &[u8], width: usize) -> (usize, usize) {
+/// (byte length, width) of the longest prefix within `width` columns, or `None` at a byte that
+/// needs whole grapheme clusters.
+fn fit_plain(s: &[u8], width: usize) -> Option<(usize, usize)> {
     let (mut n, mut i) = (0, 0);
     while i < s.len() {
-        let end = sequence_end(s, i);
+        match s[i] {
+            0x1b => {
+                let end = escape_end(s, i);
+                if end == i {
+                    return None;
+                }
+                i = end;
+            }
+            32..=126 => {
+                let mut end = ascii_end(s, i, 32);
+                if !starts_apart(s, end) {
+                    end -= 1;
+                    if end == i {
+                        return None;
+                    }
+                }
+                let take = (end - i).min(width - n);
+                i += take;
+                n += take;
+                if i < end {
+                    break;
+                }
+            }
+            128.. => {
+                let (end, cols) = plain_scalar(s, i);
+                if cols == 0 || !starts_apart(s, end) {
+                    return None;
+                }
+                if n + cols > width {
+                    break;
+                }
+                n += cols;
+                i = end;
+            }
+            _ => return None,
+        }
+    }
+    Some((i, n))
+}
+
+/// `fit_plain` for any text.
+fn fit_prefix(s: &[u8], width: usize) -> (usize, usize) {
+    if let Some(fit) = fit_plain(s, width) {
+        return fit;
+    }
+    let (mut n, mut i) = (0, 0);
+    while i < s.len() {
+        let end = escape_end(s, i);
         if end > i {
             i = end;
             continue;
@@ -158,65 +265,301 @@ fn fit_prefix(s: &[u8], width: usize) -> (usize, usize) {
     (i, n)
 }
 
+/// Position of the word wrap: `seg` starts the current output line, `space` and `space_col` are
+/// the offset and column of the last space that can become a line break.
+struct Wrap {
+    width: usize,
+    seg: usize,
+    col: usize,
+    space: usize,
+    space_col: usize,
+    have_space: bool,
+}
+
+impl Wrap {
+    fn new(width: usize) -> Self {
+        Wrap {
+            width,
+            seg: 0,
+            col: 0,
+            space: 0,
+            space_col: 0,
+            have_space: false,
+        }
+    }
+
+    #[inline(always)]
+    fn note_space(&mut self, at: usize, col: usize) {
+        self.space = at;
+        self.space_col = col;
+        self.have_space = true;
+    }
+
+    #[inline(always)]
+    fn line_feed(&mut self) {
+        self.col = 0;
+        self.have_space = false;
+    }
+
+    /// Whether `width` more columns call for a break at the last space.
+    #[inline(always)]
+    fn breaks(&self, width: usize) -> bool {
+        self.col.saturating_add(width) > self.width && self.have_space && self.space_col > 0
+    }
+
+    /// Ends the output line at the last space. Returns the line.
+    #[inline(always)]
+    fn cut<'a>(&mut self, s: &'a [u8]) -> &'a [u8] {
+        let line = &s[self.seg..self.space];
+        self.seg = self.space + 1;
+        self.col -= self.space_col + 1;
+        self.have_space = false;
+        line
+    }
+
+    /// Moves over a vector of `step` bytes that fits the line whole. `bad` flags bytes that are
+    /// not printable ASCII and `spaces` the spaces. Returns the new offset, or `None` at a byte
+    /// the ASCII loop cannot handle.
+    #[inline(always)]
+    fn vector(
+        &mut self,
+        s: &[u8],
+        at: usize,
+        bad: u32,
+        spaces: u32,
+        step: usize,
+        stop_at_lf: bool,
+    ) -> Option<usize> {
+        let (run, spaces) = if bad == 0 {
+            (step, spaces)
+        } else {
+            (tz(bad), spaces & ((1 << tz(bad)) - 1))
+        };
+        if spaces != 0 {
+            let last = 31 - spaces.leading_zeros() as usize;
+            self.note_space(at + last, self.col + last);
+        }
+        self.col += run;
+        let at = at + run;
+        if bad == 0 {
+            return Some(at);
+        }
+        match s[at] {
+            b'\n' if !stop_at_lf => {
+                self.line_feed();
+                Some(at + 1)
+            }
+            0x1b => Some(escape_end(s, at)).filter(|end| *end > at),
+            _ => None,
+        }
+    }
+}
+
+/// Wraps printable ASCII with escape sequences, taking whole vectors while they fit the line.
+/// Each finished line goes to `emit`, which may refuse it. Returns false, with nothing useful
+/// emitted, for any other text. With `stop_at_lf` a line feed counts as other text.
+#[inline(always)]
+fn wrap_ascii(
+    s: &[u8],
+    width: usize,
+    stop_at_lf: bool,
+    mut emit: impl FnMut(&[u8], bool) -> bool,
+) -> bool {
+    let n = s.len();
+    let mut w = Wrap::new(width);
+    let mut i = 0;
+    let (space, low) = (V16::splat(b' '), 32);
+    while i < n {
+        let room = width.saturating_sub(w.col).min(n - i);
+        if room >= 16 {
+            let (bad, spaces, step) = if room >= 32 {
+                let v = load32(s, i);
+                let bad = v.map(|v| not_ascii(v, low)).mask();
+                (bad, v.map(|v| v.eq(space)).mask(), 32)
+            } else {
+                let v = load16(s, i);
+                (not_ascii(v, low).mask(), v.eq(space).mask(), 16)
+            };
+            match w.vector(s, i, bad, spaces, step, stop_at_lf) {
+                Some(next) => i = next,
+                None => return false,
+            }
+            continue;
+        }
+        match s[i] {
+            33..=126 => {
+                let end = ascii_end(s, i, 33);
+                if s.get(end).is_some_and(|b| *b >= 128) {
+                    return false;
+                }
+                if w.breaks(end - i) && !emit(w.cut(s), false) {
+                    return false;
+                }
+                w.col += end - i;
+                i = end;
+            }
+            b' ' => {
+                w.note_space(i, w.col);
+                w.col += 1;
+                i += 1;
+            }
+            b'\n' if !stop_at_lf => {
+                w.line_feed();
+                i += 1;
+            }
+            0x1b => {
+                let end = escape_end(s, i);
+                if end == i {
+                    return false;
+                }
+                i = end;
+            }
+            _ => return false,
+        }
+    }
+    emit(&s[w.seg..], true)
+}
+
 /// Copies styled text, breaking at the last space before a word would pass `width`.
 fn wrap_into(out: &mut Vec<u8>, s: &[u8], width: usize) {
-    let (mut seg, mut col, mut i) = (0, 0usize, 0);
-    // Offset and column of the last space that can become a line break.
-    let mut space: Option<(usize, usize)> = None;
+    if !wrap_ascii_into(out, s, width) {
+        wrap_clusters(out, s, width);
+    }
+}
+
+/// `wrap_into` for printable ASCII and escape sequences. Leaves `out` alone and returns false for
+/// anything else.
+fn wrap_ascii_into(out: &mut Vec<u8>, s: &[u8], width: usize) -> bool {
+    let mark = out.len();
+    out.reserve(s.len());
+    let ascii = wrap_ascii(s, width, false, |line, last| {
+        out.extend_from_slice(line);
+        if !last {
+            out.push(b'\n');
+        }
+        true
+    });
+    if !ascii {
+        out.truncate(mark);
+    }
+    ascii
+}
+
+/// `wrap_into` for any text. Common scalars that stand alone need one decode each: looking at
+/// the next one also decodes it for the next step. The first anything else goes to
+/// `wrap_rest`.
+fn wrap_clusters(out: &mut Vec<u8>, s: &[u8], width: usize) {
+    let mut w = Wrap::new(width);
+    let mut i = 0;
+    // Start, end and width of a scalar that is already decoded.
+    let mut peeked = (usize::MAX, 0, 0);
     while i < s.len() {
-        match s[i] {
+        let (end, cols) = match s[i] {
             b' ' => {
-                space = Some((i, col));
-                col += 1;
+                w.note_space(i, w.col);
+                w.col += 1;
                 i += 1;
                 continue;
             }
             b'\n' => {
-                col = 0;
-                space = None;
+                w.line_feed();
                 i += 1;
                 continue;
             }
+            0x1b => {
+                let end = escape_end(s, i);
+                if end == i {
+                    break;
+                }
+                i = end;
+                continue;
+            }
+            33..=126 => {
+                let end = ascii_end(s, i, 33);
+                (end, end - i)
+            }
+            128.. if peeked.0 == i => (peeked.1, peeked.2),
+            128.. => plain_scalar(s, i),
+            _ => break,
+        };
+        if cols == 0 {
+            break;
+        }
+        if s.get(end).is_some_and(|b| *b >= 128) {
+            let (next, next_cols) = plain_scalar(s, end);
+            if next_cols == 0 {
+                break;
+            }
+            peeked = (end, next, next_cols);
+        }
+        if w.breaks(cols) {
+            out.extend_from_slice(w.cut(s));
+            out.push(b'\n');
+        }
+        w.col += cols;
+        i = end;
+    }
+    if i < s.len() {
+        wrap_rest(out, s, &mut w, &mut i);
+    } else {
+        out.extend_from_slice(&s[w.seg..]);
+    }
+}
+
+/// Continues `wrap_clusters` at `i` by whole grapheme clusters.
+#[cold]
+fn wrap_rest(out: &mut Vec<u8>, s: &[u8], w: &mut Wrap, i: &mut usize) {
+    while *i < s.len() {
+        match s[*i] {
+            b' ' => {
+                w.note_space(*i, w.col);
+                w.col += 1;
+                *i += 1;
+                continue;
+            }
+            b'\n' => {
+                w.line_feed();
+                *i += 1;
+                continue;
+            }
             0x1b | 0xc2 => {
-                let end = sequence_end(s, i);
-                if end > i {
-                    i = end;
+                let end = escape_end(s, *i);
+                if end > *i {
+                    *i = end;
                     continue;
                 }
             }
             _ => {}
         }
-        let c = advance(s, i, 33);
-        if c.width > 0
-            && col.saturating_add(c.width) > width
-            && let Some((at, before)) = space
-            && before > 0
-        {
-            out.extend_from_slice(&s[seg..at]);
+        let c = advance(s, *i, 33);
+        if c.width > 0 && w.breaks(c.width) {
+            out.extend_from_slice(w.cut(s));
             out.push(b'\n');
-            seg = at + 1;
-            col -= before + 1;
-            space = None;
         }
-        col += c.width;
-        i = c.end;
+        w.col += c.width;
+        *i = c.end;
     }
-    out.extend_from_slice(&s[seg..]);
+    out.extend_from_slice(&s[w.seg..]);
 }
 
 fn code_text(out: &mut Vec<u8>, raw: &[u8]) {
-    for (i, line) in code_span(raw).split(|b| *b == b'\n').enumerate() {
-        if i > 0 {
-            out.push(b' ');
-        }
-        push_clean(out, line);
+    let mut s = code_span(raw);
+    while let Some(k) = memchr::memchr(b'\n', s) {
+        push_clean(out, &s[..k]);
+        out.push(b' ');
+        s = &s[k + 1..];
     }
+    push_clean(out, s);
 }
 
 fn alt_token(out: &mut Vec<u8>, s: &[u8], inl: &Inline, tok: Tok) {
     match tok {
-        Tok::Text(a, b) | Tok::Auto(Auto { st: a, en: b, .. }) => push_clean(out, &s[a..b]),
-        Tok::TextPool(a, b) | Tok::AutoPool(a, b) => push_clean(out, &inl.pool[a..b]),
+        Tok::Text(a, b)
+        | Tok::AutoUri(a, b)
+        | Tok::AutoEmail(a, b)
+        | Tok::AutoAddress(a, b)
+        | Tok::AutoWww(a, b) => push_clean(out, &s[a..b]),
+        Tok::TextPool(a, b) | Tok::AutoUriPool(a, b) => push_clean(out, &inl.pool[a..b]),
         Tok::Code(a, b) => code_text(out, &s[a..b]),
         Tok::Html(..) | Tok::Open(_) | Tok::Close(_) => {}
         Tok::Break { .. } => out.push(b'\n'),
@@ -227,34 +570,73 @@ fn alt_token(out: &mut Vec<u8>, s: &[u8], inl: &Inline, tok: Tok) {
     }
 }
 
+const STAGE: usize = 256;
+
 fn inline(out: &mut Vec<u8>, s: &[u8], inl: &mut Inline, outer: Style) {
+    if s.is_empty() {
+        return;
+    }
     if !inl.parse(s) {
         return push_clean(out, s);
     }
     let mut style = outer;
-    // Where the text of the open link starts in `out`.
+    let mut stage = Stage::<STAGE>::new();
+    // Up to here the source has nothing to remove and no line feed.
+    let mut frontier = 0;
+    let mut clean = |st: usize, en: usize| {
+        if st >= frontier {
+            frontier = find_unclean(s, st, false);
+        }
+        en <= frontier
+    };
+    // Where the text of the open link starts, counting staged bytes.
     let mut anchor = None;
     let mut toks = inl.toks.iter().copied();
     while let Some(tok) = toks.next() {
         match tok {
-            Tok::Text(a, b) | Tok::Html(a, b) => push_clean(out, &s[a..b]),
-            Tok::TextPool(a, b) => push_clean(out, &inl.pool[a..b]),
-            Tok::Code(a, b) => {
-                out.extend_from_slice(b"\x1b[36m");
-                code_text(out, &s[a..b]);
-                out.extend_from_slice(b"\x1b[39m");
+            Tok::Text(a, b) => {
+                if clean(a, b) {
+                    stage.put(out, &s[a..b]);
+                } else {
+                    stage.flush(out);
+                    push_clean(out, &s[a..b]);
+                }
             }
-            Tok::Auto(_) | Tok::AutoPool(..) => {
-                let url = match tok {
-                    Tok::AutoPool(a, b) => &inl.pool[a..b],
-                    Tok::Auto(a) => &s[a.st..a.en],
-                    _ => &[],
-                };
-                enter(out, &mut style.underline, UNDERLINE);
-                push_clean(out, url);
-                leave(out, &mut style.underline, NO_UNDERLINE);
+            Tok::TextPool(a, b) => {
+                stage.flush(out);
+                push_clean(out, &inl.pool[a..b]);
+            }
+            Tok::Html(a, b) => {
+                stage.flush(out);
+                push_clean(out, &s[a..b]);
+            }
+            Tok::Code(a, b) => {
+                let text = code_span(&s[a..b]);
+                if text.len() <= 128 && clean(a, b) {
+                    stage.reserve(out, text.len() + 10);
+                    stage.push(CODE);
+                    stage.push(text);
+                    stage.push(END_CODE);
+                } else {
+                    stage.flush(out);
+                    out.extend_from_slice(CODE);
+                    code_text(out, &s[a..b]);
+                    out.extend_from_slice(END_CODE);
+                }
+            }
+            Tok::AutoUri(a, b)
+            | Tok::AutoEmail(a, b)
+            | Tok::AutoAddress(a, b)
+            | Tok::AutoWww(a, b) => {
+                stage.flush(out);
+                underlined(out, &s[a..b], &mut style);
+            }
+            Tok::AutoUriPool(a, b) => {
+                stage.flush(out);
+                underlined(out, &inl.pool[a..b], &mut style);
             }
             Tok::Open(slot) if inl.links[slot].image => {
+                stage.flush(out);
                 out.extend_from_slice(b"\x1b[2m[image: ");
                 for t in toks.by_ref() {
                     if matches!(t, Tok::Close(id) if id == slot) {
@@ -267,47 +649,118 @@ fn inline(out: &mut Vec<u8>, s: &[u8], inl: &mut Inline, outer: Style) {
             }
             Tok::Open(slot) => {
                 if inl.links[slot].target.safe {
-                    enter(out, &mut style.underline, UNDERLINE);
-                    anchor = Some(out.len());
+                    if style.underline == 0 {
+                        stage.put(out, UNDERLINE);
+                    }
+                    style.underline += 1;
+                    anchor = Some(out.len() + stage.len());
                 }
             }
             Tok::Close(slot) => {
-                let Some(start) = anchor.take() else { continue };
-                let mut url = vec![];
-                push_clean(&mut url, inl.dest(s, &inl.links[slot].target));
-                // A link whose text already is its URL does not repeat it.
-                let show = !url.is_empty() && url[0] != b'#' && out[start..] != url[..];
-                leave(out, &mut style.underline, NO_UNDERLINE);
-                if show {
-                    out.push(b' ');
-                    out.extend_from_slice(DIM);
-                    out.extend_from_slice(&url);
-                    style.leave_dim(out);
+                if let Some(start) = anchor.take() {
+                    let target = &inl.links[slot].target;
+                    let raw = inl.dest(s, target);
+                    let mut cleaned = vec![];
+                    let url = if target.verbatim
+                        || (find_unclean(raw, 0, false) == raw.len() && is_utf8(raw))
+                    {
+                        raw
+                    } else {
+                        push_clean(&mut cleaned, String::from_utf8_lossy(raw).as_bytes());
+                        &cleaned
+                    };
+                    close_link(out, &mut stage, start, url, &mut style);
                 }
             }
-            Tok::Break { .. } => out.push(b'\n'),
+            Tok::Break { .. } => stage.byte(out, b'\n'),
             Tok::Delim(slot) => {
                 let d = &inl.delims[slot];
                 for tag in inl.closes(d) {
-                    style.close(out, tag);
+                    if let Some(seq) = style.close(tag) {
+                        stage.put(out, seq);
+                    }
                 }
-                out.resize(out.len() + d.literal, d.ch);
+                if d.literal > 0 {
+                    stage.flush(out);
+                    out.resize(out.len() + d.literal, d.ch);
+                }
                 for tag in inl.opens(d) {
-                    style.open(out, tag);
+                    if let Some(seq) = style.open(tag) {
+                        stage.put(out, seq);
+                    }
                 }
             }
         }
+    }
+    stage.flush(out);
+}
+
+fn underlined(out: &mut Vec<u8>, text: &[u8], style: &mut Style) {
+    if style.underline == 0 {
+        out.extend_from_slice(UNDERLINE);
+    }
+    push_clean(out, text);
+    if style.underline == 0 {
+        out.extend_from_slice(NO_UNDERLINE);
+    }
+}
+
+/// Ends a link whose text began at `start` and appends its URL, unless the text already is the
+/// URL or the target is a fragment.
+#[inline]
+fn close_link(
+    out: &mut Vec<u8>,
+    stage: &mut Stage<STAGE>,
+    start: usize,
+    url: &[u8],
+    style: &mut Style,
+) {
+    let show = !matches!(url, [] | [b'#', ..]) && {
+        if start < out.len() {
+            stage.flush(out);
+            out[start..] != *url
+        } else {
+            stage.since(start - out.len()) != url
+        }
+    };
+    style.underline -= 1;
+    if style.underline == 0 {
+        stage.put(out, NO_UNDERLINE);
+    }
+    if !show {
+        return;
+    }
+    let normal = if style.bold > 0 { NORMAL_BOLD } else { NORMAL };
+    if url.len() <= 192 {
+        stage.reserve(out, 5 + url.len() + normal.len());
+        stage.push(b" \x1b[2m");
+        stage.push(url);
+        stage.push(normal);
+    } else {
+        stage.flush(out);
+        out.extend_from_slice(b" \x1b[2m");
+        out.extend_from_slice(url);
+        out.extend_from_slice(normal);
     }
 }
 
 /// Whether bold and dim are on, as far as the text written so far says.
 #[derive(Clone, Copy, Default)]
-struct Intensity {
-    bold: bool,
-    dim: bool,
+pub struct Intensity {
+    pub bold: bool,
+    pub dim: bool,
 }
 
 impl Intensity {
+    fn apply(&mut self, code: usize) {
+        match code {
+            0 | 22 => *self = Intensity::default(),
+            1 => self.bold = true,
+            2 => self.dim = true,
+            _ => {}
+        }
+    }
+
     fn scan(&mut self, s: &[u8]) {
         let mut i = 0;
         while let Some(k) = memchr::memchr(0x1b, &s[i..]) {
@@ -322,12 +775,7 @@ impl Intensity {
                 match c {
                     b'0'..=b'9' => code = code.wrapping_mul(10).wrapping_add(usize::from(c - b'0')),
                     b';' | b'm' => {
-                        match code {
-                            0 | 22 => *self = Intensity::default(),
-                            1 => self.bold = true,
-                            2 => self.dim = true,
-                            _ => {}
-                        }
+                        self.apply(code);
                         code = 0;
                         if *c == b'm' {
                             break;
@@ -351,14 +799,14 @@ impl Intensity {
 
 /// A line prefix. Consecutive quote bars share one dim span.
 #[derive(Default)]
-struct Prefix {
-    bytes: Vec<u8>,
-    ends_dim: bool,
+pub struct Prefix {
+    pub bytes: Vec<u8>,
+    pub ends_dim: bool,
 }
 
 impl Prefix {
     fn push_bar(&mut self) {
-        if self.ends_dim {
+        if self.ends_dim && self.bytes.len() >= NORMAL.len() {
             self.bytes.truncate(self.bytes.len() - NORMAL.len());
         } else {
             self.bytes.extend_from_slice(DIM);
@@ -369,7 +817,7 @@ impl Prefix {
     }
 
     fn pop_bar(&mut self, len: usize, ends_dim: bool) {
-        if ends_dim {
+        if ends_dim && len >= NORMAL.len() {
             self.bytes.truncate(len - NORMAL.len());
             self.bytes.extend_from_slice(NORMAL);
         } else {
@@ -379,12 +827,12 @@ impl Prefix {
     }
 }
 
-struct Context {
+pub struct Context {
     /// Prefix of the next line only, valid while `at_first`.
-    lead: Prefix,
-    cont: Prefix,
-    at_first: bool,
-    in_list: bool,
+    pub lead: Prefix,
+    pub cont: Prefix,
+    pub at_first: bool,
+    pub in_list: bool,
     quote_bars: usize,
 }
 
@@ -398,6 +846,16 @@ struct Saved {
 }
 
 impl Context {
+    fn new() -> Self {
+        Context {
+            lead: Prefix::default(),
+            cont: Prefix::default(),
+            at_first: true,
+            in_list: false,
+            quote_bars: 0,
+        }
+    }
+
     fn has_prefix(&self) -> bool {
         (self.at_first && !self.lead.bytes.is_empty()) || !self.cont.bytes.is_empty()
     }
@@ -417,11 +875,17 @@ impl Context {
             self.lead.bytes.clear();
             self.lead.bytes.extend_from_slice(&self.cont.bytes);
         }
-        let marker = match kind {
-            List::Bullet => "\x1b[2m• \x1b[22m".to_owned(),
-            List::Ordered(n) => format!("\x1b[2m{n}.\x1b[22m "),
-        };
-        self.lead.bytes.extend_from_slice(marker.as_bytes());
+        match kind {
+            List::Bullet => {
+                let marker = "\x1b[2m• \x1b[22m";
+                self.lead.bytes.extend_from_slice(marker.as_bytes());
+            }
+            List::Ordered(n) => {
+                self.lead.bytes.extend_from_slice(DIM);
+                push_number(&mut self.lead.bytes, n);
+                self.lead.bytes.extend_from_slice(b".\x1b[22m ");
+            }
+        }
         self.lead.bytes.extend_from_slice(match task {
             Task::Checked => b"[x] ",
             Task::Unchecked => b"[ ] ",
@@ -432,6 +896,36 @@ impl Context {
         self.cont.ends_dim = false;
         self.at_first = true;
         self.in_list = true;
+    }
+
+    /// Wraps ASCII text straight into `out`, each line behind its prefix. Returns false, with
+    /// nothing written, if the text needs `write_lines`.
+    fn wrap_lines(&mut self, out: &mut Vec<u8>, s: &[u8], width: usize) -> bool {
+        let mark = out.len();
+        out.reserve(s.len() + self.lead.bytes.len() + 4 * self.cont.bytes.len() + 8);
+        let mut prefix = if self.at_first {
+            &self.lead
+        } else {
+            &self.cont
+        };
+        let done = wrap_ascii(s, width, true, |line, _| {
+            if line.is_empty() {
+                return false;
+            }
+            out.extend_from_slice(&prefix.bytes);
+            prefix = &self.cont;
+            out.extend_from_slice(line);
+            out.push(b'\n');
+            true
+        });
+        if !done {
+            out.truncate(mark);
+        } else if self.at_first {
+            self.lead.bytes.clear();
+            self.lead.ends_dim = false;
+            self.at_first = false;
+        }
+        done
     }
 
     /// Writes wrapped lines between `open` and `close`, each behind its prefix. A quote bar ends
@@ -483,10 +977,13 @@ impl Context {
     }
 }
 
+fn capped(widths: &[usize], cap: usize) -> usize {
+    widths.iter().map(|w| (*w).min(cap)).sum()
+}
+
 /// Shrinks columns to a common cap (at least 3) until they fit `limit`, handing out what is left
 /// one column each from the left.
 fn shrink(widths: &mut [usize], limit: usize) {
-    let capped = |widths: &[usize], cap: usize| widths.iter().map(|w| (*w).min(cap)).sum::<usize>();
     let mut hi = widths.iter().copied().max().unwrap_or(0);
     let mut lo = 3;
     let mut rem = 0;
@@ -511,16 +1008,30 @@ fn shrink(widths: &mut [usize], limit: usize) {
     }
 }
 
-fn dashes(out: &mut Vec<u8>, n: usize) {
-    out.extend_from_slice("─".repeat(n).as_bytes());
+fn dashes(out: &mut Vec<u8>, mut n: usize) {
+    const DASHES: &str = "────────────────────────────────────────────────────────────";
+    while n > 0 {
+        let k = n.min(60);
+        out.extend_from_slice(&DASHES.as_bytes()[..3 * k]);
+        n -= k;
+    }
 }
 
-/// A rendered table cell in the table's pool.
-#[derive(Clone)]
-struct Cell {
-    text: Span,
-    width: usize,
+/// A rendered table cell. Plain ones stay in the table's source instead of its pool.
+#[derive(Clone, Copy)]
+pub struct Cell {
+    pub st: usize,
+    pub en: usize,
+    pub width: usize,
+    pub pooled: bool,
 }
+
+const EMPTY_CELL: Cell = Cell {
+    st: 0,
+    en: 0,
+    width: 0,
+    pooled: false,
+};
 
 pub struct Ansi {
     width: usize,
@@ -540,6 +1051,10 @@ impl Ansi {
         }
     }
 
+    pub fn reset(&mut self) {
+        self.first = true;
+    }
+
     fn write_text(
         &mut self,
         out: &mut Vec<u8>,
@@ -549,28 +1064,33 @@ impl Ansi {
         ctx: &mut Context,
         inl: &mut Inline,
     ) {
-        self.styled.clear();
-        inline(&mut self.styled, s, inl, sgr.2);
-        let mut text = &self.styled;
-        if text.len() > width {
-            self.wrapped.clear();
-            wrap_into(&mut self.wrapped, text, width);
-            text = &self.wrapped;
-        }
-        ctx.write_lines(out, text, sgr.0, sgr.1);
+        let (open, close, outer) = sgr;
+        let text = if is_plain_ascii(s, inl.flavor == Flavor::Gfm, true, true) {
+            s
+        } else {
+            self.styled.clear();
+            inline(&mut self.styled, s, inl, outer);
+            &self.styled
+        };
+        write_wrapped(out, text, width, (open, close), ctx, &mut self.wrapped);
     }
 
-    /// Writes a top-level paragraph outside of any batch.
-    pub fn paragraph(&mut self, out: &mut Vec<u8>, s: &[u8], inl: &mut Inline) {
+    /// Writes a top-level paragraph outside of any batch. `plain` text needs no parsing.
+    pub fn paragraph(&mut self, out: &mut Vec<u8>, s: &[u8], plain: bool, inl: &mut Inline) {
         if !std::mem::take(&mut self.first) {
             out.push(b'\n');
         }
-        self.styled.clear();
-        inline(&mut self.styled, s, inl, Style::default());
-        if self.styled.len() > self.width {
-            wrap_into(out, &self.styled, self.width);
+        let text = if plain {
+            s
         } else {
-            out.extend_from_slice(&self.styled);
+            self.styled.clear();
+            inline(&mut self.styled, s, inl, Style::default());
+            &self.styled
+        };
+        if text.len() > self.width {
+            wrap_into(out, text, self.width);
+        } else {
+            out.extend_from_slice(text);
         }
         out.push(b'\n');
     }
@@ -622,13 +1142,7 @@ impl Ansi {
     }
 
     pub fn blocks(&mut self, out: &mut Vec<u8>, b: &Blocks, inl: &mut Inline) {
-        let mut ctx = Context {
-            lead: Prefix::default(),
-            cont: Prefix::default(),
-            at_first: true,
-            in_list: false,
-            quote_bars: 0,
-        };
+        let mut ctx = Context::new();
         let mut stack: Vec<Saved> = vec![];
         let mut width = self.width;
         for event in &b.events {
@@ -706,8 +1220,74 @@ impl Ansi {
     }
 }
 
+/// `code_block` for text with nothing to remove, written through the stage.
+fn clean_code_block(out: &mut Vec<u8>, text: &[u8]) {
+    let lf = V16::splat(b'\n');
+    let mut stage = Stage::<512>::new();
+    stage.push(DIM);
+    let (mut at, mut base, mut mask) = (0, 0, 0);
+    while at < text.len() {
+        while mask == 0 && text.len() - base >= 32 {
+            mask = load32(text, base).map(|v| v.eq(lf)).mask();
+            base += 32;
+        }
+        let end = if mask != 0 {
+            let end = base - 32 + tz(mask);
+            mask &= mask - 1;
+            end
+        } else {
+            find(text, at.max(base), text.len(), b'\n')
+        };
+        stage.put(out, b"  ");
+        stage.put(out, &text[at..end]);
+        stage.byte(out, b'\n');
+        at = end + 1;
+    }
+    stage.put(out, NORMAL);
+    stage.flush(out);
+}
+
+/// Writes styled text wrapped to `width`, going through `wrapped` only if the prefixes or styles
+/// of the lines call for it.
+fn write_wrapped(
+    out: &mut Vec<u8>,
+    text: &[u8],
+    width: usize,
+    (open, close): (&[u8], &[u8]),
+    ctx: &mut Context,
+    wrapped: &mut Vec<u8>,
+) {
+    let fits = text.len() <= width;
+    if !ctx.has_prefix() {
+        out.extend_from_slice(open);
+        if fits {
+            out.extend_from_slice(text);
+        } else {
+            wrap_into(out, text, width);
+        }
+        out.extend_from_slice(close);
+        out.push(b'\n');
+        ctx.at_first = false;
+    } else if fits {
+        ctx.write_lines(out, text, open, close);
+    } else if !(open.is_empty()
+        && close.is_empty()
+        && ctx.quote_bars == 0
+        && ctx.wrap_lines(out, text, width))
+    {
+        wrapped.clear();
+        wrap_into(wrapped, text, width);
+        ctx.write_lines(out, wrapped, open, close);
+    }
+}
+
 fn code_block(out: &mut Vec<u8>, text: &[u8], ctx: &mut Context) {
     let prefix = ctx.has_prefix();
+    if !prefix && find_unclean(text, 0, true) == text.len() {
+        clean_code_block(out, text);
+        ctx.at_first = false;
+        return;
+    }
     if !prefix {
         out.extend_from_slice(DIM);
         ctx.at_first = false;
@@ -729,37 +1309,53 @@ fn code_block(out: &mut Vec<u8>, text: &[u8], ctx: &mut Context) {
     }
 }
 
-/// Renders one cell on a single line into `pool`.
-fn render_cell(pool: &mut Vec<u8>, raw: &[u8], inl: &mut Inline, outer: Style) -> Cell {
-    let start = pool.len();
-    if is_plain_ansi(raw, inl.flavor == Flavor::Gfm) {
-        pool.extend_from_slice(raw);
+/// Renders the cell `s[span]` on a single line.
+#[inline]
+fn render_cell(
+    s: &[u8],
+    span: &Span,
+    pool: &mut Vec<u8>,
+    unescaped: &mut Vec<u8>,
+    inl: &mut Inline,
+    outer: Style,
+) -> Cell {
+    let raw = &s[span.clone()];
+    if raw.is_empty() {
+        return EMPTY_CELL;
+    }
+    if is_plain_ascii(raw, inl.flavor == Flavor::Gfm, false, false) {
         return Cell {
-            text: start..pool.len(),
+            st: span.start,
+            en: span.end,
             width: raw.len(),
+            pooled: false,
         };
     }
+    let st = pool.len();
     if memchr::memchr(b'\\', raw).is_some() {
-        let mut cell = Vec::with_capacity(raw.len());
-        unescape_pipes(raw, &mut cell);
-        inline(pool, &cell, inl, outer);
+        unescaped.clear();
+        unescape_pipes(raw, unescaped);
+        inline(pool, unescaped, inl, outer);
     } else {
         inline(pool, raw, inl, outer);
     }
-    for b in &mut pool[start..] {
-        if matches!(b, b'\n' | b'\t') {
-            *b = b' ';
-        }
+    let mut k = st;
+    while let Some(hit) = memchr::memchr2(b'\n', b'\t', &pool[k..]) {
+        k += hit;
+        pool[k] = b' ';
+        k += 1;
     }
-    let width = width_of(&pool[start..]);
     Cell {
-        text: start..pool.len(),
-        width,
+        st,
+        en: pool.len(),
+        width: width_of(&pool[st..]),
+        pooled: true,
     }
 }
 
-fn pad_cell(out: &mut Vec<u8>, pool: &[u8], cell: &Cell, width: usize, align: Align) {
-    let text = &pool[cell.text.clone()];
+#[inline]
+fn pad_cell(out: &mut Vec<u8>, s: &[u8], pool: &[u8], cell: Cell, width: usize, align: Align) {
+    let text = &(if cell.pooled { pool } else { s })[cell.st..cell.en];
     let cut = cell.width > width;
     let (end, used) = if cut {
         fit_prefix(text, width)
@@ -789,14 +1385,14 @@ fn table(
     ctx: &mut Context,
     inl: &mut Inline,
 ) {
-    let mut pool = vec![];
+    let (mut pool, mut unescaped) = (vec![], vec![]);
     let bold = Style {
         bold: 1,
         ..Style::default()
     };
     let head_cells: Vec<Cell> = heads
         .iter()
-        .map(|h| render_cell(&mut pool, &s[h.cell.clone()], inl, bold))
+        .map(|h| render_cell(s, &h.cell, &mut pool, &mut unescaped, inl, bold))
         .collect();
     let mut widths: Vec<usize> = head_cells.iter().map(|c| c.width).collect();
     let mut cells: Vec<Cell> = vec![];
@@ -804,15 +1400,15 @@ fn table(
     let mut rows = vec![];
     let mut row = vec![];
     let mut padded = 0;
+    let escape = find(s, body, s.len(), b'\\');
     let mut at = body;
     while at < s.len() {
         let end = find(s, at, s.len(), b'\n');
-        let line = &s[at..end];
+        split_row_at(s, at, end, escape < end, &mut row);
         at = end + 1;
-        split_row(line, &mut row);
         row.truncate(heads.len());
         for (span, w) in row.iter().zip(&mut widths) {
-            let cell = render_cell(&mut pool, &line[span.clone()], inl, Style::default());
+            let cell = render_cell(s, span, &mut pool, &mut unescaped, inl, Style::default());
             *w = cell.width.max(*w);
             cells.push(cell);
         }
@@ -831,7 +1427,7 @@ fn table(
             out.extend_from_slice(" │ ".as_bytes());
         }
         out.extend_from_slice(BOLD);
-        pad_cell(out, &pool, cell, widths[k], heads[k].align);
+        pad_cell(out, s, &pool, *cell, widths[k], heads[k].align);
         out.extend_from_slice(NORMAL);
     }
     out.push(b'\n');
@@ -843,22 +1439,22 @@ fn table(
         dashes(out, *w);
     }
     out.push(b'\n');
-    let empty = Cell {
-        text: 0..0,
-        width: 0,
-    };
-    let mut cells = cells.iter();
+    let mut cells = &cells[..];
     for (present, cols) in rows {
-        let row = cells.as_slice();
+        let (row, rest) = cells.split_at(present);
         ctx.write_prefix(out);
         for k in 0..cols {
             if k > 0 {
                 out.extend_from_slice(" │ ".as_bytes());
             }
-            let cell = if k < present { &row[k] } else { &empty };
-            pad_cell(out, &pool, cell, widths[k], heads[k].align);
+            let cell = row.get(k).copied().unwrap_or(EMPTY_CELL);
+            pad_cell(out, s, &pool, cell, widths[k], heads[k].align);
         }
         out.push(b'\n');
-        cells = row[present..].iter();
+        cells = rest;
     }
 }
+
+#[cfg(test)]
+#[path = "tests/ansi_names.rs"]
+pub mod testing;

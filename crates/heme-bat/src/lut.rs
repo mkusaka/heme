@@ -204,6 +204,36 @@ pub fn find_byte3(line: &[u8], from: usize, to: usize, a: u8, b: u8, c: u8) -> u
     memchr::memchr3(a, b, c, &line[from..to]).map_or(to, |i| from + i)
 }
 
+/// Decimal integers inline; floats, separators, radixes and suffixes through `scan_number`.
+#[inline(always)]
+pub fn scan_dec_fast(src: &[u8], at: usize, n: usize) -> usize {
+    let mut j = at + 1;
+    while j < n && is_digit(src[j]) {
+        j += 1;
+    }
+    if j < n && (src[j] == b'.' || is_ident_cont(src[j])) {
+        return scan_number(&src[..n], at);
+    }
+    j
+}
+
+/// End of an escape-free literal quoted by `q` at `i`, or 0 when it has an escape or stays open.
+#[inline(always)]
+pub fn scan_str_simple(src: &[u8], i: usize, n: usize, q: u8) -> usize {
+    let mut j = i + 1;
+    while j < n {
+        let c = src[j];
+        if c == q {
+            return j + 1;
+        }
+        if c == b'\\' {
+            return 0;
+        }
+        j += 1;
+    }
+    0
+}
+
 #[inline(always)]
 pub fn is_ascii_printable(src: &[u8]) -> bool {
     // Fold whole chunks without an early exit so the comparison vectorizes.
@@ -287,7 +317,7 @@ pub fn scan_quoted<T: Tokens>(
     style: QuoteStyle,
 ) -> (usize, bool) {
     let n = line.len();
-    let mut i = (at + 1).min(n);
+    let mut i = if at < n { at + 1 } else { n };
     let mut escaped = false;
     while i < n {
         // Most literals are short, so look at a few bytes before calling the searcher.
@@ -359,14 +389,64 @@ pub fn classify_ident_fallback(line: &[u8], from: usize, to: usize) -> TokenKind
 }
 
 /// Decode the scalar at `line[at]`; an ill-formed byte is U+FFFD of length 1.
+#[inline]
 pub fn decode_utf8(line: &[u8], at: usize) -> (u32, usize) {
-    let window = &line[at..line.len().min(at + 4)];
-    let valid = match std::str::from_utf8(window) {
-        Ok(s) => s,
-        Err(e) => std::str::from_utf8(&window[..e.valid_up_to()]).unwrap_or(""),
+    const BAD: (u32, usize) = (0xFFFD, 1);
+    let b0 = line[at];
+    if b0 < 0x80 {
+        return (b0.into(), 1);
+    }
+    let tail = |i: usize| match line.get(at + i) {
+        Some(&b) if b & 0xC0 == 0x80 => Some(u32::from(b & 0x3F)),
+        _ => None,
     };
-    match valid.chars().next() {
-        Some(c) => (c.into(), c.len_utf8()),
-        None => (0xFFFD, 1),
+    let Some(b1) = tail(1) else { return BAD };
+    if (0xC2..0xE0).contains(&b0) {
+        return (u32::from(b0 & 0x1F) << 6 | b1, 2);
+    }
+    let Some(b2) = tail(2) else { return BAD };
+    if b0 & 0xF0 == 0xE0 {
+        let c = u32::from(b0 & 0x0F) << 12 | b1 << 6 | b2;
+        // Overlong forms and surrogates are ill-formed.
+        return if c < 0x800 || (0xD800..0xE000).contains(&c) {
+            BAD
+        } else {
+            (c, 3)
+        };
+    }
+    let Some(b3) = tail(3) else { return BAD };
+    let c = u32::from(b0 & 0x07) << 18 | b1 << 12 | b2 << 6 | b3;
+    if b0 & 0xF8 == 0xF0 && (0x1_0000..0x11_0000).contains(&c) {
+        (c, 4)
+    } else {
+        BAD
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_utf8;
+
+    #[test]
+    fn decoding_agrees_with_the_standard_library() {
+        for c in '\0'..=char::MAX {
+            let mut buf = [0; 4];
+            let s = c.encode_utf8(&mut buf).as_bytes();
+            assert_eq!(decode_utf8(s, 0), (c.into(), s.len()));
+        }
+        let mut seed = 1u32;
+        for _ in 0..200_000 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let b = (seed | 0x8080_0080).to_be_bytes();
+            let want = match std::str::from_utf8(&b) {
+                Ok(s) => s.chars().next(),
+                Err(e) => std::str::from_utf8(&b[..e.valid_up_to()])
+                    .unwrap()
+                    .chars()
+                    .next(),
+            };
+            let want = want.map_or((0xFFFD, 1), |c| (c.into(), c.len_utf8()));
+            assert_eq!(decode_utf8(&b, 0), want, "{b:x?}");
+        }
     }
 }

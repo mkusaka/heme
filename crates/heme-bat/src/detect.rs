@@ -1,27 +1,29 @@
 //! Language detection, binary probing, and `git diff -U0` hunks as per-line change marks.
 use crate::lut::*;
 use crate::types::*;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// A larger `git diff` is dropped whole, so the gutter never shows part of a diff.
 const GIT_DIFF_LIMIT: u64 = 4_194_304;
 /// Bounds the dense gutter: even a tiny hunk can name a distant line.
-const GIT_LINE_LIMIT: usize = 4_194_304;
+pub const GIT_LINE_LIMIT: usize = 4_194_304;
 
 /// Extensions are also language names. `extra_exts` are recognized but not listed by `-L`;
 /// `aliases` are names only. `interpreters` are whole executable names.
 pub struct LangSpec {
-    lang: Lang,
-    name: &'static str,
-    extensions: &'static str,
-    extra_exts: &'static str,
-    aliases: &'static str,
-    fence_alias: &'static str,
-    files: &'static str,
-    variants: bool,
-    interpreters: &'static str,
+    pub lang: Lang,
+    pub name: &'static str,
+    pub extensions: &'static str,
+    pub extra_exts: &'static str,
+    pub aliases: &'static str,
+    pub fence_alias: &'static str,
+    pub files: &'static str,
+    pub variants: bool,
+    pub interpreters: &'static str,
 }
 
 const NO_SPEC: LangSpec = LangSpec {
@@ -37,7 +39,7 @@ const NO_SPEC: LangSpec = LangSpec {
 };
 
 /// Declaration order is the `--list-languages` order.
-static LANGS: [LangSpec; 24] = [
+pub static LANGS: [LangSpec; 24] = [
     LangSpec {
         lang: Lang::Plaintext,
         name: "Plain Text",
@@ -244,7 +246,7 @@ fn basename_start(path: &str) -> usize {
     path.rfind(['/', '\\']).map_or(0, |i| i + 1)
 }
 
-fn detect_lang_by_name(path: &str) -> Option<Lang> {
+pub fn detect_lang_by_name(path: &str) -> Option<Lang> {
     let base = &path[basename_start(path)..];
     // Whole filenames win over extensions, including `Dockerfile.<variant>`.
     let special = LANGS.iter().find(|s| {
@@ -399,15 +401,52 @@ pub fn compute_git_changes(path: &str) -> Vec<ChangeKind> {
         .unwrap_or_default()
 }
 
+/// git aborts when these are combined with `--literal-pathspecs`.
+const CONFLICTING_VARS: [&str; 3] = [
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+];
+
+/// The environment without the conflicting variables, or `None` when none is set, so the child
+/// inherits it as is. Entries that are not `KEY=VALUE` are dropped.
+pub fn git_diff_child_env(entries: Vec<OsString>) -> Option<Vec<(OsString, OsString)>> {
+    let mut stripped = false;
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let b = entry.as_bytes();
+        let Some(eq) = b.iter().position(|c| *c == b'=').filter(|i| *i > 0) else {
+            continue;
+        };
+        if CONFLICTING_VARS.iter().any(|v| v.as_bytes() == &b[..eq]) {
+            stripped = true;
+            continue;
+        }
+        let part = |b: &[u8]| OsStr::from_bytes(b).to_owned();
+        out.push((part(&b[..eq]), part(&b[eq + 1..])));
+    }
+    stripped.then_some(out)
+}
+
 fn run_git_diff(dir: &Path, name: &str) -> Option<Vec<u8>> {
-    let mut child = Command::new("git")
+    let mut git = Command::new("git");
+    if CONFLICTING_VARS
+        .iter()
+        .any(|v| std::env::var_os(v).is_some())
+    {
+        let join = |(mut k, v): (OsString, OsString)| {
+            k.push("=");
+            k.push(v);
+            k
+        };
+        if let Some(env) = git_diff_child_env(std::env::vars_os().map(join).collect()) {
+            git.env_clear().envs(env);
+        }
+    }
+    let mut child = git
         .current_dir(dir)
         .args(["--literal-pathspecs", "diff", "--no-color"])
         .args(["--no-ext-diff", "-U0", "--", name])
-        // git aborts when these are combined with --literal-pathspecs.
-        .env_remove("GIT_GLOB_PATHSPECS")
-        .env_remove("GIT_NOGLOB_PATHSPECS")
-        .env_remove("GIT_ICASE_PATHSPECS")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -425,7 +464,7 @@ fn run_git_diff(dir: &Path, name: &str) -> Option<Vec<u8>> {
 }
 
 /// Drop the whole diff when a hunk does not fit; ignore malformed headers.
-fn parse_git_changes(diff: &[u8]) -> Vec<ChangeKind> {
+pub fn parse_git_changes(diff: &[u8]) -> Vec<ChangeKind> {
     let mut changes = Vec::new();
     for line in diff.split(|b| *b == b'\n') {
         let Some(header) = line.strip_prefix(b"@@ ") else {

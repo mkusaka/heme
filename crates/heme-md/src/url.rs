@@ -1,8 +1,20 @@
 //! URL policy and the percent-encoding used by the CommonMark and GFM serializers.
+use crate::bytes::not_ascii;
+use crate::simd::{ByteSet, V16, find_first};
 
 /// Whether `u` is relative, a fragment, or an `http`, `https` or `mailto` URL. Leading
 /// whitespace and embedded control bytes are skipped, so `java\0script:` is refused too.
 pub fn is_safe(u: &[u8]) -> bool {
+    match u {
+        [] | [b'/' | b'#' | b'?', ..] => return true,
+        _ if u.starts_with(b"https://")
+            || u.starts_with(b"http://")
+            || u.starts_with(b"mailto:") =>
+        {
+            return true;
+        }
+        _ => {}
+    }
     let lead = u.iter().take_while(|b| **b <= 32 || **b == 127).count();
     let mut scheme = [0u8; 6];
     let mut n = 0;
@@ -27,29 +39,46 @@ pub fn is_safe(u: &[u8]) -> bool {
     true
 }
 
-fn is_verbatim(b: u8) -> bool {
-    // ! # $ % ( ) * + , - . / digits : ; = ? @ letters _ ~
-    matches!(b, b'!' | b'#'..=b'%' | b'('..=b';' | b'=' | b'?'..=b'Z' | b'_' | b'a'..=b'z' | b'~')
+/// Printable ASCII that a URL attribute cannot hold as it is.
+struct Unsafe;
+impl ByteSet for Unsafe {
+    const SET: &'static [u8] = b"\"&'<>[\\]^`{|}";
+}
+
+#[inline(always)]
+pub fn is_verbatim(b: u8) -> bool {
+    (33..127).contains(&b) && !Unsafe::LUT[usize::from(b)]
+}
+
+/// Lanes holding printable ASCII that needs encoding. Other bytes are not flagged.
+#[inline(always)]
+pub fn unsafe_lanes(v: V16) -> V16 {
+    Unsafe::test(v)
+}
+
+/// First byte of `s[from..]` that `encode_into` replaces, or `s.len()`.
+#[inline]
+pub fn find_unsafe(s: &[u8], from: usize) -> usize {
+    let lanes = |v| not_ascii(v, 33).or(Unsafe::test(v));
+    find_first(s, from, lanes, |b| !is_verbatim(b))
 }
 
 /// Appends an attribute-safe URL. Existing percent escapes are kept.
 pub fn encode_into(out: &mut Vec<u8>, s: &[u8]) {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut st = 0;
-    for (i, b) in s.iter().enumerate() {
-        if is_verbatim(*b) {
-            continue;
-        }
+    loop {
+        let i = find_unsafe(s, st);
         out.extend_from_slice(&s[st..i]);
-        st = i + 1;
+        let Some(b) = s.get(i) else { return };
         match b {
             b'&' => out.extend_from_slice(b"&amp;"),
             b'\'' => out.extend_from_slice(b"&#x27;"),
             0 => out.extend_from_slice(b"%EF%BF%BD"),
             _ => out.extend_from_slice(&[b'%', HEX[usize::from(b >> 4)], HEX[usize::from(b & 15)]]),
         }
+        st = i + 1;
     }
-    out.extend_from_slice(&s[st..]);
 }
 
 #[cfg(test)]

@@ -3,13 +3,17 @@ use crate::bytes::*;
 use crate::entity;
 use crate::inline::is_punct;
 use crate::raw::skip_ws;
-use crate::unicode::{decode, push_fold};
-use crate::url::is_safe;
+use crate::simd::{V16, find_first};
+use crate::unicode::{push_fold, scalar};
+use crate::url::{find_unsafe, is_safe};
 use std::collections::HashMap;
 use std::ops::Range;
 
 /// Destination nesting is capped so that failed scans such as `[a]([a](` stay linear.
 const DEST_PARENS: usize = 32;
+
+/// Largest map that a reset keeps.
+pub const KEEP_CAPACITY: usize = 256;
 
 /// Where the bytes of a target live.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -27,6 +31,8 @@ pub struct Target {
     pub dest: Range<usize>,
     pub title: Option<Range<usize>>,
     pub safe: bool,
+    /// The destination needs no encoding in an HTML attribute.
+    pub verbatim: bool,
 }
 
 #[derive(Default)]
@@ -61,6 +67,13 @@ fn label_end(s: &[u8], open: usize) -> Option<usize> {
     None
 }
 
+/// Whether a label is its own key: visible ASCII without capitals.
+#[inline]
+pub fn is_folded(label: &[u8]) -> bool {
+    let folded = |b: &u8| (33..127).contains(b) && !b.is_ascii_uppercase();
+    label.iter().all(folded)
+}
+
 /// Folded label text with inner whitespace collapsed.
 fn label_key(label: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(label.len());
@@ -79,7 +92,7 @@ fn label_key(label: &[u8]) -> Vec<u8> {
             out.push(b.to_ascii_lowercase());
             i += 1;
         } else {
-            let (cp, next) = decode(label, i);
+            let (cp, next) = scalar(label, i);
             push_fold(&mut out, cp);
             i = next;
         }
@@ -124,11 +137,13 @@ fn store(
     let dest = put(dest);
     let title = title.map(put);
     let safe = is_safe(&pool[dest.clone()]);
+    let verbatim = find_unsafe(&pool[dest.clone()], 0) == dest.len();
     Target {
         origin,
         dest,
         title,
         safe,
+        verbatim,
     }
 }
 
@@ -151,6 +166,16 @@ fn destination(s: &[u8], at: usize) -> Option<(Range<usize>, usize)> {
         return None;
     }
     let mut depth = 0;
+    // No byte above ')' other than a backslash and DEL can end the destination.
+    i = find_first(
+        s,
+        i,
+        |v| {
+            v.le(V16::splat(b')'))
+                .or(v.eq(V16::splat(b'\\')).or(v.eq(V16::splat(127))))
+        },
+        |b| b <= b')' || b == b'\\' || b == 127,
+    );
     while i < s.len() {
         match s[i] {
             b'\\' if escaped(i) => i += 1,
@@ -218,6 +243,7 @@ pub fn inline_target(s: &[u8], at: usize, pool: &mut Vec<u8>) -> Option<(Target,
         Target {
             origin: Origin::Source,
             safe: is_safe(&s[dest.clone()]),
+            verbatim: false,
             dest,
             title,
         }
@@ -254,6 +280,27 @@ fn definition_tail(s: &[u8], after: usize) -> Option<(Option<Range<usize>>, usiz
 }
 
 impl RefBook {
+    /// Forgets all definitions. A large map is dropped rather than kept for the next document.
+    pub fn reset(&mut self) {
+        self.bytes.clear();
+        self.key_bytes = 0;
+        if self.map.capacity() > KEEP_CAPACITY {
+            self.map = HashMap::new();
+        } else {
+            self.map.clear();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn capacity(&self) -> usize {
+        self.map.capacity()
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
@@ -264,10 +311,27 @@ impl RefBook {
             + self.map.len() * (size_of::<Vec<u8>>() + size_of::<Target>())
     }
 
+    /// Looks up a label. ASCII labels up to 128 bytes are folded on the stack.
     fn get(&self, label: &[u8]) -> Option<&Target> {
-        let folded = |b: &u8| (33..127).contains(b) && !b.is_ascii_uppercase();
-        if label.iter().all(folded) {
+        if is_folded(label) {
             return self.map.get(label);
+        }
+        if label.len() <= 128 && label.is_ascii() {
+            let mut buf = [0; 128];
+            let (mut n, mut pending) = (0, false);
+            for b in label {
+                if label_space(*b) {
+                    pending = n > 0;
+                    continue;
+                }
+                if std::mem::take(&mut pending) {
+                    buf[n] = b' ';
+                    n += 1;
+                }
+                buf[n] = b.to_ascii_lowercase();
+                n += 1;
+            }
+            return self.map.get(&buf[..n]);
         }
         self.map.get(&label_key(label))
     }

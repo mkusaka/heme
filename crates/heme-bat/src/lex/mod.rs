@@ -163,7 +163,7 @@ pub fn detect_fence_lang(line: &[u8], from: usize) -> Lang {
 /// Both passes must choose the same dialect. A skipped line updates exactly the state
 /// that highlighting would carry to the next line, without writing any spans.
 #[inline(always)]
-fn lex_dispatch<T: Tokens>(lang: Lang, line: &[u8], state: &mut LexState, spans: &mut T) {
+pub fn lex_dispatch<T: Tokens>(lang: Lang, line: &[u8], state: &mut LexState, spans: &mut T) {
     match lang {
         Lang::Plaintext => {
             if T::LIVE {

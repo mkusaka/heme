@@ -570,18 +570,16 @@ fn highlighting_only_adds_colors() {
     }
 }
 
-/// A large file is rendered in blocks on several threads. A line range takes the sequential
-/// path, so both must agree even when a construct is open at every block boundary.
+/// A line range turns the combined scan-and-print loops off, so both paths must agree.
 #[test]
-fn parallel_rendering_matches_sequential() {
+fn combined_loops_match_the_general_path() {
     let (d, mut rng) = (tempfile::tempdir().unwrap(), Rng(42));
     for lang in LANGUAGES {
-        let part = random_source(&mut rng, 4000);
-        let src = part.repeat((1 << 20) / part.len() + 2);
+        let src = random_source(&mut rng, 4000);
         for style in ["-p", "-n"] {
-            let parallel = colored(d.path(), &[style, "-l", lang], &src);
-            let sequential = colored(d.path(), &[style, "-l", lang, "-r1:"], &src);
-            assert!(parallel == sequential, "{lang} {style}");
+            let combined = colored(d.path(), &[style, "-l", lang], &src);
+            let general = colored(d.path(), &[style, "-l", lang, "-r1:"], &src);
+            assert!(combined == general, "{lang} {style}");
         }
     }
 }

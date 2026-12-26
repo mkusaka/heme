@@ -193,6 +193,9 @@ pub fn block_start(line: &[u8], interrupt: bool) -> Option<RawBlock> {
     if interrupt {
         return None;
     }
+    // The complete tag has to stand on the first line.
+    let eol = memchr::memchr2(b'\n', b'\r', &line[end..]).map_or(n, |k| end + k);
+    let line = &line[..eol];
     let after = tag_end(line, end, closing, &mut RawScan::new())?;
     all_blank(&line[after..]).then_some(RawBlock::Blank)
 }

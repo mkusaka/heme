@@ -171,8 +171,12 @@ pub fn lx_scan_plain(line: &[u8], at: usize) -> usize {
     let mut i: usize = at;
     while i < n {
         let b: u8 = line[i];
-        if lo_mask_has(YAML_PLAIN_STOP_LO, b) || lo_mask_has(YAML_PLAIN_STOP_HI, b.wrapping_sub(64))
-        {
+        let stops = match b {
+            0..64 => YAML_PLAIN_STOP_LO,
+            64..128 => YAML_PLAIN_STOP_HI,
+            _ => 0,
+        };
+        if stops >> (b & 63) & 1 != 0 {
             return i;
         }
         i += 1;

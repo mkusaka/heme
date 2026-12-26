@@ -1,20 +1,18 @@
-//! Reading inputs. While a pager runs, blocking calls move to a helper thread, so quitting the
-//! pager ends the run even when an idle pipe or an unopened FIFO would block forever.
+//! Reading inputs. While a pager runs, blocking calls are interrupted when it exits, so quitting
+//! it ends the run even when an idle pipe or an unopened FIFO would block forever.
 use crate::sink::Sink;
+use rustix::buffer::spare_capacity;
 use rustix::event::{PollFd, PollFlags, poll};
-use rustix::fs::{OFlags, fcntl_getfl};
+use rustix::fs::{Mode, OFlags, fcntl_getfl};
+use rustix::io::Errno;
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
-use std::io::{self, ErrorKind, IsTerminal, Read};
+use std::io::{self, IsTerminal};
 use std::os::fd::AsFd;
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::Duration;
 
 const CHUNK: usize = 262_144;
-/// How often a wait checks whether the pager is still there.
-const PAGER_CHECK: Duration = Duration::from_millis(50);
-
 /// The OS text of an error, without Rust's error number suffix.
 pub fn error_text(e: &io::Error) -> String {
     let text = e.to_string();
@@ -29,48 +27,33 @@ pub enum Wait<T> {
     PagerExited,
 }
 
-fn wait_for<T>(rx: &Receiver<T>, sink: &mut Sink) -> Wait<Option<T>> {
-    loop {
-        if sink.pager_exited() {
-            return Wait::PagerExited;
-        }
-        match rx.recv_timeout(PAGER_CHECK) {
-            Ok(v) => return Wait::Ready(Some(v)),
-            Err(RecvTimeoutError::Disconnected) => return Wait::Ready(None),
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-    }
-}
-
-fn open_input(path: &OsStr) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOCTTY)
-        .open(path)
+fn open_input(path: &OsStr) -> rustix::io::Result<File> {
+    // Not through `std`, which would restart an interrupted `open`.
+    let flags = OFlags::RDONLY | OFlags::NOCTTY | OFlags::CLOEXEC;
+    rustix::fs::open(path, flags, Mode::empty()).map(File::from)
 }
 
 /// Open `path`, waiting for a FIFO writer only as long as the pager runs.
 pub fn open(path: &OsStr, sink: &mut Sink) -> Wait<io::Result<File>> {
-    if !sink.pager_running() {
-        return Wait::Ready(open_input(path));
+    if let Err(e) = sink.watch_pager() {
+        return Wait::Ready(Err(e));
     }
-    let (tx, rx) = sync_channel(1);
-    let owned = path.to_owned();
-    std::thread::spawn(move || drop(tx.send(open_input(&owned))));
-    match wait_for(&rx, sink) {
-        Wait::Ready(r) => Wait::Ready(r.unwrap_or_else(|| Err(ErrorKind::Other.into()))),
-        Wait::PagerExited => Wait::PagerExited,
+    loop {
+        if sink.pager_exited() {
+            return Wait::PagerExited;
+        }
+        match open_input(path) {
+            Err(Errno::INTR) => {}
+            r => return Wait::Ready(r.map_err(Into::into)),
+        }
     }
 }
 
-pub struct Reader {
-    file: File,
-    chunks: Option<Receiver<io::Result<Vec<u8>>>>,
-}
+pub struct Reader(File);
 
 impl Reader {
     pub fn new(file: File) -> Self {
-        Reader { file, chunks: None }
+        Reader(file)
     }
 
     pub fn stdin() -> io::Result<Self> {
@@ -78,78 +61,36 @@ impl Reader {
     }
 
     pub fn is_terminal(&self) -> bool {
-        self.file.is_terminal()
+        self.0.is_terminal()
     }
 
     /// Append the next chunk to `buf`; `Ready(Ok(false))` is the end of the input.
     pub fn read(&mut self, buf: &mut Vec<u8>, sink: &mut Sink) -> Wait<io::Result<bool>> {
-        if sink.pager_running() {
-            return self.read_guarded(buf, sink);
+        if let Err(e) = sink.watch_pager() {
+            return Wait::Ready(Err(e));
         }
         loop {
-            let at = buf.len();
-            buf.resize(at + CHUNK, 0);
-            let r = self.file.read(&mut buf[at..]);
-            buf.truncate(at + r.as_ref().map_or(0, |n| *n));
-            match r {
-                Ok(n) => return Wait::Ready(Ok(n > 0)),
-                Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) if sink.pager_wanted() && would_block(&self.file, &e) => {
-                    wait_readable(&self.file);
-                }
-                Err(e) => return Wait::Ready(Err(e)),
+            if sink.pager_exited() {
+                return Wait::PagerExited;
             }
-        }
-    }
-
-    fn read_guarded(&mut self, buf: &mut Vec<u8>, sink: &mut Sink) -> Wait<io::Result<bool>> {
-        if self.chunks.is_none() {
-            let mut file = match self.file.try_clone() {
-                Ok(f) => f,
-                Err(e) => return Wait::Ready(Err(e)),
-            };
-            // A rendezvous channel reads at most one chunk past what the pager received.
-            let (tx, rx) = sync_channel(0);
-            std::thread::spawn(move || {
-                loop {
-                    let mut chunk = vec![0; CHUNK];
-                    let r = match file.read(&mut chunk) {
-                        Ok(0) => return,
-                        Ok(n) => {
-                            chunk.truncate(n);
-                            Ok(chunk)
-                        }
-                        Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                        Err(e) if would_block(&file, &e) => {
-                            wait_readable(&file);
-                            continue;
-                        }
-                        Err(e) => Err(e),
-                    };
-                    let failed = r.is_err();
-                    if tx.send(r).is_err() || failed {
-                        return;
-                    }
+            buf.reserve(CHUNK);
+            match rustix::io::read(&self.0, spare_capacity(buf)) {
+                Ok(n) => return Wait::Ready(Ok(n > 0)),
+                Err(Errno::INTR) => {}
+                Err(Errno::AGAIN)
+                    if (sink.pager_wanted() || sink.pager_running()) && nonblocking(&self.0) =>
+                {
+                    wait_readable(&self.0);
                 }
-            });
-            self.chunks = Some(rx);
-        }
-        match wait_for(self.chunks.as_ref().unwrap(), sink) {
-            Wait::PagerExited => Wait::PagerExited,
-            Wait::Ready(None) => Wait::Ready(Ok(false)),
-            Wait::Ready(Some(Err(e))) => Wait::Ready(Err(e)),
-            Wait::Ready(Some(Ok(chunk))) => {
-                buf.extend_from_slice(&chunk);
-                Wait::Ready(Ok(true))
+                Err(e) => return Wait::Ready(Err(e.into())),
             }
         }
     }
 }
 
-/// `EAGAIN` from a descriptor that is really nonblocking, not from a socket timeout.
-fn would_block(file: &File, e: &io::Error) -> bool {
-    e.kind() == ErrorKind::WouldBlock
-        && fcntl_getfl(file).is_ok_and(|f| f.contains(OFlags::NONBLOCK))
+/// Whether `EAGAIN` means that the descriptor does not block, not that a socket timed out.
+fn nonblocking(file: &File) -> bool {
+    fcntl_getfl(file).is_ok_and(|f| f.contains(OFlags::NONBLOCK))
 }
 
 /// Wait a bounded time: a nonblocking FIFO whose writer left may never report its end to `poll`
@@ -161,7 +102,7 @@ fn wait_readable(file: &File) {
     };
     let mut fds = [PollFd::new(file, PollFlags::IN)];
     let ready = poll(&mut fds, Some(&slice));
-    if ready.is_err()
+    if ready.is_err_and(|e| e != Errno::INTR)
         || !fds[0]
             .revents()
             .difference(PollFlags::IN | PollFlags::HUP)

@@ -1,8 +1,8 @@
 //! Scanning and stripping of ESC / C1 control sequences (semantics of pkg/ansi/scan.blood).
-use memchr::memchr2;
+use memchr::{memchr2, memchr3};
 
 /// A control string (OSC, DCS, ...) that stays open across lines.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pending {
     None,
     Osc,
@@ -41,12 +41,21 @@ fn string_kind(code: u8) -> Pending {
     }
 }
 
+/// Whether an ESC or a UTF-8 encoded C1 starts at `at`.
+pub fn is_control(b: &[u8], at: usize) -> bool {
+    match b.get(at) {
+        Some(0x1b) => true,
+        Some(0xc2) => b.get(at + 1).is_some_and(|c| is_c1_trail(*c)),
+        _ => false,
+    }
+}
+
 /// First ESC or UTF-8 encoded C1 at or after `from`, or `b.len()`.
 pub fn find_control(b: &[u8], from: usize) -> usize {
-    let mut at = from;
+    let mut at = from.min(b.len());
     while let Some(k) = memchr2(0x1b, 0xc2, &b[at..]) {
         at += k;
-        if b[at] == 0x1b || b.get(at + 1).is_some_and(|c| is_c1_trail(*c)) {
+        if is_control(b, at) {
             return at;
         }
         at += 1;
@@ -170,46 +179,90 @@ fn scan(b: &[u8], at: usize, pending: &mut Pending) -> (usize, Kind, usize) {
 
 /// End of the control sequence starting at `at`, or `at` itself for ordinary text.
 pub fn sequence_end(b: &[u8], at: usize) -> usize {
-    match b.get(at) {
-        Some(0x1b) => {}
-        Some(0xc2) if b.get(at + 1).is_some_and(|c| is_c1_trail(*c)) => {}
-        _ => return at,
+    if is_control(b, at) {
+        scan(b, at, &mut Pending::None).0
+    } else {
+        at
     }
-    scan(b, at, &mut Pending::None).0
+}
+
+/// `sequence_end` with a short cut for the SGR sequences this program writes itself.
+#[inline(always)]
+pub fn escape_end(b: &[u8], at: usize) -> usize {
+    if let [0x1b, b'[', rest @ ..] = &b[at..] {
+        for (k, c) in rest.iter().take(5).enumerate() {
+            match c {
+                b'm' => return at + k + 3,
+                b'0'..=b';' => {}
+                _ => break,
+            }
+        }
+    }
+    sequence_end(b, at)
 }
 
 fn push_executed(b: &[u8], out: &mut Vec<u8>) {
     out.extend(b.iter().filter(|c| is_executed(**c)));
 }
 
-/// Appends `b` to `out` without control sequences. ESC pairs are kept, and an unfinished run of
-/// intermediates keeps only what follows its first link-closing delimiter.
-pub fn strip_into(b: &[u8], pending: &mut Pending, out: &mut Vec<u8>) {
+/// What `strip_into` does with ESC sequences that Markdown could still read as text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Strip {
+    /// Removes them like all others.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for callers without markup"))]
+    All,
+    /// Keeps ESC pairs. An unfinished run of intermediates keeps what follows its first
+    /// link-closing delimiter.
+    KeepPairs,
+}
+
+/// First link-closing delimiter of `b[from..to]`, or the end of that range.
+fn link_closer(b: &[u8], from: usize, to: usize) -> usize {
+    let to = to.min(b.len());
+    if from >= to {
+        return to;
+    }
+    memchr3(b')', b'"', b'\'', &b[from..to]).map_or(to, |k| from + k)
+}
+
+const REPLACEMENT: &[u8] = "\u{fffd}".as_bytes();
+
+/// Appends `b` to `out` without control sequences. A stray 0xC2 is replaced where removing a
+/// sequence, or appending to `out`, would make it a C1 together with the next byte.
+pub fn strip_into(b: &[u8], pending: &mut Pending, mode: Strip, out: &mut Vec<u8>) {
     let mut i = 0;
     if *pending != Pending::None {
         i = string_end(b, 0, pending);
     }
     while i < b.len() {
         let at = find_control(b, i);
-        out.extend_from_slice(&b[i..at]);
+        let run = &b[i..at];
+        if run.first().is_some_and(|c| is_c1_trail(*c)) && out.last() == Some(&0xc2) {
+            out.pop();
+            out.extend_from_slice(REPLACEMENT);
+        }
+        match run {
+            [head @ .., 0xc2] if at < b.len() => {
+                out.extend_from_slice(head);
+                out.extend_from_slice(REPLACEMENT);
+            }
+            _ => out.extend_from_slice(run),
+        }
         if at == b.len() {
             return;
         }
         let (end, kind, c0) = scan(b, at, pending);
         match kind {
-            Kind::Pair => out.extend_from_slice(&b[at..end]),
-            Kind::Unfinished { cancelled } => {
+            Kind::Pair if mode == Strip::KeepPairs => out.extend_from_slice(&b[at..end]),
+            Kind::Unfinished { cancelled } if mode == Strip::KeepPairs => {
                 let stop = if cancelled { end - 1 } else { end };
-                let keep = b[at + 1..stop]
-                    .iter()
-                    .position(|c| matches!(c, b')' | b'"' | b'\''))
-                    .map_or(stop, |k| at + 1 + k);
+                let keep = link_closer(b, at + 1, stop);
                 if c0 > at + 1 {
                     push_executed(&b[at + 1..c0.min(keep)], out);
                 }
                 out.extend(b[keep..stop].iter().filter(|c| **c != 0 && **c != 0x7f));
             }
-            Kind::Drop => {
+            _ => {
                 if c0 > at + 1 {
                     push_executed(&b[at + 1..c0], out);
                 }
@@ -225,7 +278,7 @@ mod tests {
 
     fn strip(s: &[u8]) -> Vec<u8> {
         let mut out = vec![];
-        strip_into(s, &mut Pending::None, &mut out);
+        strip_into(s, &mut Pending::None, Strip::KeepPairs, &mut out);
         out
     }
 
@@ -247,10 +300,21 @@ mod tests {
     #[test]
     fn control_strings_span_calls() {
         let (mut p, mut out) = (Pending::None, vec![]);
-        strip_into(b"a\x1bPxx", &mut p, &mut out);
-        strip_into(b"yy", &mut p, &mut out);
-        strip_into(b"z\x1b\\b", &mut p, &mut out);
+        strip_into(b"a\x1bPxx", &mut p, Strip::KeepPairs, &mut out);
+        strip_into(b"yy", &mut p, Strip::KeepPairs, &mut out);
+        strip_into(b"z\x1b\\b", &mut p, Strip::KeepPairs, &mut out);
         assert_eq!(out, b"ab");
         assert!(p == Pending::None);
+    }
+}
+
+#[cfg(test)]
+pub mod testing {
+    //! Private helpers for the translated tests.
+    pub fn string_end(b: &[u8], start: usize, pending: &mut super::Pending) -> usize {
+        super::string_end(b, start, pending)
+    }
+    pub fn find_link_closer(b: &[u8], from: usize, to: usize) -> usize {
+        super::link_closer(b, from, to)
     }
 }
