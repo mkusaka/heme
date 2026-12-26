@@ -1,8 +1,10 @@
 //! Command-line grammar and its diagnostics.
 use crate::fault::{Res, bad_utf8, usage};
-use crate::parse::Dialect;
-use crate::sidecar::MAX_STRIDE;
-use crate::sinks::Op;
+use crate::index::MAX_STRIDE;
+use crate::ops::filter::Op;
+use crate::ops::sinks::Slice;
+use crate::out::Out;
+use heme_csv::Options;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
@@ -29,7 +31,7 @@ pub enum Command {
     Dump,
 }
 
-const COMMANDS: [(&str, Command); 10] = [
+pub const COMMANDS: [(&str, Command); 10] = [
     ("count", Command::Count),
     ("index", Command::Index),
     ("stats", Command::Stats),
@@ -43,13 +45,27 @@ const COMMANDS: [(&str, Command); 10] = [
 ];
 
 impl Command {
-    /// How many operands precede FILE, counting the command itself.
-    fn file_slot(self) -> usize {
+    pub fn parse(word: &[u8]) -> Option<Command> {
+        let hit = COMMANDS.iter().find(|c| c.0.as_bytes() == word);
+        hit.map(|c| c.1)
+    }
+
+    pub fn name(self) -> &'static str {
+        COMMANDS.iter().find(|c| c.1 == self).expect("listed").0
+    }
+
+    /// How many operands follow the command: COL, or COL OP VAL.
+    pub fn arity(self) -> usize {
         match self {
-            Command::Select | Command::Stats => 2,
-            Command::Filter => 4,
-            _ => 1,
+            Command::Select | Command::Stats => 1,
+            Command::Filter => 3,
+            _ => 0,
         }
+    }
+
+    /// How many operands precede FILE, counting the command itself.
+    pub fn file_slot(self) -> usize {
+        1 + self.arity()
     }
 }
 
@@ -62,24 +78,32 @@ pub enum Input {
 }
 
 #[derive(Debug)]
-pub struct Options {
+pub struct Opts {
     pub command: Command,
     pub args: Vec<String>,
     pub op: Option<Op>,
     pub input: Input,
-    pub dialect: Dialect,
+    pub dialect: Options,
     pub comment: Option<u8>,
     pub jobs: usize,
     pub headers: bool,
     pub bom: bool,
-    pub start: Option<u64>,
-    pub len: Option<u64>,
+    pub start: Option<usize>,
+    pub len: Option<usize>,
     pub output: Option<PathBuf>,
-    pub stride: Option<u64>,
+    pub stride: Option<usize>,
+}
+
+impl Opts {
+    /// The sink of `slice`.
+    pub fn slice(&self) -> Slice {
+        let out = Out::new(self.comment);
+        Slice::new(self.dialect, self.start.unwrap_or(0), self.len, out)
+    }
 }
 
 pub enum Action {
-    Run(Box<Options>),
+    Run(Box<Opts>),
     Help,
     Version,
 }
@@ -219,7 +243,7 @@ fn byte(s: &str, what: &str) -> Res<u8> {
     }
 }
 
-fn number(opt: Opt, s: &str) -> Res<u64> {
+fn number(opt: Opt, s: &str) -> Res<usize> {
     s.parse().or_else(|e: std::num::ParseIntError| {
         let limit = if *e.kind() == std::num::IntErrorKind::PosOverflow {
             format!(" at most {}", u64::MAX)
@@ -318,8 +342,7 @@ fn split(args: &[OsString]) -> Res<Words<'_>> {
         }
         if literal || raw.len() <= 1 || raw[0] != b'-' {
             if w.operands.is_empty() {
-                let hit = COMMANDS.iter().find(|c| c.0.as_bytes() == raw);
-                w.command = hit.map(|c| c.1);
+                w.command = Command::parse(raw);
             }
             w.operands.push((no, arg));
         } else if raw == b"--" {
@@ -466,23 +489,6 @@ fn values(words: &[&OsStr]) -> Res<Option<Vec<(Opt, OsString)>>> {
     Ok((!early).then_some(found))
 }
 
-fn parse_op(op: &str) -> Res<Op> {
-    Ok(match op {
-        "==" => Op::Eq,
-        "!=" => Op::Ne,
-        "contains" => Op::Contains,
-        ">" => Op::Gt,
-        "<" => Op::Lt,
-        ">=" => Op::Ge,
-        "<=" => Op::Le,
-        _ => {
-            return usage(format!(
-                "unknown operator '{op}' (expected ==, !=, contains, >, <, >=, or <=)"
-            ));
-        }
-    })
-}
-
 /// Parses `argv[1..]`.
 pub fn parse(args: &[OsString]) -> Res<Action> {
     if let [only] = args
@@ -509,11 +515,10 @@ pub fn parse(args: &[OsString]) -> Res<Action> {
     let (start, len) = (count(Opt::Start)?, count(Opt::Len)?);
     let stride = count(Opt::Stride)?;
 
-    let mut dialect = Dialect {
-        delim: b',',
-        quote: b'"',
-        strict: get(Opt::Strict).is_some(),
-        max_field: max_field.unwrap_or(1 << 24),
+    let mut dialect = Options {
+        strict_quotes: get(Opt::Strict).is_some(),
+        max_field_bytes: max_field.unwrap_or(Options::RFC4180.max_field_bytes),
+        ..Options::RFC4180
     };
     if let Some(q) = word(Opt::Quote) {
         dialect.quote = byte(q, "quote")?;
@@ -523,22 +528,22 @@ pub fn parse(args: &[OsString]) -> Res<Action> {
         return usage("choose either --delimiter or --tsv");
     }
     if tsv {
-        dialect.delim = b'\t';
+        dialect.delimiter = b'\t';
     }
     if let Some(d) = word(Opt::Delimiter) {
-        dialect.delim = byte(d, "delimiter")?;
+        dialect.delimiter = byte(d, "delimiter")?;
     }
-    if dialect.delim == dialect.quote {
+    if dialect.delimiter == dialect.quote {
         return usage("delimiter and quote must differ");
     }
     let comment = word(Opt::Comment).map(|c| byte(c, "comment")).transpose()?;
-    if comment.is_some_and(|c| c == dialect.quote || c == dialect.delim) {
+    if comment.is_some_and(|c| c == dialect.quote || c == dialect.delimiter) {
         return usage("comment must differ from quote and delimiter");
     }
     if jobs.is_some_and(|n| !(1..=32).contains(&n)) {
         return usage("--jobs must be in 1..32");
     }
-    let jobs = jobs.unwrap_or(1) as usize;
+    let jobs = jobs.unwrap_or(1);
     if get(Opt::Bom).is_some() && get(Opt::KeepBom).is_some() {
         return usage("choose either --bom or --keep-bom");
     }
@@ -576,7 +581,7 @@ pub fn parse(args: &[OsString]) -> Res<Action> {
         });
     }
     if let Some((_, extra)) = w.operands.get(slot + 1) {
-        let name = COMMANDS.iter().find(|c| c.1 == command).expect("listed").0;
+        let name = command.name();
         let extra = extra.to_string_lossy();
         return usage(format!("unexpected argument '{extra}' for '{name}'"));
     }
@@ -591,7 +596,7 @@ pub fn parse(args: &[OsString]) -> Res<Action> {
         .map(|a| a.1.to_string_lossy().into_owned())
         .collect();
     let op = match command {
-        Command::Filter => Some(parse_op(&args[1])?),
+        Command::Filter => Some(Op::parse(&args[1])?),
         _ => None,
     };
     let input = match w.operands.get(slot) {
@@ -608,7 +613,7 @@ pub fn parse(args: &[OsString]) -> Res<Action> {
     if jobs > 1 && (!from_file || !splittable || comment.is_some()) {
         return usage("parallel jobs require count, stats or index on a file without --comment");
     }
-    Ok(Action::Run(Box::new(Options {
+    Ok(Action::Run(Box::new(Opts {
         command,
         args,
         op,

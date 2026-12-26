@@ -1,10 +1,8 @@
 //! Input opening, buffered output and temporary files.
 use crate::cli::{Fault, Options, Res, shown};
-use crate::sys;
+use crate::{stdio, sys};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::mem::ManuallyDrop;
-use std::os::fd::FromRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -23,26 +21,19 @@ fn io<T>(msg: String) -> Res<T> {
     Err(Fault::Io(msg))
 }
 
-/// Standard streams are borrowed: they must stay open when the handle drops.
-fn standard(fd: i32) -> ManuallyDrop<File> {
-    // SAFETY: the Rust runtime guarantees that descriptors 0..=2 are open, and
-    // `ManuallyDrop` keeps this handle from closing them.
-    ManuallyDrop::new(unsafe { File::from_raw_fd(fd) })
-}
-
 pub fn is_stdin(path: &Path) -> bool {
     path.as_os_str() == "-"
 }
 
 pub enum Input {
-    Stdin(ManuallyDrop<File>),
+    Stdin,
     File(File),
 }
 
 impl Input {
     pub fn open(path: &Path) -> std::io::Result<Input> {
         Ok(if is_stdin(path) {
-            Input::Stdin(standard(0))
+            Input::Stdin
         } else {
             Input::File(File::open(path)?)
         })
@@ -55,7 +46,7 @@ impl Input {
         let got = loop {
             sys::check_signals()?;
             let res = match self {
-                Input::Stdin(f) => sys::check_open(0).and_then(|()| f.read(&mut buf[len..])),
+                Input::Stdin => sys::check_open(0).and_then(|()| stdio::read(&mut buf[len..])),
                 Input::File(f) => f.read(&mut buf[len..]),
             };
             match res {
@@ -66,7 +57,7 @@ impl Input {
         buf.truncate(len + *got.as_ref().unwrap_or(&0));
         got.or_else(|_| {
             io(match self {
-                Input::Stdin(_) => "read failed on standard input".into(),
+                Input::Stdin => "read failed on standard input".into(),
                 Input::File(_) => "read failed".into(),
             })
         })
@@ -74,7 +65,7 @@ impl Input {
 }
 
 enum Dest {
-    Stdout(ManuallyDrop<File>),
+    Stdout,
     /// `-o` is not opened, and so not truncated, before the first write.
     Pending(PathBuf),
     File(File),
@@ -87,7 +78,7 @@ pub struct Sink {
 
 impl Sink {
     pub fn stdout() -> Sink {
-        Sink::to(Dest::Stdout(standard(1)))
+        Sink::to(Dest::Stdout)
     }
 
     pub fn output(o: &Options) -> Sink {
@@ -120,10 +111,30 @@ impl Sink {
         Ok(())
     }
 
+    /// Writes a buffer that is large already.
+    pub fn write_direct(&mut self, data: &[u8]) -> Res<()> {
+        self.flush()?;
+        if data.is_empty() {
+            Ok(())
+        } else {
+            self.raw(data)
+        }
+    }
+
+    /// Writes the record `data[lo..hi]` with its delimiter.
+    #[inline]
+    pub fn write_line(&mut self, data: &[u8], lo: usize, hi: usize, delim: u8) -> Res<()> {
+        if hi < data.len() {
+            return self.write(&data[lo..=hi]);
+        }
+        self.write(&data[lo..hi])?;
+        self.write(&[delim])
+    }
+
     fn raw(&mut self, data: &[u8]) -> Res<()> {
         let (res, what) = match &mut self.dest {
-            Dest::Stdout(f) => (
-                sys::check_open(1).and_then(|()| f.write_all(data)),
+            Dest::Stdout => (
+                sys::check_open(1).and_then(|()| stdio::write(data)),
                 "to standard output",
             ),
             Dest::File(f) => (f.write_all(data), "output"),
@@ -165,7 +176,8 @@ impl Sink {
 /// Temporary files, removed on drop. Several `-T` directories take turns.
 pub struct Temps {
     dirs: Vec<PathBuf>,
-    serial: usize,
+    /// How many files were created so far.
+    pub serial: usize,
     live: Vec<PathBuf>,
 }
 
@@ -225,7 +237,7 @@ pub fn output_is_input(o: &Options) -> bool {
     };
     let id = |path: &Path| {
         let meta = if is_stdin(path) {
-            standard(0).metadata()
+            stdio::standard(0).metadata()
         } else {
             std::fs::metadata(path)
         };

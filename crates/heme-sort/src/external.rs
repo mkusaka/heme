@@ -1,12 +1,13 @@
 //! Sorted runs on disk and the k-way merge that `-m` shares with them.
 use crate::cli::{Fault, Options, Res, shown};
+use crate::compare::{cmp_keys, cmp_records};
 use crate::io::{Input, Sink, Temps, is_stdin, reason};
-use crate::key::Plan;
-use crate::{sort, sys};
+use crate::radix::{Primary, primary, sort};
+use crate::{engine, sys};
 use std::path::PathBuf;
 
 /// Ceiling for the bytes and index of one in-memory run.
-const MAX_RUN: u64 = 512 << 20;
+pub const MAX_RUN: usize = 512 << 20;
 const READ: usize = 1 << 18;
 
 /// The memory budget of one run. `per_line` charges the index; with `-S` it is
@@ -20,17 +21,17 @@ pub struct Limits {
 
 impl Limits {
     pub fn new(o: &Options, workers: usize) -> Limits {
-        let (mut work, mut per_line) = (MAX_RUN, 32);
+        let (mut work, mut per_line) = (MAX_RUN as u64, 32);
         if o.buffer != 0 {
             let levels = 1 + u64::from(workers.next_power_of_two().trailing_zeros());
             per_line = if workers <= 1 { 48 } else { 32 * levels };
-            let bytes = o.buffer.min(MAX_RUN).max(34 * o.batch as u64);
+            let bytes = o.buffer.min(MAX_RUN as u64).max(34 * o.batch as u64);
             // GNU rounds up to a line boundary and reserves room to notice EOF.
             let aligned = bytes + 32 - bytes % 32;
             work = if aligned <= per_line + 2 {
                 per_line + 1
             } else {
-                (aligned - per_line - 2).min(MAX_RUN)
+                (aligned - per_line - 2).min(MAX_RUN as u64)
             };
         }
         Limits {
@@ -45,17 +46,15 @@ impl Limits {
 /// Merge inputs in rank order, each with a level: how often it was merged.
 struct Runs<'a> {
     o: &'a Options,
-    plan: &'a Plan,
-    temps: Temps,
+    temps: &'a mut Temps,
     files: Vec<(PathBuf, u32)>,
 }
 
 /// Sorts any inputs, spilling runs that exceed the budget.
-pub fn sort_stream(o: &Options, plan: &Plan, limits: Limits, sink: &mut Sink) -> Res<()> {
+pub fn sort_stream(o: &Options, limits: Limits, sink: &mut Sink) -> Res<()> {
     let mut runs = Runs {
         o,
-        plan,
-        temps: Temps::new(o),
+        temps: &mut Temps::new(o),
         files: vec![],
     };
     let delim = o.delim();
@@ -86,7 +85,7 @@ pub fn sort_stream(o: &Options, plan: &Plan, limits: Limits, sink: &mut Sink) ->
     }
     sys::check_signals()?;
     if runs.files.is_empty() {
-        return write_run(&buf, o, plan, limits, sink);
+        return write_run(&buf, o, limits, sink);
     }
     if !buf.is_empty() {
         runs.push(&buf, limits)?;
@@ -121,20 +120,20 @@ fn spill(runs: &mut Runs, buf: &mut Vec<u8>, lines: &mut usize, limits: Limits) 
     Ok(())
 }
 
-fn write_run(data: &[u8], o: &Options, plan: &Plan, limits: Limits, sink: &mut Sink) -> Res<()> {
+fn write_run(data: &[u8], o: &Options, limits: Limits, sink: &mut Sink) -> Res<()> {
     // Only a run holding a single huge record can exceed 32-bit offsets.
-    if data.len() > MAX_RUN as usize {
+    if data.len() > MAX_RUN {
         return sink.write(data);
     }
-    let sorted = sort::sort(data, o, plan, limits.workers, usize::MAX).expect("no row limit");
-    sort::emit(&sorted, data, o.delim(), limits.workers, sink)
+    let sorted = sort(data, o, limits.workers, usize::MAX).expect("no row limit");
+    engine::emit(data, &sorted, o, sink)
 }
 
 impl Runs<'_> {
     fn push(&mut self, data: &[u8], limits: Limits) -> Res<()> {
         sys::check_signals()?;
         let (path, mut sink) = self.temps.create()?;
-        write_run(data, self.o, self.plan, limits, &mut sink)?;
+        write_run(data, self.o, limits, &mut sink)?;
         sink.finish()?;
         self.files.push((path, 0));
         // Very long streams: carry full groups of equal level, like digits, so
@@ -159,7 +158,7 @@ impl Runs<'_> {
     fn merge_group(&mut self, at: usize, n: usize) -> Res<PathBuf> {
         let (path, mut sink) = self.temps.create()?;
         let group: Vec<PathBuf> = self.files.drain(at..at + n).map(|f| f.0).collect();
-        merge(&group, self.o, self.plan, &mut sink)?;
+        merge(&group, self.o, &mut sink)?;
         sink.finish()?;
         group.iter().for_each(|p| self.temps.remove(p));
         Ok(path)
@@ -180,33 +179,28 @@ impl Runs<'_> {
             }
         }
         let group: Vec<PathBuf> = self.files.drain(..).map(|f| f.0).collect();
-        merge(&group, self.o, self.plan, sink)
+        merge(&group, self.o, sink)
     }
 }
 
 /// `-m`: merges the inputs without sorting them.
-pub fn merge_files(o: &Options, plan: &Plan, temps: Temps, sink: &mut Sink) -> Res<()> {
+pub fn merge_files(o: &Options, temps: &mut Temps, sink: &mut Sink) -> Res<()> {
     let mut files: Vec<_> = o.files.iter().map(|f| (f.clone(), 0)).collect();
     if files.is_empty() {
         files.push(("-".into(), 0));
     }
-    Runs {
-        o,
-        plan,
-        temps,
-        files,
-    }
-    .finish(sink)
+    Runs { o, temps, files }.finish(sink)
 }
 
 /// One merge input with its own refill window; `lo..hi` is the current record.
-struct Reader {
-    input: Option<Input>,
-    buf: Vec<u8>,
-    lo: usize,
-    hi: usize,
-    next: usize,
-    window: usize,
+#[derive(Default)]
+pub struct Reader {
+    pub input: Option<Input>,
+    pub buf: Vec<u8>,
+    pub lo: usize,
+    pub hi: usize,
+    pub next: usize,
+    pub window: usize,
 }
 
 impl Reader {
@@ -248,15 +242,26 @@ impl Reader {
     }
 }
 
+/// Whether input `a` comes before input `b`. `None` marks an exhausted input.
+#[inline(always)]
+pub fn beats(a: usize, b: usize, heads: &[Option<u64>], readers: &[Reader], o: &Options) -> bool {
+    let (Some(x), Some(y)) = (heads[a], heads[b]) else {
+        return heads[a].is_some() || heads[b].is_none() && a < b;
+    };
+    let order = (x.cmp(&y)).then_with(|| cmp_records(readers[a].line(), readers[b].line(), o));
+    order.then(a.cmp(&b)).is_lt()
+}
+
 /// Merges `paths`; ties go to the earlier path.
-fn merge(paths: &[PathBuf], o: &Options, plan: &Plan, sink: &mut Sink) -> Res<()> {
+fn merge(paths: &[PathBuf], o: &Options, sink: &mut Sink) -> Res<()> {
     let delim = o.delim();
     let window = match o.buffer {
         0 => READ,
         size => ((size as usize) / (paths.len() * 2)).clamp(4096, 1 << 16),
     };
-    // `None` marks an exhausted input.
-    let word = |r: &Reader| plan.word(&r.buf, r.lo, r.hi);
+    let plan: Primary = primary(o);
+    let mut scratch = Vec::new();
+    let mut word = |r: &Reader| plan.word(r.line(), &mut scratch);
     let mut readers = Vec::with_capacity(paths.len());
     let mut heads: Vec<Option<u64>> = Vec::with_capacity(paths.len());
     let mut stdin_taken = false;
@@ -269,23 +274,13 @@ fn merge(paths: &[PathBuf], o: &Options, plan: &Plan, sink: &mut Sink) -> Res<()
             } else {
                 Some(Input::open(path).map_err(|e| cannot_read(path, &e))?)
             },
-            buf: vec![],
-            lo: 0,
-            hi: 0,
-            next: 0,
             window,
+            ..Reader::default()
         };
         let live = reader.advance(delim)?;
         heads.push(live.then(|| word(&reader)));
         readers.push(reader);
     }
-    let beats = |a: usize, b: usize, heads: &[Option<u64>], readers: &[Reader]| {
-        let (Some(x), Some(y)) = (heads[a], heads[b]) else {
-            return heads[a].is_some() || heads[b].is_none() && a < b;
-        };
-        let order = (x.cmp(&y)).then_with(|| plan.cmp(readers[a].line(), readers[b].line()));
-        order.then(a.cmp(&b)).is_lt()
-    };
     // Loser tree: `tree[0]` is the winner, inner nodes hold the losers.
     let k = readers.len();
     let mut tree = vec![usize::MAX; k];
@@ -296,7 +291,7 @@ fn merge(paths: &[PathBuf], o: &Options, plan: &Plan, sink: &mut Sink) -> Res<()
                 tree[node] = cur;
                 break;
             }
-            if beats(tree[node], cur, &heads, &readers) {
+            if beats(tree[node], cur, &heads, &readers, o) {
                 std::mem::swap(&mut tree[node], &mut cur);
             }
             node /= 2;
@@ -320,14 +315,9 @@ fn merge(paths: &[PathBuf], o: &Options, plan: &Plan, sink: &mut Sink) -> Res<()
         let repeat = o.unique
             && prev
                 .as_ref()
-                .is_some_and(|(w, p)| *w == head && plan.cmp_keys(p, r.line(), 0).is_eq());
+                .is_some_and(|(w, p)| *w == head && cmp_keys(p, r.line(), o, 0).is_eq());
         if !repeat {
-            if r.hi < r.buf.len() {
-                sink.write(&r.buf[r.lo..=r.hi])?;
-            } else {
-                sink.write(r.line())?;
-                sink.write(&[delim])?;
-            }
+            sink.write_line(&r.buf, r.lo, r.hi, delim)?;
             if o.unique {
                 let (w, p) = prev.get_or_insert_default();
                 *w = head;
@@ -339,7 +329,7 @@ fn merge(paths: &[PathBuf], o: &Options, plan: &Plan, sink: &mut Sink) -> Res<()
         heads[win] = live.then(|| word(r));
         let (mut cur, mut node) = (win, (win + k) / 2);
         while node > 0 {
-            if beats(tree[node], cur, &heads, &readers) {
+            if beats(tree[node], cur, &heads, &readers, o) {
                 std::mem::swap(&mut tree[node], &mut cur);
             }
             node /= 2;

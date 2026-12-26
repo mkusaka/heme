@@ -1,104 +1,4 @@
-//! Numbers as `filter` and `stats` read them, and the streaming moments.
-
-/// An exact integer or a finite double.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Number {
-    Int(i64),
-    Float(f64),
-}
-
-/// Exact powers of ten.
-const POW10: [f64; 16] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
-];
-
-impl Number {
-    /// A signed decimal, optionally with a fraction or exponent. Blanks,
-    /// `inf`, `nan` and overflowing values are not numbers.
-    #[inline]
-    pub fn parse(s: &[u8]) -> Option<Number> {
-        let (neg, body) = match s {
-            [b'-', rest @ ..] => (true, rest),
-            [b'+', rest @ ..] => (false, rest),
-            _ => (false, s),
-        };
-        if body.len() > 16 {
-            return Number::slow(s);
-        }
-        let (mut n, mut point, mut digits) = (0i64, None, 0);
-        for (i, b) in body.iter().enumerate() {
-            match b {
-                b'0'..=b'9' => {
-                    n = n.wrapping_mul(10) + i64::from(b - b'0');
-                    digits += 1;
-                }
-                b'.' if point.is_none() => point = Some(i),
-                b'e' | b'E' => return Number::slow(s),
-                _ => return None,
-            }
-        }
-        if digits == 0 {
-            return None;
-        }
-        if digits > 15 {
-            return Number::slow(s);
-        }
-        Some(match point {
-            None => Number::Int(if neg { -n } else { n }),
-            // Both operands are exact, so the quotient is correctly rounded.
-            Some(p) => {
-                let v = n as f64 / POW10[body.len() - 1 - p];
-                Number::Float(if neg { 0.0 - v } else { v })
-            }
-        })
-    }
-
-    #[cold]
-    fn slow(s: &[u8]) -> Option<Number> {
-        let text = std::str::from_utf8(s).ok()?;
-        if let Ok(n) = text.parse() {
-            return Some(Number::Int(n));
-        }
-        if !s
-            .iter()
-            .all(|b| matches!(b, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-'))
-        {
-            return None;
-        }
-        let v: f64 = text.parse().ok()?;
-        v.is_finite().then_some(Number::Float(v))
-    }
-
-    pub fn as_f64(self) -> f64 {
-        match self {
-            Number::Int(n) => n as f64,
-            Number::Float(v) => v,
-        }
-    }
-
-    /// Exact order; an integer is never rounded to compare it.
-    pub fn cmp(self, other: Number) -> std::cmp::Ordering {
-        match (self, other) {
-            (Number::Int(a), Number::Int(b)) => a.cmp(&b),
-            (Number::Float(a), Number::Float(b)) => a.partial_cmp(&b).expect("finite"),
-            (Number::Int(a), Number::Float(b)) => cmp_int(a, b),
-            (Number::Float(a), Number::Int(b)) => cmp_int(b, a).reverse(),
-        }
-    }
-}
-
-fn cmp_int(a: i64, b: f64) -> std::cmp::Ordering {
-    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
-    if b < -LIMIT {
-        return std::cmp::Ordering::Greater;
-    }
-    if b >= LIMIT {
-        return std::cmp::Ordering::Less;
-    }
-    let whole = b.trunc();
-    a.cmp(&(whole as i64))
-        .then_with(|| whole.partial_cmp(&b).expect("finite"))
-}
+//! Streaming moments of a column, and how numbers are printed.
 
 /// Count, extrema, compensated sum, and Welford's second moment around the
 /// first value. The operations and their order match upstream, so results are
@@ -106,14 +6,14 @@ fn cmp_int(a: i64, b: f64) -> std::cmp::Ordering {
 /// leaves zero only when squares would overflow or underflow.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Moments {
-    n: u64,
+    pub n: u64,
     anchor: f64,
     sum: f64,
     comp: f64,
     min: f64,
     max: f64,
     mean: f64,
-    m2: f64,
+    pub m2: f64,
     scale: i32,
 }
 
@@ -332,7 +232,10 @@ impl Moments {
         self.max = if b.max > self.max { b.max } else { self.max };
     }
 
-    fn mean(&self) -> f64 {
+    pub fn mean(&self) -> f64 {
+        if self.n == 0 {
+            return 0.0;
+        }
         let n = self.n as f64;
         let mean = self.sum / n + self.comp / n;
         if mean.is_finite() {
@@ -346,7 +249,10 @@ impl Moments {
         }
     }
 
-    fn total(&self) -> f64 {
+    pub fn total(&self) -> f64 {
+        if self.n == 0 {
+            return 0.0;
+        }
         let sum = self.sum + self.comp;
         if sum.is_finite() {
             sum
@@ -356,7 +262,7 @@ impl Moments {
     }
 
     /// Population standard deviation.
-    fn stddev(&self) -> f64 {
+    pub fn stddev(&self) -> f64 {
         if self.m2 <= 0.0 {
             return 0.0;
         }
@@ -432,41 +338,6 @@ pub fn shortest(x: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cmp::Ordering;
-
-    fn n(s: &str) -> Option<Number> {
-        Number::parse(s.as_bytes())
-    }
-
-    #[test]
-    fn numbers_have_a_small_grammar() {
-        for bad in [
-            "", "-", "+", ".", "-.", " 1", "1 ", "1,0", "nan", "inf", "0x1", "1e999", "1e", "--1",
-            "1.2.3",
-        ] {
-            assert_eq!(n(bad), None, "{bad:?}");
-        }
-        assert_eq!(n("-9223372036854775808"), Some(Number::Int(i64::MIN)));
-        assert_eq!(
-            n("9223372036854775808"),
-            Some(Number::Float(9_223_372_036_854_775_808.0))
-        );
-        assert_eq!(n("+.5"), Some(Number::Float(0.5)));
-        assert_eq!(n("5."), Some(Number::Float(5.0)));
-        assert_eq!(n("1e3"), Some(Number::Float(1000.0)));
-        assert_eq!(
-            n("0.1234567890123456"),
-            Some(Number::Float(0.123_456_789_012_345_6))
-        );
-    }
-
-    #[test]
-    fn large_integers_compare_exactly_with_floats() {
-        let big = n("9007199254740993").unwrap();
-        assert_eq!(big.cmp(n("9007199254740992.0").unwrap()), Ordering::Greater);
-        assert_eq!(n("-3").unwrap().cmp(n("-3.5").unwrap()), Ordering::Greater);
-        assert_eq!(n("3.0").unwrap().cmp(n("3").unwrap()), Ordering::Equal);
-    }
 
     #[test]
     fn moments_survive_extreme_values() {

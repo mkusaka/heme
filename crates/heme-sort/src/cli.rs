@@ -1,5 +1,6 @@
 //! Command-line grammar, option validation and diagnostics.
 use std::ffi::{OsStr, OsString};
+use std::hash::{BuildHasher, RandomState};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
@@ -36,7 +37,7 @@ pub enum Mode {
     Random,
 }
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Flags {
     pub mode: Mode,
     pub reverse: bool,
@@ -51,6 +52,16 @@ pub struct Flags {
 impl Flags {
     pub fn filters(&self) -> bool {
         self.dictionary || self.printable
+    }
+
+    /// Any of `-d`, `-i` and `-f`.
+    pub fn modified(&self) -> bool {
+        self.fold || self.filters()
+    }
+
+    /// Unmodified byte order.
+    pub fn is_plain_byte(&self) -> bool {
+        self.mode == Mode::Byte && !self.modified()
     }
 }
 
@@ -88,11 +99,23 @@ pub struct Options {
     pub parallel: u64,
     pub batch: usize,
     pub files: Vec<PathBuf>,
+    /// Seeds `-R`, differently in each run.
+    pub seed: u64,
 }
 
 impl Options {
     pub fn delim(&self) -> u8 {
         if self.zero { 0 } else { b'\n' }
+    }
+
+    /// Whole records in unmodified byte order, possibly reversed.
+    pub fn is_plain(&self) -> bool {
+        self.keys.is_empty() && self.global.is_plain_byte() && !self.global.blanks_start
+    }
+
+    /// Records with equal keys stay in input order.
+    pub fn keeps_order(&self) -> bool {
+        self.stable || self.unique
     }
 }
 
@@ -102,8 +125,8 @@ pub enum Action {
     Version,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Opt {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Opt {
     Blanks,
     Dictionary,
     Fold,
@@ -131,7 +154,7 @@ enum Opt {
 
 /// Long name, meaning, short letter (0 for none). GNU's order, which the
 /// ambiguity diagnostic exposes; `Reserved` names exist only for that purpose.
-const TABLE: [(&str, Opt, u8); 30] = [
+pub const TABLE: [(&str, Opt, u8); 30] = [
     ("ignore-leading-blanks", Opt::Blanks, b'b'),
     ("check", Opt::Check, b'c'),
     ("compress-program", Opt::Reserved, 0),
@@ -165,7 +188,7 @@ const TABLE: [(&str, Opt, u8); 30] = [
 ];
 
 impl Opt {
-    fn takes_value(self) -> bool {
+    pub fn takes_value(self) -> bool {
         matches!(
             self,
             Opt::Key
@@ -179,7 +202,7 @@ impl Opt {
         )
     }
 
-    fn of_short(c: u8) -> Option<Opt> {
+    pub fn of_short(c: u8) -> Option<Opt> {
         if c == b'C' {
             return Some(Opt::CheckQuiet);
         }
@@ -272,6 +295,10 @@ fn usage<T>(msg: impl Into<String>) -> Res<T> {
 /// Descriptors kept back from the merge fan-in: stdio, output and temporaries.
 const RESERVED_FDS: u64 = 6;
 
+pub fn max_batch(nofile: u64) -> u64 {
+    nofile.saturating_sub(RESERVED_FDS)
+}
+
 struct Parser {
     o: Options,
     letters: Letters,
@@ -302,12 +329,13 @@ pub fn parse(args: &[OsString], nofile: u64, physical: impl Fn() -> u64) -> Res<
             parallel: 0,
             batch: 16,
             files: vec![],
+            seed: RandomState::new().hash_one(0u8),
         },
         letters: Letters::default(),
         batch: None,
         early: None,
         strict: false,
-        max_batch: nofile.saturating_sub(RESERVED_FDS),
+        max_batch: max_batch(nofile),
     };
     let mut literal = false;
     let mut i = 0;
@@ -630,7 +658,7 @@ fn sort_word(word: &str) -> Res<Mode> {
     })
 }
 
-fn long_option(name: &str) -> Res<(&'static str, Opt)> {
+pub fn long_option(name: &str) -> Res<(&'static str, Opt)> {
     let hits: Vec<_> = TABLE.iter().filter(|t| t.0.starts_with(name)).collect();
     let hit = match hits.iter().find(|t| t.0 == name) {
         Some(exact) => Some(*exact),
@@ -729,7 +757,10 @@ fn parse_size(v: &str, physical: &impl Fn() -> u64) -> Res<u64> {
     Ok(n << shift)
 }
 
-fn parse_key(def: &str) -> Res<Key> {
+/// Letters that may follow the positions in `-k`.
+pub const KEY_MODS: &[u8] = b"bdfghiMnrRV";
+
+pub fn parse_key(def: &str) -> Res<Key> {
     let bad = |why: &str| Fault::Usage(format!("{why}: invalid field specification '{def}'"));
     let number = |s: &mut &str, place: &str| -> Res<usize> {
         let (n, _, rest) = digits(s).map_err(|_| {
@@ -745,7 +776,7 @@ fn parse_key(def: &str) -> Res<Key> {
     let mut modifiers = |s: &mut &str, start: bool| {
         while let Some(&c) = s.as_bytes().first() {
             let opt = Opt::of_short(c);
-            let Some(opt) = opt.filter(|_| b"bdfghiMnrRV".contains(&c)) else {
+            let Some(opt) = opt.filter(|_| KEY_MODS.contains(&c)) else {
                 break;
             };
             ordering(&mut flags, &mut letters, opt, start, !start);
@@ -791,6 +822,15 @@ fn parse_key(def: &str) -> Res<Key> {
     match letters.conflict() {
         Some(msg) => usage(msg),
         None => Ok(key),
+    }
+}
+
+/// Options without any argument.
+#[cfg(test)]
+pub fn test_options() -> Options {
+    match parse(&[], 256, || 0) {
+        Ok(Action::Run(o)) => *o,
+        _ => panic!("no arguments are a plain sort"),
     }
 }
 

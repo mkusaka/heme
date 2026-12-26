@@ -2941,7 +2941,6 @@ args = ["-h", "--jobs", "x"]
 name = "slice-error-line"
 args = ["slice", "--start", "9"]
 stdin = "a\n\"1\n1\"\n\"2\n2\"\n\"open\n"
-divergence = "the line number counts physical lines; upstream counts skipped records"
 
 [[case]]
 name = "usage/stats"

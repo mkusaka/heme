@@ -89,10 +89,32 @@ pub fn watch_signals() {
     }
 }
 
+#[cfg(test)]
+thread_local!(static INJECTED: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
+
+/// Pretends that this thread caught `signal`, or none for 0.
+#[cfg(test)]
+pub fn inject(signal: i32) {
+    INJECTED.set(signal);
+}
+
 pub fn check_signals() -> Res<()> {
+    #[cfg(test)]
+    CAUGHT.store(INJECTED.get(), Ordering::Relaxed);
     match CAUGHT.load(Ordering::Relaxed) {
         0 => Ok(()),
         signal => Err(Fault::Interrupted(signal)),
+    }
+}
+
+/// Asks macOS to run the calling worker thread on performance cores, as Blood's
+/// thread pool does.
+pub fn prefer_fast_cores() {
+    #[cfg(target_os = "macos")]
+    // SAFETY: the call only changes the scheduling class of this thread. Failure
+    // leaves the default, which is fine.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
     }
 }
 

@@ -1,216 +1,238 @@
-//! Buffered standard output and CSV field quoting.
+//! Buffered standard output, and writing fields in an output dialect.
 use crate::fault::{Fault, Res, io};
-use crate::parse::{Dialect, Kind, Record, unescape};
-use crate::sys::check_open;
-use std::fs::File;
-use std::io::{ErrorKind, Write};
-use std::mem::ManuallyDrop;
-use std::os::fd::FromRawFd;
+use crate::host::Host;
+use heme_csv::{self as csv, FieldSpan, Options, Quoting};
+use std::io::ErrorKind;
 
-const FLUSH: usize = 1 << 16;
+/// Output is written in pieces of at least this size, so that a run that fails
+/// early prints nothing.
+pub const FLUSH: usize = 1 << 16;
+/// Room for one piece and the records that overshoot it.
+pub const CAP: usize = FLUSH + (1 << 13);
 
+/// `buf` stays as long as it ever was; `len` bytes of it are in use. Writing
+/// never has to fill memory first.
+#[derive(Default)]
 pub struct Out {
     pub buf: Vec<u8>,
-    file: ManuallyDrop<File>,
+    pub len: usize,
+    /// A first field that starts with this byte needs quotes to survive.
+    pub comment: Option<u8>,
 }
 
 impl Out {
-    pub fn stdout() -> Out {
+    pub fn new(comment: Option<u8>) -> Out {
         Out {
-            buf: Vec::with_capacity(2 * FLUSH),
-            // SAFETY: the Rust runtime guarantees that descriptor 1 is open, and
-            // `ManuallyDrop` keeps this handle from closing it.
-            file: ManuallyDrop::new(unsafe { File::from_raw_fd(1) }),
+            comment,
+            ..Out::default()
         }
     }
 
-    /// Output is only written in large pieces: a run that fails early prints
-    /// nothing to standard output.
     #[inline]
-    pub fn check(&mut self) -> Res<()> {
-        if self.buf.len() >= FLUSH {
-            self.flush()
+    pub fn view(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+
+    /// Makes room for `extra` more bytes.
+    #[inline(always)]
+    pub fn ensure(&mut self, extra: usize) {
+        if self.buf.len() - self.len < extra {
+            self.grow(extra);
+        }
+    }
+
+    #[cold]
+    fn grow(&mut self, extra: usize) {
+        let need = self.len + extra;
+        let len = (2 * self.buf.len()).max(need + 512);
+        self.buf.resize(len, 0);
+    }
+
+    /// The next `n` bytes, which count as written.
+    #[inline(always)]
+    pub fn take(&mut self, n: usize) -> &mut [u8] {
+        self.ensure(n);
+        let from = self.len;
+        self.len += n;
+        &mut self.buf[from..from + n]
+    }
+
+    #[inline(always)]
+    pub fn push(&mut self, b: u8) {
+        self.take(1)[0] = b;
+    }
+
+    #[inline(always)]
+    pub fn append(&mut self, s: &[u8]) {
+        copy_to(self.take(s.len()), s);
+    }
+
+    /// Writes `s` behind the separator `b`.
+    #[inline(always)]
+    pub fn append_after(&mut self, b: u8, s: &[u8]) {
+        let (first, rest) = self.take(s.len() + 1).split_at_mut(1);
+        first[0] = b;
+        copy_to(rest, s);
+    }
+
+    /// Writes `s` between two `q`s.
+    #[inline(always)]
+    pub fn wrap(&mut self, s: &[u8], q: u8) {
+        let to = self.take(s.len() + 2);
+        to[0] = q;
+        to[s.len() + 1] = q;
+        copy_to(&mut to[1..=s.len()], s);
+    }
+
+    pub fn flush(&mut self, host: &mut dyn Host) -> Res<()> {
+        if self.len > 0 {
+            write(host, &self.buf[..self.len])?;
+            self.len = 0;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub fn check(&mut self, host: &mut dyn Host) -> Res<()> {
+        if self.len >= FLUSH {
+            self.flush(host)
         } else {
             Ok(())
         }
     }
-
-    pub fn flush(&mut self) -> Res<()> {
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-        match check_open(1).and_then(|()| self.file.write_all(&self.buf)) {
-            Ok(()) => self.buf.clear(),
-            Err(e) if e.kind() == ErrorKind::BrokenPipe => return Err(Fault::Closed),
-            Err(e) => return Err(io("<stdout>")(e)),
-        }
-        Ok(())
-    }
 }
 
-/// Appends `s`; much cheaper than `extend_from_slice` for the short runs that
-/// CSV is made of, because short copies have a fixed size.
+pub fn write(host: &mut dyn Host, bytes: &[u8]) -> Res<()> {
+    host.write_out(bytes).map_err(|e| match e.kind() {
+        ErrorKind::BrokenPipe => Fault::Closed,
+        _ => io("<stdout>")(e),
+    })
+}
+
+/// Copies `s` to `to`, which has the same length. Short copies have a fixed
+/// size: the first and the last bytes, which may overlap.
 #[inline(always)]
-pub fn push(out: &mut Vec<u8>, s: &[u8]) {
+pub fn copy_to(to: &mut [u8], s: &[u8]) {
     let n = s.len();
-    if n > 32 {
-        return out.extend_from_slice(s);
+    let to = &mut to[..n];
+    macro_rules! ends {
+        ($k:literal) => {{
+            to[..$k].copy_from_slice(&s[..$k]);
+            to[n - $k..].copy_from_slice(&s[n - $k..]);
+        }};
     }
-    out.reserve(32);
-    let len = out.len();
-    // SAFETY: 32 bytes were reserved and `n <= 32`. Each arm copies the first and
-    // the last `k` bytes of `s` with `k <= n <= 2k`, so all accesses stay inside
-    // `s` and the reserved space, and together they initialize `n` bytes. A
-    // borrowed slice cannot overlap the vector's spare capacity.
-    unsafe {
-        let (from, to) = (s.as_ptr(), out.as_mut_ptr().add(len));
-        macro_rules! ends {
-            ($k:literal) => {{
-                std::ptr::copy_nonoverlapping(from, to, $k);
-                std::ptr::copy_nonoverlapping(from.add(n - $k), to.add(n - $k), $k);
-            }};
-        }
-        match n {
-            16.. => ends!(16),
-            8.. => ends!(8),
-            4.. => ends!(4),
-            2.. => ends!(2),
-            1 => *to = *from,
-            0 => {}
-        }
-        out.set_len(len + n);
+    match n {
+        0 => {}
+        1 => to[0] = s[0],
+        2..4 => ends!(2),
+        4..8 => ends!(4),
+        8..16 => ends!(8),
+        16..=32 => ends!(16),
+        _ => to.copy_from_slice(s),
     }
 }
 
-fn has(s: &[u8], a: u8, b: u8, c: u8) -> bool {
-    if s.len() < 16 {
-        s.iter().any(|x| *x == a || *x == b || *x == c)
+/// Copies `s` to `to[at..]` and returns the end.
+#[inline(always)]
+pub fn copy_into(to: &mut [u8], at: usize, s: &[u8]) -> usize {
+    copy_to(&mut to[at..at + s.len()], s);
+    at + s.len()
+}
+
+/// Whether `s` contains one of three bytes, some of which may be the same.
+#[inline(always)]
+pub fn has_any(s: &[u8], a: u8, b: u8, c: u8) -> bool {
+    if s.len() < 32 {
+        return s.iter().any(|x| *x == a || *x == b || *x == c);
+    }
+    if a == b && b == c {
+        memchr::memchr(a, s).is_some()
     } else {
         memchr::memchr3(a, b, c, s).is_some()
     }
 }
 
-/// Writes fields of one input dialect in an output dialect.
-pub struct Writer {
-    input: Dialect,
-    delim: u8,
-    quote: u8,
-    /// A first field starting with this byte must be quoted to survive.
-    comment: Option<u8>,
-    /// The input may contain the output delimiter outside of quotes.
-    clash: bool,
-    scratch: Vec<u8>,
+/// Whether `field` in column `col` would start a comment without quotes.
+#[inline(always)]
+pub fn needs_guard(comment: Option<u8>, col: usize, field: &[u8]) -> bool {
+    comment.is_some() && col == 0 && field.first() == comment.as_ref()
 }
 
-impl Writer {
-    pub fn same(d: Dialect, comment: Option<u8>) -> Writer {
-        Writer::new(d, d.delim, d.quote, comment)
+/// Whether a plain input field needs quotes in the output, whose quote byte is
+/// the same.
+#[inline]
+pub fn plain_needs_quotes(field: &[u8], input: &Options, output: &Options) -> bool {
+    let (d, q) = (output.delimiter, output.quote);
+    match (d == input.delimiter, input.strict_quotes) {
+        (true, true) => false,
+        (true, false) => has_any(field, q, q, q),
+        (false, true) => has_any(field, d, d, d),
+        (false, false) => has_any(field, d, q, q),
     }
+}
 
-    pub fn tsv(d: Dialect, comment: Option<u8>) -> Writer {
-        Writer::new(d, b'\t', b'"', comment)
-    }
-
-    fn new(input: Dialect, delim: u8, quote: u8, comment: Option<u8>) -> Writer {
-        Writer {
-            input,
-            delim,
-            quote,
-            comment,
-            clash: false,
-            scratch: vec![],
+/// Writes `field` in quotes, doubling the ones inside.
+pub fn write_quoted(out: &mut Out, field: &[u8], q: u8) {
+    out.push(q);
+    for part in field.split_inclusive(|b| *b == q) {
+        out.append(part);
+        if part.last() == Some(&q) {
+            out.push(q);
         }
     }
+    out.push(q);
+}
 
-    /// Looks ahead at the next piece of input.
-    pub fn begin(&mut self, data: &[u8]) {
-        self.clash = self.delim != self.input.delim && memchr::memchr(self.delim, data).is_some();
+/// Writes output field `col`. `field` is decoded if the quote bytes differ, and
+/// raw otherwise.
+pub fn write_field(
+    out: &mut Out,
+    col: usize,
+    field: &[u8],
+    quoting: Quoting,
+    input: &Options,
+    output: &Options,
+) {
+    let (d, q) = (output.delimiter, output.quote);
+    let guard = needs_guard(out.comment, col, field);
+    if input.quote != q {
+        if guard || csv::needs_quotes(field, output) {
+            write_quoted(out, field, q);
+        } else {
+            out.append(field);
+        }
+        return;
     }
+    match quoting {
+        Quoting::Escaped => out.wrap(field, q),
+        Quoting::Quoted if guard || has_any(field, d, b'\n', b'\r') => out.wrap(field, q),
+        Quoting::Plain if guard || plain_needs_quotes(field, input, output) => {
+            write_quoted(out, field, q);
+        }
+        _ => out.append(field),
+    }
+}
 
-    fn wrap(&self, out: &mut Vec<u8>, s: &[u8]) {
-        out.push(self.quote);
-        push(out, s);
-        out.push(self.quote);
-    }
+/// `""`, which a single empty field needs to differ from a blank line.
+#[inline]
+pub fn write_empty_row(out: &mut Out, q: u8) {
+    out.append(&[q, q, b'\n']);
+}
 
-    fn quoted(&self, out: &mut Vec<u8>, s: &[u8]) {
-        out.push(self.quote);
-        for part in s.split_inclusive(|b| *b == self.quote) {
-            push(out, part);
-            if part.last() == Some(&self.quote) {
-                out.push(self.quote);
-            }
-        }
-        out.push(self.quote);
+/// Writes a whole record in its own dialect.
+pub fn write_row(out: &mut Out, data: &[u8], spans: &[FieldSpan], o: &Options) {
+    if let [one] = spans
+        && one.start == one.end
+    {
+        return write_empty_row(out, o.quote);
     }
-
-    /// Writes field `i` of `r` as output column `col`.
-    #[inline]
-    pub fn field(&mut self, out: &mut Vec<u8>, col: usize, r: &impl Record, i: usize) {
-        let (s, kind) = r.field(i);
-        let guard = col == 0 && self.comment.is_some() && s.first() == self.comment.as_ref();
-        let q = self.quote;
-        if self.input.quote != q {
-            let mut scratch = std::mem::take(&mut self.scratch);
-            let s = if kind == Kind::Escaped {
-                unescape(s, self.input.quote, &mut scratch);
-                &scratch
-            } else {
-                s
-            };
-            if guard || has(s, self.delim, q, q) || has(s, b'\n', b'\r', b'\r') {
-                self.quoted(out, s);
-            } else {
-                push(out, s);
-            }
-            self.scratch = scratch;
-            return;
+    for (i, span) in spans.iter().enumerate() {
+        if i > 0 {
+            out.push(o.delimiter);
         }
-        match kind {
-            Kind::Escaped => self.wrap(out, s),
-            Kind::Quoted => {
-                let check = r.special() || self.clash;
-                if guard || check && has(s, self.delim, b'\n', b'\r') {
-                    self.wrap(out, s);
-                } else {
-                    push(out, s);
-                }
-            }
-            Kind::Plain => {
-                let quotes = self.clash && has(s, self.delim, self.delim, self.delim)
-                    || r.irregular() && !self.input.strict && has(s, q, q, q);
-                if guard || quotes {
-                    self.quoted(out, s);
-                } else {
-                    push(out, s);
-                }
-            }
-        }
+        write_field(out, i, span.slice(data), span.quoting, o, o);
     }
-
-    /// `""` keeps a single empty field distinct from a blank line.
-    pub fn empty(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&[self.quote, self.quote, b'\n']);
-    }
-
-    pub fn row(&mut self, out: &mut Vec<u8>, r: &impl Record) {
-        let same = self.delim == self.input.delim;
-        if same && !r.quotes() {
-            push(out, r.raw());
-            out.push(b'\n');
-            return;
-        }
-        if r.len() == 1 && r.field(0).0.is_empty() {
-            return self.empty(out);
-        }
-        for i in 0..r.len() {
-            if i > 0 {
-                out.push(self.delim);
-            }
-            self.field(out, i, r, i);
-        }
-        out.push(b'\n');
-    }
+    out.push(b'\n');
 }
 
 #[cfg(test)]
@@ -218,13 +240,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn push_appends_every_length() {
+    fn append_copies_every_length() {
         let source: Vec<u8> = (0..80).collect();
         for n in 0..=source.len() {
-            let mut out = Vec::from(*b"head");
-            out.shrink_to_fit();
-            push(&mut out, &source[..n]);
-            assert_eq!(out, [b"head", &source[..n]].concat());
+            let mut out = Out::default();
+            out.append(b"head");
+            out.append(&source[..n]);
+            assert_eq!(out.view(), [b"head", &source[..n]].concat());
         }
     }
 }

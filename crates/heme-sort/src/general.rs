@@ -1,5 +1,7 @@
 //! `-g`: GNU sort on x86-64 Linux compares `long double` values, so numbers are
 //! rounded once to a 64-bit significand and a 15-bit exponent.
+use crate::key::parse8;
+use crate::pow5::POW5;
 use num_bigint::BigUint;
 use std::cmp::Ordering;
 
@@ -22,6 +24,7 @@ const NAN: General = General(2, 0);
 /// Both zeros.
 const ZERO: General = General(TOP, 0);
 
+#[inline(always)]
 fn pack(neg: bool, field: u64, sig: u64) -> General {
     if sig == 0 {
         return ZERO;
@@ -39,6 +42,7 @@ fn infinity(neg: bool) -> General {
 }
 
 /// `sig * 2^(exp - 63)`, plus one unit in the last place when `up`.
+#[inline(always)]
 fn round(neg: bool, mut exp: i64, mut sig: u64, up: bool) -> General {
     if up {
         match sig.checked_add(1) {
@@ -60,6 +64,7 @@ fn round(neg: bool, mut exp: i64, mut sig: u64, up: bool) -> General {
 }
 
 /// `value * 2^exp` with `value != 0`; `sticky` marks discarded lower bits.
+#[inline(always)]
 fn round_u128(neg: bool, value: u128, exp: i64, sticky: bool) -> General {
     let lz = value.leading_zeros();
     let v = value << lz;
@@ -91,6 +96,7 @@ fn exponent(s: &[u8], letter: u8) -> i64 {
 }
 
 /// `s` starts after `0x`. The `0` alone is already a successful conversion.
+#[cold]
 fn hex(s: &[u8], neg: bool) -> General {
     let (mut dot, mut full, mut guard, mut sticky) = (false, false, false, false);
     let (mut sig, mut power, mut i) = (0u64, 0i64, 0);
@@ -180,7 +186,132 @@ fn ratio(neg: bool, m: &BigUint, d: &BigUint, e: i64, sticky: bool) -> General {
     round(neg, power, sig, up)
 }
 
-fn decimal(s: &[u8], neg: bool) -> General {
+const POW5_SMALL: [u64; 28] = {
+    let mut powers = [1; 28];
+    let mut e = 1;
+    while e < 28 {
+        powers[e] = powers[e - 1] * 5;
+        e += 1;
+    }
+    powers
+};
+
+/// `value * 10^e` through a 128-bit power of five (Eisel-Lemire). `None` when
+/// the truncated product is too close to a rounding boundary.
+#[inline]
+pub fn eisel_lemire(neg: bool, value: u64, e: i64) -> Option<General> {
+    if value == 0 {
+        return None;
+    }
+    let index = usize::try_from(e + 325).ok()?;
+    let (hi, lo) = *POW5.get(index)?;
+    let lz = value.leading_zeros();
+    let m = u128::from(value << lz);
+    let low = (m * u128::from(lo)) >> 64;
+    let product = m * u128::from(hi) + low;
+    let shift = product.leading_zeros();
+    let product = product << shift;
+    let (sig, rem) = ((product >> 64) as u64, product as u64);
+    let frac = rem & (TOP - 1);
+    if !(4..=TOP - 5).contains(&frac) {
+        return None;
+    }
+    // floor(e * log2(5))
+    let log = (e * 1_217_359) >> 19;
+    let exp = e + 63 - i64::from(lz) + log + i64::from(shift == 0);
+    Some(round(neg, exp, sig, rem >= TOP))
+}
+
+/// Appends the digits of `s[i..end]` to `value`. Returns the end of the digits.
+#[inline(always)]
+fn digits(s: &[u8], mut i: usize, end: usize, value: &mut u64) -> usize {
+    while i < end {
+        let d = s[i].wrapping_sub(b'0');
+        if d > 9 {
+            break;
+        }
+        *value = *value * 10 + u64::from(d);
+        i += 1;
+    }
+    i
+}
+
+/// Up to 18 significant digits and a moderate exponent; the rest is `slow`.
+#[inline(always)]
+pub fn decimal(s: &[u8], neg: bool) -> General {
+    const MOST: usize = 18;
+    let n = s.len();
+    let zeros = |mut i: usize| {
+        while i < n && s[i] == b'0' {
+            i += 1;
+        }
+        i
+    };
+    let more = |i: usize| i < n && s[i].is_ascii_digit();
+    let first = zeros(0);
+    let mut any = first > 0;
+    let mut value = 0;
+    let mut i = digits(s, first, n.min(first + MOST), &mut value);
+    let mut significant = i - first;
+    if significant == MOST && more(i) {
+        return slow(s, neg);
+    }
+    let mut frac = 0;
+    if i < n && s[i] == b'.' {
+        let point = i + 1;
+        let start = if significant == 0 {
+            zeros(point)
+        } else {
+            point
+        };
+        any |= start > point;
+        let end = n.min(start + MOST - significant);
+        i = start;
+        if end - i >= 4
+            && let Some(four) = s[i..].first_chunk()
+            && let Some(four) = parse8(u64::from(u32::from_le_bytes(*four)), 4)
+        {
+            value = value * 10_000 + four;
+            i += 4;
+        }
+        i = digits(s, i, end, &mut value);
+        significant += i - start;
+        frac = i - point;
+        if significant == MOST && more(i) {
+            return slow(s, neg);
+        }
+    }
+    if significant == 0 {
+        return if any { ZERO } else { NONE };
+    }
+    let e = match s[i..] {
+        [] => 0,
+        [
+            b'e' | b'E',
+            sign @ (b'+' | b'-'),
+            a @ b'0'..=b'9',
+            b @ b'0'..=b'9',
+        ] => {
+            let e = i64::from(a - b'0') * 10 + i64::from(b - b'0');
+            if sign == b'-' { -e } else { e }
+        }
+        _ => exponent(&s[i..], b'E'),
+    } - frac as i64;
+    if (0..=27).contains(&e) {
+        // 5^27 is below 2^63, so the product is exact.
+        let product = u128::from(value) * u128::from(POW5_SMALL[e as usize]);
+        let Ok(low) = u64::try_from(product) else {
+            return round_u128(neg, product, e, false);
+        };
+        let pad = low.leading_zeros();
+        return round(neg, e + 63 - i64::from(pad), low << pad, false);
+    }
+    eisel_lemire(neg, value, e).unwrap_or_else(|| slow(s, neg))
+}
+
+/// Exact for any length and exponent.
+#[cold]
+pub fn slow(s: &[u8], neg: bool) -> General {
     let (mut dot, mut any, mut fits, mut sticky) = (false, false, true, false);
     let (mut value, mut frac, mut significant, mut first, mut i) = (0u64, 0i64, 0usize, 0, 0);
     while let Some(&c) = s.get(i) {
@@ -255,12 +386,10 @@ fn decimal(s: &[u8], neg: bool) -> General {
     }
 }
 
+#[inline(always)]
 pub fn general(s: &[u8]) -> General {
-    let blanks = s
-        .iter()
-        .take_while(|c| matches!(**c, b' ' | 9..=13))
-        .count();
-    let mut s = &s[blanks..];
+    let blanks = s.iter().take_while(|c| matches!(**c, b' ' | 9..=13));
+    let mut s = &s[blanks.count()..];
     let neg = s.first() == Some(&b'-');
     if neg || s.first() == Some(&b'+') {
         s = &s[1..];
@@ -333,6 +462,21 @@ mod tests {
     }
 
     #[test]
+    #[inline]
+    fn eisel_lemire_matches_exact_arithmetic() {
+        let mut value = 1u64;
+        for e in -325i64..=325 {
+            value = (value.wrapping_mul(0x9E37_79B9_7F4A_7C15) % 1_000_000_000_000_000_000) | 1;
+            for v in [value, value % 1000, 1] {
+                if let Some(got) = eisel_lemire(false, v, e) {
+                    let text = format!("{v}e{e}");
+                    assert_eq!(got, slow(text.as_bytes(), false), "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn exact_fast_path_matches_big_integers() {
         for value in [
             1u64,
@@ -353,6 +497,7 @@ mod tests {
                     ratio(false, &(m * five), &BigUint::from(1u8), e, false)
                 };
                 assert_eq!(g(&format!("{value}e{e}")), want, "{value}e{e}");
+                assert_eq!(slow(format!("{value}e{e}").as_bytes(), false), want);
             }
         }
     }

@@ -1,15 +1,15 @@
 //! Everything that ends a run early, and its one-line diagnostic.
-use crate::parse::{ParseError, Problem};
+use heme_csv::{Error, Problem};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 #[derive(Debug)]
 pub enum Fault {
     Usage(String),
-    Csv(ParseError),
+    Csv(Error),
     /// `byte` is 1-based within the decoded field.
     Utf8 {
-        line: u64,
+        line: usize,
         byte: usize,
     },
     Io {
@@ -22,8 +22,8 @@ pub enum Fault {
 
 pub type Res<T> = Result<T, Fault>;
 
-impl From<ParseError> for Fault {
-    fn from(e: ParseError) -> Self {
+impl From<Error> for Fault {
+    fn from(e: Error) -> Self {
         Fault::Csv(e)
     }
 }
