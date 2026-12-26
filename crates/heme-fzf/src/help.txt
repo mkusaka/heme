@@ -1,0 +1,30 @@
+hfzf - a non-interactive fuzzy filter for candidate lines
+
+Usage: hfzf [OPTIONS] [QUERY] [FILE]
+
+Arguments:
+  [ARG]...  optional QUERY followed by optional FILE
+
+Options:
+  -f, --query <Q>       the query (default: the first free argument)
+      --filter <Q>      alias for --query
+      --limit <N>       print at most N matches (default: every match)
+  -j, --threads <N>     maximum scoring workers for large inputs
+  -i, --ignore-case     compare without case
+      --case-sensitive  compare with case (also +i)
+      --exact           every plain term is a substring, not fuzzy (' flips one back)
+      --no-sort         keep input order instead of best first
+      --score           prefix each line with its score and a tab
+      --highlight       paint the matched bytes
+      --color <WHEN>    paint the matched bytes (always or never) [default: never]
+      --read0           candidates are NUL separated
+      --print0          terminate each match with NUL
+  -h, --help            Print help
+  -V, --version         Print version
+
+Built-ins and shorthands:
+  +i                         compare with case (shorthand for --case-sensitive)
+      --completions <SHELL>  print shell completions (bash, zsh, or fish)
+
+Worker threads (-j/--threads) accept 1..=8 (default 8).
+Exit 0 on match, 1 on no match, 2 on a usage, input, or file error.

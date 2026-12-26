@@ -1,0 +1,1532 @@
+[[case]]
+name = "query 'foo'"
+args = ["--score", "--highlight", "--", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foobar'"
+args = ["--score", "--highlight", "--", "foobar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'fb'"
+args = ["--score", "--highlight", "--", "fb"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'FB'"
+args = ["--score", "--highlight", "--", "FB"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'FoB'"
+args = ["--score", "--highlight", "--", "FoB"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'src rs'"
+args = ["--score", "--highlight", "--", "src rs"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'rs$'"
+args = ["--score", "--highlight", "--", "rs$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '^src'"
+args = ["--score", "--highlight", "--", "^src"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '^foo$'"
+args = ["--score", "--highlight", "--", "^foo$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"'foo\""
+args = ["--score", "--highlight", "--", "'foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"'foo'\""
+args = ["--score", "--highlight", "--", "'foo'"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!foo'"
+args = ["--score", "--highlight", "--", "!foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"!'foo\""
+args = ["--score", "--highlight", "--", "!'foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!^src'"
+args = ["--score", "--highlight", "--", "!^src"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!rs$'"
+args = ["--score", "--highlight", "--", "!rs$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!^of$'"
+args = ["--score", "--highlight", "--", "!^of$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo bar'"
+args = ["--score", "--highlight", "--", "foo bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo !bar'"
+args = ["--score", "--highlight", "--", "foo !bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'src | lib'"
+args = ["--score", "--highlight", "--", "src | lib"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '^src | ^lib foo'"
+args = ["--score", "--highlight", "--", "^src | ^lib foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo | bar | md !txt'"
+args = ["--score", "--highlight", "--", "foo | bar | md !txt"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '| foo'"
+args = ["--score", "--highlight", "--", "| foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo |'"
+args = ["--score", "--highlight", "--", "foo |"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo | | bar'"
+args = ["--score", "--highlight", "--", "foo | | bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo | ^ bar'"
+args = ["--score", "--highlight", "--", "foo | ^ bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo | !src'"
+args = ["--score", "--highlight", "--", "foo | !src"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '^'"
+args = ["--score", "--highlight", "--", "^"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"'\""
+args = ["--score", "--highlight", "--", "'"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"''\""
+args = ["--score", "--highlight", "--", "''"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"'''\""
+args = ["--score", "--highlight", "--", "'''"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!'"
+args = ["--score", "--highlight", "--", "!"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '$'"
+args = ["--score", "--highlight", "--", "$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!$'"
+args = ["--score", "--highlight", "--", "!$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '^$'"
+args = ["--score", "--highlight", "--", "^$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!!foo'"
+args = ["--score", "--highlight", "--", "!!foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '!^foo$'"
+args = ["--score", "--highlight", "--", "!^foo$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"'^foo\""
+args = ["--score", "--highlight", "--", "'^foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query \"^'foo\""
+args = ["--score", "--highlight", "--", "^'foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo\\\\ bar'"
+args = ["--score", "--highlight", "--", 'foo\ bar']
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'f\\\\ o'"
+args = ["--score", "--highlight", "--", 'f\ o']
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '\\\\'"
+args = ["--score", "--highlight", "--", '\']
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'foo\\\\'"
+args = ["--score", "--highlight", "--", 'foo\']
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'a\\\\b'"
+args = ["--score", "--highlight", "--", 'a\b']
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '\\tfoo\\nbar'"
+args = ["--score", "--highlight", "--", "\tfoo\nbar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '  foo  '"
+args = ["--score", "--highlight", "--", "  foo  "]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'zzz'"
+args = ["--score", "--highlight", "--", "zzz"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query 'r'"
+args = ["--score", "--highlight", "--", "r"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "query '.'"
+args = ["--score", "--highlight", "--", "."]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'foo'"
+args = ["--score", "--highlight", "--exact", "-f", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'foobar'"
+args = ["--score", "--highlight", "--exact", "-f", "foobar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'fb'"
+args = ["--score", "--highlight", "--exact", "-f", "fb"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'FB'"
+args = ["--score", "--highlight", "--exact", "-f", "FB"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'FoB'"
+args = ["--score", "--highlight", "--exact", "-f", "FoB"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'src rs'"
+args = ["--score", "--highlight", "--exact", "-f", "src rs"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'rs$'"
+args = ["--score", "--highlight", "--exact", "-f", "rs$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '^src'"
+args = ["--score", "--highlight", "--exact", "-f", "^src"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '^foo$'"
+args = ["--score", "--highlight", "--exact", "-f", "^foo$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query \"'foo\""
+args = ["--score", "--highlight", "--exact", "-f", "'foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query \"'foo'\""
+args = ["--score", "--highlight", "--exact", "-f", "'foo'"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '!foo'"
+args = ["--score", "--highlight", "--exact", "-f", "!foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query \"!'foo\""
+args = ["--score", "--highlight", "--exact", "-f", "!'foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '!^src'"
+args = ["--score", "--highlight", "--exact", "-f", "!^src"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '!rs$'"
+args = ["--score", "--highlight", "--exact", "-f", "!rs$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '!^of$'"
+args = ["--score", "--highlight", "--exact", "-f", "!^of$"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'foo bar'"
+args = ["--score", "--highlight", "--exact", "-f", "foo bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'foo !bar'"
+args = ["--score", "--highlight", "--exact", "-f", "foo !bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'src | lib'"
+args = ["--score", "--highlight", "--exact", "-f", "src | lib"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '^src | ^lib foo'"
+args = ["--score", "--highlight", "--exact", "-f", "^src | ^lib foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query 'foo | bar | md !txt'"
+args = ["--score", "--highlight", "--exact", "-f", "foo | bar | md !txt"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query '| foo'"
+args = ["--score", "--highlight", "--exact", "-f", "| foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "exact query \"foo'\""
+args = ["--score", "--highlight", "--exact", "-f", "foo'"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case -i foo"
+args = ["-i", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case -i FOO"
+args = ["-i", "--score", "FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case -i 'Bar"
+args = ["-i", "--score", "'Bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case -i ^BAR"
+args = ["-i", "--score", "^BAR"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case -i !FOO"
+args = ["-i", "--score", "!FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case +i foo"
+args = ["+i", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case +i FOO"
+args = ["+i", "--score", "FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case +i 'Bar"
+args = ["+i", "--score", "'Bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case +i ^BAR"
+args = ["+i", "--score", "^BAR"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case +i !FOO"
+args = ["+i", "--score", "!FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --ignore-case foo"
+args = ["--ignore-case", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --ignore-case FOO"
+args = ["--ignore-case", "--score", "FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --ignore-case 'Bar"
+args = ["--ignore-case", "--score", "'Bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --ignore-case ^BAR"
+args = ["--ignore-case", "--score", "^BAR"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --ignore-case !FOO"
+args = ["--ignore-case", "--score", "!FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --case-sensitive foo"
+args = ["--case-sensitive", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --case-sensitive FOO"
+args = ["--case-sensitive", "--score", "FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --case-sensitive 'Bar"
+args = ["--case-sensitive", "--score", "'Bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --case-sensitive ^BAR"
+args = ["--case-sensitive", "--score", "^BAR"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case --case-sensitive !FOO"
+args = ["--case-sensitive", "--score", "!FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case last wins"
+args = ["-i", "+i", "-i", "FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "case sensitive last"
+args = ["-i", "--case-sensitive", "FOO"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "smart case per term"
+args = ["foo Bar"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "rank ties by length then order"
+args = ["--score", "a"]
+stdin = "xa\nya\nzza\na\nba\n a\n"
+
+[[case]]
+name = "rank boundaries"
+args = ["--score", "b"]
+stdin = "ab\na/b\na\\b\na_b\na-b\na.b\na:b\na b\na\tb\naB\nAB\nb\nB\na,b\n"
+
+[[case]]
+name = "rank gaps"
+args = ["--score", "ab"]
+stdin = "ab\naxb\naxxb\naxxxxxxxxxb\na/b\nxab\nxaxb\nAB\naB\nAb\n"
+
+[[case]]
+name = "rank prefers adjacency"
+args = ["--score", "--highlight", "abc"]
+stdin = "a_b_c xabc\nab_c abc\na/bc\nabc\nxabc\n"
+
+[[case]]
+name = "rank multiple terms"
+args = ["--score", "a b"]
+stdin = "ab\nb a\na b\nba\n"
+
+[[case]]
+name = "rank anchored"
+args = ["--score", "'ab"]
+stdin = "xab\nab\n/ab\nxAb\nxab ab\n"
+
+[[case]]
+name = "no sort"
+args = ["--no-sort", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "no sort score"
+args = ["--no-sort", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "no sort limit"
+args = ["--no-sort", "--limit", "2", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "no sort highlight"
+args = ["--no-sort", "--highlight", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit 0"
+args = ["--limit", "0", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit 1"
+args = ["--limit", "1", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit 3"
+args = ["--limit", "3", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit 100"
+args = ["--limit", "100", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit 18446744073709551615"
+args = ["--limit", "18446744073709551615", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit zero without a match"
+args = ["--limit=0", "zzz"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit zero no sort"
+args = ["--limit=0", "--no-sort", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "limit last wins"
+args = ["--limit", "1", "--limit", "2", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query []"
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['']"
+args = [""]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['  ']"
+args = ["  "]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['^']"
+args = ["^"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--score']"
+args = ["--score"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--score', '--print0']"
+args = ["--score", "--print0"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--limit', '3']"
+args = ["--limit", "3"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--limit', '3', '--score']"
+args = ["--limit", "3", "--score"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--limit', '0']"
+args = ["--limit", "0"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--highlight']"
+args = ["--highlight"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--print0']"
+args = ["--print0"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty query ['--no-sort']"
+args = ["--no-sort"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "empty input"
+args = ["a"]
+stdin = ""
+
+[[case]]
+name = "empty input and query"
+stdin = ""
+
+[[case]]
+name = "only newlines"
+stdin = "\n\n"
+
+[[case]]
+name = "only newlines negated"
+args = ["!a"]
+stdin = "\n\n"
+
+[[case]]
+name = "no final newline"
+args = ["a"]
+stdin = "b\na"
+
+[[case]]
+name = "no final newline empty query"
+stdin = "b\na"
+
+[[case]]
+name = "crlf"
+args = ["--score", "--highlight", "o$"]
+stdin = "foo\r\nzoo\r\nbar\r"
+
+[[case]]
+name = "crlf in the middle"
+args = ["--score", "o"]
+stdin = "fo\rx\r\n\r\no\r\r\n"
+
+[[case]]
+name = "crlf print0"
+args = ["--print0", "o"]
+stdin = "foo\r\n"
+
+[[case]]
+name = "carriage return in the query"
+args = ["--score", "'\\\r"]
+stdin = "a\r\n"
+
+[[case]]
+name = "crlf empty query"
+args = ["--score"]
+stdin = "a\r\n\r\n"
+
+[[case]]
+name = "read0 []"
+args = ["--read0"]
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "read0 ['o']"
+args = ["--read0", "o"]
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "read0 ['--print0', 'o']"
+args = ["--read0", "--print0", "o"]
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "read0 ['--score', 'ba']"
+args = ["--read0", "--score", "ba"]
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "read0 ['r$']"
+args = ["--read0", "r$"]
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "read0 ['^bar\\\\\\\\ ']"
+args = ["--read0", '^bar\\ ']
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "read0 ['--print0']"
+args = ["--read0", "--print0"]
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "read0 ['--limit', '2']"
+args = ["--read0", "--limit", "2"]
+stdin = 'foo\x00bar\x0abaz\x00\x00f o o\x00'
+escape = true
+
+[[case]]
+name = "nul in lines"
+args = ["b"]
+stdin = 'a\x00b\x0a'
+escape = true
+
+[[case]]
+name = "print0"
+args = ["--print0", "--score", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "trim ^foo"
+args = ["--score", "--highlight", "--", "^foo"]
+stdin = "  foo\n\tfoo  \nfoo bar  \n　foo \nx foo\nfoo \n"
+
+[[case]]
+name = "trim foo$"
+args = ["--score", "--highlight", "--", "foo$"]
+stdin = "  foo\n\tfoo  \nfoo bar  \n　foo \nx foo\nfoo \n"
+
+[[case]]
+name = "trim ^foo$"
+args = ["--score", "--highlight", "--", "^foo$"]
+stdin = "  foo\n\tfoo  \nfoo bar  \n　foo \nx foo\nfoo \n"
+
+[[case]]
+name = 'trim ^\ '
+args = ["--score", "--highlight", "--", '^\ ']
+stdin = "  foo\n\tfoo  \nfoo bar  \n　foo \nx foo\nfoo \n"
+
+[[case]]
+name = 'trim \ $'
+args = ["--score", "--highlight", "--", '\ $']
+stdin = "  foo\n\tfoo  \nfoo bar  \n　foo \nx foo\nfoo \n"
+
+[[case]]
+name = 'trim ^\ \ foo$'
+args = ["--score", "--highlight", "--", '^\ \ foo$']
+stdin = "  foo\n\tfoo  \nfoo bar  \n　foo \nx foo\nfoo \n"
+
+[[case]]
+name = "trim r$"
+args = ["--score", "--highlight", "--", "r$"]
+stdin = "  foo\n\tfoo  \nfoo bar  \n　foo \nx foo\nfoo \n"
+
+[[case]]
+name = "word boundaries"
+args = ["--score", "--highlight", "'foo'"]
+stdin = "foo\nxfoo\nfoox\nx_foo_x\nfoo1\nafoo foo\néfoo\n日foo\nfoó\nfoo.\n"
+
+[[case]]
+name = "word boundaries overlap"
+args = ["--score", "--highlight", "'aa'"]
+stdin = "aaa aa\nbaa aab\n"
+
+[[case]]
+name = "exact takes the first"
+args = ["--score", "--highlight", "'ab"]
+stdin = "xab /ab\n"
+
+[[case]]
+name = "unicode é"
+args = ["--score", "--highlight", "--", "é"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode É"
+args = ["--score", "--highlight", "--", "É"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode 日語"
+args = ["--score", "--highlight", "--", "日語"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode テ'"
+args = ["--score", "--highlight", "--", "テ'"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode строка"
+args = ["--score", "--highlight", "--", "строка"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode Строка"
+args = ["--score", "--highlight", "--", "Строка"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode strasse"
+args = ["--score", "--highlight", "--", "strasse"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ß"
+args = ["--score", "--highlight", "--", "ß"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ẞ"
+args = ["--score", "--highlight", "--", "ẞ"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode σ"
+args = ["--score", "--highlight", "--", "σ"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ςς"
+args = ["--score", "--highlight", "--", "ςς"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode k"
+args = ["--score", "--highlight", "--", "k"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode K"
+args = ["--score", "--highlight", "--", "K"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode kel"
+args = ["--score", "--highlight", "--", "kel"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode mess"
+args = ["--score", "--highlight", "--", "mess"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode 'mess"
+args = ["--score", "--highlight", "--", "'mess"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode mess$"
+args = ["--score", "--highlight", "--", "mess$"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ^k"
+args = ["--score", "--highlight", "--", "^k"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode 'k'"
+args = ["--score", "--highlight", "--", "'k'"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode b"
+args = ["--score", "--highlight", "--", "b"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode B"
+args = ["--score", "--highlight", "--", "B"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ｶ"
+args = ["--score", "--highlight", "--", "ｶ"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode 😀s"
+args = ["--score", "--highlight", "--", "😀s"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ǆ"
+args = ["--score", "--highlight", "--", "ǆ"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode i"
+args = ["--score", "--highlight", "--", "i"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ı"
+args = ["--score", "--highlight", "--", "ı"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode 日 | é"
+args = ["--score", "--highlight", "--", "日 | é"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode !é"
+args = ["--score", "--highlight", "--", "!é"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ^é"
+args = ["--score", "--highlight", "--", "^é"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode 語テキスト$"
+args = ["--score", "--highlight", "--", "語テキスト$"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode '本'"
+args = ["--score", "--highlight", "--", "'本'"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode ignore case"
+args = ["--score", "--highlight", "-i", "ÉC"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "unicode case sensitive"
+args = ["--score", "--highlight", "+i", "é"]
+stdin = "Éclair\néclair\nECLAIR\n日本語テキスト\nСтрока\nстрока\nstraße\nSTRAẞE\nΣίσυφος\nςσΣ\nKelvin\nkelvin\nmeſſ\nmess\néB\nEB\nﾊﾝｶｸ\n😀 smile\nǅ\nı İ\n"
+
+[[case]]
+name = "invalid utf8 a"
+args = ["--score", "--highlight", "--", "a"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "invalid utf8 b"
+args = ["--score", "--highlight", "--", "b"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "invalid utf8 é"
+args = ["--score", "--highlight", "--", "é"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "invalid utf8 ab"
+args = ["--score", "--highlight", "--", "ab"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "invalid utf8 'b"
+args = ["--score", "--highlight", "--", "'b"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "invalid utf8 b$"
+args = ["--score", "--highlight", "--", "b$"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "invalid utf8 ^a"
+args = ["--score", "--highlight", "--", "^a"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "invalid utf8 'a'"
+args = ["--score", "--highlight", "--", "'a'"]
+stdin = 'a\xffb\x0a\xe3\x81ab\x0aab\xc5\x0a\xe2\x84b\x0aé\xf0\x9fa\x0a\x81b\x0a'
+escape = true
+
+[[case]]
+name = "control characters"
+args = ["--score", "--highlight", "a"]
+stdin = "\u0001a\n\u001b[31ma\n\u007fa\n"
+
+[[case]]
+name = "window at the limit"
+args = ["--score", "--highlight", "ab"]
+stdin = "a.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................b\na..............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................b\na...............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................b\na................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................b\n"
+
+[[case]]
+name = "window greedy"
+args = ["--score", "abc"]
+stdin = "a--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------a_b_c----------abc\n"
+
+[[case]]
+name = "long line narrow window"
+args = ["--score", "abc"]
+stdin = "------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------a_b_c--------------------------------------------------/abc\n"
+
+[[case]]
+name = "needle at the limit"
+args = ["--score", "-f", "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"]
+stdin = "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab\nab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-\nabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab\n"
+
+[[case]]
+name = "needle over the limit"
+args = ["--score", "-f", "ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababa"]
+stdin = "ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab\nab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-\n"
+
+[[case]]
+name = "long exact needle"
+args = ["--score", "--highlight", "-f", "'abababababababababababababababababababababababababababababababababababababababab"]
+stdin = "xabababababababababababababababababababababababababababababababababababababababaababababababababababababababababababababababababababababababababababababababababab\n"
+
+[[case]]
+name = "unicode window in bytes and units"
+args = ["--score", "ks"]
+stdin = "kééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééſ\nkéééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééés\n"
+
+[[case]]
+name = "many lines sm"
+args = ["--score", "-f", "sm"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines highlighted sm"
+args = ["--limit", "20", "--highlight", "-f", "sm"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines foo bar"
+args = ["--score", "-f", "foo bar"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines highlighted foo bar"
+args = ["--limit", "20", "--highlight", "-f", "foo bar"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines 'main | ^lib !py"
+args = ["--score", "-f", "'main | ^lib !py"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines highlighted 'main | ^lib !py"
+args = ["--limit", "20", "--highlight", "-f", "'main | ^lib !py"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines rs$ x"
+args = ["--score", "-f", "rs$ x"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines highlighted rs$ x"
+args = ["--limit", "20", "--highlight", "-f", "rs$ x"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines ü"
+args = ["--score", "-f", "ü"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines highlighted ü"
+args = ["--limit", "20", "--highlight", "-f", "ü"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines bar"
+args = ["--score", "-f", "bar"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "many lines highlighted bar"
+args = ["--limit", "20", "--highlight", "-f", "bar"]
+stdin = "foo/Bar/x/Baz9/x\nBaz9.rs\nBaz9.rs\ntest/foo/test\nsrc/foo.py\nüber/index.rs\nlib\nlib/src/Baz9/foo.rs\nBaz9/Bar.rs\nBaz9/util/lib/über/foo.py\nsrc/main/über.py\nBar\nsrc/x/Bar/Bar/Baz9.py\nfoo/test/lib.py\nüber.py\nsrc/index/main/util.rs\nsrc/lib/über/foo.rs\nBar/Bar/test/index.rs\nindex/index/Baz9/src/über.rs\nBar/util.rs\nBar/x/lib\nBar/index/util\nüber/lib/src\nüber/src/index/Bar/foo\nlib/über/x/index.py\nlib/index.rs\nlib/main/lib/Baz9.py\nmain/über.rs\nmain/test/index/test/Bar.py\nlib/Baz9\nutil/test.py\nsrc/foo\nBar/index/index/x/x.py\nutil/x/Baz9.py\nüber/Bar/lib.rs\nutil/foo/x/test\nBar/x/index.py\nüber/lib/Baz9.py\nüber/test/test.rs\nBaz9/über.py\nx/x/index.rs\nindex/util/x/main/util\nx/src/lib.py\nx/foo/x/util/src.py\nlib/Baz9.rs\nüber/test/util.py\nBar/x/src/foo\nsrc/main/Bar.py\nx\nüber/util/Bar.py\ntest/über/Bar/Bar/lib.py\nx/main/lib/util/util.rs\nutil/Bar\nmain.py\nüber/test/Bar/Baz9/util.py\nüber/test/test/x.py\nutil/foo.py\nfoo/src/über/Bar.py\ntest/lib\nfoo/src/lib/main.py\nutil/foo/test/src/test.rs\nBar/util/test\nBaz9/Baz9/src/lib/Bar\nutil/index/src.py\nx/index/lib.rs\nutil/x/lib\nfoo/main/index/util/x\nBaz9/Baz9/test/x\nBaz9/test.rs\nBaz9/x/main.py\nüber/lib/test/util.py\ntest/main/test.rs\nindex.py\nindex\nBar.py\nüber\nsrc/Baz9/foo/x.rs\nüber/x.py\nfoo/foo.rs\nutil.rs\nlib/main/src/src/util\nBaz9/lib/main/Bar\ntest/über/main/src\nlib/util/test\nutil/foo/util/foo/index\nindex/Baz9.py\nlib/x/x/src\nlib.rs\nutil/foo/Baz9/test/Bar\ntest.py\nBaz9.py\nindex/src\nBaz9/lib/util/Bar.rs\nBar/util/Bar.py\nlib/Baz9/x/index.py\ntest/util/util\nmain/lib.rs\nfoo/src.py\nsrc/test/Baz9\nBar/test/foo/x.rs\nBaz9/Baz9/test\nlib/Baz9/index\nsrc/Baz9.py\nBar/src/src.py\nBaz9/lib/index/Bar.py\nindex/lib.rs\nutil\nutil\nx/foo/Bar.rs\nlib/foo/x/über\nmain/über/src/src/index.py\nsrc/util\nBar/lib/src/Baz9/test.py\nx\ntest.rs\nfoo.py\nBar/src/src/über.rs\nx/foo/foo/über/index.rs\nüber/lib/src/index/util.py\nBar/main/index/test/lib.rs\nx/Baz9/über\nlib.py\nindex.py\nBar/lib/src/foo.rs\nüber/x/Bar/test.rs\nx.py\nBaz9/src/index.py\nsrc/Bar/über/lib/src.rs\nindex\nfoo/index/main/lib.rs\nlib/foo/x.py\nsrc\nsrc/lib/über/Baz9/main.py\nsrc/test/lib/foo/Bar.rs\nutil/lib/über/foo/util\nmain/über.py\nBar.py\ntest/main.py\nindex.rs\ntest/test/src/lib/Baz9\nfoo.rs\nBaz9.rs\nx/Bar/test/foo.rs\nutil/Bar/index.rs\nBar/foo/über.rs\ntest/Bar/lib/foo/main.rs\nmain/index.py\nindex/index.py\nBaz9/util/index/main.rs\ntest\nfoo/main/Bar/src/Bar.py\ntest/x/main/über/index\nx/test/index/Bar/util\nfoo/Bar/src/index/util\nBar/über/Bar/x.rs\nindex\nBaz9/x/Baz9\nutil/foo/test/Baz9/foo\nmain/src/main/lib\nBaz9/über/util/main/lib\nx/über/foo/lib/Bar.py\nsrc/über/src/main/foo\nutil\nindex/main/main/test/Baz9.py\nBar/util/über/foo.rs\nlib/util\nfoo/foo/util/x/x\nsrc.py\nBaz9/über.py\nBaz9/x.rs\nBaz9/test/lib/foo/lib.rs\nlib/util/lib.py\nindex/index/x\nutil/über/lib/lib/src.rs\nmain/test/x\nfoo\nmain/lib/util/main\ntest.py\ntest\nsrc/index/über\nüber/main.py\nx/index/src/lib.py\nüber/src/main.rs\nüber/foo/x/lib.rs\ntest/über/test/main/über.rs\nBar/index/src/index.py\nsrc\nüber/Baz9/src/über.rs\nsrc/test/über/util\ntest/src/main/index.py\nüber/x/util/util/foo.py\nindex/Baz9/main/Baz9.rs\nBaz9/lib.rs\nBaz9/src/main/main.rs\nlib/Bar/src\nindex.py\nsrc.py\nBaz9.rs\nx/index.py\nutil/lib/foo.py\nsrc/foo/main/foo/index.py\nindex/lib/test\nsrc/lib/x/main/main.py\nutil/über/foo/util/foo\nindex.rs\ntest/x.rs\nindex.py\ntest/util.py\nindex.rs\nx.py\nutil.py\nlib/lib/Baz9/util.py\nüber/über/über/Bar/lib\nx.rs\ntest/main\nindex/main/main.py\nsrc/src/util\nsrc/index/lib/Baz9.py\nfoo/Bar/index\nfoo.rs\nmain/util/foo.py\nBaz9/main/Baz9/lib/lib.rs\nutil/src/src\nx/x/src/main.py\nutil/util/foo/über/lib.rs\nlib/src/test/x/Baz9\nüber\nlib/index/foo.py\nsrc/index/test.py\nmain/x/über/Bar\ntest/lib.rs\nmain/test/main/foo.py\nx/main\nüber/lib/foo.py\ntest/Baz9/util/x/main.py\nBar/lib/foo.py\nfoo/util/x/über/lib.rs\nlib/Baz9/Bar\nsrc/über.py\nutil/x.py\nmain.py\nBar.py\nmain/Baz9/src.py\nlib.rs\nmain/test/src/main/über\nx/x/Bar.py\ntest.rs\nindex/lib\nsrc\nmain/lib/Bar/main/Baz9.rs\nBaz9/über.rs\nx/lib/foo/Baz9\nsrc/Bar/Baz9/x/Bar\nutil/foo/lib/util/test.py\nlib/util/test/über/index.py\nlib/lib.rs\nfoo/test/x/index.py\nBar.py\nx/test/util.rs\nBar\nx/test/Baz9/über.py\nBar/Baz9/lib/main/main.rs\nx/index/index.rs\nüber/Bar/Baz9/x.py\nx/Bar/index/test/x\nlib.py\ntest.py\nBaz9/src/test/test.rs\nlib/lib\nx/main.rs\nmain/Baz9/x/über.rs\nutil/index\nmain/Bar/index.py\nutil/index/main/x/src.py\nBaz9/lib/src/src/index.rs\ntest/main.py\nBar/src/index/x\ntest/util/util/Baz9/Baz9.rs\nx.py\nfoo/src/Bar/lib/main.rs\nfoo/src.py\nBar\nmain/index/lib/main.rs\nlib/Baz9.rs\nüber/Bar/test/foo\nindex/Baz9/über.py\nBaz9/x/main/foo/Bar.py\nfoo\nmain/lib\nBar/lib/Bar/src.rs\nüber/index/x/test.py\ntest.py\nüber\nmain/Baz9/foo/util/Baz9.py\nüber/main/main/util/über.rs\ntest/lib\nindex.py\nsrc/x.py\nsrc.py\nlib/Bar/index/src\nüber.rs\nsrc\nfoo/Bar/main/util\nüber\nBaz9/Baz9\nsrc/main/main.rs\nutil/main/über.rs\nx/test/lib.py\nsrc/über/x.rs\nfoo/Bar/foo/Baz9/test.py\ntest/Baz9/util/main/x\nüber/lib/src/Bar.rs\nindex/main/über.rs\nsrc/lib.py\nutil\nsrc.rs\nutil/Bar/x.rs\ntest/lib/Bar/x\nBaz9/Baz9/util/Baz9/lib.py\nBaz9/src/main.py\nüber/Bar/util.rs\nmain/main/foo/lib\ntest/Bar/lib/main/über.py\nfoo/util/main\nmain/Bar/src/Baz9/x.rs\nBaz9/x/src/lib\nlib/Bar/Bar.rs\nfoo.rs\ntest/foo/über.py\nfoo/test/src.rs\nlib/x.rs\nBaz9/util\nüber/Baz9/index/foo/lib.py\nsrc/lib/x.py\nindex.py\nBaz9/index\nfoo/x/lib/test/x.rs\nlib/index/über/Bar.rs\ntest/Baz9/index/util/Bar.py\nBar/util/Baz9\nmain/x/util.rs\nüber/util.rs\nfoo/main\nfoo/Baz9/lib/index/lib\nutil/Baz9/util/foo/main.py\nsrc/foo/test\nx\nutil/über/über.rs\nsrc/lib/lib.py\nBar/test/util/x.rs\nmain/util.rs\nutil.rs\nlib/util/foo/x.py\nBaz9/foo/x/Bar.rs\nfoo/util/über/index/main.py\ntest.py\nmain/Baz9.py\nsrc/über/main/util/foo\nBar/x/main\nx/lib/main/Baz9/Baz9.rs\nutil/util/src/index/foo.py\ntest/x/index/test.py\nutil/foo/foo/x.rs\nsrc/index\ntest/index/Baz9/lib.py\nx/lib/lib/src/index.py\nüber/über/index/Bar.py\nüber/test/index/Bar/foo.rs\ntest/Baz9/Baz9/Bar\nsrc/über/foo\nBar/Bar/index.rs\nx/util/Baz9/test.py\nfoo/main/src/lib.rs\nBar/index.py\nüber/lib\nfoo/test/util/src\nlib.py\ntest/Baz9.py\nüber/src/Baz9.py\nsrc/foo/über/x\nindex.rs\nBar/test/über\nBar/über.py\nsrc/main/test.py\nBar/über/test/Bar.rs\nüber/lib\nx/test.py\nfoo/x/test/test/foo\nsrc\nmain/über/test/util.py\nfoo/foo/test/foo.py\nutil\nBar/x/src/Baz9/über\nsrc/main\nfoo/foo.rs\nmain/foo/über/über/x\nmain/lib.py\nlib/test/src/test\nBaz9/über/x.rs\nBar/x/Baz9/x/src.py\n"
+
+[[case]]
+name = "files ['foo', 'f']"
+args = ["foo", "f"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['-f', 'foo', 'f']"
+args = ["-f", "foo", "f"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['--filter=foo', 'f']"
+args = ["--filter=foo", "f"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['foo', '-']"
+args = ["foo", "-"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['-f', 'foo', '-']"
+args = ["-f", "foo", "-"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['--', 'a', '-']"
+args = ["--", "a", "-"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['--', '-', 'f']"
+args = ["--", "-", "f"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['a', '+i']"
+args = ["a", "+i"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['--', 'a', '+i']"
+args = ["--", "a", "+i"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['a', '--', '+i']"
+args = ["a", "--", "+i"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['foo', 'nope']"
+args = ["foo", "nope"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['foo', '']"
+args = ["foo", ""]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['foo', 'd']"
+args = ["foo", "d"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['foo', 'f', 'x']"
+args = ["foo", "f", "x"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['-f', 'foo', 'f', 'x']"
+args = ["-f", "foo", "f", "x"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['', 'f']"
+args = ["", "f"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['-f', 'foo', '--query', 'lib', '--filter', 'src', 'f']"
+args = ["-f", "foo", "--query", "lib", "--filter", "src", "f"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "files ['f']"
+args = ["f"]
+stdin = "foo stdin\n"
+files = { "f" = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n", "-" = "dash\n", "+i" = "a\nA\n", "d/" = "" }
+
+[[case]]
+name = "file with bytes in its name"
+args = ["a", 'n\xffo']
+escape = true
+
+[[case]]
+name = "option --threads 1"
+args = ["--threads", "1", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -j8"
+args = ["-j8", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -j 08"
+args = ["-j", "08", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -j0"
+args = ["-j0", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -j9"
+args = ["-j9", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -jx"
+args = ["-jx", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -j+2"
+args = ["-j+2", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --threads="
+args = ["--threads=", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --limit x"
+args = ["--limit", "x", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --limit=-1"
+args = ["--limit=-1", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --limit=+1"
+args = ["--limit=+1", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --limit="
+args = ["--limit=", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --limit 18446744073709551616"
+args = ["--limit", "18446744073709551616", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --limit x --limit 1"
+args = ["--limit", "x", "--limit", "1", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --color always"
+args = ["--color", "always", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --color=never"
+args = ["--color=never", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --color auto"
+args = ["--color", "auto", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --color Always"
+args = ["--color", "Always", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --color=x --color=never"
+args = ["--color=x", "--color=never", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --highlight --color=never"
+args = ["--highlight", "--color=never", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --color=never --highlight"
+args = ["--color=never", "--highlight", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --highlight --color=x"
+args = ["--highlight", "--color=x", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --bogus"
+args = ["--bogus", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -x"
+args = ["-x", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -0"
+args = ["-0", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -n"
+args = ["-n", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -ix"
+args = ["-ix", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --no-sor"
+args = ["--no-sor", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --score=1"
+args = ["--score=1", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --limit"
+args = ["--limit"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -f"
+args = ["-f"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --color"
+args = ["--color"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -é"
+args = ["-é", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option --="
+args = ["--=", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -ii"
+args = ["-ii", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "option -ij2"
+args = ["-ij2", "foo"]
+stdin = "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+
+[[case]]
+name = "info -h"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "info --help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "info --help-all"
+args = ["--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "info -V"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "info --version"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "info -ih"
+args = ["-ih"]
+rename_stdout = true
+
+[[case]]
+name = "info -V -h"
+args = ["-V", "-h"]
+rename_stdout = true
+
+[[case]]
+name = "info -h --bogus"
+args = ["-h", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "info -h -0"
+args = ["-h", "-0"]
+rename_stdout = true
+
+[[case]]
+name = "info -h -n"
+args = ["-h", "-n"]
+rename_stdout = true
+
+[[case]]
+name = "info -hn"
+args = ["-hn"]
+rename_stdout = true
+
+[[case]]
+name = "info -h -f -0"
+args = ["-h", "-f", "-0"]
+rename_stdout = true
+
+[[case]]
+name = "info -h -- -0"
+args = ["-h", "--", "-0"]
+rename_stdout = true
+
+[[case]]
+name = "info -h a b c"
+args = ["-h", "a", "b", "c"]
+rename_stdout = true
+
+[[case]]
+name = "info --limit x -h"
+args = ["--limit", "x", "-h"]
+rename_stdout = true
+
+[[case]]
+name = "info --bogus -h"
+args = ["--bogus", "-h"]
+rename_stdout = true
+
+[[case]]
+name = "info --completions tcsh"
+args = ["--completions", "tcsh"]
+rename_stdout = true
+
+[[case]]
+name = "info --completions"
+args = ["--completions"]
+rename_stdout = true
+
+[[case]]
+name = "bytes in query"
+args = ['\xff']
+escape = true
+
+[[case]]
+name = "bytes in query cut off"
+args = ['a\xe3\x81']
+escape = true
+
+[[case]]
+name = "bytes in option value"
+args = ["-f", '\xc3:']
+escape = true
+
+[[case]]
+name = "bytes in option"
+args = ['--\xff']
+escape = true
+
+[[case]]
+name = "bytes in extra operand"
+args = ["a", "f", '\xff']
+escape = true
+
+[[case]]
+name = "bytes in help"
+args = ["-h", '\xff']
+escape = true
+rename_stdout = true
+
+[[case]]
+name = "bytes in help and file"
+args = ["-h", "a", '\xff']
+escape = true
+rename_stdout = true
+
+[[case]]
+name = "bytes in after query option"
+args = ["-h", "-fa", "f", '\xff']
+escape = true
+
+[[case]]
+name = "completions bash"
+args = ["--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "completions zsh"
+args = ["--completions", "zsh"]
+rename_stdout = true
+
+[[case]]
+name = "completions fish"
+args = ["--completions", "fish"]
+rename_stdout = true

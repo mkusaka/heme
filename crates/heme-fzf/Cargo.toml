@@ -1,0 +1,22 @@
+[package]
+name = "heme-fzf"
+description = "Rust port of Blood's bfzf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hfzf"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+memchr = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

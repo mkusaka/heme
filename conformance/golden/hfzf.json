@@ -1,0 +1,3002 @@
+{
+  "bytes in after query option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: argument 4 is not valid UTF-8 (byte 0: 0xff)\n"
+    }
+  },
+  "bytes in extra operand": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: argument 3 is not valid UTF-8 (byte 0: 0xff)\n"
+    }
+  },
+  "bytes in help": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: argument 2 is not valid UTF-8 (byte 0: 0xff)\n"
+    }
+  },
+  "bytes in help and file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes in option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: argument 1 is not valid UTF-8 (byte 2: 0xff)\n"
+    }
+  },
+  "bytes in option value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: argument 2 is not valid UTF-8 (byte 1: 0x3a)\n"
+    }
+  },
+  "bytes in query": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: argument 1 is not valid UTF-8 (byte 0: 0xff)\n"
+    }
+  },
+  "bytes in query cut off": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: argument 1 is not valid UTF-8 (byte 3: 0x00)\n"
+    }
+  },
+  "carriage return in the query": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case +i !FOO": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n0\tsrc/foo/bar.rs\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case +i 'Bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "113\tfooBar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case +i FOO": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case +i ^BAR": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\tBAR/foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case +i foo": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n88\tfoobar\n88\tfoo_bar\n82\tBAR/foo\n82\tsrc/foo/bar.rs\n74\tf o o b a r\n72\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --case-sensitive !FOO": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n0\tsrc/foo/bar.rs\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --case-sensitive 'Bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "113\tfooBar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --case-sensitive FOO": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --case-sensitive ^BAR": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\tBAR/foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --case-sensitive foo": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n88\tfoobar\n88\tfoo_bar\n82\tBAR/foo\n82\tsrc/foo/bar.rs\n74\tf o o b a r\n72\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --ignore-case !FOO": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\ta/b/c\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --ignore-case 'Bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "118\tBAR/foo\n113\tfooBar\n113\tsrc/foo/bar.rs\n111\tfoo_bar\n103\tfoobar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --ignore-case FOO": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "85\tfooBar\n85\tfoobar\n85\tfoo_bar\n80\tlib/Foo-Baz.txt\n79\tBAR/foo\n79\tsrc/foo/bar.rs\n71\tf o o b a r\n69\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --ignore-case ^BAR": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\tBAR/foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case --ignore-case foo": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n88\tfoobar\n88\tfoo_bar\n82\tBAR/foo\n82\tsrc/foo/bar.rs\n81\tlib/Foo-Baz.txt\n74\tf o o b a r\n72\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case -i !FOO": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\ta/b/c\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case -i 'Bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "118\tBAR/foo\n113\tfooBar\n113\tsrc/foo/bar.rs\n111\tfoo_bar\n103\tfoobar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case -i FOO": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "85\tfooBar\n85\tfoobar\n85\tfoo_bar\n80\tlib/Foo-Baz.txt\n79\tBAR/foo\n79\tsrc/foo/bar.rs\n71\tf o o b a r\n69\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case -i ^BAR": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\tBAR/foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case -i foo": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n88\tfoobar\n88\tfoo_bar\n82\tBAR/foo\n82\tsrc/foo/bar.rs\n81\tlib/Foo-Baz.txt\n74\tf o o b a r\n72\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case last wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nlib/Foo-Baz.txt\nBAR/foo\nsrc/foo/bar.rs\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case sensitive last": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions bash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# bash completion for hfzf -- generated by std.cli; edit the spec, not this file.\n_hfzf_complete() {\n    local cur prev path w cand skip opt seen_dd\n    cur=\"${COMP_WORDS[COMP_CWORD]}\"\n    prev=\"${COMP_WORDS[COMP_CWORD-1]}\"\n    path=\"\"\n    skip=0\n    opt=\"\"\n    seen_dd=0\n    for w in \"${COMP_WORDS[@]:1:$((COMP_CWORD - 1))}\"; do\n        if (( skip > 0 )); then\n            skip=$((skip - 1))\n            (( skip == 0 )) && opt=\"\"\n            continue\n        fi\n        if [[ \"$w\" == \"--\" ]]; then\n            seen_dd=1\n            break\n        fi\n        case \"$path\" in\n            \"\")\n                case \"$w\" in\n                '--query'|'-f') skip=1; opt=\"$w\"; continue ;;\n                '--filter') skip=1; opt=\"$w\"; continue ;;\n                '--limit') skip=1; opt=\"$w\"; continue ;;\n                '--threads'|'-j') skip=1; opt=\"$w\"; continue ;;\n                '--color') skip=1; opt=\"$w\"; continue ;;\n                esac\n                ;;\n        esac\n        case \"${path:+$path }$w\" in\n        esac\n    done\n    if (( seen_dd )); then\n        COMPREPLY=()\n        return 0\n    fi\n    case \"$path\" in\n        \"\")\n        if (( skip > 0 )); then\n        case \"$opt\" in\n        '--query'|'-f')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--filter')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--limit')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--threads'|'-j')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--color')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        esac\n        fi\n            COMPREPLY=()\n            for cand in '-f' '--query' '--filter' '--limit' '-j' '--threads' '-i' '--ignore-case' '--case-sensitive' '--exact' '--no-sort' '--score' '--highlight' '--color' '--read0' '--print0' '-h' '--help' '-V' '--version'; do\n                [[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )\n            done\n            ;;\n    esac\n}\ncomplete -o default -F _hfzf_complete 'hfzf'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions fish": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# fish completion for hfzf -- generated by std.cli; edit the spec, not this file.\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -s 'f' -l 'query' -r -d 'the query (default: the first free argument)' -F\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'filter' -r -d 'alias for --query' -F\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'limit' -r -d 'print at most N matches (default: every match)' -F\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -s 'j' -l 'threads' -r -d 'maximum scoring workers for large inputs' -F\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -s 'i' -l 'ignore-case' -f -d 'compare without case'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'case-sensitive' -f -d 'compare with case (also +i)'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'exact' -f -d 'every plain term is a substring, not fuzzy (\\' flips one back)'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'no-sort' -f -d 'keep input order instead of best first'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'score' -f -d 'prefix each line with its score and a tab'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'highlight' -f -d 'paint the matched bytes'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'color' -r -d 'paint the matched bytes (always or never)' -F\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'read0' -f -d 'candidates are NUL separated'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -l 'print0' -f -d 'terminate each match with NUL'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -s h -l help -f -d 'Print help'\ncomplete -c 'hfzf' -n '__fish_use_subcommand' -s V -l version -f -d 'Print version'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions zsh": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "#compdef hfzf\n# zsh completion for hfzf -- generated by std.cli; edit the spec, not this file.\n_hfzf_complete() {\n    _arguments -C \\\n        '*-f+[the query (default\\: the first free argument)]:Q:_files' '*--query=[the query (default\\: the first free argument)]:Q:_files' \\\n        '*--filter=[alias for --query]:Q:_files' \\\n        '*--limit=[print at most N matches (default\\: every match)]:N:_files' \\\n        '*-j+[maximum scoring workers for large inputs]:N:_files' '*--threads=[maximum scoring workers for large inputs]:N:_files' \\\n        '(-i --ignore-case)-i[compare without case]' '(-i --ignore-case)--ignore-case[compare without case]' \\\n        '--case-sensitive[compare with case (also +i)]' \\\n        '--exact[every plain term is a substring, not fuzzy ('\\'' flips one back)]' \\\n        '--no-sort[keep input order instead of best first]' \\\n        '--score[prefix each line with its score and a tab]' \\\n        '--highlight[paint the matched bytes]' \\\n        '*--color=[paint the matched bytes (always or never)]:WHEN:_files' \\\n        '--read0[candidates are NUL separated]' \\\n        '--print0[terminate each match with NUL]' \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '(-V --version)-V[Print version]' '(-V --version)--version[Print version]' \\\n        '*:ARG:_files'\n}\n_hfzf_complete \"$@\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "control characters": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "16\t\u0001\u001b[1;32ma\u001b[0m\n16\t\u001b[1;32ma\u001b[0m\n16\t\u001b[31m\u001b[1;32ma\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "48\tfo\u001b[1;32mo\u001b[0m\r\n48\tzo\u001b[1;32mo\u001b[0m\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf empty query": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\ta\r\n0\t\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf in the middle": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "32\to\r\r\n16\tfo\rx\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf print0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\r\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty input": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty input and query": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['  ']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--highlight']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--limit', '0']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--limit', '3', '--score']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tsrc/main.rs\n0\tlib/Foo-Baz.txt\n0\tREADME.md\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--limit', '3']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--no-sort']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--print0']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\u0000lib/Foo-Baz.txt\u0000README.md\u0000fooBar\u0000foo_bar\u0000foobar\u0000f o o b a r\u0000\u0000xfoo\u0000BAR/foo\u0000src/foo/bar.rs\u0000a/b/c\u0000fob\u0000of\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--score', '--print0']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tsrc/main.rs\u00000\tlib/Foo-Baz.txt\u00000\tREADME.md\u00000\tfooBar\u00000\tfoo_bar\u00000\tfoobar\u00000\tf o o b a r\u00000\t\u00000\txfoo\u00000\tBAR/foo\u00000\tsrc/foo/bar.rs\u00000\ta/b/c\u00000\tfob\u00000\tof\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['--score']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tsrc/main.rs\n0\tlib/Foo-Baz.txt\n0\tREADME.md\n0\tfooBar\n0\tfoo_bar\n0\tfoobar\n0\tf o o b a r\n0\t\n0\txfoo\n0\tBAR/foo\n0\tsrc/foo/bar.rs\n0\ta/b/c\n0\tfob\n0\tof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query ['^']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty query []": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query \"!'foo\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\ta/b/c\n0\tREADME.md\n0\tsrc/main.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query \"'foo\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mfoo\u001b[0mBar\n88\t\u001b[1;32mfoo\u001b[0mbar\n88\t\u001b[1;32mfoo\u001b[0m_bar\n82\tBAR/\u001b[1;32mfoo\u001b[0m\n82\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n81\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query \"'foo'\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32mfoo\u001b[0m_bar\n114\tBAR/\u001b[1;32mfoo\u001b[0m\n114\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n113\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query \"foo'\"": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '!^of$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n0\tsrc/foo/bar.rs\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '!^src'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tf o o b a r\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '!foo'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\ta/b/c\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '!rs$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tf o o b a r\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'FB'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'FoB'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '^foo$'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '^src | ^lib foo'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "234\t\u001b[1;32msrc\u001b[0m/\u001b[1;32mfoo\u001b[0m/bar.rs\n233\t\u001b[1;32mlib\u001b[0m/\u001b[1;32mFoo\u001b[0m-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '^src'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32msrc\u001b[0m/main.rs\n120\t\u001b[1;32msrc\u001b[0m/foo/bar.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'fb'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'foo !bar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "113\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n104\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'foo bar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "232\t\u001b[1;32mfooBar\u001b[0m\n232\t\u001b[1;32mfoo\u001b[0m_\u001b[1;32mbar\u001b[0m\n231\t\u001b[1;32mBAR\u001b[0m/\u001b[1;32mfoo\u001b[0m\n228\tsrc/\u001b[1;32mfoo\u001b[0m/\u001b[1;32mbar\u001b[0m.rs\n224\t\u001b[1;32mfoobar\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'foo | bar | md !txt'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32mfoo\u001b[0mBar\n120\t\u001b[1;32mfoo\u001b[0mbar\n120\t\u001b[1;32mfoo\u001b[0m_bar\n114\tBAR/\u001b[1;32mfoo\u001b[0m\n114\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n104\tx\u001b[1;32mfoo\u001b[0m\n84\tREADME.\u001b[1;32mmd\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'foo'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32mfoo\u001b[0mBar\n120\t\u001b[1;32mfoo\u001b[0mbar\n120\t\u001b[1;32mfoo\u001b[0m_bar\n114\tBAR/\u001b[1;32mfoo\u001b[0m\n114\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n113\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n104\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'foobar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "204\t\u001b[1;32mfoobar\u001b[0m\n203\t\u001b[1;32mfooBar\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'rs$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "84\tsrc/main.\u001b[1;32mrs\u001b[0m\n84\tsrc/foo/bar.\u001b[1;32mrs\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'src rs'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "204\t\u001b[1;32msrc\u001b[0m/main.\u001b[1;32mrs\u001b[0m\n204\t\u001b[1;32msrc\u001b[0m/foo/bar.\u001b[1;32mrs\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query 'src | lib'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32msrc\u001b[0m/main.rs\n120\t\u001b[1;32msrc\u001b[0m/foo/bar.rs\n120\t\u001b[1;32mlib\u001b[0m/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact query '| foo'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "exact takes the first": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "76\tx\u001b[1;32mab\u001b[0m /ab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "file with bytes in its name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: n\\xffo: No such file or directory\n"
+    }
+  },
+  "files ['', 'f']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nlib/Foo-Baz.txt\nREADME.md\nfooBar\nfoo_bar\nfoobar\nf o o b a r\n\nxfoo\nBAR/foo\nsrc/foo/bar.rs\na/b/c\nfob\nof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['--', '-', 'f']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "lib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['--', 'a', '+i']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nA\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['--', 'a', '-']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "dash\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['--filter=foo', 'f']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['-f', 'foo', '-']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo stdin\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['-f', 'foo', '--query', 'lib', '--filter', 'src', 'f']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "src/main.rs\nsrc/foo/bar.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['-f', 'foo', 'f', 'x']": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "files ['-f', 'foo', 'f']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['a', '+i']": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['a', '--', '+i']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nA\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['f']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo stdin\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['foo', '']": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: : No such file or directory\n"
+    }
+  },
+  "files ['foo', '-']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo stdin\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['foo', 'd']": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: d: Is a directory\n"
+    }
+  },
+  "files ['foo', 'f', 'x']": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "files ['foo', 'f']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "files ['foo', 'nope']": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: nope: No such file or directory\n"
+    }
+  },
+  "info --bogus -h": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "info --completions": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "info --completions tcsh": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "info --help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info --help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info --limit x -h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info --version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -V": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -V -h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -h -- -0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -h --bogus": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -h -0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "info -h -f -0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -h -n": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "info -h a b c": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -hn": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "info -ih": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hfzf - a non-interactive fuzzy filter for candidate lines\n\nUsage: hfzf [OPTIONS] [QUERY] [FILE]\n\nArguments:\n  [ARG]...  optional QUERY followed by optional FILE\n\nOptions:\n  -f, --query <Q>       the query (default: the first free argument)\n      --filter <Q>      alias for --query\n      --limit <N>       print at most N matches (default: every match)\n  -j, --threads <N>     maximum scoring workers for large inputs\n  -i, --ignore-case     compare without case\n      --case-sensitive  compare with case (also +i)\n      --exact           every plain term is a substring, not fuzzy (' flips one back)\n      --no-sort         keep input order instead of best first\n      --score           prefix each line with its score and a tab\n      --highlight       paint the matched bytes\n      --color <WHEN>    paint the matched bytes (always or never) [default: never]\n      --read0           candidates are NUL separated\n      --print0          terminate each match with NUL\n  -h, --help            Print help\n  -V, --version         Print version\n\nBuilt-ins and shorthands:\n  +i                         compare with case (shorthand for --case-sensitive)\n      --completions <SHELL>  print shell completions (bash, zsh, or fish)\n\nWorker threads (-j/--threads) accept 1..=8 (default 8).\nExit 0 on match, 1 on no match, 2 on a usage, input, or file error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 'a'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "3634091b5b313b33326d611b5b306dff620a343809c3a9f09f1b5b313b33326d611b5b306d0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 'b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "343809811b5b313b33326d621b5b306d0a34380961ff1b5b313b33326d621b5b306d0a343809611b5b313b33326d621b5b306dc50a343809e2841b5b313b33326d621b5b306d0a343809e381611b5b313b33326d621b5b306d0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 ^a": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "3634091b5b313b33326d611b5b306dff620a3634091b5b313b33326d611b5b306d62c50a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 a": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "3332091b5b313b33326d611b5b306dff620a3332091b5b313b33326d611b5b306d62c50a313609e3811b5b313b33326d611b5b306d620a313609c3a9f09f1b5b313b33326d611b5b306d0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 ab": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "3630091b5b313b33326d61621b5b306dc50a3435091b5b313b33326d611b5b306dff1b5b313b33326d621b5b306d0a343409e3811b5b313b33326d61621b5b306d0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "313609811b5b313b33326d621b5b306d0a31360961ff1b5b313b33326d621b5b306d0a313609611b5b313b33326d621b5b306dc50a313609e2841b5b313b33326d621b5b306d0a313609e381611b5b313b33326d621b5b306d0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 b$": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "343809811b5b313b33326d621b5b306d0a34380961ff1b5b313b33326d621b5b306d0a343809e2841b5b313b33326d621b5b306d0a343809e381611b5b313b33326d621b5b306d0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid utf8 é": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "3630091b5b313b33326dc3a91b5b306df09f610a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit 0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit 1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit 100": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n88\tfoobar\n88\tfoo_bar\n82\tBAR/foo\n82\tsrc/foo/bar.rs\n81\tlib/Foo-Baz.txt\n74\tf o o b a r\n72\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit 18446744073709551615": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n88\tfoobar\n88\tfoo_bar\n82\tBAR/foo\n82\tsrc/foo/bar.rs\n81\tlib/Foo-Baz.txt\n74\tf o o b a r\n72\txfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit 3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\n88\tfoobar\n88\tfoo_bar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit last wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit zero no sort": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "limit zero without a match": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long exact needle": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2260\txabababababababababababababababababababababababababababababababababababababababa\u001b[1;32mabababababababababababababababababababababababababababababababababababababababab\u001b[0mab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long line narrow window": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "82\t------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------a_b_c--------------------------------------------------/abc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines 'main | ^lib !py": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "148\tmain/lib\n148\tmain/lib.rs\n148\tmain/test/x\n148\tmain/util.rs\n148\tmain/über.rs\n148\tmain/x/util.rs\n148\tmain/x/über/Bar\n148\tmain/src/main/lib\n148\tmain/main/foo/lib\n148\tmain/lib/util/main\n148\tmain/Baz9/x/über.rs\n148\tmain/index/lib/main.rs\n148\tmain/Bar/src/Baz9/x.rs\n148\tmain/foo/über/über/x\n148\tmain/test/src/main/über\n148\tmain/lib/Bar/main/Baz9.rs\n142\tx/main\n142\tfoo/main\n142\tsrc/main\n142\ttest/main\n142\tx/main.rs\n142\tBar/x/main\n142\tfoo/util/main\n142\tsrc/main/main.rs\n142\ttest/main/test.rs\n142\tBaz9/lib/main/Bar\n142\tüber/src/main.rs\n142\tfoo/Bar/main/util\n142\tutil/main/über.rs\n142\ttest/über/main/src\n142\tindex/main/über.rs\n142\tfoo/main/src/lib.rs\n142\tfoo/main/index/util/x\n142\tlib/main/src/src/util\n142\tfoo/index/main/lib.rs\n142\tBaz9/src/main/main.rs\n142\ttest/Baz9/util/main/x\n142\tsrc/index/main/util.rs\n142\tindex/util/x/main/util\n142\tsrc/über/src/main/foo\n142\tx/main/lib/util/util.rs\n142\tBaz9/util/index/main.rs\n142\ttest/x/main/über/index\n142\tindex/Baz9/main/Baz9.rs\n142\tfoo/src/Bar/lib/main.rs\n142\tsrc/über/main/util/foo\n142\tx/lib/main/Baz9/Baz9.rs\n142\ttest/Bar/lib/foo/main.rs\n142\tBaz9/über/util/main/lib\n142\tBaz9/main/Baz9/lib/lib.rs\n142\tBar/Baz9/lib/main/main.rs\n142\tBar/main/index/test/lib.rs\n142\ttest/über/test/main/über.rs\n142\tüber/main/main/util/über.rs\n120\tlib\n120\tlib.rs\n120\tlib.rs\n120\tlib/lib\n120\tlib/Baz9\n120\tlib/util\n120\tlib/x.rs\n120\tlib/lib.rs\n120\tlib/Baz9.rs\n120\tlib/x/x/src\n120\tlib/Bar/src\n120\tlib/Baz9.rs\n120\tlib/index.rs\n120\tlib/Baz9/Bar\n120\tlib/util/test\n120\tlib/Baz9/index\n120\tlib/Bar/Bar.rs\n120\tlib/foo/x/über\n120\tlib/Bar/index/src\n120\tlib/test/src/test\n120\tlib/src/Baz9/foo.rs\n120\tlib/src/test/x/Baz9\n120\tlib/index/über/Bar.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "87\tBar\n87\tBar\n87\tBar\n87\tBar.py\n87\tBar.py\n87\tBar.py\n87\tBar.py\n87\tBar/x/lib\n87\tBar/x/main\n87\tBar/util.rs\n87\tBar/index.py\n87\tBar/über.py\n87\tBar/x/src/foo\n87\tBar/util/test\n87\tBar/util/Baz9\n87\tBar/index/util\n87\tBar/x/index.py\n87\tBar/src/src.py\n87\tBar/lib/foo.py\n87\tBar/test/über\n87\tBar/util/Bar.py\n87\tBar/src/index/x\n87\tBar/foo/über.rs\n87\tBar/Bar/index.rs\n87\tBar/test/foo/x.rs\n87\tBar/lib/src/foo.rs\n87\tBar/über/Bar/x.rs\n87\tBar/lib/Bar/src.rs\n87\tBar/test/util/x.rs\n87\tBar/x/Baz9/x/src.py\n87\tBar/src/src/über.rs\n87\tBar/x/src/Baz9/über\n87\tBar/Bar/test/index.rs\n87\tBar/util/über/foo.rs\n87\tBar/über/test/Bar.rs\n87\tBar/index/index/x/x.py\n87\tBar/index/src/index.py\n87\tBar/lib/src/Baz9/test.py\n87\tBar/Baz9/lib/main/main.rs\n87\tBar/main/index/test/lib.rs\n81\tutil/Bar\n81\tx/x/Bar.py\n81\tBaz9/Bar.rs\n81\tlib/Bar/src\n81\tx/foo/Bar.rs\n81\tlib/Baz9/Bar\n81\tfoo/Bar/index\n81\tutil/Bar/x.rs\n81\ttest/lib/Bar/x\n81\tlib/Bar/Bar.rs\n81\tsrc/main/Bar.py\n81\tfoo/Bar/x/Baz9/x\n81\tüber/Bar/lib.rs\n81\tmain/x/über/Bar\n81\tüber/util/Bar.py\n81\tBaz9/lib/main/Bar\n81\tx/Bar/test/foo.rs\n81\tutil/Bar/index.rs\n81\tmain/Bar/index.py\n81\tlib/Bar/index/src\n81\tfoo/Bar/main/util\n81\tüber/Bar/util.rs\n81\tBaz9/foo/x/Bar.rs\n81\tsrc/Bar/Baz9/x/Bar\n81\tx/Bar/index/test/x\n81\tüber/Bar/test/foo\n81\ttest/Baz9/Baz9/Bar\n81\tüber/x/Bar/test.rs\n81\tüber/Bar/Baz9/x.py\n81\tfoo/src/über/Bar.py\n81\tBaz9/lib/util/Bar.rs\n81\tüber/lib/src/Bar.rs\n81\tsrc/x/Bar/Bar/Baz9.py\n81\tBaz9/Baz9/src/lib/Bar\n81\tBaz9/lib/index/Bar.py\n81\tx/test/index/Bar/util\n81\tutil/foo/Baz9/test/Bar\n81\tfoo/Bar/src/index/util\n81\tx/über/foo/lib/Bar.py\n81\tBaz9/x/main/foo/Bar.py\n81\tmain/Bar/src/Baz9/x.rs\n81\tlib/index/über/Bar.rs\n81\tüber/src/index/Bar/foo\n81\tsrc/test/lib/foo/Bar.rs\n81\tfoo/main/Bar/src/Bar.py\n81\tfoo/src/Bar/lib/main.rs\n81\tsrc/Bar/über/lib/src.rs\n81\ttest/Bar/lib/foo/main.rs\n81\tfoo/Bar/foo/Baz9/test.py\n81\tüber/über/index/Bar.py\n81\ttest/über/Bar/Bar/lib.py\n81\tüber/über/über/Bar/lib\n81\tmain/lib/Bar/main/Baz9.rs\n81\ttest/Bar/lib/main/über.py\n81\tmain/test/index/test/Bar.py\n81\tüber/test/Bar/Baz9/util.py\n81\ttest/Baz9/index/util/Bar.py\n81\tüber/test/index/Bar/foo.rs\n78\tBaz9.rs\n78\tBaz9.rs\n78\tBaz9.rs\n78\tBaz9.rs\n76\tBaz9/x.rs\n74\tBaz9/lib.rs\n73\tBaz9/test.rs\n72\tlib/Baz9.rs\n72\tlib/Baz9.rs\n72\tBaz9/über.rs\n72\tindex/Baz9/main/Baz9.rs\n72\tx/lib/main/Baz9/Baz9.rs\n72\ttest/util/util/Baz9/Baz9.rs\n70\tBaz9/über/x.rs\n69\tBaz9/src/main.py\n69\tBaz9/src/index.py\n69\tBaz9/src/main/main.rs\n69\tBaz9/src/test/test.rs\n68\tlib/src/Baz9/foo.rs\n67\tBaz9/x/src/lib\n66\tBaz9/über.py\n66\tBaz9/über.py\n66\tsrc/Baz9/foo/x.rs\n66\tBaz9/über/util/main/lib\n65\tBaz9/lib/src/src/index.rs\n64\tmain/Baz9/x/über.rs\n64\tBaz9/main/Baz9/lib/lib.rs\n63\tmain/Baz9/src.py\n63\tüber/Baz9/src/über.rs\n63\tindex/index/Baz9/src/über.rs\n62\tBaz9/util/index/main.rs\n61\tBaz9/test/lib/foo/lib.rs\n60\tx/Baz9/über\n60\tindex/Baz9/über.py\n60\tx/test/Baz9/über.py\n57\tBaz9/util/lib/über/foo.py\n47\tmain/index/lib/main.rs\n41\tüber/src/main.rs\n38\tlib/main/src/src/util\n36\ttest/über/main/src\n34\ttest/über/test/main/über.rs\n29\tüber/main/main/util/über.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines foo bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "169\tBar/x/src/foo\n169\tfoo/Bar/index\n169\tBar/lib/foo.py\n169\tfoo/Bar/x/Baz9/x\n169\tBar/foo/über.rs\n169\tBar/test/foo/x.rs\n169\tfoo/Bar/main/util\n169\tBar/lib/src/foo.rs\n169\tfoo/src/über/Bar.py\n169\tBar/util/über/foo.rs\n169\tfoo/Bar/src/index/util\n169\tfoo/main/Bar/src/Bar.py\n169\tfoo/src/Bar/lib/main.rs\n169\tfoo/Bar/foo/Baz9/test.py\n163\tx/foo/Bar.rs\n163\tx/Bar/test/foo.rs\n163\tBaz9/foo/x/Bar.rs\n163\tüber/Bar/test/foo\n163\tutil/foo/Baz9/test/Bar\n163\tx/über/foo/lib/Bar.py\n163\tBaz9/x/main/foo/Bar.py\n163\tüber/src/index/Bar/foo\n163\tsrc/test/lib/foo/Bar.rs\n163\ttest/Bar/lib/foo/main.rs\n163\tüber/test/index/Bar/foo.rs\n150\tlib/src/Baz9/foo.rs\n148\tsrc/Baz9/foo/x.rs\n143\tBaz9/test/lib/foo/lib.rs\n139\tBaz9/util/lib/über/foo.py\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines highlighted 'main | ^lib !py": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mmain\u001b[0m/lib\n\u001b[1;32mmain\u001b[0m/lib.rs\n\u001b[1;32mmain\u001b[0m/test/x\n\u001b[1;32mmain\u001b[0m/util.rs\n\u001b[1;32mmain\u001b[0m/über.rs\n\u001b[1;32mmain\u001b[0m/x/util.rs\n\u001b[1;32mmain\u001b[0m/x/über/Bar\n\u001b[1;32mmain\u001b[0m/src/main/lib\n\u001b[1;32mmain\u001b[0m/main/foo/lib\n\u001b[1;32mmain\u001b[0m/lib/util/main\n\u001b[1;32mmain\u001b[0m/Baz9/x/über.rs\n\u001b[1;32mmain\u001b[0m/index/lib/main.rs\n\u001b[1;32mmain\u001b[0m/Bar/src/Baz9/x.rs\n\u001b[1;32mmain\u001b[0m/foo/über/über/x\n\u001b[1;32mmain\u001b[0m/test/src/main/über\n\u001b[1;32mmain\u001b[0m/lib/Bar/main/Baz9.rs\nx/\u001b[1;32mmain\u001b[0m\nfoo/\u001b[1;32mmain\u001b[0m\nsrc/\u001b[1;32mmain\u001b[0m\ntest/\u001b[1;32mmain\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines highlighted bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mBar\u001b[0m\n\u001b[1;32mBar\u001b[0m\n\u001b[1;32mBar\u001b[0m\n\u001b[1;32mBar\u001b[0m.py\n\u001b[1;32mBar\u001b[0m.py\n\u001b[1;32mBar\u001b[0m.py\n\u001b[1;32mBar\u001b[0m.py\n\u001b[1;32mBar\u001b[0m/x/lib\n\u001b[1;32mBar\u001b[0m/x/main\n\u001b[1;32mBar\u001b[0m/util.rs\n\u001b[1;32mBar\u001b[0m/index.py\n\u001b[1;32mBar\u001b[0m/über.py\n\u001b[1;32mBar\u001b[0m/x/src/foo\n\u001b[1;32mBar\u001b[0m/util/test\n\u001b[1;32mBar\u001b[0m/util/Baz9\n\u001b[1;32mBar\u001b[0m/index/util\n\u001b[1;32mBar\u001b[0m/x/index.py\n\u001b[1;32mBar\u001b[0m/src/src.py\n\u001b[1;32mBar\u001b[0m/lib/foo.py\n\u001b[1;32mBar\u001b[0m/test/über\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines highlighted foo bar": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mBar\u001b[0m/x/src/\u001b[1;32mfoo\u001b[0m\n\u001b[1;32mfoo\u001b[0m/\u001b[1;32mBar\u001b[0m/index\n\u001b[1;32mBar\u001b[0m/lib/\u001b[1;32mfoo\u001b[0m.py\n\u001b[1;32mfoo\u001b[0m/\u001b[1;32mBar\u001b[0m/x/Baz9/x\n\u001b[1;32mBar\u001b[0m/\u001b[1;32mfoo\u001b[0m/über.rs\n\u001b[1;32mBar\u001b[0m/test/\u001b[1;32mfoo\u001b[0m/x.rs\n\u001b[1;32mfoo\u001b[0m/\u001b[1;32mBar\u001b[0m/main/util\n\u001b[1;32mBar\u001b[0m/lib/src/\u001b[1;32mfoo\u001b[0m.rs\n\u001b[1;32mfoo\u001b[0m/src/über/\u001b[1;32mBar\u001b[0m.py\n\u001b[1;32mBar\u001b[0m/util/über/\u001b[1;32mfoo\u001b[0m.rs\n\u001b[1;32mfoo\u001b[0m/\u001b[1;32mBar\u001b[0m/src/index/util\n\u001b[1;32mfoo\u001b[0m/main/\u001b[1;32mBar\u001b[0m/src/Bar.py\n\u001b[1;32mfoo\u001b[0m/src/\u001b[1;32mBar\u001b[0m/lib/main.rs\n\u001b[1;32mfoo\u001b[0m/\u001b[1;32mBar\u001b[0m/foo/Baz9/test.py\nx/\u001b[1;32mfoo\u001b[0m/\u001b[1;32mBar\u001b[0m.rs\nx/\u001b[1;32mBar\u001b[0m/test/\u001b[1;32mfoo\u001b[0m.rs\nBaz9/\u001b[1;32mfoo\u001b[0m/x/\u001b[1;32mBar\u001b[0m.rs\nüber/\u001b[1;32mBar\u001b[0m/test/\u001b[1;32mfoo\u001b[0m\nutil/\u001b[1;32mfoo\u001b[0m/Baz9/test/\u001b[1;32mBar\u001b[0m\nx/über/\u001b[1;32mfoo\u001b[0m/lib/\u001b[1;32mBar\u001b[0m.py\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines highlighted rs$ x": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/main.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/x/index.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/foo/Bar.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/index/lib.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/test/util.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/index/index.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/Bar/test/foo.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/main/lib/util/util.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/lib/main/Baz9/Baz9.\u001b[1;32mrs\u001b[0m\n\u001b[1;32mx\u001b[0m/foo/foo/über/index.\u001b[1;32mrs\u001b[0m\nlib/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\nBaz9/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\ntest/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\nutil/Bar/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\nsrc/über/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\nmain/\u001b[1;32mx\u001b[0m/util.\u001b[1;32mrs\u001b[0m\nBaz9/über/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\nsrc/Baz9/foo/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\nBar/test/foo/\u001b[1;32mx\u001b[0m.\u001b[1;32mrs\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines highlighted sm": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main\n\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/Bar.py\n\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/main.rs\n\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/test.py\n\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/über.py\n\u001b[1;32ms\u001b[0mrc/foo/\u001b[1;32mm\u001b[0main/foo/index.py\nx/x/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main.py\nBaz9/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main.py\nmain/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/lib\nüber/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main.rs\nBaz9/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/main.rs\n\u001b[1;32ms\u001b[0mrc/index/\u001b[1;32mm\u001b[0main/util.rs\nsrc/über/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/foo\ntest/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/index.py\n\u001b[1;32ms\u001b[0mrc/lib/x/\u001b[1;32mm\u001b[0main/main.py\n\u001b[1;32ms\u001b[0mrc/über/\u001b[1;32mm\u001b[0main/util/foo\nmain/test/\u001b[1;32ms\u001b[0mrc/\u001b[1;32mm\u001b[0main/über\nfoo/\u001b[1;32ms\u001b[0mrc/lib/\u001b[1;32mm\u001b[0main.py\nfoo/\u001b[1;32ms\u001b[0mrc/Bar/lib/\u001b[1;32mm\u001b[0main.rs\nte\u001b[1;32ms\u001b[0mt/\u001b[1;32mm\u001b[0main\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines highlighted ü": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mü\u001b[0mber\n\u001b[1;32mü\u001b[0mber\n\u001b[1;32mü\u001b[0mber\n\u001b[1;32mü\u001b[0mber\n\u001b[1;32mü\u001b[0mber.py\n\u001b[1;32mü\u001b[0mber.rs\n\u001b[1;32mü\u001b[0mber/lib\n\u001b[1;32mü\u001b[0mber/lib\n\u001b[1;32mü\u001b[0mber/x.py\n\u001b[1;32mü\u001b[0mber/lib/src\n\u001b[1;32mü\u001b[0mber/main.py\n\u001b[1;32mü\u001b[0mber/util.rs\n\u001b[1;32mü\u001b[0mber/index.rs\n\u001b[1;32mü\u001b[0mber/Bar/lib.rs\n\u001b[1;32mü\u001b[0mber/lib/foo.py\n\u001b[1;32mü\u001b[0mber/lib/Baz9.py\n\u001b[1;32mü\u001b[0mber/util/Bar.py\n\u001b[1;32mü\u001b[0mber/src/main.rs\n\u001b[1;32mü\u001b[0mber/Bar/util.rs\n\u001b[1;32mü\u001b[0mber/src/Baz9.py\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines rs$ x": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "116\tx.rs\n116\tx/main.rs\n116\tx/x/index.rs\n116\tx/foo/Bar.rs\n116\tx/index/lib.rs\n116\tx/test/util.rs\n116\tx/index/index.rs\n116\tx/Bar/test/foo.rs\n116\tx/main/lib/util/util.rs\n116\tx/lib/main/Baz9/Baz9.rs\n116\tx/foo/foo/über/index.rs\n110\tlib/x.rs\n110\tBaz9/x.rs\n110\ttest/x.rs\n110\tutil/Bar/x.rs\n110\tsrc/über/x.rs\n110\tmain/x/util.rs\n110\tBaz9/über/x.rs\n110\tsrc/Baz9/foo/x.rs\n110\tBar/test/foo/x.rs\n110\tBaz9/foo/x/Bar.rs\n110\tutil/foo/foo/x.rs\n110\tBar/über/Bar/x.rs\n110\tüber/foo/x/lib.rs\n110\tBar/test/util/x.rs\n110\tüber/x/Bar/test.rs\n110\tfoo/x/lib/test/x.rs\n110\tmain/Baz9/x/über.rs\n110\tmain/Bar/src/Baz9/x.rs\n110\tfoo/util/x/über/lib.rs\n100\tindex.rs\n100\tindex.rs\n100\tindex.rs\n100\tindex.rs\n100\tlib/index.rs\n100\tindex/lib.rs\n100\tüber/index.rs\n100\tBar/Bar/index.rs\n100\tutil/Bar/index.rs\n100\tindex/main/über.rs\n100\tBar/Bar/test/index.rs\n100\tfoo/index/main/lib.rs\n100\tsrc/index/main/util.rs\n100\tmain/index/lib/main.rs\n100\tlib/index/über/Bar.rs\n100\tBaz9/util/index/main.rs\n100\tindex/Baz9/main/Baz9.rs\n100\tBaz9/lib/src/src/index.rs\n100\tBar/main/index/test/lib.rs\n100\tüber/test/index/Bar/foo.rs\n100\tindex/index/Baz9/src/über.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines sm": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "53\tsrc/main\n53\tsrc/main/Bar.py\n53\tsrc/main/main.rs\n53\tsrc/main/test.py\n53\tsrc/main/über.py\n49\tsrc/foo/main/foo/index.py\n47\tx/x/src/main.py\n47\tBaz9/src/main.py\n47\tmain/src/main/lib\n47\tüber/src/main.rs\n47\tBaz9/src/main/main.rs\n47\tsrc/index/main/util.rs\n47\tsrc/über/src/main/foo\n47\ttest/src/main/index.py\n47\tsrc/lib/x/main/main.py\n47\tsrc/über/main/util/foo\n47\tmain/test/src/main/über\n43\tfoo/src/lib/main.py\n39\tfoo/src/Bar/lib/main.rs\n38\ttest/main\n38\ttest/main.py\n38\ttest/main.py\n38\ttest/main/test.rs\n38\tmain/test/main/foo.py\n38\tsrc/lib/über/Baz9/main.py\n38\ttest/über/test/main/über.rs\n36\ttest/x/main/über/index\n32\ttest/über/main/src\n30\ttest/Bar/lib/main/über.py\n28\ttest/Baz9/util/main/x\n26\ttest/Bar/lib/foo/main.rs\n26\ttest/Baz9/util/x/main.py\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many lines ü": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\tüber\n60\tüber\n60\tüber\n60\tüber\n60\tüber.py\n60\tüber.rs\n60\tüber/lib\n60\tüber/lib\n60\tüber/x.py\n60\tüber/lib/src\n60\tüber/main.py\n60\tüber/util.rs\n60\tüber/index.rs\n60\tüber/Bar/lib.rs\n60\tüber/lib/foo.py\n60\tüber/lib/Baz9.py\n60\tüber/util/Bar.py\n60\tüber/src/main.rs\n60\tüber/Bar/util.rs\n60\tüber/src/Baz9.py\n60\tüber/test/test.rs\n60\tüber/test/util.py\n60\tüber/foo/x/lib.rs\n60\tüber/Bar/test/foo\n60\tüber/x/Bar/test.rs\n60\tüber/Bar/Baz9/x.py\n60\tüber/test/test/x.py\n60\tüber/lib/src/Bar.rs\n60\tüber/index/x/test.py\n60\tüber/lib/test/util.py\n60\tüber/src/index/Bar/foo\n60\tüber/Baz9/src/über.rs\n60\tüber/x/util/util/foo.py\n60\tüber/über/index/Bar.py\n60\tüber/über/über/Bar/lib\n60\tüber/test/Bar/Baz9/util.py\n60\tüber/lib/src/index/util.py\n60\tüber/Baz9/index/foo/lib.py\n60\tüber/test/index/Bar/foo.rs\n60\tüber/main/main/util/über.rs\n54\tx/Baz9/über\n54\tsrc/über.py\n54\tBar/über.py\n54\tmain/über.rs\n54\tBaz9/über.py\n54\tmain/über.py\n54\tBaz9/über.py\n54\tBaz9/über.rs\n54\tsrc/über/foo\n54\tsrc/über/x.rs\n54\tBar/test/über\n54\tlib/foo/x/über\n54\tsrc/index/über\n54\tsrc/foo/über/x\n54\tBaz9/über/x.rs\n54\tBar/foo/über.rs\n54\tmain/x/über/Bar\n54\tsrc/main/über.py\n54\ttest/foo/über.py\n54\tBar/über/Bar/x.rs\n54\tutil/main/über.rs\n54\ttest/über/main/src\n54\tsrc/test/über/util\n54\tindex/Baz9/über.py\n54\tindex/main/über.rs\n54\tutil/über/über.rs\n54\tsrc/lib/über/foo.rs\n54\tlib/über/x/index.py\n54\tfoo/src/über/Bar.py\n54\tBar/src/src/über.rs\n54\tx/test/Baz9/über.py\n54\tmain/Baz9/x/über.rs\n54\tBar/x/src/Baz9/über\n54\tBar/util/über/foo.rs\n54\tBar/über/test/Bar.rs\n54\tx/über/foo/lib/Bar.py\n54\tsrc/über/src/main/foo\n54\tlib/index/über/Bar.rs\n54\tmain/foo/über/über/x\n54\tutil/lib/über/foo/util\n54\ttest/x/main/über/index\n54\tutil/über/foo/util/foo\n54\tfoo/util/x/über/lib.rs\n54\tsrc/über/main/util/foo\n54\tmain/über/test/util.py\n54\tx/foo/foo/über/index.rs\n54\tsrc/Bar/über/lib/src.rs\n54\tBaz9/über/util/main/lib\n54\tmain/test/src/main/über\n54\ttest/über/Bar/Bar/lib.py\n54\tutil/über/lib/lib/src.rs\n54\tBaz9/util/lib/über/foo.py\n54\tsrc/lib/über/Baz9/main.py\n54\tutil/util/foo/über/lib.rs\n54\ttest/Bar/lib/main/über.py\n54\tmain/über/src/src/index.py\n54\tlib/util/test/über/index.py\n54\tfoo/util/über/index/main.py\n54\tindex/index/Baz9/src/über.rs\n54\ttest/über/test/main/über.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "needle at the limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "7172\tabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab\n7172\tabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab\n6283\tab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "needle over the limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "7200\tababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab\n6304\tab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no final newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no final newline empty query": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no sort": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "lib/Foo-Baz.txt\nfooBar\nfoo_bar\nfoobar\nf o o b a r\nxfoo\nBAR/foo\nsrc/foo/bar.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no sort highlight": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "lib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n\u001b[1;32mfoo\u001b[0mBar\n\u001b[1;32mfoo\u001b[0m_bar\n\u001b[1;32mfoo\u001b[0mbar\n\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\nx\u001b[1;32mfoo\u001b[0m\nBAR/\u001b[1;32mfoo\u001b[0m\nsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no sort limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "lib/Foo-Baz.txt\nfooBar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no sort score": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "81\tlib/Foo-Baz.txt\n88\tfooBar\n88\tfoo_bar\n88\tfoobar\n74\tf o o b a r\n72\txfoo\n82\tBAR/foo\n82\tsrc/foo/bar.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul in lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\u0000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only newlines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only newlines negated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --=": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --bogus": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --color": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --color Always": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --color always": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mfoo\u001b[0mBar\n\u001b[1;32mfoo\u001b[0mbar\n\u001b[1;32mfoo\u001b[0m_bar\nBAR/\u001b[1;32mfoo\u001b[0m\nsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\nlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\nx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --color auto": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --color=never": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --color=never --highlight": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1;32mfoo\u001b[0mBar\n\u001b[1;32mfoo\u001b[0mbar\n\u001b[1;32mfoo\u001b[0m_bar\nBAR/\u001b[1;32mfoo\u001b[0m\nsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\nlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\nx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --color=x --color=never": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --highlight --color=never": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --highlight --color=x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --limit": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --limit 18446744073709551616": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --limit x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --limit x --limit 1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --limit=": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --limit=+1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --limit=-1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --no-sor": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --score=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option --threads 1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --threads=": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -ii": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -ij2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -ix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -j 08": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -j+2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -j0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -j8": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\nfoobar\nfoo_bar\nBAR/foo\nsrc/foo/bar.rs\nlib/Foo-Baz.txt\nf o o b a r\nxfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option -j9": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -jx": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -n": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "option -é": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfzf: bad arguments; see hfzf --help\n"
+    }
+  },
+  "print0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\tfooBar\u000088\tfoobar\u000088\tfoo_bar\u000082\tBAR/foo\u000082\tsrc/foo/bar.rs\u000081\tlib/Foo-Baz.txt\u000074\tf o o b a r\u000072\txfoo\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"!'foo\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\ta/b/c\n0\tREADME.md\n0\tsrc/main.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"'\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tsrc/main.rs\n0\tlib/Foo-Baz.txt\n0\tREADME.md\n0\tfooBar\n0\tfoo_bar\n0\tfoobar\n0\tf o o b a r\n0\t\n0\txfoo\n0\tBAR/foo\n0\tsrc/foo/bar.rs\n0\ta/b/c\n0\tfob\n0\tof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"''\"": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"'''\"": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"'^foo\"": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"'foo\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32mfoo\u001b[0mBar\n120\t\u001b[1;32mfoo\u001b[0mbar\n120\t\u001b[1;32mfoo\u001b[0m_bar\n114\tBAR/\u001b[1;32mfoo\u001b[0m\n114\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n113\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n104\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"'foo'\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32mfoo\u001b[0m_bar\n114\tBAR/\u001b[1;32mfoo\u001b[0m\n114\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n113\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query \"^'foo\"": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '  foo  '": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mfoo\u001b[0mBar\n88\t\u001b[1;32mfoo\u001b[0mbar\n88\t\u001b[1;32mfoo\u001b[0m_bar\n82\tBAR/\u001b[1;32mfoo\u001b[0m\n82\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n81\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!!foo'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n0\tsrc/foo/bar.rs\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n0\tsrc/foo/bar.rs\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tsrc/main.rs\n0\tlib/Foo-Baz.txt\n0\tREADME.md\n0\tfooBar\n0\tfoo_bar\n0\tfoobar\n0\tf o o b a r\n0\t\n0\txfoo\n0\tBAR/foo\n0\tsrc/foo/bar.rs\n0\ta/b/c\n0\tfob\n0\tof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!^foo$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n0\tsrc/foo/bar.rs\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!^of$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n0\tsrc/foo/bar.rs\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!^src'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tf o o b a r\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!foo'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\ta/b/c\n0\tREADME.md\n0\tsrc/main.rs\n0\tf o o b a r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '!rs$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t\n0\tof\n0\tfob\n0\txfoo\n0\ta/b/c\n0\tfooBar\n0\tfoobar\n0\tfoo_bar\n0\tBAR/foo\n0\tREADME.md\n0\tf o o b a r\n0\tlib/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '$'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '.'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "16\tREADME\u001b[1;32m.\u001b[0mmd\n16\tsrc/main\u001b[1;32m.\u001b[0mrs\n16\tsrc/foo/bar\u001b[1;32m.\u001b[0mrs\n16\tlib/Foo-Baz\u001b[1;32m.\u001b[0mtxt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'FB'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "45\tlib/\u001b[1;32mF\u001b[0moo-\u001b[1;32mB\u001b[0maz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'FoB'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "74\tlib/\u001b[1;32mFo\u001b[0mo-\u001b[1;32mB\u001b[0maz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '\\\\'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '\\tfoo\\nbar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "168\t\u001b[1;32mfooBar\u001b[0m\n168\t\u001b[1;32mfoo\u001b[0m_\u001b[1;32mbar\u001b[0m\n167\t\u001b[1;32mBAR\u001b[0m/\u001b[1;32mfoo\u001b[0m\n164\tsrc/\u001b[1;32mfoo\u001b[0m/\u001b[1;32mbar\u001b[0m.rs\n160\t\u001b[1;32mfoobar\u001b[0m\n140\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mb\u001b[0m \u001b[1;32ma\u001b[0m \u001b[1;32mr\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '^$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tsrc/main.rs\n0\tlib/Foo-Baz.txt\n0\tREADME.md\n0\tfooBar\n0\tfoo_bar\n0\tfoobar\n0\tf o o b a r\n0\t\n0\txfoo\n0\tBAR/foo\n0\tsrc/foo/bar.rs\n0\ta/b/c\n0\tfob\n0\tof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '^'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tsrc/main.rs\n0\tlib/Foo-Baz.txt\n0\tREADME.md\n0\tfooBar\n0\tfoo_bar\n0\tfoobar\n0\tf o o b a r\n0\t\n0\txfoo\n0\tBAR/foo\n0\tsrc/foo/bar.rs\n0\ta/b/c\n0\tfob\n0\tof\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '^foo$'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '^src | ^lib foo'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "202\t\u001b[1;32msrc\u001b[0m/\u001b[1;32mfoo\u001b[0m/bar.rs\n201\t\u001b[1;32mlib\u001b[0m/\u001b[1;32mFoo\u001b[0m-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '^src'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32msrc\u001b[0m/main.rs\n120\t\u001b[1;32msrc\u001b[0m/foo/bar.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'a\\\\b'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'f\\\\ o'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mf o\u001b[0m o b a r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'fb'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "52\t\u001b[1;32mf\u001b[0moo\u001b[1;32mB\u001b[0mar\n51\t\u001b[1;32mf\u001b[0moo_\u001b[1;32mb\u001b[0mar\n49\t\u001b[1;32mf\u001b[0m o o \u001b[1;32mb\u001b[0m a r\n47\tsrc/\u001b[1;32mf\u001b[0moo/\u001b[1;32mb\u001b[0mar.rs\n45\t\u001b[1;32mf\u001b[0mo\u001b[1;32mb\u001b[0m\n44\t\u001b[1;32mf\u001b[0moo\u001b[1;32mb\u001b[0mar\n43\tlib/\u001b[1;32mF\u001b[0moo-\u001b[1;32mB\u001b[0maz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo !bar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "81\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo bar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "168\t\u001b[1;32mfooBar\u001b[0m\n168\t\u001b[1;32mfoo\u001b[0m_\u001b[1;32mbar\u001b[0m\n167\t\u001b[1;32mBAR\u001b[0m/\u001b[1;32mfoo\u001b[0m\n164\tsrc/\u001b[1;32mfoo\u001b[0m/\u001b[1;32mbar\u001b[0m.rs\n160\t\u001b[1;32mfoobar\u001b[0m\n140\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mb\u001b[0m \u001b[1;32ma\u001b[0m \u001b[1;32mr\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo | !src'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mfoo\u001b[0mBar\n88\t\u001b[1;32mfoo\u001b[0mbar\n88\t\u001b[1;32mfoo\u001b[0m_bar\n82\tBAR/\u001b[1;32mfoo\u001b[0m\n82\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n81\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n0\t\n0\tof\n0\tfob\n0\ta/b/c\n0\tREADME.md\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo | ^ bar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mfoo\u001b[0mBar\n88\t\u001b[1;32mfoo\u001b[0mbar\n88\t\u001b[1;32mfoo\u001b[0m_bar\n82\tBAR/\u001b[1;32mfoo\u001b[0m\n82\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n81\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo | bar | md !txt'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mfoo\u001b[0mBar\n88\t\u001b[1;32mfoo\u001b[0mbar\n88\t\u001b[1;32mfoo\u001b[0m_bar\n82\tBAR/\u001b[1;32mfoo\u001b[0m\n82\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n52\tREADME.\u001b[1;32mmd\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo | | bar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "168\t\u001b[1;32mfooBar\u001b[0m\n168\t\u001b[1;32mfoo\u001b[0m_\u001b[1;32mbar\u001b[0m\n167\t\u001b[1;32mBAR\u001b[0m/\u001b[1;32mfoo\u001b[0m\n164\tsrc/\u001b[1;32mfoo\u001b[0m/\u001b[1;32mbar\u001b[0m.rs\n160\t\u001b[1;32mfoobar\u001b[0m\n140\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mb\u001b[0m \u001b[1;32ma\u001b[0m \u001b[1;32mr\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo |'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mfoo\u001b[0mBar\n88\t\u001b[1;32mfoo\u001b[0mbar\n88\t\u001b[1;32mfoo\u001b[0m_bar\n82\tBAR/\u001b[1;32mfoo\u001b[0m\n82\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n81\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mfoo\u001b[0mBar\n88\t\u001b[1;32mfoo\u001b[0mbar\n88\t\u001b[1;32mfoo\u001b[0m_bar\n82\tBAR/\u001b[1;32mfoo\u001b[0m\n82\tsrc/\u001b[1;32mfoo\u001b[0m/bar.rs\n81\tlib/\u001b[1;32mFoo\u001b[0m-Baz.txt\n74\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m b a r\n72\tx\u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo\\\\ bar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "172\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo b\u001b[0m \u001b[1;32ma\u001b[0m \u001b[1;32mr\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foo\\\\'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'foobar'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "172\t\u001b[1;32mfoobar\u001b[0m\n171\t\u001b[1;32mfooBar\u001b[0m\n165\t\u001b[1;32mfoo\u001b[0m_\u001b[1;32mbar\u001b[0m\n161\tsrc/\u001b[1;32mfoo\u001b[0m/\u001b[1;32mbar\u001b[0m.rs\n137\t\u001b[1;32mf\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mo\u001b[0m \u001b[1;32mb\u001b[0m \u001b[1;32ma\u001b[0m \u001b[1;32mr\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'r'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "31\t\u001b[1;32mR\u001b[0mEADME.md\n24\tsrc/main.\u001b[1;32mr\u001b[0ms\n24\tf o o b a \u001b[1;32mr\u001b[0m\n24\tsrc/foo/bar.\u001b[1;32mr\u001b[0ms\n16\tfooBa\u001b[1;32mr\u001b[0m\n16\tfooba\u001b[1;32mr\u001b[0m\n16\tfoo_ba\u001b[1;32mr\u001b[0m\n15\tBA\u001b[1;32mR\u001b[0m/foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'rs$'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "84\tsrc/main.\u001b[1;32mrs\u001b[0m\n84\tsrc/foo/bar.\u001b[1;32mrs\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'src rs'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "140\t\u001b[1;32msrc\u001b[0m/main.\u001b[1;32mrs\u001b[0m\n140\t\u001b[1;32msrc\u001b[0m/foo/bar.\u001b[1;32mrs\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'src | lib'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32msrc\u001b[0m/main.rs\n88\t\u001b[1;32msrc\u001b[0m/foo/bar.rs\n88\t\u001b[1;32mlib\u001b[0m/Foo-Baz.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query 'zzz'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "query '| foo'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "rank anchored": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "92\tab\n86\t/ab\n84\txAb\n76\txab\n76\txab ab\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "rank boundaries": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "32\tb\n31\tB\n26\ta/b\n26\ta\\b\n24\taB\n24\ta_b\n24\ta-b\n24\ta.b\n24\ta:b\n24\ta b\n24\ta\tb\n16\tab\n16\ta,b\n15\tAB\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "rank gaps": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\tab\n59\taB\n59\tAb\n58\tAB\n55\ta/b\n45\taxb\n44\txab\n44\taxxb\n37\taxxxxxxxxxb\n29\txaxb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "rank multiple terms": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "56\tb a\n56\ta b\n48\tab\n48\tba\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "rank prefers adjacency": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mabc\u001b[0m\n83\t\u001b[1;32ma\u001b[0m/\u001b[1;32mbc\u001b[0m\n81\t\u001b[1;32mab\u001b[0m_\u001b[1;32mc\u001b[0m abc\n74\t\u001b[1;32ma\u001b[0m_\u001b[1;32mb\u001b[0m_\u001b[1;32mc\u001b[0m xabc\n72\tx\u001b[1;32mabc\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "rank ties by length then order": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "32\ta\n24\t a\n16\txa\n16\tya\n16\tba\n16\tzza\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 ['--limit', '2']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\nbar\nbaz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 ['--print0', 'o']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f o o\u0000foo\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 ['--print0']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\u0000bar\nbaz\u0000\u0000f o o\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 ['--score', 'ba']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\tbar\nbaz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 ['^bar\\\\\\\\ ']": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 ['o']": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "f o o\nfoo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 ['r$']": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "read0 []": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\nbar\nbaz\n\nf o o\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "smart case per term": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "fooBar\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trim \\ $": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "56\t\tfoo \u001b[1;32m \u001b[0m\n56\tfoo bar \u001b[1;32m \u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trim ^\\ ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "64\t\u001b[1;32m \u001b[0m foo\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trim ^\\ \\ foo$": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "176\t\u001b[1;32m  foo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trim ^foo": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t  \u001b[1;32mfoo\u001b[0m\n120\t\t\u001b[1;32mfoo\u001b[0m  \n120\t\u001b[1;32mfoo\u001b[0m \n120\t　\u001b[1;32mfoo\u001b[0m \n120\t\u001b[1;32mfoo\u001b[0m bar  \n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trim ^foo$": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t  \u001b[1;32mfoo\u001b[0m\n120\t\t\u001b[1;32mfoo\u001b[0m  \n120\t\u001b[1;32mfoo\u001b[0m \n120\t　\u001b[1;32mfoo\u001b[0m \n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trim foo$": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32mfoo\u001b[0m \n112\t  \u001b[1;32mfoo\u001b[0m\n112\tx \u001b[1;32mfoo\u001b[0m\n112\t\t\u001b[1;32mfoo\u001b[0m  \n104\t　\u001b[1;32mfoo\u001b[0m \n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "trim r$": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "48\tfoo ba\u001b[1;32mr\u001b[0m  \n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode !é": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\tEB\n0\tǅ\n0\tmess\n0\tı İ\n0\tECLAIR\n0\tςσΣ\n0\tkelvin\n0\tmeſſ\n0\tstraße\n0\tSTRAẞE\n0\tKelvin\n0\t😀 smile\n0\tСтрока\n0\tстрока\n0\tﾊﾝｶｸ\n0\tΣίσυφος\n0\t日本語テキスト\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode 'k'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode 'mess": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "148\t\u001b[1;32mmess\u001b[0m\n146\t\u001b[1;32mmeſſ\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode '本'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode B": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "25\té\u001b[1;32mB\u001b[0m\n16\tE\u001b[1;32mB\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode K": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ^k": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "64\t\u001b[1;32mk\u001b[0melvin\n63\t\u001b[1;32mK\u001b[0melvin\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ^é": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "92\t\u001b[1;32mé\u001b[0mB\n92\t\u001b[1;32mé\u001b[0mclair\n91\t\u001b[1;32mÉ\u001b[0mclair\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "24\té\u001b[1;32mB\u001b[0m\n15\tE\u001b[1;32mB\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode case sensitive": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\t\u001b[1;32mé\u001b[0mB\n60\t\u001b[1;32mé\u001b[0mclair\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode i": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "16\tkelv\u001b[1;32mi\u001b[0mn\n16\tÉcla\u001b[1;32mi\u001b[0mr\n16\técla\u001b[1;32mi\u001b[0mr\n16\tKelv\u001b[1;32mi\u001b[0mn\n16\t😀 sm\u001b[1;32mi\u001b[0mle\n15\tECLA\u001b[1;32mI\u001b[0mR\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ignore case": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "87\t\u001b[1;32mÉc\u001b[0mlair\n86\t\u001b[1;32méc\u001b[0mlair\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode k": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "32\t\u001b[1;32mk\u001b[0melvin\n31\t\u001b[1;32mK\u001b[0melvin\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode kel": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32mkel\u001b[0mvin\n87\t\u001b[1;32mKel\u001b[0mvin\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode mess": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "116\t\u001b[1;32mmess\u001b[0m\n114\t\u001b[1;32mmeſſ\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode mess$": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "148\t\u001b[1;32mmess\u001b[0m\n146\t\u001b[1;32mmeſſ\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode strasse": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode window in bytes and units": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-4954\tkéééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééés\n-4955\tkééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééſ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode É": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\t\u001b[1;32mÉ\u001b[0mclair\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ß": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "44\tstra\u001b[1;32mß\u001b[0me\n43\tSTRA\u001b[1;32mẞ\u001b[0mE\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode é": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\t\u001b[1;32mé\u001b[0mB\n60\t\u001b[1;32mé\u001b[0mclair\n59\t\u001b[1;32mÉ\u001b[0mclair\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ı": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\t\u001b[1;32mı\u001b[0m İ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ǆ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "59\t\u001b[1;32mǅ\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ςς": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "115\t\u001b[1;32mςσ\u001b[0mΣ\n98\t\u001b[1;32mΣ\u001b[0mί\u001b[1;32mσ\u001b[0mυφος\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode σ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "59\t\u001b[1;32mς\u001b[0mσΣ\n59\t\u001b[1;32mΣ\u001b[0mίσυφος\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode Строка": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "340\t\u001b[1;32mСтрока\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode строка": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "340\t\u001b[1;32mстрока\u001b[0m\n339\t\u001b[1;32mСтрока\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ẞ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "72\tSTRA\u001b[1;32mẞ\u001b[0mE\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode テ'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode 日 | é": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "88\t\u001b[1;32m日\u001b[0m本語テキスト\n60\t\u001b[1;32mé\u001b[0mB\n60\t\u001b[1;32mé\u001b[0mclair\n59\t\u001b[1;32mÉ\u001b[0mclair\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode 日語": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "155\t\u001b[1;32m日\u001b[0m本\u001b[1;32m語\u001b[0mテキスト\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode 語テキスト$": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "440\t日本\u001b[1;32m語テキスト\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode ｶ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "72\tﾊﾝ\u001b[1;32mｶ\u001b[0mｸ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode 😀s": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "137\t\u001b[1;32m😀\u001b[0m \u001b[1;32ms\u001b[0mmile\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "window at the limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-4039\t\u001b[1;32ma\u001b[0m.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................\u001b[1;32mb\u001b[0m\n-4040\t\u001b[1;32ma\u001b[0m..............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................\u001b[1;32mb\u001b[0m\n-4041\t\u001b[1;32ma\u001b[0m...............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................\u001b[1;32mb\u001b[0m\n-4042\t\u001b[1;32ma\u001b[0m................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................\u001b[1;32mb\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "window greedy": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "80\ta--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------a_b_c----------abc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word boundaries": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "120\t\u001b[1;32mfoo\u001b[0m\n120\t\u001b[1;32mfoo\u001b[0m.\n120\t\u001b[1;32mfoo\u001b[0ḿ\n112\tx_\u001b[1;32mfoo\u001b[0m_x\n112\tafoo \u001b[1;32mfoo\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "word boundaries overlap": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "84\taaa \u001b[1;32maa\u001b[0m\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}

@@ -1,0 +1,33 @@
+setup = """
+cat > gen.py <<'PY'
+import random
+random.seed(1)
+words = ['src', 'lib', 'main', 'index', 'component', 'utils', 'Service', 'handler', 'test', 'fixture', 'node_modules', 'vendor', 'config', 'README', 'über']
+with open('paths', 'w') as f:
+    for i in range(600000):
+        f.write('/'.join(random.choices(words, k=random.randint(2, 7))) + f'_{random.randrange(10**5)}' + random.choice(['.rs', '.ts', '.py', '.md']) + '\\n')
+PY
+python3 -I gen.py
+"""
+
+[[workload]]
+name = "fuzzy"
+args = ["srvhandler", "paths"]
+original = ["sh", "-c", "fzf --filter=srvhandler < paths"]
+compare = "none"
+reason = "fzf ranks by other weights"
+
+[[workload]]
+name = "fuzzy-top-100-score"
+args = ["--score", "--limit", "100", "cfgts", "paths"]
+
+[[workload]]
+name = "terms"
+args = ["^src 'test' .rs$ !vendor | md", "paths"]
+original = ["sh", "-c", '''fzf --filter="^src 'test' .rs$ !vendor | md" < paths''']
+compare = "none"
+reason = "fzf ranks by other weights"
+
+[[workload]]
+name = "no-sort"
+args = ["--no-sort", "idx9", "paths"]
