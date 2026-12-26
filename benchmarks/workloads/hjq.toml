@@ -1,0 +1,41 @@
+setup = """
+cat > gen.py <<'PY'
+import json
+import random
+random.seed(1)
+words = ['timeout', 'error', 'cache', 'reload', 'é', '日本', 'user', 'request', 'done', 'x"y']
+def row(i):
+    return {
+        'id': i, 'ts': 1700000000 + i, 'status': random.choice([200, 200, 200, 304, 404, 500]),
+        'path': '/api/v1/items/%d' % random.randint(1, 99999), 'ms': random.randint(1, 5000) + 0.25,
+        'user': {'name': 'user%d' % random.randint(1, 5000), 'tags': random.sample(words, 3)},
+        'msg': ' '.join(random.choices(words, k=8)), 'ok': random.random() < 0.5, 'ref': None,
+    }
+rows = [json.dumps(row(i), ensure_ascii=False, separators=(',', ':')) for i in range(300000)]
+with open('log.ndjson', 'w') as f:
+    f.write('\\n'.join(rows) + '\\n')
+with open('array.json', 'w') as f:
+    f.write('[' + ',\\n'.join(rows[:150000]) + ']\\n')
+PY
+python3 -I gen.py
+"""
+
+[[workload]]
+name = "ndjson-select-project"
+args = ["-c", "select(.status >= 500) | {id, path, who: .user.name}", "log.ndjson"]
+original = ["jq", "-c", "select(.status >= 500) | {id, path, who: .user.name}", "log.ndjson"]
+
+[[workload]]
+name = "ndjson-regex-raw"
+args = ["-r", "select(.msg | test(\"error (cache|done)\")) | .path | sub(\"/v1/\"; \"/v2/\")", "log.ndjson"]
+original = ["jq", "-r", "select(.msg | test(\"error (cache|done)\")) | .path | sub(\"/v1/\"; \"/v2/\")", "log.ndjson"]
+
+[[workload]]
+name = "array-group-aggregate"
+args = ["-c", "group_by(.status) | map({status: .[0].status, n: length, max: (map(.ms) | max)})", "array.json"]
+original = ["jq", "-c", "group_by(.status) | map({status: .[0].status, n: length, max: (map(.ms) | max)})", "array.json"]
+
+[[workload]]
+name = "array-pretty-print"
+args = [".", "array.json"]
+original = ["jq", ".", "array.json"]
