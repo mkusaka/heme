@@ -1,0 +1,30 @@
+# 600,000 log-like lines (about 30 MB) with a skewed set of names.
+setup = '''
+awk 'BEGIN {
+  srand(7)
+  split("alpha beta gamma delta epsilon zeta eta theta iota kappa", w, " ")
+  for (i = 1; i <= 600000; i++)
+    printf "%d %s%d %.3f host%d GET /item/%d status=%d\n", i, w[int(rand() * 10) + 1], int(rand() * 200), rand() * 1000, i % 97, int(rand() * 5000), (rand() < 0.02) ? 500 : 200
+}' > log.txt
+'''
+
+[[workload]]
+name = "group-sum"
+args = ['{ n[$2]++; s[$2] += $3 } END { for (k in n) printf "%s %d %.3f\n", k, n[k], s[k] }', "log.txt"]
+original = ["awk", '{ n[$2]++; s[$2] += $3 } END { for (k in n) printf "%s %d %.3f\n", k, n[k], s[k] }', "log.txt"]
+compare = "sort"
+
+[[workload]]
+name = "regex-gsub"
+args = ['/item\/[0-9]*7 / { gsub(/[aeiou]+/, "<&>", $2); print $1, $2, $NF }', "log.txt"]
+original = ["awk", '/item\/[0-9]*7 / { gsub(/[aeiou]+/, "<&>", $2); print $1, $2, $NF }', "log.txt"]
+
+[[workload]]
+name = "literal-filter"
+args = ["/status=500/ { n++ } END { print n, NR }", "log.txt"]
+original = ["awk", "/status=500/ { n++ } END { print n, NR }", "log.txt"]
+
+[[workload]]
+name = "interpreter-loop"
+args = ['function f(n) { return n < 2 ? n : f(n - 1) + f(n - 2) } BEGIN { for (i = 0; i < 3000000; i++) { s += i % 7; if (i % 3000 == 0) t = t "x"; a[i % 1000] += i } print s, length(t), a[7], f(25) }']
+original = ["awk", 'function f(n) { return n < 2 ? n : f(n - 1) + f(n - 2) } BEGIN { for (i = 0; i < 3000000; i++) { s += i % 7; if (i % 3000 == 0) t = t "x"; a[i % 1000] += i } print s, length(t), a[7], f(25) }']

@@ -1,0 +1,21 @@
+[package]
+name = "heme-awk"
+description = "Rust port of Blood's bawk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hawk"
+path = "src/main.rs"
+
+[dependencies]
+hashbrown = "0.17"
+libc = "0.2"
+memchr = "2.8"
+regex-automata = "0.4"
+
+[lints]
+workspace = true
