@@ -1,0 +1,1811 @@
+use crate::*;
+
+// ---- DML application (INSERT & 'delete' command) ------------------------------
+pub fn fts_val_text_bytes(v: &OwnedVal) -> Vec<u8> {
+    match v {
+        OwnedVal::Null => Vec::new(),
+        OwnedVal::Text(b) => b.clone(),
+        OwnedVal::Blob(b) => b.clone(),
+        OwnedVal::Int(n) => {
+            let mut buf = Bytes::with_capacity(24);
+            push_i64_text(&mut buf, *n);
+            buf
+        }
+        OwnedVal::Real(r) => {
+            let mut buf = Bytes::with_capacity(32);
+            fmt_real(*r, &mut buf);
+            buf
+        }
+    }
+}
+
+pub fn fts_cmp_doc_tok(a: FtsDocTok, b: FtsDocTok) -> Ordering {
+    match a.term.cmp(&b.term) {
+        Ordering::Equal => match a.col.cmp(&b.col) {
+            Ordering::Equal => a.pos.cmp(&b.pos),
+            ord => ord,
+        },
+        ord => ord,
+    }
+}
+
+pub fn fts_index_column(
+    cfg: FtsTokenizer,
+    raw: &[u8],
+    col: u32,
+    terms: &mut FtsTerms,
+    occs: &mut Vec<FtsDocTok>,
+    retained: &mut u64,
+    bytes: &mut u64,
+) -> Result<(), Error> {
+    let mut tok: Vec<u8> = Vec::new();
+    let mut at: u64 = 0;
+    let mut pos: u32 = 0;
+    while fts_next_token(cfg, raw, &mut at, &mut tok, retained)? {
+        charge(retained, 40)?;
+        let id = match terms.ids.index_of(&tok) {
+            Some(i) => i,
+            None => {
+                *bytes += 12 + tok.len() as u64;
+                terms.ids.put(tok.clone(), 0)
+            }
+        };
+        occs.push(FtsDocTok {
+            term: id as u32,
+            col,
+            pos,
+        });
+        pos += 1;
+    }
+    Ok(())
+}
+
+pub fn fts_build_doc_terms(
+    tok_cfg: FtsTokenizer,
+    rowid: i64,
+    vals: &[OwnedVal],
+    ncols: u64,
+    terms: &mut FtsTerms,
+    lens: &mut Vec<u64>,
+) -> Result<u64, Error> {
+    let mut occs: Vec<FtsDocTok> = Vec::new();
+    let mut retained: u64 = 0;
+    // Even a tokenless document changes the averages and must be flushed.
+    let mut bytes: u64 = 1;
+    for ci in 0..ncols {
+        let start = occs.len() as u64;
+        if ci < vals.len() as u64 {
+            match &vals[ci as usize] {
+                OwnedVal::Text(raw) | OwnedVal::Blob(raw) => fts_index_column(
+                    tok_cfg,
+                    raw,
+                    ci as u32,
+                    terms,
+                    &mut occs,
+                    &mut retained,
+                    &mut bytes,
+                )?,
+                OwnedVal::Null => {}
+                _ => fts_index_column(
+                    tok_cfg,
+                    &fts_val_text_bytes(&vals[ci as usize]),
+                    ci as u32,
+                    terms,
+                    &mut occs,
+                    &mut retained,
+                    &mut bytes,
+                )?,
+            }
+        }
+        lens.push(occs.len() as u64 - start);
+    }
+    occs.sort_unstable_by(|a, b| fts_cmp_doc_tok(*a, *b));
+    let mut i: u64 = 0;
+    while i < occs.len() as u64 {
+        let term = occs[i as usize].term;
+        let start = terms.positions.len() as u64;
+        let mut col: u32 = 0;
+        let mut pos: u32 = 0;
+        while i < occs.len() as u64 && occs[i as usize].term == term {
+            let hit = occs[i as usize];
+            if !terms.delete {
+                if hit.col != col {
+                    col = hit.col;
+                    terms.positions.push(1);
+                    put_varint(&mut terms.positions, col as u64);
+                    pos = 0;
+                }
+                put_varint(&mut terms.positions, (hit.pos - pos) as u64 + 2);
+                pos = hit.pos;
+            }
+            i += 1;
+        }
+        let len = terms.positions.len() as u64 - start;
+        charge(
+            &mut retained,
+            64 + terms.ids.keys_view()[term as u64 as usize].len() as u64 + len,
+        )?;
+        terms.posts.push(FtsPosting {
+            term,
+            rowid,
+            end: terms.positions.len() as u64 as u32,
+        });
+        bytes += 4 + len;
+    }
+    Ok(bytes)
+}
+
+pub fn fts_next_rowid_spec(p: &mut Pager, spec: &TreeSpec) -> Result<i64, Error> {
+    let mut c = open_cursor(p, spec, VisibilityAt::Current, Direction::Desc);
+    match first(p, spec, &mut c)? {
+        None => Ok(1),
+        Some(pos) => {
+            let last = place_rowid(p, spec, &c, pos)?;
+            if last == i64::MAX {
+                return Err(Error::Full);
+            }
+            Ok(last + 1)
+        }
+    }
+}
+
+pub fn fts_next_rowid(p: &mut Pager, sh: &FtsShadows) -> Result<i64, Error> {
+    let spec = match &sh.content {
+        Some(cs) => cs,
+        None => &sh.docsize,
+    };
+    fts_next_rowid_spec(p, spec)
+}
+
+pub fn fts_advance_facts(
+    cat: &Catalog,
+    sh: &FtsShadows,
+    before_rev: Epoch,
+    after_rev: Epoch,
+    facts: &mut Evidence,
+) {
+    let content_ok = match sh.content_ti {
+        Some(ci) => cat.tables[ci as usize].secondaries.is_empty(),
+        None => true,
+    };
+    if content_ok
+        && cat.tables[sh.data_ti as usize].secondaries.is_empty()
+        && cat.tables[sh.idx_ti as usize].secondaries.is_empty()
+        && cat.tables[sh.docsize_ti as usize].secondaries.is_empty()
+        && cat.tables[sh.config_ti as usize].secondaries.is_empty()
+    {
+        mu_advance(facts, cat.epoch, before_rev, after_rev);
+    }
+}
+
+pub fn fts_insert_row(
+    p: &mut Pager,
+    ft: &FtsTable,
+    sh: &FtsShadows,
+    row: &WriteRow,
+    automatic: bool,
+    avg: &mut FtsAvg,
+    terms: &mut FtsTerms,
+    tmp: &mut TreeWork,
+) -> Result<(i64, u64), Error> {
+    let ncols = ft.cols.len() as u64;
+    let id = if automatic {
+        fts_next_rowid(p, sh)?
+    } else {
+        row.id
+    };
+    if fts_rowid_exists(p, &sh.docsize, id, &mut tmp.decode)? {
+        return Err(Error::Constraint);
+    }
+    if let Some(cs) = &sh.content
+        && fts_rowid_exists(p, cs, id, &mut tmp.decode)?
+    {
+        return Err(Error::Constraint);
+    }
+    let mut lens = Vec::with_capacity(ncols as usize);
+    let bytes = fts_build_doc_terms(ft.tokenizer, id, &row.vals, ncols, terms, &mut lens)?;
+    if avg.n_row >= i64::MAX as u64 {
+        return Err(Error::Full);
+    }
+    avg.n_row += 1;
+    let mut ci: u64 = 0;
+    while ci < ncols {
+        if avg.sums[ci as usize] > u64::MAX - lens[ci as usize] {
+            return Err(Error::Corrupt);
+        }
+        avg.sums[ci as usize] += lens[ci as usize];
+        ci += 1;
+    }
+    let mut sz_buf = Bytes::new();
+    for &l in lens.iter() {
+        put_varint(&mut sz_buf, l);
+    }
+    if matches!(ft.content, FtsContent::ContentlessDelete) {
+        let st = fts_read_struct(p, sh, &mut tmp.decode)?;
+        if !st.is_v2 || st.origin_cntr == 0 {
+            return Err(Error::Corrupt);
+        }
+        if st.origin_cntr > i64::MAX as u64 {
+            return Err(Error::Full);
+        }
+        fts_add_docsize_cd(p, &sh.docsize, id, &sz_buf, st.origin_cntr as i64, tmp)?;
+    } else {
+        if let Some(cs) = &sh.content {
+            fts_add_content_row(p, cs, id, &row.vals, ncols, tmp)?;
+        }
+        fts_add_blob(p, &sh.docsize, id, &sz_buf, tmp)?;
+    }
+    Ok((id, bytes))
+}
+
+/// Apply one `INSERT` (normal row insert, `'delete'`, or `'pgsz'` command) to an
+/// FTS5 virtual table. Returns the rowid for counter updates (`0` for commands).
+pub fn fts_apply_insert(
+    p: &mut Pager,
+    cat: &Catalog,
+    fi: u64,
+    pending: &mut FtsPending,
+    row: &WriteRow,
+    automatic: bool,
+    facts: &mut Evidence,
+    tmp: &mut TreeWork,
+) -> Result<i64, Error> {
+    let ft = &cat.schema.fts[fi as usize];
+    let ncols = ft.cols.len() as u64;
+    let cmd = if ncols < row.vals.len() as u64 {
+        row.vals[ncols as usize].clone()
+    } else {
+        OwnedVal::Null
+    };
+    if pending.batch && matches!(cmd, OwnedVal::Null) {
+        if pending.prior.setup.is_none() {
+            let sh = fts_open_shadows_cat(cat, ft)?;
+            let cfg = fts_read_config(p, &sh, &mut tmp.decode)?;
+            pending.prior.slot = fi;
+            pending.prior.avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
+            pending.prior.setup = Some(Box::new(FtsSetup { sh, cfg }));
+            pending.prior.terms.ids = SecureMap::with_key(p.hash_key);
+        }
+        let Some(ctx_box) = &pending.prior.setup else {
+            return Err(Error::Corrupt);
+        };
+        let ctx = &**ctx_box;
+        let before = p.mutation;
+        let (id, bytes) = fts_insert_row(
+            p,
+            ft,
+            &ctx.sh,
+            row,
+            automatic,
+            &mut pending.prior.avg,
+            &mut pending.prior.terms,
+            tmp,
+        )?;
+        fts_advance_facts(cat, &ctx.sh, before, p.mutation, facts);
+        pending.prior.bytes += bytes;
+        if pending.prior.bytes >= FTS_BATCH_BYTES {
+            fts_spill(p, cat, pending, facts, tmp)?;
+        }
+        return Ok(id);
+    }
+    let sh = fts_open_shadows_cat(cat, ft)?;
+    let cfg = fts_read_config(p, &sh, &mut tmp.decode)?;
+    let before_rev = p.mutation;
+    let rid: i64 = match &cmd {
+        OwnedVal::Null => {
+            let mut avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
+            let mut terms = FtsTerms {
+                ids: SecureMap::with_key(p.hash_key),
+                posts: Vec::new(),
+                positions: Bytes::new(),
+                delete: false,
+            };
+            let (id, _) = fts_insert_row(p, ft, &sh, row, automatic, &mut avg, &mut terms, tmp)?;
+            fts_write_avg(p, &sh, &avg, tmp)?;
+            fts_append_terms(p, &sh, cfg, &terms, tmp)?;
+            id
+        }
+        OwnedVal::Text(cb) => {
+            let cs = bytes_to_str(cb).unwrap_or_default();
+            if name_eq(&cs, "pgsz") {
+                if ncols + 1 >= row.vals.len() as u64 {
+                    return Err(Error::Sql(0));
+                }
+                let OwnedVal::Int(v) = &row.vals[(ncols + 1) as usize] else {
+                    return Err(Error::Sql(0));
+                };
+                if *v < FTS_MIN_PGSZ as i64 || *v > FTS_MAX_PGSZ as i64 {
+                    return Err(Error::Sql(0));
+                }
+                let mut st = fts_read_struct(p, &sh, &mut tmp.decode)?;
+                st.cookie = st.cookie.wrapping_add(1);
+                fts_write_config_int(p, &sh, "pgsz", *v, tmp)?;
+                fts_write_struct(p, &sh, &st, tmp)?;
+                0
+            } else if name_eq(&cs, "delete") {
+                if matches!(
+                    ft.content,
+                    FtsContent::Normal | FtsContent::ContentlessDelete
+                ) {
+                    return Err(Error::Sql(0));
+                }
+                if !automatic {
+                    let id = row.id;
+                    if !fts_rowid_exists(p, &sh.docsize, id, &mut tmp.decode)? {
+                        return Err(Error::Corrupt);
+                    }
+                    let mut lens = Vec::with_capacity(ncols as usize);
+                    let mut terms = FtsTerms {
+                        ids: SecureMap::with_key(p.hash_key),
+                        delete: true,
+                        posts: Vec::new(),
+                        positions: Bytes::new(),
+                    };
+                    let _ = fts_build_doc_terms(
+                        ft.tokenizer,
+                        id,
+                        &row.vals,
+                        ncols,
+                        &mut terms,
+                        &mut lens,
+                    )?;
+                    let mut avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
+                    if avg.n_row < 1 {
+                        return Err(Error::Corrupt);
+                    }
+                    let mut ci: u64 = 0;
+                    while ci < ncols {
+                        if avg.sums[ci as usize] < lens[ci as usize] {
+                            return Err(Error::Corrupt);
+                        }
+                        avg.sums[ci as usize] -= lens[ci as usize];
+                        ci += 1;
+                    }
+                    avg.n_row -= 1;
+                    fts_del_rowid(p, &sh.docsize, id, tmp)?;
+                    fts_write_avg(p, &sh, &avg, tmp)?;
+                    fts_append_terms(p, &sh, cfg, &terms, tmp)?;
+                }
+                0
+            } else {
+                return Err(Error::Unsupported);
+            }
+        }
+        _ => return Err(Error::Sql(0)),
+    };
+    fts_advance_facts(cat, &sh, before_rev, p.mutation, facts);
+    Ok(rid)
+}
+
+/// Apply one `DELETE` by rowid to a default content-bearing or
+/// `contentless_delete=1` FTS5 virtual table. Returns `true` if a row existed.
+pub fn fts_apply_delete(
+    p: &mut Pager,
+    cat: &Catalog,
+    ft: &FtsTable,
+    id: i64,
+    facts: &mut Evidence,
+    tmp: &mut TreeWork,
+) -> Result<bool, Error> {
+    if matches!(
+        ft.content,
+        FtsContent::External(_) | FtsContent::Contentless
+    ) {
+        return Err(Error::Sql(0));
+    }
+    let sh = fts_open_shadows_cat(cat, ft)?;
+    let cfg = fts_read_config(p, &sh, &mut tmp.decode)?;
+    let ncols = ft.cols.len() as u64;
+    let before_rev = p.mutation;
+    match ft.content {
+        FtsContent::ContentlessDelete => {
+            let Some((sz_raw, origin)) = fts_get_docsize_cd(p, &sh.docsize, id, &mut tmp.decode)?
+            else {
+                return Ok(false);
+            };
+            let mut avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
+            let b = &sz_raw;
+            let mut at: u64 = 0;
+            let mut ci: u64 = 0;
+            while ci < ncols {
+                if at >= b.len() as u64 {
+                    return Err(Error::Corrupt);
+                }
+                let (len_v, next) = varint(b, at)?;
+                at = next;
+                if avg.sums[ci as usize] < len_v {
+                    return Err(Error::Corrupt);
+                }
+                avg.sums[ci as usize] -= len_v;
+                ci += 1;
+            }
+            if at != b.len() as u64 {
+                return Err(Error::Corrupt);
+            }
+            if origin != 0 {
+                if origin < 0 {
+                    return Err(Error::Corrupt);
+                }
+                if avg.n_row < 1 {
+                    return Err(Error::Corrupt);
+                }
+                fts_contentless_delete_origin(p, &sh, cfg, origin as u64, id, tmp)?;
+                avg.n_row -= 1;
+            }
+            fts_del_rowid(p, &sh.docsize, id, tmp)?;
+            fts_write_avg(p, &sh, &avg, tmp)?;
+        }
+        FtsContent::Normal => {
+            let Some(cs) = &sh.content else {
+                return Err(Error::Corrupt);
+            };
+            let Some(vals) = fts_get_content_row(p, cs, id, ncols, &mut tmp.decode)? else {
+                return Ok(false);
+            };
+            let mut lens = Vec::with_capacity(ncols as usize);
+            let mut terms = FtsTerms {
+                ids: SecureMap::with_key(p.hash_key),
+                delete: true,
+                posts: Vec::new(),
+                positions: Bytes::new(),
+            };
+            let _ = fts_build_doc_terms(ft.tokenizer, id, &vals, ncols, &mut terms, &mut lens)?;
+            let mut avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
+            if avg.n_row < 1 {
+                return Err(Error::Corrupt);
+            }
+            let mut ci: u64 = 0;
+            while ci < ncols {
+                if avg.sums[ci as usize] < lens[ci as usize] {
+                    return Err(Error::Corrupt);
+                }
+                avg.sums[ci as usize] -= lens[ci as usize];
+                ci += 1;
+            }
+            avg.n_row -= 1;
+            fts_del_rowid(p, &sh.docsize, id, tmp)?;
+            fts_del_rowid(p, cs, id, tmp)?;
+            fts_write_avg(p, &sh, &avg, tmp)?;
+            fts_append_terms(p, &sh, cfg, &terms, tmp)?;
+        }
+        _ => return Err(Error::Sql(0)),
+    }
+    fts_advance_facts(cat, &sh, before_rev, p.mutation, facts);
+    Ok(true)
+}
+
+// ---- MATCH query parser & evaluator -------------------------------------------
+pub fn fts_is_q_space(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' || c == 12 || c == 11
+}
+
+pub fn fts_is_q_bare(c: u8) -> bool {
+    (c >= b'a' && c <= b'z')
+        || (c >= b'A' && c <= b'Z')
+        || (c >= b'0' && c <= b'9')
+        || c == b'_'
+        || c == 26
+        || c >= 0x80
+}
+
+/// Parse an FTS5 `MATCH` query (quoted/bare space- or `AND`-separated terms with
+/// optional trailing `*` prefix marker). Empty/malformed queries fail `Sql`;
+/// `OR`/`NOT`/`NEAR` and unsupported syntax fail `Unsupported`.
+pub fn fts_parse_match(
+    tok_cfg: FtsTokenizer,
+    raw: &[u8],
+    retained: &mut u64,
+) -> Result<(Vec<FtsPhrase>, bool), Error> {
+    let mut phrases: Vec<FtsPhrase> = Vec::new();
+    let mut saw_any = false;
+    let mut pending_and = false;
+    let mut prev_empty = false;
+    let mut force_empty = false;
+    let mut i: u64 = 0;
+    while i < raw.len() as u64 {
+        while i < raw.len() as u64 && fts_is_q_space(raw[i as usize]) {
+            i += 1;
+        }
+        if i >= raw.len() as u64 {
+            break;
+        }
+        let c = raw[i as usize];
+        if c == b'"' {
+            i += 1;
+            let mut inner: Vec<u8> = Vec::new();
+            let mut closed = false;
+            while i < raw.len() as u64 {
+                if raw[i as usize] == b'"' {
+                    if i + 1 < raw.len() as u64 && raw[(i + 1) as usize] == b'"' {
+                        if *retained > MAX_RETAINED
+                            || inner.len() as u64 >= MAX_RETAINED - *retained
+                        {
+                            return Err(Error::ResourceLimit);
+                        }
+                        inner.push(b'"');
+                        i += 2;
+                    } else {
+                        i += 1;
+                        closed = true;
+                        break;
+                    }
+                } else {
+                    if *retained > MAX_RETAINED || inner.len() as u64 >= MAX_RETAINED - *retained {
+                        return Err(Error::ResourceLimit);
+                    }
+                    inner.push(raw[i as usize]);
+                    i += 1;
+                }
+            }
+            if !closed {
+                return Err(Error::Sql(0));
+            }
+            while i < raw.len() as u64 && fts_is_q_space(raw[i as usize]) {
+                i += 1;
+            }
+            let mut prefix = false;
+            if i < raw.len() as u64 && raw[i as usize] == b'*' {
+                prefix = true;
+                i += 1;
+            }
+            let mut toks: Vec<Vec<u8>> = Vec::new();
+            if !inner.is_empty() {
+                fts_tokenize_with(tok_cfg, &inner, &mut toks, retained)?;
+            }
+            if !toks.is_empty() {
+                charge(retained, 32)?;
+                if *retained > MAX_RETAINED {
+                    return Err(Error::ResourceLimit);
+                }
+                phrases.push(FtsPhrase {
+                    tokens: toks,
+                    prefix,
+                });
+                prev_empty = false;
+            } else {
+                if pending_and {
+                    force_empty = true;
+                }
+                prev_empty = true;
+            }
+            saw_any = true;
+            pending_and = false;
+        } else if c == b'*' {
+            return Err(Error::Sql(0));
+        } else if c == b'('
+            || c == b')'
+            || c == b'{'
+            || c == b'}'
+            || c == b'^'
+            || c == b':'
+            || c == b'+'
+            || c == b'-'
+        {
+            return Err(Error::Unsupported);
+        } else if fts_is_q_bare(c) {
+            let start = i;
+            while i < raw.len() as u64 && fts_is_q_bare(raw[i as usize]) {
+                i += 1;
+            }
+            let word = &raw[start as usize..i as usize];
+            while i < raw.len() as u64 && fts_is_q_space(raw[i as usize]) {
+                i += 1;
+            }
+            let mut prefix = false;
+            if i < raw.len() as u64 && raw[i as usize] == b'*' {
+                prefix = true;
+                i += 1;
+            }
+            let ws = bytes_to_str(word).unwrap_or_default();
+            if ws == "AND" {
+                if prefix || !saw_any || pending_and {
+                    return Err(Error::Sql(0));
+                }
+                if prev_empty {
+                    force_empty = true;
+                }
+                pending_and = true;
+                continue;
+            }
+            if ws == "OR" || ws == "NOT" {
+                if prefix {
+                    return Err(Error::Sql(0));
+                }
+                return Err(Error::Unsupported);
+            }
+            if !prefix && ws == "NEAR" {
+                return Err(Error::Unsupported);
+            }
+            let mut toks: Vec<Vec<u8>> = Vec::new();
+            fts_tokenize_with(tok_cfg, word, &mut toks, retained)?;
+            if !toks.is_empty() {
+                charge(retained, 32)?;
+                if *retained > MAX_RETAINED {
+                    return Err(Error::ResourceLimit);
+                }
+                phrases.push(FtsPhrase {
+                    tokens: toks,
+                    prefix,
+                });
+                prev_empty = false;
+            } else {
+                if pending_and {
+                    force_empty = true;
+                }
+                prev_empty = true;
+            }
+            saw_any = true;
+            pending_and = false;
+        } else {
+            return Err(Error::Sql(0));
+        }
+    }
+    if !saw_any || pending_and {
+        return Err(Error::Sql(0));
+    }
+    let empty = force_empty || phrases.is_empty();
+    Ok((phrases, empty))
+}
+
+pub fn fts_cmp_hit(a: &FtsTokenHit, b: &FtsTokenHit) -> Ordering {
+    a.rowid.cmp(&b.rowid)
+}
+
+pub fn fts_cmp_u64(a: u64, b: u64) -> Ordering {
+    a.cmp(&b)
+}
+
+pub fn fts_lookup_token(
+    p: &mut Pager,
+    sh: &FtsShadows,
+    segs: &[FtsSeg],
+    key: &[u8],
+    is_prefix: bool,
+    col_filter: Option<u32>,
+    want_pos: bool,
+    d: &mut Decode,
+) -> Result<Vec<FtsTokenHit>, Error> {
+    let keep_pos = want_pos || col_filter.is_some();
+    let mut raw: Vec<FtsRawPosting> = Vec::new();
+    let mut retained: u64 = 0;
+    let mut si: u64 = 0;
+    while si < segs.len() as u64 {
+        fts_scan_segment(
+            p,
+            sh,
+            segs[si as usize],
+            si as u32,
+            key,
+            is_prefix,
+            keep_pos,
+            &mut retained,
+            &mut raw,
+            d,
+        )?;
+        si += 1;
+    }
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    raw.sort_by(|a, b| fts_cmp_raw(a, b));
+    let mut hits: Vec<FtsTokenHit> = Vec::new();
+    let mut has_prev = false;
+    let mut prev_term: Vec<u8> = Vec::new();
+    let mut prev_rowid: i64 = 0;
+    for r in raw {
+        let same_key = has_prev
+            && r.rowid == prev_rowid
+            && matches!(cmp_bytes(&r.term, &prev_term), Ordering::Equal);
+        if same_key {
+            continue;
+        }
+        has_prev = true;
+        prev_term = r.term;
+        prev_rowid = r.rowid;
+        // In FTS5 v4, bit 0 marks an override/delete of older segments; an entry
+        // is live whenever its position list is non-empty (e.g. merged UPDATEs).
+        if !r.has_pos {
+            continue;
+        }
+        let mut positions: Vec<u64> = Vec::new();
+        if keep_pos {
+            let ok = fts_decode_poslist(
+                &r.poslist,
+                col_filter,
+                want_pos,
+                &mut retained,
+                &mut positions,
+            )?;
+            if !ok {
+                continue;
+            }
+        }
+        charge(&mut retained, 48)?;
+        if retained > MAX_RETAINED {
+            return Err(Error::ResourceLimit);
+        }
+        hits.push(FtsTokenHit {
+            rowid: r.rowid,
+            positions,
+        });
+    }
+    if hits.len() <= 1 {
+        return Ok(hits);
+    }
+    hits.sort_by(|a, b| fts_cmp_hit(a, b));
+    let mut merged: Vec<FtsTokenHit> = Vec::new();
+    for h in hits {
+        if !merged.is_empty() && merged[merged.len() - 1].rowid == h.rowid {
+            if want_pos {
+                for &ps in h.positions.iter() {
+                    let last = merged.len() - 1;
+                    merged[last].positions.push(ps);
+                }
+            }
+        } else {
+            merged.push(h);
+        }
+    }
+    if want_pos {
+        let mut mi: u64 = 0;
+        while mi < merged.len() as u64 {
+            merged[mi as usize]
+                .positions
+                .sort_by(|a, b| fts_cmp_u64(*a, *b));
+            mi += 1;
+        }
+    }
+    Ok(merged)
+}
+
+pub fn fts_has_pos(sorted: &[u64], target: u64) -> bool {
+    let mut lo: u64 = 0;
+    let mut hi = sorted.len() as u64;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if sorted[mid as usize] < target {
+            lo = mid + 1;
+        } else if sorted[mid as usize] > target {
+            hi = mid;
+        } else {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn fts_eval_phrase(
+    p: &mut Pager,
+    sh: &FtsShadows,
+    segs: &[FtsSeg],
+    phrase: &FtsPhrase,
+    col_filter: Option<u32>,
+    d: &mut Decode,
+) -> Result<Vec<i64>, Error> {
+    let m = phrase.tokens.len() as u64;
+    if m == 0 {
+        return Ok(Vec::new());
+    }
+    let want_pos = m > 1;
+    let mut cur = fts_lookup_token(
+        p,
+        sh,
+        segs,
+        &phrase.tokens[0],
+        m == 1 && phrase.prefix,
+        col_filter,
+        want_pos,
+        d,
+    )?;
+    let mut ti: u64 = 1;
+    while ti < m && !cur.is_empty() {
+        let is_pref = ti + 1 == m && phrase.prefix;
+        let nxt = fts_lookup_token(
+            p,
+            sh,
+            segs,
+            &phrase.tokens[ti as usize],
+            is_pref,
+            col_filter,
+            true,
+            d,
+        )?;
+        let mut joined: Vec<FtsTokenHit> = Vec::new();
+        let mut keep_ret: u64 = 0;
+        let mut a: u64 = 0;
+        let mut b: u64 = 0;
+        while a < cur.len() as u64 && b < nxt.len() as u64 {
+            if cur[a as usize].rowid < nxt[b as usize].rowid {
+                a += 1;
+            } else if cur[a as usize].rowid > nxt[b as usize].rowid {
+                b += 1;
+            } else {
+                let mut keep: Vec<u64> = Vec::new();
+                let npos = &nxt[b as usize].positions;
+                for &sp in cur[a as usize].positions.iter() {
+                    let col = sp >> 32u64;
+                    let ps = sp & 0xffff_ffff;
+                    if ps < 0xffff_ffff {
+                        let want = (col << 32u64) | (ps + 1);
+                        if fts_has_pos(npos, want) {
+                            charge(&mut keep_ret, 8)?;
+                            keep.push(want);
+                        }
+                    }
+                }
+                if !keep.is_empty() {
+                    joined.push(FtsTokenHit {
+                        rowid: cur[a as usize].rowid,
+                        positions: keep,
+                    });
+                }
+                a += 1;
+                b += 1;
+            }
+        }
+        cur = joined;
+        ti += 1;
+    }
+    let mut out = Vec::with_capacity(cur.len());
+    for h in cur.iter() {
+        out.push(h.rowid);
+    }
+    Ok(out)
+}
+
+pub fn fts_intersect_ids(a: &[i64], b: &[i64]) -> Vec<i64> {
+    let mut out: Vec<i64> = Vec::new();
+    let mut i: u64 = 0;
+    let mut j: u64 = 0;
+    while i < a.len() as u64 && j < b.len() as u64 {
+        if a[i as usize] < b[j as usize] {
+            i += 1;
+        } else if a[i as usize] > b[j as usize] {
+            j += 1;
+        } else {
+            out.push(a[i as usize]);
+            i += 1;
+            j += 1;
+        }
+    }
+    out
+}
+
+pub fn fts_eval_constraints(
+    p: &mut Pager,
+    s: &Schema,
+    ft: &FtsTable,
+    constraints: &[FtsConstraint],
+    queries: &[Vec<u8>],
+    base_retained: u64,
+) -> Result<Vec<i64>, Error> {
+    let sh = fts_open_shadows_read(p, s, ft)?;
+    let mut d = decode_new();
+    let _ = fts_read_config(p, &sh, &mut d)?;
+    // Parse every distinct query once under one shared retention budget so syntax/unsupported
+    // errors still surface on empty indexes without multiplying memory across repeated MATCH terms.
+    let mut retained = base_retained;
+    let mut parsed_map = vec![None; queries.len()];
+    let mut parsed_pool: Vec<(Vec<FtsPhrase>, bool)> = Vec::new();
+    let mut empty_all = false;
+    for &con in constraints.iter() {
+        if con.query_idx >= queries.len() as u64 {
+            return Err(Error::Corrupt);
+        }
+        let slot: u64 = match parsed_map[con.query_idx as usize] {
+            Some(idx) => idx,
+            None => {
+                let (phrases, is_empty) = fts_parse_match(
+                    ft.tokenizer,
+                    &queries[con.query_idx as usize],
+                    &mut retained,
+                )?;
+                let idx = parsed_pool.len() as u64;
+                parsed_pool.push((phrases, is_empty));
+                parsed_map[con.query_idx as usize] = Some(idx);
+                idx
+            }
+        };
+        if parsed_pool[slot as usize].1 {
+            empty_all = true;
+        }
+    }
+    if empty_all {
+        return Ok(Vec::new());
+    }
+    let st = fts_read_struct(p, &sh, &mut d)?;
+    if matches!(ft.content, FtsContent::ContentlessDelete) && !st.is_v2 {
+        return Err(Error::Corrupt);
+    }
+    let mut segs: Vec<FtsSeg> = Vec::new();
+    for lvl in st.levels.iter() {
+        let mut k = lvl.segs.len() as u64;
+        while k > 0 {
+            k -= 1;
+            let seg = lvl.segs[k as usize];
+            if seg.pgno_first != 0 && seg.pgno_first <= seg.pgno_last {
+                segs.push(seg);
+            }
+        }
+    }
+    if segs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut acc: Option<Vec<i64>> = None;
+    for &con in constraints.iter() {
+        let Some(slot) = parsed_map[con.query_idx as usize] else {
+            return Err(Error::Corrupt);
+        };
+        for phrase in parsed_pool[slot as usize].0.iter() {
+            let ids = fts_eval_phrase(p, &sh, &segs, phrase, con.col_filter, &mut d)?;
+            acc = match acc {
+                None => Some(ids),
+                Some(prev) => Some(fts_intersect_ids(&prev, &ids)),
+            };
+            if let Some(v) = &acc
+                && v.is_empty()
+            {
+                return Ok(Vec::new());
+            }
+        }
+    }
+    Ok(acc.unwrap_or_default())
+}
+
+// ---- Query planning & source materialization ----------------------------------
+pub fn fts_neutralize_expr(q: &mut Query, e: ExprId, depth: u32) {
+    if depth >= MAX_EXPR_DEPTH || e.raw as u64 >= q.exprs.len() as u64 {
+        return;
+    }
+    let node = q.exprs[e.raw as usize];
+    match node.kind {
+        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::Alias(a) | ExprKind::Positive(a) => {
+            fts_neutralize_expr(q, a, depth + 1)
+        }
+        ExprKind::Bin(bn) => {
+            fts_neutralize_expr(q, bn.lhs, depth + 1);
+            fts_neutralize_expr(q, bn.rhs, depth + 1);
+        }
+        ExprKind::And(a, b) | ExprKind::Or(a, b) => {
+            fts_neutralize_expr(q, a, depth + 1);
+            fts_neutralize_expr(q, b, depth + 1);
+        }
+        ExprKind::IsNull(ba) => fts_neutralize_expr(q, ba.operand, depth + 1),
+        ExprKind::Between(bt) => {
+            fts_neutralize_expr(q, bt.operand, depth + 1);
+            fts_neutralize_expr(q, bt.lo, depth + 1);
+            fts_neutralize_expr(q, bt.hi, depth + 1);
+        }
+        ExprKind::Like(lk) => {
+            fts_neutralize_expr(q, lk.operand, depth + 1);
+            fts_neutralize_expr(q, lk.pattern, depth + 1);
+            if let Some(es) = lk.escape {
+                fts_neutralize_expr(q, es, depth + 1);
+            }
+        }
+        ExprKind::InList(il) => {
+            fts_neutralize_expr(q, il.operand, depth + 1);
+            let mut k: u64 = 0;
+            while k < il.count as u64 {
+                {
+                    let e = q.args[(il.first as u64 + k) as usize];
+                    fts_neutralize_expr(q, e, depth + 1)
+                };
+                k += 1;
+            }
+        }
+        ExprKind::Call(c) => {
+            let mut k: u64 = 0;
+            while k < c.count as u64 {
+                {
+                    let e = q.args[(c.first as u64 + k) as usize];
+                    fts_neutralize_expr(q, e, depth + 1)
+                };
+                k += 1;
+            }
+        }
+        _ => {}
+    }
+    q.exprs[e.raw as usize].kind = ExprKind::Truth(true);
+    q.exprs[e.raw as usize].qualifier = None;
+}
+
+pub fn fts_query_has_match(q: &Query) -> bool {
+    for &node in q.exprs.iter() {
+        if let ExprKind::Call(c) = node.kind
+            && matches!(c.func, Scalar::Core(CoreFn::FtsMatch))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[derive(Debug)]
+pub struct FtsSrcCols {
+    pub names: Vec<String>,
+    pub has_rowid: bool,
+    pub is_fts: bool,
+}
+
+pub fn fts_is_magic_rowid(name: &str) -> bool {
+    name_eq(name, "rowid") || name_eq(name, "_rowid_") || name_eq(name, "oid")
+}
+
+pub fn fts_visible_col_names(
+    p: &mut Pager,
+    s: &Schema,
+    env: &mut Scope<'_>,
+    src: &Source,
+    depth: u64,
+) -> Option<FtsSrcCols> {
+    if src.sql.is_empty()
+        && matches!(src.tvf_kind, TvfKind::None)
+        && (src.in_main || lookup_cte(env, &src.name).is_none())
+    {
+        if name_eq(&src.name, "sqlite_schema") || name_eq(&src.name, "sqlite_master") {
+            let mut names: Vec<String> = Vec::new();
+            for c in schema_columns().iter() {
+                if matches!(c.visibility, Visibility::Visible) {
+                    names.push(c.name.to_string());
+                }
+            }
+            return Some(FtsSrcCols {
+                names,
+                has_rowid: true,
+                is_fts: false,
+            });
+        }
+        if let Some(ti) = s.table_index(&src.name) {
+            let mut names: Vec<String> = Vec::new();
+            for c in s.tables[ti as usize].cols.iter() {
+                if matches!(c.visibility, Visibility::Visible) {
+                    names.push(c.name.to_string());
+                }
+            }
+            return Some(FtsSrcCols {
+                names,
+                has_rowid: !s.tables[ti as usize].without_rowid,
+                is_fts: false,
+            });
+        }
+        if let Some(fi) = s.fts_index(&src.name) {
+            let mut names: Vec<String> = vec![s.fts[fi as usize].name.to_string()];
+            for cname in s.fts[fi as usize].cols.iter() {
+                names.push(cname.to_string());
+            }
+            return Some(FtsSrcCols {
+                names,
+                has_rowid: true,
+                is_fts: true,
+            });
+        }
+    }
+    if let Some((cols, _)) = describe_source_cols(p, s, env, src, depth) {
+        let mut names: Vec<String> = Vec::new();
+        let mut has_rowid = false;
+        for c in cols.iter() {
+            if matches!(c.visibility, Visibility::Rowid) {
+                has_rowid = true;
+            } else {
+                names.push(c.name.to_string());
+            }
+        }
+        return Some(FtsSrcCols {
+            names,
+            has_rowid,
+            is_fts: false,
+        });
+    }
+    None
+}
+
+pub fn fts_inner_has_col(
+    q: &Query,
+    src_cols: &[Option<FtsSrcCols>],
+    name: &str,
+    qual: Option<StrSpan>,
+    allow_rowid: bool,
+) -> bool {
+    let qstr = match qual {
+        Some(qs) => Some(span_str(&q.lits, qs)),
+        None => None,
+    };
+    let magic = allow_rowid && fts_is_magic_rowid(name);
+    let is_rank = name_eq(name, "rank");
+    let mut si: u64 = 0;
+    while si < q.sources.len() as u64 && si < src_cols.len() as u64 {
+        if let Some(qs) = &qstr
+            && !qualifier_matches(&q.sources[si as usize], qs)
+        {
+            si += 1;
+            continue;
+        }
+        if let Some(sc) = &src_cols[si as usize] {
+            if (magic && sc.has_rowid) || (is_rank && sc.is_fts) {
+                return true;
+            }
+            for cname in sc.names.iter() {
+                if name_eq(name, cname) {
+                    return true;
+                }
+            }
+        }
+        si += 1;
+    }
+    false
+}
+
+pub fn fts_expr_has_bad_rhs(
+    q: &Query,
+    src_cols: &[Option<FtsSrcCols>],
+    e: ExprId,
+    depth: u32,
+    used_outer: &mut bool,
+    min_non_trig: &mut u32,
+    min_outer_depth: &mut u32,
+    outer_refs: &mut Vec<(u32, u32)>,
+    outer_track: &mut Vec<OuterTrackSite>,
+) -> Result<bool, Error> {
+    if depth >= MAX_EXPR_DEPTH || e.raw as u64 >= q.exprs.len() as u64 {
+        return Ok(true);
+    }
+    let node = q.exprs[e.raw as usize];
+    if (node.hint & EXPR_HINT_SCALAR_SUB) != 0 || find_sub_by_target(q, e).is_some() {
+        return Ok(true);
+    }
+    match node.kind {
+        ExprKind::Lit(_) | ExprKind::Truth(_) | ExprKind::Extension(_) => Ok(false),
+        ExprKind::Name(span) => {
+            let name = span_str(&q.lits, span);
+            let trig_qual = is_trigger_qual(q, node.qualifier, node.in_main);
+            if fts_inner_has_col(q, src_cols, &name, node.qualifier, !trig_qual) {
+                return Ok(true);
+            }
+            if let Some(m) = outer_match_depth(q, &name, node.qualifier, node.in_main)? {
+                if trig_qual && !m.from_trigger {
+                    if m.implicit_rowid
+                        || (is_rowid_alias(&name)
+                            && fts_inner_has_col(q, src_cols, &name, node.qualifier, true))
+                    {
+                        return Err(Error::Ambiguous);
+                    }
+                    if fts_inner_has_col(q, src_cols, &name, node.qualifier, true) {
+                        return Ok(true);
+                    }
+                }
+                *used_outer = true;
+                if !m.from_trigger && m.depth < *min_non_trig {
+                    *min_non_trig = m.depth;
+                }
+                if m.depth < *min_outer_depth {
+                    *min_outer_depth = m.depth;
+                }
+                if m.parent_col != u32::MAX {
+                    outer_refs.push((m.depth, m.parent_col));
+                }
+                if !q.sites.is_empty()
+                    && let Some(ti) = m.track_table
+                {
+                    outer_track.push(OuterTrackSite {
+                        expr: e.raw,
+                        table: ti,
+                        col: m.track_col,
+                        aliased: m.track_aliased,
+                    });
+                }
+                return Ok(false);
+            }
+            if trig_qual
+                && is_rowid_alias(&name)
+                && fts_inner_has_col(q, src_cols, &name, node.qualifier, true)
+            {
+                return Err(Error::Ambiguous);
+            }
+            if node.qualifier.is_none()
+                && !node.in_main
+                && (node.hint & EXPR_HINT_QUOTED) == 0
+                && (name_eq(&name, "true") || name_eq(&name, "false"))
+            {
+                return Ok(false);
+            }
+            Ok(true)
+        }
+        ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::Alias(a) | ExprKind::Positive(a) => {
+            fts_expr_has_bad_rhs(
+                q,
+                src_cols,
+                a,
+                depth + 1,
+                used_outer,
+                min_non_trig,
+                min_outer_depth,
+                outer_refs,
+                outer_track,
+            )
+        }
+        ExprKind::Bin(bn) => Ok(fts_expr_has_bad_rhs(
+            q,
+            src_cols,
+            bn.lhs,
+            depth + 1,
+            used_outer,
+            min_non_trig,
+            min_outer_depth,
+            outer_refs,
+            outer_track,
+        )? || fts_expr_has_bad_rhs(
+            q,
+            src_cols,
+            bn.rhs,
+            depth + 1,
+            used_outer,
+            min_non_trig,
+            min_outer_depth,
+            outer_refs,
+            outer_track,
+        )?),
+        ExprKind::And(a, b) | ExprKind::Or(a, b) => Ok(fts_expr_has_bad_rhs(
+            q,
+            src_cols,
+            a,
+            depth + 1,
+            used_outer,
+            min_non_trig,
+            min_outer_depth,
+            outer_refs,
+            outer_track,
+        )? || fts_expr_has_bad_rhs(
+            q,
+            src_cols,
+            b,
+            depth + 1,
+            used_outer,
+            min_non_trig,
+            min_outer_depth,
+            outer_refs,
+            outer_track,
+        )?),
+        ExprKind::IsNull(ba) => fts_expr_has_bad_rhs(
+            q,
+            src_cols,
+            ba.operand,
+            depth + 1,
+            used_outer,
+            min_non_trig,
+            min_outer_depth,
+            outer_refs,
+            outer_track,
+        ),
+        ExprKind::Call(c) => {
+            if matches!(c.func, Scalar::Core(CoreFn::FtsMatch)) {
+                return Ok(true);
+            }
+            let mut k: u64 = 0;
+            while k < c.count as u64 {
+                if fts_expr_has_bad_rhs(
+                    q,
+                    src_cols,
+                    q.args[(c.first as u64 + k) as usize],
+                    depth + 1,
+                    used_outer,
+                    min_non_trig,
+                    min_outer_depth,
+                    outer_refs,
+                    outer_track,
+                )? {
+                    return Ok(true);
+                }
+                k += 1;
+            }
+            Ok(false)
+        }
+        _ => Ok(true),
+    }
+}
+
+pub fn fts_intern_query_bytes(
+    bytes: &[u8],
+    lit_key: Option<(u32, u32)>,
+    queries: &mut Vec<Vec<u8>>,
+    lit_cache: &mut Vec<(u32, u32, u64)>,
+    retained: &mut u64,
+    limit: u64,
+) -> Result<u64, Error> {
+    let mut qi: u64 = 0;
+    while qi < queries.len() as u64 {
+        if queries[qi as usize].len() == bytes.len() && queries[qi as usize] == bytes {
+            if let Some((off, len)) = lit_key {
+                lit_cache.push((off, len, qi));
+            }
+            return Ok(qi);
+        }
+        qi += 1;
+    }
+    charge(retained, 32)?;
+    charge(retained, bytes.len() as u64)?;
+    if *retained > limit {
+        return Err(Error::ResourceLimit);
+    }
+    let mut b = Bytes::with_capacity(bytes.len());
+    b.extend_from_slice(bytes);
+    let idx = queries.len() as u64;
+    queries.push(b);
+    if let Some((off, len)) = lit_key {
+        lit_cache.push((off, len, idx));
+    }
+    Ok(idx)
+}
+
+pub fn fts_intern_val(
+    v: Val,
+    buf: Buf<'_>,
+    allow_lit_cache: bool,
+    queries: &mut Vec<Vec<u8>>,
+    lit_cache: &mut Vec<(u32, u32, u64)>,
+    retained: &mut u64,
+    limit: u64,
+) -> Result<u64, Error> {
+    match v {
+        Val::Null => Err(Error::Sql(0)),
+        Val::LitText { off, len } | Val::LitBlob { off, len } => {
+            if allow_lit_cache {
+                for &entry in lit_cache.iter() {
+                    if entry.0 == off && entry.1 == len {
+                        return Ok(entry.2);
+                    }
+                }
+                return fts_intern_query_bytes(
+                    val_bytes(v, buf),
+                    Some((off, len)),
+                    queries,
+                    lit_cache,
+                    retained,
+                    limit,
+                );
+            }
+            fts_intern_query_bytes(val_bytes(v, buf), None, queries, lit_cache, retained, limit)
+        }
+        Val::Text { .. }
+        | Val::Blob { .. }
+        | Val::AggText { .. }
+        | Val::JsonText { .. }
+        | Val::AggBlob { .. } => {
+            fts_intern_query_bytes(val_bytes(v, buf), None, queries, lit_cache, retained, limit)
+        }
+        Val::Int(_) | Val::Real(_) => {
+            let vb = fts_val_text_bytes(&owned_of(v, buf));
+            fts_intern_query_bytes(&vb, None, queries, lit_cache, retained, limit)
+        }
+    }
+}
+
+pub fn fts_eval_rhs(
+    q: &Query,
+    src_cols: &[Option<FtsSrcCols>],
+    rhs: ExprId,
+    used_outer: &mut bool,
+    min_non_trig: &mut u32,
+    min_outer_depth: &mut u32,
+    outer_refs: &mut Vec<(u32, u32)>,
+    outer_track: &mut Vec<OuterTrackSite>,
+    queries: &mut Vec<Vec<u8>>,
+    lit_cache: &mut Vec<(u32, u32, u64)>,
+    retained: &mut u64,
+    limit: u64,
+    used_nondet: &mut bool,
+) -> Result<u64, Error> {
+    if rhs.raw as u64 >= q.exprs.len() as u64 {
+        return Err(Error::Corrupt);
+    }
+    let mut rhs_uses_outer = false;
+    if fts_expr_has_bad_rhs(
+        q,
+        src_cols,
+        rhs,
+        0,
+        &mut rhs_uses_outer,
+        min_non_trig,
+        min_outer_depth,
+        outer_refs,
+        outer_track,
+    )? {
+        return Err(Error::Unsupported);
+    }
+    if rhs_uses_outer {
+        *used_outer = true;
+    }
+    let node = q.exprs[rhs.raw as usize];
+    if let ExprKind::Lit(lv) = node.kind {
+        let buf = Buf {
+            row: b"",
+            lits: &q.lits,
+            agg: b"",
+        };
+        fts_intern_val(lv, buf, true, queries, lit_cache, retained, limit)
+    } else {
+        let mut eq = empty_query();
+        eq.exprs = q.exprs.clone();
+        eq.args = q.args.clone();
+        eq.lits = q.lits.clone();
+        let mut outer_charge: u64 = 0;
+        let result: Result<_, Error> = (|| {
+            if rhs_uses_outer {
+                let ob = outer_pair_bytes(&q.outer, &q.outer_extra);
+                if ob > limit || *retained > limit - ob {
+                    return Err(Error::ResourceLimit);
+                }
+                *retained += ob;
+                outer_charge = ob;
+                eq.outer = q.outer.clone();
+                eq.outer_extra = q.outer_extra.clone();
+            }
+            eq.sql = q.sql;
+            // Replace unrelated nodes outside `rhs` so `bind_query` doesn't trip on table columns.
+            let mut reach = vec![false; eq.exprs.len()];
+            let mut stack: Vec<u64> = vec![rhs.raw as u64];
+            while !stack.is_empty() {
+                let Ok(idx) = stack.pop().ok_or(NotFound) else {
+                    break;
+                };
+                if idx >= reach.len() as u64 || reach[idx as usize] {
+                    continue;
+                }
+                reach[idx as usize] = true;
+                match eq.exprs[idx as usize].kind {
+                    ExprKind::Neg(a)
+                    | ExprKind::Not(a)
+                    | ExprKind::Alias(a)
+                    | ExprKind::Positive(a) => stack.push(a.raw as u64),
+                    ExprKind::Bin(bn) => {
+                        stack.push(bn.lhs.raw as u64);
+                        stack.push(bn.rhs.raw as u64);
+                    }
+                    ExprKind::And(a, b) | ExprKind::Or(a, b) => {
+                        stack.push(a.raw as u64);
+                        stack.push(b.raw as u64);
+                    }
+                    ExprKind::IsNull(ba) => stack.push(ba.operand.raw as u64),
+                    ExprKind::Call(c) => {
+                        let mut k: u64 = 0;
+                        while k < c.count as u64 {
+                            stack.push(eq.args[(c.first as u64 + k) as usize].raw as u64);
+                            k += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut ri: u64 = 0;
+            while ri < reach.len() as u64 {
+                if !reach[ri as usize] {
+                    eq.exprs[ri as usize].kind = ExprKind::Truth(true);
+                    eq.exprs[ri as usize].qualifier = None;
+                }
+                ri += 1;
+            }
+            eq.cols.push(ProjCol {
+                expr: rhs,
+                alias: None,
+                is_star: false,
+                label: String::new(),
+            });
+            eq.projected = eq.exprs.len() as u64;
+            let empty_t = TableRef {
+                cols: &[],
+                rowid_alias: None,
+                root: 0,
+                without_rowid: false,
+                generated: None,
+            };
+            bind_query(&mut eq, empty_t)?;
+            if !*used_nondet && query_exprs_nondet(&eq) {
+                *used_nondet = true;
+            }
+            eq.outer = None;
+            eq.outer_extra = Vec::new();
+            *retained -= outer_charge;
+            outer_charge = 0;
+            let mut tmp = Bytes::new();
+            let empty_vals: &[Val] = &[];
+            let row = RowView {
+                table: empty_t,
+                payload: b"",
+                types: &[],
+                offsets: &[],
+                values: empty_vals,
+                aggs: empty_vals,
+                rowid: 0,
+                sql: eq.sql,
+                wins: None,
+                missing: false,
+            };
+            let ev = eval_expr(&eq, row, rhs, &mut tmp)?;
+            let buf = Buf {
+                row: b"",
+                lits: &eq.lits,
+                agg: &tmp,
+            };
+            fts_intern_val(ev, buf, false, queries, lit_cache, retained, limit)
+        })();
+        *retained -= outer_charge;
+        result
+    }
+}
+
+pub fn fts_collect_and_matches(
+    q: &mut Query,
+    s: &Schema,
+    fts_srcs: &[(u64, u64)],
+    src_cols: &[Option<FtsSrcCols>],
+    owner_src: Option<u64>,
+    describe: bool,
+    e: ExprId,
+    depth: u32,
+    plans: &mut Vec<FtsSourcePlan>,
+    queries: &mut Vec<Vec<u8>>,
+    lit_cache: &mut Vec<(u32, u32, u64)>,
+    retained: &mut u64,
+    limit: u64,
+    used_nondet: &mut bool,
+) -> Result<(), Error> {
+    if depth >= MAX_EXPR_DEPTH || e.raw as u64 >= q.exprs.len() as u64 {
+        return Ok(());
+    }
+    let node = q.exprs[e.raw as usize];
+    match node.kind {
+        ExprKind::And(a, b) => {
+            fts_collect_and_matches(
+                q,
+                s,
+                fts_srcs,
+                src_cols,
+                owner_src,
+                describe,
+                a,
+                depth + 1,
+                plans,
+                queries,
+                lit_cache,
+                retained,
+                limit,
+                used_nondet,
+            )?;
+            fts_collect_and_matches(
+                q,
+                s,
+                fts_srcs,
+                src_cols,
+                owner_src,
+                describe,
+                b,
+                depth + 1,
+                plans,
+                queries,
+                lit_cache,
+                retained,
+                limit,
+                used_nondet,
+            )?;
+            Ok(())
+        }
+        ExprKind::Alias(inner) => {
+            fts_collect_and_matches(
+                q,
+                s,
+                fts_srcs,
+                src_cols,
+                owner_src,
+                describe,
+                inner,
+                depth + 1,
+                plans,
+                queries,
+                lit_cache,
+                retained,
+                limit,
+                used_nondet,
+            )?;
+            Ok(())
+        }
+        ExprKind::Call(c) => {
+            if !matches!(c.func, Scalar::Core(CoreFn::FtsMatch)) || c.count != 2 {
+                return Ok(());
+            }
+            let lhs = q.args[c.first as u64 as usize];
+            let rhs = q.args[(c.first as u64 + 1) as usize];
+            let lnode = q.exprs[lhs.raw as usize];
+            let ExprKind::Name(span) = lnode.kind else {
+                return Ok(());
+            };
+            let name = span_str(&q.lits, span);
+            let qual = match lnode.qualifier {
+                Some(qs) => Some(span_str(&q.lits, qs)),
+                None => None,
+            };
+            // Resolve against all visible sources first (including earlier ON-clause
+            // sources, CTEs, derived tables, and views) before applying placement rules.
+            let vis_end = match owner_src {
+                Some(osi) => osi + 1,
+                None => q.sources.len() as u64,
+            };
+            let mut hit_si: Option<u64> = None;
+            let mut hit_pi: Option<u64> = None;
+            let mut hit_col: Option<u32> = None;
+            let mut si: u64 = 0;
+            while si < vis_end && si < q.sources.len() as u64 {
+                if let Some(qs) = &qual
+                    && !qualifier_matches(&q.sources[si as usize], qs)
+                {
+                    si += 1;
+                    continue;
+                }
+                let mut fts_pi: Option<u64> = None;
+                let mut pi: u64 = 0;
+                while pi < fts_srcs.len() as u64 {
+                    if fts_srcs[pi as usize].0 == si {
+                        fts_pi = Some(pi);
+                        break;
+                    }
+                    pi += 1;
+                }
+                if let Some(pi) = fts_pi {
+                    let ft = &s.fts[fts_srcs[pi as usize].1 as usize];
+                    let mut matched = false;
+                    let mut col_opt: Option<u32> = None;
+                    if name_eq(&name, &ft.name) {
+                        matched = true;
+                    } else {
+                        let mut ci: u64 = 0;
+                        while ci < ft.cols.len() as u64 {
+                            if name_eq(&name, &ft.cols[ci as usize]) {
+                                matched = true;
+                                col_opt = Some(ci as u32);
+                                break;
+                            }
+                            ci += 1;
+                        }
+                    }
+                    if matched {
+                        if hit_si.is_some() {
+                            return Err(Error::Ambiguous);
+                        }
+                        hit_si = Some(si);
+                        hit_pi = Some(pi);
+                        hit_col = col_opt;
+                    }
+                } else if si < src_cols.len() as u64
+                    && let Some(sc) = &src_cols[si as usize]
+                {
+                    let found = 'find_1: {
+                        for cname in sc.names.iter() {
+                            if name_eq(&name, cname) {
+                                break 'find_1 true;
+                            }
+                        }
+                        false
+                    };
+                    if found {
+                        if hit_si.is_some() {
+                            return Err(Error::Ambiguous);
+                        }
+                        hit_si = Some(si);
+                        hit_pi = None;
+                        hit_col = None;
+                    }
+                }
+                si += 1;
+            }
+            let Some(chosen) = hit_pi else {
+                return Ok(());
+            };
+            let chosen_si = fts_srcs[chosen as usize].0;
+            if let Some(want_si) = owner_src
+                && chosen_si != want_si
+            {
+                return Ok(());
+            }
+            let mut used_outer = false;
+            let mut min_non_trig = u32::MAX;
+            let mut min_outer_depth = u32::MAX;
+            let mut orefs: Vec<(u32, u32)> = Vec::new();
+            let mut otrack: Vec<OuterTrackSite> = Vec::new();
+            if describe {
+                if fts_expr_has_bad_rhs(
+                    q,
+                    src_cols,
+                    rhs,
+                    0,
+                    &mut used_outer,
+                    &mut min_non_trig,
+                    &mut min_outer_depth,
+                    &mut orefs,
+                    &mut otrack,
+                )? {
+                    return Err(Error::Unsupported);
+                }
+            } else {
+                let qidx = fts_eval_rhs(
+                    q,
+                    src_cols,
+                    rhs,
+                    &mut used_outer,
+                    &mut min_non_trig,
+                    &mut min_outer_depth,
+                    &mut orefs,
+                    &mut otrack,
+                    queries,
+                    lit_cache,
+                    retained,
+                    limit,
+                    used_nondet,
+                )?;
+                let dup = 'find_2: {
+                    for &existing in plans[chosen as usize].constraints.iter() {
+                        let same_col = match (existing.col_filter, hit_col) {
+                            (None, None) => true,
+                            (Some(a), Some(b)) => a == b,
+                            _ => false,
+                        };
+                        if same_col && existing.query_idx == qidx {
+                            break 'find_2 true;
+                        }
+                    }
+                    false
+                };
+                if !dup {
+                    plans[chosen as usize].constraints.push(FtsConstraint {
+                        col_filter: hit_col,
+                        query_idx: qidx,
+                    });
+                }
+            }
+            if used_outer {
+                q.uses_outer = true;
+                if min_non_trig < q.min_non_trig_depth {
+                    q.min_non_trig_depth = min_non_trig;
+                }
+                if min_outer_depth < q.min_outer_depth {
+                    q.min_outer_depth = min_outer_depth;
+                }
+                for &r in orefs.iter() {
+                    q.outer_refs.push(r);
+                }
+                for &ot in otrack.iter() {
+                    q.outer_track.push(ot);
+                }
+            }
+            fts_neutralize_expr(q, lhs, 0);
+            fts_neutralize_expr(q, rhs, 0);
+            if owner_src.is_none() && matches!(q.sources[chosen_si as usize].join, JoinKind::Left) {
+                let qlabel = match &q.sources[chosen_si as usize].alias {
+                    Some(a) => a.to_string(),
+                    None => q.sources[chosen_si as usize].name.to_string(),
+                };
+                let qoff = q.lits.len() as u64 as u32;
+                q.lits.extend_from_slice(qlabel.as_bytes());
+                let qspan = StrSpan {
+                    off: qoff,
+                    len: qlabel.len() as u64 as u32,
+                };
+                let roff = q.lits.len() as u64 as u32;
+                q.lits.extend_from_slice(b"rowid");
+                let rspan = StrSpan { off: roff, len: 5 };
+                q.exprs[lhs.raw as usize].kind = ExprKind::Name(rspan);
+                q.exprs[lhs.raw as usize].qualifier = Some(qspan);
+                q.exprs[lhs.raw as usize].in_main = true;
+                q.exprs[e.raw as usize].kind = ExprKind::IsNull(BoolArg {
+                    operand: lhs,
+                    negated: true,
+                });
+                q.exprs[e.raw as usize].qualifier = None;
+                Ok(())
+            } else {
+                q.exprs[e.raw as usize].kind = ExprKind::Truth(true);
+                q.exprs[e.raw as usize].qualifier = None;
+                Ok(())
+            }
+        }
+        _ => Ok(()),
+    }
+}

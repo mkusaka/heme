@@ -472,6 +472,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "heme-sqlite-engine"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "heme-terminal"
 version = "0.1.0"
 dependencies = [

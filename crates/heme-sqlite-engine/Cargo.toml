@@ -1,0 +1,14 @@
+[package]
+name = "heme-sqlite-engine"
+description = "Rust port of Blood's bsqlite engine: a SQLite 3 reader, transaction engine and WAL writer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

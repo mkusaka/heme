@@ -3,3 +3,8 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 
 [profile.ci]
 fail-fast = false
+
+# Limits of the SQL engine are tested with real data of up to 64 MiB and more.
+[[profile.default.overrides]]
+filter = "package(heme-sqlite-engine)"
+slow-timeout = { period = "60s", terminate-after = 10 }

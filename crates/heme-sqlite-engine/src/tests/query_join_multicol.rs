@@ -1,0 +1,1496 @@
+use super::*;
+
+// Regression tests for multi-column equi-joins (#1522):
+// - composite hash joins (`Int2Lookup` for 2-int keys, prefix-free `Lookup` for N-key mixed/collated joins)
+// - composite index probing (`IndexProbe` + `CompositeSpec` on secondary, UNIQUE, DESC, collated, and WITHOUT ROWID indexes)
+// - SQLite semantic parity for NULLs, affinities, collations, LEFT JOIN ON vs WHERE, USING, duplicate/cross keys, and !all_safe ordering.
+pub fn mc_append_val(v: &OwnedVal, out: &mut Bytes) {
+    match v {
+        OwnedVal::Null => out.extend_from_slice(b"NULL"),
+        OwnedVal::Int(x) => out.extend_from_slice(format!("{x}").as_bytes()),
+        OwnedVal::Real(x) => out.extend_from_slice(format!("{x:?}").as_bytes()),
+        OwnedVal::Text(b) => out.extend_from_slice(b),
+        OwnedVal::Blob(b) => out.extend_from_slice(b),
+    }
+}
+
+pub fn mc_rows(db: &mut Database, sql: &str) -> Result<String, Error> {
+    let rs = db.query(sql)?;
+    let mut out = Bytes::new();
+    for r in 0..rs.rows.len() as u64 {
+        for c in 0..rs.rows[r as usize].vals.len() as u64 {
+            if c > 0 {
+                out.push(9);
+            }
+            mc_append_val(&rs.rows[r as usize].vals[c as usize], &mut out);
+        }
+        out.push(10);
+    }
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+}
+
+pub fn mc_stmt_rows(
+    db: &mut Database,
+    st: &mut Statement,
+    params: &[OwnedVal],
+) -> Result<String, Error> {
+    st.reset(db)?;
+    for i in 0..params.len() as u64 {
+        st.bind((i + 1) as u32, &params[i as usize].clone())?;
+    }
+    let mut out = Bytes::new();
+    while st.step(db)? == StepResult::Row {
+        let cols = st.column_count();
+        for c in 0..cols {
+            if c > 0 {
+                out.push(9);
+            }
+            mc_append_val(st.column(c)?, &mut out);
+        }
+        out.push(10);
+    }
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+}
+
+pub fn mc_probe_eq_and_unique(st: &Statement, idx: u64) -> Option<(u8, bool)> {
+    match &st.plan.body {
+        PreparedBody::Join(plans) => {
+            if plans.len() == 1 {
+                match &plans[0].cached {
+                    Some(cs) => {
+                        if idx < (&**cs).steps.len() as u64 {
+                            match &(&**cs).steps[idx as usize].step {
+                                JoinStep::ProbeIndex(ip, _) => {
+                                    Some((ip.eq_count, ip.unique_single))
+                                }
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    None => None,
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn mc_check_cached_probe(
+    db: &mut Database,
+    sql: &str,
+    step_idx: u64,
+    want_eq: u8,
+    want_unique: bool,
+    want_rows: &str,
+) -> Result<(), Error> {
+    let mut st = db.prepare(sql)?;
+    let mut got1 = String::new();
+    let mut got2 = String::new();
+    let mut meta: Option<(u8, bool)> = None;
+    let r = 'try_1: {
+        got1 = match mc_stmt_rows(db, &mut st, &[]) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        meta = mc_probe_eq_and_unique(&st, step_idx);
+        got2 = match mc_stmt_rows(db, &mut st, &[]) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(())
+    };
+    checked_finish(st, db)?;
+    if let Err(e) = r {
+        return Err(e);
+    }
+    assert_eq!(&*got1, &*want_rows);
+    assert_eq!(&*got2, &*want_rows);
+    let Some((eq, uniq)) = meta else {
+        assert_eq!(&*format!("missing cached ProbeIndex for: {sql}"), "");
+        return Ok(());
+    };
+    assert_eq!(eq, want_eq);
+    assert!(uniq == want_unique);
+    Ok(())
+}
+
+#[test]
+fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestResult {
+    // 8,000 rows x 2 tenants (4,000 per bucket): 1-key hashing on `tenant` would
+    // burn 32,000,000 join_steps (> 25M ResourceLimit); multi-key hashing visits 8,000.
+    {
+        let _fs = MemRoot::new();
+        let db = Database::open_writer("/mc_stress.db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE a(tenant INT, uid INT, tag TEXT, val INT);")?;
+        let _ = db.exec("CREATE TABLE b(tenant INT, uid INT, tag TEXT, val INT);")?;
+        let _ = db.exec("BEGIN;")?;
+        let mut want_sum: i64 = 0;
+        let mut want_sub: i64 = 0;
+        let mut sa = db.prepare("INSERT INTO a VALUES (?, ?, ?, ?);")?;
+        let r_a = 'try_2: {
+            for x in 0i64..8000 {
+                let tn: i64 = x % 2;
+                let uid: i64 = x / 2;
+                let tag = format!("t{}", x % 7);
+                let va: i64 = (x * 3) % 100;
+                want_sum += va;
+                if uid < 400 {
+                    want_sub += va;
+                }
+                match sa.reset(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                match sa.bind(1, &OwnedVal::Int(tn)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                match sa.bind(2, &OwnedVal::Int(uid)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                match sa.bind(3, &OwnedVal::Text(own_bytes(tag.as_bytes()))) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                match sa.bind(4, &OwnedVal::Int(va)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                let _ = match sa.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+            }
+            Ok(())
+        };
+        checked_finish(sa, db)?;
+        if let Err(e) = r_a {
+            return Err(e.into());
+        }
+        let mut sb = db.prepare("INSERT INTO b VALUES (?, ?, ?, ?);")?;
+        let r_b = 'try_3: {
+            for x in 0i64..8000 {
+                let tn: i64 = x % 2;
+                let uid: i64 = x / 2;
+                let tag = format!("t{}", x % 7);
+                let vb: i64 = (x * 5) % 100;
+                want_sum += vb;
+                if uid < 400 {
+                    want_sub += vb;
+                }
+                match sb.reset(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                match sb.bind(1, &OwnedVal::Int(tn)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                match sb.bind(2, &OwnedVal::Int(uid)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                match sb.bind(3, &OwnedVal::Text(own_bytes(tag.as_bytes()))) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                match sb.bind(4, &OwnedVal::Int(vb)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                let _ = match sb.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+            }
+            Ok(())
+        };
+        checked_finish(sb, db)?;
+        if let Err(e) = r_b {
+            return Err(e.into());
+        }
+        let _ = db.exec("COMMIT;")?;
+        // 2-col INT INNER JOIN (Int2Lookup)
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT count(*), sum(a.val + b.val) FROM a JOIN b ON a.tenant = b.tenant AND a.uid = b.uid;"
+            )?,
+            &*format!("8000\t{want_sum}\n")
+        );
+        // 2-col INT LEFT JOIN (Int2Lookup via plan_fixed)
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT count(*), sum(a.val + b.val) FROM a LEFT JOIN b ON a.tenant = b.tenant AND a.uid = b.uid;"
+            )?,
+            &*format!("8000\t{want_sum}\n")
+        );
+        // 3-col (INT, INT, TEXT) INNER JOIN (generic multi-key Lookup)
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT count(*), sum(a.val + b.val) FROM a JOIN b ON a.tenant = b.tenant AND a.uid = b.uid AND a.tag = b.tag;"
+            )?,
+            &*format!("8000\t{want_sum}\n")
+        );
+        // Non-unique 1-col secondary index on low-cardinality prefix must not preempt
+        // 2-key hash join on non-tiny outer inputs.
+        let _ = db.exec("CREATE INDEX idx_b_tenant ON b(tenant);")?;
+        let _ = db.exec("CREATE INDEX idx_a_uid ON a(uid);")?;
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT count(*), sum(a.val + b.val) FROM a JOIN b ON a.tenant = b.tenant AND a.uid = b.uid WHERE a.uid < 400;"
+            )?,
+            &*format!("800\t{want_sub}\n")
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn multicol_join_composite_index_probe_secondary_unique_desc_without_rowid_collated_cached_reuse()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let db = Database::open_writer("/mc_idx.db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE o(id INTEGER PRIMARY KEY, k1 INT, k2 INT, k3 TEXT, tnc TEXT COLLATE NOCASE, trt TEXT COLLATE RTRIM);")?;
+        let _ = db.exec("INSERT INTO o VALUES (1, 1, 1, 't1', 'Alpha', 'p1  '), (2, 2, 2, 't2', 'BETA', 'p2'), (3, 1, NULL, 't1', 'Alpha', NULL), (4, NULL, 1, 't1', NULL, 'p1'), (5, 99, 99, 't9', 'NONE', 'p9');")?;
+        let _ = db.exec("CREATE TABLE b_sec(k1 INT, k2 INT, k3 TEXT, val INT);")?;
+        let _ = db.exec("CREATE TABLE b_uq(k1 INT, k2 INT, val INT, UNIQUE(k1, k2));")?;
+        let _ = db.exec("CREATE TABLE b_desc(k1 INT, k2 INT, val INT);")?;
+        let _ = db.exec(
+            "CREATE TABLE b_wr(k1 INT, k2 INT, val INT, PRIMARY KEY(k1, k2)) WITHOUT ROWID;",
+        )?;
+        let _ = db.exec(
+            "CREATE TABLE b_wr_sec(pk INTEGER PRIMARY KEY, k1 INT, k2 INT, val INT) WITHOUT ROWID;",
+        )?;
+        let _ = db.exec(
+            "CREATE TABLE b_coll(tnc TEXT COLLATE NOCASE, trt TEXT COLLATE RTRIM, val INT);",
+        )?;
+        let _ = db.exec("BEGIN;")?;
+        for x in 0i64..200 {
+            let k1: i64 = x % 5;
+            let k2: i64 = x / 5;
+            let k3 = format!("t{}", x % 5);
+            let val: i64 = x * 10;
+            let _ = db.exec(&format!(
+                "INSERT INTO b_sec VALUES ({k1}, {k2}, '{k3}', {val});"
+            ))?;
+            let _ = db.exec(&format!("INSERT INTO b_uq VALUES ({k1}, {k2}, {val});"))?;
+            let _ = db.exec(&format!("INSERT INTO b_desc VALUES ({k1}, {k2}, {val});"))?;
+            let _ = db.exec(&format!("INSERT INTO b_wr VALUES ({k1}, {k2}, {val});"))?;
+            let _ = db.exec(&format!(
+                "INSERT INTO b_wr_sec VALUES ({x}, {k1}, {k2}, {val});"
+            ))?;
+            let cname = if x % 4 == 0 {
+                "alpha".to_string()
+            } else if x % 4 == 1 {
+                "beta".to_string()
+            } else if x % 4 == 2 {
+                "gamma".to_string()
+            } else {
+                "delta".to_string()
+            };
+            let pad = if x % 2 == 0 {
+                format!("p{} ", x % 15)
+            } else {
+                format!("p{}", x % 15)
+            };
+            let _ = db.exec(&format!(
+                "INSERT INTO b_coll VALUES ('{cname}', '{pad}', {x});"
+            ))?;
+        }
+        let _ = db.exec("INSERT INTO b_sec VALUES (1, 1, 't1', 9999), (1, NULL, 't1', -1), (NULL, 1, 't1', -2);")?;
+        let _ = db.exec("INSERT INTO b_uq VALUES (1, NULL, -1), (1, NULL, -2);")?;
+        let _ = db.exec("COMMIT;")?;
+        let _ = db.exec("CREATE INDEX idx_b_sec2 ON b_sec(k1, k2);")?;
+        let _ = db.exec("CREATE INDEX idx_b_sec3 ON b_sec(k1, k2, k3);")?;
+        let _ = db.exec("CREATE INDEX idx_b_desc ON b_desc(k1 DESC, k2 ASC);")?;
+        let _ = db.exec("CREATE INDEX idx_b_wr_sec ON b_wr_sec(k1, k2);")?;
+        let _ =
+            db.exec("CREATE INDEX idx_b_coll ON b_coll(tnc COLLATE NOCASE, trt COLLATE RTRIM);")?;
+        // 2-col non-unique secondary index probe (eq_count == 2, unique_single == false)
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o JOIN b_sec b ON o.k1 = b.k1 AND o.k2 = b.k2 ORDER BY o.id, b.val;",
+            1,
+            2,
+            false,
+            "1\t60\n1\t9999\n2\t120\n",
+        )?;
+        // 3-col secondary index probe (eq_count == 3, unique_single == false)
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o JOIN b_sec b ON o.k1 = b.k1 AND o.k2 = b.k2 AND o.k3 = b.k3 ORDER BY o.id, b.val;",
+            1,
+            3,
+            false,
+            "1\t60\n1\t9999\n2\t120\n",
+        )?;
+        // 2-col UNIQUE secondary index probe (eq_count == 2, unique_single == true)
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o JOIN b_uq b ON o.k1 = b.k1 AND o.k2 = b.k2 ORDER BY o.id;",
+            1,
+            2,
+            true,
+            "1\t60\n2\t120\n",
+        )?;
+        // 2-col mixed DESC/ASC secondary index probe
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o JOIN b_desc b ON o.k1 = b.k1 AND o.k2 = b.k2 ORDER BY o.id;",
+            1,
+            2,
+            false,
+            "1\t60\n2\t120\n",
+        )?;
+        // 2-col WITHOUT ROWID clustered PK probe (eq_count == 2, unique_single == true)
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o JOIN b_wr b ON o.k1 = b.k1 AND o.k2 = b.k2 ORDER BY o.id;",
+            1,
+            2,
+            true,
+            "1\t60\n2\t120\n",
+        )?;
+        // 2-col WITHOUT ROWID secondary index probe (eq_count == 2)
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o JOIN b_wr_sec b ON o.k1 = b.k1 AND o.k2 = b.k2 ORDER BY o.id;",
+            1,
+            2,
+            false,
+            "1\t60\n2\t120\n",
+        )?;
+        // 2-col collated (NOCASE, RTRIM) composite index probe
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o JOIN b_coll b ON o.tnc = b.tnc AND o.trt = b.trt ORDER BY o.id, b.val;",
+            1,
+            2,
+            false,
+            "1\t16\n1\t76\n1\t136\n1\t196\n2\t17\n2\t77\n2\t137\n2\t197\n",
+        )?;
+        // LEFT JOIN over composite UNIQUE index preserves NULL-extended rows
+        mc_check_cached_probe(
+            db,
+            "SELECT o.id, b.val FROM o LEFT JOIN b_uq b ON o.k1 = b.k1 AND o.k2 = b.k2 ORDER BY o.id;",
+            1,
+            2,
+            true,
+            "1\t60\n2\t120\n3\tNULL\n4\tNULL\n5\tNULL\n",
+        )?;
+        // Parameterized prepared statement cache reuse with composite ProbeIndex
+        let mut st = db.prepare(
+            "SELECT o.id, b.val FROM o JOIN b_wr b ON o.k1 = b.k1 AND o.k2 = b.k2 WHERE o.id = ?;",
+        )?;
+        let p1: Vec<OwnedVal> = vec![OwnedVal::Int(1)];
+        let p2: Vec<OwnedVal> = vec![OwnedVal::Int(2)];
+        let p3: Vec<OwnedVal> = vec![OwnedVal::Int(3)];
+        let r = 'try_4: {
+            assert_eq!(
+                &*(match mc_stmt_rows(db, &mut st, &p1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_4 Err(e),
+                }),
+                "1\t60\n"
+            );
+            assert!(matches!(mc_probe_eq_and_unique(&st, 1), Some((2, true))));
+            assert_eq!(
+                &*(match mc_stmt_rows(db, &mut st, &p2) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_4 Err(e),
+                }),
+                "2\t120\n"
+            );
+            assert_eq!(
+                &*(match mc_stmt_rows(db, &mut st, &p3) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_4 Err(e),
+                }),
+                ""
+            );
+            Ok(())
+        };
+        checked_finish(st, db)?;
+        if let Err(e) = r {
+            return Err(e.into());
+        };
+        Ok(())
+    }
+}
+
+#[test]
+fn multicol_join_sqlite_parity_for_nulls_left_join_using_affinities_collations_duplicates_residuals()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let db = Database::open_writer("/mc_sem.db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE a(k1 INT, k2 INT, k3 TEXT, val INT);")?;
+        let _ = db.exec("CREATE TABLE b(k1 INT, k2 INT, k3 TEXT, val INT);")?;
+        let _ = db.exec("INSERT INTO a VALUES (1,10,'x',100),(1,20,'y',200),(1,NULL,'z',300),(NULL,10,'w',400),(NULL,NULL,NULL,500),(2,10,'x',600),(1,10,'x',700);")?;
+        let _ = db.exec("INSERT INTO b VALUES (1,10,'x',1),(1,10,'q',2),(1,20,'y',3),(1,NULL,'z',4),(NULL,10,'w',5),(NULL,NULL,NULL,6),(2,20,'x',7),(1,10,'x',8);")?;
+        // Reversed operand order, WHERE-only equi-join, USING(k1, k2)
+        let want_inner = "1\t10\t100\t1\n1\t10\t100\t2\n1\t10\t100\t8\n1\t10\t700\t1\n1\t10\t700\t2\n1\t10\t700\t8\n1\t20\t200\t3\n".to_string();
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.k1, a.k2, a.val, b.val FROM a JOIN b ON b.k2 = a.k2 AND a.k1 = b.k1 ORDER BY 1,2,3,4;"
+            )?,
+            &*want_inner
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.k1, a.k2, a.val, b.val FROM a, b WHERE a.k1 = b.k1 AND a.k2 = b.k2 ORDER BY 1,2,3,4;"
+            )?,
+            &*want_inner
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT k1, k2, a.val, b.val FROM a JOIN b USING (k1, k2) ORDER BY 1,2,3,4;"
+            )?,
+            &*want_inner
+        );
+        // Duplicate identical predicate and expression + equi predicate
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.k1, a.k2, a.val, b.val FROM a JOIN b ON a.k1 = b.k1 AND a.k1 = b.k1 AND a.k2 = b.k2 ORDER BY 1,2,3,4;"
+            )?,
+            &*want_inner
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.k1, a.k2, a.val, b.val FROM a JOIN b ON a.k1 + 0 = b.k1 AND a.k2 = b.k2 ORDER BY 1,2,3,4;"
+            )?,
+            &*want_inner
+        );
+        // LEFT JOIN: unmatched rows + NULL keys + ON residual vs WHERE anti-join
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.val, b.val FROM a LEFT JOIN b ON a.k1 = b.k1 AND a.k2 = b.k2 ORDER BY 1, 2;"
+            )?,
+            "100\t1\n100\t2\n100\t8\n200\t3\n300\tNULL\n400\tNULL\n500\tNULL\n600\tNULL\n700\t1\n700\t2\n700\t8\n"
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.val, b.val FROM a LEFT JOIN b ON a.k1 = b.k1 AND a.k2 = b.k2 AND b.val > 2 ORDER BY 1, 2;"
+            )?,
+            "100\t8\n200\t3\n300\tNULL\n400\tNULL\n500\tNULL\n600\tNULL\n700\t8\n"
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.val FROM a LEFT JOIN b ON a.k1 = b.k1 AND a.k2 = b.k2 AND b.val > 2 WHERE b.val IS NULL ORDER BY 1;"
+            )?,
+            "300\n400\n500\n600\n"
+        );
+        // Multi-residual ON (partial strip fallback keeps exact 3VL)
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.val, b.val FROM a LEFT JOIN b ON a.k1 = b.k1 AND a.val < 500 AND a.k2 = b.k2 AND b.val < 8 ORDER BY 1, 2;"
+            )?,
+            "100\t1\n100\t2\n200\t3\n300\tNULL\n400\tNULL\n500\tNULL\n600\tNULL\n700\tNULL\n"
+        );
+        // `=` + `IS` preserves NULL IS NULL semantics
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.val, b.val FROM a JOIN b ON a.k1 = b.k1 AND a.k2 IS b.k2 ORDER BY 1, 2;"
+            )?,
+            "100\t1\n100\t2\n100\t8\n200\t3\n300\t4\n700\t1\n700\t2\n700\t8\n"
+        );
+        // Prefix-free composite byte boundaries & cross-column predicates
+        let _ = db.exec("CREATE TABLE p1(s1 TEXT, s2 TEXT, x INT, y INT);")?;
+        let _ = db.exec("CREATE TABLE p2(s1 TEXT, s2 TEXT, x INT, y INT);")?;
+        let _ = db.exec(
+            "INSERT INTO p1 VALUES ('ab','c',1,1),('a','bc',1,2),('','abc',2,2),('abc','',2,1);",
+        )?;
+        let _ = db.exec(
+            "INSERT INTO p2 VALUES ('a','bc',1,1),('ab','c',1,2),('abc','',2,2),('','abc',2,1);",
+        )?;
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT p1.s1, p1.s2, p2.x, p2.y FROM p1 JOIN p2 ON p1.s1 = p2.s1 AND p1.s2 = p2.s2 ORDER BY 1, 2;"
+            )?,
+            "\tabc\t2\t1\na\tbc\t1\t1\nab\tc\t1\t2\nabc\t\t2\t2\n"
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT p1.x, p1.y, p2.x, p2.y FROM p1 JOIN p2 ON p1.x = p2.x AND p1.x = p2.y ORDER BY 1,2,3,4;"
+            )?,
+            "1\t1\t1\t1\n1\t2\t1\t1\n2\t1\t2\t2\n2\t2\t2\t2\n"
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT p1.x, p1.y, p2.x, p2.y FROM p1 JOIN p2 ON p1.x = p2.x AND p1.y = p2.x ORDER BY 1,2,3,4;"
+            )?,
+            "1\t1\t1\t1\n1\t1\t1\t2\n2\t2\t2\t1\n2\t2\t2\t2\n"
+        );
+        // Mixed affinities & collations (INT/REAL 1 == 1.0, 0 == -0.0; NONE '1' != 1; NOCASE + RTRIM)
+        let _ = db.exec("CREATE TABLE m1(ni INT, nr REAL, tnc TEXT COLLATE NOCASE, trt TEXT COLLATE RTRIM, na);")?;
+        let _ = db.exec("CREATE TABLE m2(ni INT, nr REAL, tnc TEXT COLLATE NOCASE, trt TEXT COLLATE RTRIM, na);")?;
+        let _ = db.exec("INSERT INTO m1 VALUES (1, 1.0, 'Abc', 'hi  ', 1), (0, -0.0, 'x', 'x   ', '1'), (2, 2.5, 'zz', 'z', 1.0);")?;
+        let _ = db.exec("INSERT INTO m2 VALUES (1, 1, 'abc', 'hi', 1.0), (0, 0.0, 'X', 'x', 1), (2, 2.5, 'ZZ', 'z ', '1');")?;
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT m1.ni, m2.ni FROM m1 JOIN m2 ON m1.ni = m2.nr AND m1.nr = m2.ni ORDER BY 1;"
+            )?,
+            "0\t0\n1\t1\n"
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT m1.ni, m2.ni FROM m1 JOIN m2 ON m1.tnc = m2.tnc AND m1.trt = m2.trt ORDER BY 1;"
+            )?,
+            "0\t0\n1\t1\n2\t2\n"
+        );
+        // NONE affinity: 1 == 1.0 matches, '1' != 1 does NOT match
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT m1.ni, m2.ni FROM m1 JOIN m2 ON m1.ni = m2.ni AND m1.na = m2.na ORDER BY 1;"
+            )?,
+            "1\t1\n"
+        );
+        // 3-table star join + plan_fixed mixed ON + WHERE keys
+        let _ = db.exec("CREATE TABLE s1(id INT, k1 INT); CREATE TABLE s2(id INT, k2 INT); CREATE TABLE s3(k1 INT, k2 INT, v INT);")?;
+        let _ = db.exec("INSERT INTO s1 VALUES (1,10),(2,20); INSERT INTO s2 VALUES (1,100),(2,200); INSERT INTO s3 VALUES (10,100,7),(20,200,9);")?;
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT s1.id, s3.v FROM s1 JOIN s2 ON s1.id = s2.id JOIN s3 ON s1.k1 = s3.k1 AND s2.k2 = s3.k2 ORDER BY 1;"
+            )?,
+            "1\t7\n2\t9\n"
+        );
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT a.val, b.val, s3.v FROM a JOIN b ON a.k1 = b.k1 LEFT JOIN s3 ON b.k1 = s3.k1 WHERE a.k2 = b.k2 ORDER BY 1, 2;"
+            )?,
+            "100\t1\tNULL\n100\t2\tNULL\n100\t8\tNULL\n200\t3\tNULL\n700\t1\tNULL\n700\t2\tNULL\n700\t8\tNULL\n"
+        );
+        // !all_safe left-to-right ON evaluation barrier
+        let _ = db.exec("CREATE TABLE ea(k1 INT, k2 INT); CREATE TABLE eb(k1 INT, k2 INT);")?;
+        let _ = db.exec("INSERT INTO ea VALUES (1, 10); INSERT INTO eb VALUES (1, 20);")?;
+        assert!(matches!(db.query("SELECT ea.k1 FROM ea JOIN eb ON ea.k1 = eb.k1 AND abs(-9223372036854775807 - (eb.k2 - 19)) > 0 AND ea.k2 = eb.k2;"), Err(Error::IntegerOverflow)));
+        assert_eq!(
+            &*mc_rows(
+                db,
+                "SELECT ea.k1 FROM ea JOIN eb ON ea.k1 = eb.k1 AND ea.k2 = eb.k2 AND abs(-9223372036854775807 - (eb.k2 - 19)) > 0;"
+            )?,
+            ""
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_sides() -> TestResult
+{
+    // 1. Direct build-side boundary check: one 4 KiB BLOB repeated across 4 join keys
+    //    encodes 4 * (9 + 4096) = 16,420 bytes (+ 112 map/run overhead = 16,532 bytes).
+    let big4k = vec![0xAB; 4096];
+    let mut rel = Relation {
+        cols: Vec::new(),
+        set_coll: Vec::new(),
+        in_coll: Vec::new(),
+        rows: Vec::new(),
+        pull: None,
+        rowids: Vec::new(),
+        storage: Vec::new(),
+        outer: None,
+        in_explicit: Vec::new(),
+        in_agg_ep: Vec::new(),
+        in_aff: Vec::new(),
+        col_kind: Vec::new(),
+        values_shape: ValuesShape::None,
+        values_merged_rows: Vec::new(),
+        values_later_coll: false,
+        is_multi_values: false,
+        is_compound: false,
+        row_errs: Vec::new(),
+        poison_errs: Vec::new(),
+        ordered: OrderRows {
+            vals: Vec::new(),
+            arena: Vec::new(),
+            slots: Vec::new(),
+            width: 0,
+            pos: 0,
+            end: 0,
+            retained: 0,
+        },
+        order_keys: Vec::new(),
+        order_wrapped_values: false,
+        fts_missing: Vec::new(),
+        retained: 0,
+        skipped: 0,
+    };
+    rel.rows.push(OutRow {
+        vals: vec![OwnedVal::Blob(big4k.clone())],
+        keys: Vec::new(),
+        ord: 0,
+        bytes: 0,
+        col0_json: false,
+    });
+    let mut ks: Vec<JoinKey> = Vec::new();
+    for i in 0u32..4 {
+        ks.push(JoinKey {
+            left: i,
+            right: 0,
+            coll: Collation::Binary,
+            mode: KeyCoercion::Direct,
+            matched: expr_id(0),
+            can_strip: true,
+        });
+    }
+    let mut ret_tight: u64 = MAX_RETAINED - 10_000;
+    assert!(matches!(
+        build_lookup_rows_with_keys(&ks, &rel, &[], false, default_hash_key(), &mut ret_tight),
+        Err(Error::ResourceLimit)
+    ));
+    assert_eq!(ret_tight, MAX_RETAINED - 10_000);
+    let mut ret_short: u64 = MAX_RETAINED - 16_531;
+    assert!(matches!(
+        build_lookup_rows_with_keys(&ks, &rel, &[], false, default_hash_key(), &mut ret_short),
+        Err(Error::ResourceLimit)
+    ));
+    assert_eq!(ret_short, MAX_RETAINED - 16_531);
+    let mut ret_exact: u64 = MAX_RETAINED - 16_532;
+    let lk_exact =
+        build_lookup_rows_with_keys(&ks, &rel, &[], false, default_hash_key(), &mut ret_exact)?;
+    assert!(lk_exact.runs.len() == 1 && ret_exact == MAX_RETAINED);
+    // Duplicate row of an already-indexed 4-key BLOB needs only 16 extra bytes.
+    rel.rows.push(OutRow {
+        vals: vec![OwnedVal::Blob(big4k)],
+        keys: Vec::new(),
+        ord: 1,
+        bytes: 0,
+        col0_json: false,
+    });
+    let mut ret_dup: u64 = MAX_RETAINED - 16_548;
+    let lk_dup =
+        build_lookup_rows_with_keys(&ks, &rel, &[], false, default_hash_key(), &mut ret_dup)?;
+    assert!(lk_dup.runs.len() == 1 && lk_dup.runs[0].len() == 2 && ret_dup == MAX_RETAINED);
+    // 2. End-to-end SQL build-side, probe-side (hash Lookup), and composite ProbeIndex
+    //    enforcement when one 8 KiB BLOB is repeated across 4 join columns.
+    {
+        let _fs = MemRoot::new();
+        {
+            let db = Database::open_writer("/mc_budget.db", "")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ = db.exec("CREATE TABLE ba(id INTEGER PRIMARY KEY, big BLOB, c1 BLOB, c2 BLOB, c3 BLOB, c4 BLOB);")?;
+            let _ = db.exec("CREATE TABLE bb(id INTEGER PRIMARY KEY, big BLOB, c1 BLOB, c2 BLOB, c3 BLOB, c4 BLOB);")?;
+            let _ = db.exec(
+                "CREATE TABLE bidx(id INTEGER PRIMARY KEY, c1 BLOB, c2 BLOB, c3 BLOB, c4 BLOB);",
+            )?;
+            // 5 outer rows each carrying an 8 KiB BLOB prove repeated rows reuse
+            // `key_peak` without cumulative overcharging (5 * 32,804 = 164,020 bytes
+            // total probed, succeeding at exact 1-row peak headroom).
+            let _ = db.exec("INSERT INTO ba VALUES (1, zeroblob(8192), X'01', X'01', X'01', X'01'), (2, zeroblob(8192), X'01', X'01', X'01', X'01'), (3, zeroblob(8192), X'01', X'01', X'01', X'01'), (4, zeroblob(8192), X'01', X'01', X'01', X'01'), (5, zeroblob(8192), X'01', X'01', X'01', X'01');")?;
+            let _ =
+                db.exec("INSERT INTO bb VALUES (1, zeroblob(8192), X'01', X'01', X'01', X'01');")?;
+            let _ = db.exec("BEGIN;")?;
+            for x in 0i64..80 {
+                let _ = db.exec(&format!(
+                    "INSERT INTO bidx VALUES ({x}, X'01', X'01', X'01', X'01');"
+                ))?;
+            }
+            let _ = db.exec("COMMIT;")?;
+            let _ = db.exec("CREATE INDEX idx_bidx4 ON bidx(c1, c2, c3, c4);")?;
+            // Normal multi-column BLOB joins succeed within budget.
+            assert_eq!(
+                &*mc_rows(
+                    db,
+                    "SELECT ba.id, bb.id FROM ba JOIN bb ON ba.big = bb.big AND ba.c1 = bb.c1 ORDER BY ba.id;"
+                )?,
+                "1\t1\n2\t1\n3\t1\n4\t1\n5\t1\n"
+            );
+            assert_eq!(
+                &*mc_rows(
+                    db,
+                    "SELECT ba.id, bb.id FROM ba LEFT JOIN bb ON ba.big = bb.c1 AND ba.big = bb.c2 AND ba.big = bb.c3 AND ba.big = bb.c4 WHERE ba.id = 1;"
+                )?,
+                "1\tNULL\n"
+            );
+        }
+        // Numeric TEXT preflight & bounded parsing: huge leading-zero integer/float
+        // strings never exceed 9 bytes once parsed and fail before parsing when cap < 9.
+        let nk = JoinKey {
+            left: 0,
+            right: 0,
+            coll: Collation::Binary,
+            mode: KeyCoercion::Number,
+            matched: expr_id(0),
+            can_strip: true,
+        };
+        let mut zero_int = vec![b'0'; 4096];
+        zero_int.push(b'4');
+        zero_int.push(b'2');
+        let zi_buf = Buf {
+            row: &zero_int,
+            lits: b"",
+            agg: b"",
+        };
+        let zi_val = Val::Text {
+            off: 0,
+            len: zero_int.len() as u64 as u32,
+        };
+        let mut kb = Bytes::new();
+        let mut scratch = Bytes::new();
+        assert!(matches!(
+            append_join_bytes_capped(nk, zi_val, zi_buf, 8, &mut scratch, &mut kb),
+            Err(Error::ResourceLimit)
+        ));
+        assert_eq!(kb.len() as u64, 0);
+        append_join_bytes_capped(nk, zi_val, zi_buf, 9, &mut scratch, &mut kb)?;
+        assert_eq!(kb.len() as u64, 9);
+        let mut want_int = Bytes::new();
+        push_key(
+            Val::Int(42),
+            Buf {
+                row: b"",
+                lits: b"",
+                agg: b"",
+            },
+            &mut want_int,
+        );
+        assert!(&kb == &want_int);
+        // Leading zeros + trailing zeros float parses to exact 1.5 in 9 bytes.
+        let mut zero_flt = vec![b'0'; 2048];
+        zero_flt.push(b'1');
+        zero_flt.push(b'.');
+        zero_flt.push(b'5');
+        for _ in 0u64..2048 {
+            zero_flt.push(b'0');
+        }
+        let zf_buf = Buf {
+            row: &zero_flt,
+            lits: b"",
+            agg: b"",
+        };
+        let zf_val = Val::Text {
+            off: 0,
+            len: zero_flt.len() as u64 as u32,
+        };
+        kb.clear();
+        assert!(matches!(
+            append_join_bytes_capped(nk, zf_val, zf_buf, 8, &mut scratch, &mut kb),
+            Err(Error::ResourceLimit)
+        ));
+        append_join_bytes_capped(nk, zf_val, zf_buf, 9, &mut scratch, &mut kb)?;
+        assert_eq!(kb.len() as u64, 9);
+        let mut want_flt = Bytes::new();
+        push_key(
+            Val::Real(1.5),
+            Buf {
+                row: b"",
+                lits: b"",
+                agg: b"",
+            },
+            &mut want_flt,
+        );
+        assert!(&kb == &want_flt);
+        // Subnormal midpoint + sticky digit past 768 digits (2^-1075 + 10^-2076 -> 2^-1074 = 5e-324).
+        let mut sub_str: Vec<u8> = Vec::new();
+        sub_str.extend_from_slice(b"2.4703282292062327208828439643411068618252990130716238221279284125033775363510437593264991818081799618989828234772285886546332835517796989819938739800539093906315035659515570226392290858392449105184435931802849936536152500319370457678249219365623669863658480757001585769269903706311928279558551332927834338409351978015531246597263579574622766465272827220056374006485499977096599470454020828166226237857393450736339007967761930577506740176324673600968951340535537458516661134223766678604162159680461914467291840300530057530849048765391711386591646239524912623653881879636239373280423891018672348497668235089863388587925628302755995657524455507255189313690836254779186948667994968324049705821028513185451396213837722826145437693412532098591327667236328125");
+        for _ in 0u64..1000 {
+            sub_str.push(b'0');
+        }
+        sub_str.push(b'1');
+        sub_str.extend_from_slice(b"e-324");
+        let sub_buf = Buf {
+            row: &sub_str,
+            lits: b"",
+            agg: b"",
+        };
+        let sub_val = Val::Text {
+            off: 0,
+            len: sub_str.len() as u64 as u32,
+        };
+        kb.clear();
+        append_join_bytes_capped(nk, sub_val, sub_buf, 9, &mut scratch, &mut kb)?;
+        let mut want_sub = Bytes::new();
+        push_key(
+            Val::Real(f64::from_bits(1)),
+            Buf {
+                row: b"",
+                lits: b"",
+                agg: b"",
+            },
+            &mut want_sub,
+        );
+        assert!(&kb == &want_sub);
+        let non_num = vec![b'x'; 4096];
+        let nn_buf = Buf {
+            row: &non_num,
+            lits: b"",
+            agg: b"",
+        };
+        let nn_val = Val::Text {
+            off: 0,
+            len: non_num.len() as u64 as u32,
+        };
+        kb.clear();
+        assert!(matches!(
+            append_join_bytes_capped(nk, nn_val, nn_buf, 4096 + 8, &mut scratch, &mut kb),
+            Err(Error::ResourceLimit)
+        ));
+        assert_eq!(kb.len() as u64, 0);
+        append_join_bytes_capped(nk, nn_val, nn_buf, 4096 + 9, &mut scratch, &mut kb)?;
+        assert_eq!(kb.len() as u64, 4096 + 9);
+        let p = Pager::open("/mc_budget.db")?;
+        let mut p_scope = Scoped::new(p, Pager::close);
+        let p = &mut *p_scope;
+        let s = load_schema(p)?;
+        // Build-side rejection: bb.big (8 KiB) repeated 4x = 32,804 key bytes > 20,000 headroom.
+        let sql_build = "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.c1 = bb.big AND ba.c2 = bb.big AND ba.c3 = bb.big AND ba.c4 = bb.big".to_string();
+        let mut env_b = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - 20_000,
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut qb = parse_select(&sql_build)?;
+        let mut rb = relation();
+        let mut ob = Output::memory();
+        assert!(matches!(
+            run_query(
+                p,
+                &mut qb,
+                &s,
+                &mut env_b,
+                Run {
+                    destination: Destination::Tsv,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rb,
+                &mut ob
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(env_b.retained == MAX_RETAINED - 20_000 && env_b.tables.is_empty());
+        // Probe-side hash Lookup exact 1-byte boundary + multi-row peak reuse:
+        // bb packed materialization = 80 + 4 * (32 + 1) = 212 bytes;
+        // Lookup build = 4 * (9 + 1) + 112 = 152 bytes;
+        // 1 outer probe key = 4 * (9 + 8192) = 32,804 bytes; total = 33,168 bytes.
+        let sql_probe = "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.big = bb.c1 AND ba.big = bb.c2 AND ba.big = bb.c3 AND ba.big = bb.c4".to_string();
+        let probe_exact: u64 = 212 + 152 + 32_804;
+        let mut env_p = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - (probe_exact - 1),
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut qp = parse_select(&sql_probe)?;
+        let mut rp = relation();
+        let mut op = Output::memory();
+        assert!(matches!(
+            run_query(
+                p,
+                &mut qp,
+                &s,
+                &mut env_p,
+                Run {
+                    destination: Destination::Tsv,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rp,
+                &mut op
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(env_p.retained == MAX_RETAINED - (probe_exact - 1) && env_p.tables.is_empty());
+        // Exact 1-row peak budget succeeds across all 5 outer rows (no cumulative overcharge).
+        let mut env_ok = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - probe_exact,
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut qok = parse_select(&sql_probe)?;
+        let mut rok = relation();
+        let mut ook = Output::memory();
+        let _ = run_query(
+            p,
+            &mut qok,
+            &s,
+            &mut env_ok,
+            Run {
+                destination: Destination::Tsv,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rok,
+            &mut ook,
+        )?;
+        assert!(
+            env_ok.retained == MAX_RETAINED - probe_exact
+                && bytes_to_str(&ook.buf).unwrap_or_default() == ""
+        );
+        // Probe-side composite ProbeIndex exact 1-byte boundary + multi-row peak reuse:
+        // neither table is materialized; 1 outer probe key = 4 * 8192 = 32,768 bytes.
+        let sql_idx = "SELECT ba.id FROM ba JOIN bidx ON ba.big = bidx.c1 AND ba.big = bidx.c2 AND ba.big = bidx.c3 AND ba.big = bidx.c4".to_string();
+        let idx_exact: u64 = 32_768;
+        let mut env_i = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - (idx_exact - 1),
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut qi = parse_select(&sql_idx)?;
+        let mut ri = relation();
+        let mut oi = Output::memory();
+        assert!(matches!(
+            run_query(
+                p,
+                &mut qi,
+                &s,
+                &mut env_i,
+                Run {
+                    destination: Destination::Tsv,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut ri,
+                &mut oi
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(env_i.retained == MAX_RETAINED - (idx_exact - 1) && env_i.tables.is_empty());
+        // Exact 1-row peak budget succeeds across all 5 outer rows (no cumulative overcharge).
+        let mut env_iok = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - idx_exact,
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut qiok = parse_select(&sql_idx)?;
+        let mut riok = relation();
+        let mut oiok = Output::memory();
+        let _ = run_query(
+            p,
+            &mut qiok,
+            &s,
+            &mut env_iok,
+            Run {
+                destination: Destination::Tsv,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut riok,
+            &mut oiok,
+        )?;
+        assert!(
+            env_iok.retained == MAX_RETAINED - idx_exact
+                && bytes_to_str(&oiok.buf).unwrap_or_default() == ""
+        );
+        // NULL pre-scan: when a later join key is NULL, neither .Probe nor .ProbeIndex
+        // copies or charges an earlier 8 KiB BLOB key (succeeds with 1 KiB / 64 B headroom).
+        let sql_null_hash =
+            "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.big = bb.c1 AND ba.c2 = bb.c2"
+                .to_string();
+        let sql_null_idx =
+            "SELECT ba.id FROM ba JOIN bidx ON ba.big = bidx.c1 AND ba.c2 = bidx.c2".to_string();
+        {
+            let db2 = Database::open_writer("/mc_null_prescan.db", "")?;
+            let mut db2_scope = Scoped::new(db2, Database::close);
+            let db2 = &mut *db2_scope;
+            let _ = db2.exec("CREATE TABLE ba(id INTEGER PRIMARY KEY, big BLOB, c2 BLOB);")?;
+            let _ = db2.exec("CREATE TABLE bb(id INTEGER PRIMARY KEY, c1 BLOB, c2 BLOB);")?;
+            let _ = db2.exec("CREATE TABLE bidx(id INTEGER PRIMARY KEY, c1 BLOB, c2 BLOB);")?;
+            let _ = db2.exec("INSERT INTO ba VALUES (1, zeroblob(8192), NULL);")?;
+            let _ = db2.exec("INSERT INTO bb VALUES (1, X'01', X'01');")?;
+            let _ = db2.exec("BEGIN;")?;
+            for x in 0i64..80 {
+                let _ = db2.exec(&format!("INSERT INTO bidx VALUES ({x}, X'01', X'01');"))?;
+            }
+            let _ = db2.exec("COMMIT;")?;
+            let _ = db2.exec("CREATE INDEX idx_bidx2 ON bidx(c1, c2);")?;
+        }
+        let p2 = Pager::open("/mc_null_prescan.db")?;
+        let mut p2_scope = Scoped::new(p2, Pager::close);
+        let p2 = &mut *p2_scope;
+        let s2 = load_schema(p2)?;
+        let mut env_nh = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - 1024,
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut qnh = parse_select(&sql_null_hash)?;
+        let mut rnh = relation();
+        let mut onh = Output::memory();
+        let _ = run_query(
+            p2,
+            &mut qnh,
+            &s2,
+            &mut env_nh,
+            Run {
+                destination: Destination::Tsv,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rnh,
+            &mut onh,
+        )?;
+        assert!(
+            env_nh.retained == MAX_RETAINED - 1024
+                && bytes_to_str(&onh.buf).unwrap_or_default() == ""
+        );
+        let mut env_ni = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - 64,
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut qni = parse_select(&sql_null_idx)?;
+        let mut rni = relation();
+        let mut oni = Output::memory();
+        let _ = run_query(
+            p2,
+            &mut qni,
+            &s2,
+            &mut env_ni,
+            Run {
+                destination: Destination::Tsv,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rni,
+            &mut oni,
+        )?;
+        assert!(
+            env_ni.retained == MAX_RETAINED - 64
+                && bytes_to_str(&oni.buf).unwrap_or_default() == ""
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn multi_column_join_late_nan_pre_scan_skips_key_1_allocation_and_budget() -> TestResult {
+    let k0 = JoinKey {
+        left: 0,
+        right: 0,
+        coll: Collation::Binary,
+        mode: KeyCoercion::Direct,
+        matched: expr_id(0),
+        can_strip: true,
+    };
+    let k1 = JoinKey {
+        left: 1,
+        right: 1,
+        coll: Collation::Binary,
+        mode: KeyCoercion::Direct,
+        matched: expr_id(1),
+        can_strip: true,
+    };
+    let ks: Vec<JoinKey> = vec![k0, k1];
+    let big8k = vec![0xAB; 8192];
+    // 1. Hash build (`owned_is_null`): 8 KiB BLOB in key 1 + NaN in key 2 skips row with 64 B headroom.
+    let mut rel = relation();
+    rel.rows.push(OutRow {
+        vals: vec![OwnedVal::Blob(big8k.clone()), OwnedVal::Real(f64::NAN)],
+        keys: Vec::new(),
+        ord: 0,
+        bytes: 0,
+        col0_json: false,
+    });
+    let mut ret_build: u64 = MAX_RETAINED - 64;
+    let lk =
+        build_lookup_rows_with_keys(&ks, &rel, &[], false, default_hash_key(), &mut ret_build)?;
+    assert!(lk.runs.is_empty() && ret_build == MAX_RETAINED - 64);
+    // 2. Hash probe (`.Probe` via `val_is_null`) & index probe (`.ProbeIndex` via `val_is_null`):
+    //    8 KiB BLOB in key 1 + NaN in key 2 skips key encoding/copying with only 64 B headroom.
+    {
+        let _fs = MemRoot::new();
+        {
+            let db = Database::open_writer("/mc_nan_prescan.db", "")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY);")?;
+        }
+        let p = Pager::open("/mc_nan_prescan.db")?;
+        let mut p_scope = Scoped::new(p, Pager::close);
+        let p = &mut *p_scope;
+        let schema = load_schema(p)?;
+        let mut q = parse_select("SELECT 1 FROM t")?;
+        let t = TableRef {
+            cols: &[],
+            rowid_alias: None,
+            root: 0,
+            without_rowid: false,
+            generated: None,
+        };
+        let env = Scope {
+            tables: vec![relation()],
+            retained: MAX_RETAINED - 64,
+            statements: 0,
+            params: &[],
+            hash_key: default_hash_key(),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let ids: Vec<u64> = vec![0];
+        let scans: Vec<SourceScan> = Vec::new();
+        let mut row_bytes = Bytes::with_capacity(8192);
+        row_bytes.extend_from_slice(&big8k);
+        let mut tuple = Tuple {
+            values: vec![Val::Blob { off: 0, len: 8192 }, Val::Real(f64::NAN)],
+            bytes: row_bytes,
+            key: Bytes::new(),
+            key_peak: 0,
+            steps: 0,
+            sql: SqlState {
+                changes: 0,
+                total_changes: 0,
+                last_insert_rowid: 0,
+                now_ns: 0,
+                now_set: false,
+                zone_offset_s: 0,
+                schema: false,
+            },
+            fast: false,
+            skip_filter: false,
+            tvf_guard_end: 0,
+            guard_skipped: false,
+            pending_inner_res: Residual::None,
+            memo_gen: 0,
+            usable: 0,
+            max_pg: 0,
+            reachable: 0,
+            direct_cols: Vec::new(),
+        };
+        let mut probes: Vec<ProbeState> = vec![empty_probe_state()];
+        let mut acc = accumulator_with_key(&q, false, default_hash_key());
+        let mut out = Output::memory();
+        let hash_step = StepPlan {
+            source: 0,
+            start: 0,
+            width: 0,
+            packed: false,
+            packed_locals: Vec::new(),
+            step: JoinStep::Probe(lk, Residual::None),
+            on_filters: Vec::new(),
+            post_filters: Vec::new(),
+        };
+        let steps: Vec<StepPlan> = vec![hash_step];
+        join_next(
+            p,
+            &mut q,
+            t,
+            &schema,
+            &env,
+            &ids,
+            &scans,
+            &steps,
+            0,
+            &mut tuple,
+            &mut probes,
+            &mut acc,
+            &mut out,
+        )?;
+        assert!(tuple.key.is_empty() && tuple.key_peak == 0 && acc.tvf_retained == 0);
+        let ik0 = IndexKey {
+            column: 0,
+            coll: Collation::Binary,
+            desc: false,
+        };
+        let ik1 = IndexKey {
+            column: 1,
+            coll: Collation::Binary,
+            desc: false,
+        };
+        let ip = IndexProbe {
+            keys: [k0, k1, k0, k0],
+            index_keys: [ik0, ik1, ik0, ik0],
+            probe_affs: [
+                Affinity::Blob,
+                Affinity::Blob,
+                Affinity::Blob,
+                Affinity::Blob,
+            ],
+            eq_count: 2,
+            table_idx: 0,
+            root: 0,
+            arity: 2,
+            tail: IndexTail::Rowid,
+            unique_single: false,
+            slots: Vec::new(),
+            primary: Vec::new(),
+        };
+        let matched = {
+            let bytes = tuple.bytes.len() as u64;
+            join_probe_index(
+                p,
+                &mut q,
+                t,
+                &schema,
+                &env,
+                &ids,
+                &scans,
+                &steps,
+                0,
+                &ip,
+                Residual::None,
+                bytes,
+                &mut tuple,
+                &mut probes,
+                &mut acc,
+                &mut out,
+            )
+        }?;
+        assert!(
+            !matched
+                && probes[0].key_buf.is_empty()
+                && probes[0].key_peak == 0
+                && acc.tvf_retained == 0
+        );
+        Ok(())
+    }
+}
