@@ -1,6 +1,7 @@
 //! Digests of files and standard input.
 use crate::sys;
-use blake3::hazmat::{self, ChainingValue, HasherExt, Mode};
+use heme_blake3::{self as blake3, CHUNK, Cv};
+use rayon::prelude::*;
 use sha2::Digest as _;
 use std::cell::RefCell;
 use std::ffi::{CString, c_int};
@@ -16,8 +17,13 @@ pub type Digest = [u8; 32];
 
 /// One read, and one BLAKE3 subtree: a power of two that fits the L2 cache.
 const TILE: usize = 256 * 1024;
+const TILE_CHUNKS: u64 = (TILE / CHUNK) as u64;
 /// Smallest file whose BLAKE3 tree is hashed in parallel.
-const PARALLEL_MIN: u64 = 2 * 1024 * 1024;
+const PARALLEL_MIN: u64 = 8 * TILE as u64;
+/// Tiles that are hashed before their chaining values are merged.
+const WAVE: u64 = 256;
+/// Half a pipe, so that the writer fills one half while the other one is hashed.
+const PIPE: usize = 32 * 1024;
 
 thread_local! {
     static BUF: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -30,31 +36,68 @@ fn with_buf<T>(f: impl FnOnce(&mut [u8]) -> T) -> T {
     })
 }
 
-enum State {
-    Blake3(Box<blake3::Hasher>),
-    Sha256(sha2::Sha256),
+fn digest_slice(d: &[u8], alg: Alg) -> Digest {
+    match alg {
+        Alg::Blake3 => blake3::hash(d),
+        Alg::Sha256 => sha2::Sha256::digest(d).into(),
+    }
 }
 
-impl State {
-    fn new(alg: Alg) -> State {
-        match alg {
-            Alg::Blake3 => State::Blake3(Box::new(blake3::Hasher::new())),
-            Alg::Sha256 => State::Sha256(sha2::Sha256::new()),
+/// The complete subtrees of an input from left to right, with their sizes in chunks. The last one
+/// waits, because the root is merged differently.
+#[derive(Default)]
+struct Tree {
+    done: Vec<(Cv, u64)>,
+    pending: Option<(Cv, u64)>,
+}
+
+impl Tree {
+    fn merge(&mut self, (mut cv, mut size): (Cv, u64), last: bool) {
+        while let Some((left, n)) = self.done.last()
+            && *n == size
+            && (!last || self.done.len() > 1)
+        {
+            cv = blake3::parent_cv(left, &cv);
+            size *= 2;
+            self.done.pop();
+        }
+        self.done.push((cv, size));
+    }
+    fn push(&mut self, cv: Cv, size: u64) {
+        if let Some(p) = self.pending.replace((cv, size)) {
+            self.merge(p, false);
         }
     }
-    fn update(&mut self, data: &[u8]) {
-        match self {
-            State::Blake3(h) => {
-                h.update(data);
+    /// Less than a tile at the end of the input. `counter` is the number of its first chunk.
+    fn push_tail(&mut self, mut d: &[u8], mut counter: u64) {
+        let whole = d.len() / CHUNK;
+        let mut size = TILE / CHUNK / 2;
+        while size > 0 {
+            if whole & size != 0 {
+                let (now, rest) = d.split_at(size * CHUNK);
+                self.push(blake3::subtree_cv(now, counter), size as u64);
+                counter += size as u64;
+                d = rest;
             }
-            State::Sha256(h) => h.update(data),
+            size /= 2;
+        }
+        if !d.is_empty() {
+            self.push(blake3::chunk_cv(d, counter), 1);
         }
     }
-    fn finish(self) -> Digest {
-        match self {
-            State::Blake3(h) => *h.finalize().as_bytes(),
-            State::Sha256(h) => h.finalize().into(),
+    /// The hash of an input of at least two subtrees.
+    fn finish(mut self) -> Digest {
+        if let Some(p) = self.pending.take() {
+            self.merge(p, true);
         }
+        let mut right = self.done.pop().map_or([0; 8], |(cv, _)| cv);
+        while self.done.len() > 1
+            && let Some((left, _)) = self.done.pop()
+        {
+            right = blake3::parent_cv(&left, &right);
+        }
+        let left = self.done.pop().map_or([0; 8], |(cv, _)| cv);
+        blake3::parent_root(&left, &right)
     }
 }
 
@@ -71,16 +114,49 @@ fn fill(fd: c_int, buf: &mut [u8], at: Option<u64>) -> Result<usize, i32> {
     Ok(n)
 }
 
+/// Hashes the rest of `fd` in order. `regular` files are read in whole tiles; a pipe is hashed as
+/// it arrives, so the writer and the hash overlap.
 fn stream(fd: c_int, alg: Alg, regular: bool) -> Result<Digest, i32> {
     with_buf(|buf| {
-        let mut h = State::new(alg);
+        let mut n = 0;
+        if regular {
+            n = fill(fd, buf, None)?;
+            if n < buf.len() {
+                return Ok(digest_slice(&buf[..n], alg));
+            }
+        }
+        if alg == Alg::Sha256 {
+            let step = if regular { TILE } else { PIPE };
+            let mut h = sha2::Sha256::new();
+            loop {
+                h.update(&buf[..n]);
+                n = sys::read(fd, &mut buf[..step], None)?;
+                if n == 0 {
+                    return Ok(h.finalize().into());
+                }
+            }
+        }
+        if regular {
+            // Two halves, because this may be the whole input.
+            let mut tree = Tree::default();
+            let half = TILE_CHUNKS / 2;
+            let (left, right) = buf.split_at(TILE / 2);
+            tree.push(blake3::subtree_cv(left, 0), half);
+            tree.push(blake3::subtree_cv(right, half), half);
+            let mut chunks = TILE_CHUNKS;
+            loop {
+                let n = fill(fd, buf, None)?;
+                if n < buf.len() {
+                    tree.push_tail(&buf[..n], chunks);
+                    return Ok(tree.finish());
+                }
+                tree.push(blake3::subtree_cv(buf, chunks), TILE_CHUNKS);
+                chunks += TILE_CHUNKS;
+            }
+        }
+        let mut h = blake3::Hasher::new();
         loop {
-            // A pipe is hashed as it arrives, so the writer and the hash overlap.
-            let n = if regular {
-                fill(fd, buf, None)?
-            } else {
-                sys::read(fd, buf, None)?
-            };
+            let n = sys::read(fd, buf, None)?;
             if n == 0 {
                 return Ok(h.finish());
             }
@@ -89,37 +165,55 @@ fn stream(fd: c_int, alg: Alg, regular: bool) -> Result<Digest, i32> {
     })
 }
 
-/// The chaining value of `len` bytes at `at`; `None` when they cannot all be read.
-fn subtree(fd: c_int, at: u64, len: u64) -> Option<ChainingValue> {
-    if len <= TILE as u64 {
-        return with_buf(|buf| {
-            let buf = &mut buf[..len as usize];
-            if fill(fd, buf, Some(at)).ok()? < buf.len() {
-                return None;
+/// Hashes `cvs.len()` tiles from tile `first` on. False when they cannot all be read.
+fn hash_tiles(fd: c_int, first: u64, cvs: &mut [Cv]) -> bool {
+    with_buf(|buf| {
+        (first..).zip(cvs).all(|(tile, cv)| {
+            let whole = fill(fd, buf, Some(tile * TILE as u64)) == Ok(buf.len());
+            if whole {
+                *cv = blake3::subtree_cv(buf, tile * TILE_CHUNKS);
             }
-            let mut h = blake3::Hasher::new();
-            h.set_input_offset(at).update(buf);
-            Some(h.finalize_non_root())
-        });
+            whole
+        })
+    })
+}
+
+/// Hashes a file of at least two tiles in parallel. `None` when it changed while it was read.
+fn blake3_parallel(fd: c_int, len: u64, wave: u64) -> Option<Digest> {
+    let tiles = len / TILE as u64;
+    if tiles < 2 || wave == 0 {
+        return None;
     }
-    let (l, r) = halves(fd, at, len)?;
-    Some(hazmat::merge_subtrees_non_root(&l, &r, Mode::Hash))
-}
-
-fn halves(fd: c_int, at: u64, len: u64) -> Option<(ChainingValue, ChainingValue)> {
-    let left = hazmat::left_subtree_len(len);
-    let (l, r) = rayon::join(
-        || subtree(fd, at, left),
-        || subtree(fd, at + left, len - left),
-    );
-    Some((l?, r?))
-}
-
-/// `None` when the file changed while it was read.
-fn blake3_parallel(fd: c_int, len: u64) -> Option<Digest> {
-    let (l, r) = halves(fd, 0, len)?;
-    let root = hazmat::merge_subtrees_root(&l, &r, Mode::Hash);
-    (sys::fstat(fd).ok()?.st_size as u64 == len).then(|| *root.as_bytes())
+    let workers = rayon::current_num_threads();
+    let mut cvs = vec![[0; 8]; tiles.min(wave) as usize];
+    let mut tree = Tree::default();
+    let mut done = 0;
+    while done < tiles {
+        cvs.truncate((tiles - done) as usize);
+        let share = cvs.len().div_ceil(workers);
+        let parts = cvs.par_chunks_mut(share).enumerate();
+        if !parts
+            .map(|(i, part)| hash_tiles(fd, done + (i * share) as u64, part))
+            .reduce(|| true, |a, b| a && b)
+        {
+            return None;
+        }
+        for cv in &cvs {
+            tree.push(*cv, TILE_CHUNKS);
+        }
+        done += cvs.len() as u64;
+    }
+    let at = tiles * TILE as u64;
+    let tail = (len - at) as usize;
+    with_buf(|buf| {
+        let tail = &mut buf[..tail];
+        if fill(fd, tail, Some(at)).ok()? < tail.len() || sys::fstat(fd).ok()?.st_size as u64 != len
+        {
+            return None;
+        }
+        tree.push_tail(tail, tiles * TILE_CHUNKS);
+        Some(tree.finish())
+    })
 }
 
 fn is_regular(st: &libc::stat) -> bool {
@@ -127,14 +221,17 @@ fn is_regular(st: &libc::stat) -> bool {
 }
 
 pub fn digest_fd(fd: c_int, alg: Alg) -> Result<Digest, i32> {
-    let st = sys::fstat(fd)?;
-    let regular = is_regular(&st);
+    digest_open(fd, &sys::fstat(fd)?, alg)
+}
+
+fn digest_open(fd: c_int, st: &libc::stat, alg: Alg) -> Result<Digest, i32> {
+    let regular = is_regular(st);
     let len = st.st_size.max(0) as u64;
     if regular
         && alg == Alg::Blake3
         && len >= PARALLEL_MIN
         && sys::seek(fd, 0, libc::SEEK_CUR) == 0
-        && let Some(d) = blake3_parallel(fd, len)
+        && let Some(d) = blake3_parallel(fd, len, WAVE)
     {
         // The next reader of a shared descriptor sees it consumed.
         sys::seek(fd, len as i64, libc::SEEK_SET);
@@ -167,6 +264,28 @@ pub fn digest_path(path: &[u8], alg: Alg) -> Result<Digest, i32> {
     digest_fd(open(path, 0)?.as_raw_fd(), alg)
 }
 
+/// Fewer files than this are not worth waking the workers for.
+const MANY: usize = 32;
+
+/// The digests of the regular files among `files`, in equal shares for the workers. `None` stands
+/// for everything else, and for all of a short list.
+pub fn digest_many<T: Sync>(
+    files: &[T],
+    of: impl Fn(&T) -> Option<(&[u8], Alg)> + Sync,
+) -> Vec<Option<Result<Digest, i32>>> {
+    let mut out = vec![None; files.len()];
+    if files.len() >= MANY {
+        let share = files.len().div_ceil(rayon::current_num_threads());
+        let parts = out.par_chunks_mut(share).zip(files.par_chunks(share));
+        parts.for_each(|(out, files)| {
+            for (o, f) in out.iter_mut().zip(files) {
+                *o = of(f).and_then(|(path, alg)| digest_if_regular(path, alg));
+            }
+        });
+    }
+    out
+}
+
 /// The digest when `path` is a regular file, which can be read in any order and never blocks.
 /// Descriptor paths share an offset with this process, so they are left to the caller too.
 pub fn digest_if_regular(path: &[u8], alg: Alg) -> Option<Result<Digest, i32>> {
@@ -184,11 +303,13 @@ pub fn digest_if_regular(path: &[u8], alg: Alg) -> Option<Result<Digest, i32>> {
     };
     match sys::fstat(fd.as_raw_fd()) {
         Ok(st) if !is_regular(&st) => None,
-        Ok(_) => Some(digest_fd(fd.as_raw_fd(), alg)),
+        Ok(st) => Some(digest_open(fd.as_raw_fd(), &st, alg)),
         Err(e) => Some(Err(e)),
     }
 }
 
+#[cfg(test)]
+pub mod bhash_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,25 +318,24 @@ mod tests {
     #[test]
     fn the_parallel_tree_matches_one_shot_hashing() {
         let data: Vec<u8> = (0..5 * TILE + 777).map(|i| (i * 7 / 3) as u8).collect();
-        let tile = TILE;
         for len in [
-            1025,
-            tile,
-            tile + 1,
-            2 * tile - 1,
-            2 * tile,
-            3 * tile + 1024,
-            4 * tile,
+            2 * TILE,
+            2 * TILE + 1,
+            3 * TILE + 1024,
+            4 * TILE,
+            5 * TILE - 1,
             data.len(),
         ] {
             let mut f = tempfile::tempfile().unwrap();
             f.write_all(&data[..len]).unwrap();
-            assert_eq!(
-                blake3_parallel(f.as_raw_fd(), len as u64),
-                Some(*blake3::hash(&data[..len]).as_bytes()),
-                "{len}"
-            );
-            assert_eq!(blake3_parallel(f.as_raw_fd(), len as u64 + 1), None);
+            for wave in [1, 2, 3, WAVE] {
+                assert_eq!(
+                    blake3_parallel(f.as_raw_fd(), len as u64, wave),
+                    Some(blake3::hash(&data[..len])),
+                    "{len}"
+                );
+            }
+            assert_eq!(blake3_parallel(f.as_raw_fd(), len as u64 + 1, WAVE), None);
         }
     }
 }

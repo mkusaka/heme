@@ -13,7 +13,7 @@ fn agrees(a: Lines, b: Lines, i: usize, j: usize) -> bool {
     if rem == 0 {
         return rem_a == 0 && rem_b == 0;
     }
-    if a.at(i) != b.at(j) {
+    if !a.same(i, b, j) {
         return false;
     }
     let want = rem.min(8);
@@ -58,14 +58,14 @@ fn resync(a: Lines, b: Lines, i: usize, j: usize, wide: bool) -> Option<(usize, 
     for d in WINDOW + 1..=1024.min(rem_a.max(rem_b)) {
         if d + CONFIRM <= rem_a
             && CONFIRM <= rem_b
-            && a.at(i + d) == b.at(j)
+            && a.same(i + d, b, j)
             && a.bytes(i + d, i + d + CONFIRM) == b.bytes(j, j + CONFIRM)
         {
             return Some((d, 0));
         }
         if d + CONFIRM <= rem_b
             && CONFIRM <= rem_a
-            && a.at(i) == b.at(j + d)
+            && a.same(i, b, j + d)
             && a.bytes(i, i + CONFIRM) == b.bytes(j + d, j + d + CONFIRM)
         {
             return Some((0, d));
@@ -85,10 +85,8 @@ pub(super) fn run(s: &mut Solver, a: Lines, b: Lines, head: usize, out: &mut Vec
     let (mut i, mut j) = (head, head);
     while i < ae && j < be {
         let from = i;
-        while i < ae && j < be && a.at(i) == b.at(j) {
-            i += 1;
-            j += 1;
-        }
+        i = sparse::snake(a, b, i, j);
+        j += i - from;
         if i > from {
             out.push(Edit::equal(from, j - (i - from), i - from));
             if i == ae || j == be {
@@ -181,12 +179,12 @@ fn slide_last(
     let e = out[last];
     let paired = last > checkpoint && out[last - 1].op == Op::Delete;
     let same = |i: usize, j: usize, shift: usize| match e.op {
-        Op::Delete => a.at(e.a + shift) == a.at(i),
-        Op::Insert if !paired => b.at(e.b + shift) == b.at(j),
+        Op::Delete => a.same(e.a + shift, a, i),
+        Op::Insert if !paired => b.same(e.b + shift, b, j),
         _ => false,
     };
     let mut shift = 0;
-    while *i < a.len() && *j < b.len() && a.at(*i) == b.at(*j) && same(*i, *j, shift) {
+    while *i < a.len() && *j < b.len() && a.same(*i, b, *j) && same(*i, *j, shift) {
         *i += 1;
         *j += 1;
         shift += 1;

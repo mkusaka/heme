@@ -1,19 +1,17 @@
 //! `hwc`: newline, word, character, byte and maximum line length counts.
 #![cfg_attr(not(test), no_main)]
 
-mod cli;
 mod count;
 mod input;
 mod simd;
 mod sys;
 mod width_table;
 
-use cli::{Opt, Shell, Stop};
-use count::{Counts, Encoding, Wants, Widths};
+use count::{Counts, Encoding, Wants};
+use heme_cli::{ROOT, Spec, UsageKind};
 use input::{Job, Size};
 use std::ffi::{c_char, c_int};
 
-const VERSION: &str = concat!("hwc ", env!("CARGO_PKG_VERSION"), "\n");
 const HELP: &str = "\
 usage: hwc [OPTION]... [FILE]...
 Print newline, word, character, byte and maximum line length counts.
@@ -28,13 +26,6 @@ With no FILE, or when FILE is `-` before `--`, read standard input.
 Pass `-- -` to read a literal file named `-`. The default is -l -w -c.
 Exits 0 on success, 1 on an invalid flag or an I/O error.
 ";
-const OPTS: &[Opt] = &[
-    Opt::flag(b'l', "lines"),
-    Opt::flag(b'w', "words"),
-    Opt::flag(b'c', "bytes"),
-    Opt::flag(b'm', "chars"),
-    Opt::flag(b'L', "max-line-length"),
-];
 
 /// Rows are collected up to this size when there are several inputs.
 const OUT_BUFFER: usize = 64 * 1024;
@@ -54,54 +45,98 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     }
 }
 
+fn spec() -> Spec {
+    let mut s = Spec::new("hwc", "").version(concat!("hwc ", env!("CARGO_PKG_VERSION")));
+    s.flag(ROOT, "lines", "l", "");
+    s.flag(ROOT, "words", "w", "");
+    s.flag(ROOT, "bytes", "c", "");
+    s.flag(ROOT, "chars", "m", "");
+    s.flag(ROOT, "max_line_length", "L", "");
+    s
+}
+
+struct Input<'a> {
+    path: &'a [u8],
+    stdin: bool,
+}
+
+struct Options<'a> {
+    wants: Wants,
+    inputs: Vec<Input<'a>>,
+}
+
+enum Fault {
+    Help,
+    /// The version or a completion script.
+    Print(String),
+    Usage,
+}
+
+/// The matcher only sees the options, so that a path can be any bytes.
+fn parse_args(args: &[Vec<u8>]) -> Result<Options<'_>, Fault> {
+    let spec = spec();
+    let (mut words, mut inputs) = (Vec::new(), Vec::new());
+    let (mut skip, mut literal) = (0, false);
+    for w in args {
+        let path = &w[..];
+        if literal {
+            inputs.push(Input { path, stdin: false });
+        } else if skip > 0 {
+            skip -= 1;
+            words.push(std::str::from_utf8(w).map_err(|_| Fault::Usage)?);
+        } else if path == b"--" {
+            literal = true;
+        } else if path.len() > 1 && path[0] == b'-' {
+            skip = spec.next_value_words(w);
+            words.push(std::str::from_utf8(w).map_err(|_| Fault::Usage)?);
+        } else {
+            let stdin = path == b"-";
+            inputs.push(Input { path, stdin });
+        }
+    }
+    let m = spec.matches(&words).map_err(|u| match u.kind {
+        UsageKind::Help(_) => Fault::Help,
+        UsageKind::Version | UsageKind::Completion(_) => Fault::Print(u.message),
+        UsageKind::Error(_) => Fault::Usage,
+    })?;
+    let wants = if m.hits.is_empty() {
+        Wants::STANDARD
+    } else {
+        Wants {
+            lines: m.has(ROOT, "lines"),
+            words: m.has(ROOT, "words"),
+            chars: m.has(ROOT, "chars"),
+            bytes: m.has(ROOT, "bytes"),
+            max_line: m.has(ROOT, "max_line_length"),
+        }
+    };
+    Ok(Options { wants, inputs })
+}
+
 /// The exit code, or the errno of a failed write to standard output.
 fn run(args: &[Vec<u8>]) -> Result<c_int, i32> {
     let print = |s: &str| sys::write_all(sys::STDOUT, s.as_bytes()).map(|()| 0);
-    let m = match cli::parse(OPTS, args, false) {
-        Ok(m) => m,
-        Err(Stop::Help) => return print(HELP),
-        Err(Stop::Version) => return print(VERSION),
-        Err(Stop::Completions(s)) => {
-            return print(match s {
-                Shell::Bash => include_str!("completions/hwc.bash"),
-                Shell::Zsh => include_str!("completions/hwc.zsh"),
-                Shell::Fish => include_str!("completions/hwc.fish"),
-            });
-        }
-        Err(Stop::Error(_)) => {
+    let mut o = match parse_args(args) {
+        Ok(o) => o,
+        Err(Fault::Help) => return print(HELP),
+        Err(Fault::Print(text)) => return print(&text),
+        Err(Fault::Usage) => {
             sys::warn(b"hwc: bad command line; try `hwc --help`\n");
             return Ok(1);
         }
     };
-    let mut wants = Wants {
-        lines: m.has("lines"),
-        words: m.has("words"),
-        chars: m.has("chars"),
-        bytes: m.has("bytes"),
-        max_line: m.has("max-line-length"),
-    };
-    if m.hits.is_empty() {
-        (wants.lines, wants.words, wants.bytes) = (true, true, true);
+    if o.inputs.is_empty() {
+        o.inputs.push(Input {
+            path: b"",
+            stdin: true,
+        });
     }
-    let mut inputs: Vec<(&[u8], bool)> = m
-        .operands
-        .iter()
-        .map(|o| (&o.text[..], o.text == b"-" && !o.literal))
-        .collect();
-    if inputs.is_empty() {
-        inputs.push((b"", true));
-    }
-    let widths = if wants.max_line {
-        Widths::new()
-    } else {
-        Widths::empty()
-    };
+    let wants = o.wants;
     count_all(
-        &inputs,
+        &o.inputs,
         &Job {
             wants,
             enc: encoding(),
-            widths: &widths,
         },
     )
 }
@@ -207,15 +242,15 @@ fn push_row(out: &mut Vec<u8>, w: &Wants, c: &Counts, width: usize, name: &[u8])
     out.push(b'\n');
 }
 
-fn count_all(inputs: &[(&[u8], bool)], job: &Job) -> Result<c_int, i32> {
+fn count_all(inputs: &[Input], job: &Job) -> Result<c_int, i32> {
     let wants = &job.wants;
     // GNU wc does not stat a lone input printed as a single column.
-    let width = if inputs.len() == 1 && columns(wants, &Counts::default()).count() == 1 {
+    let width = if inputs.len() == 1 && columns(wants, &Counts::new(job.enc)).count() == 1 {
         1
     } else {
         let sizes: Vec<Size> = inputs
             .iter()
-            .map(|&(path, stdin)| {
+            .map(|&Input { path, stdin }| {
                 if stdin {
                     input::stat_fd(0)
                 } else {
@@ -231,9 +266,9 @@ fn count_all(inputs: &[(&[u8], bool)], job: &Job) -> Result<c_int, i32> {
         r
     };
     let (mut out, mut buf) = (Vec::new(), Vec::new());
-    let mut total = Counts::default();
+    let mut total = Counts::new(job.enc);
     let mut code = 0;
-    for (i, &(path, stdin)) in inputs.iter().enumerate() {
+    for (i, &Input { path, stdin }) in inputs.iter().enumerate() {
         let got = if stdin {
             // Standard input may block, so show what is known first.
             flush(&mut out)?;
@@ -249,7 +284,7 @@ fn count_all(inputs: &[(&[u8], bool)], job: &Job) -> Result<c_int, i32> {
                 let shown = if stdin { b"<stdin>" } else { path };
                 sys::warn(&[b"hwc: ", shown, b": ", sys::message(e).as_bytes(), b"\n"].concat());
                 // An input that opened but cannot be read still gets a row.
-                (stdin || e == libc::EISDIR).then(Counts::default)
+                (stdin || e == libc::EISDIR).then(|| Counts::new(job.enc))
             }
         };
         if let Some(c) = row {
@@ -267,6 +302,8 @@ fn count_all(inputs: &[(&[u8], bool)], job: &Job) -> Result<c_int, i32> {
     Ok(code)
 }
 
+#[cfg(test)]
+mod bwc_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

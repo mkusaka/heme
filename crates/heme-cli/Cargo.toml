@@ -1,0 +1,19 @@
+[package]
+name = "heme-cli"
+description = "Command-line parsing, help, errors and completions, a Rust port of Blood's std/cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[lints]
+workspace = true

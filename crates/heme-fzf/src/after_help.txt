@@ -1,0 +1,6 @@
+Built-ins and shorthands:
+  +i                         compare with case (shorthand for --case-sensitive)
+      --completions <SHELL>  print shell completions (bash, zsh, or fish)
+
+Worker threads (-j/--threads) accept 1..=8 (default 8).
+Exit 0 on match, 1 on no match, 2 on a usage, input, or file error.

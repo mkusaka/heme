@@ -1,24 +1,30 @@
 //! `hdiff`: differences between files and directories, and unified patches.
 #![cfg_attr(not(test), no_main)]
 
-mod cli;
 mod columns;
 mod compare;
 mod content;
 mod files;
+mod fold;
+mod lines;
 mod options;
 mod patch;
 mod render;
+mod rows;
 mod script;
+mod simd;
 mod sys;
+
+#[cfg(test)]
+mod tests;
 
 use files::{Code, Failure, warn};
 use options::{Fault, Options};
 use patch::Refusal;
 use std::ffi::{c_char, c_int};
+use std::sync::LazyLock;
 
-const VERSION: &str = concat!("hdiff ", env!("CARGO_PKG_VERSION"), "\n");
-const HELP: &str = include_str!("help.txt");
+static HELP: LazyLock<String> = LazyLock::new(options::help);
 
 #[cfg_attr(not(test), unsafe(no_mangle))]
 extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
@@ -53,7 +59,7 @@ fn misuse(text: &str, name: &[u8], end: &str) -> Code {
 
 fn run(args: &[Vec<u8>]) -> Code {
     let usage = || {
-        sys::warn(format!("{HELP}\n").as_bytes());
+        sys::warn(format!("{}\n", *HELP).as_bytes());
         Ok(2)
     };
     let print = |s: &str| -> Code {
@@ -62,8 +68,8 @@ fn run(args: &[Vec<u8>]) -> Code {
     };
     let o = match options::parse(args) {
         Ok(o) => o,
-        Err(Fault::Help) => return print(HELP),
-        Err(Fault::Version) => return print(VERSION),
+        Err(Fault::Help) => return print(&HELP),
+        Err(Fault::Version(line)) => return print(&line),
         Err(Fault::Usage) => return usage(),
         Err(Fault::Bad(text)) => return misuse(&text, b"", ""),
         Err(Fault::TooManyLabels) => {

@@ -14,14 +14,15 @@ values by path, and edits and formats documents without losing comments.
 
 ## How htoml works
 
-- `parse.rs`: one recursive descent parser for everything, with tables in an arena. With `--check` it keeps the
-  keys but not the values. Text is borrowed from the input unless it holds escapes.
-- `lex.rs`: strings, numbers and dates, with all their error messages.
-- `cst.rs`: the lossless view, built only from documents that `parse.rs` accepted, so it cannot fail.
-- `edit/`: an edit is a list of replaced byte ranges. Edits run strictly in order, and the document is checked
-  again after each one.
-- `fmt.rs`: one printer for all documents.
-- `save.rs`: atomic replacement through a synced temporary file in the same directory.
+- `parse.rs` holds the entry points. `parse/flat.rs` and `parse/fast.rs` read runs of plain `key = value` lines and
+  write JSON straight from the source. `parse/document.rs`, `value.rs` and `tree.rs` are the exact parser, which owns
+  all error messages.
+- `lex.rs` and `text.rs`: strings, numbers and dates. Vectors find the end of a string or a key.
+- `cst.rs`: the lossless view, built only from documents that the parser accepted, so it cannot fail.
+- `edit/`: several edits are collected into one pass of splices (`batch.rs`). A change of one existing key only looks
+  for its entry (`target.rs`).
+- `fmt.rs` and `fmt/stream.rs`: one printer that writes while it reads.
+- Files are mapped. `save.rs` replaces a file through a synced temporary file in the same directory.
 
 ## Behavior worth knowing (same as btoml)
 
@@ -38,11 +39,63 @@ values by path, and edits and formats documents without losing comments.
 
 - Shell completion functions are called `_htoml_complete`. The runner rewrites the name before comparing.
 - Temporary files are called `.NAME.heme-tmp-PID-N`.
-- There are no single-purpose fast paths, so htoml uses more CPU time and memory than btoml on large files.
+
+## Port map
+
+| Blood | Heme | State | Reason |
+|---|---|---|---|
+| `toml/parse/*.blood`: strings and scalars | `lex.rs`, `text.rs`, `parse/value.rs` | same | |
+| `toml/parse/*.blood`: `value/fast`, `core/flat`, `core/document` | `parse/fast.rs`, `flat.rs`, `document.rs` | same | |
+| `toml/parse/*.blood`: tree | `parse/tree.rs` | same | |
+| `toml/json.blood` | `json.rs` | same, except below | |
+| `toml/json.blood`: `JsonCursor` | one buffer | replaced | The output is written when it is complete |
+| `toml/cst.blood` | `cst.rs` | same | |
+| `toml/fmt.blood` | `fmt.rs`, `fmt/stream.rs` | same | |
+| `toml/edit.blood`, `edit/*.blood` | `edit/*.rs` | same | |
+| `btoml/main.blood` | `options.rs`, `main.rs`, `save.rs` | same | |
+| `std/cli` | [`heme-cli`](heme-cli.md) | same | |
+
+## Test map
+
+114 of Blood's 116 tests are ported, one for one, in `src/tests/`. Generated documents use eight seeds, as
+`blood test` does, but not Blood's random numbers.
+
+| Blood test file | Tests | Rust file | Ported | No counterpart |
+|---|---|---|---|---|
+| `apps/btoml/btoml_tests.blood` | 35 | `tests/btoml.rs` (28), `args.rs` (7) | 35 | |
+| `apps/btoml/cli_path_fidelity_tests.blood` | 2 | `tests/cli_path_fidelity.rs` | 2 | |
+| `pkg/toml/toml_tests.blood` | 34 | `tests/toml.rs` | 34 | |
+| `pkg/toml/edit_fmt_tests.blood` | 28 | `tests/edit_fmt.rs` | 28 | |
+| `pkg/toml/rules_tests.blood` | 15 | `tests/rules.rs`, `model.rs` | 15 | |
+| `pkg/toml/cst_path_tests.blood` | 2 | | 0 | 2 |
+| Total | 116 | | 114 | 2 |
+
+`tests/world.rs` holds standard streams in memory and changes files behind the back of a run.
+
+No counterpart:
+
+- parse_path reports the byte offset and column of a negative bracket index: `parse_path` is library API that `btoml`
+  does not call. Paths are read by `parse_segments` (`path::parse`), which accepts negative indices.
+- find_aot_count_with_tail bounds probe steps: it damages the slots of a hash table written by hand. `cst.rs` uses
+  `HashMap`.
+
+Parts of ported tests that are left out or differ:
+
+- `JsonCursor.fill` stops at a number of bytes. htoml writes one buffer, so the test of long strings and the generated
+  documents check the whole output only.
+- In "btoml --check accepts multiple files" and "btoml raw argv preserves non-UTF-8 operand", the parsed options are
+  left to the parser. The runs are ported.
+- An indent above 64 is refused by the options and not by the printer, so that part of the test runs the command, and
+  `indent_cols` has no counterpart.
+- The getters of `Value` (`get_str` and others) are library API. They are in `tests/mod.rs`, for the tests that read
+  values with them.
+- An argument cannot hold a zero byte. That case calls the function behind `-i`.
+- Names that are not UTF-8 are only created on Linux, as in Blood. These parts have not been run.
 
 ## Verification
 
 - Conformance: `heme-conformance htoml`. bconform has no suite for btoml.
+- Unit tests: see the test map.
 - 24,000 random documents (LF, CRLF, mixed, damaged and not UTF-8) with random paths, edits and format options
   gave the same output, message and exit code as `btoml`, as did 6,000 random command lines, files included.
 - `tests/process.rs`: in-place edits, links, permissions, FIFOs and stdout errors.

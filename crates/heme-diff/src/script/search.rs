@@ -1,10 +1,10 @@
 //! Finds which ids of both sides match: unique lines as anchors, then rare lines, then Myers'
 //! bidirectional search in linear space. Unmatched ids become zero.
-use super::classes::Classes;
+use super::classes::Class;
 use super::{Mode, root_scale};
 
 /// The steps one comparison may still spend. A range left without budget is replaced whole.
-pub struct Work(u64);
+pub struct Work(pub u64);
 
 impl Work {
     pub fn new(unlimited: bool) -> Work {
@@ -14,12 +14,12 @@ impl Work {
 
 /// Lines `a0..a1` against `b0..b1`.
 #[derive(Clone, Copy)]
-struct Range {
-    a0: usize,
-    a1: usize,
-    b0: usize,
-    b1: usize,
-    mode: Mode,
+pub struct Range {
+    pub a0: usize,
+    pub a1: usize,
+    pub b0: usize,
+    pub b1: usize,
+    pub mode: Mode,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,13 +37,27 @@ const MAX_CHAIN: u32 = 64;
 
 #[derive(Default)]
 pub struct Search {
-    todo: Vec<Range>,
+    pub todo: Vec<Range>,
     forward: Vec<i32>,
     backward: Vec<i32>,
     // Histogram: per id the first occurrence (from 1) and the count, per line the next one.
     head: Vec<u32>,
     count: Vec<u32>,
     next: Vec<u32>,
+    /// The ids `head` and `count` were changed for.
+    touched: Vec<u32>,
+    /// Per id its only line in `a`, from 1.
+    place: Vec<u32>,
+    anchors: Vec<(usize, usize)>,
+    piles: Piles,
+}
+
+/// Buffers of [`longest_increasing`].
+#[derive(Default)]
+struct Piles {
+    tails: Vec<usize>,
+    values: Vec<usize>,
+    previous: Vec<usize>,
 }
 
 fn limit(mode: Mode, n: usize, m: usize) -> usize {
@@ -94,19 +108,32 @@ fn crossing(vf: &[i32], vb: &[i32], n: i64, m: i64, depth: i64, lo: i64, hi: i64
     let delta = n - m;
     let odd = delta % 2 != 0;
     let back = if odd { depth - 1 } else { depth };
-    let mut k = hi.min(delta + back);
+    let k = hi.min(delta + back);
     let first = lo.max(delta - back);
-    while k >= first {
-        let f = i64::from(vf[(depth + k) as usize / 2 + 1]);
-        let r = i64::from(vb[(back + delta - k) as usize / 2 + 1]);
+    if k < first {
+        return Split::Stop;
+    }
+    // The shared diagonals: ascending in the forward wave, descending in the backward one.
+    let steps = (k - first) as usize / 2 + 1;
+    let end = (depth + k) as usize / 2 + 2;
+    let start = (back + delta - k) as usize / 2 + 1;
+    let (vf, vb) = (&vf[end - steps..end], &vb[start..start + steps]);
+    if steps >= 32 {
+        // Most rows have no crossing, and this finds that out in vectors.
+        let furthest = vf.iter().fold(-1, |m, x| m.max(*x));
+        let nearest = vb.iter().fold(i32::MAX, |m, x| m.min(*x));
+        if furthest < nearest {
+            return Split::Stop;
+        }
+    }
+    for (t, (f, r)) in vf.iter().rev().zip(vb).enumerate() {
         if f >= r {
-            let x = if odd { f } else { r };
-            let y = x - k;
+            let x = i64::from(if odd { *f } else { *r });
+            let y = x - (k - 2 * t as i64);
             if (0..=n).contains(&x) && (0..=m).contains(&y) {
                 return Split::Meet(x as usize, y as usize);
             }
         }
-        k -= 2;
     }
     Split::Stop
 }
@@ -133,9 +160,15 @@ fn furthest(v: &[i32], n: i64, m: i64, d: i64, backward: bool) -> (i64, i64) {
 
 impl Search {
     /// Zeroes every id without a partner.
-    pub fn run(&mut self, c: &mut Classes, mode: Mode, work: &mut Work) {
-        let kinds = c.count_a.len() - 1;
-        let (a, b) = (&mut c.a, &mut c.b);
+    pub fn run(
+        &mut self,
+        a: &mut [u32],
+        b: &mut [u32],
+        classes: &[Class],
+        mode: Mode,
+        work: &mut Work,
+    ) {
+        let kinds = classes.len();
         let whole = Range {
             a0: 0,
             a1: a.len(),
@@ -145,16 +178,16 @@ impl Search {
         };
         self.todo.clear();
         if mode != Mode::Standard {
-            if in_order(a, b, &c.count_a, &c.count_b) {
+            if in_order(a, b, classes) {
                 return;
             }
             self.todo.push(whole);
-            return self.drain(a, b, false, work);
+            return self.drain(a, b, 0, work);
         }
         // When the average line is already frequent, rare lines split better paths.
         if kinds * MAX_CHAIN as usize <= a.len().min(b.len()) {
             self.todo.push(whole);
-            return self.drain(a, b, false, work);
+            return self.drain(a, b, 0, work);
         }
         let mut r = whole;
         trim(a, b, &mut r);
@@ -163,16 +196,13 @@ impl Search {
             b[r.b0..r.b1].fill(0);
             return;
         }
-        let anchors = if (r.a1 - r.a0) + (r.b1 - r.b0) >= 128 {
-            unique_anchors(a, b, &r, &c.count_a, &c.count_b)
-        } else {
-            Vec::new()
-        };
-        if anchors.is_empty() {
+        let many = (r.a1 - r.a0) + (r.b1 - r.b0) >= 128;
+        if !many || !self.unique_anchors(a, b, &r, classes) {
             self.todo.push(r);
         } else {
             let mut gap = r;
-            for (ai, bi) in anchors {
+            for k in 0..self.anchors.len() {
+                let (ai, bi) = self.anchors[k];
                 (gap.a1, gap.b1) = (ai, bi);
                 self.push_gap(a, b, gap);
                 (gap.a0, gap.b0) = (ai + 1, bi + 1);
@@ -180,7 +210,7 @@ impl Search {
             (gap.a1, gap.b1) = (r.a1, r.b1);
             self.push_gap(a, b, gap);
         }
-        self.drain(a, b, true, work);
+        self.drain(a, b, kinds, work);
     }
 
     /// Queues a range, or settles it when one side is empty.
@@ -193,14 +223,17 @@ impl Search {
         }
     }
 
-    fn drain(&mut self, a: &mut [u32], b: &mut [u32], rare: bool, work: &mut Work) {
+    /// Solves the queue. `kinds` is the number of ids, or 0 to search without rare lines.
+    pub fn drain(&mut self, a: &mut [u32], b: &mut [u32], kinds: usize, work: &mut Work) {
         while let Some(mut r) = self.todo.pop() {
             trim(a, b, &mut r);
             let (n, m) = (r.a1 - r.a0, r.b1 - r.b0);
             if n > 0 && m > 0 && work.0 > 0 {
-                if rare && r.mode == Mode::Standard && n > 64 && m > 64 {
+                if kinds > 0 && r.mode == Mode::Standard && n > 64 && m > 64 {
                     work.0 = work.0.saturating_sub((n + m) as u64);
-                    if let Some((ha, hb, len)) = self.histogram(&a[r.a0..r.a1], &b[r.b0..r.b1]) {
+                    if let Some((ha, hb, len)) =
+                        self.histogram(&a[r.a0..r.a1], &b[r.b0..r.b1], kinds)
+                    {
                         let (ha, hb) = (ha + r.a0, hb + r.b0);
                         let after = Range {
                             a0: ha + len,
@@ -252,61 +285,117 @@ impl Search {
     }
 
     /// The longest common run through one of the rarest lines: its start on both sides and length.
-    fn histogram(&mut self, a: &[u32], b: &[u32]) -> Option<(usize, usize, usize)> {
+    fn histogram(&mut self, a: &[u32], b: &[u32], kinds: usize) -> Option<(usize, usize, usize)> {
         let (n, m) = (a.len(), b.len());
-        let kinds = a.iter().chain(b).copied().max().unwrap_or(0) as usize + 1;
-        if self.head.len() < kinds {
-            self.head.resize(kinds, 0);
-            self.count.resize(kinds, 0);
+        if self.head.len() <= kinds {
+            self.head = vec![0; kinds + 1];
+            self.count = vec![0; kinds + 1];
         }
         if self.next.len() < n {
-            self.next.resize(n, 0);
+            self.next = vec![0; n];
         }
+        self.touched.clear();
+        let (head, count) = (&mut self.head[..], &mut self.count[..]);
+        let next = &mut self.next[..n];
+        // Ids that can still be anchors.
+        let mut candidates = 0;
         for (i, id) in a.iter().enumerate().rev() {
-            let id = *id as usize;
-            let c = self.count[id];
-            if c < MAX_CHAIN {
-                self.next[i] = self.head[id];
-                self.head[id] = i as u32 + 1;
+            let at = *id as usize;
+            let c = count[at];
+            if c == 0 {
+                self.touched.push(*id);
+                candidates += 1;
             }
-            self.count[id] = (c + 1).min(MAX_CHAIN + 1);
+            if c < MAX_CHAIN {
+                next[i] = head[at];
+                head[at] = i as u32 + 1;
+                count[at] = c + 1;
+            } else if c == MAX_CHAIN {
+                count[at] = MAX_CHAIN + 1;
+                candidates -= 1;
+            }
         }
         let base_skew = n.abs_diff(m);
         let mut best = (0, 0, 0);
         let mut best_count = MAX_CHAIN;
-        let mut j = 0;
+        let mut j = if candidates == 0 { m } else { 0 };
         while j < m {
             let id = b[j] as usize;
-            let c = self.count[id];
+            let c = count[id];
             if c == 0 || c > best_count {
                 j += 1;
                 continue;
             }
             let mut next_j = j + 1;
-            let mut cur = self.head[id];
+            let mut cur = head[id];
             while cur != 0 {
                 let ai = cur as usize - 1;
-                let before = a[..ai].iter().rev().zip(b[..j].iter().rev());
-                let back = before.take_while(|(x, y)| x == y).count();
-                let after = a[ai + 1..].iter().zip(&b[j + 1..]);
-                let ahead = after.take_while(|(x, y)| x == y).count();
-                let (la, lb, len) = (ai - back, j - back, back + 1 + ahead);
-                next_j = next_j.max(j + 1 + ahead);
+                let (mut la, mut lb) = (ai, j);
+                while la > 0 && lb > 0 && a[la - 1] == b[lb - 1] {
+                    la -= 1;
+                    lb -= 1;
+                }
+                let (mut ra, mut rb) = (ai + 1, j + 1);
+                while ra < n && rb < m && a[ra] == b[rb] {
+                    ra += 1;
+                    rb += 1;
+                }
+                let len = ra - la;
+                next_j = next_j.max(rb);
                 // An anchor far off the diagonal has to be long enough to pay for the detour.
-                let skew = la.abs_diff(lb) + (n - la - len).abs_diff(m - lb - len) - base_skew;
+                let skew = la.abs_diff(lb) + (n - ra).abs_diff(m - rb) - base_skew;
                 if len * 2 >= skew && (len > best.2 || len == best.2 && c < best_count) {
                     best = (la, lb, len);
                     best_count = c;
                 }
-                cur = self.next[ai];
+                cur = next[ai];
             }
             j = next_j;
         }
-        for id in a {
-            self.head[*id as usize] = 0;
-            self.count[*id as usize] = 0;
+        for id in &self.touched {
+            head[*id as usize] = 0;
+            count[*id as usize] = 0;
         }
         (best.2 > 0).then_some(best)
+    }
+
+    /// Collects the lines that occur once on each side, in an order both sides share. False when
+    /// they cover too little or would force the match far off the diagonal.
+    fn unique_anchors(&mut self, a: &[u32], b: &[u32], r: &Range, classes: &[Class]) -> bool {
+        let place = &mut self.place;
+        place.clear();
+        place.resize(classes.len() + 1, 0);
+        for (i, id) in (r.a0..).zip(&a[r.a0..r.a1]) {
+            let c = &classes[*id as usize - 1];
+            if c.indexed == 1 && c.probed == 1 {
+                place[*id as usize] = i as u32 + 1;
+            }
+        }
+        let anchors = &mut self.anchors;
+        anchors.clear();
+        let mut sorted = true;
+        for j in r.b0..r.b1 {
+            let p = place[b[j] as usize] as usize;
+            if p != 0 {
+                sorted &= anchors.last().is_none_or(|l: &(usize, usize)| l.0 < p - 1);
+                anchors.push((p - 1, j));
+            }
+        }
+        let (n, m) = (r.a1 - r.a0, r.b1 - r.b0);
+        let enough = |anchors: &[_]| anchors.len() >= 8 && anchors.len() * 64 >= n.min(m);
+        if !sorted && enough(anchors) {
+            longest_increasing(anchors, &mut self.piles);
+        }
+        if !enough(anchors) {
+            return false;
+        }
+        let (mut skew, mut pa, mut pb) = (0, r.a0, r.b0);
+        for (ai, bi) in anchors.iter().copied().chain([(r.a1, r.b1)]) {
+            skew += (ai - pa).abs_diff(bi - pb);
+            (pa, pb) = (ai + 1, bi + 1);
+        }
+        let base = n.abs_diff(m);
+        skew <= base || skew - base <= anchors.len() * 2
     }
 
     fn bisect(&mut self, a: &[u32], b: &[u32], mode: Mode, work: &mut Work) -> Split {
@@ -386,8 +475,13 @@ fn trim(a: &[u32], b: &[u32], r: &mut Range) {
 }
 
 /// When the shared lines come in the same order on both sides, matching all of them is best.
-fn in_order(a: &mut [u32], b: &mut [u32], count_a: &[u32], count_b: &[u32]) -> bool {
-    let shared = |id: &u32| *id != 0 && count_a[*id as usize] > 0 && count_b[*id as usize] > 0;
+fn in_order(a: &mut [u32], b: &mut [u32], classes: &[Class]) -> bool {
+    let shared = |id: &u32| {
+        *id != 0 && {
+            let c = &classes[*id as usize - 1];
+            c.indexed > 0 && c.probed > 0
+        }
+    };
     let left = a.iter().filter(|id| shared(id));
     if !left.eq(b.iter().filter(|id| shared(id))) {
         return false;
@@ -400,67 +494,39 @@ fn in_order(a: &mut [u32], b: &mut [u32], count_a: &[u32], count_b: &[u32]) -> b
     true
 }
 
-/// Lines that occur once on each side, in an order both sides share. Empty when they cover too
-/// little or would force the match far off the diagonal.
-fn unique_anchors(
-    a: &[u32],
-    b: &[u32],
-    r: &Range,
-    count_a: &[u32],
-    count_b: &[u32],
-) -> Vec<(usize, usize)> {
-    let mut place = vec![0; count_a.len()];
-    for (i, id) in (r.a0..).zip(&a[r.a0..r.a1]) {
-        let id = *id as usize;
-        if count_a[id] == 1 && count_b[id] == 1 {
-            place[id] = i + 1;
-        }
-    }
-    let mut anchors: Vec<(usize, usize)> = (r.b0..r.b1)
-        .filter(|j| place[b[*j] as usize] != 0)
-        .map(|j| (place[b[j] as usize] - 1, j))
-        .collect();
-    let (n, m) = (r.a1 - r.a0, r.b1 - r.b0);
-    let enough = |anchors: &[(usize, usize)]| anchors.len() >= 8 && anchors.len() * 64 >= n.min(m);
-    if !anchors.is_sorted_by(|x, y| x.0 < y.0) && enough(&anchors) {
-        anchors = longest_increasing(&anchors);
-    }
-    if !enough(&anchors) {
-        return Vec::new();
-    }
-    let (mut skew, mut pa, mut pb) = (0, r.a0, r.b0);
-    for (ai, bi) in anchors.iter().copied().chain([(r.a1, r.b1)]) {
-        skew += (ai - pa).abs_diff(bi - pb);
-        (pa, pb) = (ai + 1, bi + 1);
-    }
-    let base = n.abs_diff(m);
-    if skew > base && skew - base > anchors.len() * 2 {
-        return Vec::new();
-    }
-    anchors
-}
-
-/// The longest subsequence whose first fields increase, by patience sorting.
-fn longest_increasing(items: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    let mut tails: Vec<usize> = Vec::new();
-    let mut previous = vec![usize::MAX; items.len()];
+/// Keeps the longest subsequence whose first fields increase, by patience sorting.
+fn longest_increasing(items: &mut Vec<(usize, usize)>, piles: &mut Piles) {
+    let Piles {
+        tails,
+        values,
+        previous,
+    } = piles;
+    tails.clear();
+    values.clear();
+    previous.clear();
     for (i, item) in items.iter().enumerate() {
-        let at = tails.partition_point(|t| items[*t].0 < item.0);
-        if at > 0 {
-            previous[i] = tails[at - 1];
-        }
+        // Mostly the next item goes on top of the last pile.
+        let at = if values.last().is_none_or(|v| *v < item.0) {
+            values.len()
+        } else {
+            values.partition_point(|v| *v < item.0)
+        };
+        previous.push(if at > 0 { tails[at - 1] } else { usize::MAX });
         if at == tails.len() {
             tails.push(i);
+            values.push(item.0);
         } else {
             tails[at] = i;
+            values[at] = item.0;
         }
     }
-    let mut out = Vec::with_capacity(tails.len());
     let mut k = tails.last().copied().unwrap_or(usize::MAX);
-    while k != usize::MAX {
-        out.push(items[k]);
+    for t in tails.iter_mut().rev() {
+        *t = k;
         k = previous[k];
     }
-    out.reverse();
-    out
+    for (i, t) in tails.iter().enumerate() {
+        items[i] = items[*t];
+    }
+    items.truncate(tails.len());
 }

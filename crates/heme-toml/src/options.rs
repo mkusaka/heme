@@ -1,82 +1,167 @@
 //! The command line: `htoml [OPTIONS] [FILE]...` and the commands `fmt`, `set` and `del`.
-use crate::cli::{self, Matches, Operand, Operands, Opt, Shell, Stop};
 use crate::edit::Op;
 use crate::fmt::Style;
 use crate::path::{self, Seg};
 use crate::text::{Error, Spec};
+use heme_cli::{Attrs, CmdId, Kind, Matches, ROOT, RawOperand};
 
-const TOML: Opt = Opt::value(0, "toml", "VER");
-const STRING: Opt = Opt::flag(0, "string").aliased("raw");
-const IN_PLACE: Opt = Opt::flag(b'i', "in-place");
-const OUTPUT: Opt = Opt::path(b'o', "output", "PATH");
-
-const ROOT_OPTS: &[Opt] = &[
-    TOML,
-    Opt::flag(0, "check"),
-    Opt::flag(0, "tagged"),
-    Opt::value(0, "get", "PATH"),
-    Opt::value(0, "set", "PATH=VALUE"),
-    Opt::value(0, "set-str", "PATH=TEXT"),
-    Opt::value(0, "del", "PATH"),
-    STRING,
-    Opt::flag(0, "if-exists"),
-    IN_PLACE,
-    OUTPUT,
-];
-const FMT_OPTS: &[Opt] = &[
-    Opt::flag(0, "check"),
-    IN_PLACE,
-    OUTPUT,
-    Opt::value(0, "indent", "N"),
-    Opt::flag(0, "sort-keys"),
-    TOML,
-];
-const SET_OPTS: &[Opt] = &[STRING, IN_PLACE, OUTPUT, TOML];
-const DEL_OPTS: &[Opt] = &[Opt::flag(0, "if-exists"), IN_PLACE, OUTPUT, TOML];
-
-struct Command {
-    opts: &'static [Opt],
-    operands: Operands,
-    usage: &'static str,
-    help: &'static str,
+fn output(help: &str) -> Attrs {
+    let output = Attrs::option().short("o").last_wins(true);
+    output.value_name("PATH").raw_bytes(true).help(help)
+}
+fn operands(name: &str, help: &str) -> Attrs {
+    let operands = Attrs::positional().value_name(name);
+    operands.raw_bytes(true).help(help)
 }
 
-const ROOT: Command = Command {
-    opts: ROOT_OPTS,
-    operands: Operands {
-        commands: &["fmt", "set", "del"],
-        ..Operands::ANY
-    },
-    usage: "Usage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>",
-    help: include_str!("help/root.txt"),
-};
-const FMT: Command = Command {
-    opts: FMT_OPTS,
-    operands: Operands::ANY,
-    usage: "Usage: htoml fmt [OPTIONS] [FILE]...",
-    help: include_str!("help/fmt.txt"),
-};
-const SET: Command = Command {
-    opts: SET_OPTS,
-    operands: Operands::ANY,
-    usage: "Usage: htoml set [OPTIONS] [ARG]...",
-    help: include_str!("help/set.txt"),
-};
-const DEL: Command = Command {
-    opts: DEL_OPTS,
-    operands: Operands {
-        commands: &[],
-        max: 2,
-        text: 1,
-    },
-    usage: "Usage: htoml del [OPTIONS] <PATH> [FILE]",
-    help: include_str!("help/del.txt"),
-};
+fn command_line() -> heme_cli::Spec {
+    const IN_PLACE: &str = "Edit FILE in place atomically (preserves permissions)";
+    const OUTPUT: &str = "Write output to PATH instead of stdout";
+    let mut s = heme_cli::Spec::new("htoml", "")
+        .version(concat!("htoml ", env!("CARGO_PKG_VERSION")))
+        .after_help("Read, query, edit (--set/--del), or format (fmt) TOML 1.1 (or 1.0 with --toml 1.0). Exit 0 on success, 1 for missing key, fmt --check mismatch, or invalid TOML in --tagged decoder mode, 2 for other errors.");
+    let value = |name: &str, help: &str| Attrs::option().value_name(name).help(help);
+    let toml = value(
+        "VER",
+        "TOML specification version: 1.0 or 1.1 (default: 1.1)",
+    );
+    s.arg(ROOT, "toml", Kind::Maybe, toml.last_wins(true));
+
+    let run = s.default_sub(
+        ROOT,
+        "Read, query, or edit TOML (default: write compact JSON)",
+    );
+    s.flag(
+        run,
+        "check",
+        "",
+        "Validate one or more files (or stdin); print nothing on success",
+    );
+    s.flag(run, "tagged", "", "Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid TOML without --get/--check)");
+    let get = value(
+        "PATH",
+        r#"Select a path: pkg."a.b".0, arr[0].name, items[-1]"#,
+    );
+    s.arg(run, "get", Kind::Maybe, get.last_wins(true));
+    let set = value(
+        "PATH=VALUE",
+        "Set a TOML value at PATH, preserving comments (repeatable)",
+    );
+    s.arg(run, "set", Kind::Many, set);
+    let set_str = value(
+        "PATH=TEXT",
+        "Set a raw string value at PATH without TOML quotes (repeatable)",
+    );
+    s.arg(run, "set_str", Kind::Many, set_str);
+    let del = value(
+        "PATH",
+        "Delete a key, table, or array element at PATH, preserving comments (repeatable)",
+    );
+    s.arg(run, "del", Kind::Many, del);
+    let string = Attrs::flag().aliases(&["raw"]);
+    let string = string.help("Treat --set values as raw strings instead of TOML literals");
+    s.arg(run, "string", Kind::Flag, string);
+    s.flag(
+        run,
+        "if_exists",
+        "",
+        "Ignore missing paths when using --del",
+    );
+    s.flag(run, "in_place", "i", IN_PLACE);
+    s.arg(run, "output", Kind::Maybe, output(OUTPUT));
+    let files = "Read FILE (multiple require --check), or stdin when omitted or -; use -- - for a file named -";
+    s.arg(run, "files", Kind::Many, operands("FILE", files));
+
+    let fmt = s.sub(
+        ROOT,
+        "fmt",
+        "Format TOML canonically while preserving all comments",
+    );
+    s.flag(
+        fmt,
+        "check",
+        "",
+        "Check whether input is already formatted (exit 0 if formatted, 1 if changes needed)",
+    );
+    s.flag(
+        fmt,
+        "in_place",
+        "i",
+        "Format FILE(s) in place atomically (preserves permissions)",
+    );
+    let to = "Write formatted output to PATH instead of stdout";
+    s.arg(fmt, "output", Kind::Maybe, output(to));
+    let indent = value(
+        "N",
+        "Spaces per indent level in multiline arrays and inline tables (default: 2)",
+    );
+    s.arg(
+        fmt,
+        "indent",
+        Kind::One,
+        indent.last_wins(true).default("2"),
+    );
+    s.flag(fmt, "sort_keys", "", "Sort keys and tables alphabetically");
+    let files = "Files to format (stdin when omitted or -)";
+    s.arg(fmt, "files", Kind::Many, operands("FILE", files));
+
+    let set = s.sub(
+        ROOT,
+        "set",
+        "Set a TOML value at PATH while preserving comments",
+    );
+    let string = Attrs::flag().aliases(&["raw"]);
+    let string = string.help("Treat VALUE as a raw string instead of a TOML literal");
+    s.arg(set, "string", Kind::Flag, string);
+    s.flag(set, "in_place", "i", IN_PLACE);
+    s.arg(set, "output", Kind::Maybe, output(OUTPUT));
+    let args = "PATH=VALUE [FILE], or PATH VALUE [FILE]";
+    s.arg(set, "args", Kind::Many, operands("ARG", args));
+
+    let del = s.sub(
+        ROOT,
+        "del",
+        "Delete a key, table, or array element at PATH while preserving comments",
+    );
+    s.flag(
+        del,
+        "if_exists",
+        "",
+        "Ignore missing path instead of exiting 1",
+    );
+    s.flag(del, "in_place", "i", IN_PLACE);
+    s.arg(del, "output", Kind::Maybe, output(OUTPUT));
+    let path = Attrs::positional().value_name("PATH");
+    s.arg(del, "path", Kind::One, path.help("Path to delete"));
+    let file = "Read FILE, or stdin when omitted or -";
+    s.arg(del, "file", Kind::Maybe, operands("FILE", file));
+    s
+}
+
+/// The arguments of the command that was chosen.
+struct Args<'m> {
+    m: &'m Matches<'m>,
+    cmd: CmdId,
+}
+
+impl Args<'_> {
+    fn has(&self, field: &str) -> bool {
+        self.m.has(self.cmd, field)
+    }
+    fn all(&self, field: &str) -> Vec<String> {
+        self.m.texts(self.cmd, field)
+    }
+    fn operands(&self, field: &str) -> Vec<RawOperand> {
+        self.m.raw_operands(self.cmd, field)
+    }
+    fn output(&self) -> Option<Vec<u8>> {
+        self.m.os_paths(self.cmd, "output").pop()
+    }
+}
 
 pub enum Exit {
-    Help(&'static str),
-    Version,
-    Completions(Shell),
+    /// Text for standard output.
+    Info(String),
     Usage(String),
 }
 
@@ -118,39 +203,19 @@ fn usage<T>(text: impl Into<String>) -> Result<T, Exit> {
     Err(Exit::Usage(text.into() + "\n"))
 }
 
-fn matches(command: &Command, args: &[Vec<u8>], before: &Matches) -> Result<Matches, Exit> {
-    let result = cli::parse(command.opts, args, before, &command.operands);
-    result.map_err(|e| refuse(command, &cli::describe(&e, command.opts, true)))
+fn input(operand: RawOperand) -> Input {
+    (operand.path != b"-" || operand.after_double_dash).then_some(operand.path)
 }
 
-/// Stops when `--help` and the like were given to `command`.
-fn inform(command: &Command, m: &Matches) -> Result<(), Exit> {
-    match m.info {
-        None => Ok(()),
-        Some(Stop::Help) => Err(Exit::Help(command.help)),
-        Some(Stop::Version) => Err(Exit::Version),
-        Some(Stop::Completions(shell)) => Err(Exit::Completions(shell)),
-    }
-}
-
-fn refuse(command: &Command, text: &str) -> Exit {
-    Exit::Usage(cli::report(text, command.usage))
-}
-
-fn input(operand: Operand) -> Input {
-    (operand.text != b"-" || operand.literal).then_some(operand.text)
-}
-
-fn inputs(operands: Vec<Operand>) -> Vec<Input> {
+fn inputs(operands: Vec<RawOperand>) -> Vec<Input> {
     if operands.is_empty() {
         return vec![None];
     }
     operands.into_iter().map(input).collect()
 }
 
-fn dest(m: &Matches, has_file: bool, name: &str) -> Result<Dest, Exit> {
-    let output = m.last_bytes("output").map(<[u8]>::to_vec);
-    match (m.has("in-place"), output) {
+fn dest(m: &Args, has_file: bool, name: &str) -> Result<Dest, Exit> {
+    match (m.has("in_place"), m.output()) {
         (true, Some(_)) => usage(format!(
             "{name}: --in-place and --output cannot be used together"
         )),
@@ -169,71 +234,35 @@ fn located<T>(result: Result<T, Error>, label: &str) -> Result<T, Exit> {
 }
 
 pub fn parse(args: &[Vec<u8>]) -> Result<(Action, Spec), Exit> {
-    let root = matches(&ROOT, args, &Matches::default())?;
-    if root.command == 0 {
-        inform(&ROOT, &root)?;
-        let spec = spec(&root, None)?;
-        return Ok((read(root, spec)?, spec));
-    }
-    let (command, build): (&Command, fn(Matches, Spec) -> _) = match &args[root.command - 1][..] {
-        b"fmt" => (&FMT, fmt),
-        b"set" => (&SET, set),
-        _ => (&DEL, del),
+    let line = command_line();
+    let refuse = |u: Box<heme_cli::Usage>| match u.code {
+        0 => Exit::Info(u.message),
+        _ => Exit::Usage(u.message),
     };
-    if root.info.is_some() {
-        // The rest is only checked for being UTF-8.
-        matches(command, args, &root)?;
-        inform(&ROOT, &root)?;
-    }
-    // Only `--toml` may stand before a command.
-    if let Some(hit) = root.hits.iter().find(|h| h.name != "toml") {
-        let flag = hit.shown.clone();
-        let e = cli::Error::Unknown { flag };
-        return Err(refuse(command, &cli::describe(&e, command.opts, true)));
-    }
-    let m = matches(command, args, &root)?;
-    inform(command, &m)?;
-    if command.operands.text > m.operands.len() {
-        let text = "the following required arguments were not provided:\n  <PATH>";
-        return Err(refuse(command, text));
-    }
-    // A malformed number is reported before an unknown version.
-    indent(&m)?;
-    let spec = spec(&m, root.last("toml"))?;
-    Ok((build(m, spec)?, spec))
-}
-
-fn spec(m: &Matches, before: Option<&str>) -> Result<Spec, Exit> {
-    match m.last("toml").or(before) {
-        None | Some("1.1" | "1.1.0") => Ok(Spec::V1_1),
-        Some("1.0" | "1.0.0") => Ok(Spec::V1_0),
-        Some(v) => usage(format!(
-            "htoml: unsupported TOML version '{v}' (expected 1.0 or 1.1)"
-        )),
-    }
-}
-
-/// The last `--indent`; every one of them has to be a number.
-fn indent(m: &Matches) -> Result<usize, Exit> {
-    let mut last = 2;
-    for v in m.all("indent") {
-        let digits = v.strip_prefix('+').unwrap_or(v);
-        let number = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
-        last = match digits.parse::<u64>() {
-            Ok(n) if number => n,
-            _ => {
-                let limit = if number {
-                    " at most 18446744073709551615"
-                } else {
-                    ""
-                };
-                let text =
-                    format!("invalid value '{v}' for '--indent <N>': expected a number{limit}");
-                return Err(refuse(&FMT, &text));
-            }
-        };
-    }
-    Ok(usize::try_from(last).unwrap_or(usize::MAX))
+    let m = line.matches_bytes(args).map_err(refuse)?;
+    let cmd = m.chosen(ROOT);
+    let name = line.command_name(cmd);
+    let indent: u64 = match name {
+        "fmt" => m.read(cmd, "indent").map_err(refuse)?,
+        _ => 0,
+    };
+    let spec = match m.text(ROOT, "toml").as_deref() {
+        None | Some("1.1" | "1.1.0") => Spec::V1_1,
+        Some("1.0" | "1.0.0") => Spec::V1_0,
+        Some(v) => {
+            return usage(format!(
+                "htoml: unsupported TOML version '{v}' (expected 1.0 or 1.1)"
+            ));
+        }
+    };
+    let args = Args { m: &m, cmd };
+    let action = match name {
+        "fmt" => fmt(&args, indent)?,
+        "set" => set(&args, spec)?,
+        "del" => del(&args, spec)?,
+        _ => read(&args, spec)?,
+    };
+    Ok((action, spec))
 }
 
 fn assignment(text: &str, string: bool, label: &str, spec: Spec) -> Result<Op, Exit> {
@@ -252,14 +281,15 @@ fn deletion(path: &str, if_exists: bool, label: &str, spec: Spec) -> Result<Op, 
     Ok(Op::Del { path, if_exists })
 }
 
-fn read(mut m: Matches, spec: Spec) -> Result<Action, Exit> {
-    let mut files = inputs(std::mem::take(&mut m.operands));
+fn read(m: &Args, spec: Spec) -> Result<Action, Exit> {
+    let mut files = inputs(m.operands("files"));
     let several = files.len() > 1;
     let [check, tagged, string, if_exists] =
-        ["check", "tagged", "string", "if-exists"].map(|n| m.has(n));
-    let [set, set_str, del] = ["set", "set-str", "del"].map(|n| m.has(n));
+        ["check", "tagged", "string", "if_exists"].map(|n| m.has(n));
+    let get = m.all("get").pop();
+    let [set, set_str, del] = ["set", "set_str", "del"].map(|n| !m.all(n).is_empty());
     if set || set_str || del {
-        if check || tagged || m.has("get") {
+        if check || tagged || get.is_some() {
             let text = "--set/--del cannot be combined with --check, --get, or --tagged";
             return usage(format!("htoml: {text}"));
         }
@@ -274,30 +304,31 @@ fn read(mut m: Matches, spec: Spec) -> Result<Action, Exit> {
         }
         // Edits apply in the order given, but their mistakes are looked for by option.
         let mut ops = Vec::new();
-        for name in ["set", "set-str", "del"] {
-            for (i, hit) in m.hits.iter().enumerate().filter(|h| h.1.name == name) {
-                let label = format!("htoml: --{name}");
+        for (field, name) in [("set", "set"), ("set_str", "set-str"), ("del", "del")] {
+            let label = format!("htoml: --{name}");
+            let at = m.m.hit_arg_nos(m.cmd, field);
+            for (at, text) in at.into_iter().zip(m.all(field)) {
                 let op = match name {
-                    "del" => deletion(&hit.value, if_exists, &label, spec)?,
-                    _ => assignment(&hit.value, string || name == "set-str", &label, spec)?,
+                    "del" => deletion(&text, if_exists, &label, spec)?,
+                    _ => assignment(&text, string || name == "set-str", &label, spec)?,
                 };
-                ops.push((i, op));
+                ops.push((at, op));
             }
         }
         ops.sort_by_key(|o| o.0);
         let file = files.remove(0);
-        let dest = dest(&m, file.is_some(), "htoml")?;
+        let dest = dest(m, file.is_some(), "htoml")?;
         let ops = ops.into_iter().map(|o| o.1).collect();
         return Ok(Action::Edit { file, ops, dest });
     }
-    if m.has("in-place") || string || if_exists {
+    if m.has("in_place") || string || if_exists {
         let text = "--in-place, --string, and --if-exists require --set or --del";
         return usage(format!("htoml: {text}"));
     }
-    if m.has("output") {
+    if m.output().is_some() {
         return usage("htoml: --output requires --set, --del, or fmt");
     }
-    if let Some(path) = m.last("get") {
+    if let Some(path) = get {
         if check {
             return usage("htoml: --check and --get cannot be used together");
         }
@@ -307,8 +338,8 @@ fn read(mut m: Matches, spec: Spec) -> Result<Action, Exit> {
         return Ok(Action::Get {
             file: files.remove(0),
             tagged,
-            segs: located(path::parse(path, spec), "htoml: --get")?,
-            path: path.into(),
+            segs: located(path::parse(&path, spec), "htoml: --get")?,
+            path,
         });
     }
     if check {
@@ -321,12 +352,12 @@ fn read(mut m: Matches, spec: Spec) -> Result<Action, Exit> {
     Ok(Action::Print { file, tagged })
 }
 
-fn fmt(mut m: Matches, _: Spec) -> Result<Action, Exit> {
-    let [check, in_place] = ["check", "in-place"].map(|n| m.has(n));
-    let output = m.last_bytes("output").map(<[u8]>::to_vec);
+fn fmt(m: &Args, indent: u64) -> Result<Action, Exit> {
+    let [check, in_place] = ["check", "in_place"].map(|n| m.has(n));
+    let output = m.output();
     let style = Style {
-        indent: indent(&m)?,
-        sort: m.has("sort-keys"),
+        indent: usize::try_from(indent).unwrap_or(usize::MAX),
+        sort: m.has("sort_keys"),
     };
     let fail = |text: &str| usage(format!("htoml fmt: {text}"));
     if style.indent > 64 {
@@ -341,7 +372,7 @@ fn fmt(mut m: Matches, _: Spec) -> Result<Action, Exit> {
     if in_place && output.is_some() {
         return fail("--in-place and --output cannot be used together");
     }
-    let files = inputs(std::mem::take(&mut m.operands));
+    let files = inputs(m.operands("files"));
     if in_place && files.contains(&None) {
         return fail("--in-place requires FILE operands (cannot format stdin in place)");
     }
@@ -367,11 +398,11 @@ fn fmt(mut m: Matches, _: Spec) -> Result<Action, Exit> {
 }
 
 /// `PATH=VALUE [FILE]` or `PATH VALUE [FILE]`.
-fn set(mut m: Matches, spec: Spec) -> Result<Action, Exit> {
+fn set(m: &Args, spec: Spec) -> Result<Action, Exit> {
     const EXPECTED: &str = "htoml set: expected PATH=VALUE [FILE] or PATH VALUE [FILE]";
-    let mut args = std::mem::take(&mut m.operands).into_iter();
-    let text = |o: Operand| {
-        String::from_utf8(o.text).or_else(|_| usage("htoml: set: argument is not valid UTF-8"))
+    let mut args = m.operands("args").into_iter();
+    let text = |o: RawOperand| {
+        String::from_utf8(o.path).or_else(|_| usage("htoml: set: argument is not valid UTF-8"))
     };
     let Some(first) = args.next() else {
         return usage(EXPECTED);
@@ -397,18 +428,16 @@ fn set(mut m: Matches, spec: Spec) -> Result<Action, Exit> {
         }
     };
     let file = args.next().and_then(input);
-    let dest = dest(&m, file.is_some(), "htoml set")?;
+    let dest = dest(m, file.is_some(), "htoml set")?;
     let ops = vec![op];
     Ok(Action::Edit { file, ops, dest })
 }
 
-fn del(mut m: Matches, spec: Spec) -> Result<Action, Exit> {
-    let mut args = std::mem::take(&mut m.operands).into_iter();
-    let path = args.next().map(|o| o.text).unwrap_or_default();
-    let path = String::from_utf8(path).expect("the matcher checked it");
-    let op = deletion(&path, m.has("if-exists"), "htoml: del", spec)?;
-    let file = args.next().and_then(input);
-    let dest = dest(&m, file.is_some(), "htoml del")?;
+fn del(m: &Args, spec: Spec) -> Result<Action, Exit> {
+    let path = m.all("path").pop().unwrap_or_default();
+    let op = deletion(&path, m.has("if_exists"), "htoml: del", spec)?;
+    let file = m.operands("file").pop().and_then(input);
+    let dest = dest(m, file.is_some(), "htoml del")?;
     let ops = vec![op];
     Ok(Action::Edit { file, ops, dest })
 }

@@ -23,6 +23,10 @@ pub fn errno() -> i32 {
 
 /// Writes all of `data`, or returns the errno of the failing `write`.
 pub fn write_all(fd: c_int, mut data: &[u8]) -> Result<(), i32> {
+    #[cfg(test)]
+    if let Some(done) = crate::tests::write(fd, data) {
+        return done;
+    }
     while !data.is_empty() {
         // SAFETY: the pointer and length describe the live slice `data`.
         let n = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };
@@ -60,18 +64,23 @@ pub fn message(errno: i32) -> String {
         .into_owned()
 }
 
-/// One `read`, or `pread` when `at` is given.
-pub fn read(fd: c_int, buf: &mut [u8], at: Option<u64>) -> Result<usize, i32> {
+/// The most one call reads. macOS refuses more than `i32::MAX`.
+const READ_MAX: usize = 1 << 30;
+
+/// Adds the bytes of one `read`, at most `most`, to `buf`, which has room for them.
+pub fn read(fd: c_int, buf: &mut Vec<u8>, most: usize) -> Result<usize, i32> {
+    #[cfg(test)]
+    if let Some(done) = crate::tests::faults::read(buf) {
+        return done;
+    }
+    let room = buf.spare_capacity_mut();
+    let len = room.len().min(most).min(READ_MAX);
     loop {
-        let (p, len) = (buf.as_mut_ptr().cast(), buf.len());
-        // SAFETY: `p` and `len` describe the writable slice `buf`.
-        let n = unsafe {
-            match at {
-                Some(at) => libc::pread(fd, p, len, at as libc::off_t),
-                None => libc::read(fd, p, len),
-            }
-        };
+        // SAFETY: `len` bytes from the pointer on are spare capacity of `buf`.
+        let n = unsafe { libc::read(fd, room.as_mut_ptr().cast(), len) };
         if n >= 0 {
+            // SAFETY: `read` has just written `n` bytes behind the old end.
+            unsafe { buf.set_len(buf.len() + n as usize) };
             return Ok(n as usize);
         }
         match errno() {
@@ -110,11 +119,15 @@ pub fn stat(path: &[u8]) -> Result<libc::stat, i32> {
 pub fn open(path: &[u8], flags: c_int) -> Result<std::os::fd::OwnedFd, i32> {
     use std::os::fd::{FromRawFd, OwnedFd};
     let p = std::ffi::CString::new(path).map_err(|_| libc::EINVAL)?;
+    #[cfg(test)]
+    crate::tests::faults::before_open()?;
     let flags = libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NONBLOCK | flags;
     loop {
         // SAFETY: `p` is NUL-terminated.
         let fd = unsafe { libc::open(p.as_ptr(), flags) };
         if fd >= 0 {
+            #[cfg(test)]
+            crate::tests::faults::opened(fd);
             // SAFETY: open just returned this descriptor and nothing else owns it.
             return Ok(unsafe { OwnedFd::from_raw_fd(fd) });
         }
@@ -125,35 +138,16 @@ pub fn open(path: &[u8], flags: c_int) -> Result<std::os::fd::OwnedFd, i32> {
     }
 }
 
-/// Appends the rest of `fd` to `buf`. `hint` is the expected size.
-pub fn read_to_end(fd: c_int, buf: &mut Vec<u8>, hint: usize) -> Result<(), i32> {
-    let mut n = buf.len();
-    // One byte more than the size, so the second read reports the end.
-    buf.resize(n + hint.max(4096) + 1, 0);
-    loop {
-        if n == buf.len() {
-            buf.resize(n * 2, 0);
-        }
-        match read(fd, &mut buf[n..], None)? {
-            0 => break,
-            got => n += got,
+/// The magic number of the file system that holds `fd`.
+#[cfg(target_os = "linux")]
+pub fn file_system(fd: c_int) -> Result<u64, i32> {
+    let mut st = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `st` is writable; it is read only when fstatfs reports success.
+    unsafe {
+        if libc::fstatfs(fd, st.as_mut_ptr()) == 0 {
+            Ok(st.assume_init().f_type as u64)
+        } else {
+            Err(errno())
         }
     }
-    buf.truncate(n);
-    Ok(())
-}
-
-/// The contents of a regular file up to `max` bytes; `None` for anything else.
-pub fn read_regular(path: &[u8], max: u64) -> Result<Option<Vec<u8>>, i32> {
-    use std::os::fd::AsRawFd;
-    let fd = open(path, 0)?;
-    let st = fstat(fd.as_raw_fd())?;
-    match st.st_mode & libc::S_IFMT {
-        libc::S_IFREG if st.st_size as u64 <= max => {}
-        libc::S_IFDIR => return Err(libc::EISDIR),
-        _ => return Ok(None),
-    }
-    let mut buf = Vec::new();
-    read_to_end(fd.as_raw_fd(), &mut buf, st.st_size as usize)?;
-    Ok((buf.len() as u64 <= max).then_some(buf))
 }

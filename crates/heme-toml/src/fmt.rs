@@ -1,10 +1,13 @@
-//! The canonical layout. Comments, key spellings and scalars stay as they are.
+//! The canonical layout (`fmt.blood`). Comments, key spellings and scalars stay as they are.
+mod stream;
+
 use crate::cst::{
     self, Container, Entry, Item, Key, Line, Part, Section, Shape, Span, Trivia, Value,
 };
 use crate::parse;
 use crate::text::{Error, Spec};
 use std::cmp::Ordering;
+pub use stream::bare_header;
 
 #[derive(Clone, Copy)]
 pub struct Style {
@@ -21,7 +24,18 @@ struct Printer<'a> {
 
 /// Formats `bytes`.
 pub fn format(bytes: &[u8], style: Style, spec: Spec) -> Result<String, Error> {
-    let src = parse::check(bytes, spec)?;
+    let (src, cr) = parse::check(bytes, spec)?;
+    if !style.sort
+        && !cr
+        && let Some(out) = stream::format(bytes, style.indent)
+    {
+        // SAFETY: the parts are slices of `src` that start and end at ASCII characters.
+        let out = unsafe { String::from_utf8_unchecked(out) };
+        if out != src {
+            parse::check_text(&out, false, spec)?;
+        }
+        return Ok(out);
+    }
     let doc = cst::parse(src, spec);
     let mut p = Printer {
         src,

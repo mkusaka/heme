@@ -23,6 +23,10 @@ pub fn errno() -> i32 {
 
 /// Writes all of `data`, or returns the errno of the failing `write`.
 pub fn write_all(fd: c_int, mut data: &[u8]) -> Result<(), i32> {
+    #[cfg(test)]
+    if let Some(written) = crate::tests::write(fd, data) {
+        return written;
+    }
     while !data.is_empty() {
         // SAFETY: the pointer and length describe the live slice `data`.
         let n = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };
@@ -60,10 +64,17 @@ pub fn message(errno: i32) -> String {
         .into_owned()
 }
 
+/// The most one call reads. macOS refuses more than `i32::MAX`.
+const READ_MAX: usize = 1 << 30;
+
 pub fn read(fd: c_int, buf: &mut [u8]) -> Result<usize, i32> {
+    #[cfg(test)]
+    if fd == 0 {
+        return Ok(crate::tests::read(buf));
+    }
     loop {
         // SAFETY: the pointer and length describe the writable slice `buf`.
-        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len().min(READ_MAX)) };
         if n >= 0 {
             return Ok(n as usize);
         }

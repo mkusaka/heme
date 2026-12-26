@@ -1,6 +1,10 @@
-//! Line comparison of two texts: options, common edges, the script and its visible hunks.
-use crate::script::{Edit, Lines, Op, diff};
-use memchr::{memchr_iter, memrchr};
+//! Line comparison of two texts: options, the folded texts, the script and its visible hunks.
+use crate::fold::{find_upper, folded, is_white, lower_copy};
+use crate::lines::{
+    Window, advance, common_prefix_with_lines, common_suffix_lines, line_count, rewind,
+    snap_prefix, split_starts,
+};
+use crate::script::{Edit, Lines, Op, diff, merge};
 use std::borrow::Cow;
 
 /// White space that does not matter within a line.
@@ -30,129 +34,107 @@ impl Rules {
     }
 }
 
-pub fn is_white(b: u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\r' | 11 | 12)
+/// Equal edges from this many bytes on are left out of folding and indexing.
+const TRIM_MIN: usize = 4096;
+
+/// How far apart two changes can be and still share a hunk.
+pub fn context_gap(context: usize) -> usize {
+    context.saturating_mul(2)
 }
 
-fn starts(d: &[u8]) -> Vec<usize> {
-    let mut s = Vec::with_capacity(d.len() / 32 + 2);
-    s.push(0);
-    s.extend(memchr_iter(b'\n', d).map(|i| i + 1));
-    if s[s.len() - 1] != d.len() {
-        s.push(d.len());
-    }
-    s
-}
-
-/// The comparison key of each line, joined. With a white-space rule every line ends in a newline,
-/// so a missing one at the end of the file does not count.
-fn normalize<'a>(d: &'a [u8], r: &Rules) -> Cow<'a, [u8]> {
-    if r.space == Space::Exact {
-        return if r.ignore_case {
-            d.to_ascii_lowercase().into()
-        } else {
-            d.into()
-        };
-    }
-    let mut out = Vec::with_capacity(d.len() + 1);
-    for line in d.split_inclusive(|b| *b == b'\n') {
-        let end = line.iter().rposition(|b| !is_white(*b) && *b != b'\n');
-        let line = &line[..end.map_or(0, |e| e + 1)];
-        match r.space {
-            Space::Change => {
-                for (i, b) in line.iter().enumerate() {
-                    if !is_white(*b) {
-                        out.push(*b);
-                    } else if i == 0 || !is_white(line[i - 1]) {
-                        out.push(b' ');
-                    }
-                }
-            }
-            Space::All => out.extend(line.iter().filter(|b| !is_white(**b))),
-            Space::Trailing | Space::Exact => out.extend_from_slice(line),
-        }
-        out.push(b'\n');
-    }
-    if r.ignore_case {
-        out.make_ascii_lowercase();
-    }
-    out.into()
-}
-
-fn line_count(d: &[u8]) -> usize {
-    memchr_iter(b'\n', d).count() + usize::from(d.last().is_some_and(|b| *b != b'\n'))
-}
-
-/// The start of the line that holds byte `at - 1`, or `at` at a line start.
-fn line_start(d: &[u8], at: usize) -> usize {
-    if at == 0 || d[at - 1] == b'\n' {
-        at
+/// The immovable lines at both ends, when both sides have that many.
+fn clamp_edges(la: usize, lb: usize, head: usize, tail: usize) -> (usize, usize) {
+    let lines = la.min(lb) - 1;
+    if tail > lines || head > lines - tail {
+        (0, 0)
     } else {
-        memrchr(b'\n', &d[..at]).map_or(0, |i| i + 1)
+        (head, tail)
     }
 }
 
-fn rewind(d: &[u8], mut at: usize, lines: usize) -> usize {
-    for _ in 0..lines {
-        if at == 0 {
-            break;
-        }
-        at = line_start(d, at - 1);
+/// The text in lower case, or itself when it has no capital.
+pub fn lowered(d: &[u8]) -> Cow<'_, [u8]> {
+    match find_upper(d) {
+        n if n == d.len() => d.into(),
+        n => lower_copy(d, n).into(),
     }
-    at
 }
 
-fn advance(d: &[u8], mut at: usize, lines: usize) -> usize {
-    for _ in 0..lines {
-        if at == d.len() {
-            break;
-        }
-        at = memchr::memchr(b'\n', &d[at..]).map_or(d.len(), |i| at + i + 1);
+/// The script under the rules. The first `head` and the last `tail` lines are equal and stay.
+fn script(a: Lines, b: Lines, rules: Rules, head: usize, tail: usize) -> Vec<Edit> {
+    let run = |da: &[u8], sa: &[usize], db: &[u8], sb: &[usize], head, tail| {
+        let a = Lines {
+            data: da,
+            starts: sa,
+        };
+        let b = Lines {
+            data: db,
+            starts: sb,
+        };
+        diff(a, b, head, tail, rules.minimal)
+    };
+    if !rules.normalizes() {
+        return run(a.data, a.starts, b.data, b.starts, head, tail);
     }
-    at
+    let (ea, eb) = (a.len() - tail, b.len() - tail);
+    let edges = a.starts[head] + a.data.len() - a.starts[ea];
+    if (head > 0 || tail > 0) && edges >= TRIM_MIN {
+        // Only the middle is folded.
+        let (from_a, from_b) = (a.starts[head], b.starts[head]);
+        let mid_a = &a.data[from_a..a.starts[ea]];
+        let mid_b = &b.data[from_b..b.starts[eb]];
+        let mid = if rules.space == Space::Exact {
+            let (na, nb) = (lowered(mid_a), lowered(mid_b));
+            if matches!((&na, &nb), (Cow::Borrowed(_), Cow::Borrowed(_))) {
+                return run(a.data, a.starts, b.data, b.starts, head, tail);
+            }
+            let sa: Vec<usize> = a.starts[head..=ea].iter().map(|s| s - from_a).collect();
+            let sb: Vec<usize> = b.starts[head..=eb].iter().map(|s| s - from_b).collect();
+            run(&na, &sa, &nb, &sb, 0, 0)
+        } else {
+            let (na, sa) = folded(mid_a, rules, ea - head + 1);
+            let (nb, sb) = folded(mid_b, rules, eb - head + 1);
+            run(&na, &sa, &nb, &sb, 0, 0)
+        };
+        let mut out = Vec::with_capacity(mid.len() + 2);
+        out.push(Edit::equal(0, 0, head));
+        out.extend(mid.into_iter().map(|e| Edit {
+            a: e.a + head,
+            b: e.b + head,
+            ..e
+        }));
+        out.push(Edit::equal(ea, eb, tail));
+        return merge(out);
+    }
+    if rules.space == Space::Exact {
+        // Case never moves the start of a line.
+        let (na, nb) = (lowered(a.data), lowered(b.data));
+        return run(&na, a.starts, &nb, b.starts, head, tail);
+    }
+    let (na, sa) = folded(a.data, rules, a.starts.len());
+    let (nb, sb) = folded(b.data, rules, b.starts.len());
+    let (head, tail) = clamp_edges(sa.len(), sb.len(), head, tail);
+    run(&na, &sa, &nb, &sb, head, tail)
 }
 
-/// Bytes that agree at the start, in whole lines.
-fn common_prefix(a: &[u8], b: &[u8]) -> usize {
-    const BLOCK: usize = 4096;
-    let n = a.len().min(b.len());
-    let mut at = 0;
-    while at < n {
-        let end = (at + BLOCK).min(n);
-        if a[at..end] != b[at..end] {
-            break;
-        }
-        at = end;
+/// The line starts of `b`, which has the first `prefix` bytes of `a` (`before` lines) and its last
+/// `suffix` bytes (`after` lines). Only the middle is searched for newlines.
+fn split_shared(
+    left: &[usize],
+    b: &[u8],
+    (prefix, before): (usize, usize),
+    (suffix, after): (usize, usize),
+) -> Vec<usize> {
+    let mid = split_starts(&b[prefix..b.len() - suffix]);
+    let mut right = Vec::with_capacity(before + mid.len() + after + 1);
+    right.extend_from_slice(&left[..=before]);
+    right.extend(mid[1..].iter().map(|s| prefix + s));
+    if suffix > 0 {
+        let a_len = left[left.len() - 1];
+        let last = &left[left.len() - after..];
+        right.extend(last.iter().map(|s| b.len() - (a_len - s)));
     }
-    let rest = a[at..n].iter().zip(&b[at..n]);
-    line_start(a, at + rest.take_while(|(x, y)| x == y).count())
-}
-
-/// Bytes that agree at the end, in whole lines, after `skip` bytes.
-fn common_suffix(a: &[u8], b: &[u8], skip: usize) -> usize {
-    const BLOCK: usize = 4096;
-    let (x, y) = (&a[skip..], &b[skip..]);
-    let n = x.len().min(y.len());
-    let (x, y) = (&x[x.len() - n..], &y[y.len() - n..]);
-    let mut left = n;
-    while left > 0 {
-        let from = left.saturating_sub(BLOCK);
-        if x[from..left] != y[from..left] {
-            break;
-        }
-        left = from;
-    }
-    let rest = x[..left].iter().rev().zip(y[..left].iter().rev());
-    let n = n - left + rest.take_while(|(x, y)| x == y).count();
-    if n == 0 {
-        return 0;
-    }
-    let (sa, sb) = (a.len() - n, b.len() - n);
-    let whole = |d: &[u8], at: usize| at == 0 || d[at - 1] == b'\n';
-    if whole(a, sa) && whole(b, sb) {
-        return n;
-    }
-    memchr::memchr(b'\n', &a[sa..]).map_or(0, |i| n - i - 1)
+    right
 }
 
 /// A half-open range of edits and the lines it covers, with context at both ends.
@@ -166,20 +148,15 @@ pub struct Hunk {
     pub b1: usize,
 }
 
-/// A finished comparison. Line numbers count from the start of `a` and `b`, which are the inputs
-/// without the unchanged ends nobody will print.
+/// A finished comparison: the line starts of both texts, and the script. Folded text does not
+/// survive the search.
 pub struct Comparison<'a> {
     pub a: &'a [u8],
     pub b: &'a [u8],
-    starts_a: Vec<usize>,
-    starts_b: Vec<usize>,
+    left: Vec<usize>,
+    right: Vec<usize>,
     pub edits: Vec<Edit>,
-    /// Lines cut off before `a` and `b`.
-    pub base: usize,
-    /// Lines of the whole first input.
-    pub total: usize,
     rules: Rules,
-    context: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -190,81 +167,95 @@ pub struct Stats {
 }
 
 impl<'a> Comparison<'a> {
-    /// Compares for output with `context` lines around each change. `whole` keeps every line;
-    /// `stats` counts the lines that were cut off after the last change.
-    pub fn new(
+    /// Compares for output with `context` lines around each change.
+    pub fn new(a: &'a [u8], b: &'a [u8], rules: Rules, context: usize) -> Comparison<'a> {
+        let (raw, before) = common_prefix_with_lines(a, b);
+        if raw == a.len() && raw == b.len() {
+            let left = split_starts(a);
+            let n = left.len() - 1;
+            return Comparison {
+                a,
+                b,
+                right: left.clone(),
+                left,
+                edits: if n > 0 {
+                    vec![Edit::equal(0, 0, n)]
+                } else {
+                    Vec::new()
+                },
+                rules,
+            };
+        }
+        let prefix = snap_prefix(a, raw);
+        let (suffix, newlines) = common_suffix_lines(a, b, prefix);
+        let after = newlines + usize::from(suffix > 0 && a[a.len() - 1] != b'\n');
+        let start = rewind(a, prefix, context);
+        let a_suffix = a.len() - suffix;
+        let a_end = advance(a, a_suffix, context);
+        let head = before - line_count(&a[start..prefix]);
+        let tail = after - line_count(&a[a_suffix..a_end]);
+        let left = split_starts(a);
+        let whole = suffix == 0 || b.len() == suffix || b[b.len() - suffix - 1] == b'\n';
+        let right = if prefix + suffix >= TRIM_MIN
+            && whole
+            && left.get(before) == Some(&prefix)
+            && after < left.len()
+            && left[left.len() - 1 - after] == a_suffix
+        {
+            split_shared(&left, b, (prefix, before), (suffix, after))
+        } else {
+            split_starts(b)
+        };
+        Comparison::indexed(a, left, b, right, rules, head, tail)
+    }
+
+    /// Compares slices that were cut to `w`. The edges of the whole texts stay the limits for
+    /// moving a change.
+    pub fn trimmed(
         a: &'a [u8],
         b: &'a [u8],
         rules: Rules,
+        w: &Window,
         context: usize,
-        whole: bool,
-        stats: bool,
     ) -> Comparison<'a> {
-        let prefix = common_prefix(a, b);
-        let suffix = common_suffix(a, b, prefix);
-        // A change may slide over up to `context` equal lines and then needs as many again.
-        let keep = if whole {
-            usize::MAX
-        } else {
-            context.saturating_mul(2)
-        };
-        let start = rewind(a, prefix, keep);
-        let end = advance(a, a.len() - suffix, keep);
-        let lead = line_count(&a[start..prefix]);
-        let trail = line_count(&a[a.len() - suffix..end]);
-        let base = memchr_iter(b'\n', &a[..start]).count();
-        let after = if stats { line_count(&a[end..]) } else { 0 };
-        let b = &b[start..b.len() - (a.len() - end)];
-        let a = &a[start..end];
-        let (starts_a, starts_b) = (starts(a), starts(b));
-        let (mut head, mut tail) = (lead.saturating_sub(context), trail.saturating_sub(context));
-        let lines = starts_a.len().min(starts_b.len()) - 1;
-        if tail > lines || head > lines - tail {
-            (head, tail) = (0, 0);
-        }
-        let (na, nb) = (normalize(a, &rules), normalize(b, &rules));
-        let edits = {
-            let (sa, sb);
-            let (la, lb) = if rules.space == Space::Exact {
-                (&starts_a, &starts_b)
-            } else {
-                (sa, sb) = (starts(&na), starts(&nb));
-                (&sa, &sb)
-            };
-            let left = Lines {
-                data: &na,
-                starts: la,
-            };
-            let right = Lines {
-                data: &nb,
-                starts: lb,
-            };
-            diff(left, right, head, tail, rules.minimal)
-        };
+        let head = w.lead.saturating_sub(context);
+        let tail = w.trail.saturating_sub(context);
+        Comparison::indexed(a, split_starts(a), b, split_starts(b), rules, head, tail)
+    }
+
+    fn indexed(
+        a: &'a [u8],
+        left: Vec<usize>,
+        b: &'a [u8],
+        right: Vec<usize>,
+        rules: Rules,
+        head: usize,
+        tail: usize,
+    ) -> Comparison<'a> {
+        let (head, tail) = clamp_edges(left.len(), right.len(), head, tail);
+        let lines = |data, starts| Lines { data, starts };
+        let edits = script(lines(a, &left), lines(b, &right), rules, head, tail);
         Comparison {
             a,
             b,
-            total: base + starts_a.len() - 1 + after,
-            starts_a,
-            starts_b,
+            left,
+            right,
             edits,
-            base,
             rules,
-            context,
         }
     }
 
     pub fn left(&self) -> Lines<'_> {
         Lines {
             data: self.a,
-            starts: &self.starts_a,
+            starts: &self.left,
         }
     }
 
     pub fn right(&self) -> Lines<'_> {
         Lines {
             data: self.b,
-            starts: &self.starts_b,
+            starts: &self.right,
         }
     }
 
@@ -312,36 +303,28 @@ impl<'a> Comparison<'a> {
 
     /// The hunks to print. Changes in blank lines only are left out when the rules say so, unless
     /// they are close to another change.
-    pub fn hunks(&self) -> Hunks<'_, 'a> {
+    pub fn hunks(&self, context: usize) -> Hunks<'_, 'a> {
         Hunks {
             c: self,
             at: 0,
-            context: self.context,
-        }
-    }
-
-    /// The changes to print, without context.
-    fn changes(&self) -> Hunks<'_, 'a> {
-        Hunks {
-            context: 0,
-            ..self.hunks()
+            context,
         }
     }
 
     pub fn changed(&self) -> bool {
-        self.changes().next().is_some()
+        self.hunks(0).next().is_some()
     }
 
     pub fn stats(&self) -> Stats {
         let (mut added, mut deleted) = (0, 0);
-        for h in self.changes() {
+        for h in self.hunks(0) {
             added += h.b1 - h.b0;
             deleted += h.a1 - h.a0;
         }
         Stats {
             added,
             deleted,
-            equal: self.total - deleted,
+            equal: self.left.len() - 1 - deleted,
         }
     }
 
@@ -379,7 +362,7 @@ impl Iterator for Hunks<'_, '_> {
         if edits.get(self.at)?.op == Op::Equal {
             self.at += 1;
         }
-        let gap = self.context.saturating_mul(2);
+        let gap = context_gap(self.context);
         while self.at < edits.len() {
             let from = self.at;
             if !self.c.rules.ignore_blank {

@@ -1,4 +1,24 @@
 {
+  "added search: lines with more than 64 copies are no anchors": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a0 1\nw3\na1 1\nw4\na2 1\nw5\nd5 2\na6 1\nw6\na7 1\nw7\nd9 1\nd11 1\na11 1\nw8\nd14 1\na14 2\nw9\nw10\nd16 1\na16 3\nw11\nw15\nw12\nd18 1\na18 2\nw13\nw40\nd20 1\na21 1\nw15\na23 1\nw33\na29 1\nw39\na30 1\nw40\na32 1\nw41\na35 1\nw43\nd37 23\na59 2\nw44\nw45\na60 2\nw46\nw54\na61 1\nw55\nd63 1\nd65 1\na65 2\nw56\nw57\nd68 2\nd72 2\na74 1\nw7\nd76 15\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "added search: local matching is given up when it loses too many lines": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d1 2\na11 2\nc\nc\na21 1\na\na32 2\na\nc\na41 2\nc\nc\na51 2\na\nb\nd62 1\na62 1\nd\na72 1\nz70\nd82 1\nd92 1\nd102 1\na102 1\na\na113 1\nc\nd123 1\na132 2\nc\na\nd142 1\na142 2\nd\na\na153 2\nc\na\na154 4\na\nc\nc\nd\na155 1\na\na157 1\nb\na158 1\nc\nd161 1\na164 4\nd\nc\nb\nd\nd174 1\na174 1\nd\na194 1\nz33\na203 1\na\nd214 1\na214 1\nd\nd224 1\na224 2\nd\nc\nd234 1\na244 1\nz28\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
   "apply add-final-newline": {
     "exit": 0,
     "signal": null,

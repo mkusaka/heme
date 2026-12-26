@@ -1,6 +1,7 @@
 //! A lossless view of a valid document: every key, value, comment and blank line as byte spans of
 //! the original text, line endings included.
 use crate::lex::key;
+use crate::simd;
 use crate::text::{Spec, newline, skip_ws, stop};
 use std::borrow::Cow;
 use std::ops::Range;
@@ -305,7 +306,7 @@ impl<'a> Scanner<'a> {
 }
 
 /// The end of the valid string that starts at `at`.
-fn quoted_end(s: &[u8], at: usize) -> usize {
+pub fn quoted_end(s: &[u8], at: usize) -> usize {
     let quote = s[at];
     let other = if quote == b'"' { b'\\' } else { quote };
     let multiline = s[at..].starts_with(&[quote; 3]);
@@ -328,9 +329,17 @@ fn quoted_end(s: &[u8], at: usize) -> usize {
     }
 }
 
-fn bare_scalar_end(s: &[u8], at: usize) -> usize {
-    let ends = |c: &u8| matches!(c, b',' | b']' | b'}' | b'#' | b'\n' | b'\r');
-    let mut end = s[at..].iter().position(ends).map_or(s.len(), |n| at + n);
+#[inline]
+pub fn bare_scalar_end(s: &[u8], at: usize) -> usize {
+    let mut end = simd::find(
+        s,
+        at,
+        |v| {
+            let closing = v.eq(b',').or(v.eq(b']')).or(v.eq(b'}'));
+            closing.or(v.eq(b'#')).or(v.eq(b'\n')).or(v.eq(b'\r'))
+        },
+        |c| matches!(c, b',' | b']' | b'}' | b'#' | b'\n' | b'\r'),
+    );
     while matches!(s[end - 1], b' ' | b'\t') {
         end -= 1;
     }

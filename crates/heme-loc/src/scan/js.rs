@@ -1,6 +1,6 @@
 //! JavaScript and TypeScript: enough grammar to tell a regular expression from a division, and in
 //! JSX a tag from a comparison.
-use super::{Cursor, Kind, Phase, Str, is_ident};
+use super::{Cursor, Kind, Phase, Step, Str, Word, find, has_text, is_ident, is_ws};
 use crate::lang::flag::JSX;
 
 /// What the last token means for a following `/`.
@@ -69,63 +69,112 @@ enum Scope {
     Overflow,
 }
 
-/// Deeper scopes are only counted, as in the pinned version.
+/// Deeper scopes are only counted, up to [`MAX_COUNT`], as in the pinned version.
 const MAX_DEPTH: usize = 32;
+const MAX_COUNT: usize = MAX_DEPTH + 255;
 
-pub struct State {
-    ctx: Ctx,
-    pending: Pending,
+/// The open brackets, tags and `case` labels, which are rarely needed except for the innermost one.
+#[derive(Clone, Copy, Debug)]
+struct Scopes {
+    /// The scope at every depth. The first one is that of the file, and the last one that of all
+    /// that are too deep.
+    at: [Scope; MAX_DEPTH + 2],
+    depth: u16,
     in_case: bool,
     /// Open `?` in a `case` label.
     ternaries: u8,
-    scopes: Vec<Scope>,
-    overflow: u8,
+}
+
+/// What a word is for the grammar, from what was before it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Role {
+    /// It starts a statement.
+    Statement,
+    /// It follows an operand.
+    AfterValue,
+    Operand,
+    /// It follows `.` or `#`, so it is no keyword.
+    Property,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct State {
+    ctx: Ctx,
+    pending: Pending,
+    scopes: Scopes,
+    /// A word that ended the chunk and may go on.
+    word: Option<(Role, Word)>,
 }
 
 impl State {
     pub fn new() -> State {
+        let mut at = [Scope::None; MAX_DEPTH + 2];
+        at[MAX_DEPTH + 1] = Scope::Overflow;
         State {
             ctx: Ctx::Stmt,
             pending: Pending::None,
-            in_case: false,
-            ternaries: 0,
-            scopes: Vec::new(),
-            overflow: 0,
+            scopes: Scopes {
+                at,
+                depth: 0,
+                in_case: false,
+                ternaries: 0,
+            },
+            word: None,
         }
     }
+}
 
+/// The state during a scan. What every token needs is apart from the rest, so that it can stay in
+/// registers.
+struct Grammar<'s> {
+    ctx: Ctx,
+    pending: Pending,
+    top: Scope,
+    scopes: &'s mut Scopes,
+}
+
+impl Grammar<'_> {
+    #[inline(always)]
     fn top(&self) -> Scope {
-        if self.overflow > 0 {
-            Scope::Overflow
-        } else {
-            self.scopes.last().copied().unwrap_or(Scope::None)
-        }
+        self.top
     }
 
+    #[inline(always)]
     fn set_top(&mut self, s: Scope) {
-        if self.overflow == 0
-            && let Some(t) = self.scopes.last_mut()
-        {
-            *t = s;
+        self.top = s;
+        if let Some(at) = self.scopes.at.get_mut(usize::from(self.scopes.depth)) {
+            *at = s;
         }
     }
 
     /// `counted` scopes are closed by a bracket of their own, so they must balance.
+    #[inline(always)]
     fn push(&mut self, s: Scope, counted: bool) {
-        if self.overflow == 0 && self.scopes.len() < MAX_DEPTH {
-            self.scopes.push(s);
+        let depth = usize::from(self.scopes.depth);
+        if depth < MAX_DEPTH {
+            self.scopes.depth += 1;
+            self.set_top(s);
         } else if counted {
-            self.overflow = self.overflow.saturating_add(1);
+            self.scopes.depth = (depth + 1).min(MAX_COUNT) as u16;
+            self.top = Scope::Overflow;
         }
     }
 
+    #[inline(always)]
+    fn pop(&mut self) {
+        self.scopes.depth = self.scopes.depth.saturating_sub(1);
+        self.top = self.scopes.at[usize::from(self.scopes.depth).min(MAX_DEPTH + 1)];
+    }
+
+    #[inline(always)]
     fn pop_while(&mut self, f: impl Fn(Scope) -> bool) {
         while f(self.top()) {
-            self.scopes.pop();
+            self.pop();
         }
     }
 
     /// An operator in `for (` means that it is no `for (x of y)`.
+    #[inline(always)]
     fn leave_for_head(&mut self) {
         if self.top() == Scope::ParenFor {
             self.set_top(Scope::ParenControl);
@@ -133,6 +182,7 @@ impl State {
     }
 
     /// Ends an operator that can no longer grow.
+    #[inline(always)]
     fn settled(&self) -> Ctx {
         match self.ctx {
             Ctx::Plus | Ctx::Minus | Ctx::Eq | Ctx::Ques | Ctx::Lt => Ctx::Expr,
@@ -141,10 +191,12 @@ impl State {
         }
     }
 
+    #[inline(always)]
     fn at_statement_level(&self) -> bool {
         matches!(self.top(), Scope::None | Scope::Block)
     }
 
+    #[inline(always)]
     fn end_line(&mut self) {
         self.ctx = self.settled();
         if self.ctx == Ctx::Value && self.at_statement_level() {
@@ -152,44 +204,62 @@ impl State {
         }
     }
 
+    #[inline(always)]
     fn expect_operand(&mut self) {
         self.ctx = Ctx::Expr;
         self.pending = Pending::None;
     }
 
+    #[inline(always)]
     fn end_operand(&mut self) {
         self.ctx = Ctx::Value;
         self.pending = Pending::None;
     }
 
-    fn word(&mut self, w: &[u8], jsx: bool) {
+    /// Takes a word whose first byte is `b` into account before its end is known.
+    #[inline(always)]
+    fn begin_word(&mut self, b: u8, jsx: bool) -> Role {
+        match self.ctx {
+            Ctx::Dot => return Role::Property,
+            Ctx::AfterLt => {
+                if !b.is_ascii_digit() {
+                    self.push(Scope::Tag, false);
+                    self.pending = Pending::None;
+                }
+                return Role::Operand;
+            }
+            _ => {}
+        }
+        if jsx && self.pending == Pending::JsxExtends && self.top() == Scope::Tag {
+            self.set_top(Scope::TypeArgs);
+            self.pending = Pending::None;
+        }
+        match self.ctx {
+            Ctx::Stmt | Ctx::ValueNl => Role::Statement,
+            Ctx::Value => Role::AfterValue,
+            _ => Role::Operand,
+        }
+    }
+
+    /// Ends a word. One with more than ten bytes can be empty here.
+    #[inline(always)]
+    fn end_word(&mut self, w: &[u8], role: Role, jsx: bool) {
         use Pending as P;
         let class_or_fn = matches!(self.pending, P::FnExpr | P::ClassExpr);
-        if self.ctx == Ctx::Dot {
+        if role == Role::Property || !(2..=10).contains(&w.len()) {
             self.ctx = Ctx::Value;
             if !class_or_fn {
-                self.pending = P::None;
+                let label = role == Role::Statement && w.len() == 1;
+                self.pending = if label { P::Label } else { P::None };
             }
             return;
         }
-        let (mut stmt, mut value) = (false, false);
-        if self.ctx == Ctx::AfterLt {
-            if !w[0].is_ascii_digit() {
-                self.push(Scope::Tag, false);
-                self.pending = P::None;
-            }
-        } else {
-            if jsx && self.pending == P::JsxExtends && self.top() == Scope::Tag {
-                self.set_top(Scope::TypeArgs);
-                self.pending = P::None;
-            }
-            stmt = matches!(self.ctx, Ctx::Stmt | Ctx::ValueNl);
-            value = self.ctx == Ctx::Value;
-        }
+        let stmt = role == Role::Statement;
+        let value = role == Role::AfterValue;
         let before = self.pending;
-        let name = if class_or_fn && self.pending != P::None {
+        let name = if class_or_fn {
             before
-        } else if stmt && w.len() <= 10 {
+        } else if stmt {
             P::Label
         } else {
             P::None
@@ -214,8 +284,8 @@ impl State {
             b"var" | b"const" => (Ctx::Value, P::None),
             b"case" => {
                 if self.at_statement_level() {
-                    self.in_case = true;
-                    self.ternaries = 0;
+                    self.scopes.in_case = true;
+                    self.scopes.ternaries = 0;
                 }
                 (Ctx::Expr, P::None)
             }
@@ -239,6 +309,7 @@ impl State {
     }
 
     /// Punctuation other than quotes and `/`.
+    #[inline(always)]
     fn punct(&mut self, b: u8, jsx: bool) {
         use Pending as P;
         if self.ctx == Ctx::AfterLt && b != b'>' {
@@ -275,8 +346,8 @@ impl State {
             }
             b'?' => {
                 self.leave_for_head();
-                if self.in_case && self.ternaries < 63 {
-                    self.ternaries += 1;
+                if self.scopes.in_case && self.scopes.ternaries < 63 {
+                    self.scopes.ternaries += 1;
                 }
                 self.ctx = Ctx::Ques;
             }
@@ -324,8 +395,8 @@ impl State {
                     self.pop_while(is_open_tag);
                 }
                 self.leave_for_head();
-                self.in_case = false;
-                self.ternaries = 0;
+                self.scopes.in_case = false;
+                self.scopes.ternaries = 0;
                 self.ctx = if self.at_statement_level() {
                     Ctx::Stmt
                 } else {
@@ -344,11 +415,11 @@ impl State {
                 let level = self.at_statement_level();
                 let label = level && matches!(pending, P::Label | P::Default | P::Async);
                 let mut case = false;
-                if self.in_case {
-                    if self.ternaries > 0 {
-                        self.ternaries -= 1;
+                if self.scopes.in_case {
+                    if self.scopes.ternaries > 0 {
+                        self.scopes.ternaries -= 1;
                     } else if level {
-                        self.in_case = false;
+                        self.scopes.in_case = false;
                         case = true;
                     }
                 }
@@ -379,12 +450,14 @@ impl State {
         }
     }
 
+    #[inline(always)]
     fn close_ternary(&mut self) {
-        if self.in_case {
-            self.ternaries = self.ternaries.saturating_sub(1);
+        if self.scopes.in_case {
+            self.scopes.ternaries = self.scopes.ternaries.saturating_sub(1);
         }
     }
 
+    #[inline(always)]
     fn greater(&mut self, ctx: Ctx, jsx: bool) {
         let top = self.top();
         if ctx == Ctx::Eq {
@@ -398,12 +471,12 @@ impl State {
             self.set_top(Scope::Children);
             self.ctx = Ctx::Value;
         } else if jsx && matches!(top, Scope::SelfClosing | Scope::TypeArgs) {
-            self.scopes.pop();
+            self.pop();
             self.ctx = Ctx::Value;
         } else if jsx && top == Scope::ClosingTag {
-            self.scopes.pop();
+            self.pop();
             if self.top() == Scope::Children {
-                self.scopes.pop();
+                self.pop();
             }
             self.ctx = Ctx::Value;
         } else {
@@ -412,6 +485,7 @@ impl State {
         }
     }
 
+    #[inline(always)]
     fn less(&mut self, ctx: Ctx, settled: Ctx, jsx: bool) {
         let top = self.top();
         if !jsx {
@@ -430,11 +504,38 @@ impl State {
         }
     }
 
+    /// A `/` that opens no comment. Returns whether it opens a regular expression; otherwise it is
+    /// part of a tag or a division.
+    #[inline(always)]
+    fn slash(&mut self, jsx: bool) -> bool {
+        if jsx && self.ctx == Ctx::AfterLt {
+            self.push(Scope::ClosingTag, false);
+            self.expect_operand();
+            return false;
+        }
+        self.ctx = self.settled();
+        let top = self.top();
+        if jsx && matches!(top, Scope::Tag | Scope::SelfClosing | Scope::ClosingTag) {
+            if top == Scope::Tag {
+                self.set_top(Scope::SelfClosing);
+            }
+            self.expect_operand();
+            return false;
+        }
+        if allows_regex(self.ctx) {
+            self.end_operand();
+            return true;
+        }
+        self.leave_for_head();
+        self.expect_operand();
+        false
+    }
+
+    #[inline(always)]
     fn close(&mut self, b: u8, jsx: bool) {
         self.ctx = Ctx::Value;
-        if self.overflow > 0 {
-            self.overflow -= 1;
-            return;
+        if self.top == Scope::Overflow {
+            return self.pop();
         }
         if jsx {
             self.pop_while(|s| is_open_tag(s) || b == b'}' && s == Scope::Children);
@@ -442,8 +543,8 @@ impl State {
         let top = self.top();
         match (b, top) {
             (b'}', Scope::Block) => {
-                self.in_case = false;
-                self.ternaries = 0;
+                self.scopes.in_case = false;
+                self.scopes.ternaries = 0;
                 self.ctx = Ctx::Stmt;
             }
             (b')', Scope::ParenControl | Scope::ParenFor) => self.ctx = Ctx::Stmt,
@@ -452,10 +553,11 @@ impl State {
             (b'}', Scope::Object) | (b')', Scope::Paren) | (b']', Scope::Bracket) => {}
             _ => return,
         }
-        self.scopes.pop();
+        self.pop();
     }
 }
 
+#[inline(always)]
 fn is_open_tag(s: Scope) -> bool {
     matches!(
         s,
@@ -463,6 +565,7 @@ fn is_open_tag(s: Scope) -> bool {
     )
 }
 
+#[inline(always)]
 fn allows_regex(c: Ctx) -> bool {
     matches!(
         c,
@@ -470,192 +573,351 @@ fn allows_regex(c: Ctx) -> bool {
     )
 }
 
-fn is_js_ident(b: u8) -> bool {
+pub fn is_js_ident(b: u8) -> bool {
     is_ident(b) || b == b'$'
 }
 
 /// Whether a regular expression could change the counts: a `/` that opens no comment, with a
 /// quote or `/*` after it on the same line.
 pub fn needs_grammar(d: &[u8]) -> bool {
-    d.split(|b| *b == b'\n').any(|line| {
-        let slash = memchr::memchr_iter(b'/', line).find(|&i| {
-            let after_comment = i > 1 && line[i - 2] == b'*';
-            !matches!(line.get(i + 1), Some(b'/' | b'*'))
-                && (i == 0 || line[i - 1] != b'/' || after_comment)
-        });
-        slash.is_some_and(|i| {
-            let rest = &line[i + 1..];
-            rest.iter().any(|b| matches!(b, b'"' | b'\'' | b'`'))
-                || rest.windows(2).any(|w| w == b"/*")
-        })
-    })
+    let slash = |from: usize| memchr::memchr(b'/', &d[from..]).map(|n| from + n);
+    let mut next = slash(0);
+    while let Some(i) = next {
+        let after_comment = i > 1 && d[i - 2] == b'*';
+        let comment = matches!(d.get(i + 1), Some(b'/' | b'*'));
+        if comment || i > 0 && d[i - 1] == b'/' && !after_comment {
+            next = slash(i + 1);
+            continue;
+        }
+        let mut from = i + 1;
+        loop {
+            let hit = find(d, from, [0, b'\n', b'"', b'\'', b'`', b'/']);
+            match d[hit..] {
+                [] => return false,
+                [b'\n', ..] => {
+                    next = slash(hit + 1);
+                    break;
+                }
+                [b'/', b'*', ..] => return true,
+                [b'/' | 0, ..] => from = hit + 1,
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
+/// The keywords after which a `'` opens a string in JSX.
+fn is_before_quote(w: &[u8]) -> bool {
+    matches!(
+        w,
+        b"in"
+            | b"of"
+            | b"as"
+            | b"new"
+            | b"case"
+            | b"void"
+            | b"else"
+            | b"from"
+            | b"throw"
+            | b"yield"
+            | b"await"
+            | b"return"
+            | b"typeof"
+            | b"delete"
+            | b"export"
+            | b"import"
+            | b"default"
+            | b"extends"
+            | b"satisfies"
+            | b"instanceof"
+    )
+}
+
+/// The bytes of a word, including all that are not ASCII.
+static WORD: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut b = 0;
+    while b < 256 {
+        let c = b as u8;
+        table[b] = c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80;
+        b += 1;
+    }
+    table
+};
+
+#[inline(always)]
+fn word_len(d: &[u8]) -> usize {
+    d.iter().take_while(|b| WORD[usize::from(**b)]).count()
 }
 
 impl Cursor<'_> {
-    /// A `'` after an identifier byte is an apostrophe in JSX text, except after these keywords.
+    /// A `'` after an identifier byte is an apostrophe in JSX text, except after some keywords.
     pub(super) fn jsx_quote_opens(&self, hit: usize) -> bool {
         if !is_js_ident(self.before(hit)) {
             return true;
         }
-        let word = self.d[self.line_lo..hit].iter().rev();
-        let len = word.take(11).take_while(|b| is_js_ident(**b)).count();
-        matches!(
-            &self.d[hit - len..hit],
-            b"in"
-                | b"of"
-                | b"as"
-                | b"new"
-                | b"case"
-                | b"void"
-                | b"else"
-                | b"from"
-                | b"throw"
-                | b"yield"
-                | b"await"
-                | b"return"
-                | b"typeof"
-                | b"delete"
-                | b"export"
-                | b"import"
-                | b"default"
-                | b"extends"
-                | b"satisfies"
-                | b"instanceof"
-        )
+        let word = self.word_before(hit);
+        if word.len() < hit {
+            return is_before_quote(word);
+        }
+        // Its start can be in the chunk before.
+        let mut whole = self.st.tail;
+        whole.push(word);
+        whole.get().is_some_and(is_before_quote)
     }
 
     /// Marks the line as code; its first token bounds look-behind.
-    fn js_token(&mut self) {
-        if self.kind != Kind::Code {
-            if self.kind != Kind::Comment {
-                self.line_lo = self.i;
-                self.seg_lo = self.i;
-            }
-            self.kind = Kind::Code;
+    #[inline(always)]
+    fn js_token(&mut self, i: usize) {
+        if self.st.kind < Kind::Comment {
+            self.line_lo = i;
+            self.seg_lo = i;
         }
+        self.st.kind = Kind::Code;
     }
 
-    pub(super) fn js_code(&mut self) {
-        let jsx = self.has(JSX);
-        while let Some(b) = self.at(self.i) {
-            let i = self.i;
+    /// Code with regular expressions. Comments, strings and expressions that end on their line are
+    /// handled here.
+    #[inline(never)]
+    pub(super) fn js_code(&mut self) -> Step {
+        let State {
+            ctx,
+            pending,
+            mut scopes,
+            ..
+        } = self.st.js;
+        let top = scopes.at[usize::from(scopes.depth).min(MAX_DEPTH + 1)];
+        let mut js = Grammar {
+            ctx,
+            pending,
+            top,
+            scopes: &mut scopes,
+        };
+        let step = self.js_tokens(&mut js);
+        self.st.js.ctx = js.ctx;
+        self.st.js.pending = js.pending;
+        self.st.js.scopes = scopes;
+        step
+    }
+
+    #[inline(always)]
+    fn js_tokens(&mut self, js: &mut Grammar) -> Step {
+        let c = self.c;
+        let d = c.d;
+        let jsx = c.has(JSX);
+        if let Some((role, mut word)) = self.st.js.word {
+            let len = word_len(&d[self.i..]);
+            word.push(&d[self.i..self.i + len]);
+            self.i += len;
+            if self.i >= d.len() {
+                self.st.js.word = Some((role, word));
+                return Step::Stop;
+            }
+            self.st.js.word = None;
+            js.end_word(word.get().unwrap_or_default(), role, jsx);
+        }
+        // The cursor has the place only where something else needs it.
+        let mut i = self.i;
+        while let Some(&b) = d.get(i) {
+            // Most tokens are one of these two.
+            if is_ws(b) {
+                if self.st.kind == Kind::Start {
+                    self.st.kind = Kind::Blank;
+                }
+                i += d[i..].iter().take_while(|b| is_ws(**b)).count();
+                js.ctx = js.settled();
+                continue;
+            }
+            if WORD[usize::from(b)] {
+                self.js_token(i);
+                let len = word_len(&d[i..]);
+                let word = &d[i..i + len];
+                i += len;
+                let role = js.begin_word(b, jsx);
+                if i >= d.len() && c.partial {
+                    self.i = i;
+                    let mut start = Word::EMPTY;
+                    start.push(word);
+                    self.st.js.word = Some((role, start));
+                    return Step::Stop;
+                }
+                js.end_word(word, role, jsx);
+                continue;
+            }
             match b {
-                b' ' | b'\t' | b'\r' | 11 | 12 => {
-                    if self.kind == Kind::Start {
-                        self.kind = Kind::Blank;
-                    }
-                    self.i += 1;
-                    self.js.ctx = self.js.settled();
-                }
                 b'\n' => {
-                    self.js.end_line();
+                    js.end_line();
                     self.newline(i);
+                    i += 1;
                 }
+                0 => return Step::Binary,
                 b'/' => {
-                    if self.js_slash(jsx) {
-                        return;
+                    self.i = i;
+                    if c.waits(i, 2) {
+                        return Step::Stop;
                     }
+                    let step = match d.get(i + 1) {
+                        Some(b'*') => {
+                            js.ctx = js.settled();
+                            self.js_block_comment()
+                        }
+                        Some(b'/') => {
+                            js.end_line();
+                            self.mark_comment();
+                            self.rest_of_line(i + 2, Phase::LineComment)
+                        }
+                        _ if js.slash(jsx) => self.js_regex(),
+                        _ => self.enter(Phase::Code, i + 1),
+                    };
+                    if step != Step::Go || self.st.phase != Phase::Code {
+                        return step;
+                    }
+                    i = self.i;
                 }
                 b'"' | b'\'' | b'`' => {
-                    self.js_token();
-                    if jsx && self.js.pending == Pending::JsxExtends && self.js.top() == Scope::Tag
-                    {
-                        self.js.set_top(Scope::TypeArgs);
+                    self.js_token(i);
+                    if jsx && js.pending == Pending::JsxExtends && js.top() == Scope::Tag {
+                        js.set_top(Scope::TypeArgs);
                     }
-                    self.js.end_operand();
-                    self.i += 1;
+                    js.end_operand();
                     if b == b'\'' && jsx && !self.jsx_quote_opens(i) {
+                        i += 1;
                         continue;
                     }
-                    self.phase = Phase::Str(match b {
+                    let hit = find(d, i + 1, [0, b'\n', b, b'\\']);
+                    if d.get(hit) == Some(&b) {
+                        i = hit + 1;
+                        self.seg_lo = i;
+                        continue;
+                    }
+                    let mode = match b {
                         b'"' => Str::Double,
                         b'\'' => Str::Single,
                         _ => Str::Backtick,
-                    });
-                    return;
-                }
-                _ if is_js_ident(b) || b >= 0x80 => {
-                    self.js_token();
-                    let word = |b: &&u8| is_js_ident(**b) || **b >= 0x80;
-                    self.i += self.d[i..].iter().take_while(word).count();
-                    let w = &self.d[i..self.i];
-                    self.js.word(w, jsx);
+                    };
+                    return self.enter(Phase::Str(mode), i + 1);
                 }
                 _ => {
-                    self.js_token();
-                    self.i += 1;
-                    self.js.punct(b, jsx);
+                    self.js_token(i);
+                    i += 1;
+                    js.punct(b, jsx);
                 }
             }
         }
+        self.i = i;
+        Step::Stop
     }
 
-    /// A comment, regular expression, tag end or division. Returns whether the phase changed.
-    fn js_slash(&mut self, jsx: bool) -> bool {
-        let i = self.i;
-        match self.at(i + 1) {
-            Some(b'*') => {
-                self.js.ctx = self.js.settled();
-                self.mark_comment();
-                self.phase = Phase::Block { depth: 1 };
-                self.i += 2;
-                return true;
+    /// A comment that starts here, up to its end or that of the chunk.
+    fn js_block_comment(&mut self) -> Step {
+        let c = self.c;
+        let d = c.d;
+        self.mark_comment();
+        self.i += 2;
+        while self.i < d.len() {
+            if self.st.kind == Kind::Start {
+                self.st.kind = Kind::Blank;
             }
-            Some(b'/') => {
-                self.mark_comment();
-                self.js.end_line();
-                self.rest_of_line(i + 2);
-                return false;
+            let hit = find(d, self.i, [0, b'\n', b'*']);
+            if self.st.kind == Kind::Blank && has_text(&d[self.i..hit]) {
+                self.st.kind = Kind::Comment;
             }
-            _ => {}
-        }
-        self.kind = Kind::Code;
-        self.i += 1;
-        if jsx && self.js.ctx == Ctx::AfterLt {
-            self.js.push(Scope::ClosingTag, false);
-            self.js.expect_operand();
-            return false;
-        }
-        self.js.ctx = self.js.settled();
-        let top = self.js.top();
-        if jsx && matches!(top, Scope::Tag | Scope::SelfClosing | Scope::ClosingTag) {
-            if top == Scope::Tag {
-                self.js.set_top(Scope::SelfClosing);
-            }
-            self.js.expect_operand();
-            return false;
-        }
-        if allows_regex(self.js.ctx) {
-            self.js.end_operand();
-            self.phase = Phase::Regex { in_class: false };
-            return true;
-        }
-        self.js.leave_for_head();
-        self.js.expect_operand();
-        false
-    }
-
-    /// A regular expression ends at `/` outside a class, or at the end of the line.
-    pub(super) fn regex(&mut self, mut in_class: bool) {
-        self.kind = Kind::Code;
-        while let Some(b) = self.at(self.i) {
-            self.i += 1;
-            match b {
-                b'\\' if self.at(self.i).is_some_and(|b| b != b'\n') => self.i += 1,
-                b'\n' => {
-                    self.phase = Phase::Code;
-                    self.newline(self.i - 1);
-                    return;
-                }
-                b'[' => in_class = true,
-                b']' => in_class = false,
-                b'/' if !in_class => {
-                    self.phase = Phase::Code;
+            match d[hit..] {
+                [0, ..] => return Step::Binary,
+                [b'\n', ..] => self.newline(hit),
+                [b'*', b'/', ..] => {
+                    self.mark_comment();
+                    self.i = hit + 2;
                     self.seg_lo = self.i;
-                    return;
+                    return Step::Go;
                 }
+                [b'*', _, ..] => {
+                    self.mark_comment();
+                    self.i = hit + 1;
+                }
+                _ => {
+                    self.i = hit;
+                    break;
+                }
+            }
+        }
+        self.st.phase = Phase::Block { depth: 1 };
+        Step::Go
+    }
+
+    /// A regular expression that starts here, up to its end, that of the line or of the chunk.
+    fn js_regex(&mut self) -> Step {
+        let d = self.c.d;
+        self.st.kind = Kind::Code;
+        let mut in_class = false;
+        let mut i = self.i + 1;
+        loop {
+            match d[i..] {
+                [] => {
+                    self.st.phase = Phase::Regex { in_class };
+                    return self.stop_at(i);
+                }
+                [b'/', ..] if !in_class => return self.close(i + 1),
+                [b'\\'] => {
+                    self.st.phase = Phase::RegexEscaped { in_class };
+                    self.i = i + 1;
+                    return Step::Go;
+                }
+                [0, ..] | [b'\\', 0, ..] => return Step::Binary,
+                [b'\\', b'\n', ..] => {
+                    self.newline(i + 1);
+                    return Step::Go;
+                }
+                [b'\\', _, ..] => i += 1,
+                [b'\n', ..] => {
+                    self.newline(i);
+                    return Step::Go;
+                }
+                [b'[', ..] => in_class = true,
+                [b']', ..] => in_class = false,
                 _ => {}
             }
+            i += 1;
         }
+    }
+
+    /// The rest of a regular expression that started in the chunk before. It ends at `/` outside a
+    /// class, or at the end of the line.
+    pub(super) fn regex(&mut self, in_class: bool) -> Step {
+        let c = self.c;
+        if self.st.kind == Kind::Start {
+            self.st.kind = Kind::Blank;
+        }
+        let hit = if in_class {
+            find(c.d, self.i, [0, b'\n', b']', b'\\'])
+        } else {
+            find(c.d, self.i, [0, b'\n', b'/', b'[', b'\\'])
+        };
+        if self.st.kind != Kind::Code && has_text(&c.d[self.i..hit]) {
+            self.st.kind = Kind::Code;
+        }
+        let end = match c.d[hit..] {
+            [] => return self.stop_at(hit),
+            [0, ..] | [b'\\', 0, ..] => return Step::Binary,
+            [b'\n', ..] => hit,
+            [b'\\', b'\n', ..] => {
+                self.st.kind = Kind::Code;
+                hit + 1
+            }
+            [b'\\'] => {
+                self.enter(Phase::RegexEscaped { in_class }, hit + 1);
+                return Step::Stop;
+            }
+            [b'\\', ..] => return self.enter(Phase::Regex { in_class }, hit + 2),
+            [b'/', ..] => return self.close(hit + 1),
+            [b, ..] => {
+                let in_class = b == b'[';
+                return self.enter(Phase::Regex { in_class }, hit + 1);
+            }
+        };
+        self.st.phase = Phase::Code;
+        self.newline(end);
+        Step::Go
     }
 }

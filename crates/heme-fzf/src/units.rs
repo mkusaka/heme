@@ -1,4 +1,5 @@
 //! Text as units: Unicode scalars, and single bytes where the text is not UTF-8.
+use crate::fuzzy::masks::Key;
 use crate::tables::{ALNUM, FOLD, LOWERCASE, UPPERCASE};
 
 /// Marks a byte that is not part of valid UTF-8, so that it equals no scalar.
@@ -31,7 +32,7 @@ pub fn unit_before(s: &[u8], min: usize, end: usize) -> usize {
 }
 
 /// Whether `c` is in one of the ranges whose starts and ends alternate in `table`.
-fn within(table: &[u32], c: u32) -> bool {
+pub fn within(table: &[u32], c: u32) -> bool {
     c & RAW == 0 && table.partition_point(|b| *b <= c) % 2 == 1
 }
 
@@ -40,7 +41,7 @@ pub fn is_upper(c: u32) -> bool {
 }
 
 /// Letters and numbers. `_` is neither.
-fn is_alnum(c: u32) -> bool {
+pub fn is_alnum(c: u32) -> bool {
     match u8::try_from(c) {
         Ok(b) if b < 0x80 => b.is_ascii_alphanumeric(),
         _ => within(ALNUM, c),
@@ -72,36 +73,85 @@ pub fn has_upper(s: &[u8]) -> bool {
     false
 }
 
+/// What the byte before a match says about its bonus. `CAMEL` depends on the match itself.
+const AFTER: [u8; 256] = {
+    let mut t = [0; 256];
+    let mut b = 0;
+    while b < 256 {
+        t[b] = match b as u8 {
+            b'/' | b'\\' => 10,
+            b'_' | b'-' | b'.' | b':' | b' ' | b'\t' => 8,
+            b'a'..=b'z' => CAMEL,
+            _ => 0,
+        };
+        b += 1;
+    }
+    t
+};
+const CAMEL: u8 = 9;
+
+/// The bonus of `b` after `before`, both ASCII.
+#[inline(always)]
+pub fn bonus_after(before: u8, b: u8) -> u8 {
+    match AFTER[usize::from(before)] {
+        CAMEL if !b.is_ascii_uppercase() => 0,
+        bonus => bonus,
+    }
+}
+
 /// What a match at `at` earns for starting a word.
+#[inline(always)]
 pub fn bonus(s: &[u8], at: usize) -> i64 {
     let Some(before) = at.checked_sub(1) else {
         return 16;
     };
-    match s[before] {
-        b'/' | b'\\' => 10,
-        b'_' | b'-' | b'.' | b':' | b' ' | b'\t' => 8,
-        b if b < 0x80 && s[at] < 0x80 => {
-            // `aB` in camelCase.
-            if b.is_ascii_lowercase() && s[at].is_ascii_uppercase() {
-                9
-            } else {
-                0
-            }
-        }
-        _ => {
-            let mut start = before;
-            while start > 0 && start + 3 > before && s[start] & 0xc0 == 0x80 {
-                start -= 1;
-            }
-            let (previous, len) = unit(s, start);
-            let whole = start + len == at;
-            if whole && within(LOWERCASE, previous) && is_upper(unit(s, at).0) {
-                9
-            } else {
-                0
-            }
-        }
+    if (s[before] | s[at]) < 0x80 {
+        bonus_after(s[before], s[at]).into()
+    } else {
+        bonus_wide(s, at)
     }
+}
+
+#[cold]
+fn bonus_wide(s: &[u8], at: usize) -> i64 {
+    let before = at - 1;
+    if s[before] < 0x80 && !s[before].is_ascii_lowercase() {
+        return bonus_after(s[before], s[at]).into();
+    }
+    let mut start = before;
+    while start > 0 && start + 3 > before && s[start] & 0xc0 == 0x80 {
+        start -= 1;
+    }
+    let (previous, len) = unit(s, start);
+    let camel = start + len == at && within(LOWERCASE, previous) && is_upper(unit(s, at).0);
+    if camel { CAMEL.into() } else { 0 }
+}
+
+/// How often a byte is expected in the input. Lower is rarer.
+pub fn frequency(k: Key) -> u8 {
+    let base = match k.byte {
+        0x80.. => 2,
+        b'A'..=b'Z' => 4,
+        b'q' | b'z' | b'x' | b'j' => 6,
+        b'k' | b'v' | b'w' | b'y' => 12,
+        b'f' | b'b' | b'g' | b'h' => 18,
+        b'm' | b'p' | b'd' | b'u' => 24,
+        b'c' | b'l' => 30,
+        b'0'..=b'9' => 36,
+        b'a'..=b'z' => 40,
+        b'/' | b'_' | b'.' | b'-' | b' ' => 60,
+        _ => 8,
+    };
+    if k.alpha { base + 5 } else { base }
+}
+
+/// Whether folding changes `c`, or another character to `c`.
+pub fn has_other_case(c: u32) -> bool {
+    let into = |&(first, last, step, add): &(u32, u32, u32, i32)| {
+        let from = c.wrapping_add_signed(-add);
+        (first..=last).contains(&from) && (from - first).is_multiple_of(step)
+    };
+    fold(c) != c || FOLD.iter().any(into)
 }
 
 /// Whether neither neighbor of `start..end` is a letter or a number.

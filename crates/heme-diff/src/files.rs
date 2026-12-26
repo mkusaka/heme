@@ -2,6 +2,7 @@
 use crate::content;
 use crate::options::Options;
 use crate::render::{Out, quote};
+use crate::rows::{BOLD, colored};
 use crate::sys;
 use std::cmp::Ordering;
 
@@ -55,7 +56,7 @@ pub struct Pair {
     pub a: File,
     pub b: File,
     /// Found in a directory, not named on the command line.
-    child: bool,
+    pub child: bool,
 }
 
 pub fn warn(name: &[u8], text: &str) {
@@ -63,7 +64,7 @@ pub fn warn(name: &[u8], text: &str) {
 }
 
 impl File {
-    fn absent(path: Vec<u8>, source: Source) -> File {
+    pub fn absent(path: Vec<u8>, source: Source) -> File {
         File {
             path,
             source,
@@ -76,7 +77,7 @@ impl File {
         }
     }
 
-    fn inspect(path: Vec<u8>, o: &Options) -> File {
+    pub fn inspect(path: Vec<u8>, o: &Options) -> File {
         if path == b"-" {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
             let now = now.unwrap_or_default();
@@ -152,12 +153,12 @@ impl File {
 }
 
 /// The name of a file in a header, quoted when it holds white space, quotes or special bytes.
-fn push_name(out: &mut Out, name: &[u8]) {
+pub fn push_name(out: &mut Out, name: &[u8]) {
     let plain = |b: &u8| (b'!'..127).contains(b) && !matches!(b, b'"' | b'\\');
     if name.iter().all(plain) {
         out.bytes(name);
     } else {
-        quote(out, name);
+        quote(&mut out.buf, name);
     }
 }
 
@@ -226,13 +227,13 @@ impl Pair {
                 title.text("\t");
                 title.text(&f.timestamp(context));
             }
-            crate::render::colored(out, o.color, crate::render::BOLD, |out| {
-                out.text(marks[i]);
+            colored(&mut out.buf, o.look.color, BOLD, |out| {
+                out.extend_from_slice(marks[i].as_bytes());
                 // A line break in a label must not start another header line.
                 if memchr::memchr2(b'\n', b'\r', &title.buf).is_some() {
                     quote(out, &title.buf);
                 } else {
-                    out.bytes(&title.buf);
+                    out.extend_from_slice(&title.buf);
                 }
             });
             out.text("\n");
@@ -249,7 +250,7 @@ fn input_error(f: &File) {
 }
 
 /// `dir/name`, with one slash between them.
-fn entry(dir: &[u8], name: &[u8]) -> Vec<u8> {
+pub fn entry(dir: &[u8], name: &[u8]) -> Vec<u8> {
     let mut d = dir;
     while d.len() > 1 && d.ends_with(b"//") {
         d = &d[..d.len() - 1];

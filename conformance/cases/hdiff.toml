@@ -1588,3 +1588,16 @@ files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n"
 name = "option cut off inside a character"
 args = ["--bogus\\xe3\\x81"]
 escape = true
+
+# Not ported from Blood: found by breaking hdiff's search on purpose. No other case and no ported
+# test noticed. The expected output is bdiff's.
+
+[[case]]
+name = "added search: local matching is given up when it loses too many lines"
+args = ["-n", "a", "b"]
+files = { "a" = "a\nd\nd\na\nb\na\nd\na\na\nb\na\nd\na\nb\na\nb\nc\nd\nb\na\nc\nb\na\nb\nc\na\na\na\nb\nd\nd\nc\nd\nd\nc\nc\nb\nb\nb\na\nc\nd\nc\nd\nc\na\na\nd\nb\nc\nb\nd\nd\na\na\nc\nc\nc\nd\nd\na\na\nc\nd\na\na\nc\nd\nc\nd\nc\na\nd\nc\nb\na\nd\na\nb\nc\nb\nb\nd\nd\nd\na\nb\nd\nd\nc\nb\nd\nc\nd\nc\nd\nb\nb\na\nb\nb\nb\nb\na\nd\nb\nc\nc\na\nb\nd\nc\nc\nb\na\nd\nd\nd\nd\nd\na\nd\nd\na\nb\na\nb\nd\nb\na\nc\na\na\na\nb\na\nc\na\na\nb\nd\nb\nc\nc\nc\nd\na\na\nd\nd\nd\nd\nd\nb\nb\nd\nc\na\na\nc\nd\nc\nb\nc\na\nd\nb\nb\nc\nd\na\nc\nc\nc\nc\nb\na\nc\nb\nc\nb\na\nc\nd\na\nd\nc\nb\nb\na\na\nc\na\nb\nd\na\nd\na\nc\nc\nb\na\nb\nd\nc\nd\nb\nc\nb\na\nd\nb\na\nb\na\na\na\nb\nc\na\nd\nd\na\na\nb\nd\nc\na\nd\na\na\na\nd\nc\na\nc\nb\nb\nb\nd\nd\nd\na\nd\n", "b" = "d\na\nb\na\nd\na\na\nb\na\nc\nc\nd\na\nb\na\nb\nc\nd\nb\na\nc\na\nb\na\nb\nc\na\na\na\nb\nd\nd\nc\na\nc\nd\nd\nc\nc\nb\nb\nb\na\nc\nc\nc\nd\nc\nd\nc\na\na\nd\nb\nc\nb\na\nb\nd\nd\na\na\nc\nc\nc\nd\nd\na\nd\nc\nd\na\na\nc\nd\nc\nd\nc\na\nz70\nd\nc\nb\na\nd\na\nb\nc\nb\nd\nd\nd\na\nb\nd\nd\nc\nb\nc\nd\nc\nd\nb\nb\na\nb\nb\na\nb\na\nd\nb\nc\nc\na\nb\nd\nc\nc\nc\nb\na\nd\nd\nd\nd\nd\na\nd\na\nb\na\nb\nd\nb\na\nc\na\nc\na\na\na\nb\na\nc\na\na\nb\nd\nd\na\nc\nc\nc\nd\na\na\nd\nd\nd\nd\nd\nc\na\nb\na\nc\nc\nd\nb\na\nd\nc\nb\na\nc\na\nc\nc\nb\nc\nd\nc\nb\nd\na\nd\nb\nb\nc\nd\na\nc\nc\nd\nc\nb\na\nc\nb\nc\nb\na\nc\nd\na\nd\nc\nb\nb\na\na\nc\na\nb\nz33\nd\na\nd\na\nc\nc\nb\na\nb\na\nd\nc\nd\nb\nc\nb\na\nd\nb\na\nd\na\na\na\nb\nc\na\nd\nd\na\nd\nc\nb\nd\nc\na\nd\na\na\na\nd\na\nc\nb\nb\nb\nd\nd\nd\na\nd\nz28\n" }
+
+[[case]]
+name = "added search: lines with more than 64 copies are no anchors"
+args = ["-n", "a", "b"]
+files = { "a" = "t0\nt0\nt0\nt0\nw33\nw39\nt0\nt0\nw40\nt0\nw41\nt0\nt0\nw43\nt0\nw44\nt0\nw45\nt0\nw46\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nw54\nt0\nt0\nw55\nw56\nw57\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nt0\nw3\nt0\nw4\nt0\nw5\nt0\nt0\nw6\nt0\nw7\nt0\nt0\nw8\nt0\nt0\nw9\nw10\nt0\nw11\nt0\nw12\nt0\nw13\nt0\nt0\nw15\nt0\nt0\n", "b" = "w3\nt0\nw4\nt0\nw5\nt0\nt0\nw6\nt0\nw7\nt0\nt0\nw8\nt0\nt0\nw9\nw10\nt0\nw11\nw15\nw12\nt0\nw13\nw40\nt0\nt0\nw15\nt0\nt0\nw33\nt0\nt0\nt0\nt0\nt0\nt0\nw39\nt0\nw40\nt0\nt0\nw41\nt0\nw54\nt0\nw43\nt0\nw44\nw45\nt0\nw46\nw54\nt0\nw55\nt0\nt0\nw56\nw57\nt0\nw5\nw6\nt0\nt0\nw7\nw8\n" }

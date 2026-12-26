@@ -12,6 +12,7 @@ name = "htoml"
 path = "src/main.rs"
 
 [dependencies]
+heme-cli = { path = "../heme-cli", version = "0.1.0" }
 libc = "0.2"
 memchr = "2"
 

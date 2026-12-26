@@ -1,110 +1,166 @@
-//! Compact JSON, plain or with a type tag on every scalar.
+//! JSON text, plain or with a type tag on every scalar.
 use crate::lex::Kind;
-use crate::parse::{Doc, Found, Node};
-use crate::text::stop;
-use std::fmt::Write;
+use crate::out::{put, put_all};
+use crate::parse::Value;
+use crate::simd;
+use std::io::Write;
 
-fn string(out: &mut String, text: &str) {
-    let s = text.as_bytes();
-    out.push('"');
+pub const TAG_STRING: &[u8] = b"{\"type\":\"string\",\"value\":";
+pub const TAG_INTEGER: &[u8] = b"{\"type\":\"integer\",\"value\":\"";
+pub const TAG_FLOAT: &[u8] = b"{\"type\":\"float\",\"value\":\"";
+pub const TAG_TRUE: &[u8] = b"{\"type\":\"bool\",\"value\":\"true\"}";
+pub const TAG_FALSE: &[u8] = b"{\"type\":\"bool\",\"value\":\"false\"}";
+
+/// The first byte that JSON escapes, or the length.
+#[inline]
+pub fn find_escape(s: &[u8], at: usize) -> usize {
+    simd::find(
+        s,
+        at,
+        |v| v.within(0, 0x1f).or(v.eq(b'"')).or(v.eq(b'\\')),
+        |b| b < 0x20 || b == b'"' || b == b'\\',
+    )
+}
+
+/// The inside of a JSON string.
+pub fn escaped(out: &mut Vec<u8>, s: &[u8]) {
     let mut run = 0;
-    let mut at = 0;
     loop {
-        at = stop(s, at, b'"', b'\\');
-        let Some(&c) = s.get(at) else { break };
-        if c != 0x7f {
-            out.push_str(&text[run..at]);
-            run = at + 1;
-            let short = match c {
-                b'"' | b'\\' => c as char,
-                8 => 'b',
-                9 => 't',
-                10 => 'n',
-                12 => 'f',
-                13 => 'r',
-                _ => {
-                    write!(out, "\\u{c:04x}").unwrap();
-                    at += 1;
-                    continue;
-                }
-            };
-            out.push('\\');
-            out.push(short);
-        }
-        at += 1;
-    }
-    out.push_str(&text[run..]);
-    out.push('"');
-}
-
-pub fn write(out: &mut String, doc: &Doc, value: Found, tagged: bool) {
-    let node = match value {
-        Found::Table(t) => return table(out, doc, t, tagged),
-        Found::Node(node) => node,
-    };
-    match node {
-        Node::Table(t) | Node::Inline(t) => return table(out, doc, *t, tagged),
-        Node::Array(items) => {
-            return list(out, items, |out, i| write(out, doc, Found::Node(i), tagged));
-        }
-        Node::Tables(items) => return list(out, items, |out, t| table(out, doc, *t, tagged)),
-        _ => {}
-    }
-    if tagged {
-        let kind = match node {
-            Node::Str(_) => "string",
-            Node::Int(_) => "integer",
-            Node::Float(_) => "float",
-            Node::Bool(_) => "bool",
-            Node::Time { kind, .. } => match kind {
-                Kind::Offset => "datetime",
-                Kind::LocalDateTime => "datetime-local",
-                Kind::LocalDate => "date-local",
-                Kind::LocalTime => "time-local",
-            },
-            _ => unreachable!("containers were handled above"),
+        let at = find_escape(s, run);
+        put(out, &s[run..at]);
+        let Some(&c) = s.get(at) else { return };
+        let short = match c {
+            b'"' | b'\\' => c,
+            8 => b'b',
+            9 => b't',
+            10 => b'n',
+            12 => b'f',
+            13 => b'r',
+            _ => {
+                write!(out, "\\u{c:04x}").expect("a Vec takes every write");
+                run = at + 1;
+                continue;
+            }
         };
-        out.push_str("{\"type\":\"");
-        out.push_str(kind);
-        out.push_str("\",\"value\":");
+        put(out, &[b'\\', short]);
+        run = at + 1;
     }
-    // Numbers and booleans are bare in plain JSON; infinities and NaN are always strings.
-    let bare = !tagged && !matches!(node, Node::Float(x) if !x.is_finite());
-    let quote = if bare { "" } else { "\"" };
-    match node {
-        Node::Str(s) => string(out, s),
-        Node::Time { raw, .. } => string(out, raw),
-        Node::Int(i) => write!(out, "{quote}{i}{quote}").unwrap(),
-        Node::Bool(b) => write!(out, "{quote}{b}{quote}").unwrap(),
-        Node::Float(x) if x.is_nan() => out.push_str("\"nan\""),
-        Node::Float(x) => write!(out, "{quote}{x:?}{quote}").unwrap(),
-        _ => unreachable!("containers were handled above"),
-    }
+}
+
+pub fn string(out: &mut Vec<u8>, s: &[u8]) {
+    out.push(b'"');
+    escaped(out, s);
+    out.push(b'"');
+}
+
+/// A string literal that is already valid JSON, quotes included.
+#[inline(always)]
+pub fn quoted(out: &mut Vec<u8>, literal: &[u8], tagged: bool) {
     if tagged {
-        out.push('}');
+        put_all(out, [TAG_STRING, literal, b"}"]);
+    } else {
+        put(out, literal);
     }
 }
 
-fn list<T>(out: &mut String, items: &[T], mut one: impl FnMut(&mut String, &T)) {
-    out.push('[');
-    for (i, item) in items.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        one(out, item);
-    }
-    out.push(']');
+pub fn integer(out: &mut Vec<u8>, v: i64, tagged: bool) {
+    let written = if tagged {
+        put(out, TAG_INTEGER);
+        write!(out, "{v}\"}}")
+    } else {
+        write!(out, "{v}")
+    };
+    written.expect("a Vec takes every write");
 }
 
-fn table(out: &mut String, doc: &Doc, t: usize, tagged: bool) {
-    out.push('{');
-    for (i, (key, value)) in doc.fields(t).iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        string(out, key);
-        out.push(':');
-        write(out, doc, Found::Node(value), tagged);
+pub fn boolean(out: &mut Vec<u8>, v: bool, tagged: bool) {
+    put(
+        out,
+        match (tagged, v) {
+            (true, true) => TAG_TRUE,
+            (true, false) => TAG_FALSE,
+            (false, true) => b"true",
+            (false, false) => b"false",
+        },
+    );
+}
+
+/// Infinities and NaN are strings in plain JSON too.
+pub fn float(out: &mut Vec<u8>, x: f64, tagged: bool) {
+    if tagged {
+        put(out, TAG_FLOAT);
+    } else if !x.is_finite() {
+        out.push(b'"');
     }
-    out.push('}');
+    let written = if x.is_nan() {
+        write!(out, "nan")
+    } else {
+        write!(out, "{x:?}")
+    };
+    written.expect("a Vec takes every write");
+    if tagged {
+        put(out, b"\"}");
+    } else if !x.is_finite() {
+        out.push(b'"');
+    }
+}
+
+/// A date or time. Seconds omitted at `seconds_at`, if not zero, are filled in.
+pub fn time(out: &mut Vec<u8>, raw: &[u8], seconds_at: usize, kind: Kind, tagged: bool) {
+    put(
+        out,
+        match kind {
+            _ if !tagged => b"\"",
+            Kind::Offset => &b"{\"type\":\"datetime\",\"value\":\""[..],
+            Kind::LocalDateTime => b"{\"type\":\"datetime-local\",\"value\":\"",
+            Kind::LocalDate => b"{\"type\":\"date-local\",\"value\":\"",
+            Kind::LocalTime => b"{\"type\":\"time-local\",\"value\":\"",
+        },
+    );
+    if seconds_at == 0 {
+        put(out, raw);
+    } else {
+        put_all(out, [&raw[..seconds_at], b":00", &raw[seconds_at..]]);
+    }
+    put(out, if tagged { b"\"}" } else { b"\"" });
+}
+
+pub fn write(out: &mut Vec<u8>, value: &Value, tagged: bool) {
+    match value {
+        Value::Str(s) => {
+            if tagged {
+                put(out, TAG_STRING);
+            }
+            string(out, s.as_bytes());
+            if tagged {
+                out.push(b'}');
+            }
+        }
+        Value::Int(v) => integer(out, *v, tagged),
+        Value::Float(x) => float(out, *x, tagged),
+        Value::Bool(b) => boolean(out, *b, tagged),
+        Value::Time { raw, kind } => time(out, raw.as_bytes(), 0, *kind, tagged),
+        Value::Array(items) => {
+            out.push(b'[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                write(out, item, tagged);
+            }
+            out.push(b']');
+        }
+        Value::Table(entries) => {
+            out.push(b'{');
+            for (i, (key, value)) in entries.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                string(out, key.as_bytes());
+                out.push(b':');
+                write(out, value, tagged);
+            }
+            out.push(b'}');
+        }
+    }
 }

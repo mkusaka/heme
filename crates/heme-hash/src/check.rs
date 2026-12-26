@@ -1,7 +1,9 @@
 //! `-c`: verification of checksum lists.
-use crate::digest::{Alg, Digest, digest_fd, digest_if_regular, digest_path, open_list};
+use crate::digest::{
+    Alg, Digest, digest_fd, digest_if_regular, digest_many, digest_path, open_list,
+};
 use crate::{Options, Source, push_path, report, sys};
-use rayon::prelude::*;
+use std::ffi::c_int;
 use std::os::fd::AsRawFd;
 
 /// Longer lines are reported as malformed without being kept in memory.
@@ -106,6 +108,7 @@ enum Event {
 
 /// Verdicts. A reader that leaves silences them, but the exit code still tells the result.
 struct Verdicts {
+    fd: c_int,
     buf: Vec<u8>,
     limit: usize,
     silenced: bool,
@@ -116,7 +119,7 @@ impl Verdicts {
         let r = if self.silenced {
             Ok(())
         } else {
-            sys::write_all(sys::STDOUT, &self.buf)
+            sys::write_all(self.fd, &self.buf)
         };
         self.buf.clear();
         match r {
@@ -128,6 +131,9 @@ impl Verdicts {
         }
     }
     fn push(&mut self, path: &[u8], verdict: &str) -> Result<(), i32> {
+        if self.silenced {
+            return Ok(());
+        }
         push_path(&mut self.buf, path);
         self.buf.extend_from_slice(b": ");
         self.buf.extend_from_slice(verdict.as_bytes());
@@ -183,13 +189,10 @@ impl List<'_> {
     /// Hashes regular files in parallel, then reports everything in list order.
     fn settle(&mut self, out: &mut Verdicts) -> Result<(), i32> {
         let events = std::mem::take(&mut self.events);
-        let ready: Vec<_> = events
-            .par_iter()
-            .map(|e| match e {
-                Event::Verify { path, alg, .. } => digest_if_regular(path, *alg),
-                Event::Malformed { .. } => None,
-            })
-            .collect();
+        let ready = digest_many(&events, |e| match e {
+            Event::Verify { path, alg, .. } => Some((path, *alg)),
+            Event::Malformed { .. } => None,
+        });
         for (e, ready) in events.iter().zip(ready) {
             let (want, path, alg) = match e {
                 Event::Verify { want, path, alg } => (want, path, *alg),
@@ -200,7 +203,7 @@ impl List<'_> {
                     continue;
                 }
             };
-            let got = match ready {
+            let got = match ready.or_else(|| digest_if_regular(path, alg)) {
                 Some(r) => r,
                 None => {
                     // This may block, so show what is known first.
@@ -329,6 +332,7 @@ fn end_long_line(list: &mut List, first: &[u8]) {
 /// The worst result over all lists: 2 for an unreadable list, 1 for a failed check.
 pub fn check_all(opts: &Options, sources: &[Source]) -> Result<i32, i32> {
     let mut out = Verdicts {
+        fd: sys::STDOUT,
         buf: Vec::new(),
         limit: if sys::is_tty(sys::STDOUT) { 0 } else { FLUSH },
         silenced: false,
@@ -341,6 +345,8 @@ pub fn check_all(opts: &Options, sources: &[Source]) -> Result<i32, i32> {
     Ok(code)
 }
 
+#[cfg(test)]
+mod bhash_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

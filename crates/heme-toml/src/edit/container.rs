@@ -1,4 +1,5 @@
 //! Edits inside arrays and inline tables.
+use super::batch::Change;
 use super::*;
 use crate::cst::{Container, Item, Shape, Trivia, Value};
 
@@ -9,7 +10,7 @@ pub fn set(
     path: &str,
     segs: &[Seg],
     new: &str,
-) -> Result<Vec<Splice>, Refusal> {
+) -> Result<Change, Refusal> {
     let (items, table) = match &value.shape {
         Shape::Scalar => return conflict(path, "cannot traverse through scalar value"),
         Shape::Array(items) => {
@@ -35,7 +36,8 @@ pub fn set(
         }
     }
     let entry = format!("{} = {new}", dotted(names(segs, path)?));
-    Ok(insert(src, value.span.clone(), table, entry, doc.eol))
+    let edits = insert(src, value.span.clone(), table, entry, doc.eol);
+    Ok(Change::Other(edits))
 }
 
 /// Replaces `value`, or what `segs` names inside it.
@@ -46,9 +48,12 @@ pub fn into(
     path: &str,
     segs: &[Seg],
     new: &str,
-) -> Result<Vec<Splice>, Refusal> {
+) -> Result<Change, Refusal> {
     if segs.is_empty() {
-        return Ok(splice(value.span.clone(), new));
+        return Ok(Change::Replace(Splice {
+            range: value.span.clone(),
+            text: new.into(),
+        }));
     }
     set(src, doc, value, path, segs, new)
 }
@@ -237,13 +242,21 @@ fn remove(src: &str, span: Range<usize>, c: &Container, i: usize) -> Vec<Splice>
     vec![cut(widen(s, item.start..tail, &close))]
 }
 
-/// Deletes several entries of an inline table at once.
-fn remove_entries(src: &str, span: Range<usize>, c: &Container, chosen: &[usize]) -> Vec<Splice> {
+/// Deletes several entries of an inline table at once. `chosen` is in order.
+pub fn remove_entries(
+    src: &str,
+    span: Range<usize>,
+    c: &Container,
+    chosen: &[usize],
+) -> Vec<Splice> {
     let s = src.as_bytes();
     let items = &c.items;
     let n = items.len();
+    if span.len() < 2 || chosen.iter().any(|i| *i >= n) {
+        return Vec::new();
+    }
     let inner = span.start + 1..span.end - 1;
-    let kept = (0..n).rev().find(|i| !chosen.contains(i));
+    let kept = (0..n).rev().find(|i| chosen.binary_search(i).is_err());
     if !c.multiline {
         let Some(kept) = kept else {
             return vec![cut(inner)];

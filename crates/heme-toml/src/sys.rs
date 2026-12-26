@@ -1,4 +1,6 @@
 //! Thin POSIX layer: raw descriptors, so a closed stdout is an error rather than ignored.
+#[cfg(test)]
+use crate::tests::world;
 use std::ffi::{CStr, c_char, c_int};
 
 pub const STDOUT: c_int = 1;
@@ -23,6 +25,10 @@ pub fn errno() -> i32 {
 
 /// Writes all of `data`, or returns the errno of the failing `write`.
 pub fn write_all(fd: c_int, mut data: &[u8]) -> Result<(), i32> {
+    #[cfg(test)]
+    if let Some(result) = world::write(fd, data) {
+        return result;
+    }
     while !data.is_empty() {
         // SAFETY: the pointer and length describe the live slice `data`.
         let n = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };
@@ -60,10 +66,17 @@ pub fn message(errno: i32) -> String {
         .into_owned()
 }
 
+/// The most one call reads. macOS refuses more than `i32::MAX`.
+const READ_MAX: usize = 1 << 30;
+
 pub fn read(fd: c_int, buf: &mut [u8]) -> Result<usize, i32> {
+    #[cfg(test)]
+    if let Some(result) = world::read(fd, buf) {
+        return result;
+    }
     loop {
         // SAFETY: the pointer and length describe the writable slice `buf`.
-        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len().min(READ_MAX)) };
         if n >= 0 {
             return Ok(n as usize);
         }
@@ -79,6 +92,8 @@ pub fn fstat(fd: c_int) -> Result<libc::stat, i32> {
     // SAFETY: `st` is writable; it is read only when fstat reports success.
     unsafe {
         if libc::fstat(fd, st.as_mut_ptr()) == 0 {
+            #[cfg(test)]
+            world::fstat(st.assume_init_mut());
             Ok(st.assume_init())
         } else {
             Err(errno())
@@ -88,6 +103,8 @@ pub fn fstat(fd: c_int) -> Result<libc::stat, i32> {
 
 /// `stat`, or `lstat` when not to `follow` a link.
 pub fn stat(path: &[u8], follow: bool) -> Result<libc::stat, i32> {
+    #[cfg(test)]
+    world::before_stat(follow);
     let p = std::ffi::CString::new(path).map_err(|_| libc::EINVAL)?;
     let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
     let get = if follow { libc::stat } else { libc::lstat };
@@ -108,6 +125,8 @@ pub fn open(path: &[u8], flags: c_int, mode: u32) -> Result<std::os::fd::OwnedFd
         // SAFETY: `p` is NUL-terminated and the mode is passed as open expects it.
         let fd = unsafe { libc::open(p.as_ptr(), flags | libc::O_CLOEXEC, mode as libc::c_uint) };
         if fd >= 0 {
+            #[cfg(test)]
+            world::opened(fd, flags);
             // SAFETY: open just returned this descriptor and nothing else owns it.
             return Ok(unsafe { OwnedFd::from_raw_fd(fd) });
         }
@@ -147,7 +166,20 @@ pub fn chmod(fd: c_int, mode: u32) -> Result<(), i32> {
 pub fn close(fd: std::os::fd::OwnedFd) -> Result<(), i32> {
     use std::os::fd::IntoRawFd;
     // SAFETY: the descriptor is owned and given up here.
-    status(unsafe { libc::close(fd.into_raw_fd()) })
+    let result = status(unsafe { libc::close(fd.into_raw_fd()) });
+    #[cfg(test)]
+    let result = result.and(world::closed());
+    result
+}
+
+/// The path without links, dots and doubled slashes.
+pub fn resolve(path: String) -> Result<Vec<u8>, i32> {
+    use std::os::unix::ffi::OsStringExt;
+    #[cfg(test)]
+    world::before_resolve();
+    let real = std::fs::canonicalize(path);
+    let real = real.map_err(|e| e.raw_os_error().unwrap_or(libc::EINVAL))?;
+    Ok(real.into_os_string().into_vec())
 }
 
 /// Everything left to read. `hint` is the expected size.
@@ -165,4 +197,49 @@ pub fn read_all(fd: c_int, hint: usize) -> Result<Vec<u8>, i32> {
     }
     buf.truncate(n);
     Ok(buf)
+}
+
+/// The contents of a regular file, mapped into memory.
+pub struct Map {
+    start: std::ptr::NonNull<u8>,
+    len: usize,
+}
+
+impl Map {
+    /// Maps the whole file. `None` for an empty one and for what cannot be mapped.
+    pub fn new(fd: c_int) -> Option<Map> {
+        #[cfg(test)]
+        if !world::may_map() {
+            return None;
+        }
+        let st = fstat(fd).ok()?;
+        let len = usize::try_from(st.st_size).ok().filter(|n| *n > 0)?;
+        if st.st_mode & libc::S_IFMT != libc::S_IFREG {
+            return None;
+        }
+        let (prot, flags) = (libc::PROT_READ, libc::MAP_PRIVATE);
+        // SAFETY: a new private read-only mapping touches no existing memory.
+        let start = unsafe { libc::mmap(std::ptr::null_mut(), len, prot, flags, fd, 0) };
+        if start == libc::MAP_FAILED {
+            return None;
+        }
+        let start = std::ptr::NonNull::new(start.cast())?;
+        Some(Map { start, len })
+    }
+}
+
+impl std::ops::Deref for Map {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        // SAFETY: the mapping holds `len` bytes until it is dropped. As with btoml, a file that
+        // is cut short meanwhile ends the process with SIGBUS.
+        unsafe { std::slice::from_raw_parts(self.start.as_ptr(), self.len) }
+    }
+}
+
+impl Drop for Map {
+    fn drop(&mut self) {
+        // SAFETY: this is the mapping made in `new`, and nothing borrows it any more.
+        unsafe { libc::munmap(self.start.as_ptr().cast(), self.len) };
+    }
 }

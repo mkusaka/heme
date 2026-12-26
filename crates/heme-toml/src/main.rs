@@ -1,28 +1,28 @@
 //! `htoml`: reads, queries, edits and formats TOML.
 #![cfg_attr(not(test), no_main)]
 
-mod cli;
 mod cst;
 mod edit;
 mod fmt;
 mod json;
 mod lex;
 mod options;
+mod out;
 mod parse;
 mod path;
 mod save;
+mod simd;
 mod sys;
+#[cfg(test)]
+mod tests;
 mod text;
 
-use cli::Shell;
 use edit::Refusal;
+use heme_cli as cli;
 use options::{Action, Dest, Exit, Input};
-use parse::Found;
 use std::ffi::{c_char, c_int};
 use std::os::fd::AsRawFd;
 use text::{Error, Spec};
-
-const VERSION: &str = concat!("htoml ", env!("CARGO_PKG_VERSION"), "\n");
 
 enum Fault {
     /// Standard output is a pipe nobody reads.
@@ -52,13 +52,7 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
             sys::warn(text.as_bytes());
             return 2;
         }
-        Err(Exit::Help(text)) => print(text),
-        Err(Exit::Version) => print(VERSION),
-        Err(Exit::Completions(shell)) => print(match shell {
-            Shell::Bash => include_str!("completions/htoml.bash"),
-            Shell::Zsh => include_str!("completions/htoml.zsh"),
-            Shell::Fish => include_str!("completions/htoml.fish"),
-        }),
+        Err(Exit::Info(text)) => print(text.as_bytes()),
     };
     result.map_or_else(|f| report(f, 2), |()| 0)
 }
@@ -134,8 +128,41 @@ fn load(file: &Input) -> Result<Vec<u8>, Fault> {
     read().map_err(io(file))
 }
 
-fn print(text: &str) -> Result<(), Fault> {
-    sys::write_all(sys::STDOUT, text.as_bytes()).map_err(|errno| match errno {
+/// Input that is only read, for which a file is mapped instead of copied.
+enum Contents {
+    Mapped(sys::Map),
+    Read(Vec<u8>),
+}
+
+impl std::ops::Deref for Contents {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Contents::Mapped(m) => m,
+            Contents::Read(v) => v,
+        }
+    }
+}
+
+fn view(file: &Input) -> Result<Contents, Fault> {
+    let Some(path) = file else {
+        return load(file).map(Contents::Read);
+    };
+    let read = || {
+        let fd = sys::open(path, libc::O_RDONLY, 0)?;
+        let text = match sys::Map::new(fd.as_raw_fd()) {
+            Some(map) => Contents::Mapped(map),
+            // A pipe, or a file that only seems empty, is read through the same descriptor.
+            None => Contents::Read(sys::read_all(fd.as_raw_fd(), 0)?),
+        };
+        sys::close(fd)?;
+        Ok(text)
+    };
+    read().map_err(io(file))
+}
+
+fn print(text: &[u8]) -> Result<(), Fault> {
+    sys::write_all(sys::STDOUT, text).map_err(|errno| match errno {
         libc::EPIPE => Fault::Closed,
         _ => Fault::Io {
             path: "<stdout>".into(),
@@ -149,7 +176,7 @@ fn run(action: Action, spec: Spec) -> Result<c_int, Fault> {
         Action::Check(files) => {
             // Every file is checked; the worst result decides.
             let check = |file: &Input| {
-                let text = load(file)?;
+                let text = view(file)?;
                 parse::check(&text, spec).map_err(invalid(file)).map(|_| 0)
             };
             let codes = files
@@ -158,9 +185,11 @@ fn run(action: Action, spec: Spec) -> Result<c_int, Fault> {
             return Ok(codes.max().unwrap_or(0));
         }
         Action::Print { file, tagged } => {
-            let text = load(&file)?;
-            let out = convert(&text, spec, tagged, None).map_err(invalid(&file))?;
-            print(&out.expect("the document itself always exists"))?;
+            let text = view(&file)?;
+            let mut out = Vec::new();
+            parse::to_json(&text, spec, tagged, &mut out).map_err(invalid(&file))?;
+            out.push(b'\n');
+            print(&out)?;
         }
         Action::Get {
             file,
@@ -168,9 +197,14 @@ fn run(action: Action, spec: Spec) -> Result<c_int, Fault> {
             path,
             segs,
         } => {
-            let text = load(&file)?;
-            let out = convert(&text, spec, tagged, Some(&segs)).map_err(invalid(&file))?;
-            print(&out.ok_or(Fault::NoValue(path))?)?;
+            let text = view(&file)?;
+            let mut out = Vec::new();
+            let found = parse::select_json(&text, &segs, spec, tagged, &mut out);
+            if !found.map_err(invalid(&file))? {
+                return Err(Fault::NoValue(path));
+            }
+            out.push(b'\n');
+            print(&out)?;
         }
         Action::Edit { file, ops, dest } => {
             publish(&file, &dest, |text| {
@@ -216,7 +250,7 @@ fn publish(
             let (target, old) = save::Target::open(path).map_err(io(file))?;
             let new = change(&old)?;
             if new.as_bytes() == old {
-                return Ok(());
+                return target.close().map_err(io(file));
             }
             target.replace(new.as_bytes()).map_err(io(file))
         }
@@ -224,29 +258,6 @@ fn publish(
             let new = change(&load(file)?)?;
             save::output(path, new.as_bytes()).map_err(io(&Some(path.clone())))
         }
-        (Dest::Stdout | Dest::InPlace, _) => print(&change(&load(file)?)?),
+        (Dest::Stdout | Dest::InPlace, _) => print(change(&load(file)?)?.as_bytes()),
     }
-}
-
-/// The document, or the value at `path`, as a line of JSON.
-fn convert(
-    bytes: &[u8],
-    spec: Spec,
-    tagged: bool,
-    path: Option<&[path::Seg]>,
-) -> Result<Option<String>, Error> {
-    let raw = parse::decode(bytes)?;
-    let text = text::normalize(raw);
-    let doc = parse::read(raw, &text, spec, true)?;
-    let Some(found) = path.map_or(Some(Found::Table(0)), |p| doc.select(p)) else {
-        return Ok(None);
-    };
-    let mut out = String::with_capacity(if path.is_some() {
-        64
-    } else {
-        raw.len() * 5 / 4
-    });
-    json::write(&mut out, &doc, found, tagged);
-    out.push('\n');
-    Ok(Some(out))
 }

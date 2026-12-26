@@ -10,10 +10,10 @@ pub enum Refusal {
     MultiFile,
 }
 
-struct Header {
-    a_start: usize,
-    a_count: usize,
-    b_count: usize,
+pub struct Header {
+    pub a_start: usize,
+    pub a_count: usize,
+    pub b_count: usize,
 }
 
 /// `N` or `N,N` with at most eighteen digits each; a missing count is one.
@@ -36,7 +36,7 @@ fn range(s: &[u8]) -> Option<((usize, usize), &[u8])> {
 }
 
 /// `@@ -A[,N] +B[,M] @@`, then white space or the end of the line.
-fn header(line: &[u8]) -> Option<Header> {
+pub fn header(line: &[u8]) -> Option<Header> {
     let field = |s: &[u8], mark: &[u8]| -> Option<usize> {
         let spaces = s.iter().take_while(|b| **b == b' ').count();
         (spaces > 0 && s[spaces..].starts_with(mark)).then_some(spaces + mark.len())

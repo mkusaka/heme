@@ -1,11 +1,15 @@
 //! Edits that touch only the bytes of the value or entry they name.
-mod container;
+mod batch;
+pub mod container;
 mod section;
+pub mod target;
 
 use crate::cst::{self, Doc, Key, Part};
 use crate::parse;
 use crate::path::{self, Seg, array_index, resolve};
 use crate::text::{self, Error, Fault, Spec, is_bare, normalize, raw_offset, skip_ws, stop};
+use batch::{Batch, Change};
+use std::borrow::Cow;
 use std::fmt::Write;
 use std::ops::Range;
 
@@ -37,7 +41,7 @@ impl From<Error> for Refusal {
 
 /// Replaces `range` with `text`.
 #[derive(Debug, PartialEq)]
-struct Splice {
+pub struct Splice {
     range: Range<usize>,
     text: String,
 }
@@ -53,7 +57,7 @@ fn cut(range: Range<usize>) -> Splice {
 }
 
 /// Applies `edits`, which may overlap when they only delete.
-fn apply(src: &str, mut edits: Vec<Splice>) -> String {
+pub fn apply(src: &str, mut edits: Vec<Splice>) -> String {
     edits.sort_by_key(|e| (e.range.start, e.range.end));
     let added: usize = edits.iter().map(|e| e.text.len()).sum();
     let mut out = String::with_capacity(src.len() + added);
@@ -71,32 +75,127 @@ fn apply(src: &str, mut edits: Vec<Splice>) -> String {
 
 /// Applies `ops` in order. Every intermediate document must be valid.
 pub fn edit(bytes: &[u8], ops: &[Op], spec: Spec) -> Result<String, Refusal> {
-    let mut src = parse::check(bytes, spec)?.to_string();
-    for op in ops {
-        let edits = match op {
-            Op::Set {
-                path,
-                value,
-                string,
-            } => {
-                let segs = path::parse(path, spec)?;
-                let value = prepare(value, *string, spec)?;
-                let doc = cst::parse(&src, spec);
-                section::set(&src, &doc, path, &segs, &value)?
-            }
-            Op::Del { path, if_exists } => {
-                let segs = path::parse(path, spec)?;
-                match section::del(&src, &cst::parse(&src, spec), &segs) {
-                    Some(edits) => edits,
-                    None if *if_exists => continue,
-                    None => return Err(Refusal::NotFound(path.clone())),
+    let (src, mut cr) = parse::check(bytes, spec)?;
+    if !cr && let Some(next) = target::replace_all(src, ops, spec)? {
+        return Ok(next);
+    }
+    if ops.len() < 2 {
+        return in_order(src, cr, ops, spec);
+    }
+    let mut src = Cow::Borrowed(src);
+    // The first operation that is not yet in `src`.
+    let mut done = 0;
+    while done < ops.len() {
+        if done + 1 == ops.len() {
+            return in_order(&src, cr, &ops[done..], spec);
+        }
+        let doc = cst::parse(&src, spec);
+        let mut batch = Batch::default();
+        let mut next = done;
+        let new = loop {
+            let Some(op) = ops.get(next) else {
+                break batch.apply(&src);
+            };
+            let waiting = !batch.is_empty();
+            let change = match change(&src, &doc, op, spec) {
+                Ok(Some(c)) => c,
+                Ok(None) if !waiting => {
+                    next += 1;
+                    done = next;
+                    continue;
+                }
+                Err(e) if !waiting => return Err(e),
+                // The operation may depend on the ones that are waiting.
+                Ok(None) | Err(_) => break batch.apply(&src),
+            };
+            match batch.add(&src, cr, change) {
+                Ok(()) => next += 1,
+                Err(_) if waiting => break batch.apply(&src),
+                Err(change) => {
+                    next += 1;
+                    break apply(&src, splices(change));
                 }
             }
         };
-        src = apply(&src, edits);
-        parse::check(src.as_bytes(), spec)?;
+        match parse::check(new.as_bytes(), spec) {
+            Ok((_, has_cr)) => cr = has_cr,
+            // One by one, so that the error is about the operation that caused it.
+            Err(_) => return in_order(&src, cr, &ops[done..], spec),
+        }
+        drop(doc);
+        src = Cow::Owned(new);
+        done = next;
     }
-    Ok(src)
+    Ok(src.into_owned())
+}
+
+/// Applies `ops` one by one to a valid document.
+fn in_order(src: &str, mut cr: bool, ops: &[Op], spec: Spec) -> Result<String, Refusal> {
+    let mut src = Cow::Borrowed(src);
+    for op in ops {
+        if let Some(new) = single(&src, cr, op, spec)? {
+            (_, cr) = parse::check(new.as_bytes(), spec)?;
+            src = Cow::Owned(new);
+        }
+    }
+    Ok(src.into_owned())
+}
+
+/// One operation, without a tree if possible.
+fn single(src: &str, cr: bool, op: &Op, spec: Spec) -> Result<Option<String>, Refusal> {
+    if !cr {
+        let (Op::Set { path, .. } | Op::Del { path, .. }) = op;
+        let lines = matches!(op, Op::Del { .. });
+        let segs = path::parse(path, spec)?;
+        let value = match op {
+            Op::Set { value, string, .. } => prepare(value, *string, spec)?,
+            Op::Del { .. } => String::new(),
+        };
+        if let Some(target) = target::Target::new(&segs) {
+            let mut targets = [target];
+            if target::find(src.as_bytes(), &mut targets, lines) {
+                let mut range = targets[0].found.clone();
+                if lines {
+                    range = with_blank(src.as_bytes(), range);
+                }
+                return Ok(Some(apply(src, splice(range, value))));
+            }
+        }
+    }
+    let doc = cst::parse(src, spec);
+    let change = change(src, &doc, op, spec)?;
+    Ok(change.map(|c| apply(src, splices(c))))
+}
+
+/// What `op` does to the document; `None` when it does nothing.
+fn change(src: &str, doc: &Doc, op: &Op, spec: Spec) -> Result<Option<Change>, Refusal> {
+    match op {
+        Op::Set {
+            path,
+            value,
+            string,
+        } => {
+            let segs = path::parse(path, spec)?;
+            let value = prepare(value, *string, spec)?;
+            section::set(src, doc, path, &segs, &value).map(Some)
+        }
+        Op::Del { path, if_exists } => {
+            let segs = path::parse(path, spec)?;
+            match section::del(src, doc, &segs) {
+                None if !if_exists => Err(Refusal::NotFound(path.clone())),
+                change => Ok(change),
+            }
+        }
+    }
+}
+
+fn splices(change: Change) -> Vec<Splice> {
+    match change {
+        Change::Replace(s) => vec![s],
+        Change::Insert(i) => vec![i.splice()],
+        Change::Delete { range, .. } => vec![cut(range)],
+        Change::Other(edits) => edits,
+    }
 }
 
 /// `text` as it will stand in the document: quoted, or checked to be exactly one value.
@@ -129,7 +228,7 @@ fn prepare(text: &str, string: bool, spec: Spec) -> Result<String, Error> {
 }
 
 /// Appends `text` as a basic string.
-fn quote(out: &mut String, text: &str) {
+pub fn quote(out: &mut String, text: &str) {
     let s = text.as_bytes();
     out.push('"');
     let mut run = 0;
@@ -153,7 +252,7 @@ fn quote(out: &mut String, text: &str) {
 }
 
 /// `a."b c"`, quoting only what has to be.
-fn dotted<'k>(keys: impl IntoIterator<Item = &'k str>) -> String {
+pub fn dotted<'k>(keys: impl IntoIterator<Item = &'k str>) -> String {
     let mut out = String::new();
     for (i, key) in keys.into_iter().enumerate() {
         if i > 0 {

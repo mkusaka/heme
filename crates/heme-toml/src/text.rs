@@ -1,4 +1,5 @@
 //! Positions, line endings and the byte scans every other module uses.
+use crate::simd;
 use std::borrow::Cow;
 
 /// The version of the specification to follow.
@@ -65,18 +66,29 @@ pub fn raw_offset(raw: &[u8], normalized: usize) -> usize {
     at
 }
 
+#[inline]
 pub fn is_bare(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'-' || b == b'_'
 }
 
 /// The end of the bare key that starts at `at`.
-pub fn bare_end(s: &[u8], mut at: usize) -> usize {
-    while at < s.len() && is_bare(s[at]) {
-        at += 1;
-    }
-    at
+#[inline]
+pub fn bare_end(s: &[u8], at: usize) -> usize {
+    simd::find(
+        s,
+        at,
+        |v| {
+            let word = v
+                .with_bits(0x20)
+                .within(b'a', b'z')
+                .or(v.within(b'0', b'9'));
+            word.or(v.eq(b'-')).or(v.eq(b'_')).eq(0)
+        },
+        |b| !is_bare(b),
+    )
 }
 
+#[inline]
 pub fn skip_ws(s: &[u8], mut at: usize) -> usize {
     while at < s.len() && matches!(s[at], b' ' | b'\t') {
         at += 1;
@@ -85,19 +97,26 @@ pub fn skip_ws(s: &[u8], mut at: usize) -> usize {
 }
 
 /// The first `a`, `b` or control character from `at`, or the length.
-pub fn stop(s: &[u8], mut at: usize, a: u8, b: u8) -> usize {
-    let hit = |c: u8| c < 0x20 || c == 0x7f || c == a || c == b;
-    while let Some(block) = s.get(at..at + 16) {
-        // No early exit, so that the block is compared with vector instructions.
-        if block.iter().fold(false, |any, c| any | hit(*c)) {
-            break;
-        }
-        at += 16;
+#[inline]
+pub fn stop(s: &[u8], at: usize, a: u8, b: u8) -> usize {
+    simd::find(
+        s,
+        at,
+        |v| v.within(0, 0x1f).or(v.eq(0x7f)).or(v.eq(a)).or(v.eq(b)),
+        |c| c < 0x20 || c == 0x7f || c == a || c == b,
+    )
+}
+
+/// Whether there is a byte above 0x7f and whether there is a carriage return, in one pass.
+pub fn ascii_and_cr(s: &[u8]) -> (bool, bool) {
+    let (mut high, mut cr) = (false, false);
+    let (blocks, rest) = s.as_chunks::<64>();
+    for b in blocks {
+        // Folding without an early exit is compiled to vector instructions.
+        high |= b.iter().fold(0, |a, b| a | b) >= 0x80;
+        cr |= b.iter().fold(false, |a, b| a | (*b == b'\r'));
     }
-    while at < s.len() && !hit(s[at]) {
-        at += 1;
-    }
-    at
+    (high || !rest.is_ascii(), cr || rest.contains(&b'\r'))
 }
 
 /// The length of the line ending at `at`, or zero.

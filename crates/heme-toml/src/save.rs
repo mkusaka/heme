@@ -2,7 +2,7 @@
 use crate::sys;
 use std::ffi::OsStr;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path};
 
 type Outcome<T> = Result<T, i32>;
@@ -10,8 +10,12 @@ type Outcome<T> = Result<T, i32>;
 /// Device and inode.
 type Id = (u64, u64);
 
-fn id(st: &libc::stat) -> Id {
-    (st.st_dev as u64, st.st_ino)
+/// A file system without inode numbers cannot tell whether a file is still the same.
+fn id(st: &libc::stat) -> Outcome<Id> {
+    match st.st_ino {
+        0 => Err(libc::EINVAL),
+        ino => Ok((st.st_dev as u64, ino)),
+    }
 }
 
 fn kind(st: &libc::stat) -> libc::mode_t {
@@ -39,6 +43,7 @@ fn parent(path: &[u8]) -> Outcome<&[u8]> {
 pub struct Target {
     fd: OwnedFd,
     path: Vec<u8>,
+    id: Id,
     at: Place,
 }
 
@@ -65,20 +70,25 @@ impl Target {
         let fd = sys::open(path, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
         let st = sys::fstat(fd.as_raw_fd())?;
         regular(&st)?;
-        let at = place(path, id(&st))?;
+        let id = id(&st)?;
+        let at = place(path, id)?;
         let text = sys::read_all(fd.as_raw_fd(), st.st_size as usize)?;
         let path = path.to_vec();
-        Ok((Target { fd, path, at }, text))
+        Ok((Target { fd, path, id, at }, text))
     }
 
     /// Replaces the file, which must still be the one that was opened. A link stays a link.
     pub fn replace(self, text: &[u8]) -> Outcome<()> {
-        let st = sys::fstat(self.fd.as_raw_fd())?;
-        if place(&self.path, id(&st))? != self.at {
+        if place(&self.path, self.id)? != self.at {
             return Err(libc::EINVAL);
         }
         sys::close(self.fd)?;
         write(&self.at.path, text)
+    }
+
+    /// Leaves the file as it is.
+    pub fn close(self) -> Outcome<()> {
+        sys::close(self.fd)
     }
 }
 
@@ -89,9 +99,7 @@ fn place(path: &[u8], want: Id) -> Outcome<Place> {
     let mut path = path.to_vec();
     if linked {
         let text = String::from_utf8(path).map_err(|_| libc::EINVAL)?;
-        let real = std::fs::canonicalize(text);
-        let real = real.map_err(|e| e.raw_os_error().unwrap_or(libc::EINVAL))?;
-        path = real.into_os_string().into_vec();
+        path = sys::resolve(text)?;
         st = sys::stat(&path, false)?;
     }
     regular(&st)?;
@@ -99,10 +107,10 @@ fn place(path: &[u8], want: Id) -> Outcome<Place> {
     if kind(&dir) != libc::S_IFDIR {
         return Err(libc::ENOTDIR);
     }
-    if id(&st) != want {
+    if id(&st)? != want {
         return Err(libc::EINVAL);
     }
-    let dir = id(&dir);
+    let dir = id(&dir)?;
     Ok(Place { path, linked, dir })
 }
 

@@ -1,4 +1,7 @@
 //! Strings, keys, numbers and dates, in text whose line endings are LF.
+use crate::json;
+use crate::out::put;
+use crate::simd;
 use crate::text::{Fault, Spec, bare_end, fault, is_bare, skip_ws, stop};
 use std::borrow::Cow;
 
@@ -127,6 +130,127 @@ fn push(out: &mut String, c: char, at: usize) -> Result<usize, Fault> {
     Ok(at + 1)
 }
 
+/// The end of the plain basic string at `at`: one line without escapes. Zero for any other.
+#[inline(always)]
+pub fn plain_basic_end(s: &[u8], at: usize) -> usize {
+    plain_end(s, at, b'"', b'\\')
+}
+
+/// The same for a literal string.
+#[inline(always)]
+pub fn plain_literal_end(s: &[u8], at: usize) -> usize {
+    plain_end(s, at, b'\'', b'\'')
+}
+
+#[inline(always)]
+fn plain_end(s: &[u8], at: usize, quote: u8, other: u8) -> usize {
+    let body = at + 1;
+    let end = stop(s, body, quote, other);
+    if s.get(end) != Some(&quote) || (end == body && s.get(end + 1) == Some(&quote)) {
+        return 0;
+    }
+    end + 1
+}
+
+/// The end of a basic string on one line whose escapes mean the same in JSON, or zero.
+#[inline]
+pub fn json_basic_end(s: &[u8], at: usize) -> usize {
+    if s[at..].starts_with(b"\"\"\"") {
+        return 0;
+    }
+    let mut i = at + 1;
+    loop {
+        i = stop(s, i, b'"', b'\\');
+        match s.get(i) {
+            Some(b'"') => return i + 1,
+            Some(b'\\') => match s.get(i + 1) {
+                Some(b'"' | b'\\' | b'n' | b't' | b'r' | b'b' | b'f') => i += 2,
+                _ => return 0,
+            },
+            _ => return 0,
+        }
+    }
+}
+
+/// Copies the string at `at` to `out` as JSON in one pass and returns its end. On an error,
+/// which is left to the exact parser to describe, `out` may hold a part of the string.
+pub fn string_to_json(
+    s: &[u8],
+    at: usize,
+    spec: Spec,
+    tagged: bool,
+    out: &mut Vec<u8>,
+) -> Option<usize> {
+    let quote = s[at];
+    let basic = quote == b'"';
+    let multiline = s[at..].starts_with(&[quote; 3]);
+    let mut i = at + if multiline { 3 } else { 1 };
+    if multiline && s.get(i) == Some(&b'\n') {
+        i += 1;
+    }
+    if tagged {
+        put(out, json::TAG_STRING);
+    }
+    out.push(b'"');
+    loop {
+        let j = if basic {
+            stop(s, i, b'"', b'\\')
+        } else {
+            literal_stop(s, i)
+        };
+        let c = *s.get(j)?;
+        put(out, &s[i..j]);
+        i = j + 1;
+        if c == quote {
+            if multiline {
+                let run = s[j..].iter().take(5).take_while(|c| **c == quote).count();
+                i = j + run;
+                let inside = if run < 3 { run } else { run - 3 };
+                for _ in 0..inside {
+                    put(out, if basic { b"\\\"" } else { b"'" });
+                }
+                if run < 3 {
+                    continue;
+                }
+            }
+            put(out, if tagged { b"\"}" } else { b"\"" });
+            return Some(i);
+        }
+        match c {
+            b'\n' if multiline => put(out, b"\\n"),
+            b'\t' => put(out, b"\\t"),
+            b'"' => put(out, b"\\\""),
+            b'\\' if !basic => put(out, b"\\\\"),
+            b'\\' => match *s.get(i)? {
+                e @ (b'n' | b't' | b'r' | b'b' | b'f' | b'"' | b'\\') => {
+                    put(out, &[b'\\', e]);
+                    i += 1;
+                }
+                _ => {
+                    let mut text = String::new();
+                    i = escape(s, i, multiline, spec, &mut text).ok()?;
+                    json::escaped(out, text.as_bytes());
+                }
+            },
+            _ => return None,
+        }
+    }
+}
+
+/// The first byte of a literal string that JSON writes differently or that ends it.
+#[inline]
+fn literal_stop(s: &[u8], at: usize) -> usize {
+    simd::find(
+        s,
+        at,
+        |v| {
+            let quotes = v.eq(b'\'').or(v.eq(b'"')).or(v.eq(b'\\'));
+            quotes.or(v.within(0, 0x1f)).or(v.eq(0x7f))
+        },
+        |c| c < 0x20 || matches!(c, 0x7f | b'\'' | b'"' | b'\\'),
+    )
+}
+
 /// Which RFC 3339 shape a date or time has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -233,14 +357,14 @@ fn digits_end(s: &[u8], mut at: usize) -> usize {
     at
 }
 
-struct Time {
-    end: usize,
-    seconds_at: usize,
+pub struct Time {
+    pub end: usize,
+    pub seconds_at: usize,
     /// The minute of the day of a leap second.
     leap: Option<i32>,
 }
 
-fn time(s: &[u8], at: usize, spec: Spec) -> Result<Time, Fault> {
+pub fn time(s: &[u8], at: usize, spec: Spec) -> Result<Time, Fault> {
     let hour = two_within(s, at, 23, "hour must be in 00..23")?;
     expect(s, at + 2, b':', "expected ':' in a time")?;
     let minute = two_within(s, at + 3, 59, "minute must be in 00..59")?;
@@ -299,7 +423,7 @@ fn offset(s: &[u8], at: usize) -> Result<Option<(i32, usize)>, Fault> {
     Ok(Some((sign * (hour * 60 + minute) as i32, at + 6)))
 }
 
-fn date(s: &[u8], at: usize, spec: Spec) -> Result<(Scalar, usize), Fault> {
+pub fn date(s: &[u8], at: usize, spec: Spec) -> Result<(Scalar, usize), Fault> {
     let year = two(s, at)? * 100 + two(s, at + 2)?;
     expect(s, at + 4, b'-', "expected '-' in a date")?;
     let month = two(s, at + 5)?;
@@ -356,7 +480,7 @@ const UNDERSCORE: &str = "an underscore must sit between digits";
 
 /// Digits of `radix` with underscores between them: the value (or `None` when it is too large),
 /// whether there were underscores, and the end.
-fn magnitude(s: &[u8], at: usize, radix: u32) -> Result<(Option<u64>, bool, usize), Fault> {
+pub fn magnitude(s: &[u8], at: usize, radix: u32) -> Result<(Option<u64>, bool, usize), Fault> {
     let digit = |i: usize| s.get(i).and_then(|c| (*c as char).to_digit(radix));
     let mut v = Some(0u64);
     let mut under = false;

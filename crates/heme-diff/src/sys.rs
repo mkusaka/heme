@@ -21,6 +21,10 @@ pub fn errno() -> i32 {
 
 /// Writes all of `data`, or returns the errno of the failing `write`.
 pub fn write_all(fd: c_int, mut data: &[u8]) -> Result<(), i32> {
+    #[cfg(test)]
+    if let Some(result) = capture::write(fd, data) {
+        return result;
+    }
     while !data.is_empty() {
         // SAFETY: the pointer and length describe the live slice `data`.
         let n = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };
@@ -58,10 +62,17 @@ pub fn message(errno: i32) -> String {
         .into_owned()
 }
 
+/// The most one call reads. macOS refuses more than `i32::MAX`.
+const READ_MAX: usize = 1 << 30;
+
 /// One `read`, or `pread` when `at` is given.
 pub fn read(fd: c_int, buf: &mut [u8], at: Option<u64>) -> Result<usize, i32> {
+    #[cfg(test)]
+    if fd == 0 {
+        return Ok(capture::read(buf));
+    }
     loop {
-        let (p, len) = (buf.as_mut_ptr().cast(), buf.len());
+        let (p, len) = (buf.as_mut_ptr().cast(), buf.len().min(READ_MAX));
         // SAFETY: `p` and `len` describe the writable slice `buf`.
         let n = unsafe {
             match at {
@@ -106,6 +117,10 @@ pub fn stat(path: &[u8], follow: bool) -> Result<libc::stat, i32> {
 }
 
 pub fn is_tty(fd: c_int) -> bool {
+    #[cfg(test)]
+    if fd == STDOUT {
+        return capture::with(|s| s.tty);
+    }
     // SAFETY: isatty only inspects the descriptor.
     unsafe { libc::isatty(fd) == 1 }
 }
@@ -153,5 +168,48 @@ pub fn local_time(seconds: i64) -> (libc::tm, i64) {
         libc::localtime_r(&t, tm.as_mut_ptr());
         let tm = tm.assume_init();
         (tm, tm.tm_gmtoff)
+    }
+}
+
+/// Standard streams of unit tests: buffers of the thread, like the capture layer of Blood's tests.
+#[cfg(test)]
+pub mod capture {
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    pub struct Streams {
+        pub input: Vec<u8>,
+        pub out: Vec<u8>,
+        pub err: Vec<u8>,
+        /// What writing to standard output fails with.
+        pub fault: Option<i32>,
+        pub tty: bool,
+    }
+
+    thread_local!(static STREAMS: RefCell<Streams> = RefCell::default());
+
+    pub fn with<T>(f: impl FnOnce(&mut Streams) -> T) -> T {
+        STREAMS.with_borrow_mut(f)
+    }
+
+    pub fn read(buf: &mut [u8]) -> usize {
+        with(|s| {
+            let n = buf.len().min(s.input.len());
+            buf[..n].copy_from_slice(&s.input[..n]);
+            s.input.drain(..n);
+            n
+        })
+    }
+
+    pub fn write(fd: i32, data: &[u8]) -> Option<Result<(), i32>> {
+        with(|s| {
+            match (fd, s.fault) {
+                (super::STDOUT, Some(errno)) => return Some(Err(errno)),
+                (super::STDOUT, None) => s.out.extend_from_slice(data),
+                (super::STDERR, _) => s.err.extend_from_slice(data),
+                _ => return None,
+            }
+            Some(Ok(()))
+        })
     }
 }

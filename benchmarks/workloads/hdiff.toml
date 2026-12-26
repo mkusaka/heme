@@ -32,3 +32,8 @@ original = ["diff", "-w", "big1", "big2"]
 [[workload]]
 name = "repetitive-rewrite"
 args = ["rep1", "rep2"]
+
+[[workload]]
+name = "side-by-side"
+args = ["-y", "big1", "big2"]
+# No original: Apple's diff lays out changed rows in another way than GNU diff and Blood.

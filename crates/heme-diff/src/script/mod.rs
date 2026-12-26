@@ -2,12 +2,16 @@
 //!
 //! The choice among equally good scripts is visible in the output, so the search order, the
 //! heuristics and their limits follow the pinned Blood version (`pkg/diff`).
-mod classes;
-mod search;
-mod sparse;
+pub mod classes;
+pub mod search;
+pub mod sparse;
 mod sync;
 
-use classes::Classes;
+/// The multiplier of the line hashes.
+const HASH_MIX: u64 = 0xd134_2543_de82_ef95;
+
+use crate::simd::same;
+use classes::{DROP, Dictionary, KEEP};
 use search::{Search, Work};
 
 /// Lines of a text: `lines.at(i)` includes its newline.
@@ -22,9 +26,19 @@ impl<'a> Lines<'a> {
     pub fn len(&self) -> usize {
         self.starts.len() - 1
     }
-    #[inline]
+    #[inline(always)]
     pub fn at(&self, i: usize) -> &'a [u8] {
         &self.data[self.starts[i]..self.starts[i + 1]]
+    }
+    /// The length of line `i`.
+    #[inline(always)]
+    fn width(&self, i: usize) -> usize {
+        self.starts[i + 1] - self.starts[i]
+    }
+    /// Whether line `i` is line `j` of `other`.
+    #[inline(always)]
+    fn same(&self, i: usize, other: Lines, j: usize) -> bool {
+        same(self.at(i), other.at(j))
     }
     pub fn slice(&self, from: usize, to: usize) -> Lines<'a> {
         Lines {
@@ -33,7 +47,7 @@ impl<'a> Lines<'a> {
         }
     }
     /// The bytes of lines `from..to`.
-    fn bytes(&self, from: usize, to: usize) -> &'a [u8] {
+    pub fn bytes(&self, from: usize, to: usize) -> &'a [u8] {
         &self.data[self.starts[from]..self.starts[to]]
     }
 }
@@ -57,7 +71,7 @@ pub struct Edit {
 }
 
 impl Edit {
-    fn equal(a: usize, b: usize, n: usize) -> Edit {
+    pub fn equal(a: usize, b: usize, n: usize) -> Edit {
         Edit {
             op: Op::Equal,
             a,
@@ -66,7 +80,7 @@ impl Edit {
             b_len: n,
         }
     }
-    fn delete(a: usize, n: usize, b: usize) -> Edit {
+    pub fn delete(a: usize, n: usize, b: usize) -> Edit {
         Edit {
             op: Op::Delete,
             a,
@@ -75,7 +89,7 @@ impl Edit {
             b_len: 0,
         }
     }
-    fn insert(a: usize, b: usize, n: usize) -> Edit {
+    pub fn insert(a: usize, b: usize, n: usize) -> Edit {
         Edit {
             op: Op::Insert,
             a,
@@ -88,7 +102,7 @@ impl Edit {
 
 /// How hard to look for the smallest script.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub enum Mode {
     Standard,
     /// No heuristics, up to this distance.
     Exact(usize),
@@ -99,18 +113,20 @@ fn root_scale(n: usize) -> usize {
     if n < 4 { 1 } else { 1 << (n.ilog2() / 2) }
 }
 
+// The marks of `classes`: every value but `KEEP` stands for a changed line.
+
 /// Slides each run of changed lines over identical neighbors, to join it with other runs and to
 /// line it up with a change on the other side. The last possible position is the default.
-fn slide(t: Lines, changed: &mut [bool], other: &[bool]) {
+fn slide(t: Lines, changed: &mut [u8], other: &[u8]) {
     let n = changed.len();
     let (mut i, mut j) = (0, 0);
     let skip = |j: &mut usize| {
-        while other.get(*j) == Some(&true) {
+        while other.get(*j).is_some_and(|m| *m != KEEP) {
             *j += 1;
         }
     };
     while i < n {
-        while i < n && !changed[i] {
+        while i < n && changed[i] == KEEP {
             skip(&mut j);
             i += 1;
             j += 1;
@@ -119,37 +135,37 @@ fn slide(t: Lines, changed: &mut [bool], other: &[bool]) {
             break;
         }
         let mut start = i;
-        while i < n && changed[i] {
+        while i < n && changed[i] != KEEP {
             i += 1;
         }
         skip(&mut j);
         let mut align;
         loop {
             let size = i - start;
-            while start > 0 && t.at(start - 1) == t.at(i - 1) {
+            while start > 0 && t.same(start - 1, t, i - 1) {
                 start -= 1;
                 i -= 1;
-                changed[start] = true;
-                changed[i] = false;
-                while start > 0 && changed[start - 1] {
+                changed[start] = DROP;
+                changed[i] = KEEP;
+                while start > 0 && changed[start - 1] != KEEP {
                     start -= 1;
                 }
                 j -= 1;
-                while j > 0 && other[j] {
+                while j > 0 && other[j] != KEEP {
                     j -= 1;
                 }
             }
-            align = (j > 0 && other[j - 1]).then_some(i);
-            while i < n && t.at(start) == t.at(i) {
-                changed[start] = false;
-                changed[i] = true;
+            align = (j > 0 && other[j - 1] != KEEP).then_some(i);
+            while i < n && t.same(start, t, i) {
+                changed[start] = KEEP;
+                changed[i] = DROP;
                 start += 1;
                 i += 1;
-                while i < n && changed[i] {
+                while i < n && changed[i] != KEEP {
                     i += 1;
                 }
                 j += 1;
-                while other.get(j) == Some(&true) {
+                while other.get(j).is_some_and(|m| *m != KEEP) {
                     align = Some(i);
                     j += 1;
                 }
@@ -162,10 +178,10 @@ fn slide(t: Lines, changed: &mut [bool], other: &[bool]) {
             while stop < i {
                 start -= 1;
                 i -= 1;
-                changed[start] = true;
-                changed[i] = false;
+                changed[start] = DROP;
+                changed[i] = KEEP;
                 j -= 1;
-                while j > 0 && other[j] {
+                while j > 0 && other[j] != KEEP {
                     j -= 1;
                 }
             }
@@ -174,14 +190,14 @@ fn slide(t: Lines, changed: &mut [bool], other: &[bool]) {
 }
 
 /// Turns the marks of both sides into edits, each deletion before its insertion.
-fn append(out: &mut Vec<Edit>, left: &[bool], right: &[bool], a0: usize, b0: usize) {
+fn append(out: &mut Vec<Edit>, left: &[u8], right: &[u8], a0: usize, b0: usize) {
     let (mut i, mut j) = (0, 0);
     while i < left.len() || j < right.len() {
         let (ai, bj) = (i, j);
-        while left.get(i) == Some(&true) {
+        while left.get(i).is_some_and(|m| *m != KEEP) {
             i += 1;
         }
-        while right.get(j) == Some(&true) {
+        while right.get(j).is_some_and(|m| *m != KEEP) {
             j += 1;
         }
         if i > ai {
@@ -191,7 +207,7 @@ fn append(out: &mut Vec<Edit>, left: &[bool], right: &[bool], a0: usize, b0: usi
             out.push(Edit::insert(a0 + i, b0 + bj, j - bj));
         }
         let (first, second) = (i, j);
-        while left.get(i) == Some(&false) && right.get(j) == Some(&false) {
+        while left.get(i) == Some(&KEEP) && right.get(j) == Some(&KEEP) {
             i += 1;
             j += 1;
         }
@@ -202,29 +218,52 @@ fn append(out: &mut Vec<Edit>, left: &[bool], right: &[bool], a0: usize, b0: usi
 }
 
 /// Buffers and budget shared by every part of one comparison.
-struct Solver {
-    mode: Mode,
-    work: Work,
-    search: Search,
+pub struct Solver {
+    pub mode: Mode,
+    pub work: Work,
+    pub search: Search,
+    pub dictionary: Dictionary,
+    pub left: Side,
+    pub right: Side,
+}
+
+/// The ids of the lines of one side, and which of them changed.
+#[derive(Default)]
+pub struct Side {
+    ids: Vec<u32>,
+    marks: Vec<u8>,
 }
 
 impl Solver {
     /// Solves lines `a` against `b`, which start at `a0` and `b0` of the whole inputs.
-    fn solve(&mut self, a: Lines, b: Lines, a0: usize, b0: usize, out: &mut Vec<Edit>) {
+    pub fn solve(&mut self, a: Lines, b: Lines, a0: usize, b0: usize, out: &mut Vec<Edit>) {
         let (n, m) = (a.len(), b.len());
-        if n > 0
-            && m > 0
-            && let Some(mut c) = Classes::new(a, b)
-        {
-            let mut left = classes::compact(&mut c.a, &c.count_b, self.mode);
-            let mut right = classes::compact(&mut c.b, &c.count_a, self.mode);
-            self.search.run(&mut c, self.mode, &mut self.work);
-            classes::expand(&mut left, &c.a);
-            classes::expand(&mut right, &c.b);
-            slide(a, &mut left, &right);
-            slide(b, &mut right, &left);
-            append(out, &left, &right, a0, b0);
-            return;
+        if n > 0 && m > 0 {
+            let (left, right, dictionary) = (&mut self.left, &mut self.right, &mut self.dictionary);
+            for (side, n) in [(&mut *left, n), (&mut *right, m)] {
+                side.ids.clear();
+                side.ids.reserve(n);
+            }
+            // The smaller side is indexed, so the table stays small.
+            let indexed = n <= m;
+            let shared = if indexed {
+                dictionary.classify(a, b, &mut left.ids, &mut right.ids)
+            } else {
+                dictionary.classify(b, a, &mut right.ids, &mut left.ids)
+            };
+            if shared {
+                let (items, mode) = (&dictionary.items, self.mode);
+                classes::compact(&mut left.ids, items, indexed, mode, &mut left.marks);
+                classes::compact(&mut right.ids, items, !indexed, mode, &mut right.marks);
+                let (x, y) = (&mut left.ids, &mut right.ids);
+                self.search.run(x, y, items, mode, &mut self.work);
+                classes::expand(&mut left.marks, &left.ids);
+                classes::expand(&mut right.marks, &right.ids);
+                slide(a, &mut left.marks, &right.marks);
+                slide(b, &mut right.marks, &left.marks);
+                append(out, &left.marks, &right.marks, a0, b0);
+                return;
+            }
         }
         if n > 0 {
             out.push(Edit::delete(a0, n, b0));
@@ -235,8 +274,22 @@ impl Solver {
     }
 }
 
+/// Whether [`merge`] has nothing to do.
+fn is_merged(edits: &[Edit]) -> bool {
+    (0..edits.len()).all(|i| {
+        let next = edits.get(i + 1).map(|e| e.op);
+        match edits[i].op {
+            Op::Insert => edits[i].b_len > 0 && next.is_none_or(|op| op == Op::Equal),
+            op => edits[i].a_len > 0 && next != Some(op),
+        }
+    })
+}
+
 /// Joins neighbors: at most one deletion and one insertion between two equal runs.
-fn merge(edits: Vec<Edit>) -> Vec<Edit> {
+pub fn merge(edits: Vec<Edit>) -> Vec<Edit> {
+    if is_merged(&edits) {
+        return edits;
+    }
     let mut out: Vec<Edit> = Vec::with_capacity(edits.len());
     let mut k = 0;
     while k < edits.len() {
@@ -273,16 +326,16 @@ fn merge(edits: Vec<Edit>) -> Vec<Edit> {
 fn single_change(a: Lines, b: Lines, head: usize, tail: usize) -> Option<Vec<Edit>> {
     let (ae, be) = (a.len() - tail, b.len() - tail);
     let (mut a0, mut b0, mut a1, mut b1) = (head, head, ae, be);
-    while a0 < ae && b0 < be && a.at(a0) == b.at(b0) {
+    while a0 < ae && b0 < be && a.same(a0, b, b0) {
         a0 += 1;
         b0 += 1;
     }
-    while a1 > a0 && b1 > b0 && a.at(a1 - 1) == b.at(b1 - 1) {
+    while a1 > a0 && b1 > b0 && a.same(a1 - 1, b, b1 - 1) {
         a1 -= 1;
         b1 -= 1;
     }
     let slides = |t: Lines, from: usize, to: usize, end: usize| {
-        from > head && t.at(from - 1) == t.at(to - 1) || to < end && t.at(from) == t.at(to)
+        from > head && t.same(from - 1, t, to - 1) || to < end && t.same(from, t, to)
     };
     let fits = match (a1 - a0, b1 - b0) {
         (0, 0) => true,
@@ -328,6 +381,9 @@ pub fn diff(a: Lines, b: Lines, head: usize, tail: usize, minimal: bool) -> Vec<
         },
         work: Work::new(minimal),
         search: Search::default(),
+        dictionary: Dictionary::default(),
+        left: Side::default(),
+        right: Side::default(),
     };
     let mut out = Vec::new();
     if head > 0 {

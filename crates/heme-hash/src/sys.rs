@@ -60,10 +60,13 @@ pub fn message(errno: i32) -> String {
         .into_owned()
 }
 
+/// The most one call reads. macOS refuses more than `i32::MAX`.
+const READ_MAX: usize = 1 << 30;
+
 /// One `read`, or `pread` when `at` is given.
 pub fn read(fd: c_int, buf: &mut [u8], at: Option<u64>) -> Result<usize, i32> {
     loop {
-        let (p, len) = (buf.as_mut_ptr().cast(), buf.len());
+        let (p, len) = (buf.as_mut_ptr().cast(), buf.len().min(READ_MAX));
         // SAFETY: `p` and `len` describe the writable slice `buf`.
         let n = unsafe {
             match at {

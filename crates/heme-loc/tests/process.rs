@@ -125,3 +125,26 @@ fn every_thread_count_gives_the_same_report() {
         assert_eq!(run(j), one);
     }
 }
+
+/// A test of Blood, which needs an environment of its own.
+#[test]
+fn execute_honors_userprofile_global_gitignore_via_walk_resolve_global_ignore_env_when_home_is_unset()
+ {
+    let d = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("profile/.config/git/ignore", "*.skip.rs\n"),
+        ("work/.git/HEAD", ""),
+        ("work/keep.rs", "fn keep() {}\n"),
+        ("work/drop.skip.rs", "fn drop() {}\n"),
+    ] {
+        let p = d.path().join(name);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let mut c = hloc(d.path(), &[&FILES[..], &["work"]].concat());
+    c.env_remove("HOME")
+        .env("USERPROFILE", d.path().join("profile"));
+    let o = c.output().unwrap();
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(paths(&o), ["keep.rs"]);
+}

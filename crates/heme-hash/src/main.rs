@@ -2,16 +2,13 @@
 #![cfg_attr(not(test), no_main)]
 
 mod check;
-mod cli;
 mod digest;
 mod sys;
 
-use cli::{Opt, Stop};
-use digest::{Alg, digest_fd, digest_if_regular, digest_path};
-use rayon::prelude::*;
+use digest::{Alg, digest_fd, digest_if_regular, digest_many, digest_path};
+use heme_cli::{Attrs, Kind, ROOT, Spec, UsageKind};
 use std::ffi::{c_char, c_int};
 
-const VERSION: &str = concat!("hhash ", env!("CARGO_PKG_VERSION"), "\n");
 const HELP: &str = "\
 usage: hhash [OPTION]... [FILE]...
 Print or check BLAKE3 (default) or SHA-256 checksums.
@@ -25,14 +22,6 @@ Print or check BLAKE3 (default) or SHA-256 checksums.
   -V, --version          show the version
 With no FILE, or when FILE is -, read standard input (use -- - for a literal -).
 ";
-const OPTS: &[Opt] = &[
-    Opt::value(b'a', "algorithm", "ALGORITHM"),
-    Opt::flag(0, "blake3"),
-    Opt::flag(0, "sha256"),
-    Opt::flag(b'c', "check"),
-    Opt::flag(0, "tag"),
-    Opt::flag(b'q', "quiet"),
-];
 
 /// Files hashed before their digests are printed.
 const WINDOW: usize = 1024;
@@ -69,7 +58,8 @@ struct Options {
 
 enum Fault {
     Help,
-    Version,
+    /// The line to print.
+    Version(String),
     Usage,
 }
 
@@ -82,7 +72,7 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
         Ok((o, files)) if o.check => check::check_all(&o, &files),
         Ok((o, files)) => hash_all(&o, &files),
         Err(Fault::Help) => print(HELP),
-        Err(Fault::Version) => print(VERSION),
+        Err(Fault::Version(line)) => print(&line),
         Err(Fault::Usage) => {
             sys::warn(b"hhash: bad command line; try `hhash --help`\n");
             Ok(2)
@@ -99,9 +89,20 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     }
 }
 
+fn spec() -> Spec {
+    let mut s = Spec::new("hhash", "").version(concat!("hhash ", env!("CARGO_PKG_VERSION")));
+    s.arg(ROOT, "algorithm", Kind::Many, Attrs::option().short("a"));
+    s.flag(ROOT, "blake3", "", "");
+    s.flag(ROOT, "sha256", "", "");
+    s.flag(ROOT, "check", "c", "");
+    s.flag(ROOT, "tag", "", "");
+    s.flag(ROOT, "quiet", "q", "");
+    s
+}
+
 /// Whether the word after `w` is an algorithm name.
 fn wants_algorithm(w: &[u8]) -> bool {
-    let cluster = w[0] == b'-' && w[1] != b'-';
+    let cluster = w.len() > 1 && w[0] == b'-' && w[1] != b'-';
     w == b"--algorithm" || cluster && memchr::memchr(b'a', w) == Some(w.len() - 1)
 }
 
@@ -113,7 +114,7 @@ fn parse_args(args: Vec<Vec<u8>>) -> Result<(Options, Vec<Source>), Fault> {
     for w in args {
         if algorithm {
             algorithm = false;
-            words.push(w);
+            words.push(String::from_utf8(w).map_err(|_| Fault::Usage)?);
         } else if literal {
             files.push(Source::File(w));
         } else if w == b"--" {
@@ -122,33 +123,34 @@ fn parse_args(args: Vec<Vec<u8>>) -> Result<(Options, Vec<Source>), Fault> {
             files.push(Source::Stdin);
         } else if w.first() == Some(&b'-') {
             algorithm = wants_algorithm(&w);
-            words.push(w);
+            words.push(String::from_utf8(w).map_err(|_| Fault::Usage)?);
         } else {
             files.push(Source::File(w));
         }
     }
-    let m = cli::parse(OPTS, &words, false).map_err(|s| match s {
-        Stop::Version => Fault::Version,
-        Stop::Help | Stop::Completions(_) => Fault::Help,
-        Stop::Error(_) => Fault::Usage,
+    let spec = spec();
+    let m = spec.matches(&words).map_err(|u| match u.kind {
+        UsageKind::Version => Fault::Version(u.message),
+        UsageKind::Help(_) | UsageKind::Completion(_) => Fault::Help,
+        UsageKind::Error(_) => Fault::Usage,
     })?;
-    let mut alg = None;
-    for h in &m.hits {
-        match h.name {
-            "algorithm" => alg = Some(Alg::parse(&h.value).ok_or(Fault::Usage)?),
-            "blake3" => alg = Some(Alg::Blake3),
-            "sha256" => alg = Some(Alg::Sha256),
-            _ => {}
-        }
+    let mut named = None;
+    for name in m.texts(ROOT, "algorithm") {
+        named = Some(Alg::parse(&name).ok_or(Fault::Usage)?);
     }
+    let alg = match m.last_of(ROOT, &["algorithm", "blake3", "sha256"]) {
+        None => None,
+        Some("algorithm") => named,
+        Some(name) => Alg::parse(name),
+    };
     if files.is_empty() {
         files.push(Source::Stdin);
     }
     let opts = Options {
         alg,
-        check: m.has("check"),
-        tag: m.has("tag"),
-        quiet: m.has("quiet"),
+        check: m.has(ROOT, "check"),
+        tag: m.has(ROOT, "tag"),
+        quiet: m.has(ROOT, "quiet"),
     };
     Ok((opts, files))
 }
@@ -212,17 +214,10 @@ fn hash_all(o: &Options, files: &[Source]) -> Result<c_int, i32> {
     let mut out = Vec::new();
     let mut code = 0;
     for window in files.chunks(WINDOW) {
-        let ready: Vec<_> = if window.len() == 1 {
-            vec![None]
-        } else {
-            window
-                .par_iter()
-                .map(|s| match s {
-                    Source::Stdin => None,
-                    Source::File(p) => digest_if_regular(p, alg),
-                })
-                .collect()
-        };
+        let ready = digest_many(window, |s| match s {
+            Source::Stdin => None,
+            Source::File(p) => Some((p, alg)),
+        });
         for (s, ready) in window.iter().zip(ready) {
             // A file named `-` is shown so that `-c` does not read standard input instead.
             let label: &[u8] = match s {
@@ -230,6 +225,10 @@ fn hash_all(o: &Options, files: &[Source]) -> Result<c_int, i32> {
                 Source::File(p) if p == b"-" => b"./-",
                 Source::File(p) => p,
             };
+            let ready = ready.or_else(|| match s {
+                Source::File(p) => digest_if_regular(p, alg),
+                Source::Stdin => None,
+            });
             let got = match (ready, s) {
                 (Some(r), _) => r,
                 (None, s) => {
@@ -260,3 +259,6 @@ fn hash_all(o: &Options, files: &[Source]) -> Result<c_int, i32> {
     sys::write_all(sys::STDOUT, &out)?;
     Ok(code)
 }
+
+#[cfg(test)]
+mod args_tests;

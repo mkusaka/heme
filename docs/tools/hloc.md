@@ -14,14 +14,17 @@ languages.
 
 ## How hloc works
 
-- `walk.rs`: one `rayon` task per directory. A task lists its directory, spawns its subdirectories, then counts
-  its files. Files are read whole into a buffer per thread.
-- `scan/`: a state machine over the whole file. `mod.rs` holds the generic rules driven by the flags in
-  `lang.rs`, and `js.rs`, `yaml.rs` and `markup.rs` the parts with their own context. `memchr` skips over
-  comments, strings and plain text. A file with a NUL byte is binary and is skipped before scanning.
-- `ignore.rs`: each directory adds a level to a shared linked list. A verdict is the highest tier with a
-  matching rule (`.rgignore`, `.ignore`, `.gitignore`, exclude file, global), and the last match within a tier.
-- `glob.rs`: a linear matcher with bounded brace expansion.
+- `walk.rs`: workers take directories from a queue, list them, filter the entries, queue the subdirectories, and
+  then count the files, which are opened relative to their directory. Lists, ignore rules and globs come from
+  [heme-walk](heme-walk.md).
+- `scan/stream.rs`: files are read in pieces of 256 KiB into one buffer per worker. Whole lines are counted and
+  taken off after every read. What a delimiter at the end of a piece needs waits for the next one.
+- `scan/mod.rs`: the state machine with the generic rules, driven by the flags in `lang.rs`. `js.rs`, `yaml.rs`
+  and `markup.rs` have the parts with their own context.
+- `scan/code.rs`, and parts of `yaml.rs` and `markup.rs`: loops over 64 bytes at a time. Text and line ends become
+  bits, one addition with carry tells which lines are not blank, and only the bytes that can start or end
+  something are looked at one by one.
+- `report.rs`: the files are sorted once and grouped by language, and the report is written into one buffer.
 
 ## Behavior worth knowing (same as blood-loc)
 
@@ -34,14 +37,53 @@ languages.
 ## Differences
 
 - Shell completion functions are called `_hloc_complete`. The runner rewrites the name before comparing.
-- Files are opened by path, not with `openat`, so entries whose path is longer than `PATH_MAX` are reported as
-  errors instead of counted.
-- A file is held in memory while it is counted; blood-loc keeps 256 KiB of it.
+
+## Port map
+
+| Blood | Heme | State | Reason |
+|---|---|---|---|
+| `workers.blood` | `walk.rs` | same | |
+| `workers.blood`: `local_eof_dev` | `walk.rs`: `local_device` | same | Linux only, as in Blood |
+| `pkg/walk` | [`heme-walk`](heme-walk.md) | same | |
+| `scan.blood`: `Lexer`, `Cursor`, `scan_chunk` and its steps | `scan/mod.rs` | same | |
+| `scan.blood`: `scan_plain_fast`, `scan_block_fast`, `scan_code_fast`, `Tallies` | `scan/code.rs` | same | |
+| `scan.blood`: `scan_markup_fast`, `step_markup` | `scan/markup.rs` | same | |
+| `scan.blood`: `scan_yaml_fast` | `scan/yaml.rs` | changed | The bytes of a block are found by comparisons and not by two tables. It takes 0.95 of Blood's time |
+| `scan.blood`: `scan_js_fast`, `JsRegex` | `scan/js.rs` | changed | One byte per scope and not four bits. The innermost scope is kept apart, so that it stays in a register |
+| `scan.blood`: `count_file`, `count_fd`, `step_stream_buf` | `scan/stream.rs` | same | One function reads both kinds of files |
+| `scan.blood`: `find_nn1` to `find_nn4`, `find_nl_or_nul` | `simd.rs`: `find` | same | One generic function |
+| `std.simd.u8x32`, `build_tok_lut` | `simd.rs` | same | On x86-64 a set of bytes is found by comparisons, because the baseline has no table lookup |
+| `lang.blood`, `report.blood`, `main.blood` | `lang.rs`, `report.rs`, `main.rs` | same | |
+| `std/cli` | [`heme-cli`](heme-cli.md) | same | |
+
+User time for one file of 60 MB, as a part of that of blood-loc (macOS on ARM64, best of 5): C, Rust, Python and
+YAML 0.91 to 0.96, CSS, HTML, Markdown and TOML 0.98 to 1.03. JavaScript and TSX with regular expressions take
+1.1 to 1.2. The loop over their tokens executes as many instructions as Blood's, but needs more cycles. The rest
+of the cause is not known.
+
+## Test map
+
+All 45 tests are ported, each to a test with the name of the original.
+
+| Blood test file | Tests | Rust test file | Ported | Not portable |
+|---|---|---|---|---|
+| `apps/blood-loc/loc_tests.blood` | 45 | `src/tests/*.rs` (44), `tests/process.rs` (1) | 45 | 0 |
+
+`src/tests/rules.rs` has the counts of single texts, `stream.rs` what comes in pieces, `langs.rs` the file names,
+`walk.rs` trees and files, and `cli.rs` the command line. The test about `USERPROFILE` needs an environment of its
+own and is in `tests/process.rs`.
+
+These checks inside ported tests have no counterpart:
+
+- The sizes of `Cursor` and `ScanState`. Both have 64 bytes in Blood, which keeps them in registers. The loops
+  here copy what they need into local variables.
+- Paths that are no UTF-8 below a root: like Blood's, these parts only run where the file system accepts them,
+  which is not the case on macOS.
 
 ## Verification
 
 - Conformance: `heme-conformance hloc`. bconform has no suite for blood-loc.
-- 105,000 random files built from tokens of all languages, and 120 files above 256 KiB, gave the same counts per
+- 117,000 random files built from tokens of all languages, and 120 files above 256 KiB, gave the same counts per
   file as `blood-loc`, as did the pinned Blood tree.
 - 240 random trees with ignore files, repositories, pointer files and global rules (960 runs), and 6,000 random
   command lines, gave the same output.

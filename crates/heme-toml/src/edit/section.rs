@@ -1,4 +1,5 @@
 //! Edits of entries and whole sections.
+use super::batch::Insert;
 use super::*;
 use crate::cst::{Entry, Line, Section};
 
@@ -14,13 +15,7 @@ fn is_under(doc: &Doc, section: &Section, segs: &[Seg]) -> bool {
     !section.addr.is_empty() && address(doc, &section.addr, segs, true) == Some(segs.len())
 }
 
-pub fn set(
-    src: &str,
-    doc: &Doc,
-    path: &str,
-    segs: &[Seg],
-    new: &str,
-) -> Result<Vec<Splice>, Refusal> {
+pub fn set(src: &str, doc: &Doc, path: &str, segs: &[Seg], new: &str) -> Result<Change, Refusal> {
     // The section that spells the most of the path; the last one of equals.
     let (mut best, mut used) = (0, 0);
     let mut exact = false;
@@ -68,16 +63,22 @@ pub fn set(
     let (last, parents) = names.split_last().expect("part of the path is left");
     let shares_prefix = |e: &Entry| e.keys.len() > 1 && e.keys[0].name == names[0];
     if parents.is_empty() || entries(section).any(shares_prefix) {
-        return Ok(add_entry(src, doc, best, &dotted(names), new));
+        let insert = add_entry(src, doc, best, dotted(names.iter().copied()), new);
+        return Ok(if parents.is_empty() {
+            Change::Insert(insert)
+        } else {
+            Change::Other(vec![insert.splice()])
+        });
     }
     let header = section.keys.iter().map(|k| &*k.name);
     let header = dotted(header.chain(parents.iter().copied()));
     let entry = format!("{} = {new}", dotted([*last]));
-    Ok(add_section(src, doc, best, &header, &entry))
+    let edits = add_section(src, doc, best, &header, &entry);
+    Ok(Change::Other(edits))
 }
 
 /// Adds a line at the end of section `i`, indented like its last entry.
-fn add_entry(src: &str, doc: &Doc, i: usize, keys: &str, new: &str) -> Vec<Splice> {
+fn add_entry(src: &str, doc: &Doc, i: usize, keys: String, new: &str) -> Insert {
     let eol = doc.eol;
     let section = &doc.sections[i];
     let unended = |at: usize| at > 0 && src.as_bytes()[at - 1] != b'\n';
@@ -95,10 +96,14 @@ fn add_entry(src: &str, doc: &Doc, i: usize, keys: &str, new: &str) -> Vec<Splic
         (src.len(), unended(src.len()))
     };
     let before = if open { eol } else { "" };
-    splice(
-        at..at,
-        format!("{before}{indent}{keys} = {new}{eol}{after}"),
-    )
+    Insert {
+        section: i,
+        at,
+        line: format!("{indent}{keys} = {new}{eol}"),
+        key: keys,
+        before,
+        after,
+    }
 }
 
 /// Adds a table at the end, or after the array element that it belongs to.
@@ -130,10 +135,10 @@ fn add_section(src: &str, doc: &Doc, owner: usize, header: &str, entry: &str) ->
 }
 
 /// The edits that delete what `segs` names, or `None` when there is nothing.
-pub fn del(src: &str, doc: &Doc, segs: &[Seg]) -> Option<Vec<Splice>> {
+pub fn del(src: &str, doc: &Doc, segs: &[Seg]) -> Option<Change> {
     let s = src.as_bytes();
     let mut edits = Vec::new();
-    for section in &doc.sections {
+    for (i, section) in doc.sections.iter().enumerate() {
         let rest = match address(doc, &section.addr, segs, false) {
             Some(n) if n < segs.len() => &segs[n..],
             _ => continue,
@@ -141,8 +146,16 @@ pub fn del(src: &str, doc: &Doc, segs: &[Seg]) -> Option<Vec<Splice>> {
         for entry in entries(section) {
             match fit(&entry.keys, rest) {
                 Fit::None => {}
-                Fit::Same => return Some(vec![cut(with_blank(s, entry.line.clone()))]),
-                Fit::Above => return container::del(src, &entry.value, &rest[entry.keys.len()..]),
+                Fit::Same => {
+                    return Some(Change::Delete {
+                        section: i,
+                        range: with_blank(s, entry.line.clone()),
+                    });
+                }
+                Fit::Above => {
+                    let rest = &rest[entry.keys.len()..];
+                    return container::del(src, &entry.value, rest).map(Change::Other);
+                }
                 Fit::Below => edits.push(cut(with_blank(s, entry.line.clone()))),
             }
         }
@@ -160,5 +173,5 @@ pub fn del(src: &str, doc: &Doc, segs: &[Seg]) -> Option<Vec<Splice>> {
         }
         edits.push(cut(range));
     }
-    (!edits.is_empty()).then_some(edits)
+    (!edits.is_empty()).then_some(Change::Other(edits))
 }
