@@ -1,0 +1,43 @@
+Usage: hdiff [OPTIONS] [FILE]...
+
+Arguments:
+  [FILE]...  Two files or directories. Use - for stdin.
+
+Options:
+      --normal                  Normal output (default).
+  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).
+  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).
+  -e, --ed                      Write an ed script.
+  -f, --forward-ed              Write a forward ed script.
+  -n, --rcs                     Write an RCS diff.
+  -y, --side-by-side            Show both files in columns.
+  -W, --width <N>               Use N columns (default 130).
+      --left-column             Show only the left side for common lines.
+      --suppress-common-lines   Hide common lines in side-by-side output.
+  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.
+  -q, --brief                   Report only whether files differ.
+  -s, --report-identical-files  Report identical files.
+  -r, --recursive               Recurse into subdirectories.
+  -N, --new-file                Compare missing files as empty.
+      --no-dereference          Compare symbolic links themselves.
+  -a, --text                    Treat binary files as text.
+  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.
+  -i, --ignore-case             Ignore ASCII case.
+  -w, --ignore-all-space        Ignore all white space.
+  -b, --ignore-space-change     Ignore changes in the amount of white space.
+  -Z, --ignore-trailing-space   Ignore trailing white space.
+  -B, --ignore-blank-lines      Ignore changes containing only blank lines.
+      --strip-trailing-cr       Remove a carriage return immediately before a newline.
+  -t, --expand-tabs             Expand tabs in output.
+  -T, --initial-tab             Make tabs line up by prepending a tab.
+      --suppress-blank-empty    Omit the prefix space on blank context lines.
+      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible
+                                values: never, always, auto]
+      --stat                    Count visible additions, deletions and unchanged lines.
+      --apply                   Apply a unified PATCH to BASE.
+      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.
+  -o, --output <FILE>           Write the patched file here instead of stdout.
+  -h, --help                    Print help
+  -V, --version                 Print version
+
+Run 'hdiff --help-all' to include hidden options.

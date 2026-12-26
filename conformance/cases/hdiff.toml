@@ -1,0 +1,1590 @@
+[[case]]
+name = "bconform identical"
+args = ["-u", "--label", "L1", "--label", "L2", "same1", "same2"]
+files = { "same1" = "one\ntwo\nthree\n", "same2" = "one\ntwo\nthree\n" }
+
+[[case]]
+name = "bconform identical-default"
+args = ["same1", "same2"]
+files = { "same1" = "one\ntwo\nthree\n", "same2" = "one\ntwo\nthree\n" }
+
+[[case]]
+name = "bconform empty-both"
+args = ["-u", "--label", "L1", "--label", "L2", "empty1", "empty2"]
+files = { "empty1" = "", "empty2" = "" }
+
+[[case]]
+name = "bconform empty-left"
+args = ["-u", "--label", "L1", "--label", "L2", "empty1", "base"]
+files = { "empty1" = "", "base" = "a\nb\nc\n" }
+
+[[case]]
+name = "bconform empty-right"
+args = ["-u", "--label", "L1", "--label", "L2", "base", "empty1"]
+files = { "base" = "a\nb\nc\n", "empty1" = "" }
+
+[[case]]
+name = "bconform default-change"
+args = ["base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform normal-change"
+args = ["--normal", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform normal-insert-end"
+args = ["--normal", "base", "ins_end"]
+files = { "base" = "a\nb\nc\n", "ins_end" = "a\nb\nc\nd\n" }
+
+[[case]]
+name = "bconform normal-insert-start"
+args = ["--normal", "ins_start", "base"]
+files = { "ins_start" = "x\na\nb\nc\n", "base" = "a\nb\nc\n" }
+
+[[case]]
+name = "bconform normal-delete-middle"
+args = ["--normal", "base", "del_mid"]
+files = { "base" = "a\nb\nc\n", "del_mid" = "a\nc\n" }
+
+[[case]]
+name = "bconform normal-rewrite"
+args = ["--normal", "base", "rewrite"]
+files = { "base" = "a\nb\nc\n", "rewrite" = "p\nq\n" }
+
+[[case]]
+name = "bconform normal-empty-left"
+args = ["--normal", "empty1", "base"]
+files = { "empty1" = "", "base" = "a\nb\nc\n" }
+
+[[case]]
+name = "bconform normal-empty-right"
+args = ["--normal", "base", "empty1"]
+files = { "base" = "a\nb\nc\n", "empty1" = "" }
+
+[[case]]
+name = "bconform normal-no-newline"
+args = ["--normal", "nonl_a", "nonl_b"]
+files = { "nonl_a" = "no newline", "nonl_b" = "no newline!" }
+
+[[case]]
+name = "bconform normal-hunks"
+args = ["--normal", "hunks1", "hunks2"]
+files = { "hunks1" = "a\nB\nc\nD\ne\nf\nG\nh\n", "hunks2" = "a\nb\nc\nd\ne\nf\ng\nh\n" }
+
+[[case]]
+name = "bconform change-middle"
+args = ["-u", "--label", "a", "--label", "b", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform insert-end"
+args = ["-u", "--label", "a", "--label", "b", "base", "ins_end"]
+files = { "base" = "a\nb\nc\n", "ins_end" = "a\nb\nc\nd\n" }
+
+[[case]]
+name = "bconform insert-start"
+args = ["-u", "--label", "a", "--label", "b", "ins_start", "base"]
+files = { "ins_start" = "x\na\nb\nc\n", "base" = "a\nb\nc\n" }
+
+[[case]]
+name = "bconform delete-middle"
+args = ["-u", "--label", "a", "--label", "b", "base", "del_mid"]
+files = { "base" = "a\nb\nc\n", "del_mid" = "a\nc\n" }
+
+[[case]]
+name = "bconform rewrite"
+args = ["-u", "--label", "a", "--label", "b", "base", "rewrite"]
+files = { "base" = "a\nb\nc\n", "rewrite" = "p\nq\n" }
+
+[[case]]
+name = "bconform no-newline-both"
+args = ["-u", "--label", "a", "--label", "b", "nonl_a", "nonl_b"]
+files = { "nonl_a" = "no newline", "nonl_b" = "no newline!" }
+
+[[case]]
+name = "bconform no-newline-left"
+args = ["-u", "--label", "a", "--label", "b", "nonl_a", "nl"]
+files = { "nonl_a" = "no newline", "nl" = "no newline\n" }
+
+[[case]]
+name = "bconform no-newline-right"
+args = ["-u", "--label", "a", "--label", "b", "nl", "nonl_a"]
+files = { "nl" = "no newline\n", "nonl_a" = "no newline" }
+
+[[case]]
+name = "bconform no-newline-identical"
+args = ["-u", "--label", "a", "--label", "b", "nonl_a", "nonl_a"]
+files = { "nonl_a" = "no newline" }
+
+[[case]]
+name = "bconform context-0"
+args = ["-U", "0", "--label", "a", "--label", "b", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform context-1"
+args = ["-U", "1", "--label", "a", "--label", "b", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform context-5"
+args = ["-U", "5", "--label", "a", "--label", "b", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform context-hunks-1"
+args = ["-U", "1", "--label", "a", "--label", "b", "hunks1", "hunks2"]
+files = { "hunks1" = "a\nB\nc\nD\ne\nf\nG\nh\n", "hunks2" = "a\nb\nc\nd\ne\nf\ng\nh\n" }
+
+[[case]]
+name = "bconform context-near-merge"
+args = ["-U", "1", "--label", "a", "--label", "b", "near1", "near2"]
+files = { "near1" = "a\n1\n2\n3\nx\ny\nz\n", "near2" = "a\n1\n2\n3\nx\nY\nz\n" }
+
+[[case]]
+name = "bconform context-far-split"
+args = ["-U", "1", "--label", "a", "--label", "b", "far1", "far2"]
+files = { "far1" = "a\n1\n2\n3\n4\nx\ny\nz\n", "far2" = "a\n1\n2\n3\n4\nx\nY\nz\n" }
+
+[[case]]
+name = "bconform brief-differ"
+args = ["-q", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform brief-identical"
+args = ["-q", "same1", "same2"]
+files = { "same1" = "one\ntwo\nthree\n", "same2" = "one\ntwo\nthree\n" }
+
+[[case]]
+name = "bconform brief-empty"
+args = ["-q", "empty1", "empty2"]
+files = { "empty1" = "", "empty2" = "" }
+
+[[case]]
+name = "bconform report-identical"
+args = ["-s", "same1", "same2"]
+files = { "same1" = "one\ntwo\nthree\n", "same2" = "one\ntwo\nthree\n" }
+
+[[case]]
+name = "bconform report-identical-quiet"
+args = ["-s", "-q", "same1", "same2"]
+files = { "same1" = "one\ntwo\nthree\n", "same2" = "one\ntwo\nthree\n" }
+
+[[case]]
+name = "bconform report-differ"
+args = ["-u", "-s", "--label", "base", "--label", "chg", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform report-binary"
+args = ["-s", "bin1", "bin1"]
+files = { "bin1" = "a\\x00b\n" }
+escape = true
+
+[[case]]
+name = "bconform ignore-case"
+args = ["-u", "-i", "--label", "a", "--label", "b", "case1", "case2"]
+files = { "case1" = "A\nX\n", "case2" = "a\nY\n" }
+
+[[case]]
+name = "bconform ignore-case-identical"
+args = ["-u", "-i", "--label", "a", "--label", "b", "upper", "upper"]
+files = { "upper" = "A\nB\nC\n" }
+
+[[case]]
+name = "bconform ignore-all-space"
+args = ["-u", "-w", "--label", "a", "--label", "b", "tabs1", "tabs2"]
+files = { "tabs1" = "a\tb\n", "tabs2" = "a b\n" }
+
+[[case]]
+name = "bconform ignore-all-space-many"
+args = ["-u", "-w", "--label", "a", "--label", "b", "sp1", "sp2"]
+files = { "sp1" = "a b\n", "sp2" = "a    b\n" }
+
+[[case]]
+name = "bconform ignore-space-change"
+args = ["-u", "-b", "--label", "a", "--label", "b", "sp1", "sp2"]
+files = { "sp1" = "a b\n", "sp2" = "a    b\n" }
+
+[[case]]
+name = "bconform ignore-space-trailing"
+args = ["-u", "-b", "--label", "a", "--label", "b", "trail1", "trail2"]
+files = { "trail1" = "a \n", "trail2" = "a\n" }
+
+[[case]]
+name = "bconform ignore-space-tabs"
+args = ["-u", "-b", "--label", "a", "--label", "b", "tabs1", "tabs2"]
+files = { "tabs1" = "a\tb\n", "tabs2" = "a b\n" }
+
+[[case]]
+name = "bconform ignore-blank"
+args = ["-u", "-B", "--label", "a", "--label", "b", "blanks1", "blanks2"]
+files = { "blanks1" = "a\n\nb\n", "blanks2" = "a\nb\n" }
+
+[[case]]
+name = "bconform ignore-blank-many"
+args = ["-u", "-B", "--label", "a", "--label", "b", "blanks3", "blanks2"]
+files = { "blanks3" = "a\n\n\nb\n", "blanks2" = "a\nb\n" }
+
+[[case]]
+name = "bconform ignore-blank-mixed"
+args = ["-u", "-B", "--label", "a", "--label", "b", "blanks4", "blanks5"]
+files = { "blanks4" = "a\n\nb\n", "blanks5" = "a\nc\n" }
+
+[[case]]
+name = "bconform ignore-blank-quiet"
+args = ["-q", "-B", "blanks1", "blanks2"]
+files = { "blanks1" = "a\n\nb\n", "blanks2" = "a\nb\n" }
+
+[[case]]
+name = "bconform ignore-crlf-b"
+args = ["-u", "-b", "--label", "a", "--label", "b", "crlf1", "crlf2"]
+files = { "crlf1" = "a\r\nb\r\n", "crlf2" = "a\nb\n" }
+
+[[case]]
+name = "bconform ignore-crlf-w"
+args = ["-u", "-w", "--label", "a", "--label", "b", "crlf1", "crlf2"]
+files = { "crlf1" = "a\r\nb\r\n", "crlf2" = "a\nb\n" }
+
+[[case]]
+name = "bconform ignore-case-long"
+args = ["-u", "--ignore-case", "--label", "a", "--label", "b", "case1", "case2"]
+files = { "case1" = "A\nX\n", "case2" = "a\nY\n" }
+
+[[case]]
+name = "bconform ignore-space-long"
+args = ["-u", "--ignore-space-change", "--label", "a", "--label", "b", "sp1", "sp2"]
+files = { "sp1" = "a b\n", "sp2" = "a    b\n" }
+
+[[case]]
+name = "bconform ignore-all-long"
+args = ["-u", "--ignore-all-space", "--label", "a", "--label", "b", "sp1", "sp2"]
+files = { "sp1" = "a b\n", "sp2" = "a    b\n" }
+
+[[case]]
+name = "bconform ignore-blank-long"
+args = ["-u", "--ignore-blank-lines", "--label", "a", "--label", "b", "blanks1", "blanks2"]
+files = { "blanks1" = "a\n\nb\n", "blanks2" = "a\nb\n" }
+
+[[case]]
+name = "bconform ignore-cluster"
+args = ["-u", "-iwbB", "--label", "a", "--label", "b", "blanks1", "blanks2"]
+files = { "blanks1" = "a\n\nb\n", "blanks2" = "a\nb\n" }
+
+[[case]]
+name = "bconform normal-ignore-case"
+args = ["--normal", "-i", "case1", "case2"]
+files = { "case1" = "A\nX\n", "case2" = "a\nY\n" }
+
+[[case]]
+name = "bconform normal-ignore-space"
+args = ["--normal", "-b", "sp1", "sp2"]
+files = { "sp1" = "a b\n", "sp2" = "a    b\n" }
+
+[[case]]
+name = "bconform normal-ignore-blank"
+args = ["--normal", "-B", "blanks4", "blanks5"]
+files = { "blanks4" = "a\n\nb\n", "blanks5" = "a\nc\n" }
+
+[[case]]
+name = "bconform ignore-blank-group"
+args = ["-u", "-B", "--label", "a", "--label", "b", "bl_group1", "bl_group2"]
+files = { "bl_group1" = "a\n\nb\n", "bl_group2" = "a\nx\nb\n" }
+
+[[case]]
+name = "bconform ignore-blank-group-normal"
+args = ["--normal", "-B", "bl_group1", "bl_group2"]
+files = { "bl_group1" = "a\n\nb\n", "bl_group2" = "a\nx\nb\n" }
+
+[[case]]
+name = "bconform ignore-blank-merged"
+args = ["-u", "-B", "--label", "a", "--label", "b", "bl_merged1", "bl_merged2"]
+files = { "bl_merged1" = "a\nx\nb\n\nc\n", "bl_merged2" = "a\ny\nb\nc\n" }
+
+[[case]]
+name = "bconform ignore-blank-merged-normal"
+args = ["--normal", "-B", "bl_merged1", "bl_merged2"]
+files = { "bl_merged1" = "a\nx\nb\n\nc\n", "bl_merged2" = "a\ny\nb\nc\n" }
+
+[[case]]
+name = "bconform ignore-blank-space"
+args = ["-u", "-B", "--label", "a", "--label", "b", "blanks1", "bl_space"]
+files = { "blanks1" = "a\n\nb\n", "bl_space" = "a\n \nb\n" }
+
+[[case]]
+name = "bconform ignore-blank-space-b"
+args = ["-u", "-b", "-B", "--label", "a", "--label", "b", "blanks2", "bl_space"]
+files = { "blanks2" = "a\nb\n", "bl_space" = "a\n \nb\n" }
+
+[[case]]
+name = "bconform ignore-blank-quiet-group"
+args = ["-q", "-B", "bl_group1", "bl_group2"]
+files = { "bl_group1" = "a\n\nb\n", "bl_group2" = "a\nx\nb\n" }
+
+[[case]]
+name = "bconform ignore-blank-report-identical"
+args = ["-s", "-B", "blanks2", "blanks1"]
+files = { "blanks2" = "a\nb\n", "blanks1" = "a\n\nb\n" }
+
+[[case]]
+name = "bconform ignore-space-newline-b"
+args = ["-u", "-b", "--label", "a", "--label", "b", "nonl_plain", "nonl_finalnl"]
+files = { "nonl_plain" = "a", "nonl_finalnl" = "a\n" }
+
+[[case]]
+name = "bconform ignore-space-newline-w"
+args = ["-u", "-w", "--label", "a", "--label", "b", "nonl_plain", "nonl_finalnl"]
+files = { "nonl_plain" = "a", "nonl_finalnl" = "a\n" }
+
+[[case]]
+name = "bconform ignore-space-newline-b-normal"
+args = ["--normal", "-b", "nonl_plain", "nonl_finalnl"]
+files = { "nonl_plain" = "a", "nonl_finalnl" = "a\n" }
+
+[[case]]
+name = "bconform ignore-space-eof-b"
+args = ["--normal", "-b", "eof_nl1", "eof_nl2"]
+files = { "eof_nl1" = "a\nb\nc\n", "eof_nl2" = "a\nb\nc\nd\n" }
+
+[[case]]
+name = "bconform ignore-space-eof-w"
+args = ["--normal", "-w", "eof_nl1", "eof_nl2"]
+files = { "eof_nl1" = "a\nb\nc\n", "eof_nl2" = "a\nb\nc\nd\n" }
+
+[[case]]
+name = "bconform ignore-space-eof-unified-b"
+args = ["-u", "-b", "--label", "a", "--label", "b", "eof_nl1", "eof_nl2"]
+files = { "eof_nl1" = "a\nb\nc\n", "eof_nl2" = "a\nb\nc\nd\n" }
+
+[[case]]
+name = "bconform ignore-space-eof-unified-w"
+args = ["-u", "-w", "--label", "a", "--label", "b", "eof_nl1", "eof_nl2"]
+files = { "eof_nl1" = "a\nb\nc\n", "eof_nl2" = "a\nb\nc\nd\n" }
+
+[[case]]
+name = "bconform ignore-space-blank-eof-b"
+args = ["--normal", "-b", "eof_blank1", "eof_blank2"]
+files = { "eof_blank1" = "a\n\n", "eof_blank2" = "a\n \n" }
+
+[[case]]
+name = "bconform ignore-space-blank-eof-w"
+args = ["--normal", "-w", "eof_blank1", "eof_blank2"]
+files = { "eof_blank1" = "a\n\n", "eof_blank2" = "a\n \n" }
+
+[[case]]
+name = "bconform ignore-space-ws-only-b"
+args = ["--normal", "-b", "ws_only", "empty_ws"]
+files = { "ws_only" = " \n", "empty_ws" = "" }
+
+[[case]]
+name = "bconform ignore-space-ws-only-w"
+args = ["--normal", "-w", "ws_only", "empty_ws"]
+files = { "ws_only" = " \n", "empty_ws" = "" }
+
+[[case]]
+name = "bconform ignore-case-newline"
+args = ["-u", "-i", "--label", "a", "--label", "b", "nonl_plain", "nonl_finalnl"]
+files = { "nonl_plain" = "a", "nonl_finalnl" = "a\n" }
+
+[[case]]
+name = "bconform binary-differ"
+args = ["-u", "bin1", "bin2"]
+files = { "bin1" = "a\\x00b\n", "bin2" = "a\\x00c\n" }
+escape = true
+
+[[case]]
+name = "bconform binary-identical"
+args = ["-u", "bin1", "bin1"]
+files = { "bin1" = "a\\x00b\n" }
+escape = true
+
+[[case]]
+name = "bconform binary-quiet"
+args = ["-q", "bin1", "bin2"]
+files = { "bin1" = "a\\x00b\n", "bin2" = "a\\x00c\n" }
+escape = true
+
+[[case]]
+name = "bconform binary-text"
+args = ["-u", "-a", "--label", "a", "--label", "b", "bin1", "bin2"]
+files = { "bin1" = "a\\x00b\n", "bin2" = "a\\x00c\n" }
+escape = true
+
+[[case]]
+name = "bconform unicode"
+args = ["-u", "--label", "a", "--label", "b", "utf1", "utf2"]
+files = { "utf1" = "é\nü\n", "utf2" = "é\nx\n" }
+
+[[case]]
+name = "bconform stdin-left"
+args = ["-u", "--label", "-", "--label", "base", "-", "base"]
+stdin = "a\nB\nc\n"
+files = { "base" = "a\nb\nc\n" }
+
+[[case]]
+name = "bconform stdin-right"
+args = ["-u", "--label", "base", "--label", "-", "base", "-"]
+stdin = "a\nB\nc\n"
+files = { "base" = "a\nb\nc\n" }
+
+[[case]]
+name = "bconform stdin-both"
+args = ["-u", "--label", "-", "--label", "-", "-", "-"]
+stdin = "same\n"
+
+[[case]]
+name = "bconform missing-file"
+args = ["missing-one", "missing-two"]
+
+[[case]]
+name = "bconform one-operand"
+args = ["base"]
+files = { "base" = "a\nb\nc\n" }
+
+[[case]]
+name = "bconform bad-flag"
+args = ["--not-a-flag", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "bconform version-line"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "bconform help-flags"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "bconform color-never"
+args = ["-u", "--color=never", "--label", "a", "--label", "b", "base", "chg"]
+files = { "base" = "a\nb\nc\n", "chg" = "a\nB\nc\n" }
+
+[[case]]
+name = "format -u"
+args = ["-u", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -U0"
+args = ["-U0", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -U 1"
+args = ["-U", "1", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format --unified"
+args = ["--unified", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format --unified=2"
+args = ["--unified=2", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -c"
+args = ["-c", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -C1"
+args = ["-C1", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format --context=0"
+args = ["--context=0", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -e"
+args = ["-e", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -f"
+args = ["-f", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -n"
+args = ["-n", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y"
+args = ["-y", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y -W 60"
+args = ["-y", "-W", "60", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -yW40 --left-column"
+args = ["-yW40", "--left-column", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y --suppress-common-lines"
+args = ["-y", "--suppress-common-lines", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y -t"
+args = ["-y", "-t", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y -W3"
+args = ["-y", "-W3", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y -W1"
+args = ["-y", "-W1", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y -W99999999999999"
+args = ["-y", "-W99999999999999", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format --stat"
+args = ["--stat", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -q"
+args = ["-q", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -s"
+args = ["-s", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -1"
+args = ["-1", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -u -1"
+args = ["-u", "-1", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -U5 -2"
+args = ["-U5", "-2", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -c12"
+args = ["-c12", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -ut"
+args = ["-ut", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -uT"
+args = ["-uT", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -cT"
+args = ["-cT", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -T"
+args = ["-T", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -u --color=always"
+args = ["-u", "--color=always", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -c --color=always"
+args = ["-c", "--color=always", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format --color=always"
+args = ["--color=always", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -y --color=always"
+args = ["-y", "--color=always", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "format -e --color=always"
+args = ["-e", "--color=always", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "tabs -t"
+args = ["-t", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -tu"
+args = ["-tu", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -tc"
+args = ["-tc", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -tT"
+args = ["-tT", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -ty"
+args = ["-ty", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -y"
+args = ["-y", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -tn"
+args = ["-tn", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -u --suppress-blank-empty"
+args = ["-u", "--suppress-blank-empty", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "tabs -c --suppress-blank-empty"
+args = ["-c", "--suppress-blank-empty", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "a\tb\n\tc\n\nx\ry\tz\nq\n", "b" = "a\tb\n\tC\n\nx\ry\tZ\nqq\u0008\t.\n" }
+
+[[case]]
+name = "ignore -i"
+args = ["-u", "-i", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -i"
+args = ["-qs", "-i", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -Z"
+args = ["-u", "-Z", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -Z"
+args = ["-qs", "-Z", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -b"
+args = ["-u", "-b", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -b"
+args = ["-qs", "-b", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -w"
+args = ["-u", "-w", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -w"
+args = ["-qs", "-w", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -B"
+args = ["-u", "-B", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -B"
+args = ["-qs", "-B", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -iw"
+args = ["-u", "-iw", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -iw"
+args = ["-qs", "-iw", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -bB"
+args = ["-u", "-bB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -bB"
+args = ["-qs", "-bB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -wB"
+args = ["-u", "-wB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -wB"
+args = ["-qs", "-wB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -iwB"
+args = ["-u", "-iwB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -iwB"
+args = ["-qs", "-iwB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore -ZiB"
+args = ["-u", "-ZiB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore brief -ZiB"
+args = ["-qs", "-ZiB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore stat"
+args = ["--stat", "-wB", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "ignore columns"
+args = ["-y", "-wi", "-W50", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  lead\ntrail  \nmid  dle\nCase\nno\n\n\nend\n", "b" = "lead\ntrail\nmid dle\ncase\nn o\n\nend\n" }
+
+[[case]]
+name = "blank-lines-near-a-change"
+args = ["-B", "-U1", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n\n2\n3\n4\n5\n6\n7\n8\n", "b" = "1\n2\n3\n4x\n5\n6\n\n7\n8\n" }
+
+[[case]]
+name = "strip-cr"
+args = ["-u", "--strip-trailing-cr", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "x\r\ny\r\n\r", "b" = "x\nz\n\r\n" }
+
+[[case]]
+name = "strip-cr-equal"
+args = ["-s", "--strip-trailing-cr", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "x\r\ny\r\n", "b" = "x\ny\n" }
+
+[[case]]
+name = "ed-dot-lines"
+args = ["-e", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n2\n", "b" = "1\n.\nx\n.\n" }
+
+[[case]]
+name = "ed-only-dot"
+args = ["-e", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n", "b" = ".\n" }
+
+[[case]]
+name = "ed-forward-dot"
+args = ["-f", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n", "b" = ".\n" }
+
+[[case]]
+name = "ed-no-newline"
+args = ["-e", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n2", "b" = "1\n3" }
+
+[[case]]
+name = "ed-no-newline-equal"
+args = ["-es", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1", "b" = "1" }
+
+[[case]]
+name = "rcs-no-newline"
+args = ["-n", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n", "b" = "1\n3" }
+
+[[case]]
+name = "columns-no-newline"
+args = ["-y", "-W30", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n2", "b" = "1\n2\n" }
+
+[[case]]
+name = "columns-equal"
+args = ["-y", "-W30", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "1\n2\n", "b" = "1\n2\n" }
+
+[[case]]
+name = "columns-wide-bytes"
+args = ["-y", "-W30", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "漢字漢字漢字\nabcdefghijklmnopqrstuvwxyz\n", "b" = "é\nabcdefghijklmnopqrstuvwxy\n" }
+
+[[case]]
+name = "binary "
+args = ["-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary -u"
+args = ["-u", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary -q"
+args = ["-q", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary -s"
+args = ["-s", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary -a"
+args = ["-a", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary --stat"
+args = ["--stat", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary -y"
+args = ["-y", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary -e"
+args = ["-e", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'a\x00b\x0a', "b" = 'a\x00c\x0a', "c" = "text\n" }
+escape = true
+
+[[case]]
+name = "binary-late-nul"
+args = ["-L", "old", "-L", "new", "a", "b"]
+files = { "a" = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x00\x0a', "b" = "y\n" }
+escape = true
+
+[[case]]
+name = "non-utf8"
+args = ["-u", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = '\xff\xfe\x0a', "b" = '\xff\x0a' }
+escape = true
+
+[[case]]
+name = "labels"
+args = ["-c", "-L", "only one", "a", "b", "-L", "tab\tx"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "label-with-newline"
+args = ["-u", "-L", "a\nb\"", "-L", "c\ré", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "label-bytes"
+args = ["-u", "-L", '\xff', "-L", "", "a", "b"]
+files = { "a" = "1", "b" = "2" }
+escape = true
+
+[[case]]
+name = "too-many-labels"
+args = ["-L", "1", "-L", "2", "-L", "3", "a", "b"]
+files = { "a" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", "b" = "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven" }
+
+[[case]]
+name = "slide-to-last"
+args = ["-U1", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "{\n  a\n}\n{\n  b\n}\n", "b" = "{\n  a\n}\n{\n  c\n}\n{\n  b\n}\n" }
+
+[[case]]
+name = "slide-aligns"
+args = ["-u", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "x\nx\ny\nq\n", "b" = "x\nx\nx\nz\nq\n" }
+
+[[case]]
+name = "script small-repetitive -n"
+args = ["-n", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  call6();\n  call0();\n  call8();\n\n{\n  return;\n  call7();\n\n  call2();\n\n{\n  call9();\n  call9();\n{\n  call3();\n{\n  call9();\n\n  return;\n  call3();\n\n  call8();\n\n  call3();\n\n  call0();\n  call5();\n  call9();\n  call0();\n  return;\n  call5();\n  call1();\n  return;\n  call2();\n  call7();\n  return;\n{\n\n  call2();\n  call11();\n  call9();\n  call6();\n  call10();\n  call10();\n  call7();\n  call5();\n  call3();\n  call1();\n  call3();\n{\n  call5();\n  call11();\n  call6();\n  call10();\n  call5();\n{\n  return;\n  call9();\n  call1();\n  call6();\n", "b" = "  call6();\n  call0();\n  call7();\n  call11();\n  call10();\n{\n{\n  call4();\n  call2();\n  call0();\n}\n  call11();\n  call1();\n  call4();\n  call5();\n}\n" }
+
+[[case]]
+name = "script small-repetitive -nd"
+args = ["-nd", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "  call6();\n  call0();\n  call8();\n\n{\n  return;\n  call7();\n\n  call2();\n\n{\n  call9();\n  call9();\n{\n  call3();\n{\n  call9();\n\n  return;\n  call3();\n\n  call8();\n\n  call3();\n\n  call0();\n  call5();\n  call9();\n  call0();\n  return;\n  call5();\n  call1();\n  return;\n  call2();\n  call7();\n  return;\n{\n\n  call2();\n  call11();\n  call9();\n  call6();\n  call10();\n  call10();\n  call7();\n  call5();\n  call3();\n  call1();\n  call3();\n{\n  call5();\n  call11();\n  call6();\n  call10();\n  call5();\n{\n  return;\n  call9();\n  call1();\n  call6();\n", "b" = "  call6();\n  call0();\n  call7();\n  call11();\n  call10();\n{\n{\n  call4();\n  call2();\n  call0();\n}\n  call11();\n  call1();\n  call4();\n  call5();\n}\n" }
+
+[[case]]
+name = "script large-repetitive -n"
+args = ["-n", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "\n  call10();\n  call8();\n  call8();\n  call8();\n  call8();\n  return;\n  call11();\n  call8();\n\n  call2();\n{\n  call2();\n  call10();\n  call1();\n  return;\n  call6();\n\n  return;\n}\n  call0();\n  return;\n  call7();\n}\n{\n  call2();\n  call8();\n  call0();\n  call4();\n  call7();\n  call7();\n  call11();\n  return;\n  return;\n  call11();\n  call10();\n  call11();\n  call11();\n  call5();\n{\n  call0();\n  return;\n  call6();\n  call4();\n  call11();\n  call1();\n}\n  call2();\n  call7();\n  call0();\n}\n  call5();\n{\n  call4();\n  call7();\n  call1();\n  call7();\n  call3();\n  call6();\n  call3();\n  call2();\n  call3();\n  call8();\n  call3();\n  call2();\n  call11();\n  call7();\n}\n}\n  call4();\n  call11();\n  call4();\n  call2();\n  call7();\n  call10();\n  call7();\n  call7();\n{\n  call3();\n  return;\n  call3();\n  call11();\n  call2();\n  call6();\n  call2();\n  call11();\n}\n  call11();\n  call7();\n{\n  return;\n  call8();\n  call2();\n  call11();\n  call1();\n  call9();\n  call6();\n{\n  call8();\n  call10();\n  call8();\n{\n  call1();\n  call1();\n  call0();\n}\n  call0();\n  call10();\n  call0();\n  call11();\n  call7();\n  call0();\n  call0();\n}\n}\n  return;\n  call0();\n  call9();\n  call2();\n  call2();\n}\n  call4();\n  call2();\n  call5();\n  call3();\n  call6();\n  call4();\n  call9();\n  call0();\n\n  call7();\n  call10();\n  call9();\n  call0();\n  call0();\n}\n  call10();\n  call1();\n}\n  call0();\n  call1();\n  call0();\n  call11();\n  return;\n\n  call6();\n  call11();\n  return;\n\n  call3();\n  call2();\n  call4();\n\n  return;\n  call10();\n}\n{\n  call10();\n  call6();\n  call2();\n  call4();\n  call10();\n  call11();\n  call3();\n  call4();\n  call2();\n  call10();\n  call0();\n  call9();\n  return;\n  call8();\n  call10();\n  call6();\n{\n  call3();\n  call9();\n{\n  call2();\n  call5();\n  return;\n  call0();\n  call7();\n  call0();\n  call4();\n  call0();\n  call10();\n  call3();\n  return;\n  call8();\n  call11();\n  call1();\n  call3();\n  call1();\n  call9();\n  call8();\n  call6();\n  call9();\n  call2();\n  call7();\n  call6();\n{\n  call7();\n}\n  call6();\n  call10();\n  call10();\n}\n  call8();\n  call6();\n  call5();\n{\n  return;\n  call3();\n  return;\n{\n  call4();\n  call4();\n\n  call1();\n  call4();\n  call0();\n  call9();\n  call4();\n  call8();\n  call0();\n  call11();\n  call6();\n{\n  call4();\n\n  call1();\n  call9();\n{\n  call4();\n}\n{\n  call4();\n{\n  call3();\n{\n  call4();\n  return;\n  call10();\n}\n  call6();\n  call9();\n  call4();\n  call0();\n\n  call3();\n  return;\n  call1();\n  call4();\n\n  call1();\n  call2();\n  call5();\n  call5();\n  call2();\n  call5();\n  call10();\n  call1();\n  call4();\n  call7();\n}\n  call4();\n\n}\n}\n  call2();\n  call11();\n  call3();\n  call10();\n  return;\n  call9();\n  call11();\n  call8();\n  call5();\n  call2();\n  call3();\n  call6();\n  call2();\n  call0();\n  call8();\n  call7();\n\n  call0();\n}\n{\n  call4();\n  call9();\n  call1();\n\n{\n  call8();\n  call5();\n  call3();\n  call5();\n\n  call10();\n  call1();\n  call1();\n  call4();\n  call10();\n}\n  call4();\n  call7();\n  call6();\n  call6();\n  call3();\n\n  call5();\n  call2();\n  call7();\n  call1();\n}\n  call6();\n  call8();\n{\n  call11();\n  call4();\n  call2();\n  call3();\n}\n{\n  call4();\n{\n  call0();\n  call8();\n\n  call8();\n}\n  call5();\n  call5();\n  call3();\n{\n  call0();\n  call8();\n  call6();\n  call11();\n  call0();\n  call5();\n  call0();\n\n  call9();\n  call0();\n}\n  call3();\n{\n}\n\n  call0();\n  call7();\n  return;\n  call8();\n  call10();\n\n}\n  call3();\n  call11();\n  call4();\n}\n  call10();\n{\n{\n{\n  call11();\n  call4();\n{\n  call4();\n  call3();\n  call2();\n  call3();\n  call10();\n  call11();\n  call8();\n{\n  call11();\n  call5();\n\n  call2();\n{\n  call0();\n  call6();\n  call4();\n  call5();\n  call0();\n}\n  call11();\n\n  call11();\n  call4();\n  return;\n  call2();\n  call11();\n  call5();\n  call5();\n  call10();\n  call10();\n  call10();\n  return;\n  call2();\n  call5();\n{\n  call11();\n}\n  call5();\n  call10();\n{\n  call10();\n  call4();\n  call8();\n  call2();\n  call2();\n{\n{\n  call0();\n  call4();\n  call7();\n  call0();\n  call4();\n  return;\n  call7();\n  call3();\n  call11();\n  call11();\n  call8();\n}\n  call1();\n}\n  call11();\n  call10();\n  call8();\n  call5();\n  call0();\n  call9();\n  call7();\n  call8();\n  call6();\n  return;\n  call6();\n}\n  call6();\n  call6();\n  call8();\n  return;\n  call2();\n}\n  call5();\n  call4();\n  call7();\n{\n  call8();\n  call8();\n{\n  call7();\n  call9();\n  call4();\n\n  call4();\n  return;\n\n  call5();\n  call0();\n  call3();\n  call4();\n  call9();\n  call6();\n  call2();\n  call7();\n  call9();\n}\n  call8();\n  call2();\n{\n\n  call9();\n  call10();\n  call0();\n  call5();\n  call11();\n\n  call0();\n  call1();\n  call11();\n  call9();\n  call6();\n  call5();\n  call5();\n  call4();\n  call4();\n  call8();\n  call3();\n  call5();\n  call11();\n  call8();\n  return;\n  call1();\n  call1();\n{\n  call2();\n  call11();\n  call3();\n  call10();\n  call6();\n  call10();\n  call9();\n  call0();\n  call2();\n  call3();\n{\n  call1();\n  call6();\n{\n  call6();\n  call3();\n  call7();\n  call4();\n  call2();\n}\n  call9();\n  call8();\n  call9();\n  call2();\n  call8();\n  call4();\n  call6();\n\n  call11();\n  call4();\n  call7();\n  call0();\n  call2();\n{\n  call4();\n  call3();\n  call8();\n  call8();\n  call10();\n  call9();\n  call5();\n}\n  call0();\n\n  call9();\n  call11();\n  call11();\n}\n{\n  call8();\n  call10();\n  call10();\n  call3();\n  return;\n  call3();\n  call0();\n  call0();\n  return;\n  call10();\n{\n\n}\n  call0();\n  call3();\n\n  call5();\n  call0();\n  call4();\n  call9();\n  return;\n  return;\n{\n  call5();\n  call2();\n  call8();\n  call4();\n  call3();\n}\n}\n  call5();\n  call10();\n  call4();\n  call6();\n  call3();\n  call11();\n  call3();\n  call3();\n}\n  call9();\n  call5();\n\n}\n  call2();\n  call11();\n  call9();\n{\n  call4();\n  call3();\n  call9();\n  call7();\n  call3();\n  call11();\n\n  call6();\n  call9();\n  call7();\n  call8();\n  call2();\n}\n  call5();\n{\n  call2();\n  call11();\n  call2();\n  call5();\n  call2();\n  call3();\n  call10();\n  call3();\n  call4();\n  call5();\n  return;\n  call11();\n  call1();\n  call3();\n  call11();\n  call9();\n\n  call0();\n  call8();\n\n  call2();\n}\n  call0();\n  call9();\n\n\n  call1();\n  call8();\n  call10();\n  call6();\n  return;\n{\n  call1();\n  call6();\n  call2();\n  call1();\n  call10();\n\n  call5();\n  call8();\n  call7();\n  call6();\n  call10();\n  call1();\n  return;\n}\n{\n  call4();\n{\n  call7();\n  call9();\n  return;\n  call2();\n  call8();\n  call7();\n  call5();\n  call9();\n{\n\n  call11();\n  call2();\n  call7();\n  call10();\n  call2();\n  call6();\n  call7();\n  call11();\n}\n  call9();\n  call3();\n  call8();\n\n  call8();\n\n  call10();\n{\n\n  call4();\n  call2();\n{\n  call6();\n  call7();\n  call4();\n  call6();\n\n  call4();\n  call6();\n  call4();\n  call5();\n", "b" = "\n  call10();\n  call8();\n  call3();\n  call8();\n  call8();\n  return;\n  call11();\n  call8();\n\n  call2();\n{\n  call2();\n  call10();\n  call1();\n  return;\n  call6();\n\n  return;\n}\n  call0();\n  return;\n  call7();\n}\n{\n  call2();\n  call8();\n  call0();\n  call4();\n  call7();\n  call7();\n  call11();\n  return;\n  return;\n  call11();\n  call10();\n  call11();\n  call11();\n  call5();\n{\n  call0();\n  return;\n  call6();\n  call4();\n  call11();\n  call1();\n}\n  call2();\n  call5();\n  call6();\n}\n\n  call3();\n  call0();\n}\n  call5();\n{\n  call4();\n  call7();\n  call1();\n  call7();\n  call3();\n  call6();\n  call3();\n  call2();\n  call3();\n  call8();\n  call3();\n  call2();\n  call11();\n  call7();\n}\n}\n  call4();\n  call11();\n  call4();\n  call2();\n  call7();\n  call10();\n  call7();\n  call7();\n{\n  call3();\n  return;\n  call3();\n  call11();\n  call2();\n  call6();\n  call2();\n  call11();\n}\n  call11();\n  call7();\n{\n  return;\n  call8();\n  call2();\n  call11();\n  call1();\n  call9();\n  call6();\n{\n  call8();\n  call10();\n  call8();\n{\n  return;\n}\n  call11();\n  call3();\n  call10();\n  call7();\n\n  call5();\n  call3();\n  return;\n\n  call2();\n  call2();\n{\n  call7();\n  call1();\n  call10();\n  call4();\n}\n  return;\n  call7();\n  call2();\n\n  call7();\n  call6();\n  call0();\n\n  call2();\n  call4();\n\n  call2();\n}\n  call6();\n  call9();\n  call7();\n  call1();\n  call5();\n{\n  call2();\n\n  call1();\n  call1();\n  call0();\n}\n  call8();\n  call11();\n  call2();\n  call11();\n  call1();\n}\n  call5();\n  call0();\n  call3();\n  call6();\n  call6();\n  call10();\n  call7();\n{\n  call2();\n  call8();\n  call1();\n  call3();\n  call9();\n{\n\n  call11();\n  call6();\n  call1();\n  call9();\n  return;\n{\n  call4();\n{\n  call2();\n  return;\n  call9();\n  call11();\n  call10();\n  call1();\n  call3();\n  call0();\n  call11();\n  call7();\n  call0();\n  call0();\n}\n}\n  return;\n  call0();\n  call2();\n  call6();\n{\n  call8();\n  call4();\n  call3();\n  call2();\n}\n  call4();\n  call2();\n  call5();\n  call3();\n  call6();\n  call4();\n  call9();\n  call0();\n\n  call7();\n  call10();\n  call9();\n  call0();\n  call0();\n}\n  call10();\n  call1();\n}\n  call0();\n  call1();\n  call0();\n  call11();\n  return;\n\n  call6();\n  call11();\n  return;\n\n  call3();\n  call2();\n  return;\n  call10();\n}\n{\n  call10();\n  call6();\n  call2();\n  call4();\n  call10();\n  call11();\n  call3();\n  call4();\n  call2();\n  call10();\n  call0();\n  call9();\n  return;\n  call8();\n  call10();\n  call6();\n{\n  call3();\n  call9();\n{\n  call2();\n  call5();\n  return;\n  call0();\n  call7();\n  call0();\n  call4();\n  call0();\n  call10();\n  call3();\n  return;\n  call8();\n  call11();\n  call1();\n  call3();\n  call1();\n  call9();\n  call8();\n  call6();\n  call9();\n  call2();\n  call7();\n  call6();\n{\n  call7();\n}\n  call6();\n  call10();\n  call10();\n}\n  call8();\n  call6();\n  call5();\n{\n  return;\n  call3();\n  return;\n{\n  call4();\n  call4();\n\n  call1();\n  call4();\n  call0();\n  call9();\n\n  call11();\n  call4();\n  call8();\n  call0();\n  call11();\n  call6();\n{\n  call4();\n\n  call1();\n  call9();\n{\n  call4();\n{\n  call4();\n{\n  call3();\n{\n  call4();\n  return;\n  call10();\n}\n  call6();\n  call9();\n  call4();\n  call0();\n\n  call3();\n  return;\n  call1();\n  call4();\n\n  call1();\n  call2();\n  call5();\n  call5();\n  call2();\n  call5();\n\n}\n}\n  call2();\n  call11();\n  call3();\n  call10();\n  return;\n  call9();\n  call11();\n  call8();\n  call5();\n  call2();\n  call3();\n  call6();\n  call2();\n  call0();\n  call8();\n  call7();\n\n  call0();\n}\n{\n  call0();\n  call8();\n\n  call8();\n}\n  call5();\n  call5();\n  call3();\n{\n  call0();\n  call8();\n}\n  call3();\n  call0();\n  call10();\n  return;\n{\n  call0();\n  call4();\n  call8();\n  call4();\n}\n\n  call7();\n  call10();\n  call11();\n  call3();\n  call1();\n}\n\n\n}\n  call8();\n  call1();\n  call3();\n  call1();\n\n  return;\n}\n  call2();\n  call0();\n  call9();\n  call2();\n  call9();\n  call1();\n  call5();\n{\n  call5();\n\n  call11();\n}\n  call3();\n  call10();\n  call11();\n  call8();\n{\n  call11();\n  call5();\n\n  call2();\n{\n  call0();\n  call6();\n  call4();\n  call5();\n  call8();\n}\n  call1();\n}\n  call11();\n  call10();\n  call8();\n  call5();\n  call0();\n  call9();\n  call7();\n}\n  call7();\n  call2();\n  call8();\n  call8();\n  call2();\n}\n  call9();\n  call1();\n  call9();\n  return;\n{\n  call8();\n  call7();\n  call10();\n  call1();\n  call0();\n}\n\n  call8();\n{\n  call7();\n  call1();\n  call11();\n  call3();\n  call10();\n  call6();\n  call10();\n  call9();\n  call0();\n  call2();\n  call3();\n{\n  call1();\n  call6();\n  call3();\n  call7();\n  call4();\n  call2();\n}\n  call9();\n  call8();\n  call9();\n  call2();\n  call8();\n  call4();\n  call6();\n\n  call11();\n  call4();\n  call7();\n  call0();\n  call2();\n{\n  call4();\n  call3();\n  call8();\n  call8();\n  call10();\n  call9();\n  call5();\n}\n  call0();\n\n  call9();\n  call11();\n  call11();\n}\n{\n  call8();\n  call10();\n  call10();\n  call3();\n  return;\n  call3();\n  call0();\n  call0();\n  return;\n  call10();\n{\n\n}\n  call0();\n  call3();\n\n  call5();\n  call0();\n  call4();\n  call9();\n  return;\n  return;\n{\n  call5();\n  call2();\n  call8();\n  call4();\n  call3();\n}\n}\n  call5();\n  call10();\n  call4();\n  call6();\n  call3();\n  call11();\n  call3();\n  call3();\n}\n  call9();\n  call8();\n\n}\n  call2();\n  call11();\n  call9();\n{\n  call4();\n  call3();\n  call9();\n  call7();\n  call3();\n  call11();\n\n  call6();\n  call9();\n  call7();\n  call1();\n  call3();\n  call8();\n  call1();\n  call8();\n  call7();\n  return;\n  call0();\n  call3();\n  call2();\n\n\n  call6();\n  return;\n  call7();\n  call3();\n  call9();\n  call5();\n  call0();\n  call2();\n  call9();\n  call8();\n  call7();\n  call10();\n  call10();\n  call1();\n}\n}\n  call11();\n  call10();\n  call3();\n  call10();\n  call10();\n  call1();\n  call1();\n  call10();\n\n  call5();\n  call8();\n  call7();\n  call6();\n  call10();\n  call1();\n  return;\n}\n{\n  call4();\n{\n  call7();\n  call9();\n  return;\n  call2();\n  call8();\n  call7();\n  call5();\n  call9();\n{\n\n  call11();\n  call2();\n  call7();\n}\n  call2();\n  call6();\n  call7();\n  call11();\n}\n  call9();\n  call3();\n  call8();\n\n  call8();\n\n  call10();\n{\n\n  call4();\n  call2();\n  return;\n  call5();\n{\n  call6();\n  call7();\n  call4();\n  call6();\n\n  call4();\n  call6();\n  call4();\n  call5();\n" }
+
+[[case]]
+name = "script large-repetitive -nd"
+args = ["-nd", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "\n  call10();\n  call8();\n  call8();\n  call8();\n  call8();\n  return;\n  call11();\n  call8();\n\n  call2();\n{\n  call2();\n  call10();\n  call1();\n  return;\n  call6();\n\n  return;\n}\n  call0();\n  return;\n  call7();\n}\n{\n  call2();\n  call8();\n  call0();\n  call4();\n  call7();\n  call7();\n  call11();\n  return;\n  return;\n  call11();\n  call10();\n  call11();\n  call11();\n  call5();\n{\n  call0();\n  return;\n  call6();\n  call4();\n  call11();\n  call1();\n}\n  call2();\n  call7();\n  call0();\n}\n  call5();\n{\n  call4();\n  call7();\n  call1();\n  call7();\n  call3();\n  call6();\n  call3();\n  call2();\n  call3();\n  call8();\n  call3();\n  call2();\n  call11();\n  call7();\n}\n}\n  call4();\n  call11();\n  call4();\n  call2();\n  call7();\n  call10();\n  call7();\n  call7();\n{\n  call3();\n  return;\n  call3();\n  call11();\n  call2();\n  call6();\n  call2();\n  call11();\n}\n  call11();\n  call7();\n{\n  return;\n  call8();\n  call2();\n  call11();\n  call1();\n  call9();\n  call6();\n{\n  call8();\n  call10();\n  call8();\n{\n  call1();\n  call1();\n  call0();\n}\n  call0();\n  call10();\n  call0();\n  call11();\n  call7();\n  call0();\n  call0();\n}\n}\n  return;\n  call0();\n  call9();\n  call2();\n  call2();\n}\n  call4();\n  call2();\n  call5();\n  call3();\n  call6();\n  call4();\n  call9();\n  call0();\n\n  call7();\n  call10();\n  call9();\n  call0();\n  call0();\n}\n  call10();\n  call1();\n}\n  call0();\n  call1();\n  call0();\n  call11();\n  return;\n\n  call6();\n  call11();\n  return;\n\n  call3();\n  call2();\n  call4();\n\n  return;\n  call10();\n}\n{\n  call10();\n  call6();\n  call2();\n  call4();\n  call10();\n  call11();\n  call3();\n  call4();\n  call2();\n  call10();\n  call0();\n  call9();\n  return;\n  call8();\n  call10();\n  call6();\n{\n  call3();\n  call9();\n{\n  call2();\n  call5();\n  return;\n  call0();\n  call7();\n  call0();\n  call4();\n  call0();\n  call10();\n  call3();\n  return;\n  call8();\n  call11();\n  call1();\n  call3();\n  call1();\n  call9();\n  call8();\n  call6();\n  call9();\n  call2();\n  call7();\n  call6();\n{\n  call7();\n}\n  call6();\n  call10();\n  call10();\n}\n  call8();\n  call6();\n  call5();\n{\n  return;\n  call3();\n  return;\n{\n  call4();\n  call4();\n\n  call1();\n  call4();\n  call0();\n  call9();\n  call4();\n  call8();\n  call0();\n  call11();\n  call6();\n{\n  call4();\n\n  call1();\n  call9();\n{\n  call4();\n}\n{\n  call4();\n{\n  call3();\n{\n  call4();\n  return;\n  call10();\n}\n  call6();\n  call9();\n  call4();\n  call0();\n\n  call3();\n  return;\n  call1();\n  call4();\n\n  call1();\n  call2();\n  call5();\n  call5();\n  call2();\n  call5();\n  call10();\n  call1();\n  call4();\n  call7();\n}\n  call4();\n\n}\n}\n  call2();\n  call11();\n  call3();\n  call10();\n  return;\n  call9();\n  call11();\n  call8();\n  call5();\n  call2();\n  call3();\n  call6();\n  call2();\n  call0();\n  call8();\n  call7();\n\n  call0();\n}\n{\n  call4();\n  call9();\n  call1();\n\n{\n  call8();\n  call5();\n  call3();\n  call5();\n\n  call10();\n  call1();\n  call1();\n  call4();\n  call10();\n}\n  call4();\n  call7();\n  call6();\n  call6();\n  call3();\n\n  call5();\n  call2();\n  call7();\n  call1();\n}\n  call6();\n  call8();\n{\n  call11();\n  call4();\n  call2();\n  call3();\n}\n{\n  call4();\n{\n  call0();\n  call8();\n\n  call8();\n}\n  call5();\n  call5();\n  call3();\n{\n  call0();\n  call8();\n  call6();\n  call11();\n  call0();\n  call5();\n  call0();\n\n  call9();\n  call0();\n}\n  call3();\n{\n}\n\n  call0();\n  call7();\n  return;\n  call8();\n  call10();\n\n}\n  call3();\n  call11();\n  call4();\n}\n  call10();\n{\n{\n{\n  call11();\n  call4();\n{\n  call4();\n  call3();\n  call2();\n  call3();\n  call10();\n  call11();\n  call8();\n{\n  call11();\n  call5();\n\n  call2();\n{\n  call0();\n  call6();\n  call4();\n  call5();\n  call0();\n}\n  call11();\n\n  call11();\n  call4();\n  return;\n  call2();\n  call11();\n  call5();\n  call5();\n  call10();\n  call10();\n  call10();\n  return;\n  call2();\n  call5();\n{\n  call11();\n}\n  call5();\n  call10();\n{\n  call10();\n  call4();\n  call8();\n  call2();\n  call2();\n{\n{\n  call0();\n  call4();\n  call7();\n  call0();\n  call4();\n  return;\n  call7();\n  call3();\n  call11();\n  call11();\n  call8();\n}\n  call1();\n}\n  call11();\n  call10();\n  call8();\n  call5();\n  call0();\n  call9();\n  call7();\n  call8();\n  call6();\n  return;\n  call6();\n}\n  call6();\n  call6();\n  call8();\n  return;\n  call2();\n}\n  call5();\n  call4();\n  call7();\n{\n  call8();\n  call8();\n{\n  call7();\n  call9();\n  call4();\n\n  call4();\n  return;\n\n  call5();\n  call0();\n  call3();\n  call4();\n  call9();\n  call6();\n  call2();\n  call7();\n  call9();\n}\n  call8();\n  call2();\n{\n\n  call9();\n  call10();\n  call0();\n  call5();\n  call11();\n\n  call0();\n  call1();\n  call11();\n  call9();\n  call6();\n  call5();\n  call5();\n  call4();\n  call4();\n  call8();\n  call3();\n  call5();\n  call11();\n  call8();\n  return;\n  call1();\n  call1();\n{\n  call2();\n  call11();\n  call3();\n  call10();\n  call6();\n  call10();\n  call9();\n  call0();\n  call2();\n  call3();\n{\n  call1();\n  call6();\n{\n  call6();\n  call3();\n  call7();\n  call4();\n  call2();\n}\n  call9();\n  call8();\n  call9();\n  call2();\n  call8();\n  call4();\n  call6();\n\n  call11();\n  call4();\n  call7();\n  call0();\n  call2();\n{\n  call4();\n  call3();\n  call8();\n  call8();\n  call10();\n  call9();\n  call5();\n}\n  call0();\n\n  call9();\n  call11();\n  call11();\n}\n{\n  call8();\n  call10();\n  call10();\n  call3();\n  return;\n  call3();\n  call0();\n  call0();\n  return;\n  call10();\n{\n\n}\n  call0();\n  call3();\n\n  call5();\n  call0();\n  call4();\n  call9();\n  return;\n  return;\n{\n  call5();\n  call2();\n  call8();\n  call4();\n  call3();\n}\n}\n  call5();\n  call10();\n  call4();\n  call6();\n  call3();\n  call11();\n  call3();\n  call3();\n}\n  call9();\n  call5();\n\n}\n  call2();\n  call11();\n  call9();\n{\n  call4();\n  call3();\n  call9();\n  call7();\n  call3();\n  call11();\n\n  call6();\n  call9();\n  call7();\n  call8();\n  call2();\n}\n  call5();\n{\n  call2();\n  call11();\n  call2();\n  call5();\n  call2();\n  call3();\n  call10();\n  call3();\n  call4();\n  call5();\n  return;\n  call11();\n  call1();\n  call3();\n  call11();\n  call9();\n\n  call0();\n  call8();\n\n  call2();\n}\n  call0();\n  call9();\n\n\n  call1();\n  call8();\n  call10();\n  call6();\n  return;\n{\n  call1();\n  call6();\n  call2();\n  call1();\n  call10();\n\n  call5();\n  call8();\n  call7();\n  call6();\n  call10();\n  call1();\n  return;\n}\n{\n  call4();\n{\n  call7();\n  call9();\n  return;\n  call2();\n  call8();\n  call7();\n  call5();\n  call9();\n{\n\n  call11();\n  call2();\n  call7();\n  call10();\n  call2();\n  call6();\n  call7();\n  call11();\n}\n  call9();\n  call3();\n  call8();\n\n  call8();\n\n  call10();\n{\n\n  call4();\n  call2();\n{\n  call6();\n  call7();\n  call4();\n  call6();\n\n  call4();\n  call6();\n  call4();\n  call5();\n", "b" = "\n  call10();\n  call8();\n  call3();\n  call8();\n  call8();\n  return;\n  call11();\n  call8();\n\n  call2();\n{\n  call2();\n  call10();\n  call1();\n  return;\n  call6();\n\n  return;\n}\n  call0();\n  return;\n  call7();\n}\n{\n  call2();\n  call8();\n  call0();\n  call4();\n  call7();\n  call7();\n  call11();\n  return;\n  return;\n  call11();\n  call10();\n  call11();\n  call11();\n  call5();\n{\n  call0();\n  return;\n  call6();\n  call4();\n  call11();\n  call1();\n}\n  call2();\n  call5();\n  call6();\n}\n\n  call3();\n  call0();\n}\n  call5();\n{\n  call4();\n  call7();\n  call1();\n  call7();\n  call3();\n  call6();\n  call3();\n  call2();\n  call3();\n  call8();\n  call3();\n  call2();\n  call11();\n  call7();\n}\n}\n  call4();\n  call11();\n  call4();\n  call2();\n  call7();\n  call10();\n  call7();\n  call7();\n{\n  call3();\n  return;\n  call3();\n  call11();\n  call2();\n  call6();\n  call2();\n  call11();\n}\n  call11();\n  call7();\n{\n  return;\n  call8();\n  call2();\n  call11();\n  call1();\n  call9();\n  call6();\n{\n  call8();\n  call10();\n  call8();\n{\n  return;\n}\n  call11();\n  call3();\n  call10();\n  call7();\n\n  call5();\n  call3();\n  return;\n\n  call2();\n  call2();\n{\n  call7();\n  call1();\n  call10();\n  call4();\n}\n  return;\n  call7();\n  call2();\n\n  call7();\n  call6();\n  call0();\n\n  call2();\n  call4();\n\n  call2();\n}\n  call6();\n  call9();\n  call7();\n  call1();\n  call5();\n{\n  call2();\n\n  call1();\n  call1();\n  call0();\n}\n  call8();\n  call11();\n  call2();\n  call11();\n  call1();\n}\n  call5();\n  call0();\n  call3();\n  call6();\n  call6();\n  call10();\n  call7();\n{\n  call2();\n  call8();\n  call1();\n  call3();\n  call9();\n{\n\n  call11();\n  call6();\n  call1();\n  call9();\n  return;\n{\n  call4();\n{\n  call2();\n  return;\n  call9();\n  call11();\n  call10();\n  call1();\n  call3();\n  call0();\n  call11();\n  call7();\n  call0();\n  call0();\n}\n}\n  return;\n  call0();\n  call2();\n  call6();\n{\n  call8();\n  call4();\n  call3();\n  call2();\n}\n  call4();\n  call2();\n  call5();\n  call3();\n  call6();\n  call4();\n  call9();\n  call0();\n\n  call7();\n  call10();\n  call9();\n  call0();\n  call0();\n}\n  call10();\n  call1();\n}\n  call0();\n  call1();\n  call0();\n  call11();\n  return;\n\n  call6();\n  call11();\n  return;\n\n  call3();\n  call2();\n  return;\n  call10();\n}\n{\n  call10();\n  call6();\n  call2();\n  call4();\n  call10();\n  call11();\n  call3();\n  call4();\n  call2();\n  call10();\n  call0();\n  call9();\n  return;\n  call8();\n  call10();\n  call6();\n{\n  call3();\n  call9();\n{\n  call2();\n  call5();\n  return;\n  call0();\n  call7();\n  call0();\n  call4();\n  call0();\n  call10();\n  call3();\n  return;\n  call8();\n  call11();\n  call1();\n  call3();\n  call1();\n  call9();\n  call8();\n  call6();\n  call9();\n  call2();\n  call7();\n  call6();\n{\n  call7();\n}\n  call6();\n  call10();\n  call10();\n}\n  call8();\n  call6();\n  call5();\n{\n  return;\n  call3();\n  return;\n{\n  call4();\n  call4();\n\n  call1();\n  call4();\n  call0();\n  call9();\n\n  call11();\n  call4();\n  call8();\n  call0();\n  call11();\n  call6();\n{\n  call4();\n\n  call1();\n  call9();\n{\n  call4();\n{\n  call4();\n{\n  call3();\n{\n  call4();\n  return;\n  call10();\n}\n  call6();\n  call9();\n  call4();\n  call0();\n\n  call3();\n  return;\n  call1();\n  call4();\n\n  call1();\n  call2();\n  call5();\n  call5();\n  call2();\n  call5();\n\n}\n}\n  call2();\n  call11();\n  call3();\n  call10();\n  return;\n  call9();\n  call11();\n  call8();\n  call5();\n  call2();\n  call3();\n  call6();\n  call2();\n  call0();\n  call8();\n  call7();\n\n  call0();\n}\n{\n  call0();\n  call8();\n\n  call8();\n}\n  call5();\n  call5();\n  call3();\n{\n  call0();\n  call8();\n}\n  call3();\n  call0();\n  call10();\n  return;\n{\n  call0();\n  call4();\n  call8();\n  call4();\n}\n\n  call7();\n  call10();\n  call11();\n  call3();\n  call1();\n}\n\n\n}\n  call8();\n  call1();\n  call3();\n  call1();\n\n  return;\n}\n  call2();\n  call0();\n  call9();\n  call2();\n  call9();\n  call1();\n  call5();\n{\n  call5();\n\n  call11();\n}\n  call3();\n  call10();\n  call11();\n  call8();\n{\n  call11();\n  call5();\n\n  call2();\n{\n  call0();\n  call6();\n  call4();\n  call5();\n  call8();\n}\n  call1();\n}\n  call11();\n  call10();\n  call8();\n  call5();\n  call0();\n  call9();\n  call7();\n}\n  call7();\n  call2();\n  call8();\n  call8();\n  call2();\n}\n  call9();\n  call1();\n  call9();\n  return;\n{\n  call8();\n  call7();\n  call10();\n  call1();\n  call0();\n}\n\n  call8();\n{\n  call7();\n  call1();\n  call11();\n  call3();\n  call10();\n  call6();\n  call10();\n  call9();\n  call0();\n  call2();\n  call3();\n{\n  call1();\n  call6();\n  call3();\n  call7();\n  call4();\n  call2();\n}\n  call9();\n  call8();\n  call9();\n  call2();\n  call8();\n  call4();\n  call6();\n\n  call11();\n  call4();\n  call7();\n  call0();\n  call2();\n{\n  call4();\n  call3();\n  call8();\n  call8();\n  call10();\n  call9();\n  call5();\n}\n  call0();\n\n  call9();\n  call11();\n  call11();\n}\n{\n  call8();\n  call10();\n  call10();\n  call3();\n  return;\n  call3();\n  call0();\n  call0();\n  return;\n  call10();\n{\n\n}\n  call0();\n  call3();\n\n  call5();\n  call0();\n  call4();\n  call9();\n  return;\n  return;\n{\n  call5();\n  call2();\n  call8();\n  call4();\n  call3();\n}\n}\n  call5();\n  call10();\n  call4();\n  call6();\n  call3();\n  call11();\n  call3();\n  call3();\n}\n  call9();\n  call8();\n\n}\n  call2();\n  call11();\n  call9();\n{\n  call4();\n  call3();\n  call9();\n  call7();\n  call3();\n  call11();\n\n  call6();\n  call9();\n  call7();\n  call1();\n  call3();\n  call8();\n  call1();\n  call8();\n  call7();\n  return;\n  call0();\n  call3();\n  call2();\n\n\n  call6();\n  return;\n  call7();\n  call3();\n  call9();\n  call5();\n  call0();\n  call2();\n  call9();\n  call8();\n  call7();\n  call10();\n  call10();\n  call1();\n}\n}\n  call11();\n  call10();\n  call3();\n  call10();\n  call10();\n  call1();\n  call1();\n  call10();\n\n  call5();\n  call8();\n  call7();\n  call6();\n  call10();\n  call1();\n  return;\n}\n{\n  call4();\n{\n  call7();\n  call9();\n  return;\n  call2();\n  call8();\n  call7();\n  call5();\n  call9();\n{\n\n  call11();\n  call2();\n  call7();\n}\n  call2();\n  call6();\n  call7();\n  call11();\n}\n  call9();\n  call3();\n  call8();\n\n  call8();\n\n  call10();\n{\n\n  call4();\n  call2();\n  return;\n  call5();\n{\n  call6();\n  call7();\n  call4();\n  call6();\n\n  call4();\n  call6();\n  call4();\n  call5();\n" }
+
+[[case]]
+name = "script large-mostly-unique -n"
+args = ["-n", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "line 384\nline 864\nline 447\nline 763\nline 476\nline 82\nline 759\nline 671\nline 463\nline 179\nline 231\nline 107\nline 267\nline 237\nline 659\nline 39\nline 126\nline 343\nline 767\nline 711\nline 865\nline 269\nline 728\nline 53\nline 272\nline 651\nline 567\nline 695\nline 446\nline 702\nline 807\nline 535\nline 271\nline 302\nline 657\nline 222\nline 87\nline 519\nline 15\nline 173\nline 266\nline 241\nline 861\nline 761\nline 207\nline 163\nline 764\nline 334\nline 196\nline 398\nline 336\nline 615\nline 244\nline 388\nline 872\nline 645\nline 709\nline 681\nline 861\nline 549\nline 480\nline 483\nline 859\nline 543\nline 714\nline 6\nline 878\nline 27\nline 447\nline 742\nline 239\nline 584\nline 315\nline 808\nline 217\nline 400\nline 637\nline 599\nline 79\nline 578\nline 175\nline 148\nline 33\nline 27\nline 114\nline 109\nline 636\nline 165\nline 353\nline 145\nline 717\nline 29\nline 31\nline 42\nline 141\nline 709\nline 658\nline 649\nline 43\nline 713\nline 69\nline 754\nline 47\nline 67\nline 877\nline 604\nline 780\nline 372\nline 204\nline 837\nline 839\nline 546\nline 680\nline 67\nline 888\nline 773\nline 728\nline 393\nline 109\nline 252\nline 210\nline 208\nline 114\nline 34\nline 35\nline 868\nline 831\nline 771\nline 649\nline 89\nline 844\nline 769\nline 646\nline 647\nline 294\nline 488\nline 102\nline 135\nline 100\nline 810\nline 775\nline 661\nline 209\nline 301\nline 326\nline 344\nline 433\nline 267\nline 21\nline 359\nline 262\nline 289\nline 49\nline 732\nline 778\nline 376\nline 328\nline 787\nline 616\nline 515\nline 487\nline 871\nline 294\nline 633\nline 763\nline 31\nline 807\nline 422\nline 31\nline 446\nline 531\nline 791\nline 100\nline 355\nline 480\nline 721\nline 49\nline 550\nline 579\nline 221\nline 731\nline 882\nline 847\nline 93\nline 588\nline 839\nline 294\nline 174\nline 446\nline 1\nline 536\nline 206\nline 295\nline 780\nline 768\nline 55\nline 4\nline 356\nline 502\nline 97\nline 503\nline 711\nline 815\nline 845\nline 188\nline 506\nline 606\nline 355\nline 851\nline 527\nline 266\nline 591\nline 162\nline 290\nline 834\nline 219\nline 716\nline 237\nline 510\nline 169\nline 112\nline 651\nline 785\nline 82\nline 502\nline 806\nline 713\nline 574\nline 805\nline 107\nline 643\nline 334\nline 364\nline 97\nline 410\nline 404\nline 763\nline 88\nline 432\nline 661\nline 25\nline 380\nline 211\nline 310\nline 269\nline 438\nline 558\nline 513\nline 175\nline 388\nline 645\nline 239\nline 471\nline 129\nline 544\nline 608\nline 772\nline 705\nline 771\nline 619\nline 661\nline 34\nline 356\nline 595\nline 334\nline 534\nline 159\nline 888\nline 863\nline 461\nline 677\nline 567\nline 759\nline 331\nline 173\nline 474\nline 449\nline 705\nline 791\nline 263\nline 593\nline 236\nline 129\nline 342\nline 473\nline 658\nline 713\nline 243\nline 519\nline 196\nline 273\nline 308\nline 772\nline 720\nline 846\nline 863\nline 632\nline 158\nline 740\nline 159\nline 253\nline 740\nline 334\nline 617\nline 534\nline 356\nline 164\nline 241\nline 335\nline 193\nline 264\nline 746\nline 104\nline 168\nline 673\nline 104\nline 200\nline 393\nline 154\nline 151\nline 813\nline 309\nline 750\nline 304\nline 445\nline 280\nline 200\nline 111\nline 653\nline 109\nline 287\nline 211\nline 397\nline 475\nline 34\nline 12\nline 408\nline 874\nline 809\nline 447\nline 710\nline 227\nline 512\nline 647\nline 303\nline 474\nline 22\nline 145\nline 263\nline 618\nline 755\nline 414\nline 5\nline 758\nline 248\nline 873\nline 440\nline 717\nline 587\nline 601\nline 767\nline 662\nline 431\nline 866\nline 234\nline 683\nline 739\nline 668\nline 898\nline 792\nline 657\nline 716\nline 597\nline 872\nline 234\nline 695\nline 185\nline 656\nline 127\nline 464\nline 442\nline 320\nline 266\nline 643\nline 717\nline 100\nline 429\nline 248\nline 801\nline 409\nline 730\nline 729\nline 644\nline 160\nline 256\nline 869\nline 433\nline 494\nline 466\nline 20\nline 636\nline 879\nline 419\nline 530\nline 691\nline 676\nline 893\nline 187\nline 670\nline 335\nline 796\nline 10\nline 398\nline 851\nline 501\nline 108\nline 39\nline 257\nline 556\nline 223\nline 164\nline 733\nline 800\nline 204\nline 531\nline 356\nline 103\nline 867\nline 588\nline 467\nline 554\nline 209\nline 734\nline 487\nline 524\nline 16\nline 654\nline 811\nline 848\nline 378\nline 534\nline 351\nline 420\nline 759\nline 467\nline 215\nline 700\nline 188\nline 401\nline 526\nline 781\nline 125\nline 746\nline 628\nline 364\nline 652\nline 57\nline 258\nline 280\nline 391\nline 409\nline 62\nline 13\nline 76\nline 428\nline 430\nline 643\nline 715\nline 691\nline 360\nline 594\nline 271\nline 111\nline 229\nline 310\nline 759\nline 410\nline 539\nline 224\nline 820\nline 401\nline 473\nline 217\nline 168\nline 132\nline 795\nline 70\nline 829\nline 817\nline 649\nline 197\nline 480\nline 657\nline 575\nline 738\nline 231\nline 834\nline 149\nline 361\nline 682\nline 654\nline 850\nline 838\nline 814\nline 835\nline 423\nline 479\nline 301\nline 778\nline 561\nline 665\nline 128\nline 798\nline 853\nline 480\nline 363\nline 802\nline 871\nline 235\nline 273\nline 721\nline 385\nline 703\nline 259\nline 436\nline 695\nline 190\nline 493\nline 2\nline 824\nline 739\nline 818\nline 287\nline 366\nline 250\nline 670\nline 309\nline 328\nline 491\nline 496\nline 438\nline 638\nline 652\nline 87\nline 675\nline 371\nline 156\nline 310\nline 874\nline 394\nline 58\nline 87\nline 847\nline 578\nline 332\nline 802\nline 143\nline 543\nline 851\nline 353\nline 648\nline 596\nline 15\nline 673\nline 11\nline 214\nline 73\nline 671\nline 300\nline 256\nline 622\nline 103\nline 592\nline 146\nline 874\nline 239\nline 190\nline 794\nline 462\nline 354\nline 803\nline 156\nline 213\nline 412\nline 810\nline 547\nline 171\nline 624\nline 704\nline 622\nline 800\nline 92\nline 684\nline 561\nline 806\nline 651\nline 858\nline 304\nline 202\nline 506\nline 709\nline 218\nline 543\nline 80\nline 759\nline 859\nline 449\nline 687\nline 119\nline 568\nline 121\nline 270\nline 429\nline 239\nline 846\nline 142\nline 484\nline 504\nline 570\nline 59\nline 495\nline 478\nline 147\nline 717\nline 503\nline 252\nline 510\nline 168\nline 552\nline 613\nline 883\nline 752\nline 6\nline 164\nline 860\nline 328\nline 479\nline 712\nline 576\nline 509\nline 681\nline 303\nline 860\nline 476\nline 383\nline 436\nline 428\nline 692\nline 77\nline 184\nline 652\nline 369\nline 651\nline 662\nline 29\nline 21\nline 624\nline 46\nline 698\nline 754\nline 338\nline 828\nline 96\nline 522\nline 495\nline 496\nline 775\nline 147\nline 34\nline 218\nline 735\nline 425\nline 640\nline 129\nline 346\nline 96\nline 882\nline 674\nline 374\nline 349\nline 485\nline 797\nline 538\nline 567\nline 789\nline 215\nline 290\nline 445\nline 350\nline 432\nline 257\nline 567\nline 53\nline 846\nline 296\nline 299\nline 363\nline 847\nline 505\nline 413\nline 341\nline 515\nline 278\nline 893\nline 518\nline 353\nline 208\nline 670\nline 504\nline 810\nline 120\nline 338\nline 196\nline 324\nline 730\nline 306\nline 130\nline 600\nline 650\nline 89\nline 803\nline 41\nline 408\nline 740\nline 567\nline 415\nline 558\nline 587\nline 50\nline 408\nline 307\nline 111\nline 6\nline 47\nline 194\nline 841\nline 486\nline 623\nline 784\nline 673\nline 61\nline 807\nline 512\nline 556\nline 626\nline 385\nline 631\nline 150\nline 641\nline 689\nline 713\nline 705\nline 610\nline 897\nline 697\nline 84\nline 217\nline 40\nline 683\nline 648\nline 468\nline 640\nline 780\nline 178\nline 103\nline 679\nline 185\nline 890\nline 37\nline 431\nline 793\nline 103\nline 671\nline 13\nline 377\nline 892\nline 842\nline 142\nline 805\nline 316\nline 575\nline 727\nline 264\nline 883\nline 309\nline 189\nline 431\nline 35\nline 326\nline 20\nline 441\nline 579\nline 657\nline 592\nline 55\nline 509\nline 581\nline 534\nline 40\nline 844\nline 121\nline 792\nline 829\nline 431\nline 589\nline 712\nline 414\nline 457\nline 68\nline 14\nline 696\nline 396\nline 608\nline 606\nline 675\nline 159\nline 486\nline 788\nline 422\nline 561\nline 104\nline 84\nline 659\nline 483\nline 217\nline 155\nline 641\nline 15\nline 437\nline 4\nline 9\nline 700\nline 685\nline 124\nline 879\nline 90\nline 223\nline 890\nline 124\nline 132\nline 483\nline 18\nline 282\nline 736\nline 582\nline 248\nline 461\nline 751\nline 762\nline 191\nline 51\nline 374\nline 792\nline 765\nline 730\nline 711\nline 876\nline 148\nline 747\nline 777\nline 86\nline 300\nline 643\nline 570\nline 726\nline 510\nline 471\nline 685\nline 260\nline 53\nline 734\nline 32\nline 11\nline 62\nline 15\nline 666\nline 703\nline 836\nline 633\nline 81\nline 398\nline 318\nline 319\nline 746\nline 614\nline 169\nline 881\nline 854\nline 498\nline 623\nline 61\nline 323\nline 376\nline 588\nline 745\nline 449\nline 481\nline 693\nline 170\nline 148\n", "b" = "line 384\nline 864\nline 447\nline 763\nline 476\nline 82\nline 759\nline 671\nline 463\nline 179\nline 231\nline 107\nline 267\nline 237\nline 659\nline 39\nline 126\nline 343\nline 767\nline 711\nline 865\nline 269\nline 728\nline 53\nline 272\nline 651\nline 567\nline 695\nline 446\nline 702\nline 807\nline 535\nline 271\nline 302\nline 657\nline 222\nline 87\nline 519\nline 15\nline 173\nline 266\nline 241\nline 861\nline 761\nline 207\nline 163\nline 764\nline 334\nline 196\nline 398\nline 336\nline 615\nline 244\nline 388\nline 872\nline 645\nline 709\nline 681\nline 861\nline 549\nline 480\nline 483\nline 859\nline 543\nline 714\nline 6\nline 878\nline 27\nline 447\nline 742\nline 239\nline 584\nline 315\nline 808\nline 217\nline 400\nline 637\nline 599\nline 79\nline 578\nline 175\nline 148\nline 33\nline 27\nline 114\nline 109\nline 636\nline 165\nline 353\nline 145\nline 717\nline 29\nline 31\nline 42\nline 141\nline 709\nline 658\nline 649\nline 43\nline 713\nline 69\nline 754\nline 47\nline 67\nline 877\nline 604\nline 780\nline 372\nline 204\nline 837\nline 839\nline 546\nline 680\nline 67\nline 888\nline 773\nline 728\nline 393\nline 109\nline 252\nline 210\nline 208\nline 114\nline 34\nline 35\nline 868\nline 831\nline 771\nline 649\nline 89\nline 844\nline 769\nline 646\nline 647\nline 294\nline 488\nline 102\nline 135\nline 100\nline 810\nline 775\nline 661\nline 209\nline 301\nline 326\nline 344\nline 433\nline 267\nline 21\nline 359\nline 262\nline 289\nline 505\nline 383\nline 778\nline 376\nline 328\nline 787\nline 616\nline 515\nline 487\nline 871\nline 294\nline 633\nline 763\nline 31\nline 807\nline 355\nline 851\nline 527\nline 266\nline 591\nline 162\nline 290\nline 834\nline 219\nline 716\nline 237\nline 510\nline 169\nline 112\nline 651\nline 785\nline 82\nline 502\nline 806\nline 713\nline 574\nline 805\nline 107\nline 643\nline 334\nline 364\nline 185\nline 825\nline 404\nline 763\nline 88\nline 432\nline 661\nline 25\nline 380\nline 211\nline 310\nline 269\nline 438\nline 558\nline 513\nline 175\nline 388\nline 645\nline 239\nline 471\nline 129\nline 544\nline 608\nline 772\nline 705\nline 771\nline 619\nline 661\nline 34\nline 356\nline 595\nline 334\nline 534\nline 159\nline 888\nline 863\nline 461\nline 677\nline 567\nline 759\nline 331\nline 173\nline 474\nline 449\nline 705\nline 791\nline 263\nline 593\nline 236\nline 129\nline 342\nline 473\nline 658\nline 713\nline 243\nline 519\nline 196\nline 273\nline 308\nline 772\nline 720\nline 846\nline 863\nline 632\nline 158\nline 740\nline 159\nline 470\nline 253\nline 740\nline 334\nline 617\nline 534\nline 356\nline 164\nline 241\nline 335\nline 193\nline 264\nline 746\nline 104\nline 168\nline 835\nline 781\nline 801\nline 43\nline 295\nline 853\nline 144\nline 831\nline 888\nline 585\nline 150\nline 280\nline 871\nline 816\nline 826\nline 560\nline 701\nline 795\nline 511\nline 355\nline 547\nline 87\nline 552\nline 566\nline 496\nline 816\nline 390\nline 205\nline 806\nline 768\nline 739\nline 239\nline 316\nline 621\nline 58\nline 693\nline 404\nline 476\nline 725\nline 211\nline 248\nline 873\nline 440\nline 717\nline 587\nline 601\nline 767\nline 662\nline 431\nline 866\nline 234\nline 683\nline 739\nline 668\nline 898\nline 792\nline 657\nline 716\nline 597\nline 872\nline 234\nline 695\nline 185\nline 656\nline 127\nline 464\nline 442\nline 320\nline 266\nline 643\nline 717\nline 100\nline 429\nline 248\nline 801\nline 409\nline 730\nline 729\nline 644\nline 160\nline 256\nline 869\nline 433\nline 494\nline 466\nline 20\nline 636\nline 879\nline 593\nline 530\nline 691\nline 676\nline 893\nline 187\nline 670\nline 335\nline 796\nline 10\nline 398\nline 851\nline 501\nline 108\nline 39\nline 257\nline 556\nline 223\nline 164\nline 733\nline 800\nline 204\nline 531\nline 356\nline 103\nline 867\nline 588\nline 467\nline 554\nline 209\nline 734\nline 487\nline 524\nline 16\nline 654\nline 811\nline 848\nline 378\nline 534\nline 351\nline 420\nline 759\nline 467\nline 215\nline 700\nline 188\nline 401\nline 526\nline 781\nline 125\nline 746\nline 628\nline 364\nline 652\nline 57\nline 258\nline 280\nline 391\nline 409\nline 62\nline 13\nline 76\nline 428\nline 430\nline 643\nline 715\nline 691\nline 360\nline 594\nline 271\nline 111\nline 229\nline 310\nline 759\nline 410\nline 539\nline 224\nline 820\nline 401\nline 473\nline 217\nline 168\nline 132\nline 795\nline 70\nline 829\nline 817\nline 649\nline 197\nline 480\nline 657\nline 575\nline 738\nline 231\nline 834\nline 149\nline 361\nline 682\nline 654\nline 850\nline 838\nline 814\nline 835\nline 423\nline 479\nline 301\nline 778\nline 561\nline 665\nline 128\nline 798\nline 853\nline 480\nline 363\nline 802\nline 871\nline 235\nline 273\nline 721\nline 385\nline 703\nline 259\nline 436\nline 695\nline 190\nline 493\nline 2\nline 824\nline 739\nline 818\nline 287\nline 366\nline 250\nline 670\nline 309\nline 328\nline 491\nline 496\nline 438\nline 638\nline 652\nline 87\nline 675\nline 371\nline 156\nline 310\nline 874\nline 394\nline 58\nline 87\nline 847\nline 578\nline 332\nline 802\nline 143\nline 543\nline 851\nline 353\nline 648\nline 596\nline 15\nline 673\nline 11\nline 214\nline 73\nline 671\nline 300\nline 256\nline 622\nline 103\nline 534\nline 328\nline 488\nline 518\nline 603\nline 206\nline 592\nline 146\nline 874\nline 239\nline 190\nline 794\nline 462\nline 354\nline 803\nline 156\nline 213\nline 412\nline 810\nline 547\nline 171\nline 624\nline 704\nline 622\nline 800\nline 92\nline 561\nline 806\nline 651\nline 858\nline 304\nline 202\nline 506\nline 709\nline 218\nline 543\nline 80\nline 759\nline 859\nline 449\nline 687\nline 119\nline 568\nline 121\nline 270\nline 429\nline 239\nline 846\nline 142\nline 484\nline 504\nline 570\nline 59\nline 495\nline 478\nline 147\nline 717\nline 503\nline 252\nline 510\nline 168\nline 552\nline 613\nline 883\nline 752\nline 6\nline 164\nline 860\nline 328\nline 479\nline 712\nline 576\nline 509\nline 681\nline 303\nline 860\nline 476\nline 383\nline 436\nline 428\nline 692\nline 77\nline 184\nline 652\nline 369\nline 651\nline 662\nline 29\nline 21\nline 624\nline 46\nline 698\nline 754\nline 338\nline 828\nline 96\nline 522\nline 495\nline 496\nline 775\nline 147\nline 34\nline 218\nline 735\nline 425\nline 640\nline 129\nline 346\nline 96\nline 882\nline 674\nline 374\nline 349\nline 485\nline 797\nline 538\nline 567\nline 789\nline 215\nline 290\nline 445\nline 350\nline 432\nline 257\nline 567\nline 53\nline 846\nline 296\nline 299\nline 363\nline 847\nline 505\nline 413\nline 341\nline 515\nline 278\nline 893\nline 518\nline 353\nline 208\nline 670\nline 504\nline 810\nline 120\nline 338\nline 196\nline 324\nline 730\nline 306\nline 130\nline 600\nline 650\nline 89\nline 803\nline 41\nline 408\nline 740\nline 567\nline 415\nline 558\nline 587\nline 50\nline 408\nline 307\nline 111\nline 6\nline 47\nline 194\nline 841\nline 486\nline 623\nline 784\nline 673\nline 61\nline 807\nline 512\nline 556\nline 626\nline 385\nline 631\nline 150\nline 641\nline 689\nline 713\nline 577\nline 367\nline 412\nline 798\nline 529\nline 877\nline 40\nline 683\nline 648\nline 468\nline 640\nline 780\nline 178\nline 103\nline 679\nline 185\nline 890\nline 37\nline 431\nline 793\nline 103\nline 671\nline 13\nline 377\nline 892\nline 842\nline 142\nline 805\nline 316\nline 575\nline 727\nline 264\nline 883\nline 309\nline 189\nline 431\nline 35\nline 326\nline 20\nline 441\nline 579\nline 657\nline 592\nline 55\nline 509\nline 581\nline 534\nline 40\nline 844\nline 121\nline 792\nline 829\nline 431\nline 589\nline 712\nline 414\nline 457\nline 68\nline 14\nline 696\nline 396\nline 608\nline 606\nline 675\nline 159\nline 660\nline 788\nline 422\nline 561\nline 104\nline 84\nline 659\nline 483\nline 217\nline 155\nline 641\nline 15\nline 437\nline 4\nline 9\nline 700\nline 685\nline 124\nline 879\nline 90\nline 803\nline 772\nline 580\nline 341\nline 299\nline 286\nline 62\nline 636\nline 666\nline 720\nline 821\nline 847\nline 614\nline 340\nline 890\nline 620\nline 743\nline 15\nline 851\nline 154\nline 615\nline 852\nline 316\nline 598\nline 438\nline 252\nline 385\nline 396\nline 701\nline 385\nline 616\nline 789\nline 239\nline 826\nline 462\nline 290\nline 705\nline 1\nline 329\nline 269\nline 223\nline 890\nline 124\nline 132\nline 483\nline 18\nline 282\nline 736\nline 582\nline 248\nline 461\nline 751\nline 762\nline 191\nline 51\nline 374\nline 792\nline 765\nline 730\nline 711\nline 876\nline 148\nline 747\nline 777\nline 86\nline 300\nline 643\nline 570\nline 726\nline 510\nline 471\nline 685\nline 260\nline 53\nline 734\nline 32\nline 11\nline 62\nline 15\nline 666\nline 703\nline 836\nline 633\nline 81\nline 398\nline 474\nline 319\nline 746\nline 614\nline 169\nline 881\nline 854\nline 498\nline 623\nline 61\nline 323\nline 376\nline 588\nline 745\nline 449\nline 481\nline 693\nline 170\nline 148\n" }
+
+[[case]]
+name = "script large-mostly-unique -nd"
+args = ["-nd", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "line 384\nline 864\nline 447\nline 763\nline 476\nline 82\nline 759\nline 671\nline 463\nline 179\nline 231\nline 107\nline 267\nline 237\nline 659\nline 39\nline 126\nline 343\nline 767\nline 711\nline 865\nline 269\nline 728\nline 53\nline 272\nline 651\nline 567\nline 695\nline 446\nline 702\nline 807\nline 535\nline 271\nline 302\nline 657\nline 222\nline 87\nline 519\nline 15\nline 173\nline 266\nline 241\nline 861\nline 761\nline 207\nline 163\nline 764\nline 334\nline 196\nline 398\nline 336\nline 615\nline 244\nline 388\nline 872\nline 645\nline 709\nline 681\nline 861\nline 549\nline 480\nline 483\nline 859\nline 543\nline 714\nline 6\nline 878\nline 27\nline 447\nline 742\nline 239\nline 584\nline 315\nline 808\nline 217\nline 400\nline 637\nline 599\nline 79\nline 578\nline 175\nline 148\nline 33\nline 27\nline 114\nline 109\nline 636\nline 165\nline 353\nline 145\nline 717\nline 29\nline 31\nline 42\nline 141\nline 709\nline 658\nline 649\nline 43\nline 713\nline 69\nline 754\nline 47\nline 67\nline 877\nline 604\nline 780\nline 372\nline 204\nline 837\nline 839\nline 546\nline 680\nline 67\nline 888\nline 773\nline 728\nline 393\nline 109\nline 252\nline 210\nline 208\nline 114\nline 34\nline 35\nline 868\nline 831\nline 771\nline 649\nline 89\nline 844\nline 769\nline 646\nline 647\nline 294\nline 488\nline 102\nline 135\nline 100\nline 810\nline 775\nline 661\nline 209\nline 301\nline 326\nline 344\nline 433\nline 267\nline 21\nline 359\nline 262\nline 289\nline 49\nline 732\nline 778\nline 376\nline 328\nline 787\nline 616\nline 515\nline 487\nline 871\nline 294\nline 633\nline 763\nline 31\nline 807\nline 422\nline 31\nline 446\nline 531\nline 791\nline 100\nline 355\nline 480\nline 721\nline 49\nline 550\nline 579\nline 221\nline 731\nline 882\nline 847\nline 93\nline 588\nline 839\nline 294\nline 174\nline 446\nline 1\nline 536\nline 206\nline 295\nline 780\nline 768\nline 55\nline 4\nline 356\nline 502\nline 97\nline 503\nline 711\nline 815\nline 845\nline 188\nline 506\nline 606\nline 355\nline 851\nline 527\nline 266\nline 591\nline 162\nline 290\nline 834\nline 219\nline 716\nline 237\nline 510\nline 169\nline 112\nline 651\nline 785\nline 82\nline 502\nline 806\nline 713\nline 574\nline 805\nline 107\nline 643\nline 334\nline 364\nline 97\nline 410\nline 404\nline 763\nline 88\nline 432\nline 661\nline 25\nline 380\nline 211\nline 310\nline 269\nline 438\nline 558\nline 513\nline 175\nline 388\nline 645\nline 239\nline 471\nline 129\nline 544\nline 608\nline 772\nline 705\nline 771\nline 619\nline 661\nline 34\nline 356\nline 595\nline 334\nline 534\nline 159\nline 888\nline 863\nline 461\nline 677\nline 567\nline 759\nline 331\nline 173\nline 474\nline 449\nline 705\nline 791\nline 263\nline 593\nline 236\nline 129\nline 342\nline 473\nline 658\nline 713\nline 243\nline 519\nline 196\nline 273\nline 308\nline 772\nline 720\nline 846\nline 863\nline 632\nline 158\nline 740\nline 159\nline 253\nline 740\nline 334\nline 617\nline 534\nline 356\nline 164\nline 241\nline 335\nline 193\nline 264\nline 746\nline 104\nline 168\nline 673\nline 104\nline 200\nline 393\nline 154\nline 151\nline 813\nline 309\nline 750\nline 304\nline 445\nline 280\nline 200\nline 111\nline 653\nline 109\nline 287\nline 211\nline 397\nline 475\nline 34\nline 12\nline 408\nline 874\nline 809\nline 447\nline 710\nline 227\nline 512\nline 647\nline 303\nline 474\nline 22\nline 145\nline 263\nline 618\nline 755\nline 414\nline 5\nline 758\nline 248\nline 873\nline 440\nline 717\nline 587\nline 601\nline 767\nline 662\nline 431\nline 866\nline 234\nline 683\nline 739\nline 668\nline 898\nline 792\nline 657\nline 716\nline 597\nline 872\nline 234\nline 695\nline 185\nline 656\nline 127\nline 464\nline 442\nline 320\nline 266\nline 643\nline 717\nline 100\nline 429\nline 248\nline 801\nline 409\nline 730\nline 729\nline 644\nline 160\nline 256\nline 869\nline 433\nline 494\nline 466\nline 20\nline 636\nline 879\nline 419\nline 530\nline 691\nline 676\nline 893\nline 187\nline 670\nline 335\nline 796\nline 10\nline 398\nline 851\nline 501\nline 108\nline 39\nline 257\nline 556\nline 223\nline 164\nline 733\nline 800\nline 204\nline 531\nline 356\nline 103\nline 867\nline 588\nline 467\nline 554\nline 209\nline 734\nline 487\nline 524\nline 16\nline 654\nline 811\nline 848\nline 378\nline 534\nline 351\nline 420\nline 759\nline 467\nline 215\nline 700\nline 188\nline 401\nline 526\nline 781\nline 125\nline 746\nline 628\nline 364\nline 652\nline 57\nline 258\nline 280\nline 391\nline 409\nline 62\nline 13\nline 76\nline 428\nline 430\nline 643\nline 715\nline 691\nline 360\nline 594\nline 271\nline 111\nline 229\nline 310\nline 759\nline 410\nline 539\nline 224\nline 820\nline 401\nline 473\nline 217\nline 168\nline 132\nline 795\nline 70\nline 829\nline 817\nline 649\nline 197\nline 480\nline 657\nline 575\nline 738\nline 231\nline 834\nline 149\nline 361\nline 682\nline 654\nline 850\nline 838\nline 814\nline 835\nline 423\nline 479\nline 301\nline 778\nline 561\nline 665\nline 128\nline 798\nline 853\nline 480\nline 363\nline 802\nline 871\nline 235\nline 273\nline 721\nline 385\nline 703\nline 259\nline 436\nline 695\nline 190\nline 493\nline 2\nline 824\nline 739\nline 818\nline 287\nline 366\nline 250\nline 670\nline 309\nline 328\nline 491\nline 496\nline 438\nline 638\nline 652\nline 87\nline 675\nline 371\nline 156\nline 310\nline 874\nline 394\nline 58\nline 87\nline 847\nline 578\nline 332\nline 802\nline 143\nline 543\nline 851\nline 353\nline 648\nline 596\nline 15\nline 673\nline 11\nline 214\nline 73\nline 671\nline 300\nline 256\nline 622\nline 103\nline 592\nline 146\nline 874\nline 239\nline 190\nline 794\nline 462\nline 354\nline 803\nline 156\nline 213\nline 412\nline 810\nline 547\nline 171\nline 624\nline 704\nline 622\nline 800\nline 92\nline 684\nline 561\nline 806\nline 651\nline 858\nline 304\nline 202\nline 506\nline 709\nline 218\nline 543\nline 80\nline 759\nline 859\nline 449\nline 687\nline 119\nline 568\nline 121\nline 270\nline 429\nline 239\nline 846\nline 142\nline 484\nline 504\nline 570\nline 59\nline 495\nline 478\nline 147\nline 717\nline 503\nline 252\nline 510\nline 168\nline 552\nline 613\nline 883\nline 752\nline 6\nline 164\nline 860\nline 328\nline 479\nline 712\nline 576\nline 509\nline 681\nline 303\nline 860\nline 476\nline 383\nline 436\nline 428\nline 692\nline 77\nline 184\nline 652\nline 369\nline 651\nline 662\nline 29\nline 21\nline 624\nline 46\nline 698\nline 754\nline 338\nline 828\nline 96\nline 522\nline 495\nline 496\nline 775\nline 147\nline 34\nline 218\nline 735\nline 425\nline 640\nline 129\nline 346\nline 96\nline 882\nline 674\nline 374\nline 349\nline 485\nline 797\nline 538\nline 567\nline 789\nline 215\nline 290\nline 445\nline 350\nline 432\nline 257\nline 567\nline 53\nline 846\nline 296\nline 299\nline 363\nline 847\nline 505\nline 413\nline 341\nline 515\nline 278\nline 893\nline 518\nline 353\nline 208\nline 670\nline 504\nline 810\nline 120\nline 338\nline 196\nline 324\nline 730\nline 306\nline 130\nline 600\nline 650\nline 89\nline 803\nline 41\nline 408\nline 740\nline 567\nline 415\nline 558\nline 587\nline 50\nline 408\nline 307\nline 111\nline 6\nline 47\nline 194\nline 841\nline 486\nline 623\nline 784\nline 673\nline 61\nline 807\nline 512\nline 556\nline 626\nline 385\nline 631\nline 150\nline 641\nline 689\nline 713\nline 705\nline 610\nline 897\nline 697\nline 84\nline 217\nline 40\nline 683\nline 648\nline 468\nline 640\nline 780\nline 178\nline 103\nline 679\nline 185\nline 890\nline 37\nline 431\nline 793\nline 103\nline 671\nline 13\nline 377\nline 892\nline 842\nline 142\nline 805\nline 316\nline 575\nline 727\nline 264\nline 883\nline 309\nline 189\nline 431\nline 35\nline 326\nline 20\nline 441\nline 579\nline 657\nline 592\nline 55\nline 509\nline 581\nline 534\nline 40\nline 844\nline 121\nline 792\nline 829\nline 431\nline 589\nline 712\nline 414\nline 457\nline 68\nline 14\nline 696\nline 396\nline 608\nline 606\nline 675\nline 159\nline 486\nline 788\nline 422\nline 561\nline 104\nline 84\nline 659\nline 483\nline 217\nline 155\nline 641\nline 15\nline 437\nline 4\nline 9\nline 700\nline 685\nline 124\nline 879\nline 90\nline 223\nline 890\nline 124\nline 132\nline 483\nline 18\nline 282\nline 736\nline 582\nline 248\nline 461\nline 751\nline 762\nline 191\nline 51\nline 374\nline 792\nline 765\nline 730\nline 711\nline 876\nline 148\nline 747\nline 777\nline 86\nline 300\nline 643\nline 570\nline 726\nline 510\nline 471\nline 685\nline 260\nline 53\nline 734\nline 32\nline 11\nline 62\nline 15\nline 666\nline 703\nline 836\nline 633\nline 81\nline 398\nline 318\nline 319\nline 746\nline 614\nline 169\nline 881\nline 854\nline 498\nline 623\nline 61\nline 323\nline 376\nline 588\nline 745\nline 449\nline 481\nline 693\nline 170\nline 148\n", "b" = "line 384\nline 864\nline 447\nline 763\nline 476\nline 82\nline 759\nline 671\nline 463\nline 179\nline 231\nline 107\nline 267\nline 237\nline 659\nline 39\nline 126\nline 343\nline 767\nline 711\nline 865\nline 269\nline 728\nline 53\nline 272\nline 651\nline 567\nline 695\nline 446\nline 702\nline 807\nline 535\nline 271\nline 302\nline 657\nline 222\nline 87\nline 519\nline 15\nline 173\nline 266\nline 241\nline 861\nline 761\nline 207\nline 163\nline 764\nline 334\nline 196\nline 398\nline 336\nline 615\nline 244\nline 388\nline 872\nline 645\nline 709\nline 681\nline 861\nline 549\nline 480\nline 483\nline 859\nline 543\nline 714\nline 6\nline 878\nline 27\nline 447\nline 742\nline 239\nline 584\nline 315\nline 808\nline 217\nline 400\nline 637\nline 599\nline 79\nline 578\nline 175\nline 148\nline 33\nline 27\nline 114\nline 109\nline 636\nline 165\nline 353\nline 145\nline 717\nline 29\nline 31\nline 42\nline 141\nline 709\nline 658\nline 649\nline 43\nline 713\nline 69\nline 754\nline 47\nline 67\nline 877\nline 604\nline 780\nline 372\nline 204\nline 837\nline 839\nline 546\nline 680\nline 67\nline 888\nline 773\nline 728\nline 393\nline 109\nline 252\nline 210\nline 208\nline 114\nline 34\nline 35\nline 868\nline 831\nline 771\nline 649\nline 89\nline 844\nline 769\nline 646\nline 647\nline 294\nline 488\nline 102\nline 135\nline 100\nline 810\nline 775\nline 661\nline 209\nline 301\nline 326\nline 344\nline 433\nline 267\nline 21\nline 359\nline 262\nline 289\nline 505\nline 383\nline 778\nline 376\nline 328\nline 787\nline 616\nline 515\nline 487\nline 871\nline 294\nline 633\nline 763\nline 31\nline 807\nline 355\nline 851\nline 527\nline 266\nline 591\nline 162\nline 290\nline 834\nline 219\nline 716\nline 237\nline 510\nline 169\nline 112\nline 651\nline 785\nline 82\nline 502\nline 806\nline 713\nline 574\nline 805\nline 107\nline 643\nline 334\nline 364\nline 185\nline 825\nline 404\nline 763\nline 88\nline 432\nline 661\nline 25\nline 380\nline 211\nline 310\nline 269\nline 438\nline 558\nline 513\nline 175\nline 388\nline 645\nline 239\nline 471\nline 129\nline 544\nline 608\nline 772\nline 705\nline 771\nline 619\nline 661\nline 34\nline 356\nline 595\nline 334\nline 534\nline 159\nline 888\nline 863\nline 461\nline 677\nline 567\nline 759\nline 331\nline 173\nline 474\nline 449\nline 705\nline 791\nline 263\nline 593\nline 236\nline 129\nline 342\nline 473\nline 658\nline 713\nline 243\nline 519\nline 196\nline 273\nline 308\nline 772\nline 720\nline 846\nline 863\nline 632\nline 158\nline 740\nline 159\nline 470\nline 253\nline 740\nline 334\nline 617\nline 534\nline 356\nline 164\nline 241\nline 335\nline 193\nline 264\nline 746\nline 104\nline 168\nline 835\nline 781\nline 801\nline 43\nline 295\nline 853\nline 144\nline 831\nline 888\nline 585\nline 150\nline 280\nline 871\nline 816\nline 826\nline 560\nline 701\nline 795\nline 511\nline 355\nline 547\nline 87\nline 552\nline 566\nline 496\nline 816\nline 390\nline 205\nline 806\nline 768\nline 739\nline 239\nline 316\nline 621\nline 58\nline 693\nline 404\nline 476\nline 725\nline 211\nline 248\nline 873\nline 440\nline 717\nline 587\nline 601\nline 767\nline 662\nline 431\nline 866\nline 234\nline 683\nline 739\nline 668\nline 898\nline 792\nline 657\nline 716\nline 597\nline 872\nline 234\nline 695\nline 185\nline 656\nline 127\nline 464\nline 442\nline 320\nline 266\nline 643\nline 717\nline 100\nline 429\nline 248\nline 801\nline 409\nline 730\nline 729\nline 644\nline 160\nline 256\nline 869\nline 433\nline 494\nline 466\nline 20\nline 636\nline 879\nline 593\nline 530\nline 691\nline 676\nline 893\nline 187\nline 670\nline 335\nline 796\nline 10\nline 398\nline 851\nline 501\nline 108\nline 39\nline 257\nline 556\nline 223\nline 164\nline 733\nline 800\nline 204\nline 531\nline 356\nline 103\nline 867\nline 588\nline 467\nline 554\nline 209\nline 734\nline 487\nline 524\nline 16\nline 654\nline 811\nline 848\nline 378\nline 534\nline 351\nline 420\nline 759\nline 467\nline 215\nline 700\nline 188\nline 401\nline 526\nline 781\nline 125\nline 746\nline 628\nline 364\nline 652\nline 57\nline 258\nline 280\nline 391\nline 409\nline 62\nline 13\nline 76\nline 428\nline 430\nline 643\nline 715\nline 691\nline 360\nline 594\nline 271\nline 111\nline 229\nline 310\nline 759\nline 410\nline 539\nline 224\nline 820\nline 401\nline 473\nline 217\nline 168\nline 132\nline 795\nline 70\nline 829\nline 817\nline 649\nline 197\nline 480\nline 657\nline 575\nline 738\nline 231\nline 834\nline 149\nline 361\nline 682\nline 654\nline 850\nline 838\nline 814\nline 835\nline 423\nline 479\nline 301\nline 778\nline 561\nline 665\nline 128\nline 798\nline 853\nline 480\nline 363\nline 802\nline 871\nline 235\nline 273\nline 721\nline 385\nline 703\nline 259\nline 436\nline 695\nline 190\nline 493\nline 2\nline 824\nline 739\nline 818\nline 287\nline 366\nline 250\nline 670\nline 309\nline 328\nline 491\nline 496\nline 438\nline 638\nline 652\nline 87\nline 675\nline 371\nline 156\nline 310\nline 874\nline 394\nline 58\nline 87\nline 847\nline 578\nline 332\nline 802\nline 143\nline 543\nline 851\nline 353\nline 648\nline 596\nline 15\nline 673\nline 11\nline 214\nline 73\nline 671\nline 300\nline 256\nline 622\nline 103\nline 534\nline 328\nline 488\nline 518\nline 603\nline 206\nline 592\nline 146\nline 874\nline 239\nline 190\nline 794\nline 462\nline 354\nline 803\nline 156\nline 213\nline 412\nline 810\nline 547\nline 171\nline 624\nline 704\nline 622\nline 800\nline 92\nline 561\nline 806\nline 651\nline 858\nline 304\nline 202\nline 506\nline 709\nline 218\nline 543\nline 80\nline 759\nline 859\nline 449\nline 687\nline 119\nline 568\nline 121\nline 270\nline 429\nline 239\nline 846\nline 142\nline 484\nline 504\nline 570\nline 59\nline 495\nline 478\nline 147\nline 717\nline 503\nline 252\nline 510\nline 168\nline 552\nline 613\nline 883\nline 752\nline 6\nline 164\nline 860\nline 328\nline 479\nline 712\nline 576\nline 509\nline 681\nline 303\nline 860\nline 476\nline 383\nline 436\nline 428\nline 692\nline 77\nline 184\nline 652\nline 369\nline 651\nline 662\nline 29\nline 21\nline 624\nline 46\nline 698\nline 754\nline 338\nline 828\nline 96\nline 522\nline 495\nline 496\nline 775\nline 147\nline 34\nline 218\nline 735\nline 425\nline 640\nline 129\nline 346\nline 96\nline 882\nline 674\nline 374\nline 349\nline 485\nline 797\nline 538\nline 567\nline 789\nline 215\nline 290\nline 445\nline 350\nline 432\nline 257\nline 567\nline 53\nline 846\nline 296\nline 299\nline 363\nline 847\nline 505\nline 413\nline 341\nline 515\nline 278\nline 893\nline 518\nline 353\nline 208\nline 670\nline 504\nline 810\nline 120\nline 338\nline 196\nline 324\nline 730\nline 306\nline 130\nline 600\nline 650\nline 89\nline 803\nline 41\nline 408\nline 740\nline 567\nline 415\nline 558\nline 587\nline 50\nline 408\nline 307\nline 111\nline 6\nline 47\nline 194\nline 841\nline 486\nline 623\nline 784\nline 673\nline 61\nline 807\nline 512\nline 556\nline 626\nline 385\nline 631\nline 150\nline 641\nline 689\nline 713\nline 577\nline 367\nline 412\nline 798\nline 529\nline 877\nline 40\nline 683\nline 648\nline 468\nline 640\nline 780\nline 178\nline 103\nline 679\nline 185\nline 890\nline 37\nline 431\nline 793\nline 103\nline 671\nline 13\nline 377\nline 892\nline 842\nline 142\nline 805\nline 316\nline 575\nline 727\nline 264\nline 883\nline 309\nline 189\nline 431\nline 35\nline 326\nline 20\nline 441\nline 579\nline 657\nline 592\nline 55\nline 509\nline 581\nline 534\nline 40\nline 844\nline 121\nline 792\nline 829\nline 431\nline 589\nline 712\nline 414\nline 457\nline 68\nline 14\nline 696\nline 396\nline 608\nline 606\nline 675\nline 159\nline 660\nline 788\nline 422\nline 561\nline 104\nline 84\nline 659\nline 483\nline 217\nline 155\nline 641\nline 15\nline 437\nline 4\nline 9\nline 700\nline 685\nline 124\nline 879\nline 90\nline 803\nline 772\nline 580\nline 341\nline 299\nline 286\nline 62\nline 636\nline 666\nline 720\nline 821\nline 847\nline 614\nline 340\nline 890\nline 620\nline 743\nline 15\nline 851\nline 154\nline 615\nline 852\nline 316\nline 598\nline 438\nline 252\nline 385\nline 396\nline 701\nline 385\nline 616\nline 789\nline 239\nline 826\nline 462\nline 290\nline 705\nline 1\nline 329\nline 269\nline 223\nline 890\nline 124\nline 132\nline 483\nline 18\nline 282\nline 736\nline 582\nline 248\nline 461\nline 751\nline 762\nline 191\nline 51\nline 374\nline 792\nline 765\nline 730\nline 711\nline 876\nline 148\nline 747\nline 777\nline 86\nline 300\nline 643\nline 570\nline 726\nline 510\nline 471\nline 685\nline 260\nline 53\nline 734\nline 32\nline 11\nline 62\nline 15\nline 666\nline 703\nline 836\nline 633\nline 81\nline 398\nline 474\nline 319\nline 746\nline 614\nline 169\nline 881\nline 854\nline 498\nline 623\nline 61\nline 323\nline 376\nline 588\nline 745\nline 449\nline 481\nline 693\nline 170\nline 148\n" }
+
+[[case]]
+name = "script large-rewrite -n"
+args = ["-n", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "line 806\nline 83\nline 159\nline 323\nline 611\nline 31\nline 353\nline 287\nline 531\nline 621\nline 21\nline 96\nline 34\nline 209\nline 891\nline 886\nline 579\nline 497\nline 600\nline 580\nline 218\nline 267\nline 797\nline 286\nline 436\nline 99\nline 457\nline 785\nline 607\nline 838\nline 623\nline 134\nline 260\nline 863\nline 38\nline 346\nline 205\nline 185\nline 387\nline 85\nline 28\nline 52\nline 35\nline 570\nline 378\nline 891\nline 722\nline 469\nline 498\nline 865\nline 65\nline 883\nline 612\nline 655\nline 406\nline 122\nline 723\nline 92\nline 263\nline 326\nline 578\nline 238\nline 656\nline 91\nline 685\nline 518\nline 402\nline 187\nline 459\nline 870\nline 163\nline 379\nline 240\nline 738\nline 227\nline 176\nline 39\nline 262\nline 360\nline 60\nline 566\nline 28\nline 857\nline 48\nline 264\nline 805\nline 525\nline 726\nline 757\nline 662\nline 779\nline 495\nline 57\nline 103\nline 148\nline 325\nline 773\nline 5\nline 203\nline 693\nline 766\nline 305\nline 603\nline 605\nline 451\nline 776\nline 668\nline 107\nline 482\nline 331\nline 380\nline 263\nline 399\nline 127\nline 383\nline 492\nline 388\nline 172\nline 451\nline 244\nline 826\nline 146\nline 693\nline 12\nline 479\nline 734\nline 199\nline 818\nline 36\nline 160\nline 852\nline 225\nline 79\nline 633\nline 887\nline 382\nline 767\nline 143\nline 796\nline 457\nline 99\nline 394\nline 862\nline 22\nline 643\nline 76\nline 463\nline 347\nline 330\nline 842\nline 239\nline 488\nline 118\nline 643\nline 374\nline 146\nline 339\nline 226\nline 753\nline 58\nline 184\nline 730\nline 462\nline 566\nline 148\nline 449\nline 891\nline 152\nline 272\nline 428\nline 421\nline 252\nline 159\nline 26\nline 277\nline 584\nline 859\nline 303\nline 342\nline 823\nline 171\nline 266\nline 502\nline 111\nline 325\nline 467\nline 494\nline 116\nline 157\nline 525\nline 58\nline 646\nline 806\nline 684\nline 216\nline 573\nline 488\nline 855\nline 293\nline 122\nline 263\nline 772\nline 206\nline 373\nline 442\nline 267\nline 244\nline 243\nline 99\nline 399\nline 296\nline 425\nline 166\nline 58\nline 852\nline 743\nline 300\nline 147\nline 655\nline 16\nline 452\nline 826\nline 519\nline 349\nline 523\nline 143\nline 453\nline 1\nline 808\nline 852\nline 539\nline 293\nline 190\nline 368\nline 445\nline 41\nline 418\nline 223\nline 283\nline 585\nline 185\nline 141\nline 863\nline 184\nline 534\nline 788\nline 235\nline 728\nline 179\nline 201\nline 615\nline 81\nline 848\nline 89\nline 623\nline 748\nline 507\nline 779\nline 280\nline 179\nline 210\nline 140\nline 627\nline 685\nline 724\nline 643\nline 831\nline 196\nline 596\nline 315\nline 207\nline 10\nline 67\nline 708\nline 750\nline 532\nline 417\nline 861\nline 738\nline 56\nline 530\nline 830\nline 355\nline 343\nline 288\nline 862\nline 654\nline 885\nline 504\nline 92\nline 15\nline 419\nline 781\nline 488\nline 136\nline 892\nline 681\nline 272\nline 254\nline 190\nline 576\nline 851\nline 375\nline 37\nline 167\nline 719\nline 380\nline 588\nline 609\nline 878\nline 4\nline 364\nline 532\nline 456\nline 528\nline 73\nline 123\nline 365\nline 731\nline 250\nline 836\nline 849\nline 886\nline 328\nline 797\nline 728\nline 888\nline 390\nline 590\nline 769\nline 62\nline 298\nline 893\nline 110\nline 748\nline 506\nline 457\nline 525\nline 26\nline 543\nline 823\nline 550\nline 137\nline 21\nline 249\nline 90\nline 229\nline 633\nline 186\nline 171\nline 105\nline 319\nline 256\nline 568\nline 836\nline 30\nline 19\nline 98\nline 715\nline 756\nline 199\nline 267\nline 18\nline 857\nline 613\nline 652\nline 590\nline 475\nline 535\nline 244\nline 719\nline 454\nline 105\nline 359\nline 890\nline 96\nline 734\nline 183\nline 46\nline 279\nline 126\nline 476\nline 505\nline 599\nline 512\nline 779\nline 286\nline 112\nline 124\nline 124\nline 415\nline 140\nline 554\nline 606\nline 232\nline 881\nline 232\nline 150\nline 684\nline 586\nline 473\nline 764\nline 406\nline 168\nline 845\nline 18\nline 650\nline 398\nline 710\nline 430\nline 611\nline 859\nline 617\nline 538\nline 37\nline 405\nline 53\nline 795\nline 371\nline 346\nline 410\nline 246\nline 858\nline 343\nline 732\nline 446\nline 863\nline 577\nline 823\nline 328\nline 834\nline 410\nline 867\nline 574\nline 54\nline 332\nline 529\nline 150\nline 696\nline 361\nline 255\nline 891\nline 432\nline 679\nline 647\nline 11\nline 373\nline 111\nline 543\nline 191\nline 70\nline 332\nline 443\nline 205\nline 516\nline 685\nline 21\nline 230\nline 142\nline 430\nline 406\nline 795\nline 464\nline 648\nline 47\nline 828\nline 41\nline 35\nline 886\nline 656\nline 635\nline 272\nline 694\nline 638\nline 279\nline 643\nline 555\nline 825\nline 36\nline 636\nline 102\nline 256\nline 124\nline 532\nline 13\nline 444\nline 242\nline 40\nline 294\nline 115\nline 312\nline 355\nline 663\nline 170\nline 123\nline 61\nline 608\nline 526\nline 274\nline 86\nline 477\nline 604\nline 546\nline 151\nline 450\nline 126\nline 523\nline 134\nline 300\nline 416\nline 591\nline 295\nline 280\nline 249\nline 753\nline 89\nline 758\nline 559\nline 294\nline 859\nline 465\nline 624\nline 711\nline 583\nline 226\nline 665\nline 395\nline 206\nline 561\nline 727\nline 375\nline 471\nline 561\nline 310\nline 627\nline 489\nline 480\nline 838\nline 317\nline 31\nline 248\nline 341\nline 226\nline 193\nline 524\nline 559\nline 392\nline 599\nline 405\nline 12\nline 361\nline 166\nline 882\nline 244\nline 331\nline 570\nline 333\nline 503\nline 276\nline 291\nline 899\nline 221\nline 302\nline 58\nline 790\nline 22\nline 162\nline 564\nline 68\nline 620\nline 892\nline 356\nline 450\nline 673\nline 63\nline 529\nline 397\nline 854\nline 450\nline 362\nline 753\nline 781\nline 111\nline 533\nline 230\nline 693\nline 756\nline 158\nline 426\nline 345\nline 684\nline 360\nline 143\nline 691\nline 207\nline 631\nline 625\nline 870\nline 283\nline 840\n", "b" = "line 83\nline 159\nline 323\nline 611\nline 31\nline 34\nline 601\nline 590\nline 520\nline 47\nline 401\nline 580\nline 218\nline 44\nline 201\nline 520\nline 83\nline 460\nline 222\nline 870\nline 36\nline 292\nline 449\nline 143\nline 859\nline 196\nline 311\nline 766\nline 321\nline 597\nline 204\nline 67\nline 411\nline 25\nline 695\nline 169\nline 12\nline 368\nline 495\nline 238\nline 67\nline 488\nline 382\nline 523\nline 873\nline 760\nline 503\nline 688\nline 217\nline 636\nline 221\nline 197\nline 853\nline 481\nline 206\nline 317\nline 699\nline 49\nline 417\nline 808\nline 267\nline 797\nline 286\nline 436\nline 99\nline 457\nline 785\nline 607\nline 838\nline 351\nline 109\nline 878\nline 157\nline 372\nline 796\nline 482\nline 497\nline 84\nline 345\nline 813\nline 326\nline 487\nline 841\nline 131\nline 870\nline 111\nline 540\nline 576\nline 257\nline 520\nline 398\nline 214\nline 362\nline 257\nline 672\nline 21\nline 197\nline 727\nline 284\nline 834\nline 531\nline 447\nline 793\nline 749\nline 743\nline 393\nline 164\nline 831\nline 173\nline 861\nline 623\nline 134\nline 353\nline 767\nline 566\nline 4\nline 311\nline 407\nline 862\nline 100\nline 600\nline 733\nline 15\nline 684\nline 30\nline 201\nline 179\nline 509\nline 787\nline 566\nline 580\nline 677\nline 601\nline 272\nline 892\nline 662\nline 544\nline 526\nline 147\nline 588\nline 203\nline 420\nline 616\nline 124\nline 148\nline 533\nline 174\nline 263\nline 559\nline 388\nline 3\nline 872\nline 587\nline 683\nline 241\nline 591\nline 442\nline 413\nline 695\nline 807\nline 873\nline 858\nline 135\nline 154\nline 227\nline 687\nline 870\nline 772\nline 244\nline 512\nline 127\nline 289\nline 34\nline 760\nline 56\nline 184\nline 822\nline 329\nline 758\nline 42\nline 877\nline 878\nline 137\nline 258\nline 806\nline 307\nline 866\nline 356\nline 29\nline 332\nline 391\nline 96\nline 166\nline 453\nline 166\nline 669\nline 671\nline 484\nline 780\nline 638\nline 856\nline 771\nline 768\nline 783\nline 30\nline 229\nline 664\nline 198\nline 224\nline 770\nline 333\nline 280\nline 822\nline 254\nline 349\nline 263\nline 28\nline 93\nline 707\nline 255\nline 13\nline 422\nline 550\nline 21\nline 348\nline 236\nline 557\nline 840\nline 664\nline 451\nline 244\nline 826\nline 13\nline 731\nline 266\nline 441\nline 732\nline 121\nline 60\nline 456\nline 604\nline 568\nline 609\nline 826\nline 33\nline 40\nline 550\nline 847\nline 478\nline 113\nline 495\nline 229\nline 301\nline 644\nline 348\nline 591\nline 627\nline 88\nline 559\nline 532\nline 360\nline 693\nline 96\nline 89\nline 747\nline 244\nline 870\nline 868\nline 15\nline 91\nline 376\nline 280\nline 309\nline 389\nline 363\nline 372\nline 756\nline 40\nline 806\nline 481\nline 677\nline 572\nline 868\nline 686\nline 421\nline 412\nline 88\nline 74\nline 320\nline 392\nline 789\nline 793\nline 244\nline 350\nline 813\nline 81\nline 523\nline 826\nline 430\nline 561\nline 417\nline 664\nline 86\nline 793\nline 706\nline 438\nline 738\nline 889\nline 521\nline 873\nline 68\nline 251\nline 358\nline 726\nline 647\nline 702\nline 384\nline 247\nline 271\nline 854\nline 147\nline 492\nline 99\nline 856\nline 58\nline 392\nline 658\nline 735\nline 581\nline 148\nline 318\nline 15\nline 588\nline 507\nline 845\nline 49\nline 812\nline 545\nline 871\nline 409\nline 208\nline 894\nline 13\nline 26\nline 324\nline 577\nline 669\nline 320\nline 31\nline 397\nline 848\nline 803\nline 231\nline 109\nline 739\nline 57\nline 425\nline 628\nline 727\nline 741\nline 854\nline 337\nline 4\nline 307\nline 500\nline 618\nline 16\nline 113\nline 899\nline 831\nline 486\nline 428\nline 420\nline 619\nline 45\nline 757\nline 179\nline 707\nline 363\nline 431\nline 85\nline 362\nline 403\nline 864\nline 477\nline 634\nline 33\nline 483\nline 269\nline 890\nline 7\nline 51\nline 101\nline 191\nline 718\nline 452\nline 417\nline 676\nline 551\nline 826\nline 247\nline 123\nline 699\nline 160\nline 95\nline 19\nline 159\nline 215\nline 146\nline 542\nline 92\nline 366\nline 833\nline 154\nline 371\nline 171\nline 359\nline 480\nline 708\nline 224\nline 793\nline 410\nline 571\nline 487\nline 102\nline 671\nline 328\nline 424\nline 69\nline 575\nline 807\nline 250\nline 151\nline 751\nline 523\nline 54\nline 665\nline 154\nline 816\nline 352\nline 788\nline 143\nline 790\nline 617\nline 619\nline 844\nline 521\nline 279\nline 208\nline 202\nline 224\nline 702\nline 339\nline 725\nline 68\nline 2\nline 810\nline 491\nline 113\nline 219\nline 773\nline 329\nline 32\nline 416\nline 181\nline 351\nline 123\nline 365\nline 731\nline 845\nline 871\nline 849\nline 886\nline 328\nline 246\nline 578\nline 665\nline 753\nline 656\nline 322\nline 45\nline 267\nline 116\nline 232\nline 561\nline 220\nline 246\nline 575\nline 123\nline 280\nline 426\nline 152\nline 140\nline 534\nline 138\nline 595\nline 328\nline 771\nline 58\nline 171\nline 239\nline 432\nline 171\nline 82\nline 599\nline 839\nline 463\nline 808\nline 418\nline 259\nline 583\nline 677\nline 228\nline 880\nline 154\nline 762\nline 275\nline 729\nline 417\nline 97\nline 52\nline 446\nline 839\nline 106\nline 17\nline 296\nline 404\nline 226\nline 882\nline 857\nline 259\nline 251\nline 97\nline 192\nline 543\nline 686\nline 257\nline 288\nline 501\nline 232\nline 567\nline 469\nline 231\nline 554\nline 586\nline 332\nline 115\nline 753\nline 525\nline 580\nline 82\nline 871\nline 806\nline 754\nline 76\nline 806\nline 165\nline 609\nline 402\nline 472\nline 36\nline 34\nline 40\nline 525\nline 593\nline 99\nline 422\nline 662\nline 713\nline 135\nline 425\nline 591\nline 857\nline 361\nline 78\nline 383\nline 745\nline 679\nline 751\nline 167\nline 368\nline 173\nline 678\nline 92\nline 339\nline 5\nline 862\nline 660\nline 894\nline 856\nline 491\nline 310\nline 152\nline 696\nline 301\nline 567\nline 338\nline 42\nline 220\nline 633\nline 791\nline 708\nline 178\nline 787\nline 396\nline 157\nline 479\nline 18\nline 490\nline 775\nline 106\nline 777\nline 727\nline 98\nline 191\nline 146\nline 442\nline 537\nline 57\nline 245\nline 534\nline 174\nline 522\nline 885\nline 323\nline 217\nline 103\nline 85\nline 488\nline 271\nline 479\nline 471\nline 803\nline 748\nline 134\nline 76\nline 826\nline 463\nline 646\nline 325\nline 100\nline 210\nline 287\nline 678\nline 808\nline 369\nline 69\nline 122\nline 720\nline 486\nline 493\nline 263\nline 184\nline 521\nline 11\nline 642\nline 450\nline 358\nline 460\nline 888\nline 56\nline 823\nline 380\nline 544\nline 337\nline 673\nline 257\nline 73\nline 657\nline 240\nline 288\nline 30\nline 483\nline 448\nline 499\nline 118\nline 112\nline 470\nline 568\nline 728\nline 503\nline 95\nline 414\nline 120\nline 496\nline 491\nline 177\nline 236\nline 436\nline 450\nline 62\nline 121\nline 195\nline 69\nline 369\nline 454\nline 480\nline 244\nline 346\nline 568\nline 58\nline 73\nline 521\nline 227\nline 495\nline 762\nline 221\nline 576\nline 489\nline 589\nline 136\nline 441\nline 464\nline 699\nline 195\nline 349\nline 630\nline 194\nline 114\nline 412\nline 169\nline 210\nline 777\nline 198\nline 78\nline 753\nline 528\nline 760\nline 201\nline 154\nline 789\nline 5\nline 653\nline 244\nline 622\nline 513\nline 710\nline 625\nline 747\nline 386\nline 246\nline 845\nline 203\nline 679\nline 118\nline 395\nline 844\nline 655\nline 803\nline 891\nline 601\nline 304\nline 392\nline 368\nline 710\nline 525\nline 306\nline 765\nline 607\nline 544\nline 670\nline 647\nline 118\nline 69\nline 801\nline 806\nline 821\nline 258\nline 768\nline 858\nline 867\nline 237\nline 245\nline 202\nline 601\nline 468\nline 575\nline 584\nline 606\nline 625\nline 226\nline 145\nline 857\nline 0\nline 471\nline 406\nline 343\n" }
+
+[[case]]
+name = "script large-rewrite -nd"
+args = ["-nd", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "line 806\nline 83\nline 159\nline 323\nline 611\nline 31\nline 353\nline 287\nline 531\nline 621\nline 21\nline 96\nline 34\nline 209\nline 891\nline 886\nline 579\nline 497\nline 600\nline 580\nline 218\nline 267\nline 797\nline 286\nline 436\nline 99\nline 457\nline 785\nline 607\nline 838\nline 623\nline 134\nline 260\nline 863\nline 38\nline 346\nline 205\nline 185\nline 387\nline 85\nline 28\nline 52\nline 35\nline 570\nline 378\nline 891\nline 722\nline 469\nline 498\nline 865\nline 65\nline 883\nline 612\nline 655\nline 406\nline 122\nline 723\nline 92\nline 263\nline 326\nline 578\nline 238\nline 656\nline 91\nline 685\nline 518\nline 402\nline 187\nline 459\nline 870\nline 163\nline 379\nline 240\nline 738\nline 227\nline 176\nline 39\nline 262\nline 360\nline 60\nline 566\nline 28\nline 857\nline 48\nline 264\nline 805\nline 525\nline 726\nline 757\nline 662\nline 779\nline 495\nline 57\nline 103\nline 148\nline 325\nline 773\nline 5\nline 203\nline 693\nline 766\nline 305\nline 603\nline 605\nline 451\nline 776\nline 668\nline 107\nline 482\nline 331\nline 380\nline 263\nline 399\nline 127\nline 383\nline 492\nline 388\nline 172\nline 451\nline 244\nline 826\nline 146\nline 693\nline 12\nline 479\nline 734\nline 199\nline 818\nline 36\nline 160\nline 852\nline 225\nline 79\nline 633\nline 887\nline 382\nline 767\nline 143\nline 796\nline 457\nline 99\nline 394\nline 862\nline 22\nline 643\nline 76\nline 463\nline 347\nline 330\nline 842\nline 239\nline 488\nline 118\nline 643\nline 374\nline 146\nline 339\nline 226\nline 753\nline 58\nline 184\nline 730\nline 462\nline 566\nline 148\nline 449\nline 891\nline 152\nline 272\nline 428\nline 421\nline 252\nline 159\nline 26\nline 277\nline 584\nline 859\nline 303\nline 342\nline 823\nline 171\nline 266\nline 502\nline 111\nline 325\nline 467\nline 494\nline 116\nline 157\nline 525\nline 58\nline 646\nline 806\nline 684\nline 216\nline 573\nline 488\nline 855\nline 293\nline 122\nline 263\nline 772\nline 206\nline 373\nline 442\nline 267\nline 244\nline 243\nline 99\nline 399\nline 296\nline 425\nline 166\nline 58\nline 852\nline 743\nline 300\nline 147\nline 655\nline 16\nline 452\nline 826\nline 519\nline 349\nline 523\nline 143\nline 453\nline 1\nline 808\nline 852\nline 539\nline 293\nline 190\nline 368\nline 445\nline 41\nline 418\nline 223\nline 283\nline 585\nline 185\nline 141\nline 863\nline 184\nline 534\nline 788\nline 235\nline 728\nline 179\nline 201\nline 615\nline 81\nline 848\nline 89\nline 623\nline 748\nline 507\nline 779\nline 280\nline 179\nline 210\nline 140\nline 627\nline 685\nline 724\nline 643\nline 831\nline 196\nline 596\nline 315\nline 207\nline 10\nline 67\nline 708\nline 750\nline 532\nline 417\nline 861\nline 738\nline 56\nline 530\nline 830\nline 355\nline 343\nline 288\nline 862\nline 654\nline 885\nline 504\nline 92\nline 15\nline 419\nline 781\nline 488\nline 136\nline 892\nline 681\nline 272\nline 254\nline 190\nline 576\nline 851\nline 375\nline 37\nline 167\nline 719\nline 380\nline 588\nline 609\nline 878\nline 4\nline 364\nline 532\nline 456\nline 528\nline 73\nline 123\nline 365\nline 731\nline 250\nline 836\nline 849\nline 886\nline 328\nline 797\nline 728\nline 888\nline 390\nline 590\nline 769\nline 62\nline 298\nline 893\nline 110\nline 748\nline 506\nline 457\nline 525\nline 26\nline 543\nline 823\nline 550\nline 137\nline 21\nline 249\nline 90\nline 229\nline 633\nline 186\nline 171\nline 105\nline 319\nline 256\nline 568\nline 836\nline 30\nline 19\nline 98\nline 715\nline 756\nline 199\nline 267\nline 18\nline 857\nline 613\nline 652\nline 590\nline 475\nline 535\nline 244\nline 719\nline 454\nline 105\nline 359\nline 890\nline 96\nline 734\nline 183\nline 46\nline 279\nline 126\nline 476\nline 505\nline 599\nline 512\nline 779\nline 286\nline 112\nline 124\nline 124\nline 415\nline 140\nline 554\nline 606\nline 232\nline 881\nline 232\nline 150\nline 684\nline 586\nline 473\nline 764\nline 406\nline 168\nline 845\nline 18\nline 650\nline 398\nline 710\nline 430\nline 611\nline 859\nline 617\nline 538\nline 37\nline 405\nline 53\nline 795\nline 371\nline 346\nline 410\nline 246\nline 858\nline 343\nline 732\nline 446\nline 863\nline 577\nline 823\nline 328\nline 834\nline 410\nline 867\nline 574\nline 54\nline 332\nline 529\nline 150\nline 696\nline 361\nline 255\nline 891\nline 432\nline 679\nline 647\nline 11\nline 373\nline 111\nline 543\nline 191\nline 70\nline 332\nline 443\nline 205\nline 516\nline 685\nline 21\nline 230\nline 142\nline 430\nline 406\nline 795\nline 464\nline 648\nline 47\nline 828\nline 41\nline 35\nline 886\nline 656\nline 635\nline 272\nline 694\nline 638\nline 279\nline 643\nline 555\nline 825\nline 36\nline 636\nline 102\nline 256\nline 124\nline 532\nline 13\nline 444\nline 242\nline 40\nline 294\nline 115\nline 312\nline 355\nline 663\nline 170\nline 123\nline 61\nline 608\nline 526\nline 274\nline 86\nline 477\nline 604\nline 546\nline 151\nline 450\nline 126\nline 523\nline 134\nline 300\nline 416\nline 591\nline 295\nline 280\nline 249\nline 753\nline 89\nline 758\nline 559\nline 294\nline 859\nline 465\nline 624\nline 711\nline 583\nline 226\nline 665\nline 395\nline 206\nline 561\nline 727\nline 375\nline 471\nline 561\nline 310\nline 627\nline 489\nline 480\nline 838\nline 317\nline 31\nline 248\nline 341\nline 226\nline 193\nline 524\nline 559\nline 392\nline 599\nline 405\nline 12\nline 361\nline 166\nline 882\nline 244\nline 331\nline 570\nline 333\nline 503\nline 276\nline 291\nline 899\nline 221\nline 302\nline 58\nline 790\nline 22\nline 162\nline 564\nline 68\nline 620\nline 892\nline 356\nline 450\nline 673\nline 63\nline 529\nline 397\nline 854\nline 450\nline 362\nline 753\nline 781\nline 111\nline 533\nline 230\nline 693\nline 756\nline 158\nline 426\nline 345\nline 684\nline 360\nline 143\nline 691\nline 207\nline 631\nline 625\nline 870\nline 283\nline 840\n", "b" = "line 83\nline 159\nline 323\nline 611\nline 31\nline 34\nline 601\nline 590\nline 520\nline 47\nline 401\nline 580\nline 218\nline 44\nline 201\nline 520\nline 83\nline 460\nline 222\nline 870\nline 36\nline 292\nline 449\nline 143\nline 859\nline 196\nline 311\nline 766\nline 321\nline 597\nline 204\nline 67\nline 411\nline 25\nline 695\nline 169\nline 12\nline 368\nline 495\nline 238\nline 67\nline 488\nline 382\nline 523\nline 873\nline 760\nline 503\nline 688\nline 217\nline 636\nline 221\nline 197\nline 853\nline 481\nline 206\nline 317\nline 699\nline 49\nline 417\nline 808\nline 267\nline 797\nline 286\nline 436\nline 99\nline 457\nline 785\nline 607\nline 838\nline 351\nline 109\nline 878\nline 157\nline 372\nline 796\nline 482\nline 497\nline 84\nline 345\nline 813\nline 326\nline 487\nline 841\nline 131\nline 870\nline 111\nline 540\nline 576\nline 257\nline 520\nline 398\nline 214\nline 362\nline 257\nline 672\nline 21\nline 197\nline 727\nline 284\nline 834\nline 531\nline 447\nline 793\nline 749\nline 743\nline 393\nline 164\nline 831\nline 173\nline 861\nline 623\nline 134\nline 353\nline 767\nline 566\nline 4\nline 311\nline 407\nline 862\nline 100\nline 600\nline 733\nline 15\nline 684\nline 30\nline 201\nline 179\nline 509\nline 787\nline 566\nline 580\nline 677\nline 601\nline 272\nline 892\nline 662\nline 544\nline 526\nline 147\nline 588\nline 203\nline 420\nline 616\nline 124\nline 148\nline 533\nline 174\nline 263\nline 559\nline 388\nline 3\nline 872\nline 587\nline 683\nline 241\nline 591\nline 442\nline 413\nline 695\nline 807\nline 873\nline 858\nline 135\nline 154\nline 227\nline 687\nline 870\nline 772\nline 244\nline 512\nline 127\nline 289\nline 34\nline 760\nline 56\nline 184\nline 822\nline 329\nline 758\nline 42\nline 877\nline 878\nline 137\nline 258\nline 806\nline 307\nline 866\nline 356\nline 29\nline 332\nline 391\nline 96\nline 166\nline 453\nline 166\nline 669\nline 671\nline 484\nline 780\nline 638\nline 856\nline 771\nline 768\nline 783\nline 30\nline 229\nline 664\nline 198\nline 224\nline 770\nline 333\nline 280\nline 822\nline 254\nline 349\nline 263\nline 28\nline 93\nline 707\nline 255\nline 13\nline 422\nline 550\nline 21\nline 348\nline 236\nline 557\nline 840\nline 664\nline 451\nline 244\nline 826\nline 13\nline 731\nline 266\nline 441\nline 732\nline 121\nline 60\nline 456\nline 604\nline 568\nline 609\nline 826\nline 33\nline 40\nline 550\nline 847\nline 478\nline 113\nline 495\nline 229\nline 301\nline 644\nline 348\nline 591\nline 627\nline 88\nline 559\nline 532\nline 360\nline 693\nline 96\nline 89\nline 747\nline 244\nline 870\nline 868\nline 15\nline 91\nline 376\nline 280\nline 309\nline 389\nline 363\nline 372\nline 756\nline 40\nline 806\nline 481\nline 677\nline 572\nline 868\nline 686\nline 421\nline 412\nline 88\nline 74\nline 320\nline 392\nline 789\nline 793\nline 244\nline 350\nline 813\nline 81\nline 523\nline 826\nline 430\nline 561\nline 417\nline 664\nline 86\nline 793\nline 706\nline 438\nline 738\nline 889\nline 521\nline 873\nline 68\nline 251\nline 358\nline 726\nline 647\nline 702\nline 384\nline 247\nline 271\nline 854\nline 147\nline 492\nline 99\nline 856\nline 58\nline 392\nline 658\nline 735\nline 581\nline 148\nline 318\nline 15\nline 588\nline 507\nline 845\nline 49\nline 812\nline 545\nline 871\nline 409\nline 208\nline 894\nline 13\nline 26\nline 324\nline 577\nline 669\nline 320\nline 31\nline 397\nline 848\nline 803\nline 231\nline 109\nline 739\nline 57\nline 425\nline 628\nline 727\nline 741\nline 854\nline 337\nline 4\nline 307\nline 500\nline 618\nline 16\nline 113\nline 899\nline 831\nline 486\nline 428\nline 420\nline 619\nline 45\nline 757\nline 179\nline 707\nline 363\nline 431\nline 85\nline 362\nline 403\nline 864\nline 477\nline 634\nline 33\nline 483\nline 269\nline 890\nline 7\nline 51\nline 101\nline 191\nline 718\nline 452\nline 417\nline 676\nline 551\nline 826\nline 247\nline 123\nline 699\nline 160\nline 95\nline 19\nline 159\nline 215\nline 146\nline 542\nline 92\nline 366\nline 833\nline 154\nline 371\nline 171\nline 359\nline 480\nline 708\nline 224\nline 793\nline 410\nline 571\nline 487\nline 102\nline 671\nline 328\nline 424\nline 69\nline 575\nline 807\nline 250\nline 151\nline 751\nline 523\nline 54\nline 665\nline 154\nline 816\nline 352\nline 788\nline 143\nline 790\nline 617\nline 619\nline 844\nline 521\nline 279\nline 208\nline 202\nline 224\nline 702\nline 339\nline 725\nline 68\nline 2\nline 810\nline 491\nline 113\nline 219\nline 773\nline 329\nline 32\nline 416\nline 181\nline 351\nline 123\nline 365\nline 731\nline 845\nline 871\nline 849\nline 886\nline 328\nline 246\nline 578\nline 665\nline 753\nline 656\nline 322\nline 45\nline 267\nline 116\nline 232\nline 561\nline 220\nline 246\nline 575\nline 123\nline 280\nline 426\nline 152\nline 140\nline 534\nline 138\nline 595\nline 328\nline 771\nline 58\nline 171\nline 239\nline 432\nline 171\nline 82\nline 599\nline 839\nline 463\nline 808\nline 418\nline 259\nline 583\nline 677\nline 228\nline 880\nline 154\nline 762\nline 275\nline 729\nline 417\nline 97\nline 52\nline 446\nline 839\nline 106\nline 17\nline 296\nline 404\nline 226\nline 882\nline 857\nline 259\nline 251\nline 97\nline 192\nline 543\nline 686\nline 257\nline 288\nline 501\nline 232\nline 567\nline 469\nline 231\nline 554\nline 586\nline 332\nline 115\nline 753\nline 525\nline 580\nline 82\nline 871\nline 806\nline 754\nline 76\nline 806\nline 165\nline 609\nline 402\nline 472\nline 36\nline 34\nline 40\nline 525\nline 593\nline 99\nline 422\nline 662\nline 713\nline 135\nline 425\nline 591\nline 857\nline 361\nline 78\nline 383\nline 745\nline 679\nline 751\nline 167\nline 368\nline 173\nline 678\nline 92\nline 339\nline 5\nline 862\nline 660\nline 894\nline 856\nline 491\nline 310\nline 152\nline 696\nline 301\nline 567\nline 338\nline 42\nline 220\nline 633\nline 791\nline 708\nline 178\nline 787\nline 396\nline 157\nline 479\nline 18\nline 490\nline 775\nline 106\nline 777\nline 727\nline 98\nline 191\nline 146\nline 442\nline 537\nline 57\nline 245\nline 534\nline 174\nline 522\nline 885\nline 323\nline 217\nline 103\nline 85\nline 488\nline 271\nline 479\nline 471\nline 803\nline 748\nline 134\nline 76\nline 826\nline 463\nline 646\nline 325\nline 100\nline 210\nline 287\nline 678\nline 808\nline 369\nline 69\nline 122\nline 720\nline 486\nline 493\nline 263\nline 184\nline 521\nline 11\nline 642\nline 450\nline 358\nline 460\nline 888\nline 56\nline 823\nline 380\nline 544\nline 337\nline 673\nline 257\nline 73\nline 657\nline 240\nline 288\nline 30\nline 483\nline 448\nline 499\nline 118\nline 112\nline 470\nline 568\nline 728\nline 503\nline 95\nline 414\nline 120\nline 496\nline 491\nline 177\nline 236\nline 436\nline 450\nline 62\nline 121\nline 195\nline 69\nline 369\nline 454\nline 480\nline 244\nline 346\nline 568\nline 58\nline 73\nline 521\nline 227\nline 495\nline 762\nline 221\nline 576\nline 489\nline 589\nline 136\nline 441\nline 464\nline 699\nline 195\nline 349\nline 630\nline 194\nline 114\nline 412\nline 169\nline 210\nline 777\nline 198\nline 78\nline 753\nline 528\nline 760\nline 201\nline 154\nline 789\nline 5\nline 653\nline 244\nline 622\nline 513\nline 710\nline 625\nline 747\nline 386\nline 246\nline 845\nline 203\nline 679\nline 118\nline 395\nline 844\nline 655\nline 803\nline 891\nline 601\nline 304\nline 392\nline 368\nline 710\nline 525\nline 306\nline 765\nline 607\nline 544\nline 670\nline 647\nline 118\nline 69\nline 801\nline 806\nline 821\nline 258\nline 768\nline 858\nline 867\nline 237\nline 245\nline 202\nline 601\nline 468\nline 575\nline 584\nline 606\nline 625\nline 226\nline 145\nline 857\nline 0\nline 471\nline 406\nline 343\n" }
+
+[[case]]
+name = "script moved-block"
+args = ["-n", "-L", "old", "-L", "new", "a", "b"]
+files = { "a" = "u0\nu1\nu2\nu3\nu4\nu5\nu6\nu7\nu8\nu9\nu10\nu11\nu12\nu13\nu14\nu15\nu16\nu17\nu18\nu19\nu20\nu21\nu22\nu23\nu24\nu25\nu26\nu27\nu28\nu29\nu30\nu31\nu32\nu33\nu34\nu35\nu36\nu37\nu38\nu39\nu40\nu41\nu42\nu43\nu44\nu45\nu46\nu47\nu48\nu49\nu50\nu51\nu52\nu53\nu54\nu55\nu56\nu57\nu58\nu59\nu60\nu61\nu62\nu63\nu64\nu65\nu66\nu67\nu68\nu69\nu70\nu71\nu72\nu73\nu74\nu75\nu76\nu77\nu78\nu79\nu80\nu81\nu82\nu83\nu84\nu85\nu86\nu87\nu88\nu89\nu90\nu91\nu92\nu93\nu94\nu95\nu96\nu97\nu98\nu99\nu100\nu101\nu102\nu103\nu104\nu105\nu106\nu107\nu108\nu109\nu110\nu111\nu112\nu113\nu114\nu115\nu116\nu117\nu118\nu119\nu120\nu121\nu122\nu123\nu124\nu125\nu126\nu127\nu128\nu129\nu130\nu131\nu132\nu133\nu134\nu135\nu136\nu137\nu138\nu139\nu140\nu141\nu142\nu143\nu144\nu145\nu146\nu147\nu148\nu149\nu150\nu151\nu152\nu153\nu154\nu155\nu156\nu157\nu158\nu159\nu160\nu161\nu162\nu163\nu164\nu165\nu166\nu167\nu168\nu169\nu170\nu171\nu172\nu173\nu174\nu175\nu176\nu177\nu178\nu179\nu180\nu181\nu182\nu183\nu184\nu185\nu186\nu187\nu188\nu189\nu190\nu191\nu192\nu193\nu194\nu195\nu196\nu197\nu198\nu199\nu200\nu201\nu202\nu203\nu204\nu205\nu206\nu207\nu208\nu209\nu210\nu211\nu212\nu213\nu214\nu215\nu216\nu217\nu218\nu219\nu220\nu221\nu222\nu223\nu224\nu225\nu226\nu227\nu228\nu229\nu230\nu231\nu232\nu233\nu234\nu235\nu236\nu237\nu238\nu239\nu240\nu241\nu242\nu243\nu244\nu245\nu246\nu247\nu248\nu249\nu250\nu251\nu252\nu253\nu254\nu255\nu256\nu257\nu258\nu259\nu260\nu261\nu262\nu263\nu264\nu265\nu266\nu267\nu268\nu269\nu270\nu271\nu272\nu273\nu274\nu275\nu276\nu277\nu278\nu279\nu280\nu281\nu282\nu283\nu284\nu285\nu286\nu287\nu288\nu289\nu290\nu291\nu292\nu293\nu294\nu295\nu296\nu297\nu298\nu299\nu300\nu301\nu302\nu303\nu304\nu305\nu306\nu307\nu308\nu309\nu310\nu311\nu312\nu313\nu314\nu315\nu316\nu317\nu318\nu319\nu320\nu321\nu322\nu323\nu324\nu325\nu326\nu327\nu328\nu329\nu330\nu331\nu332\nu333\nu334\nu335\nu336\nu337\nu338\nu339\nu340\nu341\nu342\nu343\nu344\nu345\nu346\nu347\nu348\nu349\nu350\nu351\nu352\nu353\nu354\nu355\nu356\nu357\nu358\nu359\nu360\nu361\nu362\nu363\nu364\nu365\nu366\nu367\nu368\nu369\nu370\nu371\nu372\nu373\nu374\nu375\nu376\nu377\nu378\nu379\nu380\nu381\nu382\nu383\nu384\nu385\nu386\nu387\nu388\nu389\nu390\nu391\nu392\nu393\nu394\nu395\nu396\nu397\nu398\nu399\nu400\nu401\nu402\nu403\nu404\nu405\nu406\nu407\nu408\nu409\nu410\nu411\nu412\nu413\nu414\nu415\nu416\nu417\nu418\nu419\nu420\nu421\nu422\nu423\nu424\nu425\nu426\nu427\nu428\nu429\nu430\nu431\nu432\nu433\nu434\nu435\nu436\nu437\nu438\nu439\nu440\nu441\nu442\nu443\nu444\nu445\nu446\nu447\nu448\nu449\nu450\nu451\nu452\nu453\nu454\nu455\nu456\nu457\nu458\nu459\nu460\nu461\nu462\nu463\nu464\nu465\nu466\nu467\nu468\nu469\nu470\nu471\nu472\nu473\nu474\nu475\nu476\nu477\nu478\nu479\nu480\nu481\nu482\nu483\nu484\nu485\nu486\nu487\nu488\nu489\nu490\nu491\nu492\nu493\nu494\nu495\nu496\nu497\nu498\nu499\nu500\nu501\nu502\nu503\nu504\nu505\nu506\nu507\nu508\nu509\nu510\nu511\nu512\nu513\nu514\nu515\nu516\nu517\nu518\nu519\nu520\nu521\nu522\nu523\nu524\nu525\nu526\nu527\nu528\nu529\nu530\nu531\nu532\nu533\nu534\nu535\nu536\nu537\nu538\nu539\nu540\nu541\nu542\nu543\nu544\nu545\nu546\nu547\nu548\nu549\nu550\nu551\nu552\nu553\nu554\nu555\nu556\nu557\nu558\nu559\nu560\nu561\nu562\nu563\nu564\nu565\nu566\nu567\nu568\nu569\nu570\nu571\nu572\nu573\nu574\nu575\nu576\nu577\nu578\nu579\nu580\nu581\nu582\nu583\nu584\nu585\nu586\nu587\nu588\nu589\nu590\nu591\nu592\nu593\nu594\nu595\nu596\nu597\nu598\nu599\nu600\nu601\nu602\nu603\nu604\nu605\nu606\nu607\nu608\nu609\nu610\nu611\nu612\nu613\nu614\nu615\nu616\nu617\nu618\nu619\nu620\nu621\nu622\nu623\nu624\nu625\nu626\nu627\nu628\nu629\nu630\nu631\nu632\nu633\nu634\nu635\nu636\nu637\nu638\nu639\nu640\nu641\nu642\nu643\nu644\nu645\nu646\nu647\nu648\nu649\nu650\nu651\nu652\nu653\nu654\nu655\nu656\nu657\nu658\nu659\nu660\nu661\nu662\nu663\nu664\nu665\nu666\nu667\nu668\nu669\nu670\nu671\nu672\nu673\nu674\nu675\nu676\nu677\nu678\nu679\nu680\nu681\nu682\nu683\nu684\nu685\nu686\nu687\nu688\nu689\nu690\nu691\nu692\nu693\nu694\nu695\nu696\nu697\nu698\nu699\n", "b" = "u0\nu1\nu2\nu3\nu4\nu5\nu6\nu7\nu8\nu9\nu10\nu11\nu12\nu13\nu14\nu15\nu16\nu17\nu18\nu19\nu20\nu21\nu22\nu23\nu24\nu25\nu26\nu27\nu28\nu29\nu30\nu31\nu32\nu33\nu34\nu35\nu36\nu37\nu38\nu39\nu40\nu41\nu42\nu43\nu44\nu45\nu46\nu47\nu48\nu49\nu50\nu51\nu52\nu53\nu54\nu55\nu56\nu57\nu58\nu59\nu60\nu61\nu62\nu63\nu64\nu65\nu66\nu67\nu68\nu69\nu70\nu71\nu72\nu73\nu74\nu75\nu76\nu77\nu78\nu79\nu80\nu81\nu82\nu83\nu84\nu85\nu86\nu87\nu88\nu89\nu90\nu91\nu92\nu93\nu94\nu95\nu96\nu97\nu98\nu99\nu300\nu301\nu302\nu303\nu304\nu305\nu306\nu307\nu308\nu309\nu310\nu311\nu312\nu313\nu314\nu315\nu316\nu317\nu318\nu319\nu320\nu321\nu322\nu323\nu324\nu325\nu326\nu327\nu328\nu329\nu330\nu331\nu332\nu333\nu334\nu335\nu336\nu337\nu338\nu339\nu340\nu341\nu342\nu343\nu344\nu345\nu346\nu347\nu348\nu349\nu350\nu351\nu352\nu353\nu354\nu355\nu356\nu357\nu358\nu359\nu360\nu361\nu362\nu363\nu364\nu365\nu366\nu367\nu368\nu369\nu370\nu371\nu372\nu373\nu374\nu375\nu376\nu377\nu378\nu379\nu380\nu381\nu382\nu383\nu384\nu385\nu386\nu387\nu388\nu389\nu390\nu391\nu392\nu393\nu394\nu395\nu396\nu397\nu398\nu399\nu400\nu401\nu402\nu403\nu404\nu405\nu406\nu407\nu408\nu409\nu410\nu411\nu412\nu413\nu414\nu415\nu416\nu417\nu418\nu419\nu420\nu421\nu422\nu423\nu424\nu425\nu426\nu427\nu428\nu429\nu430\nu431\nu432\nu433\nu434\nu435\nu436\nu437\nu438\nu439\nu440\nu441\nu442\nu443\nu444\nu445\nu446\nu447\nu448\nu449\nu450\nu451\nu452\nu453\nu454\nu455\nu456\nu457\nu458\nu459\nu460\nu461\nu462\nu463\nu464\nu465\nu466\nu467\nu468\nu469\nu470\nu471\nu472\nu473\nu474\nu475\nu476\nu477\nu478\nu479\nu480\nu481\nu482\nu483\nu484\nu485\nu486\nu487\nu488\nu489\nu490\nu491\nu492\nu493\nu494\nu495\nu496\nu497\nu498\nu499\nu500\nu501\nu502\nu503\nu504\nu505\nu506\nu507\nu508\nu509\nu510\nu511\nu512\nu513\nu514\nu515\nu516\nu517\nu518\nu519\nu520\nu521\nu522\nu523\nu524\nu525\nu526\nu527\nu528\nu529\nu530\nu531\nu532\nu533\nu534\nu535\nu536\nu537\nu538\nu539\nu540\nu541\nu542\nu543\nu544\nu545\nu546\nu547\nu548\nu549\nu550\nu551\nu552\nu553\nu554\nu555\nu556\nu557\nu558\nu559\nu560\nu561\nu562\nu563\nu564\nu565\nu566\nu567\nu568\nu569\nu570\nu571\nu572\nu573\nu574\nu575\nu576\nu577\nu578\nu579\nu580\nu581\nu582\nu583\nu584\nu585\nu586\nu587\nu588\nu589\nu590\nu591\nu592\nu593\nu594\nu595\nu596\nu597\nu598\nu599\nu100\nu101\nu102\nu103\nu104\nu105\nu106\nu107\nu108\nu109\nu110\nu111\nu112\nu113\nu114\nu115\nu116\nu117\nu118\nu119\nu120\nu121\nu122\nu123\nu124\nu125\nu126\nu127\nu128\nu129\nu130\nu131\nu132\nu133\nu134\nu135\nu136\nu137\nu138\nu139\nu140\nu141\nu142\nu143\nu144\nu145\nu146\nu147\nu148\nu149\nu150\nu151\nu152\nu153\nu154\nu155\nu156\nu157\nu158\nu159\nu160\nu161\nu162\nu163\nu164\nu165\nu166\nu167\nu168\nu169\nu170\nu171\nu172\nu173\nu174\nu175\nu176\nu177\nu178\nu179\nu180\nu181\nu182\nu183\nu184\nu185\nu186\nu187\nu188\nu189\nu190\nu191\nu192\nu193\nu194\nu195\nu196\nu197\nu198\nu199\nu200\nu201\nu202\nu203\nu204\nu205\nu206\nu207\nu208\nu209\nu210\nu211\nu212\nu213\nu214\nu215\nu216\nu217\nu218\nu219\nu220\nu221\nu222\nu223\nu224\nu225\nu226\nu227\nu228\nu229\nu230\nu231\nu232\nu233\nu234\nu235\nu236\nu237\nu238\nu239\nu240\nu241\nu242\nu243\nu244\nu245\nu246\nu247\nu248\nu249\nu250\nu251\nu252\nu253\nu254\nu255\nu256\nu257\nu258\nu259\nu260\nu261\nu262\nu263\nu264\nu265\nu266\nu267\nu268\nu269\nu270\nu271\nu272\nu273\nu274\nu275\nu276\nu277\nu278\nu279\nu280\nu281\nu282\nu283\nu284\nu285\nu286\nu287\nu288\nu289\nu290\nu291\nu292\nu293\nu294\nu295\nu296\nu297\nu298\nu299\nu600\nu601\nu602\nu603\nu604\nu605\nu606\nu607\nu608\nu609\nu610\nu611\nu612\nu613\nu614\nu615\nu616\nu617\nu618\nu619\nu620\nu621\nu622\nu623\nu624\nu625\nu626\nu627\nu628\nu629\nu630\nu631\nu632\nu633\nu634\nu635\nu636\nu637\nu638\nu639\nu640\nu641\nu642\nu643\nu644\nu645\nu646\nu647\nu648\nu649\nu650\nu651\nu652\nu653\nu654\nu655\nu656\nu657\nu658\nu659\nu660\nu661\nu662\nu663\nu664\nu665\nu666\nu667\nu668\nu669\nu670\nu671\nu672\nu673\nu674\nu675\nu676\nu677\nu678\nu679\nu680\nu681\nu682\nu683\nu684\nu685\nu686\nu687\nu688\nu689\nu690\nu691\nu692\nu693\nu694\nu695\nu696\nu697\nu698\nu699\n" }
+
+[[case]]
+name = "apply ok"
+args = ["--apply", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply check"
+args = ["--apply", "--check", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply output"
+args = ["--apply", "-o", "out", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+check_files = ["out", "f"]
+
+[[case]]
+name = "apply output-long"
+args = ["--apply", "--output=out", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+check_files = ["out"]
+
+[[case]]
+name = "apply output-in-place"
+args = ["--apply", "-of", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+check_files = ["f"]
+
+[[case]]
+name = "apply mismatch"
+args = ["--apply", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\n2\nthree\n" }
+
+[[case]]
+name = "apply mismatch-check"
+args = ["--apply", "--check", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "" }
+
+[[case]]
+name = "apply not-a-patch"
+args = ["--apply", "p", "f"]
+files = { "p" = "hello\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply empty-patch"
+args = ["--apply", "p", "f"]
+files = { "p" = "", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply git-header"
+args = ["--apply", "p", "f"]
+files = { "p" = "diff --git a/f b/f\nindex 1..2\n--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply two-files"
+args = ["--apply", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n--- c\n+++ d\n@@ -1 +1 @@\n-a\n+b\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply two-git-headers"
+args = ["--apply", "p", "f"]
+files = { "p" = "diff --git a b\n--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\ndiff --git c d\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply no-headers"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1 @@\n-one\n+1\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply trailing-text"
+args = ["--apply", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n-- \n2.0\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply short-hunk"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1,3 +1,3 @@\n one\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply long-hunk"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1 @@\n-one\n+1\n two\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply bad-header"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1\n-one\n+1\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply zero-start"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -0 +1 @@\n-one\n+1\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply overlap"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -2 +2 @@\n-two\n+2\n@@ -1 +1 @@\n-one\n+1\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply past-the-end"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -99 +99 @@\n-x\n+y\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply insert-at-start"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -0,0 +1 @@\n+zero\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply insert-at-end"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -10,0 +11 @@\n+x\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply into-empty"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -0,0 +1,2 @@\n+a\n+b\n", "f" = "" }
+
+[[case]]
+name = "apply delete-all"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1,2 +0,0 @@\n-a\n-b\n", "f" = "a\nb\n" }
+
+[[case]]
+name = "apply bare-context-line"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1,3 +1,3 @@\n a\n\n-b\n+c\n", "f" = "a\n\nb\n" }
+
+[[case]]
+name = "apply remove-final-newline"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1 @@\n-a\n+a\n\\ No newline at end of file\n", "f" = "a\n" }
+
+[[case]]
+name = "apply add-final-newline"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n", "f" = "a" }
+
+[[case]]
+name = "apply missing-final-newline-mismatch"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1 @@\n-a\n+b\n", "f" = "a" }
+
+[[case]]
+name = "apply text-after-the-end"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1,2 +1,2 @@\n a\n\\ No newline at end of file\n-b\n+c\n", "f" = "a\nb\n" }
+
+[[case]]
+name = "apply crlf"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1 @@\n-a\r\n+b\r\n", "f" = "a\r\n" }
+
+[[case]]
+name = "apply huge-numbers"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1234567890123456789 +1 @@\n-a\n+b\n", "f" = "a\n" }
+
+[[case]]
+name = "apply patch-cut-short"
+args = ["--apply", "p", "f"]
+files = { "p" = "@@ -1 +1 @@\n-a\n+b", "f" = "a\n" }
+
+[[case]]
+name = "apply bytes"
+args = ["--apply", "p", "f"]
+files = { "p" = '@@ -1 +1 @@\x0a-\xff\x0a+\x00\xfe\x0a', "f" = '\xff\x0a' }
+escape = true
+
+[[case]]
+name = "apply patch-from-stdin"
+args = ["--apply", "-", "f"]
+stdin = "@@ -1 +1 @@\n-a\n+b\n"
+files = { "f" = "a\n" }
+
+[[case]]
+name = "apply base-from-stdin"
+args = ["--apply", "p", "-"]
+stdin = "a\n"
+files = { "p" = "@@ -1 +1 @@\n-a\n+b\n" }
+
+[[case]]
+name = "apply both-from-stdin"
+args = ["--apply", "-", "-"]
+stdin = "x"
+
+[[case]]
+name = "apply missing-patch"
+args = ["--apply", "nope", "f"]
+files = { "f" = "" }
+
+[[case]]
+name = "apply missing-base"
+args = ["--apply", "p", "nope"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n" }
+
+[[case]]
+name = "apply output-fails"
+args = ["--apply", "-o", "no/out", "p", "f"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "f" = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" }
+
+[[case]]
+name = "apply directory"
+args = ["--apply", "p", "d"]
+files = { "p" = "--- a\n+++ b\n@@ -1,3 +1,4 @@ sec\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n", "d/" = "" }
+
+[[case]]
+name = "cli ''"
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli 'a'"
+args = ["a"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli 'a b c'"
+args = ["a", "b", "c"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-u'"
+args = ["-u"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-u -c a b'"
+args = ["-u", "-c", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-e -n a b'"
+args = ["-e", "-n", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--normal -u a b'"
+args = ["--normal", "-u", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-X a b'"
+args = ["-X", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--bogus a b'"
+args = ["--bogus", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--bogus=1 a b'"
+args = ["--bogus=1", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--brie a b'"
+args = ["--brie", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--brief=1 a b'"
+args = ["--brief=1", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-L'"
+args = ["-L"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli 'a b -W'"
+args = ["a", "b", "-W"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--label'"
+args = ["--label"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--width'"
+args = ["--width"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-W 0 a b'"
+args = ["-W", "0", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-W x a b'"
+args = ["-W", "x", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-W '"
+args = ["-W", ""]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--width=-3 a b'"
+args = ["--width=-3", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-U x a b'"
+args = ["-U", "x", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-U -1 a b'"
+args = ["-U", "-1", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-U  +2 -L1 -L2 a b'"
+args = ["-U", " +2", "-L1", "-L2", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-U  -L1 -L2 a b'"
+args = ["-U", "", "-L1", "-L2", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-U99999999999999999999999 -L1 -L2 a b'"
+args = ["-U99999999999999999999999", "-L1", "-L2", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--unified= -L1 -L2 a b'"
+args = ["--unified=", "-L1", "-L2", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--color=x a b'"
+args = ["--color=x", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--check a b'"
+args = ["--check", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-o x a b'"
+args = ["-o", "x", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--stat --apply a b'"
+args = ["--stat", "--apply", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--unified-flag a b'"
+args = ["--unified-flag", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-é a b'"
+args = ["-é", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '--completions=bash'"
+args = ["--completions=bash"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli '--completions bash'"
+args = ["--completions", "bash"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-v'"
+args = ["-v"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli '-V'"
+args = ["-V"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli '-h'"
+args = ["-h"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli '--help-all'"
+args = ["--help-all"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli '--help --bogus'"
+args = ["--help", "--bogus"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli '--= a b'"
+args = ["--=", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-- a b'"
+args = ["--", "a", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli 'a -- -u'"
+args = ["a", "--", "-u"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "cli '-qh'"
+args = ["-qh"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli '-hx'"
+args = ["-hx"]
+files = { "a" = "1\n", "b" = "2\n" }
+rename_stdout = true
+
+[[case]]
+name = "cli ' b'"
+args = ["", "b"]
+files = { "a" = "1\n", "b" = "2\n" }
+
+[[case]]
+name = "missing-one-side"
+args = ["a", "nope"]
+files = { "a" = "1\n" }
+
+[[case]]
+name = "missing-new-file"
+args = ["-N", "-L", "x", "-L", "y", "-u", "a", "nope"]
+files = { "a" = "1\n" }
+
+[[case]]
+name = "missing-both-new-file"
+args = ["-N", "n1", "n2"]
+
+[[case]]
+name = "path-below-a-file"
+args = ["a/x", "a"]
+files = { "a" = "1\n" }
+
+[[case]]
+name = "stdin-new-file"
+args = ["-N", "-q", "-", "nope"]
+stdin = ""
+
+[[case]]
+name = "stdin-both-stat"
+args = ["--stat", "-", "-"]
+stdin = "a\nb"
+
+[[case]]
+name = "stdin-both-columns"
+args = ["-y", "-W20", "-", "-"]
+stdin = "a\nb"
+
+[[case]]
+name = "stdin-brief"
+args = ["-q", "-", "a"]
+stdin = "1\n"
+files = { "a" = "1\n" }
+
+[[case]]
+name = "stdin-and-directory"
+args = ["-", "d"]
+stdin = "x"
+files = { "d/" = "" }
+
+[[case]]
+name = "directories "
+args = ["o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -q"
+args = ["-q", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -r"
+args = ["-r", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -rq"
+args = ["-rq", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -rs"
+args = ["-rs", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -rN"
+args = ["-rN", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -rNq"
+args = ["-rNq", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -r -u -L x -L y"
+args = ["-r", "-u", "-L", "x", "-L", "y", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -rN -c -L x -L y"
+args = ["-rN", "-c", "-L", "x", "-L", "y", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -r --stat"
+args = ["-r", "--stat", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -re"
+args = ["-re", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -ry -W20"
+args = ["-ry", "-W20", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories -r -U 0 --label=it's -L a b$"
+args = ["-r", "-U", "0", "--label=it's", "-L", "a b$", "o", "n"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories trailing-slashes"
+args = ["-r", "o//", "n/"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directory-and-file"
+args = ["o", "n/diff"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "file-and-directory"
+args = ["n/diff", "o"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directory-without-the-file"
+args = ["o", "n/new"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories quoted-names"
+args = ["-r", "-U1", "-L", "x", "-L", "y", "o", "n"]
+files = { "o/a b\n\"" = "1\n", "n/a b\n\"" = "2\n" }
+
+[[case]]
+name = "directories quoted-paths"
+args = ["-r", "o", "n"]
+files = { "o/a b\té\"\\" = "1\n", "n/a b\té\"\\" = "2\n" }
+
+[[case]]
+name = "directories same"
+args = ["-rs", "o", "o"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories missing"
+args = ["-r", "o", "zz"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "directories missing-new-file"
+args = ["-rN", "o", "zz"]
+files = { "o/same" = "1\n", "n/same" = "1\n", "o/diff" = "1\n", "n/diff" = "2\n", "o/gone" = "x\n", "n/new" = "y\n", "o/sub/a" = "1\n", "n/sub/a" = "3\n", "o/onlydir/q" = "q\n", "o/kind/x" = "", "n/kind" = "file\n", "n/empty" = "" }
+
+[[case]]
+name = "option cut off inside a character"
+args = ["--bogus\\xe3\\x81"]
+escape = true

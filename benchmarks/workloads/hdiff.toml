@@ -1,0 +1,34 @@
+setup = """
+cat > gen.py <<'PY'
+import random
+random.seed(1)
+def w(p, lines):
+    with open(p, 'w') as f:
+        f.write(''.join(lines))
+a = [f'{i} some text {random.randrange(10**6)}\\n' for i in range(400000)]
+w('big1', a)
+b = list(a)
+for _ in range(400):
+    i = random.randrange(len(b))
+    b[i:i + random.randrange(4)] = [f'new {random.randrange(10**6)}\\n' for _ in range(random.randrange(4))]
+w('big2', b)
+words = ['}\\n', '{\\n', '\\n'] + [f'  call_{i}();\\n' for i in range(60)]
+w('rep1', random.choices(words, k=30000))
+w('rep2', random.choices(words, k=30000))
+PY
+python3 -I gen.py
+"""
+
+[[workload]]
+name = "unified-scattered-edits"
+args = ["-u", "-L", "a", "-L", "b", "big1", "big2"]
+original = ["diff", "-u", "-L", "a", "-L", "b", "big1", "big2"]
+
+[[workload]]
+name = "ignore-white-space"
+args = ["-w", "big1", "big2"]
+original = ["diff", "-w", "big1", "big2"]
+
+[[workload]]
+name = "repetitive-rewrite"
+args = ["rep1", "rep2"]

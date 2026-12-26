@@ -1,0 +1,3140 @@
+{
+  "apply add-final-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply bad-header": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply bare-context-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\nc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply base-from-stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply both-from-stdin": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: cannot read both patch and base from standard input\n"
+    }
+  },
+  "apply bytes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "00fe0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply check": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply delete-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: d: Is a directory\n"
+    }
+  },
+  "apply empty-patch": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply git-header": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply huge-numbers": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply insert-at-end": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\nx\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply insert-at-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "zero\none\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply into-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply long-hunk": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply mismatch": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: patch does not apply to f\n"
+    }
+  },
+  "apply mismatch-check": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: patch does not apply to f\n"
+    }
+  },
+  "apply missing-base": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: nope: No such file or directory\n"
+    }
+  },
+  "apply missing-final-newline-mismatch": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: patch does not apply to f\n"
+    }
+  },
+  "apply missing-patch": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: nope: No such file or directory\n"
+    }
+  },
+  "apply no-headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply not-a-patch": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply ok": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply output": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f": {
+        "text": "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
+      },
+      "out": {
+        "text": "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven"
+      }
+    }
+  },
+  "apply output-fails": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: no/out: No such file or directory\n"
+    }
+  },
+  "apply output-in-place": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f": {
+        "text": "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven"
+      }
+    }
+  },
+  "apply output-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "zero\none\n2\nthree\nfour\nfive\nsix\nseven\nnine\nten\neleven"
+      }
+    }
+  },
+  "apply overlap": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply past-the-end": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: patch does not apply to f\n"
+    }
+  },
+  "apply patch-cut-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply patch-from-stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply remove-final-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "apply short-hunk": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply text-after-the-end": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: patch does not apply to f\n"
+    }
+  },
+  "apply trailing-text": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "apply two-files": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p names more than one file; apply one at a time\n"
+    }
+  },
+  "apply two-git-headers": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p names more than one file; apply one at a time\n"
+    }
+  },
+  "apply zero-start": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: p is not a readable unified patch\n"
+    }
+  },
+  "bconform bad-flag": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: unrecognized option '--not-a-flag'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "bconform binary-differ": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Binary files bin1 and bin2 differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform binary-identical": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform binary-quiet": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files bin1 and bin2 differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform binary-text": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1 +1 @@\n-a\u0000b\n+a\u0000c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform brief-differ": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files base and chg differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform brief-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform brief-identical": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform change-middle": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform color-never": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform context-0": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -2 +2 @@\n-b\n+B\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform context-1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform context-5": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform context-far-split": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -6,3 +6,3 @@\n x\n-y\n+Y\n z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform context-hunks-1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,8 +1,8 @@\n a\n-B\n+b\n c\n-D\n+d\n e\n f\n-G\n+g\n h\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform context-near-merge": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -5,3 +5,3 @@\n x\n-y\n+Y\n z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform default-change": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n< b\n---\n> B\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform delete-middle": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,2 @@\n a\n-b\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform empty-both": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform empty-left": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- L1\n+++ L2\n@@ -0,0 +1,3 @@\n+a\n+b\n+c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform empty-right": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- L1\n+++ L2\n@@ -1,3 +0,0 @@\n-a\n-b\n-c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform help-flags": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform identical": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform identical-default": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-all-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-all-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-all-space-many": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-group": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,3 @@\n a\n-\n+x\n b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-group-normal": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n< \n---\n> x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-many": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-merged": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,5 +1,4 @@\n a\n-x\n+y\n b\n-\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-merged-normal": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n< x\n---\n> y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-mixed": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,2 @@\n a\n-\n-b\n+c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-quiet": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-quiet-group": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files bl_group1 and bl_group2 differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-report-identical": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Files blanks2 and blanks1 are identical\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-space": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,3 @@\n a\n-\n+ \n b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-blank-space-b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-case": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,2 +1,2 @@\n A\n-X\n+Y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-case-identical": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-case-long": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,2 +1,2 @@\n A\n-X\n+Y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-case-newline": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-cluster": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-crlf-b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-crlf-w": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-blank-eof-b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-blank-eof-w": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-change": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-eof-b": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "3a4\n> d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-eof-unified-b": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,4 @@\n a\n b\n c\n+d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-eof-unified-w": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,4 @@\n a\n b\n c\n+d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-eof-w": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "3a4\n> d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-newline-b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-newline-b-normal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-newline-w": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-tabs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-trailing": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-ws-only-b": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1d0\n<  \n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform ignore-space-ws-only-w": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1d0\n<  \n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform insert-end": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,4 @@\n a\n b\n c\n+d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform insert-start": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,4 +1,3 @@\n-x\n a\n b\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform missing-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: missing-one: No such file or directory\nhdiff: missing-two: No such file or directory\n"
+    }
+  },
+  "bconform no-newline-both": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1 +1 @@\n-no newline\n\\ No newline at end of file\n+no newline!\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform no-newline-identical": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform no-newline-left": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1 +1 @@\n-no newline\n\\ No newline at end of file\n+no newline\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform no-newline-right": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1 +1 @@\n-no newline\n+no newline\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-change": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n< b\n---\n> B\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-delete-middle": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2d1\n< b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-empty-left": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "0a1,3\n> a\n> b\n> c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-empty-right": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1,3d0\n< a\n< b\n< c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-hunks": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n< B\n---\n> b\n4c4\n< D\n---\n> d\n7c7\n< G\n---\n> g\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-ignore-blank": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2,3c2\n< \n< b\n---\n> c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-ignore-case": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n< X\n---\n> Y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-ignore-space": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-insert-end": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "3a4\n> d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-insert-start": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1d0\n< x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-no-newline": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1c1\n< no newline\n\\ No newline at end of file\n---\n> no newline!\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform normal-rewrite": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1,3c1,2\n< a\n< b\n< c\n---\n> p\n> q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform one-operand": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: missing operand after 'base'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "bconform report-binary": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Files bin1 and bin1 are identical\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform report-differ": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- base\n+++ chg\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform report-identical": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Files same1 and same2 are identical\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform report-identical-quiet": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Files same1 and same2 are identical\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform rewrite": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,3 +1,2 @@\n-a\n-b\n-c\n+p\n+q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform stdin-both": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform stdin-left": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- -\n+++ base\n@@ -1,3 +1,3 @@\n a\n-B\n+b\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform stdin-right": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- base\n+++ -\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform unicode": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- a\n+++ b\n@@ -1,2 +1,2 @@\n é\n-ü\n+x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bconform version-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdiff <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary ": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Binary files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary --stat": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Binary files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary -a": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1c1\n< a\u0000b\n---\n> a\u0000c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary -e": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Binary files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary -q": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary -s": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Binary files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary -u": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Binary files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary -y": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Binary files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "binary-late-nul": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1c1\n< xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u0000\n---\n> y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "blank-lines-near-a-change": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,6 +1,5 @@\n 1\n-\n 2\n 3\n-4\n+4x\n 5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli ' b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: : No such file or directory\n"
+    }
+  },
+  "cli ''": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: missing operand after 'hdiff'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-- a b'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1c1\n< 1\n---\n> 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '--= a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: unrecognized option '--='\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--bogus a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: unrecognized option '--bogus'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--bogus=1 a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: unrecognized option '--bogus=1'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--brie a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: unrecognized option '--brie'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--brief=1 a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: option '--brief' doesn't allow an argument\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--check a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n\n"
+    }
+  },
+  "cli '--color=x a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid color 'x'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--completions bash'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: option '--completions' requires an argument\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--completions=bash'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '--help --bogus'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '--help-all'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '--label'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: option '--label' requires an argument\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--normal -u a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: conflicting output style options\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--stat --apply a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n\n"
+    }
+  },
+  "cli '--unified-flag a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n\n"
+    }
+  },
+  "cli '--unified= -L1 -L2 a b'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- 1\n+++ 2\n@@ -1 +1 @@\n-1\n+2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '--width'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: option '--width' requires an argument\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '--width=-3 a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid width '-3'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-L'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: option requires an argument -- 'L'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-U  +2 -L1 -L2 a b'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- 1\n+++ 2\n@@ -1 +1 @@\n-1\n+2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-U  -L1 -L2 a b'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- 1\n+++ 2\n@@ -1 +1 @@\n-1\n+2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-U -1 a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid context length '-1'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-U x a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid context length 'x'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-U99999999999999999999999 -L1 -L2 a b'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- 1\n+++ 2\n@@ -1 +1 @@\n-1\n+2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-V'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdiff <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-W '": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid width ''\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-W 0 a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid width '0'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-W x a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid width 'x'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-X a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid option -- 'X'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-e -n a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: conflicting output style options\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-h'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-hx'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-o x a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n\n"
+    }
+  },
+  "cli '-qh'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-u -c a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: conflicting output style options\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-u'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: missing operand after '-u'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli '-v'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hdiff <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cli '-é a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n\n"
+    }
+  },
+  "cli 'a -- -u'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: -u: No such file or directory\n"
+    }
+  },
+  "cli 'a b -W'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: option requires an argument -- 'W'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli 'a b c'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: extra operand 'c'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "cli 'a'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: missing operand after 'a'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "columns-equal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\t\t1\n2\t\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "columns-no-newline": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1\t\t1\n2\t      \\\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "columns-wide-bytes": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "漢字漢字漢字\t      |\té\nabcdefghijklm |\tabcdefghijklm\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories ": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff o/diff n/diff\n1c1\n< 1\n---\n> 2\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\nCommon subdirectories: o/sub and n/sub\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -q": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files o/diff and n/diff differ\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\nCommon subdirectories: o/sub and n/sub\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -r": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -r o/diff n/diff\n1c1\n< 1\n---\n> 2\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\ndiff -r o/sub/a n/sub/a\n1c1\n< 1\n---\n> 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -r --stat": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "o/diff -> n/diff: +1 -1 (0 unchanged)\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\no/same -> n/same: +0 -0 (1 unchanged)\no/sub/a -> n/sub/a: +1 -1 (0 unchanged)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -r -U 0 --label=it's -L a b$": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -r -U 0 '--label=it'\\''s' -L 'a b$' it's \"a b$\"\n--- it's\n+++ a b$\n@@ -1 +1 @@\n-1\n+2\nOnly in n: empty\nOnly in o: gone\nFile it's is a directory while file a b$ is a regular file\nOnly in n: new\nOnly in o: onlydir\ndiff -r -U 0 '--label=it'\\''s' -L 'a b$' it's \"a b$\"\n--- it's\n+++ a b$\n@@ -1 +1 @@\n-1\n+3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -r -u -L x -L y": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -r -u -L x -L y x y\n--- x\n+++ y\n@@ -1 +1 @@\n-1\n+2\nOnly in n: empty\nOnly in o: gone\nFile x is a directory while file y is a regular file\nOnly in n: new\nOnly in o: onlydir\ndiff -r -u -L x -L y x y\n--- x\n+++ y\n@@ -1 +1 @@\n-1\n+3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -rN": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -rN o/diff n/diff\n1c1\n< 1\n---\n> 2\ndiff -rN o/gone n/gone\n1d0\n< x\nFile o/kind is a directory while file n/kind is a regular file\ndiff -rN o/new n/new\n0a1\n> y\ndiff -rN o/onlydir/q n/onlydir/q\n1d0\n< q\ndiff -rN o/sub/a n/sub/a\n1c1\n< 1\n---\n> 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -rN -c -L x -L y": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -rN -c -L x -L y x y\n*** x\n--- y\n***************\n*** 1 ****\n! 1\n--- 1 ----\n! 2\ndiff -rN -c -L x -L y x y\n*** x\n--- y\n***************\n*** 1 ****\n- x\n--- 0 ----\nFile x is a directory while file y is a regular file\ndiff -rN -c -L x -L y x y\n*** x\n--- y\n***************\n*** 0 ****\n--- 1 ----\n+ y\ndiff -rN -c -L x -L y x y\n*** x\n--- y\n***************\n*** 1 ****\n- q\n--- 0 ----\ndiff -rN -c -L x -L y x y\n*** x\n--- y\n***************\n*** 1 ****\n! 1\n--- 1 ----\n! 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -rNq": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files o/diff and n/diff differ\nFiles o/gone and n/gone differ\nFile o/kind is a directory while file n/kind is a regular file\nFiles o/new and n/new differ\nFiles o/onlydir/q and n/onlydir/q differ\nFiles o/sub/a and n/sub/a differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -re": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -re o/diff n/diff\n1c\n2\n.\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\ndiff -re o/sub/a n/sub/a\n1c\n3\n.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -rq": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files o/diff and n/diff differ\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\nFiles o/sub/a and n/sub/a differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -rs": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -rs o/diff n/diff\n1c1\n< 1\n---\n> 2\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\nFiles o/same and n/same are identical\ndiff -rs o/sub/a n/sub/a\n1c1\n< 1\n---\n> 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories -ry -W20": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -ry -W20 o/diff n/diff\n1     |\t2\nOnly in n: empty\nOnly in o: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n: new\nOnly in o: onlydir\ndiff -ry -W20 o/same n/same\n1\t1\ndiff -ry -W20 o/sub/a n/sub/a\n1     |\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: zz: No such file or directory\n"
+    }
+  },
+  "directories missing-new-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -rN o/diff zz/diff\n1d0\n< 1\ndiff -rN o/gone zz/gone\n1d0\n< x\ndiff -rN o/onlydir/q zz/onlydir/q\n1d0\n< q\ndiff -rN o/same zz/same\n1d0\n< 1\ndiff -rN o/sub/a zz/sub/a\n1d0\n< 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories quoted-names": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -r -U1 -L x -L y x y\n--- x\n+++ y\n@@ -1 +1 @@\n-1\n+2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories quoted-paths": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -r \"o/a b\\t\\303\\251\\\"\\\\\" \"n/a b\\t\\303\\251\\\"\\\\\"\n1c1\n< 1\n---\n> 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories same": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directories trailing-slashes": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "diff -r o/diff n/diff\n1c1\n< 1\n---\n> 2\nOnly in n/: empty\nOnly in o//: gone\nFile o/kind is a directory while file n/kind is a regular file\nOnly in n/: new\nOnly in o//: onlydir\ndiff -r o/sub/a n/sub/a\n1c1\n< 1\n---\n> 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directory-and-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1c1\n< 1\n---\n> 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directory-without-the-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: o/new: No such file or directory\n"
+    }
+  },
+  "ed-dot-lines": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c\n..\n.\ns/.//\na\nx\n..\n.\ns/.//\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ed-forward-dot": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "c1\n.\n.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ed-no-newline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "2c\n3\n.\n"
+    },
+    "stderr": {
+      "text": "hdiff: old: No newline at end of file\n\nhdiff: new: No newline at end of file\n\n"
+    }
+  },
+  "ed-no-newline-equal": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: old: No newline at end of file\n\nhdiff: new: No newline at end of file\n\n"
+    }
+  },
+  "ed-only-dot": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1c\n..\n.\ns/.//\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "file-and-directory": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1c1\n< 2\n---\n> 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format --color=always": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[36m0a1\u001b[0m\n\u001b[32m> zero\u001b[0m\n\u001b[36m2c3\u001b[0m\n\u001b[31m< two\u001b[0m\n---\n\u001b[32m> 2\u001b[0m\n\u001b[36m8d8\u001b[0m\n\u001b[31m< eight\u001b[0m\n\u001b[36m10a11\u001b[0m\n\u001b[32m> eleven\u001b[0m\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format --context=0": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** old\n--- new\n***************\n*** 0 ****\n--- 1 ----\n+ zero\n***************\n*** 2 ****\n! two\n--- 3 ----\n! 2\n***************\n*** 8 ****\n- eight\n--- 8 ----\n***************\n*** 10 ****\n--- 11 ----\n+ eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format --stat": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "old -> new: +3 -2 (8 unchanged)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format --unified": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,10 +1,11 @@\n+zero\n one\n-two\n+2\n three\n four\n five\n six\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format --unified=2": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,4 +1,5 @@\n+zero\n one\n-two\n+2\n three\n four\n@@ -6,5 +7,5 @@\n six\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "0a1\n> zero\n2c3\n< two\n---\n> 2\n8d8\n< eight\n10a11\n> eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -C1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** old\n--- new\n***************\n*** 1,3 ****\n  one\n! two\n  three\n--- 1,4 ----\n+ zero\n  one\n! 2\n  three\n***************\n*** 7,10 ****\n  seven\n- eight\n  nine\n  ten\n--- 8,11 ----\n  seven\n  nine\n  ten\n+ eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -T": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "0a1\n>\tzero\n2c3\n<\ttwo\n---\n>\t2\n8d8\n<\teight\n10a11\n>\televen\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -U 1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,3 +1,4 @@\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -U0": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -0,0 +1 @@\n+zero\n@@ -2 +3 @@\n-two\n+2\n@@ -8 +8,0 @@\n-eight\n@@ -10,0 +11 @@\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -U5 -2": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,10 +1,11 @@\n+zero\n one\n-two\n+2\n three\n four\n five\n six\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -c": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** old\n--- new\n***************\n*** 1,10 ****\n  one\n! two\n  three\n  four\n  five\n  six\n  seven\n- eight\n  nine\n  ten\n--- 1,11 ----\n+ zero\n  one\n! 2\n  three\n  four\n  five\n  six\n  seven\n  nine\n  ten\n+ eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -c --color=always": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1m*** old\u001b[0m\n\u001b[1m--- new\u001b[0m\n***************\n\u001b[36m*** 1,10 ****\u001b[0m\n\u001b[31m  one\u001b[0m\n\u001b[31m! two\u001b[0m\n\u001b[31m  three\u001b[0m\n\u001b[31m  four\u001b[0m\n\u001b[31m  five\u001b[0m\n\u001b[31m  six\u001b[0m\n\u001b[31m  seven\u001b[0m\n\u001b[31m- eight\u001b[0m\n\u001b[31m  nine\u001b[0m\n\u001b[31m  ten\u001b[0m\n\u001b[36m--- 1,11 ----\u001b[0m\n\u001b[32m+ zero\u001b[0m\n\u001b[32m  one\u001b[0m\n\u001b[32m! 2\u001b[0m\n\u001b[32m  three\u001b[0m\n\u001b[32m  four\u001b[0m\n\u001b[32m  five\u001b[0m\n\u001b[32m  six\u001b[0m\n\u001b[32m  seven\u001b[0m\n\u001b[32m  nine\u001b[0m\n\u001b[32m  ten\u001b[0m\n\u001b[32m+ eleven\u001b[0m\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -c12": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** old\n--- new\n***************\n*** 1,10 ****\n  one\n! two\n  three\n  four\n  five\n  six\n  seven\n- eight\n  nine\n  ten\n--- 1,11 ----\n+ zero\n  one\n! 2\n  three\n  four\n  five\n  six\n  seven\n  nine\n  ten\n+ eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -cT": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** old\n--- new\n***************\n*** 1,10 ****\n \tone\n!\ttwo\n \tthree\n \tfour\n \tfive\n \tsix\n \tseven\n-\teight\n \tnine\n \tten\n--- 1,11 ----\n+\tzero\n \tone\n!\t2\n \tthree\n \tfour\n \tfive\n \tsix\n \tseven\n \tnine\n \tten\n+\televen\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -e": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "10a\neleven\n.\n8d\n2c\n2\n.\n0a\nzero\n.\n"
+    },
+    "stderr": {
+      "text": "hdiff: new: No newline at end of file\n\n"
+    }
+  },
+  "format -e --color=always": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "10a\neleven\n.\n8d\n2c\n2\n.\n0a\nzero\n.\n"
+    },
+    "stderr": {
+      "text": "hdiff: new: No newline at end of file\n\n"
+    }
+  },
+  "format -f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": "a0\nzero\n.\nc2\n2\n.\nd8\na10\neleven\n.\n"
+    },
+    "stderr": {
+      "text": "hdiff: new: No newline at end of file\n\n"
+    }
+  },
+  "format -n": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a0 1\nzero\nd2 1\na2 1\n2\nd8 1\na10 1\neleven"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -q": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -s": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "0a1\n> zero\n2c3\n< two\n---\n> 2\n8d8\n< eight\n10a11\n> eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -u": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,10 +1,11 @@\n+zero\n one\n-two\n+2\n three\n four\n five\n six\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -u --color=always": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[1m--- old\u001b[0m\n\u001b[1m+++ new\u001b[0m\n\u001b[36m@@ -1,10 +1,11 @@\u001b[0m\n\u001b[32m+zero\u001b[0m\n one\n\u001b[31m-two\u001b[0m\n\u001b[32m+2\u001b[0m\n three\n four\n five\n six\n seven\n\u001b[31m-eight\u001b[0m\n nine\n ten\n\u001b[32m+eleven\u001b[0m\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -u -1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,3 +1,4 @@\n+zero\n one\n-two\n+2\n three\n@@ -7,4 +8,4 @@\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -uT": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,10 +1,11 @@\n+\tzero\n\tone\n-\ttwo\n+\t2\n\tthree\n\tfour\n\tfive\n\tsix\n\tseven\n-\teight\n\tnine\n\tten\n+\televen\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -ut": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,10 +1,11 @@\n+zero\n one\n-two\n+2\n three\n four\n five\n six\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -y": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\t\t\t\t\t\t\t      >\tzero\none\t\t\t\t\t\t\t\tone\ntwo\t\t\t\t\t\t\t      |\t2\nthree\t\t\t\t\t\t\t\tthree\nfour\t\t\t\t\t\t\t\tfour\nfive\t\t\t\t\t\t\t\tfive\nsix\t\t\t\t\t\t\t\tsix\nseven\t\t\t\t\t\t\t\tseven\neight\t\t\t\t\t\t\t      <\nnine\t\t\t\t\t\t\t\tnine\nten\t\t\t\t\t\t\t\tten\n\t\t\t\t\t\t\t      >\televen"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -y --color=always": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\u001b[32m\t\t\t\t\t\t\t      >\tzero\n\u001b[0mone\t\t\t\t\t\t\t\tone\ntwo\t\t\t\t\t\t\t      |\t2\nthree\t\t\t\t\t\t\t\tthree\nfour\t\t\t\t\t\t\t\tfour\nfive\t\t\t\t\t\t\t\tfive\nsix\t\t\t\t\t\t\t\tsix\nseven\t\t\t\t\t\t\t\tseven\n\u001b[31meight\t\t\t\t\t\t\t      <\n\u001b[0mnine\t\t\t\t\t\t\t\tnine\nten\t\t\t\t\t\t\t\tten\n\u001b[32m\t\t\t\t\t\t\t      >\televen\u001b[0m"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -y --suppress-common-lines": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\t\t\t\t\t\t\t      >\tzero\ntwo\t\t\t\t\t\t\t      |\t2\neight\t\t\t\t\t\t\t      <\n\t\t\t\t\t\t\t      >\televen"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -y -W 60": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\t\t\t     >\tzero\none\t\t\t\tone\ntwo\t\t\t     |\t2\nthree\t\t\t\tthree\nfour\t\t\t\tfour\nfive\t\t\t\tfive\nsix\t\t\t\tsix\nseven\t\t\t\tseven\neight\t\t\t     <\nnine\t\t\t\tnine\nten\t\t\t\tten\n\t\t\t     >\televen"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -y -W1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ">\n \n|\n \n \n \n \n \n<\n \n \n>"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -y -W3": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": " > \n   \n | \n   \n   \n   \n   \n   \n <\n   \n   \n > "
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -y -W99999999999999": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: invalid width '99999999999999'\nhdiff: Try 'hdiff --help' for more information.\n"
+    }
+  },
+  "format -y -t": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "                                                                >  zero\none                                                                one\ntwo                                                             |  2\nthree                                                              three\nfour                                                               four\nfive                                                               five\nsix                                                                six\nseven                                                              seven\neight                                                           <\nnine                                                               nine\nten                                                                ten\n                                                                >  eleven"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "format -yW40 --left-column": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "\t\t   >\tzero\none\t\t   (\ntwo\t\t   |\t2\nthree\t\t   (\nfour\t\t   (\nfive\t\t   (\nsix\t\t   (\nseven\t\t   (\neight\t\t   <\nnine\t\t   (\nten\t\t   (\n\t\t   >\televen"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -B": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n-  lead\n-trail  \n-mid  dle\n-Case\n-no\n-\n+lead\n+trail\n+mid dle\n+case\n+n o\n \n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -Z": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n-  lead\n+lead\n trail  \n-mid  dle\n-Case\n-no\n-\n+mid dle\n+case\n+n o\n \n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -ZiB": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n-  lead\n+lead\n trail  \n-mid  dle\n+mid dle\n Case\n-no\n-\n+n o\n \n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -b": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n-  lead\n+lead\n trail  \n mid  dle\n-Case\n-no\n-\n+case\n+n o\n \n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -bB": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n-  lead\n+lead\n trail  \n mid  dle\n-Case\n-no\n-\n+case\n+n o\n \n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -i": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n-  lead\n-trail  \n-mid  dle\n+lead\n+trail\n+mid dle\n Case\n-no\n-\n+n o\n \n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -iw": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -4,5 +4,4 @@\n Case\n no\n \n-\n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -iwB": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -w": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n   lead\n trail  \n mid  dle\n-Case\n+case\n no\n \n-\n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore -wB": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,8 +1,7 @@\n   lead\n trail  \n mid  dle\n-Case\n+case\n no\n \n-\n end\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -B": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -Z": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -ZiB": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -b": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -bB": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -i": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -iw": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -iwB": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new are identical\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -w": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore brief -wB": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new differ\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore columns": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "  lead\t\t\tlead\ntrail  \t\t\ttrail\nmid  dle\t\tmid dle\nCase\t\t\tcase\nno\t\t\tn o\n\t\t      <\n\nend\t\t\tend\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ignore stat": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "old -> new: +1 -1 (7 unchanged)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-bytes": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "hex": "2d2d2d20ff0a2b2b2b200a4040202d31202b312040400a2d310a5c204e6f206e65776c696e6520617420656e64206f662066696c650a2b320a5c204e6f206e65776c696e6520617420656e64206f662066696c650a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "label-with-newline": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- \"a\\nb\\\"\"\n+++ \"c\\r\\303\\251\"\n@@ -1,10 +1,11 @@\n+zero\n one\n-two\n+2\n three\n four\n five\n six\n seven\n-eight\n nine\n ten\n+eleven\n\\ No newline at end of file\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "labels": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** only one\n--- tab\tx\n***************\n*** 1 ****\n! 1\n--- 1 ----\n! 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing-both-new-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: n1: No such file or directory\nhdiff: n2: No such file or directory\n"
+    }
+  },
+  "missing-new-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- x\n+++ y\n@@ -1 +0,0 @@\n-1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing-one-side": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: nope: No such file or directory\n"
+    }
+  },
+  "non-utf8": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "hex": "2d2d2d206f6c640a2b2b2b206e65770a4040202d31202b312040400a2dfffe0a2bff0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option cut off inside a character": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "Usage: hdiff [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Two files or directories. Use - for stdin.\n\nOptions:\n      --normal                  Normal output (default).\n  -U, --unified <N>             -u or --unified[=N]: unified patch (default 3 lines of context).\n  -C, --context <N>             -c or --context[=N]: context diff (default 3 lines).\n  -e, --ed                      Write an ed script.\n  -f, --forward-ed              Write a forward ed script.\n  -n, --rcs                     Write an RCS diff.\n  -y, --side-by-side            Show both files in columns.\n  -W, --width <N>               Use N columns (default 130).\n      --left-column             Show only the left side for common lines.\n      --suppress-common-lines   Hide common lines in side-by-side output.\n  -L, --label <TEXT>            Replace one filename and timestamp. Repeat for both sides.\n  -q, --brief                   Report only whether files differ.\n  -s, --report-identical-files  Report identical files.\n  -r, --recursive               Recurse into subdirectories.\n  -N, --new-file                Compare missing files as empty.\n      --no-dereference          Compare symbolic links themselves.\n  -a, --text                    Treat binary files as text.\n  -d, --minimal                 Find a smallest set of changes, even on difficult inputs.\n  -i, --ignore-case             Ignore ASCII case.\n  -w, --ignore-all-space        Ignore all white space.\n  -b, --ignore-space-change     Ignore changes in the amount of white space.\n  -Z, --ignore-trailing-space   Ignore trailing white space.\n  -B, --ignore-blank-lines      Ignore changes containing only blank lines.\n      --strip-trailing-cr       Remove a carriage return immediately before a newline.\n  -t, --expand-tabs             Expand tabs in output.\n  -T, --initial-tab             Make tabs line up by prepending a tab.\n      --suppress-blank-empty    Omit the prefix space on blank context lines.\n      --color <COLOR>           Use --color[=WHEN]; bare --color detects a terminal. [possible\n                                values: never, always, auto]\n      --stat                    Count visible additions, deletions and unchanged lines.\n      --apply                   Apply a unified PATCH to BASE.\n      --check                   With --apply, only check whether the patch fits; exit 0, 1, or 2.\n  -o, --output <FILE>           Write the patched file here instead of stdout.\n  -h, --help                    Print help\n  -V, --version                 Print version\n\nRun 'hdiff --help-all' to include hidden options.\n\n"
+    }
+  },
+  "path-below-a-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: a/x: Not a directory\n"
+    }
+  },
+  "rcs-no-newline": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a1 1\n3"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script large-mostly-unique -n": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d153 2\na154 2\nline 505\nline 383\nd168 40\nd234 2\na235 2\nline 185\nline 825\na300 1\nline 470\nd315 11\na325 11\nline 835\nline 781\nline 801\nline 43\nline 295\nline 853\nline 144\nline 831\nline 888\nline 585\nline 150\nd327 5\na331 27\nline 871\nline 816\nline 826\nline 560\nline 701\nline 795\nline 511\nline 355\nline 547\nline 87\nline 552\nline 566\nline 496\nline 816\nline 390\nline 205\nline 806\nline 768\nline 739\nline 239\nline 316\nline 621\nline 58\nline 693\nline 404\nline 476\nline 725\nd333 22\nd403 1\na403 1\nline 593\na572 6\nline 534\nline 328\nline 488\nline 518\nline 603\nline 206\nd593 1\nd752 6\na757 6\nline 577\nline 367\nline 412\nline 798\nline 529\nline 877\nd817 1\na817 1\nline 660\na836 40\nline 803\nline 772\nline 580\nline 341\nline 299\nline 286\nline 62\nline 636\nline 666\nline 720\nline 821\nline 847\nline 614\nline 340\nline 890\nline 620\nline 743\nline 15\nline 851\nline 154\nline 615\nline 852\nline 316\nline 598\nline 438\nline 252\nline 385\nline 396\nline 701\nline 385\nline 616\nline 789\nline 239\nline 826\nline 462\nline 290\nline 705\nline 1\nline 329\nline 269\nd882 1\na882 1\nline 474\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script large-mostly-unique -nd": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d153 2\na154 2\nline 505\nline 383\nd168 40\nd234 2\na235 2\nline 185\nline 825\na300 1\nline 470\nd315 11\na325 11\nline 835\nline 781\nline 801\nline 43\nline 295\nline 853\nline 144\nline 831\nline 888\nline 585\nline 150\nd327 5\na331 27\nline 871\nline 816\nline 826\nline 560\nline 701\nline 795\nline 511\nline 355\nline 547\nline 87\nline 552\nline 566\nline 496\nline 816\nline 390\nline 205\nline 806\nline 768\nline 739\nline 239\nline 316\nline 621\nline 58\nline 693\nline 404\nline 476\nline 725\nd333 22\nd403 1\na403 1\nline 593\na572 6\nline 534\nline 328\nline 488\nline 518\nline 603\nline 206\nd593 1\nd752 6\na757 6\nline 577\nline 367\nline 412\nline 798\nline 529\nline 877\nd817 1\na817 1\nline 660\na836 40\nline 803\nline 772\nline 580\nline 341\nline 299\nline 286\nline 62\nline 636\nline 666\nline 720\nline 821\nline 847\nline 614\nline 340\nline 890\nline 620\nline 743\nline 15\nline 851\nline 154\nline 615\nline 852\nline 316\nline 598\nline 438\nline 252\nline 385\nline 396\nline 701\nline 385\nline 616\nline 789\nline 239\nline 826\nline 462\nline 290\nline 705\nline 1\nline 329\nline 269\nd882 1\na882 1\nline 474\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script large-repetitive -n": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d4 1\na4 1\n  call3();\nd49 1\na49 5\n  call5();\n  call6();\n}\n\n  call3();\nd103 3\na105 1\n  return;\nd107 3\na110 2\n  call3();\n  call10();\nd112 4\na115 3\n\n  call5();\n  call3();\nd117 2\na118 1\n\nd121 1\na121 4\n{\n  call7();\n  call1();\n  call10();\na122 3\n}\n  return;\n  call7();\nd124 6\nd132 3\na134 1\n  call6();\na135 5\n\n  call2();\n  call4();\n\n  call2();\nd137 1\na137 8\n  call6();\n  call9();\n  call7();\n  call1();\n  call5();\n{\n  call2();\n\nd139 2\na142 2\n}\n  call8();\nd144 3\na146 1\n  call2();\nd148 2\na149 4\n  call1();\n}\n  call5();\n  call0();\nd151 4\na154 2\n  call6();\n  call6();\nd156 1\na156 1\n  call7();\nd158 2\nd161 3\na163 2\n  call8();\n  call1();\nd165 4\na168 6\n  call9();\n{\n\n  call11();\n  call6();\n  call1();\nd171 3\nd175 2\na176 1\n  call4();\nd179 1\na180 5\n  call9();\n  call11();\n  call10();\n  call1();\n  call3();\na181 1\n  call11();\nd184 1\nd186 2\na187 2\n}\n}\nd189 9\na197 1\n  call0();\nd199 1\nd202 6\nd209 4\na212 1\n  call4();\nd214 2\na215 2\n  call2();\n}\na216 4\n  call2();\n  call5();\n  call3();\n  call6();\na217 2\n  call9();\n  call0();\na218 7\n  call7();\n  call10();\n  call9();\n  call0();\n  call0();\n}\n  call10();\nd220 1\na220 1\n}\nd222 3\na224 1\n  call1();\na226 2\n  return;\n\nd228 2\na229 2\n  call11();\n  return;\nd231 4\na234 4\n  call3();\n  call2();\n  return;\n  call10();\na236 3\n  call10();\n  call6();\n  call2();\nd238 1\na238 2\n  call10();\n  call11();\nd240 1\nd242 1\na242 1\n  call2();\nd244 2\na245 1\n  call0();\nd247 4\nd252 4\na255 7\n  call8();\n  call10();\n  call6();\n{\n  call3();\n  call9();\n{\nd258 6\na263 2\n  return;\n  call0();\nd265 1\na265 1\n  call0();\nd267 6\na272 1\n  call0();\na273 1\n  call3();\na274 8\n  call8();\n  call11();\n  call1();\n  call3();\n  call1();\n  call9();\n  call8();\n  call6();\nd276 3\nd280 1\na280 1\n  call7();\nd282 3\na284 1\n{\nd286 2\nd289 6\na294 4\n  call6();\n  call10();\n  call10();\n}\na295 1\n  call6();\na296 2\n{\n  return;\nd298 1\na298 4\n  return;\n{\n  call4();\n  call4();\nd300 2\nd304 2\na305 4\n  call0();\n  call9();\n\n  call11();\nd307 1\na307 3\n  call8();\n  call0();\n  call11();\nd309 2\na310 2\n{\n  call4();\nd312 3\nd316 3\na318 1\n  call9();\nd320 1\nd322 3\na327 9\n  call3();\n{\n  call4();\n  return;\n  call10();\n}\n  call6();\n  call9();\n  call4();\nd329 1\nd331 2\na332 7\n  call3();\n  return;\n  call1();\n  call4();\n\n  call1();\n  call2();\nd335 7\na341 1\n  call2();\nd343 1\nd345 2\na347 3\n}\n  call2();\n  call11();\nd349 3\na351 10\n  call10();\n  return;\n  call9();\n  call11();\n  call8();\n  call5();\n  call2();\n  call3();\n  call6();\n  call2();\na352 1\n  call8();\nd354 1\na354 5\n\n  call0();\n}\n{\n  call0();\nd356 1\na357 1\n  call8();\na358 2\n  call5();\n  call5();\nd360 2\na361 3\n{\n  call0();\n  call8();\na362 2\n  call3();\n  call0();\na363 1\n  return;\nd365 3\na367 1\n  call0();\nd369 1\na369 1\n  call8();\nd371 3\na373 3\n}\n\n  call7();\nd376 4\na379 4\n  call3();\n  call1();\n}\n\nd381 7\nd389 1\na389 4\n  call8();\n  call1();\n  call3();\n  call1();\nd391 10\na401 4\n}\n  call2();\n  call0();\n  call9();\na402 2\n  call9();\n  call1();\na404 2\n  call5();\n\nd407 3\na409 1\n  call3();\nd411 1\na411 1\n  call11();\nd413 2\na415 4\n  call11();\n  call5();\n\n  call2();\na417 1\n  call6();\nd419 8\na426 1\n  call5();\nd438 4\nd443 8\nd452 1\na452 1\n  call2();\nd455 14\nd470 2\nd473 4\nd478 6\nd485 1\nd487 10\na497 4\n{\n  call8();\n  call7();\n  call10();\nd499 1\na499 4\n  call0();\n}\n\n  call8();\nd501 1\na501 2\n  call7();\n  call1();\nd514 2\nd590 1\na590 1\n  call8();\nd607 10\na616 1\n  call1();\nd618 1\na618 6\n  call8();\n  call1();\n  call8();\n  call7();\n  return;\n  call0();\nd620 2\na621 4\n  call2();\n\n\n  call6();\nd623 2\na624 1\n  call7();\nd626 1\nd628 1\na628 1\n  call5();\nd630 2\nd633 2\nd636 3\na639 10\n  call7();\n  call10();\n  call10();\n  call1();\n}\n}\n  call11();\n  call10();\n  call3();\n  call10();\nd641 3\nd645 2\nd674 1\na674 1\n}\na690 2\n  return;\n  call5();\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script large-repetitive -nd": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d4 1\na4 1\n  call3();\nd49 1\na49 5\n  call5();\n  call6();\n}\n\n  call3();\na102 40\n  return;\n}\n  call11();\n  call3();\n  call10();\n  call7();\n\n  call5();\n  call3();\n  return;\n\n  call2();\n  call2();\n{\n  call7();\n  call1();\n  call10();\n  call4();\n}\n  return;\n  call7();\n  call2();\n\n  call7();\n  call6();\n  call0();\n\n  call2();\n  call4();\n\n  call2();\n}\n  call6();\n  call9();\n  call7();\n  call1();\n  call5();\n{\n  call2();\n\na106 7\n  call8();\n  call11();\n  call2();\n  call11();\n  call1();\n}\n  call5();\na107 3\n  call3();\n  call6();\n  call6();\na108 24\n  call7();\n{\n  call2();\n  call8();\n  call1();\n  call3();\n  call9();\n{\n\n  call11();\n  call6();\n  call1();\n  call9();\n  return;\n{\n  call4();\n{\n  call2();\n  return;\n  call9();\n  call11();\n  call10();\n  call1();\n  call3();\nd118 1\na119 5\n  call6();\n{\n  call8();\n  call4();\n  call3();\nd152 2\na222 2\n\n  call11();\nd235 1\nd261 6\nd290 38\nd339 8\na348 3\n  call0();\n  call10();\n  return;\na349 4\n  call0();\n  call4();\n  call8();\n  call4();\nd352 1\nd354 2\na356 5\n  call11();\n  call3();\n  call1();\n}\n\na358 2\n  call8();\n  call1();\nd360 2\na361 3\n  call1();\n\n  return;\nd363 3\na365 7\n  call2();\n  call0();\n  call9();\n  call2();\n  call9();\n  call1();\n  call5();\na366 2\n  call5();\n\nd368 5\na372 1\n}\nd387 40\nd438 4\nd443 8\nd452 1\na452 1\n  call2();\nd455 14\nd470 2\nd473 4\nd478 6\nd485 1\nd487 10\na497 4\n{\n  call8();\n  call7();\n  call10();\nd499 1\na499 4\n  call0();\n}\n\n  call8();\nd501 1\na501 2\n  call7();\n  call1();\nd514 2\nd590 1\na590 1\n  call8();\nd607 10\na616 1\n  call1();\nd618 1\na618 6\n  call8();\n  call1();\n  call8();\n  call7();\n  return;\n  call0();\nd620 2\na621 4\n  call2();\n\n\n  call6();\nd623 2\na624 1\n  call7();\nd626 1\nd628 1\na628 1\n  call5();\nd630 2\nd633 2\nd636 3\na639 10\n  call7();\n  call10();\n  call10();\n  call1();\n}\n}\n  call11();\n  call10();\n  call3();\n  call10();\nd641 3\nd645 2\nd674 1\na674 1\n}\na690 2\n  return;\n  call5();\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script large-rewrite -n": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d1 1\nd7 6\nd14 6\na19 5\nline 601\nline 590\nline 520\nline 47\nline 401\na21 47\nline 44\nline 201\nline 520\nline 83\nline 460\nline 222\nline 870\nline 36\nline 292\nline 449\nline 143\nline 859\nline 196\nline 311\nline 766\nline 321\nline 597\nline 204\nline 67\nline 411\nline 25\nline 695\nline 169\nline 12\nline 368\nline 495\nline 238\nline 67\nline 488\nline 382\nline 523\nline 873\nline 760\nline 503\nline 688\nline 217\nline 636\nline 221\nline 197\nline 853\nline 481\nline 206\nline 317\nline 699\nline 49\nline 417\nline 808\na30 41\nline 351\nline 109\nline 878\nline 157\nline 372\nline 796\nline 482\nline 497\nline 84\nline 345\nline 813\nline 326\nline 487\nline 841\nline 131\nline 870\nline 111\nline 540\nline 576\nline 257\nline 520\nline 398\nline 214\nline 362\nline 257\nline 672\nline 21\nline 197\nline 727\nline 284\nline 834\nline 531\nline 447\nline 793\nline 749\nline 743\nline 393\nline 164\nline 831\nline 173\nline 861\nd33 48\na80 2\nline 353\nline 767\nd82 8\na89 20\nline 4\nline 311\nline 407\nline 862\nline 100\nline 600\nline 733\nline 15\nline 684\nline 30\nline 201\nline 179\nline 509\nline 787\nline 566\nline 580\nline 677\nline 601\nline 272\nline 892\nd91 8\na98 4\nline 544\nline 526\nline 147\nline 588\nd100 12\na111 6\nline 420\nline 616\nline 124\nline 148\nline 533\nline 174\nd113 4\na116 1\nline 559\nd118 1\na118 79\nline 3\nline 872\nline 587\nline 683\nline 241\nline 591\nline 442\nline 413\nline 695\nline 807\nline 873\nline 858\nline 135\nline 154\nline 227\nline 687\nline 870\nline 772\nline 244\nline 512\nline 127\nline 289\nline 34\nline 760\nline 56\nline 184\nline 822\nline 329\nline 758\nline 42\nline 877\nline 878\nline 137\nline 258\nline 806\nline 307\nline 866\nline 356\nline 29\nline 332\nline 391\nline 96\nline 166\nline 453\nline 166\nline 669\nline 671\nline 484\nline 780\nline 638\nline 856\nline 771\nline 768\nline 783\nline 30\nline 229\nline 664\nline 198\nline 224\nline 770\nline 333\nline 280\nline 822\nline 254\nline 349\nline 263\nline 28\nline 93\nline 707\nline 255\nline 13\nline 422\nline 550\nline 21\nline 348\nline 236\nline 557\nline 840\nline 664\nd122 60\na181 2\nline 13\nline 731\nd183 10\na192 43\nline 441\nline 732\nline 121\nline 60\nline 456\nline 604\nline 568\nline 609\nline 826\nline 33\nline 40\nline 550\nline 847\nline 478\nline 113\nline 495\nline 229\nline 301\nline 644\nline 348\nline 591\nline 627\nline 88\nline 559\nline 532\nline 360\nline 693\nline 96\nline 89\nline 747\nline 244\nline 870\nline 868\nline 15\nline 91\nline 376\nline 280\nline 309\nline 389\nline 363\nline 372\nline 756\nline 40\nd194 13\na206 13\nline 481\nline 677\nline 572\nline 868\nline 686\nline 421\nline 412\nline 88\nline 74\nline 320\nline 392\nline 789\nline 793\nd208 1\na208 29\nline 350\nline 813\nline 81\nline 523\nline 826\nline 430\nline 561\nline 417\nline 664\nline 86\nline 793\nline 706\nline 438\nline 738\nline 889\nline 521\nline 873\nline 68\nline 251\nline 358\nline 726\nline 647\nline 702\nline 384\nline 247\nline 271\nline 854\nline 147\nline 492\nd210 4\na213 1\nline 856\nd215 5\na219 41\nline 392\nline 658\nline 735\nline 581\nline 148\nline 318\nline 15\nline 588\nline 507\nline 845\nline 49\nline 812\nline 545\nline 871\nline 409\nline 208\nline 894\nline 13\nline 26\nline 324\nline 577\nline 669\nline 320\nline 31\nline 397\nline 848\nline 803\nline 231\nline 109\nline 739\nline 57\nline 425\nline 628\nline 727\nline 741\nline 854\nline 337\nline 4\nline 307\nline 500\nline 618\na220 28\nline 113\nline 899\nline 831\nline 486\nline 428\nline 420\nline 619\nline 45\nline 757\nline 179\nline 707\nline 363\nline 431\nline 85\nline 362\nline 403\nline 864\nline 477\nline 634\nline 33\nline 483\nline 269\nline 890\nline 7\nline 51\nline 101\nline 191\nline 718\na221 3\nline 417\nline 676\nline 551\nd223 2\na224 34\nline 247\nline 123\nline 699\nline 160\nline 95\nline 19\nline 159\nline 215\nline 146\nline 542\nline 92\nline 366\nline 833\nline 154\nline 371\nline 171\nline 359\nline 480\nline 708\nline 224\nline 793\nline 410\nline 571\nline 487\nline 102\nline 671\nline 328\nline 424\nline 69\nline 575\nline 807\nline 250\nline 151\nline 751\nd226 20\na245 5\nline 54\nline 665\nline 154\nline 816\nline 352\nd247 70\na316 25\nline 143\nline 790\nline 617\nline 619\nline 844\nline 521\nline 279\nline 208\nline 202\nline 224\nline 702\nline 339\nline 725\nline 68\nline 2\nline 810\nline 491\nline 113\nline 219\nline 773\nline 329\nline 32\nline 416\nline 181\nline 351\nd320 2\na321 2\nline 845\nline 871\nd325 25\na349 25\nline 246\nline 578\nline 665\nline 753\nline 656\nline 322\nline 45\nline 267\nline 116\nline 232\nline 561\nline 220\nline 246\nline 575\nline 123\nline 280\nline 426\nline 152\nline 140\nline 534\nline 138\nline 595\nline 328\nline 771\nline 58\nd351 33\na383 4\nline 239\nline 432\nline 171\nline 82\nd385 12\na396 34\nline 839\nline 463\nline 808\nline 418\nline 259\nline 583\nline 677\nline 228\nline 880\nline 154\nline 762\nline 275\nline 729\nline 417\nline 97\nline 52\nline 446\nline 839\nline 106\nline 17\nline 296\nline 404\nline 226\nline 882\nline 857\nline 259\nline 251\nline 97\nline 192\nline 543\nline 686\nline 257\nline 288\nline 501\nd398 2\na399 4\nline 567\nline 469\nline 231\nline 554\nd401 35\nd437 2\na438 47\nline 115\nline 753\nline 525\nline 580\nline 82\nline 871\nline 806\nline 754\nline 76\nline 806\nline 165\nline 609\nline 402\nline 472\nline 36\nline 34\nline 40\nline 525\nline 593\nline 99\nline 422\nline 662\nline 713\nline 135\nline 425\nline 591\nline 857\nline 361\nline 78\nline 383\nline 745\nline 679\nline 751\nline 167\nline 368\nline 173\nline 678\nline 92\nline 339\nline 5\nline 862\nline 660\nline 894\nline 856\nline 491\nline 310\nline 152\nd440 90\na529 18\nline 301\nline 567\nline 338\nline 42\nline 220\nline 633\nline 791\nline 708\nline 178\nline 787\nline 396\nline 157\nline 479\nline 18\nline 490\nline 775\nline 106\nline 777\nd531 1\na531 18\nline 98\nline 191\nline 146\nline 442\nline 537\nline 57\nline 245\nline 534\nline 174\nline 522\nline 885\nline 323\nline 217\nline 103\nline 85\nline 488\nline 271\nline 479\nd533 4\na536 64\nline 803\nline 748\nline 134\nline 76\nline 826\nline 463\nline 646\nline 325\nline 100\nline 210\nline 287\nline 678\nline 808\nline 369\nline 69\nline 122\nline 720\nline 486\nline 493\nline 263\nline 184\nline 521\nline 11\nline 642\nline 450\nline 358\nline 460\nline 888\nline 56\nline 823\nline 380\nline 544\nline 337\nline 673\nline 257\nline 73\nline 657\nline 240\nline 288\nline 30\nline 483\nline 448\nline 499\nline 118\nline 112\nline 470\nline 568\nline 728\nline 503\nline 95\nline 414\nline 120\nline 496\nline 491\nline 177\nline 236\nline 436\nline 450\nline 62\nline 121\nline 195\nline 69\nline 369\nline 454\nd538 16\nd555 42\na596 39\nline 346\nline 568\nline 58\nline 73\nline 521\nline 227\nline 495\nline 762\nline 221\nline 576\nline 489\nline 589\nline 136\nline 441\nline 464\nline 699\nline 195\nline 349\nline 630\nline 194\nline 114\nline 412\nline 169\nline 210\nline 777\nline 198\nline 78\nline 753\nline 528\nline 760\nline 201\nline 154\nline 789\nline 5\nline 653\nline 244\nline 622\nline 513\nline 710\nd598 3\na600 49\nline 747\nline 386\nline 246\nline 845\nline 203\nline 679\nline 118\nline 395\nline 844\nline 655\nline 803\nline 891\nline 601\nline 304\nline 392\nline 368\nline 710\nline 525\nline 306\nline 765\nline 607\nline 544\nline 670\nline 647\nline 118\nline 69\nline 801\nline 806\nline 821\nline 258\nline 768\nline 858\nline 867\nline 237\nline 245\nline 202\nline 601\nline 468\nline 575\nline 584\nline 606\nline 625\nline 226\nline 145\nline 857\nline 0\nline 471\nline 406\nline 343\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script large-rewrite -nd": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d1 1\nd7 6\nd14 6\na19 5\nline 601\nline 590\nline 520\nline 47\nline 401\na21 47\nline 44\nline 201\nline 520\nline 83\nline 460\nline 222\nline 870\nline 36\nline 292\nline 449\nline 143\nline 859\nline 196\nline 311\nline 766\nline 321\nline 597\nline 204\nline 67\nline 411\nline 25\nline 695\nline 169\nline 12\nline 368\nline 495\nline 238\nline 67\nline 488\nline 382\nline 523\nline 873\nline 760\nline 503\nline 688\nline 217\nline 636\nline 221\nline 197\nline 853\nline 481\nline 206\nline 317\nline 699\nline 49\nline 417\nline 808\nd31 29\na59 11\nline 351\nline 109\nline 878\nline 157\nline 372\nline 796\nline 482\nline 497\nline 84\nline 345\nline 813\nd61 9\na69 3\nline 487\nline 841\nline 131\nd71 10\na80 29\nline 111\nline 540\nline 576\nline 257\nline 520\nline 398\nline 214\nline 362\nline 257\nline 672\nline 21\nline 197\nline 727\nline 284\nline 834\nline 531\nline 447\nline 793\nline 749\nline 743\nline 393\nline 164\nline 831\nline 173\nline 861\nline 623\nline 134\nline 353\nline 767\nd82 8\na89 20\nline 4\nline 311\nline 407\nline 862\nline 100\nline 600\nline 733\nline 15\nline 684\nline 30\nline 201\nline 179\nline 509\nline 787\nline 566\nline 580\nline 677\nline 601\nline 272\nline 892\nd91 8\na98 4\nline 544\nline 526\nline 147\nline 588\nd100 12\na111 6\nline 420\nline 616\nline 124\nline 148\nline 533\nline 174\nd113 4\na116 1\nline 559\nd118 1\na118 79\nline 3\nline 872\nline 587\nline 683\nline 241\nline 591\nline 442\nline 413\nline 695\nline 807\nline 873\nline 858\nline 135\nline 154\nline 227\nline 687\nline 870\nline 772\nline 244\nline 512\nline 127\nline 289\nline 34\nline 760\nline 56\nline 184\nline 822\nline 329\nline 758\nline 42\nline 877\nline 878\nline 137\nline 258\nline 806\nline 307\nline 866\nline 356\nline 29\nline 332\nline 391\nline 96\nline 166\nline 453\nline 166\nline 669\nline 671\nline 484\nline 780\nline 638\nline 856\nline 771\nline 768\nline 783\nline 30\nline 229\nline 664\nline 198\nline 224\nline 770\nline 333\nline 280\nline 822\nline 254\nline 349\nline 263\nline 28\nline 93\nline 707\nline 255\nline 13\nline 422\nline 550\nline 21\nline 348\nline 236\nline 557\nline 840\nline 664\nd122 1\na122 29\nline 13\nline 731\nline 266\nline 441\nline 732\nline 121\nline 60\nline 456\nline 604\nline 568\nline 609\nline 826\nline 33\nline 40\nline 550\nline 847\nline 478\nline 113\nline 495\nline 229\nline 301\nline 644\nline 348\nline 591\nline 627\nline 88\nline 559\nline 532\nline 360\nd124 17\na140 60\nline 96\nline 89\nline 747\nline 244\nline 870\nline 868\nline 15\nline 91\nline 376\nline 280\nline 309\nline 389\nline 363\nline 372\nline 756\nline 40\nline 806\nline 481\nline 677\nline 572\nline 868\nline 686\nline 421\nline 412\nline 88\nline 74\nline 320\nline 392\nline 789\nline 793\nline 244\nline 350\nline 813\nline 81\nline 523\nline 826\nline 430\nline 561\nline 417\nline 664\nline 86\nline 793\nline 706\nline 438\nline 738\nline 889\nline 521\nline 873\nline 68\nline 251\nline 358\nline 726\nline 647\nline 702\nline 384\nline 247\nline 271\nline 854\nline 147\nline 492\nd142 18\na159 1\nline 856\nd161 4\na164 4\nline 392\nline 658\nline 735\nline 581\nd166 8\na173 13\nline 318\nline 15\nline 588\nline 507\nline 845\nline 49\nline 812\nline 545\nline 871\nline 409\nline 208\nline 894\nline 13\nd175 37\na211 12\nline 324\nline 577\nline 669\nline 320\nline 31\nline 397\nline 848\nline 803\nline 231\nline 109\nline 739\nline 57\nd213 7\na219 9\nline 628\nline 727\nline 741\nline 854\nline 337\nline 4\nline 307\nline 500\nline 618\na220 28\nline 113\nline 899\nline 831\nline 486\nline 428\nline 420\nline 619\nline 45\nline 757\nline 179\nline 707\nline 363\nline 431\nline 85\nline 362\nline 403\nline 864\nline 477\nline 634\nline 33\nline 483\nline 269\nline 890\nline 7\nline 51\nline 101\nline 191\nline 718\na221 3\nline 417\nline 676\nline 551\nd223 2\na224 34\nline 247\nline 123\nline 699\nline 160\nline 95\nline 19\nline 159\nline 215\nline 146\nline 542\nline 92\nline 366\nline 833\nline 154\nline 371\nline 171\nline 359\nline 480\nline 708\nline 224\nline 793\nline 410\nline 571\nline 487\nline 102\nline 671\nline 328\nline 424\nline 69\nline 575\nline 807\nline 250\nline 151\nline 751\nd226 20\na245 5\nline 54\nline 665\nline 154\nline 816\nline 352\nd247 70\na316 25\nline 143\nline 790\nline 617\nline 619\nline 844\nline 521\nline 279\nline 208\nline 202\nline 224\nline 702\nline 339\nline 725\nline 68\nline 2\nline 810\nline 491\nline 113\nline 219\nline 773\nline 329\nline 32\nline 416\nline 181\nline 351\nd320 2\na321 2\nline 845\nline 871\nd325 37\na361 7\nline 246\nline 578\nline 665\nline 753\nline 656\nline 322\nline 45\nd363 34\na396 1\nline 116\nd398 24\na421 2\nline 561\nline 220\nd423 7\na429 9\nline 575\nline 123\nline 280\nline 426\nline 152\nline 140\nline 534\nline 138\nline 595\nd431 12\na442 4\nline 771\nline 58\nline 171\nline 239\nd444 5\na448 32\nline 171\nline 82\nline 599\nline 839\nline 463\nline 808\nline 418\nline 259\nline 583\nline 677\nline 228\nline 880\nline 154\nline 762\nline 275\nline 729\nline 417\nline 97\nline 52\nline 446\nline 839\nline 106\nline 17\nline 296\nline 404\nline 226\nline 882\nline 857\nline 259\nline 251\nline 97\nline 192\nd450 2\na451 10\nline 686\nline 257\nline 288\nline 501\nline 232\nline 567\nline 469\nline 231\nline 554\nline 586\nd453 26\na478 14\nline 115\nline 753\nline 525\nline 580\nline 82\nline 871\nline 806\nline 754\nline 76\nline 806\nline 165\nline 609\nline 402\nline 472\nd480 8\na487 1\nline 34\nd489 22\na510 8\nline 525\nline 593\nline 99\nline 422\nline 662\nline 713\nline 135\nline 425\nd512 18\na529 40\nline 857\nline 361\nline 78\nline 383\nline 745\nline 679\nline 751\nline 167\nline 368\nline 173\nline 678\nline 92\nline 339\nline 5\nline 862\nline 660\nline 894\nline 856\nline 491\nline 310\nline 152\nline 696\nline 301\nline 567\nline 338\nline 42\nline 220\nline 633\nline 791\nline 708\nline 178\nline 787\nline 396\nline 157\nline 479\nline 18\nline 490\nline 775\nline 106\nline 777\nd531 1\na531 18\nline 98\nline 191\nline 146\nline 442\nline 537\nline 57\nline 245\nline 534\nline 174\nline 522\nline 885\nline 323\nline 217\nline 103\nline 85\nline 488\nline 271\nline 479\nd533 40\na572 24\nline 803\nline 748\nline 134\nline 76\nline 826\nline 463\nline 646\nline 325\nline 100\nline 210\nline 287\nline 678\nline 808\nline 369\nline 69\nline 122\nline 720\nline 486\nline 493\nline 263\nline 184\nline 521\nline 11\nline 642\na573 8\nline 358\nline 460\nline 888\nline 56\nline 823\nline 380\nline 544\nline 337\nd575 4\na578 23\nline 257\nline 73\nline 657\nline 240\nline 288\nline 30\nline 483\nline 448\nline 499\nline 118\nline 112\nline 470\nline 568\nline 728\nline 503\nline 95\nline 414\nline 120\nline 496\nline 491\nline 177\nline 236\nline 436\nd580 1\na580 35\nline 62\nline 121\nline 195\nline 69\nline 369\nline 454\nline 480\nline 244\nline 346\nline 568\nline 58\nline 73\nline 521\nline 227\nline 495\nline 762\nline 221\nline 576\nline 489\nline 589\nline 136\nline 441\nline 464\nline 699\nline 195\nline 349\nline 630\nline 194\nline 114\nline 412\nline 169\nline 210\nline 777\nline 198\nline 78\nd582 15\na596 11\nline 528\nline 760\nline 201\nline 154\nline 789\nline 5\nline 653\nline 244\nline 622\nline 513\nline 710\nd598 3\na600 49\nline 747\nline 386\nline 246\nline 845\nline 203\nline 679\nline 118\nline 395\nline 844\nline 655\nline 803\nline 891\nline 601\nline 304\nline 392\nline 368\nline 710\nline 525\nline 306\nline 765\nline 607\nline 544\nline 670\nline 647\nline 118\nline 69\nline 801\nline 806\nline 821\nline 258\nline 768\nline 858\nline 867\nline 237\nline 245\nline 202\nline 601\nline 468\nline 575\nline 584\nline 606\nline 625\nline 226\nline 145\nline 857\nline 0\nline 471\nline 406\nline 343\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script moved-block": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d101 200\na600 200\nu100\nu101\nu102\nu103\nu104\nu105\nu106\nu107\nu108\nu109\nu110\nu111\nu112\nu113\nu114\nu115\nu116\nu117\nu118\nu119\nu120\nu121\nu122\nu123\nu124\nu125\nu126\nu127\nu128\nu129\nu130\nu131\nu132\nu133\nu134\nu135\nu136\nu137\nu138\nu139\nu140\nu141\nu142\nu143\nu144\nu145\nu146\nu147\nu148\nu149\nu150\nu151\nu152\nu153\nu154\nu155\nu156\nu157\nu158\nu159\nu160\nu161\nu162\nu163\nu164\nu165\nu166\nu167\nu168\nu169\nu170\nu171\nu172\nu173\nu174\nu175\nu176\nu177\nu178\nu179\nu180\nu181\nu182\nu183\nu184\nu185\nu186\nu187\nu188\nu189\nu190\nu191\nu192\nu193\nu194\nu195\nu196\nu197\nu198\nu199\nu200\nu201\nu202\nu203\nu204\nu205\nu206\nu207\nu208\nu209\nu210\nu211\nu212\nu213\nu214\nu215\nu216\nu217\nu218\nu219\nu220\nu221\nu222\nu223\nu224\nu225\nu226\nu227\nu228\nu229\nu230\nu231\nu232\nu233\nu234\nu235\nu236\nu237\nu238\nu239\nu240\nu241\nu242\nu243\nu244\nu245\nu246\nu247\nu248\nu249\nu250\nu251\nu252\nu253\nu254\nu255\nu256\nu257\nu258\nu259\nu260\nu261\nu262\nu263\nu264\nu265\nu266\nu267\nu268\nu269\nu270\nu271\nu272\nu273\nu274\nu275\nu276\nu277\nu278\nu279\nu280\nu281\nu282\nu283\nu284\nu285\nu286\nu287\nu288\nu289\nu290\nu291\nu292\nu293\nu294\nu295\nu296\nu297\nu298\nu299\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script small-repetitive -n": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d3 4\nd8 8\na15 2\n  call11();\n  call10();\nd17 20\nd38 1\na38 1\n  call4();\na39 2\n  call0();\n}\nd41 7\nd49 6\na54 1\n  call4();\nd56 5\na60 1\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "script small-repetitive -nd": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d3 4\nd8 8\na15 2\n  call11();\n  call10();\nd17 20\nd38 1\na38 1\n  call4();\na39 2\n  call0();\n}\nd41 7\nd49 6\na54 1\n  call4();\nd56 5\na60 1\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slide-aligns": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,4 +1,5 @@\n x\n x\n-y\n+x\n+z\n q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slide-to-last": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -4,2 +4,5 @@\n {\n+  c\n+}\n+{\n   b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-and-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: cannot compare '-' to a directory\n"
+    }
+  },
+  "stdin-both-columns": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\ta\nb\tb"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-both-stat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "- -> -: +0 -0 (2 unchanged)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-brief": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-new-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strip-cr": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,3 +1,3 @@\n x\n-y\n-\r\n\\ No newline at end of file\n+z\n+\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strip-cr-equal": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Files old and new are identical\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -c --suppress-blank-empty": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** old\n--- new\n***************\n*** 1,5 ****\n  a\tb\n! \tc\n\n! x\ry\tz\n! q\n--- 1,5 ----\n  a\tb\n! \tC\n\n! x\ry\tZ\n! qq\b\t.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -t": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n<         c\n---\n>         C\n4,5c4,5\n< x\r< y       z\n< q\n---\n> x\r> y       Z\n> qq\b       .\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -tT": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "2c2\n<\t        c\n---\n>\t        C\n4,5c4,5\n<\tx\r<\ty       z\n<\tq\n---\n>\tx\r>\ty       Z\n>\tqq\b       .\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -tc": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "*** old\n--- new\n***************\n*** 1,5 ****\n  a       b\n!         c\n  \n! x\r! y       z\n! q\n--- 1,5 ----\n  a       b\n!         C\n  \n! x\r! y       Z\n! qq\b       .\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -tn": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "d2 1\na2 1\n        C\nd4 2\na5 2\nx\ry       Z\nqq\b       .\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -tu": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,5 +1,5 @@\n a       b\n-        c\n+        C\n \n-x\ry       z\n-q\n+x\ry       Z\n+qq\b       .\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -ty": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a       b                                                          a       b\n        c                                                       |          C\n\nx\ry       z                                                       |  x\r                                                                   y       Z\nq                                                               |  qq\b       .\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -u --suppress-blank-empty": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "--- old\n+++ new\n@@ -1,5 +1,5 @@\n a\tb\n-\tc\n+\tC\n\n-x\ry\tz\n-q\n+x\ry\tZ\n+qq\b\t.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs -y": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "a\tb\t\t\t\t\t\t\ta\tb\n\tc\t\t\t\t\t\t      |\t\tC\n\nx\ry\tz\t\t\t\t\t\t      |\tx\r\t\t\t\t\t\t\t\ty\tZ\nq\t\t\t\t\t\t\t      |\tqq\b\t.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "too-many-labels": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hdiff: too many file label options\n"
+    }
+  }
+}
