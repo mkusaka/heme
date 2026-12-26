@@ -1,0 +1,608 @@
+# Measured values are not reproducible, so runs that succeed are fed recorded samples through
+# --ingest-jsonl and printed with -q, which leaves out the host description.
+# JSON, Markdown and live runs are covered by crates/heme-bench/tests.
+
+[[case]]
+name = "help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "help-wins-over-later-error"
+args = ["--help", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "error-before-help"
+args = ["--bogus", "--help"]
+
+[[case]]
+name = "help-with-value"
+args = ["--help=x"]
+rename_stdout = true
+
+[[case]]
+name = "cluster-with-unknown-after-help"
+args = ["-hz"]
+
+[[case]]
+name = "completions-unknown-shell"
+args = ["--completions", "tcsh"]
+
+[[case]]
+name = "completions-missing-shell"
+args = ["--completions"]
+
+[[case]]
+name = "unknown-option"
+args = ["--bogus"]
+
+[[case]]
+name = "unknown-option-suggestion"
+args = ["--runz", "3", "a"]
+
+[[case]]
+name = "unknown-negation-suggestion"
+args = ["--no-verfy", "a"]
+
+[[case]]
+name = "unknown-short"
+args = ["-x", "a"]
+
+[[case]]
+name = "missing-value"
+args = ["--runs"]
+
+[[case]]
+name = "runs-not-a-number"
+args = ["--runs", "x", "a"]
+
+[[case]]
+name = "runs-overflow"
+args = ["--runs", "99999999999999999999", "a"]
+
+[[case]]
+name = "runs-zero"
+args = ["-r0", "a"]
+
+[[case]]
+name = "toggle-bad-value"
+args = ["--hw=x", "a"]
+
+[[case]]
+name = "negation-with-value"
+args = ["--no-verify=1", "a"]
+
+[[case]]
+name = "no-commands"
+args = ["-q"]
+
+[[case]]
+name = "runs-with-min-time"
+args = ["-r3", "--min-time", "1", "a"]
+
+[[case]]
+name = "runs-below-min-runs"
+args = ["-r3", "-m5", "a"]
+
+[[case]]
+name = "max-below-min"
+args = ["--max-runs", "2", "-m5", "a"]
+
+[[case]]
+name = "runs-above-max"
+args = ["-r9", "--max-runs", "2", "a"]
+
+[[case]]
+name = "schedule-too-large"
+args = ["-r1000001", "a"]
+
+[[case]]
+name = "max-schedule-too-large"
+args = ["--max-runs", "500001", "a", "b"]
+
+[[case]]
+name = "min-time-nan"
+args = ["--min-time", "nan", "a"]
+
+[[case]]
+name = "min-time-negative"
+args = ["--min-time", "-1", "a"]
+
+[[case]]
+name = "sequential-with-min-time"
+args = ["-o", "seq", "--min-time", "1", "a"]
+
+[[case]]
+name = "bad-order"
+args = ["-o", "x", "a"]
+
+[[case]]
+name = "bad-output"
+args = ["--output", "x", "a"]
+
+[[case]]
+name = "empty-shell"
+args = ["-S", "", "a"]
+
+[[case]]
+name = "bad-env"
+args = ["-e", "A", "a"]
+
+[[case]]
+name = "too-many-names"
+args = ["-n", "a", "-n", "b", "c"]
+
+[[case]]
+name = "empty-bin"
+args = ["--bin", "", "a"]
+
+[[case]]
+name = "missing-bin"
+args = ["--bin", "nope", "a"]
+
+[[case]]
+name = "bin-is-directory"
+args = ["--bin", "/", "a"]
+
+[[case]]
+name = "too-many-bins"
+args = ["--bin", "a", "--bin", "b", "c"]
+
+[[case]]
+name = "gate-without-compare"
+args = ["--fail-on-regression", "1", "a"]
+
+[[case]]
+name = "negative-gate"
+args = ["--fail-on-regression", "-1", "--compare", "x", "a"]
+
+[[case]]
+name = "missing-baseline"
+args = ["--compare", "nope", "a"]
+
+[[case]]
+name = "max-load-infinite"
+args = ["--max-load", "inf", "a"]
+
+[[case]]
+name = "pin-too-large"
+args = ["--pin", "1024", "a"]
+
+[[case]]
+name = "bytes-zero"
+args = ["--bytes", "0", "a"]
+
+[[case]]
+name = "bad-tier"
+args = ["--tier", "x", "a"]
+
+[[case]]
+name = "blank-cpu-target"
+args = ["--cpu-target", " ", "a"]
+
+[[case]]
+name = "blank-caveat"
+args = ["--caveat", "", "a"]
+
+[[case]]
+name = "hook-count"
+args = ["-p", "a", "-p", "b", "c", "d", "e"]
+
+[[case]]
+name = "hook-bad-quoting"
+args = ["-p", "'", "c"]
+
+[[case]]
+name = "ingest-with-commands"
+args = ["--ingest-jsonl", "f", "a"]
+
+[[case]]
+name = "ingest-empty-path"
+args = ["--ingest-jsonl", ""]
+
+[[case]]
+name = "ingest-missing-file"
+args = ["--ingest-jsonl", "nope"]
+
+[[case]]
+name = "bad-verify-hash"
+args = ["--verify-hash", "md5", "a"]
+
+[[case]]
+name = "unterminated-quote"
+args = ["a \""]
+
+[[case]]
+name = "trailing-backslash"
+args = ["a \\"]
+
+[[case]]
+name = "empty-command"
+args = [""]
+
+[[case]]
+name = "empty-json-path"
+args = ["--json", "", "a"]
+
+[[case]]
+name = "missing-stdin-file"
+args = ["--stdin", "nope", "a"]
+
+[[case]]
+name = "stdin-is-directory"
+args = ["--stdin", "/", "a"]
+
+[[case]]
+name = "missing-cwd"
+args = ["--cwd", "nope", "a"]
+
+[[case]]
+name = "bad-color"
+args = ["--color", "x", "a"]
+
+[[case]]
+name = "command-not-found"
+args = ["nosuchcmd"]
+
+[[case]]
+name = "command-not-found-with-operator"
+args = ["nosuch|cmd"]
+
+[[case]]
+name = "not-executable"
+args = ["-r1", "-w0", "/etc/hosts"]
+
+[[case]]
+name = "baseline-fails"
+args = ["-q", "false", "true"]
+
+[[case]]
+name = "command-fails-in-warmup"
+args = ["-S", "sh", "-r1", "-w1", "exit 3"]
+
+[[case]]
+name = "command-fails-in-run"
+args = ["-S", "sh", "-r1", "-w0", "exit 3"]
+
+[[case]]
+name = "command-killed"
+args = ["-S", "sh", "-r1", "-w0", "kill -9 $$"]
+
+[[case]]
+name = "prepare-fails"
+args = ["-r1", "-w0", "-p", "false", "true"]
+
+[[case]]
+name = "prepare-exit-code"
+args = ["-r1", "-w0", "-p", "exit 4", "true"]
+
+[[case]]
+name = "cleanup-fails"
+args = ["-r1", "-w0", "-c", "false", "true"]
+
+[[case]]
+name = "primary-error-wins-over-cleanup"
+args = ["-r1", "-w0", "-c", "false", "false"]
+
+[[case]]
+name = "forbid-avx512-unresolved"
+args = ["--forbid-avx512", "-r1", "-w0", "-S", "sh", "echo hi"]
+
+[[case]]
+name = "json-path-not-writable"
+args = ["-q", "-r1", "-w0", "--json", "/dev/null/x", "true"]
+
+[[case]]
+name = "dash-dash-operand"
+args = ["--", "-r"]
+
+[[case]]
+name = "forbid-avx512-script"
+args = ["--forbid-avx512", "-r1", "-w0", "--bin", "s.sh", "true"]
+files = { "s.sh" = "#!/bin/sh\n" }
+
+[[case]]
+name = "completions-bash"
+args = ["--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "ingest-faster"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19764231, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9885183, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 20133893, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9770608, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19971323, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9774392, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 20220194, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10020289, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 20271263, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9949581, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 20079638, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9971412, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19852334, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10014532, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19748558, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9964533, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 20139319, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10005752, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19917942, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10218947, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 20011634, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9941316, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 20031913, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9947719, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n" }
+
+[[case]]
+name = "ingest-slower"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"a\", \"wall_ns\": 998074}\n{\"name\": \"b\", \"wall_ns\": 2994746}\n{\"name\": \"a\", \"wall_ns\": 1010126}\n{\"name\": \"b\", \"wall_ns\": 3000338}\n{\"name\": \"a\", \"wall_ns\": 1000877}\n{\"name\": \"b\", \"wall_ns\": 3010113}\n{\"name\": \"a\", \"wall_ns\": 1010084}\n{\"name\": \"b\", \"wall_ns\": 2996644}\n{\"name\": \"a\", \"wall_ns\": 996880}\n{\"name\": \"b\", \"wall_ns\": 3037119}\n{\"name\": \"a\", \"wall_ns\": 992701}\n{\"name\": \"b\", \"wall_ns\": 2994492}\n{\"name\": \"a\", \"wall_ns\": 1003334}\n{\"name\": \"b\", \"wall_ns\": 3034254}\n{\"name\": \"a\", \"wall_ns\": 995250}\n{\"name\": \"b\", \"wall_ns\": 2963583}\n{\"name\": \"a\", \"wall_ns\": 1003308}\n{\"name\": \"b\", \"wall_ns\": 2992175}\n" }
+
+[[case]]
+name = "ingest-overlapping"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"a\", \"wall_ns\": 992250}\n{\"name\": \"b\", \"wall_ns\": 1010235}\n{\"name\": \"a\", \"wall_ns\": 1004473}\n{\"name\": \"b\", \"wall_ns\": 1006825}\n{\"name\": \"a\", \"wall_ns\": 991377}\n{\"name\": \"b\", \"wall_ns\": 1026811}\n{\"name\": \"a\", \"wall_ns\": 1030099}\n{\"name\": \"b\", \"wall_ns\": 1001640}\n{\"name\": \"a\", \"wall_ns\": 990961}\n{\"name\": \"b\", \"wall_ns\": 1015681}\n{\"name\": \"a\", \"wall_ns\": 1009555}\n{\"name\": \"b\", \"wall_ns\": 980171}\n{\"name\": \"a\", \"wall_ns\": 990795}\n{\"name\": \"b\", \"wall_ns\": 1022004}\n{\"name\": \"a\", \"wall_ns\": 998074}\n{\"name\": \"b\", \"wall_ns\": 994417}\n{\"name\": \"a\", \"wall_ns\": 1004249}\n{\"name\": \"b\", \"wall_ns\": 1000329}\n{\"name\": \"a\", \"wall_ns\": 999950}\n{\"name\": \"b\", \"wall_ns\": 962349}\n{\"name\": \"a\", \"wall_ns\": 1034986}\n{\"name\": \"b\", \"wall_ns\": 1004992}\n" }
+
+[[case]]
+name = "ingest-below-threshold"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1010000}\n{\"name\": \"b\", \"wall_ns\": 1000000}\n" }
+
+[[case]]
+name = "ingest-noisy"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"a\", \"wall_ns\": 1115899}\n{\"name\": \"b\", \"wall_ns\": 620946}\n{\"name\": \"a\", \"wall_ns\": 1470179}\n{\"name\": \"b\", \"wall_ns\": 1110170}\n{\"name\": \"a\", \"wall_ns\": 1153417}\n{\"name\": \"b\", \"wall_ns\": 1098964}\n{\"name\": \"a\", \"wall_ns\": 656758}\n{\"name\": \"b\", \"wall_ns\": 713027}\n{\"name\": \"a\", \"wall_ns\": 756682}\n{\"name\": \"b\", \"wall_ns\": 1383622}\n{\"name\": \"a\", \"wall_ns\": 833800}\n{\"name\": \"b\", \"wall_ns\": 951551}\n{\"name\": \"a\", \"wall_ns\": 949053}\n{\"name\": \"b\", \"wall_ns\": 1114170}\n{\"name\": \"a\", \"wall_ns\": 1100123}\n{\"name\": \"b\", \"wall_ns\": 1053574}\n{\"name\": \"a\", \"wall_ns\": 747675}\n{\"name\": \"b\", \"wall_ns\": 372232}\n{\"name\": \"a\", \"wall_ns\": 1033297}\n{\"name\": \"b\", \"wall_ns\": 1053599}\n{\"name\": \"a\", \"wall_ns\": 1246129}\n{\"name\": \"b\", \"wall_ns\": 979382}\n{\"name\": \"a\", \"wall_ns\": 877773}\n{\"name\": \"b\", \"wall_ns\": 1082071}\n{\"name\": \"a\", \"wall_ns\": 689131}\n{\"name\": \"b\", \"wall_ns\": 791690}\n{\"name\": \"a\", \"wall_ns\": 798735}\n{\"name\": \"b\", \"wall_ns\": 1057561}\n{\"name\": \"a\", \"wall_ns\": 1418224}\n{\"name\": \"b\", \"wall_ns\": 1152672}\n" }
+
+[[case]]
+name = "ingest-bimodal"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"a\", \"wall_ns\": 1000000}\n{\"name\": \"b\", \"wall_ns\": 800000}\n{\"name\": \"b\", \"wall_ns\": 801000}\n{\"name\": \"b\", \"wall_ns\": 802000}\n{\"name\": \"b\", \"wall_ns\": 803000}\n{\"name\": \"b\", \"wall_ns\": 1200000}\n{\"name\": \"b\", \"wall_ns\": 1201000}\n{\"name\": \"b\", \"wall_ns\": 1202000}\n{\"name\": \"b\", \"wall_ns\": 1203000}\n" }
+
+[[case]]
+name = "ingest-too-few-pairs"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20167402}\n{\"name\": \"fast\", \"wall_ns\": 10066309}\n{\"name\": \"base\", \"wall_ns\": 20228373}\n{\"name\": \"fast\", \"wall_ns\": 10155607}\n{\"name\": \"base\", \"wall_ns\": 19938941}\n{\"name\": \"fast\", \"wall_ns\": 10105545}\n" }
+
+[[case]]
+name = "ingest-single-sample"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20391122}\n{\"name\": \"fast\", \"wall_ns\": 9999139}\n" }
+
+[[case]]
+name = "ingest-zero-duration"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":0}\n{\"name\":\"b\",\"wall_ns\":5}\n" }
+
+[[case]]
+name = "ingest-large-durations"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"a\", \"wall_ns\": 4043475607447789568}\n{\"name\": \"a\", \"wall_ns\": 3993395998880482816}\n{\"name\": \"a\", \"wall_ns\": 3935495048414568448}\n{\"name\": \"a\", \"wall_ns\": 4004807991607894016}\n{\"name\": \"a\", \"wall_ns\": 3967112196429911040}\n" }
+
+[[case]]
+name = "ingest-three-commands"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\": \"a\", \"wall_ns\": 501088969, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 396294980, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 603839011, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 478627811, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 416673191, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 616317761, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 496491819, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 392727426, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 600046441, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 506755271, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 403388675, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 604820142, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 480304082, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 390955239, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 616124376, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 502399676, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 387828794, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 589578088, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 485519167, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 391832151, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 614176081, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 497778531, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 409052700, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 602275691, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 484794386, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 394748975, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 627859707, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"a\", \"wall_ns\": 492230085, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"b\", \"wall_ns\": 391479212, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"c\", \"wall_ns\": 615061391, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n" }
+
+[[case]]
+name = "ingest-wide-names"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"日本語\", \"wall_ns\": 10009148}\n{\"name\": \"é|`x\", \"wall_ns\": 19998701}\n{\"name\": \"日本語\", \"wall_ns\": 10149240}\n{\"name\": \"é|`x\", \"wall_ns\": 19641539}\n{\"name\": \"日本語\", \"wall_ns\": 10042506}\n{\"name\": \"é|`x\", \"wall_ns\": 19785232}\n{\"name\": \"日本語\", \"wall_ns\": 9857096}\n{\"name\": \"é|`x\", \"wall_ns\": 19834134}\n{\"name\": \"日本語\", \"wall_ns\": 10117397}\n{\"name\": \"é|`x\", \"wall_ns\": 19971317}\n{\"name\": \"日本語\", \"wall_ns\": 9812859}\n{\"name\": \"é|`x\", \"wall_ns\": 19773740}\n{\"name\": \"日本語\", \"wall_ns\": 10155616}\n{\"name\": \"é|`x\", \"wall_ns\": 20208933}\n" }
+
+[[case]]
+name = "ingest-digest-differs"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19777259, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10247601, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19925142, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9878026, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19972075, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10095686, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 20329105, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10105195, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19912670, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9942618, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19702380, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9992439, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n" }
+
+[[case]]
+name = "ingest-sha256"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--verify-hash", "sha256"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19878123, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10025012, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19741043, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9947115, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19819720, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9876955, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19757785, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9895831, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 19758025, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10058168, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 20020396, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9864897, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n" }
+
+[[case]]
+name = "ingest-missing-digests"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20104889}\n{\"name\": \"fast\", \"wall_ns\": 10029422}\n{\"name\": \"base\", \"wall_ns\": 20298656}\n{\"name\": \"fast\", \"wall_ns\": 9980096}\n{\"name\": \"base\", \"wall_ns\": 19957145}\n{\"name\": \"fast\", \"wall_ns\": 9929514}\n{\"name\": \"base\", \"wall_ns\": 20025438}\n{\"name\": \"fast\", \"wall_ns\": 10050471}\n{\"name\": \"base\", \"wall_ns\": 20035728}\n{\"name\": \"fast\", \"wall_ns\": 9974005}\n{\"name\": \"base\", \"wall_ns\": 20115431}\n{\"name\": \"fast\", \"wall_ns\": 10009388}\n" }
+
+[[case]]
+name = "ingest-exit-differs"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "-i"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20050518, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 0}\n{\"name\": \"fast\", \"wall_ns\": 9904483, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 1}\n{\"name\": \"base\", \"wall_ns\": 20042284, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 0}\n{\"name\": \"fast\", \"wall_ns\": 9898051, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 1}\n{\"name\": \"base\", \"wall_ns\": 19827413, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 0}\n{\"name\": \"fast\", \"wall_ns\": 10016485, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 1}\n{\"name\": \"base\", \"wall_ns\": 20430937, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 0}\n{\"name\": \"fast\", \"wall_ns\": 10101962, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 1}\n{\"name\": \"base\", \"wall_ns\": 20000846, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 0}\n{\"name\": \"fast\", \"wall_ns\": 9981683, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 1}\n{\"name\": \"base\", \"wall_ns\": 20202174, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 0}\n{\"name\": \"fast\", \"wall_ns\": 10141474, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"exit_code\": 1}\n" }
+
+[[case]]
+name = "ingest-nonzero-exit"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20249687, \"exit_code\": 3}\n{\"name\": \"fast\", \"wall_ns\": 9980970, \"exit_code\": 3}\n{\"name\": \"base\", \"wall_ns\": 20038598, \"exit_code\": 3}\n{\"name\": \"fast\", \"wall_ns\": 9966252, \"exit_code\": 3}\n{\"name\": \"base\", \"wall_ns\": 19941568, \"exit_code\": 3}\n{\"name\": \"fast\", \"wall_ns\": 9912594, \"exit_code\": 3}\n{\"name\": \"base\", \"wall_ns\": 19948949, \"exit_code\": 3}\n{\"name\": \"fast\", \"wall_ns\": 9779786, \"exit_code\": 3}\n{\"name\": \"base\", \"wall_ns\": 19754633, \"exit_code\": 3}\n{\"name\": \"fast\", \"wall_ns\": 10043500, \"exit_code\": 3}\n{\"name\": \"base\", \"wall_ns\": 19810566, \"exit_code\": 3}\n{\"name\": \"fast\", \"wall_ns\": 10055280, \"exit_code\": 3}\n" }
+
+[[case]]
+name = "ingest-inconsistent-digest"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19735386, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"fast\", \"wall_ns\": 9962239, \"digest\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}\n{\"name\": \"base\", \"wall_ns\": 20080988, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9893880, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19853926, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10252946, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19860621, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 9927822, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19882688, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10003414, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"base\", \"wall_ns\": 19994596, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n{\"name\": \"fast\", \"wall_ns\": 10100597, \"digest\": \"abababababababababababababababababababababababababababababababab\"}\n" }
+
+[[case]]
+name = "ingest-stdout-bytes-differ"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20162057, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 5}\n{\"name\": \"fast\", \"wall_ns\": 9958729, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 6}\n{\"name\": \"base\", \"wall_ns\": 19927075, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 5}\n{\"name\": \"fast\", \"wall_ns\": 9855265, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 6}\n{\"name\": \"base\", \"wall_ns\": 19693850, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 5}\n{\"name\": \"fast\", \"wall_ns\": 9924428, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 6}\n{\"name\": \"base\", \"wall_ns\": 20149539, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 5}\n{\"name\": \"fast\", \"wall_ns\": 10012298, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 6}\n{\"name\": \"base\", \"wall_ns\": 20164203, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 5}\n{\"name\": \"fast\", \"wall_ns\": 10096282, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 6}\n{\"name\": \"base\", \"wall_ns\": 19966335, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 5}\n{\"name\": \"fast\", \"wall_ns\": 10214814, \"digest\": \"abababababababababababababababababababababababababababababababab\", \"stdout_bytes\": 6}\n" }
+
+[[case]]
+name = "ingest-throughput-and-size"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19892961, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 9936064, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n{\"name\": \"base\", \"wall_ns\": 19912144, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 10116278, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n{\"name\": \"base\", \"wall_ns\": 19972075, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 9924389, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n{\"name\": \"base\", \"wall_ns\": 20088801, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 10115776, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n{\"name\": \"base\", \"wall_ns\": 19977049, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 9974189, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n{\"name\": \"base\", \"wall_ns\": 20221764, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 10100501, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n{\"name\": \"base\", \"wall_ns\": 20193287, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 9921908, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n{\"name\": \"base\", \"wall_ns\": 20057934, \"bytes\": 10000000, \"coded_bytes\": 4000000}\n{\"name\": \"fast\", \"wall_ns\": 10037059, \"bytes\": 10000000, \"coded_bytes\": 4100000}\n" }
+
+[[case]]
+name = "ingest-throughput-override"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--bytes", "5000000", "--coded-bytes", "77"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19632884, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 10122904, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"base\", \"wall_ns\": 20020438, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 9965159, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"base\", \"wall_ns\": 20462737, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 10014952, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"base\", \"wall_ns\": 19852831, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 9993568, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"base\", \"wall_ns\": 20115264, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 10083100, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"base\", \"wall_ns\": 19988311, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 9911692, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"base\", \"wall_ns\": 19857522, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 9916508, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"base\", \"wall_ns\": 19785071, \"bytes\": 10000000, \"coded_bytes\": 10}\n{\"name\": \"fast\", \"wall_ns\": 9997943, \"bytes\": 10000000, \"coded_bytes\": 10}\n" }
+
+[[case]]
+name = "ingest-hardware-counters"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19899778, \"hw_time_running\": 1000, \"instructions\": 12345678, \"cycles\": 9000000, \"branch_misses\": 700, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 10005522, \"hw_time_running\": 1000, \"instructions\": 12345678, \"cycles\": 9000000, \"branch_misses\": 700, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 19831207, \"hw_time_running\": 1000, \"instructions\": 12345679, \"cycles\": 9000003, \"branch_misses\": 701, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9911481, \"hw_time_running\": 1000, \"instructions\": 12345679, \"cycles\": 9000003, \"branch_misses\": 701, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 19962178, \"hw_time_running\": 1000, \"instructions\": 12345680, \"cycles\": 9000006, \"branch_misses\": 702, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9964374, \"hw_time_running\": 1000, \"instructions\": 12345680, \"cycles\": 9000006, \"branch_misses\": 702, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20235164, \"hw_time_running\": 1000, \"instructions\": 12345681, \"cycles\": 9000009, \"branch_misses\": 703, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9907718, \"hw_time_running\": 1000, \"instructions\": 12345681, \"cycles\": 9000009, \"branch_misses\": 703, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20042063, \"hw_time_running\": 1000, \"instructions\": 12345682, \"cycles\": 9000012, \"branch_misses\": 704, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9995815, \"hw_time_running\": 1000, \"instructions\": 12345682, \"cycles\": 9000012, \"branch_misses\": 704, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 19732764, \"hw_time_running\": 1000, \"instructions\": 12345683, \"cycles\": 9000015, \"branch_misses\": 705, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 10074288, \"hw_time_running\": 1000, \"instructions\": 12345683, \"cycles\": 9000015, \"branch_misses\": 705, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20034614, \"hw_time_running\": 1000, \"instructions\": 12345684, \"cycles\": 9000018, \"branch_misses\": 706, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9785731, \"hw_time_running\": 1000, \"instructions\": 12345684, \"cycles\": 9000018, \"branch_misses\": 706, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20122711, \"hw_time_running\": 1000, \"instructions\": 12345685, \"cycles\": 9000021, \"branch_misses\": 707, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 10095731, \"hw_time_running\": 1000, \"instructions\": 12345685, \"cycles\": 9000021, \"branch_misses\": 707, \"hw_time_enabled\": 1000}\n" }
+
+[[case]]
+name = "ingest-multiplexed-strict"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--strict-hw-mux"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19837388, \"hw_time_running\": 900, \"instructions\": 12345678, \"cycles\": 9000000, \"branch_misses\": 700, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 10172871, \"hw_time_running\": 900, \"instructions\": 12345678, \"cycles\": 9000000, \"branch_misses\": 700, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20031719, \"hw_time_running\": 900, \"instructions\": 12345679, \"cycles\": 9000003, \"branch_misses\": 701, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9882334, \"hw_time_running\": 900, \"instructions\": 12345679, \"cycles\": 9000003, \"branch_misses\": 701, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20114863, \"hw_time_running\": 900, \"instructions\": 12345680, \"cycles\": 9000006, \"branch_misses\": 702, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9963261, \"hw_time_running\": 900, \"instructions\": 12345680, \"cycles\": 9000006, \"branch_misses\": 702, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 19726822, \"hw_time_running\": 900, \"instructions\": 12345681, \"cycles\": 9000009, \"branch_misses\": 703, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9781100, \"hw_time_running\": 900, \"instructions\": 12345681, \"cycles\": 9000009, \"branch_misses\": 703, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20050063, \"hw_time_running\": 900, \"instructions\": 12345682, \"cycles\": 9000012, \"branch_misses\": 704, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9924991, \"hw_time_running\": 900, \"instructions\": 12345682, \"cycles\": 9000012, \"branch_misses\": 704, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20131467, \"hw_time_running\": 900, \"instructions\": 12345683, \"cycles\": 9000015, \"branch_misses\": 705, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 10039513, \"hw_time_running\": 900, \"instructions\": 12345683, \"cycles\": 9000015, \"branch_misses\": 705, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 19893916, \"hw_time_running\": 900, \"instructions\": 12345684, \"cycles\": 9000018, \"branch_misses\": 706, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 9945833, \"hw_time_running\": 900, \"instructions\": 12345684, \"cycles\": 9000018, \"branch_misses\": 706, \"hw_time_enabled\": 1000}\n{\"name\": \"base\", \"wall_ns\": 20360599, \"hw_time_running\": 900, \"instructions\": 12345685, \"cycles\": 9000021, \"branch_misses\": 707, \"hw_time_enabled\": 1000}\n{\"name\": \"fast\", \"wall_ns\": 10174090, \"hw_time_running\": 900, \"instructions\": 12345685, \"cycles\": 9000021, \"branch_misses\": 707, \"hw_time_enabled\": 1000}\n" }
+
+[[case]]
+name = "ingest-peak-rss"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20153417, \"peak_rss_bytes\": 3000000}\n{\"name\": \"fast\", \"wall_ns\": 9963687, \"peak_rss_bytes\": 3000000}\n{\"name\": \"base\", \"wall_ns\": 19799770, \"peak_rss_bytes\": 3004096}\n{\"name\": \"fast\", \"wall_ns\": 9960544, \"peak_rss_bytes\": 3004096}\n{\"name\": \"base\", \"wall_ns\": 20339365, \"peak_rss_bytes\": 3008192}\n{\"name\": \"fast\", \"wall_ns\": 10046976, \"peak_rss_bytes\": 3008192}\n{\"name\": \"base\", \"wall_ns\": 19940933, \"peak_rss_bytes\": 3012288}\n{\"name\": \"fast\", \"wall_ns\": 9874945, \"peak_rss_bytes\": 3012288}\n{\"name\": \"base\", \"wall_ns\": 20034133, \"peak_rss_bytes\": 3016384}\n{\"name\": \"fast\", \"wall_ns\": 9910390, \"peak_rss_bytes\": 3016384}\n{\"name\": \"base\", \"wall_ns\": 20002610, \"peak_rss_bytes\": 3020480}\n{\"name\": \"fast\", \"wall_ns\": 10075646, \"peak_rss_bytes\": 3020480}\n{\"name\": \"base\", \"wall_ns\": 20218250, \"peak_rss_bytes\": 3024576}\n{\"name\": \"fast\", \"wall_ns\": 10014259, \"peak_rss_bytes\": 3024576}\n{\"name\": \"base\", \"wall_ns\": 19930311, \"peak_rss_bytes\": 3028672}\n{\"name\": \"fast\", \"wall_ns\": 10023173, \"peak_rss_bytes\": 3028672}\n" }
+
+[[case]]
+name = "ingest-reordered-by-name"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "-n", "fast"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20367226}\n{\"name\": \"fast\", \"wall_ns\": 10038279}\n{\"name\": \"base\", \"wall_ns\": 19714876}\n{\"name\": \"fast\", \"wall_ns\": 10158083}\n{\"name\": \"base\", \"wall_ns\": 20051203}\n{\"name\": \"fast\", \"wall_ns\": 10354501}\n{\"name\": \"base\", \"wall_ns\": 19904478}\n{\"name\": \"fast\", \"wall_ns\": 9990451}\n{\"name\": \"base\", \"wall_ns\": 19939620}\n{\"name\": \"fast\", \"wall_ns\": 10038463}\n{\"name\": \"base\", \"wall_ns\": 19882185}\n{\"name\": \"fast\", \"wall_ns\": 9849734}\n{\"name\": \"base\", \"wall_ns\": 19608828}\n{\"name\": \"fast\", \"wall_ns\": 9987427}\n{\"name\": \"base\", \"wall_ns\": 19895428}\n{\"name\": \"fast\", \"wall_ns\": 9940993}\n" }
+
+[[case]]
+name = "ingest-unknown-name"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "-n", "zz"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20431455}\n{\"name\": \"fast\", \"wall_ns\": 10080917}\n{\"name\": \"base\", \"wall_ns\": 20221954}\n{\"name\": \"fast\", \"wall_ns\": 9949170}\n{\"name\": \"base\", \"wall_ns\": 20061041}\n{\"name\": \"fast\", \"wall_ns\": 9978554}\n{\"name\": \"base\", \"wall_ns\": 19958484}\n{\"name\": \"fast\", \"wall_ns\": 10075931}\n{\"name\": \"base\", \"wall_ns\": 20122789}\n{\"name\": \"fast\", \"wall_ns\": 10030969}\n{\"name\": \"base\", \"wall_ns\": 20030104}\n{\"name\": \"fast\", \"wall_ns\": 9853382}\n{\"name\": \"base\", \"wall_ns\": 19849995}\n{\"name\": \"fast\", \"wall_ns\": 10038796}\n{\"name\": \"base\", \"wall_ns\": 19925706}\n{\"name\": \"fast\", \"wall_ns\": 9920973}\n" }
+
+[[case]]
+name = "ingest-duplicate-name"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "-n", "base", "-n", "base"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20072358}\n{\"name\": \"fast\", \"wall_ns\": 9906266}\n{\"name\": \"base\", \"wall_ns\": 19863405}\n{\"name\": \"fast\", \"wall_ns\": 10089691}\n{\"name\": \"base\", \"wall_ns\": 19927064}\n{\"name\": \"fast\", \"wall_ns\": 10145207}\n{\"name\": \"base\", \"wall_ns\": 20106107}\n{\"name\": \"fast\", \"wall_ns\": 10082239}\n{\"name\": \"base\", \"wall_ns\": 20229735}\n{\"name\": \"fast\", \"wall_ns\": 9780482}\n{\"name\": \"base\", \"wall_ns\": 19983871}\n{\"name\": \"fast\", \"wall_ns\": 9868925}\n{\"name\": \"base\", \"wall_ns\": 19905823}\n{\"name\": \"fast\", \"wall_ns\": 9989469}\n{\"name\": \"base\", \"wall_ns\": 20252458}\n{\"name\": \"fast\", \"wall_ns\": 9995612}\n" }
+
+[[case]]
+name = "ingest-caveats"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--caveat", "one", "--caveat", "two|x"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 20333184}\n{\"name\": \"fast\", \"wall_ns\": 9946711}\n{\"name\": \"base\", \"wall_ns\": 19988575}\n{\"name\": \"fast\", \"wall_ns\": 10009414}\n{\"name\": \"base\", \"wall_ns\": 20191735}\n{\"name\": \"fast\", \"wall_ns\": 9994773}\n{\"name\": \"base\", \"wall_ns\": 19874698}\n{\"name\": \"fast\", \"wall_ns\": 9966651}\n{\"name\": \"base\", \"wall_ns\": 19715937}\n{\"name\": \"fast\", \"wall_ns\": 10127696}\n{\"name\": \"base\", \"wall_ns\": 20151566}\n{\"name\": \"fast\", \"wall_ns\": 10043388}\n{\"name\": \"base\", \"wall_ns\": 20055975}\n{\"name\": \"fast\", \"wall_ns\": 9938666}\n{\"name\": \"base\", \"wall_ns\": 19917786}\n{\"name\": \"fast\", \"wall_ns\": 10081895}\n" }
+
+[[case]]
+name = "ingest-color"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--color", "always"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19840128}\n{\"name\": \"fast\", \"wall_ns\": 9920709}\n{\"name\": \"base\", \"wall_ns\": 20319695}\n{\"name\": \"fast\", \"wall_ns\": 10157941}\n{\"name\": \"base\", \"wall_ns\": 20059149}\n{\"name\": \"fast\", \"wall_ns\": 10053958}\n{\"name\": \"base\", \"wall_ns\": 20037828}\n{\"name\": \"fast\", \"wall_ns\": 10144377}\n{\"name\": \"base\", \"wall_ns\": 19910255}\n{\"name\": \"fast\", \"wall_ns\": 10008359}\n{\"name\": \"base\", \"wall_ns\": 20097935}\n{\"name\": \"fast\", \"wall_ns\": 10145735}\n{\"name\": \"base\", \"wall_ns\": 19949502}\n{\"name\": \"fast\", \"wall_ns\": 10023549}\n{\"name\": \"base\", \"wall_ns\": 19900875}\n{\"name\": \"fast\", \"wall_ns\": 9933778}\n" }
+
+[[case]]
+name = "ingest-empty-file"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "\n\n" }
+
+[[case]]
+name = "ingest-malformed"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1}\n{oops\n" }
+
+[[case]]
+name = "ingest-array-row"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "[]\n" }
+
+[[case]]
+name = "ingest-fractional-duration"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1.5}\n" }
+
+[[case]]
+name = "ingest-missing-duration"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\"}\n" }
+
+[[case]]
+name = "ingest-missing-name"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"wall_ns\":1}\n" }
+
+[[case]]
+name = "ingest-huge-duration"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":4611686018427387904}\n" }
+
+[[case]]
+name = "ingest-bad-digest"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1,\"digest\":\"xyz\"}\n" }
+
+[[case]]
+name = "ingest-zero-bytes"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1,\"bytes\":0}\n" }
+
+[[case]]
+name = "ingest-conflicting-bytes"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1,\"bytes\":1}\n{\"name\":\"b\",\"wall_ns\":1,\"bytes\":2}\n" }
+
+[[case]]
+name = "ingest-mixed-rounds"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1,\"round\":0}\n{\"name\":\"b\",\"wall_ns\":1}\n" }
+
+[[case]]
+name = "ingest-duplicate-round"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1,\"round\":0}\n{\"name\":\"a\",\"wall_ns\":1,\"round\":0}\n{\"name\":\"b\",\"wall_ns\":1,\"round\":0}\n" }
+
+[[case]]
+name = "ingest-round-mismatch"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1,\"round\":0}\n{\"name\":\"b\",\"wall_ns\":1,\"round\":1}\n" }
+
+[[case]]
+name = "ingest-unequal-counts"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1}\n{\"name\":\"a\",\"wall_ns\":1}\n{\"name\":\"b\",\"wall_ns\":1}\n" }
+
+[[case]]
+name = "ingest-running-exceeds-enabled"
+args = ["-q", "--ingest-jsonl", "i.jsonl"]
+files = { "i.jsonl" = "{\"name\":\"a\",\"wall_ns\":1,\"hw_time_enabled\":1,\"hw_time_running\":2}\n" }
+
+[[case]]
+name = "ingest-publication-notes"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--max-load", "0.4", "--tier", "unchecked"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19867893}\n{\"name\": \"fast\", \"wall_ns\": 10008462}\n{\"name\": \"base\", \"wall_ns\": 20179283}\n{\"name\": \"fast\", \"wall_ns\": 9930063}\n{\"name\": \"base\", \"wall_ns\": 19878612}\n{\"name\": \"fast\", \"wall_ns\": 9959204}\n{\"name\": \"base\", \"wall_ns\": 20071253}\n{\"name\": \"fast\", \"wall_ns\": 10070480}\n{\"name\": \"base\", \"wall_ns\": 19747740}\n{\"name\": \"fast\", \"wall_ns\": 10035793}\n{\"name\": \"base\", \"wall_ns\": 19799194}\n{\"name\": \"fast\", \"wall_ns\": 10071925}\n{\"name\": \"base\", \"wall_ns\": 19806073}\n{\"name\": \"fast\", \"wall_ns\": 9890980}\n{\"name\": \"base\", \"wall_ns\": 19856525}\n{\"name\": \"fast\", \"wall_ns\": 9993800}\n{\"name\": \"base\", \"wall_ns\": 19799710}\n{\"name\": \"fast\", \"wall_ns\": 10021296}\n{\"name\": \"base\", \"wall_ns\": 20029734}\n{\"name\": \"fast\", \"wall_ns\": 10008358}\n{\"name\": \"base\", \"wall_ns\": 20054228}\n{\"name\": \"fast\", \"wall_ns\": 10087903}\n{\"name\": \"base\", \"wall_ns\": 19853172}\n{\"name\": \"fast\", \"wall_ns\": 10000192}\n" }
+
+[[case]]
+name = "ingest-compare-regression"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json", "--fail-on-regression", "10"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": [0.0098, 0.0099, 0.01, 0.0101, 0.0102]}]}" }
+
+[[case]]
+name = "ingest-compare-regression-below-gate"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json", "--fail-on-regression", "500"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": [0.0098, 0.0099, 0.01, 0.0101, 0.0102]}]}" }
+
+[[case]]
+name = "ingest-compare-regression-no-gate"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": [0.0098, 0.0099, 0.01, 0.0101, 0.0102]}]}" }
+
+[[case]]
+name = "ingest-compare-improvement"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json", "--fail-on-regression", "0"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.04, \"mean_s\": 0.04}, \"samples_s\": [0.0392, 0.0396, 0.04, 0.0404, 0.0408]}]}" }
+
+[[case]]
+name = "ingest-compare-no-difference"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.02, \"mean_s\": 0.02}, \"samples_s\": [0.0196, 0.0198, 0.02, 0.0202, 0.0204]}]}" }
+
+[[case]]
+name = "ingest-compare-single-baseline-sample"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": [0.01]}]}" }
+
+[[case]]
+name = "ingest-compare-disqualified-baseline"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": [0.0098, 0.0099, 0.01, 0.0101, 0.0102], \"disqualified\": true}]}" }
+
+[[case]]
+name = "ingest-compare-wrong-schema"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"x.v2\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": [0.0098, 0.0099, 0.01, 0.0101, 0.0102]}]}" }
+
+[[case]]
+name = "ingest-compare-not-json"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{" }
+
+[[case]]
+name = "ingest-compare-no-schema"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{}" }
+
+[[case]]
+name = "ingest-compare-no-samples"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": []}]}" }
+
+[[case]]
+name = "ingest-compare-bad-median"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0, \"mean_s\": 0}, \"samples_s\": [1.0]}]}" }
+
+[[case]]
+name = "ingest-compare-negative-sample"
+args = ["-q", "--ingest-jsonl", "i.jsonl", "--no-verify", "--compare", "b.json"]
+files = { "i.jsonl" = "{\"name\": \"base\", \"wall_ns\": 19994081}\n{\"name\": \"base\", \"wall_ns\": 19587324}\n{\"name\": \"base\", \"wall_ns\": 20078220}\n{\"name\": \"base\", \"wall_ns\": 19845255}\n{\"name\": \"base\", \"wall_ns\": 19855660}\n{\"name\": \"base\", \"wall_ns\": 19910449}\n{\"name\": \"base\", \"wall_ns\": 20019678}\n{\"name\": \"base\", \"wall_ns\": 20066365}\n{\"name\": \"base\", \"wall_ns\": 20097224}\n{\"name\": \"base\", \"wall_ns\": 19860721}\n", "b.json" = "{\"schema\": \"bbench.v1\", \"results\": [{\"name\": \"base\", \"stats\": {\"median_s\": 0.01, \"mean_s\": 0.01}, \"samples_s\": [-1.0]}]}" }

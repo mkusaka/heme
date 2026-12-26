@@ -1,0 +1,15 @@
+# The statistics are deterministic when samples are ingested; launching commands is not.
+setup = '''
+awk 'BEGIN { srand(7); for (r = 0; r < 2000; r++) for (c = 0; c < 8; c++)
+  printf "{\"name\":\"cmd%d\",\"wall_ns\":%d,\"round\":%d}\n", c, 20000000 + c * 500000 + int(rand() * 900000), r }' > samples.jsonl
+'''
+
+[[workload]]
+name = "analyze-16000-samples"
+args = ["-q", "--no-verify", "--ingest-jsonl", "samples.jsonl"]
+
+[[workload]]
+name = "launch-200-times"
+args = ["-q", "--no-verify", "-N", "-w0", "-r200", "/usr/bin/true"]
+compare = "none"
+reason = "the output is a table of measured times"
