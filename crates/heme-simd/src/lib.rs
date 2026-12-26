@@ -119,6 +119,8 @@ types! {
     I8: I8x16 I8x32 I8x64 16 32 64;
     /// Signed 16-bit lanes. Additions, subtractions and products wrap.
     I16: I16x8 I16x16 I16x32 8 16 32;
+    /// Unsigned 16-bit lanes. Additions and products wrap.
+    U16: U16x8 U16x16 U16x32 8 16 32;
     /// 32-bit lanes. Additions, subtractions and products wrap.
     U32: U32x4 U32x8 U32x16 4 8 16;
     /// Signed 32-bit lanes, the result of [`I16::madd`].
@@ -615,6 +617,7 @@ macro_rules! words {
 }
 words! {
     I16 M16 i16, splat16 eq16 2: I16x8 8 I16x16 16 I16x32 32;
+    U16 M16 u16, splat_u16 eq16 2: U16x8 8 U16x16 16 U16x32 32;
     U32 M32 u32, splat32 eq32 4: U32x4 4 U32x8 8 U32x16 16;
     I32 M32 i32, splat_i32 eq32 4: I32x4 4 I32x8 8 I32x16 16;
 }
@@ -638,6 +641,95 @@ impl<R: Raw> U32<R> {
         self.0.sum32()
     }
 }
+impl<R: Raw> I32<R> {
+    /// The sum of all lanes. It wraps.
+    #[inline(always)]
+    pub fn reduce_add(self) -> i32 {
+        self.0.sum32().cast_signed()
+    }
+}
+impl<R: Raw> Add for I32<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn add(self, o: Self) -> Self {
+        I32(self.0.add32(o.0))
+    }
+}
+
+impl<R: Raw> U16<R> {
+    /// The lanes from the bytes at `at`, in the byte order of the target. Panics if they run past
+    /// the end of `d`.
+    #[inline(always)]
+    pub fn load_bytes(d: &[u8], at: usize) -> Self {
+        U16(load(d, at))
+    }
+    /// Overwrites the bytes at `at`, in the byte order of the target. Panics if they run past the end
+    /// of `d`.
+    #[inline(always)]
+    pub fn store_bytes(self, d: &mut [u8], at: usize) {
+        U8(self.0).store(d, at);
+    }
+    /// The same bits as bytes.
+    #[inline(always)]
+    pub fn to_u8(self) -> U8<R> {
+        U8(self.0)
+    }
+    /// The same bits as lanes of 32 bits.
+    #[inline(always)]
+    pub fn to_u32(self) -> U32<R> {
+        U32(self.0)
+    }
+}
+impl<R: Raw> U8<R> {
+    /// The same bits as lanes of 16 bits.
+    #[inline(always)]
+    pub fn to_u16(self) -> U16<R> {
+        U16(self.0)
+    }
+}
+impl<R: Raw> M16<R> {
+    /// The lanes of `yes` where this is set, and those of `no` elsewhere.
+    #[inline(always)]
+    pub fn select_u16(self, yes: U16<R>, no: U16<R>) -> U16<R> {
+        U16(self.0.select(yes.0, no.0))
+    }
+}
+impl<R: Raw> Add for U16<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn add(self, o: Self) -> Self {
+        U16(self.0.add16(o.0))
+    }
+}
+impl<R: Raw> Mul for U16<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn mul(self, o: Self) -> Self {
+        U16(self.0.mul16(o.0))
+    }
+}
+/// Every lane by the amount in the first lane of the right side, below 16. The other lanes hold the
+/// same amount.
+impl<R: Raw> Shr for U16<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn shr(self, by: Self) -> Self {
+        U16(self.0.shr16_by(by.0))
+    }
+}
+
+macro_rules! add_assign {
+    ($($name:ident)*) => {$(
+        impl<R: Raw> AddAssign for $name<R> {
+            #[inline(always)]
+            fn add_assign(&mut self, o: Self) {
+                *self = *self + o;
+            }
+        }
+    )*};
+}
+add_assign! { I16 U16 I32 U32 }
+
 impl<R: Raw> Add for U32<R> {
     type Output = Self;
     #[inline(always)]

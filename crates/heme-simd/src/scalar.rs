@@ -85,6 +85,7 @@ impl Raw for R16 {
         add16 = i16::wrapping_add;
         sub16 = i16::wrapping_sub;
         mul16 = i16::wrapping_mul;
+        shr16_by = |a, n| (a.cast_unsigned() >> n).cast_signed();
         min16 = i16::min;
         max16 = i16::max;
         eq16 = |a, b| -i16::from(a == b);

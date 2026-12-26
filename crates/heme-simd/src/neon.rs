@@ -95,6 +95,10 @@ impl Raw for R16 {
         add16(a, b) = wide!(vaddq_s16, a, b);
         sub16(a, b) = wide!(vsubq_s16, a, b);
         mul16(a, b) = wide!(vmulq_s16, a, b);
+        shr16_by(a, by) = vreinterpretq_u8_u16(vshlq_u16(
+            vreinterpretq_u16_u8(a),
+            vnegq_s16(vreinterpretq_s16_u8(by)),
+        ));
         madd16(a, b) = {
             let (a, b) = (vreinterpretq_s16_u8(a), vreinterpretq_s16_u8(b));
             let low = vmull_s16(vget_low_s16(a), vget_low_s16(b));

@@ -20,7 +20,7 @@ fn newlines(block: &[u8; 64]) -> u64 {
 | Item | Purpose |
 |---|---|
 | `U8x16`, `U8x32`, `U8x64`, `I8x*` | Bytes |
-| `I16x8`, `I16x16`, `I16x32`, `U32x4`, `U32x8`, `U32x16`, `I32x*` | Wider lanes. `I32` has only what `I16::madd` needs |
+| `I16x8`, `I16x16`, `I16x32`, `U32x4`, `U32x8`, `U32x16`, `I32x*`, `U16x*` | Wider lanes. `I32` has only `+` and `reduce_add` for the results of `I16::madd`. `U16` has `+`, `*`, `>>` by one amount for all lanes, and the bits of `U8` and `U32` |
 | `M8x*`, `M16x*`, `M32x*` | What a comparison returns: every lane is all ones or all zeros |
 | `U8<R>` and the others with `R: Raw` | The same types for code that is generic over the width |
 | `HAS_SWIZZLE` | Whether the build has a table lookup. Without one, compare with every member of a set instead |
@@ -49,7 +49,7 @@ Blood builds for x86-64-v3 and its programs do not start on older processors. Th
 | Blood | Rust | Kind | Notes |
 |---|---|---|---|
 | `std.simd.u8x16`, `u8x32`, `u8x64` | `lib.rs`: `U8` | same | |
-| `std.simd.i8x*`, `i16x*`, `u32x*` | `lib.rs`: `I8`, `I16`, `U32` | partial | Only what the tools and the SQL engine use. `U32` has `+`, `-`, `*` and `reduce_add`, which wrap. `load_slice` is `load`, and `load` from bytes is `load_bytes`. `i16x16.widen_u8` is `I16x16::widen` |
+| `std.simd.i8x*`, `i16x*`, `u16x*`, `i32x*`, `u32x*` | `lib.rs`: `I8`, `I16`, `U16`, `I32`, `U32` | partial | Only what the tools and the SQL engine use. `U32` has `+`, `-`, `*` and `reduce_add`, which wrap. `load_slice` is `load`, and `load` from bytes is `load_bytes`. `i16x16.widen_u8` is `I16x16::widen` |
 | `std.simd.boolx16`, `boolx32`, `boolx64` | `lib.rs`: `M8`, `M16`, `M32` | same | A type for each lane size. On x86-64 a bit mask passes an empty `asm!`, as in Blood: LLVM otherwise takes it apart into single bits |
 | `alignr`, `load_tail`, `compress` | the same names | same | `compress` is there for 16 bytes, and as `compress8` for 8 |
 | Code generation of `simd<T, N>` | `raw.rs`, `neon.rs`, `x86.rs`, `scalar.rs` | replaced | `core::arch`. LLVM splits a wide vector for Blood; here `Two` does it |

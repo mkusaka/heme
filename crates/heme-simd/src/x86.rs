@@ -93,6 +93,7 @@ impl Raw for R16 {
         add16(a, b) = _mm_add_epi16(a, b);
         sub16(a, b) = _mm_sub_epi16(a, b);
         mul16(a, b) = _mm_mullo_epi16(a, b);
+        shr16_by(a, by) = _mm_srl_epi16(a, _mm_cvtsi32_si128(_mm_cvtsi128_si32(by) & 15));
         madd16(a, b) = _mm_madd_epi16(a, b);
         min16(a, b) = _mm_min_epi16(a, b);
         max16(a, b) = _mm_max_epi16(a, b);
@@ -267,6 +268,10 @@ impl Raw for R32 {
         add16(a, b) = _mm256_add_epi16(a, b);
         sub16(a, b) = _mm256_sub_epi16(a, b);
         mul16(a, b) = _mm256_mullo_epi16(a, b);
+        shr16_by(a, by) = {
+            let n = _mm_cvtsi128_si32(_mm256_castsi256_si128(by)) & 15;
+            _mm256_srl_epi16(a, _mm_cvtsi32_si128(n))
+        };
         madd16(a, b) = _mm256_madd_epi16(a, b);
         min16(a, b) = _mm256_min_epi16(a, b);
         max16(a, b) = _mm256_max_epi16(a, b);

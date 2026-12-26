@@ -87,6 +87,13 @@ fn agree<A: Raw, B: Raw>(mut t: Tape) {
             )*};
         }
         shifts!(0 1 2 3 4 5 6 7);
+        for k in 0..16 {
+            let of = (
+                load::<A>(&a).shr16_by(A::splat_u16(k)),
+                load::<B>(&a).shr16_by(B::splat_u16(k)),
+            );
+            assert_eq!(bytes(of.0), bytes(of.1), "shr16 {k}");
+        }
         if A::N <= 32 {
             for k in 0..=A::N as i32 {
                 let of = (
@@ -173,4 +180,45 @@ fn neighbors_and_joined_masks_keep_their_order() {
     for at in 0..64u8 {
         assert_eq!(a.eq(at).join(b.eq(at)).bitmask(), 1 << at);
     }
+}
+
+#[test]
+fn unsigned_16_bit_lanes_wrap_and_shift_in_zeros() {
+    seeded(|mut t| {
+        let (a, b): ([u8; 32], [u8; 32]) = (t.bytes(), t.bytes());
+        let lanes = |v: [u8; 32]| -> [u16; 16] {
+            std::array::from_fn(|i| u16::from_ne_bytes([v[2 * i], v[2 * i + 1]]))
+        };
+        let (x, y) = (U16x16::load_bytes(&a, 0), U16x16::load_bytes(&b, 0));
+        let each = |f: fn(u16, u16) -> u16| {
+            lanes(a)
+                .into_iter()
+                .zip(lanes(b))
+                .map(move |(a, b)| f(a, b))
+        };
+        assert!(each(u16::wrapping_add).eq((x + y).to_array()));
+        assert!(each(u16::wrapping_mul).eq((x * y).to_array()));
+        assert!(each(|a, b| a & b).eq((x & y).to_array()));
+        assert_eq!(lanes(a).map(|a| a >> 5), (x >> U16x16::splat(5)).to_array());
+        assert!(each(|a, b| if a == b { a } else { b }).eq(x.eq(y).select_u16(x, y).to_array()));
+        let mut sum = x;
+        sum += y;
+        assert_eq!(sum.to_array(), (x + y).to_array());
+        assert_eq!(x.to_u8().to_u16().to_array(), x.to_array());
+        assert_eq!(x.to_u8().to_array(), a);
+        let mut out = [0u8; 34];
+        x.store_bytes(&mut out, 1);
+        assert_eq!(out[1..33], a);
+        let mut words = [0; 17];
+        x.store(&mut words, 1);
+        assert_eq!(words[1..], x.to_array());
+
+        let (v, w) = (U32x8::load_bytes(&a, 0), U32x8::load_bytes(&b, 0));
+        assert_eq!(x.to_u32().to_array(), v.to_array());
+        let signed = |v: U32x8| I32x8::from_array(v.to_array().map(u32::cast_signed));
+        let mut both = signed(v);
+        both += signed(w);
+        assert_eq!(both.to_array(), signed(v + w).to_array());
+        assert_eq!(both.reduce_add(), (v + w).reduce_add().cast_signed());
+    });
 }
