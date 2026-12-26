@@ -1,0 +1,2868 @@
+[[case]]
+name = "json"
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "tagged"
+args = ["--tagged"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "file operand"
+args = ["f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "dash operand"
+args = ["-"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "file named dash"
+args = ["--", "-"]
+files = { "-" = "a = 1\n" }
+
+[[case]]
+name = "empty input"
+stdin = ""
+
+[[case]]
+name = "only comments"
+stdin = "# a\n\n  # b"
+
+[[case]]
+name = "strings"
+stdin = "s = \"é\\t\\\"\\\\\\u0000\\u001F\\u007f\\U0001F600\"\nl = 'C:\\x \"q\"'\nm = \"\"\"\n a \"q\" \\\n   \n  b\"\"\"\nn = '''\n'x' \"\"''''\nk.\"\" = 1\n\"a\\nb\" = 2\n'q\"r' = 3\n\"日本\" = 4\n"
+
+[[case]]
+name = "strings tagged"
+args = ["--tagged"]
+stdin = "s = \"é\\t\\\"\\\\\\u0000\\u001F\\u007f\\U0001F600\"\nl = 'C:\\x \"q\"'\nm = \"\"\"\n a \"q\" \\\n   \n  b\"\"\"\nn = '''\n'x' \"\"''''\nk.\"\" = 1\n\"a\\nb\" = 2\n'q\"r' = 3\n\"日本\" = 4\n"
+
+[[case]]
+name = "numbers"
+stdin = "a = 0\nb = -0\nc = +1_000\nd = 0xdead_BEEF\ne = 0o17\nf = 0b1010\ng = -9223372036854775808\nh = 9223372036854775807\ni = 1.0\nj = -0.0\nk = 1e16\nl = 1e15\nm = 1e-4\nn = 1e-5\no = 5e-324\np = 1e400\nq = -inf\nr = +nan\ns = 1_0.2_5E+1_0\nt = 123456789012345678.0\nu = 1e-400\nv = true\nw = false\n"
+
+[[case]]
+name = "numbers tagged"
+args = ["--tagged"]
+stdin = "a = 0\nb = -0\nc = +1_000\nd = 0xdead_BEEF\ne = 0o17\nf = 0b1010\ng = -9223372036854775808\nh = 9223372036854775807\ni = 1.0\nj = -0.0\nk = 1e16\nl = 1e15\nm = 1e-4\nn = 1e-5\no = 5e-324\np = 1e400\nq = -inf\nr = +nan\ns = 1_0.2_5E+1_0\nt = 123456789012345678.0\nu = 1e-400\nv = true\nw = false\n"
+
+[[case]]
+name = "times"
+stdin = "a = 1979-05-27\nb = 07:32\nc = 07:32:00.999999\nd = 1979-05-27t07:32:00z\ne = 1979-05-27 07:32-07:00\nf = 1979-05-27T00:32:00.5+09:00\ng = 1979-05-27T07:32\nh = 2016-12-31T23:59:60Z\ni = 2017-01-01T08:59:60+09:00\nj = 2000-02-29\nk = 1979-05-27 # c\n"
+
+[[case]]
+name = "times tagged"
+args = ["--tagged"]
+stdin = "a = 1979-05-27\nb = 07:32\nc = 07:32:00.999999\nd = 1979-05-27t07:32:00z\ne = 1979-05-27 07:32-07:00\nf = 1979-05-27T00:32:00.5+09:00\ng = 1979-05-27T07:32\nh = 2016-12-31T23:59:60Z\ni = 2017-01-01T08:59:60+09:00\nj = 2000-02-29\nk = 1979-05-27 # c\n"
+
+[[case]]
+name = "inline and arrays"
+stdin = "a = [ 1, # one\n  [2, []],\n]\nb = { x.y = 1, x.z = 2, \"w\" = {}, }\nc = { # c\n  k = 1\n  , l = [\n3 ] }\n"
+
+[[case]]
+name = "tables"
+stdin = "[a.b.c]\nx = 1\n[a]\ny = 2\n[a.b]\nz = 3\n[[l.m]]\n[[l.m]]\nn = 1\n[l.m.o]\np = 2\n[[l.m.q]]\n[[l.m]]\n"
+
+[[case]]
+name = "crlf"
+stdin = "a = 1\r\nb = \"\"\"\r\nx\r\ny\"\"\"\r\n[t]\r\nc = [\r\n 1 ]\r\n"
+
+[[case]]
+name = "many keys"
+stdin = "k0 = 0\nk1 = 1\nk2 = 2\nk3 = 3\nk4 = 4\nk5 = 5\nk6 = 6\nk7 = 7\nk8 = 8\nk9 = 9\nk10 = 10\nk11 = 11\nk12 = 12\nk13 = 13\nk14 = 14\nk15 = 15\nk16 = 16\nk17 = 17\nk18 = 18\nk19 = 19\nk20 = 20\nk21 = 21\nk22 = 22\nk23 = 23\nk24 = 24\nk25 = 25\nk26 = 26\nk27 = 27\nk28 = 28\nk29 = 29\nk30 = 30\nk31 = 31\nk32 = 32\nk33 = 33\nk34 = 34\nk35 = 35\nk36 = 36\nk37 = 37\nk38 = 38\nk39 = 39\nk40 = 40\nk41 = 41\nk42 = 42\nk43 = 43\nk44 = 44\nk45 = 45\nk46 = 46\nk47 = 47\nk48 = 48\nk49 = 49\nk50 = 50\nk51 = 51\nk52 = 52\nk53 = 53\nk54 = 54\nk55 = 55\nk56 = 56\nk57 = 57\nk58 = 58\nk59 = 59\n"
+
+[[case]]
+name = "get title"
+args = ["--get", "title"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package"
+args = ["--get", "package"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.\"a.b\""
+args = ["--get", "package.\"a.b\""]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.\"a.b\"[2].k"
+args = ["--get", "package.\"a.b\"[2].k"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.'a.b'.1"
+args = ["--get", "package.'a.b'.1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.\"a.b\"[-1]"
+args = ["--get", "package.\"a.b\"[-1]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.\"a.b\"[3]"
+args = ["--get", "package.\"a.b\"[3]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.\"a.b\"[-4]"
+args = ["--get", "package.\"a.b\"[-4]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.\"a.b\".01"
+args = ["--get", "package.\"a.b\".01"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get package.\"a.b\".+1"
+args = ["--get", "package.\"a.b\".+1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get server"
+args = ["--get", "server"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get server[1].host"
+args = ["--get", "server[1].host"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get server.0.tls"
+args = ["--get", "server.0.tls"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get server[-1].host"
+args = ["--get", "server[-1].host"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get server.host"
+args = ["--get", "server.host"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get title.x"
+args = ["--get", "title.x"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get nope"
+args = ["--get", "nope"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = 'get package . "\u0061.b" [ 0 ]'
+args = ["--get", 'package . "\u0061.b" [ 0 ]']
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get count[0]"
+args = ["--get", "count[0]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get tagged"
+args = ["--get", "package", "--tagged"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get last wins"
+args = ["--get", "nope", "--get=count"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "get string"
+args = ["--get", "a"]
+stdin = "a = \"x\\ny\"\n"
+
+[[case]]
+name = "get numeric key"
+args = ["--get", "a.0"]
+stdin = "a = { 0 = \"k\" }\n"
+
+[[case]]
+name = "get invalid document"
+args = ["--get", "a", "--tagged"]
+stdin = "a = 1\nb = "
+
+[[case]]
+name = "get path ''"
+args = ["--get", ""]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a.'"
+args = ["--get", "a."]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path '.a'"
+args = ["--get", ".a"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a..b'"
+args = ["--get", "a..b"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a b'"
+args = ["--get", "a b"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path '[0]'"
+args = ["--get", "[0]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a['"
+args = ["--get", "a["]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[]'"
+args = ["--get", "a[]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[x]'"
+args = ["--get", "a[x]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[-]'"
+args = ["--get", "a[-]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[-0]'"
+args = ["--get", "a[-0]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[01]'"
+args = ["--get", "a[01]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[0'"
+args = ["--get", "a[0"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[0]b'"
+args = ["--get", "a[0]b"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[9223372036854775807]'"
+args = ["--get", "a[9223372036854775807]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[9223372036854775808]'"
+args = ["--get", "a[9223372036854775808]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[-9223372036854775808]'"
+args = ["--get", "a[-9223372036854775808]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[-9223372036854775809]'"
+args = ["--get", "a[-9223372036854775809]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a[18446744073709551616]'"
+args = ["--get", "a[18446744073709551616]"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path '\"a'"
+args = ["--get", "\"a"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a.\"\\\\q\"'"
+args = ["--get", 'a."\q"']
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'é'"
+args = ["--get", "é"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a.99999999999999999999'"
+args = ["--get", "a.99999999999999999999"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a'"
+args = ["--get", "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "get path 'a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a'"
+args = ["--get", "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "check ok"
+args = ["--check"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "check stdin invalid"
+args = ["--check"]
+stdin = "a = \n"
+
+[[case]]
+name = "check several files"
+args = ["--check", "ok", "bad", "nope", "-", "bad2"]
+stdin = "x"
+files = { "ok" = "a=1", "bad" = "a", "bad2" = "[a]\n[a]\n" }
+
+[[case]]
+name = "check several valid"
+args = ["--check", "ok", "f.toml"]
+files = { "ok" = "a=1", "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "check tagged"
+args = ["--check", "--tagged"]
+stdin = "a"
+
+[[case]]
+name = "directory"
+args = ["d"]
+files = { "d/" = "" }
+
+[[case]]
+name = "missing file"
+args = ["nope"]
+
+[[case]]
+name = "error value missing"
+stdin = "a = "
+
+[[case]]
+name = "error value missing newline"
+stdin = "a =\nb = 1"
+
+[[case]]
+name = "error no equals"
+stdin = "a"
+
+[[case]]
+name = "error no equals after space"
+stdin = "a b = 1"
+
+[[case]]
+name = "error no key"
+stdin = "= 1"
+
+[[case]]
+name = "error dot then nothing"
+stdin = "a. = 1"
+
+[[case]]
+name = "error bad key"
+stdin = "é = 1"
+
+[[case]]
+name = "error quoted key open"
+stdin = "\"a = 1"
+
+[[case]]
+name = "error multiline key"
+stdin = "\"\"\"a\"\"\" = 1"
+
+[[case]]
+name = "error trailing"
+stdin = "a = 1 b"
+
+[[case]]
+name = "error trailing after header"
+stdin = "[a] b"
+
+[[case]]
+name = "error header open"
+stdin = "[a"
+
+[[case]]
+name = "error header empty"
+stdin = "[]"
+
+[[case]]
+name = "error header array open"
+stdin = "[[a]"
+
+[[case]]
+name = "error header spaces"
+stdin = "[[a] ]"
+
+[[case]]
+name = "error comment control"
+stdin = "# \u0001"
+
+[[case]]
+name = "error comment control inline"
+stdin = "a = 1 # \u007f"
+
+[[case]]
+name = "error lone cr"
+stdin = "a = 1\rb = 2"
+
+[[case]]
+name = "error cr cr lf"
+stdin = "a = 1\r\r\n"
+
+[[case]]
+name = "error string open"
+stdin = "a = \"x\n\""
+
+[[case]]
+name = "error string end"
+stdin = "a = \"x"
+
+[[case]]
+name = "error literal open"
+stdin = "a = 'x"
+
+[[case]]
+name = "error multi open"
+stdin = "a = \"\"\"x\"\""
+
+[[case]]
+name = "error string control"
+stdin = "a = \"\u0001\""
+
+[[case]]
+name = "error escape"
+stdin = 'a = "\q"'
+
+[[case]]
+name = "error escape end"
+stdin = 'a = "\'
+
+[[case]]
+name = "error hex short"
+stdin = 'a = "\x1"'
+
+[[case]]
+name = "error hex bad"
+stdin = 'a = "\u00g0"'
+
+[[case]]
+name = "error surrogate"
+stdin = 'a = "\ud800"'
+
+[[case]]
+name = "error too large scalar"
+stdin = 'a = "\U00110000"'
+
+[[case]]
+name = "error continuation"
+stdin = 'a = """x\  y"""'
+
+[[case]]
+name = "error array open"
+stdin = "a = [1, "
+
+[[case]]
+name = "error array separator"
+stdin = "a = [1 2]"
+
+[[case]]
+name = "error array comma"
+stdin = "a = [,]"
+
+[[case]]
+name = "error array comment control"
+stdin = "a = [ # \u0002\n]"
+
+[[case]]
+name = "error inline open"
+stdin = "a = {"
+
+[[case]]
+name = "error inline open after entry"
+stdin = "a = { b = 1"
+
+[[case]]
+name = "error inline open after comma"
+stdin = "a = { b = 1,"
+
+[[case]]
+name = "error inline separator"
+stdin = "a = { b = 1 c = 2 }"
+
+[[case]]
+name = "error inline comma"
+stdin = "a = { , }"
+
+[[case]]
+name = "error inline duplicate"
+stdin = "a = { b = 1, b = 2 }"
+
+[[case]]
+name = "error int leading zero"
+stdin = "a = 01"
+
+[[case]]
+name = "error int leading zero underscore"
+stdin = "a = 0_1"
+
+[[case]]
+name = "error int underscore"
+stdin = "a = 1__0"
+
+[[case]]
+name = "error int underscore end"
+stdin = "a = 1_"
+
+[[case]]
+name = "error int range"
+stdin = "a = 9223372036854775808"
+
+[[case]]
+name = "error int range negative"
+stdin = "a = -9223372036854775809"
+
+[[case]]
+name = "error hex range"
+stdin = "a = 0x8000000000000000"
+
+[[case]]
+name = "error hex empty"
+stdin = "a = 0x"
+
+[[case]]
+name = "error hex underscore"
+stdin = "a = 0x_1"
+
+[[case]]
+name = "error hex double underscore"
+stdin = "a = 0x1__1"
+
+[[case]]
+name = "error hex signed"
+stdin = "a = +0x1"
+
+[[case]]
+name = "error sign only"
+stdin = "a = +"
+
+[[case]]
+name = "error sign end"
+stdin = "a = -\n"
+
+[[case]]
+name = "error bad number"
+stdin = "a = +x"
+
+[[case]]
+name = "error point"
+stdin = "a = 1."
+
+[[case]]
+name = "error point start"
+stdin = "a = .5"
+
+[[case]]
+name = "error point exponent"
+stdin = "a = 1.e5"
+
+[[case]]
+name = "error exponent"
+stdin = "a = 1e"
+
+[[case]]
+name = "error exponent sign"
+stdin = "a = 1e+"
+
+[[case]]
+name = "error fraction underscore"
+stdin = "a = 1.5_"
+
+[[case]]
+name = "error word"
+stdin = "a = truth"
+
+[[case]]
+name = "error word upper"
+stdin = "a = True"
+
+[[case]]
+name = "error inf"
+stdin = "a = infinity"
+
+[[case]]
+name = "error month"
+stdin = "a = 2000-13-01"
+
+[[case]]
+name = "error month zero"
+stdin = "a = 2000-00-01"
+
+[[case]]
+name = "error day"
+stdin = "a = 2001-02-29"
+
+[[case]]
+name = "error day zero"
+stdin = "a = 2001-02-00"
+
+[[case]]
+name = "error date short"
+stdin = "a = 2000-1-01"
+
+[[case]]
+name = "error date dash"
+stdin = "a = 2000-01/01"
+
+[[case]]
+name = "error date digit"
+stdin = "a = 2000-01-0x"
+
+[[case]]
+name = "error hour"
+stdin = "a = 24:00:00"
+
+[[case]]
+name = "error minute"
+stdin = "a = 23:60"
+
+[[case]]
+name = "error second"
+stdin = "a = 23:59:61"
+
+[[case]]
+name = "error time digit"
+stdin = "a = 23:5"
+
+[[case]]
+name = "error fraction without seconds"
+stdin = "a = 23:59.5"
+
+[[case]]
+name = "error fraction empty"
+stdin = "a = 23:59:00."
+
+[[case]]
+name = "error offset hour"
+stdin = "a = 2000-01-01T00:00:00+24:00"
+
+[[case]]
+name = "error offset colon"
+stdin = "a = 2000-01-01T00:00:00+0900"
+
+[[case]]
+name = "error offset minute"
+stdin = "a = 2000-01-01T00:00:00+09:60"
+
+[[case]]
+name = "error time after T"
+stdin = "a = 2000-01-01T"
+
+[[case]]
+name = "error leap"
+stdin = "a = 2016-12-30T23:59:60Z"
+
+[[case]]
+name = "error leap offset"
+stdin = "a = 2016-12-31T23:59:60+01:00"
+
+[[case]]
+name = "error local offset"
+stdin = "a = 07:32:00Z"
+
+[[case]]
+name = "error duplicate"
+stdin = "a = 1\n 'a' = 2"
+
+[[case]]
+name = "error duplicate after bad value"
+stdin = "a = 1\na = x"
+
+[[case]]
+name = "error table twice"
+stdin = "[a]\n[a]"
+
+[[case]]
+name = "error table over value"
+stdin = "a = 1\n[a]"
+
+[[case]]
+name = "error table over inline"
+stdin = "a = {}\n[a.b]"
+
+[[case]]
+name = "error table over array"
+stdin = "a = []\n[[a]]"
+
+[[case]]
+name = "error array over table"
+stdin = "[a]\n[[a]]"
+
+[[case]]
+name = "error table over tables"
+stdin = "[[a]]\n[a]"
+
+[[case]]
+name = "error dotted over table"
+stdin = "[a.b]\n[a]\nb.c = 1"
+
+[[case]]
+name = "error dotted over tables"
+stdin = "[[a.b]]\n[a]\nb.c = 1"
+
+[[case]]
+name = "error dotted over value"
+stdin = "a = 1\na.b = 2"
+
+[[case]]
+name = "error dotted over inline"
+stdin = "a = { b = 1 }\na.c = 2"
+
+[[case]]
+name = "error dotted then table"
+stdin = "a.b = 1\n[a]"
+
+[[case]]
+name = "error dotted from another section"
+stdin = "[a]\nb.c = 1\n[a.b]"
+
+[[case]]
+name = "error dotted in subtable"
+stdin = "[a]\nb.c = 1\n[a.b.d]\nx = 1\n"
+
+[[case]]
+name = "error column of wide characters"
+stdin = "\"日本\" = \"é\" é"
+
+[[case]]
+name = "error tagged exit"
+args = ["--tagged"]
+stdin = "a"
+
+[[case]]
+name = "error in crlf"
+stdin = "a = 1\r\nb = \"é\r\n\""
+
+[[case]]
+name = "error in file"
+args = ["f"]
+files = { "f" = "a = 1\nb = é" }
+
+[[case]]
+name = "error utf8 /xff"
+stdin = '\xff'
+escape = true
+
+[[case]]
+name = "error utf8 a = /x22/xc3/x22"
+stdin = 'a = \x22\xc3\x22'
+escape = true
+
+[[case]]
+name = "error utf8 /xe3/x81"
+stdin = '\xe3\x81'
+escape = true
+
+[[case]]
+name = "error utf8 a = 1/x0a/xc0/x80"
+stdin = 'a = 1\x0a\xc0\x80'
+escape = true
+
+[[case]]
+name = "depth array 63"
+args = ["--check"]
+stdin = "a = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]\n"
+
+[[case]]
+name = "depth inline 63"
+args = ["--check"]
+stdin = "a = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = 1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}\n"
+
+[[case]]
+name = "depth key 63"
+args = ["--check"]
+stdin = "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a = 1\n"
+
+[[case]]
+name = "depth header 63"
+args = ["--check"]
+stdin = "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\n"
+
+[[case]]
+name = "depth header array 63"
+args = ["--check"]
+stdin = "[[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]]\n"
+
+[[case]]
+name = "depth header value 63"
+args = ["--check"]
+stdin = "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\nb = [[]]\n"
+
+[[case]]
+name = "depth array 64"
+args = ["--check"]
+stdin = "a = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]\n"
+
+[[case]]
+name = "depth inline 64"
+args = ["--check"]
+stdin = "a = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = 1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}\n"
+
+[[case]]
+name = "depth key 64"
+args = ["--check"]
+stdin = "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a = 1\n"
+
+[[case]]
+name = "depth header 64"
+args = ["--check"]
+stdin = "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\n"
+
+[[case]]
+name = "depth header array 64"
+args = ["--check"]
+stdin = "[[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]]\n"
+
+[[case]]
+name = "depth header value 64"
+args = ["--check"]
+stdin = "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\nb = [[]]\n"
+
+[[case]]
+name = "depth array 65"
+args = ["--check"]
+stdin = "a = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]\n"
+
+[[case]]
+name = "depth inline 65"
+args = ["--check"]
+stdin = "a = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = {b = 1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}\n"
+
+[[case]]
+name = "depth key 65"
+args = ["--check"]
+stdin = "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a = 1\n"
+
+[[case]]
+name = "depth header 65"
+args = ["--check"]
+stdin = "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\n"
+
+[[case]]
+name = "depth header array 65"
+args = ["--check"]
+stdin = "[[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]]\n"
+
+[[case]]
+name = "depth header value 65"
+args = ["--check"]
+stdin = "[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\nb = [[]]\n"
+
+[[case]]
+name = "version '1.0'"
+args = ["--toml", "1.0"]
+stdin = "a = 07:32\n"
+
+[[case]]
+name = "version '1.0.0'"
+args = ["--toml", "1.0.0"]
+stdin = "a = 07:32\n"
+
+[[case]]
+name = "version '1.1'"
+args = ["--toml", "1.1"]
+stdin = "a = 07:32\n"
+
+[[case]]
+name = "version '1.1.0'"
+args = ["--toml", "1.1.0"]
+stdin = "a = 07:32\n"
+
+[[case]]
+name = "version '1'"
+args = ["--toml", "1"]
+stdin = "a = 07:32\n"
+
+[[case]]
+name = "version '2.0'"
+args = ["--toml", "2.0"]
+stdin = "a = 07:32\n"
+
+[[case]]
+name = "version ''"
+args = ["--toml", ""]
+stdin = "a = 07:32\n"
+
+[[case]]
+name = "1.0 seconds"
+args = ["--toml=1.0"]
+stdin = "a = 1979-05-27 07:32"
+
+[[case]]
+name = "1.0 seconds after T"
+args = ["--toml=1.0"]
+stdin = "a = 1979-05-27T07:32"
+
+[[case]]
+name = "1.0 newline"
+args = ["--toml=1.0"]
+stdin = "a = {\n b = 1 }"
+
+[[case]]
+name = "1.0 newline after comma"
+args = ["--toml=1.0"]
+stdin = "a = { b = 1,\n c = 2 }"
+
+[[case]]
+name = "1.0 newline before close"
+args = ["--toml=1.0"]
+stdin = "a = { b = 1\n}"
+
+[[case]]
+name = "1.0 comment"
+args = ["--toml=1.0"]
+stdin = "a = { b = 1 # c\n}"
+
+[[case]]
+name = "1.0 trailing comma"
+args = ["--toml=1.0"]
+stdin = "a = { b = 1, }"
+
+[[case]]
+name = "1.0 escape e"
+args = ["--toml=1.0"]
+stdin = 'a = "\e"'
+
+[[case]]
+name = "1.0 escape x"
+args = ["--toml=1.0"]
+stdin = 'a = "\x41"'
+
+[[case]]
+name = "1.0 fine"
+args = ["--toml=1.0"]
+stdin = "a = { b = 1 }\nc = [ # c\n1, ]"
+
+[[case]]
+name = "fmt"
+args = ["fmt"]
+stdin = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n"
+
+[[case]]
+name = "fmt sort"
+args = ["fmt", "--sort-keys"]
+stdin = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n"
+
+[[case]]
+name = "fmt indent 0"
+args = ["fmt", "--indent", "0"]
+stdin = "a = [\n1, [\n{\nb = [\n2] }] ]\n"
+
+[[case]]
+name = "fmt indent 1"
+args = ["fmt", "--indent", "1"]
+stdin = "a = [\n1, [\n{\nb = [\n2] }] ]\n"
+
+[[case]]
+name = "fmt indent 4"
+args = ["fmt", "--indent", "4"]
+stdin = "a = [\n1, [\n{\nb = [\n2] }] ]\n"
+
+[[case]]
+name = "fmt indent 64"
+args = ["fmt", "--indent", "64"]
+stdin = "a = [\n1, [\n{\nb = [\n2] }] ]\n"
+
+[[case]]
+name = "fmt indent +8"
+args = ["fmt", "--indent", "+8"]
+stdin = "a = [\n1, [\n{\nb = [\n2] }] ]\n"
+
+[[case]]
+name = "fmt indent 007"
+args = ["fmt", "--indent", "007"]
+stdin = "a = [\n1, [\n{\nb = [\n2] }] ]\n"
+
+[[case]]
+name = "fmt indent '65'"
+args = ["fmt", "--indent=65"]
+stdin = ""
+
+[[case]]
+name = "fmt indent '-1'"
+args = ["fmt", "--indent=-1"]
+stdin = ""
+
+[[case]]
+name = "fmt indent 'x'"
+args = ["fmt", "--indent=x"]
+stdin = ""
+
+[[case]]
+name = "fmt indent ''"
+args = ["fmt", "--indent="]
+stdin = ""
+
+[[case]]
+name = "fmt indent '0x2'"
+args = ["fmt", "--indent=0x2"]
+stdin = ""
+
+[[case]]
+name = "fmt indent '1.0'"
+args = ["fmt", "--indent=1.0"]
+stdin = ""
+
+[[case]]
+name = "fmt indent '99999999999999999999'"
+args = ["fmt", "--indent=99999999999999999999"]
+stdin = ""
+
+[[case]]
+name = "fmt indent last wins"
+args = ["fmt", "--indent", "3", "--indent=0"]
+stdin = "a=[\n1]"
+
+[[case]]
+name = "fmt indent every one checked"
+args = ["fmt", "--indent", "x", "--indent=0"]
+stdin = ""
+
+[[case]]
+name = "fmt check changed"
+args = ["fmt", "--check"]
+stdin = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n"
+
+[[case]]
+name = "fmt check same"
+args = ["fmt", "--check"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "fmt check several"
+args = ["fmt", "--check", "m.toml", "ok", "-"]
+stdin = "b=1"
+files = { "m.toml" = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n", "ok" = "a = 1\n" }
+
+[[case]]
+name = "fmt check stops at an error"
+args = ["fmt", "--check", "m.toml", "bad", "m.toml"]
+files = { "m.toml" = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n", "bad" = "a" }
+
+[[case]]
+name = "fmt check missing"
+args = ["fmt", "--check", "m.toml", "nope"]
+files = { "m.toml" = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n" }
+
+[[case]]
+name = "fmt invalid"
+args = ["fmt"]
+stdin = "a = "
+
+[[case]]
+name = "fmt empty"
+args = ["fmt"]
+stdin = ""
+
+[[case]]
+name = "fmt blank"
+args = ["fmt"]
+stdin = "\n \n\n"
+
+[[case]]
+name = "fmt no final newline"
+args = ["fmt"]
+stdin = "a=1"
+
+[[case]]
+name = "fmt crlf"
+args = ["fmt"]
+stdin = "\r\n\r\n\r\n# head   \t\r\n\r\n# second\r\n  b=\"x\"#c\t\r\na   =   1\r\n\r\n\r\n[ t . \"q r\" ]# h\r\nz=[1,2 ,3]\r\ny=[ 1,\r\n\r\n  2, # two\r\n\r\n\r\n  # own\r\n  3 # three\r\n  , # four\r\n]\r\nx={b=1,a={}}\r\nw={ # c\r\nb=1\r\n\r\n  , a=2, }\r\n# tail\r\n\r\n\r\n# before\r\n[[l]]\r\n[[l]]\r\nk = \"\"\"\r\n a\r\n\"\"\"\r\nv = [ [ 1,2],{a=\"\"\"\r\nx\"\"\"} ]\r\nu = [\r\n]\r\ns = [\r\n# only\r\n]\r\nr = { \r\n\r\n}\r\n"
+
+[[case]]
+name = "fmt crlf sort"
+args = ["fmt", "--sort-keys"]
+stdin = "\r\n\r\n\r\n# head   \t\r\n\r\n# second\r\n  b=\"x\"#c\t\r\na   =   1\r\n\r\n\r\n[ t . \"q r\" ]# h\r\nz=[1,2 ,3]\r\ny=[ 1,\r\n\r\n  2, # two\r\n\r\n\r\n  # own\r\n  3 # three\r\n  , # four\r\n]\r\nx={b=1,a={}}\r\nw={ # c\r\nb=1\r\n\r\n  , a=2, }\r\n# tail\r\n\r\n\r\n# before\r\n[[l]]\r\n[[l]]\r\nk = \"\"\"\r\n a\r\n\"\"\"\r\nv = [ [ 1,2],{a=\"\"\"\r\nx\"\"\"} ]\r\nu = [\r\n]\r\ns = [\r\n# only\r\n]\r\nr = { \r\n\r\n}\r\n"
+
+[[case]]
+name = "fmt 1.0"
+args = ["--toml", "1.0", "fmt"]
+stdin = "a = {b=1}\n"
+
+[[case]]
+name = "fmt 1.0 refuses"
+args = ["fmt", "--toml=1.0"]
+stdin = "a = {\nb=1}\n"
+
+[[case]]
+name = "fmt in-place"
+args = ["fmt", "-i", "m.toml", "ok"]
+files = { "m.toml" = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n", "ok" = "a = 1\n" }
+check_files = ["m.toml", "ok"]
+
+[[case]]
+name = "fmt in-place stops at an error"
+args = ["fmt", "-i", "a", "bad", "b"]
+files = { "a" = "x=1", "bad" = "x", "b" = "x=1" }
+check_files = ["a", "bad", "b"]
+
+[[case]]
+name = "fmt output"
+args = ["fmt", "-o", "out", "m.toml"]
+files = { "m.toml" = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n" }
+check_files = ["out", "m.toml"]
+
+[[case]]
+name = "fmt output stdin"
+args = ["fmt", "-oout"]
+stdin = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n"
+check_files = ["out"]
+
+[[case]]
+name = "fmt output last wins"
+args = ["fmt", "-o", "x", "--output=out", "m.toml"]
+files = { "m.toml" = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n" }
+check_files = ["out"]
+
+[[case]]
+name = "fmt output same file"
+args = ["fmt", "-o", "m.toml", "m.toml"]
+files = { "m.toml" = "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n" }
+check_files = ["m.toml"]
+
+[[case]]
+name = "fmt sort sections"
+args = ["fmt", "--sort-keys"]
+stdin = "# top\n\nb.z = 1\n# about a\na = 2\n\n# loose\n\nb.a = 3\n# end\n[z]\n[a.b]\n# in a.b\n\"é\" = 1\nz = 2\nZ = 3\n[[a.l]]\nn = 1\n[[a.l]]\nn = 0\n[a.l.s]\n[a]\nq = { b = 1, a.c = 2, a.b = 3 }\n"
+
+[[case]]
+name = "fmt sort comments only"
+args = ["fmt", "--sort-keys"]
+stdin = "# a\n\n# b\n"
+
+[[case]]
+name = "fmt sort inline comments"
+args = ["fmt", "--sort-keys"]
+stdin = "a = {\n# b\n\n  b = 1, # bb\n\n  a = 2 # aa\n  # z\n}\n"
+
+[[case]]
+name = "fmt refuses -c"
+args = ["fmt", "-c"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -i"
+args = ["fmt", "-i"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -i -"
+args = ["fmt", "-i", "-"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -i a -"
+args = ["fmt", "-i", "a", "-"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses --check -i a"
+args = ["fmt", "--check", "-i", "a"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses --check -o x a"
+args = ["fmt", "--check", "-o", "x", "a"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -i -o x a"
+args = ["fmt", "-i", "-o", "x", "a"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o x a b"
+args = ["fmt", "-o", "x", "a", "b"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses a b"
+args = ["fmt", "a", "b"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses --set a=1"
+args = ["fmt", "--set", "a=1"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses --chek"
+args = ["fmt", "--chek"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses --tagged"
+args = ["fmt", "--tagged"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses d"
+args = ["fmt", "d"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o d f.toml"
+args = ["fmt", "-o", "d", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o no/x f.toml"
+args = ["fmt", "-o", "no/x", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o  f.toml"
+args = ["fmt", "-o", "", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o new/ f.toml"
+args = ["fmt", "-o", "new/", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o d/ f.toml"
+args = ["fmt", "-o", "d/", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o f.toml/ f.toml"
+args = ["fmt", "-o", "f.toml/", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o . f.toml"
+args = ["fmt", "-o", ".", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o d/.. f.toml"
+args = ["fmt", "-o", "d/..", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "fmt refuses -o f.toml/x f.toml"
+args = ["fmt", "-o", "f.toml/x", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "edit replace"
+args = ["--set", "count = 4"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit replace in table"
+args = ["--set", "package.name='y'"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit replace element"
+args = ["--set", "package.\"a.b\"[0]=1.5"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit replace in inline"
+args = ["--set", "package.\"a.b\".2.k={a=1}"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit replace in array of tables"
+args = ["--set", "server[1].host=\"c\"", "--set", "server.0.tls.on=false"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add to root"
+args = ["--set", "new=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add to table"
+args = ["--set", "package.new=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add dotted"
+args = ["--set", "package.dotted.three=3"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add table"
+args = ["--set", "other.deep.key=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add subtable"
+args = ["--set", "package.sub.key=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add subtable in array"
+args = ["--set", "server[0].log.level=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add to inline"
+args = ["--set", "package.\"a.b\"[2].j=2"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add dotted to inline"
+args = ["--set", "package.\"a.b\"[2].j.l=2"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit add quoted"
+args = ["--set", 'package."x y".""."\u00e9"=1']
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit order of operations"
+args = ["--set", "a=1", "--del", "a", "--set-str", "a=x"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit later value wins"
+args = ["--set-str", "a=1", "--set", "a=2"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit set str"
+args = ["--set-str", "title=a\"b\\\n\t\u0001\u007fé"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit string applies to set"
+args = ["--set", "title=1", "--string"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit raw alias"
+args = ["--raw", "--set", "a==x"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit empty string"
+args = ["--set-str", "title="]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit multiline value"
+args = ["--set", "title=\"\"\"\na\n\"\"\""]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit spaces around value"
+args = ["--set", "title=\t 1 "]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit without final newline"
+args = ["--set", "b=2"]
+stdin = "a = 1"
+
+[[case]]
+name = "edit indented"
+args = ["--set", "t.b=2"]
+stdin = "[t]\n\t a = 1 # c\n\n[u]\n"
+
+[[case]]
+name = "edit empty table"
+args = ["--set", "t.b=2"]
+stdin = "[t] # c"
+
+[[case]]
+name = "edit root before tables"
+args = ["--set", "b=2"]
+stdin = "# c\n\n[t]\n"
+
+[[case]]
+name = "edit root before leading comment"
+args = ["--set", "b=2"]
+stdin = "[t]"
+
+[[case]]
+name = "edit empty document"
+args = ["--set", "a.b=1"]
+stdin = ""
+
+[[case]]
+name = "edit only comment"
+args = ["--set", "b=2"]
+stdin = "# c"
+
+[[case]]
+name = "edit crlf"
+args = ["--set", "b=2", "--set", "t.u.c=3", "--set", "t.x=1"]
+stdin = "a = 1\r\n[t]\r\n"
+
+[[case]]
+name = "edit section blank lines"
+args = ["--set", "t.b=2"]
+stdin = "a = 1\n\n\n"
+
+[[case]]
+name = "edit dotted parent in root"
+args = ["--set", "a.c=2"]
+stdin = "a.b = 1\n"
+
+[[case]]
+name = "edit subtable between array elements"
+args = ["--set", "a[0].t.k=1"]
+stdin = "[[a]]\nx = 1\n[[a]]\nx = 2\n"
+
+[[case]]
+name = "edit subtable before comment"
+args = ["--set", "a[0].t.k=1"]
+stdin = "[[a]]\nx = 1\n\n# c\n[[a]]\nx = 2\n"
+
+[[case]]
+name = "edit inline set a.z"
+args = ["--set", "a.z=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set m.z"
+args = ["--set", "m.z=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set e.z"
+args = ["--set", "e.z=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set n.z"
+args = ["--set", "n.z=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set t.z"
+args = ["--set", "t.z=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set r.z"
+args = ["--set", "r.z=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set o.z"
+args = ["--set", "o.z=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set a.b"
+args = ["--set", "a.b=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set m.y"
+args = ["--set", "m.y=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set a.c.e"
+args = ["--set", "a.c.e=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline set a.c.f"
+args = ["--set", "a.c.f=9"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del a.b"
+args = ["--del", "a.b"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del a.c"
+args = ["--del", "a.c"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del a.c.d"
+args = ["--del", "a.c.d"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del a.c.e"
+args = ["--del", "a.c.e"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del m.x"
+args = ["--del", "m.x"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del m.y"
+args = ["--del", "m.y"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del t.q"
+args = ["--del", "t.q"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del r.k"
+args = ["--del", "r.k"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del o.k"
+args = ["--del", "o.k"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del o.l"
+args = ["--del", "o.l"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del m"
+args = ["--del", "m"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit inline del n.x"
+args = ["--del", "n.x"]
+stdin = "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+
+[[case]]
+name = "edit array del a[0]"
+args = ["--del", "a[0]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del a[1]"
+args = ["--del", "a[1]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del a[-1]"
+args = ["--del", "a[-1]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del b[0]"
+args = ["--del", "b[0]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del b[1]"
+args = ["--del", "b[1]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del b[2]"
+args = ["--del", "b[2]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del c[0]"
+args = ["--del", "c[0]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del d[0]"
+args = ["--del", "d[0]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del e[0]"
+args = ["--del", "e[0]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del e[1]"
+args = ["--del", "e[1]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del e[2]"
+args = ["--del", "e[2]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del e[3]"
+args = ["--del", "e[3]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del f[0]"
+args = ["--del", "f[0]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del f[1]"
+args = ["--del", "f[1]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del f[2]"
+args = ["--del", "f[2]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del g[0]"
+args = ["--del", "g[0]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del h[1]"
+args = ["--del", "h[1]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del h.0"
+args = ["--del", "h.0"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit array del a[3]"
+args = ["--del", "a[3]"]
+stdin = "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+
+[[case]]
+name = "edit dotted entries del w.a"
+args = ["--del", "w.a"]
+stdin = "w = {\n  a.x = 1, b = 2,\n  a.y = 3, # y\n  # own\n  c = 4\n  , a.z = 5 }\nv = {\n  a.x = 1,\n  a.y = 2 }\nu = {\n  # c\n  a.x = 1, a.y = 2\n}\n"
+
+[[case]]
+name = "edit dotted entries del v.a"
+args = ["--del", "v.a"]
+stdin = "w = {\n  a.x = 1, b = 2,\n  a.y = 3, # y\n  # own\n  c = 4\n  , a.z = 5 }\nv = {\n  a.x = 1,\n  a.y = 2 }\nu = {\n  # c\n  a.x = 1, a.y = 2\n}\n"
+
+[[case]]
+name = "edit dotted entries del u.a"
+args = ["--del", "u.a"]
+stdin = "w = {\n  a.x = 1, b = 2,\n  a.y = 3, # y\n  # own\n  c = 4\n  , a.z = 5 }\nv = {\n  a.x = 1,\n  a.y = 2 }\nu = {\n  # c\n  a.x = 1, a.y = 2\n}\n"
+
+[[case]]
+name = "edit del title"
+args = ["--del", "title"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del count"
+args = ["--del", "count"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del package"
+args = ["--del", "package"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del package.dotted"
+args = ["--del", "package.dotted"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del package.dotted.one"
+args = ["--del", "package.dotted.one"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del package.name"
+args = ["--del", "package.name"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del server"
+args = ["--del", "server"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del server[0]"
+args = ["--del", "server[0]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del server[1]"
+args = ["--del", "server[1]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del server[-1]"
+args = ["--del", "server[-1]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del server[0].tls"
+args = ["--del", "server[0].tls"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del server[0].tls.on"
+args = ["--del", "server[0].tls.on"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del package.\"a.b\"[1]"
+args = ["--del", "package.\"a.b\"[1]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del blank lines"
+args = ["--del", "b"]
+stdin = "a = 1\n\nb = 2\n\nc = 3\n"
+
+[[case]]
+name = "edit del keeps comments"
+args = ["--del", "b"]
+stdin = "# a\na = 1\n# b\nb = 2 # bb\n# c\n"
+
+[[case]]
+name = "edit del last table"
+args = ["--del", "t"]
+stdin = "a = 1\n\n# t\n[t]\nx = 1\n[t.u]\n"
+
+[[case]]
+name = "edit del middle tables"
+args = ["--del", "t"]
+stdin = "[t]\nx = 1\n\n[u]\n[t.v]\n\n[w]\n"
+
+[[case]]
+name = "edit del multiline"
+args = ["--del", "a"]
+stdin = "a = \"\"\"\nx\n\"\"\"\nb = 1\n"
+
+[[case]]
+name = "edit del several"
+args = ["--del", "a", "--del", "c", "--del", "b"]
+stdin = "a = 1\nb = 2\nc = 3\n"
+
+[[case]]
+name = "edit del crlf"
+args = ["--del", "b"]
+stdin = "a = 1\r\n\r\nb = 2\r\n\r\nc = 3\r\n"
+
+[[case]]
+name = "edit del missing nope"
+args = ["--del", "nope"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del if exists nope"
+args = ["--del", "nope", "--if-exists"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del missing title.x"
+args = ["--del", "title.x"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del if exists title.x"
+args = ["--del", "title.x", "--if-exists"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del missing server[2]"
+args = ["--del", "server[2]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del if exists server[2]"
+args = ["--del", "server[2]", "--if-exists"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del missing server.host"
+args = ["--del", "server.host"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del if exists server.host"
+args = ["--del", "server.host", "--if-exists"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del missing package.\"a.b\"[9]"
+args = ["--del", "package.\"a.b\"[9]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del if exists package.\"a.b\"[9]"
+args = ["--del", "package.\"a.b\"[9]", "--if-exists"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del missing package.dotted.x"
+args = ["--del", "package.dotted.x"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit del if exists package.dotted.x"
+args = ["--del", "package.dotted.x", "--if-exists"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict title.x=1"
+args = ["--set", "title.x=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict server=1"
+args = ["--set", "server=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict server[2].x=1"
+args = ["--set", "server[2].x=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict server.x=1"
+args = ["--set", "server.x=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict server[0]=1"
+args = ["--set", "server[0]=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict package=1"
+args = ["--set", "package=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict package.dotted=1"
+args = ["--set", "package.dotted=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict package.\"a.b\"[3]=1"
+args = ["--set", "package.\"a.b\"[3]=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict package.\"a.b\".x=1"
+args = ["--set", "package.\"a.b\".x=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict package.\"a.b\"[2][0]=1"
+args = ["--set", "package.\"a.b\"[2][0]=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict package.\"a.b\"[2].k.z=1"
+args = ["--set", "package.\"a.b\"[2].k.z=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict new[0]=1"
+args = ["--set", "new[0]=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict new.a[0].b=1"
+args = ["--set", "new.a[0].b=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict count[0]=1"
+args = ["--set", "count[0]=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit conflict inline subtable"
+args = ["--set", "a.b=1"]
+stdin = "a = { b.c = 1 }\n"
+
+[[case]]
+name = "edit conflict implicit table"
+args = ["--set", "a=1"]
+stdin = "[a.b]\n"
+
+[[case]]
+name = "edit conflict names the file"
+args = ["--set", "a.b=1"]
+stdin = "a = 1\n"
+
+[[case]]
+name = "edit bad value ''"
+args = ["--set", "count= "]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '  '"
+args = ["--set", "count=   "]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value 'x'"
+args = ["--set", "count= x"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '1 2'"
+args = ["--set", "count= 1 2"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '1 # c'"
+args = ["--set", "count= 1 # c"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '1\\nb = 2'"
+args = ["--set", "count= 1\nb = 2"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '[1'"
+args = ["--set", "count= [1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value 'é'"
+args = ["--set", "count= é"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '\"a'"
+args = ["--set", "count= \"a"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '\"\\\\q\"'"
+args = ["--set", 'count= "\q"']
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '07:32\\r\\n'"
+args = ["--set", "count= 07:32\r\n"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '{a=1,a=2}'"
+args = ["--set", "count= {a=1,a=2}"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value '[\\r\\n1, é]'"
+args = ["--set", "count= [\r\n1, é]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit bad value in table order"
+args = ["--set", "a=x", "--set", "server=1"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit result invalid"
+args = ["--set", "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.b=[[[[[[]]]]]]"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit invalid document"
+args = ["--set", "a=1"]
+stdin = "a"
+
+[[case]]
+name = "edit 1.0 value"
+args = ["--toml", "1.0", "--set", "a=07:32"]
+stdin = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+
+[[case]]
+name = "edit 1.0 inline"
+args = ["--toml", "1.0", "--set", "a.c=2"]
+stdin = "a = { b = 1 }\n"
+
+[[case]]
+name = "edit in-place"
+args = ["--set", "count=9", "-i", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "edit in-place unchanged"
+args = ["--set", "count=3", "-i", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "edit output"
+args = ["--del", "count", "-o", "out", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["out", "f.toml"]
+
+[[case]]
+name = "edit in-place failure keeps file"
+args = ["--set", "title.x=9", "-i", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "refuses --set a=1 --check"
+args = ["--set", "a=1", "--check"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 --get a"
+args = ["--set", "a=1", "--get", "a"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --del a --tagged"
+args = ["--del", "a", "--tagged"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --del a --string"
+args = ["--del", "a", "--string"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 --if-exists"
+args = ["--set", "a=1", "--if-exists"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 f.toml x"
+args = ["--set", "a=1", "f.toml", "x"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i"
+args = ["--set", "a=1", "-i"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i -"
+args = ["--set", "a=1", "-i", "-"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i -o x f.toml"
+args = ["--set", "a=1", "-i", "-o", "x", "f.toml"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a"
+args = ["--set", "a"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set =1"
+args = ["--set", "=1"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a[=1"
+args = ["--set", "a[=1"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set-str a"
+args = ["--set-str", "a"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set-str a.=1"
+args = ["--set-str", "a.=1"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --del a b"
+args = ["--del", "a b"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --del  --set x"
+args = ["--del", "", "--set", "x"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i nope"
+args = ["--set", "a=1", "-i", "nope"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i d"
+args = ["--set", "a=1", "-i", "d"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i d/"
+args = ["--set", "a=1", "-i", "d/"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i f.toml/"
+args = ["--set", "a=1", "-i", "f.toml/"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 -i "
+args = ["--set", "a=1", "-i", ""]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses -i"
+args = ["-i"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --string"
+args = ["--string"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --if-exists"
+args = ["--if-exists"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses -o x"
+args = ["-o", "x"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --check --get a"
+args = ["--check", "--get", "a"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses a b"
+args = ["a", "b"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --get a a b"
+args = ["--get", "a", "a", "b"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "refuses --set a=1 nope"
+args = ["--set", "a=1", "nope"]
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n", "d/" = "" }
+
+[[case]]
+name = "set a=1"
+args = ["set", "a=1"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a=1 f.toml"
+args = ["set", "a=1", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a 1 f.toml"
+args = ["set", "a", "1", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set count 5 f.toml"
+args = ["set", "count", "5", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set \"a=b\" 1"
+args = ["set", "\"a=b\"", "1"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a=1 -"
+args = ["set", "a=1", "-"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set title x --string f.toml"
+args = ["set", "title", "x", "--string", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set title=x --raw f.toml"
+args = ["set", "title=x", "--raw", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set count=1 -i f.toml"
+args = ["set", "count=1", "-i", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set count=1 -o out f.toml"
+args = ["set", "count=1", "-o", "out", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml", "out"]
+
+[[case]]
+name = "set "
+args = ["set"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a"
+args = ["set", "a"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a 1 f.toml x"
+args = ["set", "a", "1", "f.toml", "x"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a=1 f.toml x"
+args = ["set", "a=1", "f.toml", "x"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a.[ 1"
+args = ["set", "a.[", "1"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a[0].b 1"
+args = ["set", "a[0].b", "1"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set -i a=1"
+args = ["set", "-i", "a=1"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set -i -o x a=1 f.toml"
+args = ["set", "-i", "-o", "x", "a=1", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a= f.toml"
+args = ["set", "a=", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set a  f.toml"
+args = ["set", "a", "", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set -- a=1 f.toml"
+args = ["set", "--", "a=1", "f.toml"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set --if-exists a=1"
+args = ["set", "--if-exists", "a=1"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set --toml 1.0 a=07:32"
+args = ["set", "--toml", "1.0", "a=07:32"]
+stdin = ""
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del title f.toml"
+args = ["del", "title", "f.toml"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del nope f.toml"
+args = ["del", "nope", "f.toml"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del nope --if-exists f.toml"
+args = ["del", "nope", "--if-exists", "f.toml"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del title -i f.toml"
+args = ["del", "title", "-i", "f.toml"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del title -o out f.toml"
+args = ["del", "title", "-o", "out", "f.toml"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml", "out"]
+
+[[case]]
+name = "del title"
+args = ["del", "title"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del "
+args = ["del"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del -i title"
+args = ["del", "-i", "title"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del title f.toml x"
+args = ["del", "title", "f.toml", "x"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del a b"
+args = ["del", "a b"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del title nope"
+args = ["del", "title", "nope"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del -- title f.toml"
+args = ["del", "--", "title", "f.toml"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "del --string title"
+args = ["del", "--string", "title"]
+stdin = "title = 1\n"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+check_files = ["f.toml"]
+
+[[case]]
+name = "set bytes"
+args = ["set", '\xff']
+escape = true
+
+[[case]]
+name = "set value bytes"
+args = ["set", "a", '\xc3']
+escape = true
+
+[[case]]
+name = "set file bytes"
+args = ["set", "a=1", 'n\xff']
+escape = true
+
+[[case]]
+name = "del bytes"
+args = ["del", 'a\xe3\x81']
+escape = true
+
+[[case]]
+name = "get bytes"
+args = ["--get", '\xc3:']
+escape = true
+
+[[case]]
+name = "file bytes"
+args = ['no\xfe']
+escape = true
+
+[[case]]
+name = "command after --check fmt"
+args = ["--check", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after --tagged --check fmt -x"
+args = ["--tagged", "--check", "fmt", "-x"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after --get a set b=1"
+args = ["--get", "a", "set", "b=1"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after --set a=1 fmt"
+args = ["--set", "a=1", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after -i del a"
+args = ["-i", "del", "a"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after --raw fmt"
+args = ["--raw", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after --toml 2 --toml 1.0 fmt"
+args = ["--toml", "2", "--toml", "1.0", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after --toml 2 fmt"
+args = ["--toml", "2", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after fmt --indent x --toml 2"
+args = ["fmt", "--indent", "x", "--toml", "2"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after -- fmt"
+args = ["--", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after f.toml fmt"
+args = ["f.toml", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "command after fmt fmt"
+args = ["fmt", "fmt"]
+stdin = "a=1"
+files = { "f.toml" = "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n" }
+
+[[case]]
+name = "option --bogus"
+args = ["--bogus"]
+stdin = ""
+
+[[case]]
+name = "option --chekc"
+args = ["--chekc"]
+stdin = ""
+
+[[case]]
+name = "option --strng"
+args = ["--strng"]
+stdin = ""
+
+[[case]]
+name = "option --rae"
+args = ["--rae"]
+stdin = ""
+
+[[case]]
+name = "option --set-st"
+args = ["--set-st"]
+stdin = ""
+
+[[case]]
+name = "option --tom"
+args = ["--tom"]
+stdin = ""
+
+[[case]]
+name = "option -x"
+args = ["-x"]
+stdin = ""
+
+[[case]]
+name = "option -ix"
+args = ["-ix"]
+stdin = ""
+
+[[case]]
+name = "option --check=1"
+args = ["--check=1"]
+stdin = ""
+
+[[case]]
+name = "option --get"
+args = ["--get"]
+stdin = ""
+
+[[case]]
+name = "option -o"
+args = ["-o"]
+stdin = ""
+
+[[case]]
+name = "option --toml"
+args = ["--toml"]
+stdin = ""
+
+[[case]]
+name = "option --=x"
+args = ["--=x"]
+stdin = ""
+
+[[case]]
+name = "option -é"
+args = ["-é"]
+stdin = ""
+
+[[case]]
+name = "option --completions"
+args = ["--completions"]
+stdin = ""
+
+[[case]]
+name = "option --completions=tcsh"
+args = ["--completions=tcsh"]
+stdin = ""
+
+[[case]]
+name = "option fmt --bogus"
+args = ["fmt", "--bogus"]
+stdin = ""
+
+[[case]]
+name = "option fmt --tml"
+args = ["fmt", "--tml"]
+stdin = ""
+
+[[case]]
+name = "option fmt --in-plac"
+args = ["fmt", "--in-plac"]
+stdin = ""
+
+[[case]]
+name = "option fmt --outpt=1"
+args = ["fmt", "--outpt=1"]
+stdin = ""
+
+[[case]]
+name = "option fmt -i=1"
+args = ["fmt", "-i=1"]
+stdin = ""
+
+[[case]]
+name = "option fmt -x"
+args = ["fmt", "-x"]
+stdin = ""
+
+[[case]]
+name = "option fmt -o"
+args = ["fmt", "-o"]
+stdin = ""
+
+[[case]]
+name = "option fmt --toml"
+args = ["fmt", "--toml"]
+stdin = ""
+
+[[case]]
+name = "option set --bogus"
+args = ["set", "--bogus"]
+stdin = ""
+
+[[case]]
+name = "option set --tml"
+args = ["set", "--tml"]
+stdin = ""
+
+[[case]]
+name = "option set --in-plac"
+args = ["set", "--in-plac"]
+stdin = ""
+
+[[case]]
+name = "option set --outpt=1"
+args = ["set", "--outpt=1"]
+stdin = ""
+
+[[case]]
+name = "option set -i=1"
+args = ["set", "-i=1"]
+stdin = ""
+
+[[case]]
+name = "option set -x"
+args = ["set", "-x"]
+stdin = ""
+
+[[case]]
+name = "option set -o"
+args = ["set", "-o"]
+stdin = ""
+
+[[case]]
+name = "option set --toml"
+args = ["set", "--toml"]
+stdin = ""
+
+[[case]]
+name = "option del --bogus"
+args = ["del", "--bogus"]
+stdin = ""
+
+[[case]]
+name = "option del --tml"
+args = ["del", "--tml"]
+stdin = ""
+
+[[case]]
+name = "option del --in-plac"
+args = ["del", "--in-plac"]
+stdin = ""
+
+[[case]]
+name = "option del --outpt=1"
+args = ["del", "--outpt=1"]
+stdin = ""
+
+[[case]]
+name = "option del -i=1"
+args = ["del", "-i=1"]
+stdin = ""
+
+[[case]]
+name = "option del -x"
+args = ["del", "-x"]
+stdin = ""
+
+[[case]]
+name = "option del -o"
+args = ["del", "-o"]
+stdin = ""
+
+[[case]]
+name = "option del --toml"
+args = ["del", "--toml"]
+stdin = ""
+
+[[case]]
+name = "info -h"
+args = ["-h"]
+rename_stdout = true
+
+[[case]]
+name = "info --help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "info -V"
+args = ["-V"]
+rename_stdout = true
+
+[[case]]
+name = "info --version"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "info --help-all"
+args = ["--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "info fmt -h"
+args = ["fmt", "-h"]
+rename_stdout = true
+
+[[case]]
+name = "info fmt --help"
+args = ["fmt", "--help"]
+rename_stdout = true
+
+[[case]]
+name = "info fmt -V"
+args = ["fmt", "-V"]
+rename_stdout = true
+
+[[case]]
+name = "info fmt --version"
+args = ["fmt", "--version"]
+rename_stdout = true
+
+[[case]]
+name = "info fmt --help-all"
+args = ["fmt", "--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "info set -h"
+args = ["set", "-h"]
+rename_stdout = true
+
+[[case]]
+name = "info set --help"
+args = ["set", "--help"]
+rename_stdout = true
+
+[[case]]
+name = "info set -V"
+args = ["set", "-V"]
+rename_stdout = true
+
+[[case]]
+name = "info set --version"
+args = ["set", "--version"]
+rename_stdout = true
+
+[[case]]
+name = "info set --help-all"
+args = ["set", "--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "info del -h"
+args = ["del", "-h"]
+rename_stdout = true
+
+[[case]]
+name = "info del --help"
+args = ["del", "--help"]
+rename_stdout = true
+
+[[case]]
+name = "info del -V"
+args = ["del", "-V"]
+rename_stdout = true
+
+[[case]]
+name = "info del --version"
+args = ["del", "--version"]
+rename_stdout = true
+
+[[case]]
+name = "info del --help-all"
+args = ["del", "--help-all"]
+rename_stdout = true
+
+[[case]]
+name = "info first wins"
+args = ["-V", "--help", "--bogus"]
+rename_stdout = true
+
+[[case]]
+name = "info before command"
+args = ["--check", "-h", "fmt"]
+rename_stdout = true
+
+[[case]]
+name = "error before info"
+args = ["--bogus", "-h"]
+
+[[case]]
+name = "bytes in the output path"
+args = ["fmt", "-o", 'no/\xff']
+stdin = "a=1"
+escape = true
+
+[[case]]
+name = "bytes after help"
+args = ["-h", "--bogus", "fmt", '\xff']
+escape = true
+
+[[case]]
+name = "completions bash"
+args = ["--completions", "bash"]
+rename_stdout = true
+
+[[case]]
+name = "completions zsh"
+args = ["--completions=zsh"]
+rename_stdout = true
+
+[[case]]
+name = "completions fish"
+args = ["fmt", "--completions", "fish"]
+rename_stdout = true

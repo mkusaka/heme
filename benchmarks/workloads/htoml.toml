@@ -1,0 +1,33 @@
+setup = """
+cat > gen.py <<'PY'
+import random
+random.seed(1)
+with open('lock.toml', 'w') as f:
+    f.write('# generated\\nversion = 4\\n\\n')
+    for i in range(60000):
+        f.write(f'[[package]]\\nname = "package-{i}"\\nversion = "{i % 9}.{i % 31}.{i % 7}"\\n'
+                f'source = "registry+https://example.com/index"\\nchecksum = "{random.getrandbits(256):064x}"\\n'
+                f'dependencies = [\\n "package-{i // 2}",\\n "package-{i // 3}",\\n]\\n\\n')
+with open('config.toml', 'w') as f:
+    for i in range(20000):
+        f.write(f'# service {i}\\n[service.s{i}]\\nport   = {8000 + i % 999}\\nratio = {i / 7:.3f}  # share\\n'
+                f'limits = {{ cpu = {i % 8}, mem = "{i % 64}G" }}\\nsince=2024-01-{i % 28 + 1:02}T07:32:00Z\\n\\n')
+PY
+python3 -I gen.py
+"""
+
+[[workload]]
+name = "json"
+args = ["lock.toml"]
+
+[[workload]]
+name = "check"
+args = ["--check", "lock.toml", "config.toml"]
+
+[[workload]]
+name = "fmt"
+args = ["fmt", "config.toml"]
+
+[[workload]]
+name = "set"
+args = ["--set", "service.s19999.port=1", "--set", "service.s5.new=1", "--del", "service.s100", "config.toml"]

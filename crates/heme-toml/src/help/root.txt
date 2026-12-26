@@ -1,0 +1,32 @@
+Read, query, or edit TOML (default: write compact JSON)
+
+Usage: htoml [OPTIONS] [FILE]...
+       htoml [OPTIONS] <COMMAND>
+
+Commands:
+  fmt  Format TOML canonically while preserving all comments
+  set  Set a TOML value at PATH while preserving comments
+  del  Delete a key, table, or array element at PATH while preserving comments
+
+Arguments:
+  [FILE]...  Read FILE (multiple require --check), or stdin when omitted or -; use -- - for a file
+             named -
+
+Options:
+      --toml <VER>           TOML specification version: 1.0 or 1.1 (default: 1.1)
+      --check                Validate one or more files (or stdin); print nothing on success
+      --tagged               Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid
+                             TOML without --get/--check)
+      --get <PATH>           Select a path: pkg."a.b".0, arr[0].name, items[-1]
+      --set <PATH=VALUE>     Set a TOML value at PATH, preserving comments (repeatable)
+      --set-str <PATH=TEXT>  Set a raw string value at PATH without TOML quotes (repeatable)
+      --del <PATH>           Delete a key, table, or array element at PATH, preserving comments
+                             (repeatable)
+      --string, --raw        Treat --set values as raw strings instead of TOML literals
+      --if-exists            Ignore missing paths when using --del
+  -i, --in-place             Edit FILE in place atomically (preserves permissions)
+  -o, --output <PATH>        Write output to PATH instead of stdout
+  -h, --help                 Print help
+  -V, --version              Print version
+
+Read, query, edit (--set/--del), or format (fmt) TOML 1.1 (or 1.0 with --toml 1.0). Exit 0 on success, 1 for missing key, fmt --check mismatch, or invalid TOML in --tagged decoder mode, 2 for other errors.

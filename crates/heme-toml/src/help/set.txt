@@ -1,0 +1,15 @@
+Set a TOML value at PATH while preserving comments
+
+Usage: htoml set [OPTIONS] [ARG]...
+
+Arguments:
+  [ARG]...  PATH=VALUE [FILE], or PATH VALUE [FILE]
+
+Options:
+      --string, --raw  Treat VALUE as a raw string instead of a TOML literal
+  -i, --in-place       Edit FILE in place atomically (preserves permissions)
+  -o, --output <PATH>  Write output to PATH instead of stdout
+  -h, --help           Print help
+
+Global Options:
+      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)

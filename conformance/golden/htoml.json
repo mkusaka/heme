@@ -1,0 +1,6023 @@
+{
+  "1.0 comment": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:13: inline tables must stay on one line and end with '}' (byte 12)\n"
+    }
+  },
+  "1.0 escape e": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: invalid escape in a string (byte 6)\n"
+    }
+  },
+  "1.0 escape x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: invalid escape in a string (byte 6)\n"
+    }
+  },
+  "1.0 fine": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":{\"b\":1},\"c\":[1]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "1.0 newline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: invalid character at the start of a key (byte 5)\n"
+    }
+  },
+  "1.0 newline after comma": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:13: inline tables must stay on one line (byte 12)\n"
+    }
+  },
+  "1.0 newline before close": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:12: inline tables must stay on one line and end with '}' (byte 11)\n"
+    }
+  },
+  "1.0 seconds": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:16: expected a newline after the statement (byte 15)\n"
+    }
+  },
+  "1.0 seconds after T": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:21: expected ':' before seconds (byte 20)\n"
+    }
+  },
+  "1.0 trailing comma": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:14: an inline table cannot have a trailing comma (byte 13)\n"
+    }
+  },
+  "bytes after help": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: argument 4 is not valid UTF-8 (byte 0: 0xff)\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "bytes in the output path": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no/\\xff: No such file or directory\n"
+    }
+  },
+  "check ok": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check several files": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: bad:1:2: expected '=' after a key (byte 1)\nhtoml: nope: No such file or directory\nhtoml: <stdin>:1:2: expected '=' after a key (byte 1)\nhtoml: bad2:2:2: table is defined more than once (byte 5)\n"
+    }
+  },
+  "check several valid": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check stdin invalid": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected a value (byte 4)\n"
+    }
+  },
+  "check tagged": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: expected '=' after a key (byte 1)\n"
+    }
+  },
+  "command after -- fmt": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: fmt: No such file or directory\n"
+    }
+  },
+  "command after --check fmt": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--check' found\n\n  tip: to pass '--check' as a value, use '-- --check'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "command after --get a set b=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--get' found\n\n  tip: to pass '--get' as a value, use '-- --get'\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "command after --raw fmt": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--raw' found\n\n  tip: to pass '--raw' as a value, use '-- --raw'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "command after --set a=1 fmt": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--set' found\n\n  tip: to pass '--set' as a value, use '-- --set'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "command after --tagged --check fmt -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--tagged' found\n\n  tip: to pass '--tagged' as a value, use '-- --tagged'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "command after --toml 2 --toml 1.0 fmt": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "command after --toml 2 fmt": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: unsupported TOML version '2' (expected 1.0 or 1.1)\n"
+    }
+  },
+  "command after -i del a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-i' found\n\n  tip: to pass '-i' as a value, use '-- -i'\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "command after f.toml fmt": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: multiple files require --check\n"
+    }
+  },
+  "command after fmt --indent x --toml 2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value 'x' for '--indent <N>': expected a number\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "command after fmt fmt": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: fmt: No such file or directory\n"
+    }
+  },
+  "completions bash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# bash completion for htoml -- generated by std.cli; edit the spec, not this file.\n_htoml_complete() {\n    local cur prev path w cand skip opt seen_dd\n    cur=\"${COMP_WORDS[COMP_CWORD]}\"\n    prev=\"${COMP_WORDS[COMP_CWORD-1]}\"\n    path=\"\"\n    skip=0\n    opt=\"\"\n    seen_dd=0\n    for w in \"${COMP_WORDS[@]:1:$((COMP_CWORD - 1))}\"; do\n        if (( skip > 0 )); then\n            skip=$((skip - 1))\n            (( skip == 0 )) && opt=\"\"\n            continue\n        fi\n        if [[ \"$w\" == \"--\" ]]; then\n            seen_dd=1\n            break\n        fi\n        case \"$path\" in\n            \"\")\n                case \"$w\" in\n                '--toml') skip=1; opt=\"$w\"; continue ;;\n                '--get') skip=1; opt=\"$w\"; continue ;;\n                '--set') skip=1; opt=\"$w\"; continue ;;\n                '--set-str') skip=1; opt=\"$w\"; continue ;;\n                '--del') skip=1; opt=\"$w\"; continue ;;\n                '--output'|'-o') skip=1; opt=\"$w\"; continue ;;\n                esac\n                ;;\n            'fmt')\n                case \"$w\" in\n                '--output'|'-o') skip=1; opt=\"$w\"; continue ;;\n                '--indent') skip=1; opt=\"$w\"; continue ;;\n                '--toml') skip=1; opt=\"$w\"; continue ;;\n                esac\n                ;;\n            'set')\n                case \"$w\" in\n                '--output'|'-o') skip=1; opt=\"$w\"; continue ;;\n                '--toml') skip=1; opt=\"$w\"; continue ;;\n                esac\n                ;;\n            'del')\n                case \"$w\" in\n                '--output'|'-o') skip=1; opt=\"$w\"; continue ;;\n                '--toml') skip=1; opt=\"$w\"; continue ;;\n                esac\n                ;;\n        esac\n        case \"${path:+$path }$w\" in\n            'fmt'|'set'|'del') path=\"${path:+$path }$w\" ;;\n        esac\n    done\n    if (( seen_dd )); then\n        COMPREPLY=()\n        return 0\n    fi\n    case \"$path\" in\n        \"\")\n        if (( skip > 0 )); then\n        case \"$opt\" in\n        '--toml')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--get')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--set')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--set-str')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--del')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--output'|'-o')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        esac\n        fi\n            COMPREPLY=()\n            for cand in '--toml' '--check' '--tagged' '--get' '--set' '--set-str' '--del' '--string' '--raw' '--if-exists' '-i' '--in-place' '-o' '--output' 'fmt' 'set' 'del' '-h' '--help' '-V' '--version'; do\n                [[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )\n            done\n            ;;\n        'fmt')\n        if (( skip > 0 )); then\n        case \"$opt\" in\n        '--output'|'-o')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--indent')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--toml')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        esac\n        fi\n            COMPREPLY=()\n            for cand in '--check' '-i' '--in-place' '-o' '--output' '--indent' '--sort-keys' '-h' '--help'; do\n                [[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )\n            done\n            ;;\n        'set')\n        if (( skip > 0 )); then\n        case \"$opt\" in\n        '--output'|'-o')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--toml')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        esac\n        fi\n            COMPREPLY=()\n            for cand in '--string' '--raw' '-i' '--in-place' '-o' '--output' '-h' '--help'; do\n                [[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )\n            done\n            ;;\n        'del')\n        if (( skip > 0 )); then\n        case \"$opt\" in\n        '--output'|'-o')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        '--toml')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n        esac\n        fi\n            COMPREPLY=()\n            for cand in '--if-exists' '-i' '--in-place' '-o' '--output' '-h' '--help'; do\n                [[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )\n            done\n            ;;\n    esac\n}\ncomplete -o default -F _htoml_complete 'htoml'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions fish": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# fish completion for htoml -- generated by std.cli; edit the spec, not this file.\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'toml' -r -d 'TOML specification version: 1.0 or 1.1 (default: 1.1)' -F\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'check' -f -d 'Validate one or more files (or stdin); print nothing on success'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'tagged' -f -d 'Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid TOML without --get/--check)'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'get' -r -d 'Select a path: pkg.\"a.b\".0, arr[0].name, items[-1]' -F\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'set' -r -d 'Set a TOML value at PATH, preserving comments (repeatable)' -F\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'set-str' -r -d 'Set a raw string value at PATH without TOML quotes (repeatable)' -F\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'del' -r -d 'Delete a key, table, or array element at PATH, preserving comments (repeatable)' -F\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'string' -f -d 'Treat --set values as raw strings instead of TOML literals'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'raw' -f -d 'Treat --set values as raw strings instead of TOML literals'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -l 'if-exists' -f -d 'Ignore missing paths when using --del'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -s 'i' -l 'in-place' -f -d 'Edit FILE in place atomically (preserves permissions)'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -s 'o' -l 'output' -r -d 'Write output to PATH instead of stdout' -F\ncomplete -c 'htoml' -n '__fish_use_subcommand' -s h -l help -f -d 'Print help'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -s V -l version -f -d 'Print version'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -a 'fmt' -f -d 'Format TOML canonically while preserving all comments'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -a 'set' -f -d 'Set a TOML value at PATH while preserving comments'\ncomplete -c 'htoml' -n '__fish_use_subcommand' -a 'del' -f -d 'Delete a key, table, or array element at PATH while preserving comments'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from fmt' -l 'check' -f -d 'Check whether input is already formatted (exit 0 if formatted, 1 if changes needed)'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from fmt' -s 'i' -l 'in-place' -f -d 'Format FILE(s) in place atomically (preserves permissions)'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from fmt' -s 'o' -l 'output' -r -d 'Write formatted output to PATH instead of stdout' -F\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from fmt' -l 'indent' -r -d 'Spaces per indent level in multiline arrays and inline tables (default: 2)' -F\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from fmt' -l 'sort-keys' -f -d 'Sort keys and tables alphabetically'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from fmt' -s h -l help -f -d 'Print help'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from set' -l 'string' -f -d 'Treat VALUE as a raw string instead of a TOML literal'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from set' -l 'raw' -f -d 'Treat VALUE as a raw string instead of a TOML literal'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from set' -s 'i' -l 'in-place' -f -d 'Edit FILE in place atomically (preserves permissions)'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from set' -s 'o' -l 'output' -r -d 'Write output to PATH instead of stdout' -F\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from set' -s h -l help -f -d 'Print help'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from del' -l 'if-exists' -f -d 'Ignore missing path instead of exiting 1'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from del' -s 'i' -l 'in-place' -f -d 'Edit FILE in place atomically (preserves permissions)'\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from del' -s 'o' -l 'output' -r -d 'Write output to PATH instead of stdout' -F\ncomplete -c 'htoml' -n '__fish_seen_subcommand_from del' -s h -l help -f -d 'Print help'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions zsh": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "#compdef htoml\n# zsh completion for htoml -- generated by std.cli; edit the spec, not this file.\n_htoml_complete() {\n    local curcontext=\"$curcontext\" state line\n    local -a commands\n    commands=(\n        'fmt:Format TOML canonically while preserving all comments'\n        'set:Set a TOML value at PATH while preserving comments'\n        'del:Delete a key, table, or array element at PATH while preserving comments'\n    )\n    _arguments -C \\\n        '*--toml=[TOML specification version\\: 1.0 or 1.1 (default\\: 1.1)]:VER:_files' \\\n        '--check[Validate one or more files (or stdin); print nothing on success]' \\\n        '--tagged[Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid TOML without --get/--check)]' \\\n        '*--get=[Select a path\\: pkg.\"a.b\".0, arr\\[0\\].name, items\\[-1\\]]:PATH:_files' \\\n        '*--set=[Set a TOML value at PATH, preserving comments (repeatable)]:PATH=VALUE:_files' \\\n        '*--set-str=[Set a raw string value at PATH without TOML quotes (repeatable)]:PATH=TEXT:_files' \\\n        '*--del=[Delete a key, table, or array element at PATH, preserving comments (repeatable)]:PATH:_files' \\\n        '(--string --raw)--string[Treat --set values as raw strings instead of TOML literals]' '(--string --raw)--raw[Treat --set values as raw strings instead of TOML literals]' \\\n        '--if-exists[Ignore missing paths when using --del]' \\\n        '(-i --in-place)-i[Edit FILE in place atomically (preserves permissions)]' '(-i --in-place)--in-place[Edit FILE in place atomically (preserves permissions)]' \\\n        '*-o+[Write output to PATH instead of stdout]:PATH:_files' '*--output=[Write output to PATH instead of stdout]:PATH:_files' \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '(-V --version)-V[Print version]' '(-V --version)--version[Print version]' \\\n        '1:command:->command' \\\n        '*::arg:->args'\n    case $state in\n        command)\n            _describe -t commands 'htoml command' commands\n            ;;\n        args)\n            case $words[1] in\n                'fmt')\n                    _htoml_complete_2\n                    ;;\n                'set')\n                    _htoml_complete_3\n                    ;;\n                'del')\n                    _htoml_complete_4\n                    ;;\n                *)\n                    _arguments '*:FILE:_files'\n                    ;;\n            esac\n            ;;\n    esac\n}\n_htoml_complete_2() {\n    _arguments -C \\\n        '--check[Check whether input is already formatted (exit 0 if formatted, 1 if changes needed)]' \\\n        '(-i --in-place)-i[Format FILE(s) in place atomically (preserves permissions)]' '(-i --in-place)--in-place[Format FILE(s) in place atomically (preserves permissions)]' \\\n        '*-o+[Write formatted output to PATH instead of stdout]:PATH:_files' '*--output=[Write formatted output to PATH instead of stdout]:PATH:_files' \\\n        '*--indent=[Spaces per indent level in multiline arrays and inline tables (default\\: 2)]:N:_files' \\\n        '--sort-keys[Sort keys and tables alphabetically]' \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '*:FILE:_files'\n}\n_htoml_complete_3() {\n    _arguments -C \\\n        '(--string --raw)--string[Treat VALUE as a raw string instead of a TOML literal]' '(--string --raw)--raw[Treat VALUE as a raw string instead of a TOML literal]' \\\n        '(-i --in-place)-i[Edit FILE in place atomically (preserves permissions)]' '(-i --in-place)--in-place[Edit FILE in place atomically (preserves permissions)]' \\\n        '*-o+[Write output to PATH instead of stdout]:PATH:_files' '*--output=[Write output to PATH instead of stdout]:PATH:_files' \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '*:ARG:_files'\n}\n_htoml_complete_4() {\n    _arguments -C \\\n        '--if-exists[Ignore missing path instead of exiting 1]' \\\n        '(-i --in-place)-i[Edit FILE in place atomically (preserves permissions)]' '(-i --in-place)--in-place[Edit FILE in place atomically (preserves permissions)]' \\\n        '*-o+[Write output to PATH instead of stdout]:PATH:_files' '*--output=[Write output to PATH instead of stdout]:PATH:_files' \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '1:PATH:_files' \\\n        '2:FILE:_files'\n}\n_htoml_complete \"$@\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":1,\"b\":\"x\\ny\",\"t\":{\"c\":[1]}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dash operand": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"title\":\"demo\",\"count\":3,\"package\":{\"name\":\"x\",\"a.b\":[10,20,{\"k\":\"v\"}],\"dotted\":{\"one\":1,\"two\":2.5}},\"server\":[{\"host\":\"a\",\"tls\":{\"on\":true}},{\"host\":\"b\"}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "del ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: the following required arguments were not provided:\n  <PATH>\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del -- title f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del --string title": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--string' found\n\n  tip: to pass '--string' as a value, use '-- --string'\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del -i title": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml del: --in-place requires a FILE operand (cannot edit stdin in place)\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: del: column 3: expected '.' between path segments\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del bytes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: argument 2 is not valid UTF-8 (byte 3: 0x00)\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "del nope --if-exists f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del nope f.toml": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `nope`\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del title": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del title -i f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del title -o out f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      },
+      "out": {
+        "text": "# Package\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del title f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del title f.toml x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument 'x' found\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "del title nope": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: nope: No such file or directory\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "depth array 63": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth array 64": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth array 65": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:69: value nests deeper than 64 levels (byte 68)\n"
+    }
+  },
+  "depth header 63": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth header 64": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth header 65": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:130: document nests deeper than 64 levels (byte 129)\n"
+    }
+  },
+  "depth header array 63": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth header array 64": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:129: document nests deeper than 64 levels (byte 128)\n"
+    }
+  },
+  "depth header array 65": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:131: document nests deeper than 64 levels (byte 130)\n"
+    }
+  },
+  "depth header value 63": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth header value 64": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:6: value nests deeper than 64 levels (byte 133)\n"
+    }
+  },
+  "depth header value 65": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:5: value nests deeper than 64 levels (byte 134)\n"
+    }
+  },
+  "depth inline 63": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth inline 64": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth inline 65": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:325: value nests deeper than 64 levels (byte 324)\n"
+    }
+  },
+  "depth key 63": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth key 64": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "depth key 65": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:128: a key nests deeper than 64 levels (byte 127)\n"
+    }
+  },
+  "directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: d: Is a directory\n"
+    }
+  },
+  "edit 1.0 inline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c = 2 }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit 1.0 value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: a decimal integer cannot have a leading zero (byte 1)\n"
+    }
+  },
+  "edit add dotted": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\ndotted.three = 3\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add dotted to inline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v', j.l = 2 }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add quoted": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n\n[package.\"x y\".\"\"]\n\"é\" = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add subtable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n\n[package.sub]\nkey = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add subtable in array": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[server.log]\nlevel = 1\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add table": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n\n[other.deep]\nkey = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add to inline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v', j = 2 }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add to root": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\nnew = 1\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit add to table": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\nnew = 1\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del a[-1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del a[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del a[1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del a[3]": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `a[3]`\n"
+    }
+  },
+  "edit array del b[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del b[1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del b[2]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del c[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = []\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del d[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = []\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del e[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del e[1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del e[2]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del e[3]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del f[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  # x\n  2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del f[1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del f[2]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n]\ng = [\n  # c\n  1\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del g[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n]\nh = [1, 2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del h.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [2, ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit array del h[1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [1, 2, 3]\nb = [\n  1, # one\n  # own\n  2,\n  3 # three\n]\nc = [1]\nd = [\n  1\n]\ne = [ 1, 2,\n  3, 4 ]\nf = [\n  1\n  # x\n  , 2\n  , 3 ]\ng = [\n  # c\n  1\n]\nh = [1 ]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit bad value '  '": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:1: expected a TOML value (byte 0)\n"
+    }
+  },
+  "edit bad value '\"\\\\q\"'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:4: invalid escape in a string (byte 3)\n"
+    }
+  },
+  "edit bad value '\"a'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:4: unterminated string (byte 3)\n"
+    }
+  },
+  "edit bad value ''": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:1: expected a TOML value (byte 0)\n"
+    }
+  },
+  "edit bad value '07:32\\r\\n'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: unexpected trailing content after TOML value (byte 6)\n"
+    }
+  },
+  "edit bad value '1 # c'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:4: unexpected trailing content after TOML value (byte 3)\n"
+    }
+  },
+  "edit bad value '1 2'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:4: expected a newline after the statement (byte 3)\n"
+    }
+  },
+  "edit bad value '1\\nb = 2'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:3: unexpected trailing content after TOML value (byte 2)\n"
+    }
+  },
+  "edit bad value '[1'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:4: unterminated array (byte 3)\n"
+    }
+  },
+  "edit bad value '[\\r\\n1, é]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:4: expected a value (byte 7)\n"
+    }
+  },
+  "edit bad value 'x'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: expected a value (byte 1)\n"
+    }
+  },
+  "edit bad value '{a=1,a=2}'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: duplicate key (byte 6)\n"
+    }
+  },
+  "edit bad value 'é'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: expected a value (byte 1)\n"
+    }
+  },
+  "edit bad value in table order": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:1: expected a value (byte 0)\n"
+    }
+  },
+  "edit conflict count[0]=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `count[0]`: cannot traverse through scalar value\n"
+    }
+  },
+  "edit conflict implicit table": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `a`: path 'a' is an existing table or array of tables; set a key inside it or delete it first\n"
+    }
+  },
+  "edit conflict inline subtable": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `a.b`: cannot overwrite dotted sub-table inside an inline table directly\n"
+    }
+  },
+  "edit conflict names the file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `a.b`: cannot traverse through scalar value\n"
+    }
+  },
+  "edit conflict new.a[0].b=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `new.a[0].b`: cannot create array element [0] under non-existent container\n"
+    }
+  },
+  "edit conflict new[0]=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `new[0]`: cannot create array element [0] under non-existent container\n"
+    }
+  },
+  "edit conflict package.\"a.b\".x=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `package.\"a.b\".x`: cannot index array with non-integer key 'x'\n"
+    }
+  },
+  "edit conflict package.\"a.b\"[2].k.z=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `package.\"a.b\"[2].k.z`: cannot traverse through scalar value\n"
+    }
+  },
+  "edit conflict package.\"a.b\"[2][0]=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `package.\"a.b\"[2][0]`: cannot index inline table as an array\n"
+    }
+  },
+  "edit conflict package.\"a.b\"[3]=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `package.\"a.b\"[3]`: array index 3 out of bounds (length 3)\n"
+    }
+  },
+  "edit conflict package.dotted=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `package.dotted`: path 'package.dotted' is an existing table; set a key inside it or delete it first\n"
+    }
+  },
+  "edit conflict package=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `package`: path 'package' is an existing table section; set a key inside it or delete it first\n"
+    }
+  },
+  "edit conflict server.x=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `server.x`: cannot index array with non-integer key 'x'\n"
+    }
+  },
+  "edit conflict server=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `server`: path 'server' is an existing table or array of tables; set a key inside it or delete it first\n"
+    }
+  },
+  "edit conflict server[0]=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `server[0]`: path 'server[0]' is an existing table section; set a key inside it or delete it first\n"
+    }
+  },
+  "edit conflict server[2].x=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `server[2].x`: array index 2 out of bounds (length 2)\n"
+    }
+  },
+  "edit conflict title.x=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `title.x`: cannot traverse through scalar value\n"
+    }
+  },
+  "edit crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\r\nb = 2\r\n[t]\r\nx = 1\r\n\r\n[t.u]\r\nc = 3\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del blank lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\n\nc = 3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\r\n\r\nc = 3\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del if exists nope": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del if exists package.\"a.b\"[9]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del if exists package.dotted.x": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del if exists server.host": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del if exists server[2]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del if exists title.x": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del keeps comments": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# a\na = 1\n# b\n# c\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del last table": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del middle tables": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[u]\n[w]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del missing nope": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `nope`\n"
+    }
+  },
+  "edit del missing package.\"a.b\"[9]": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `package.\"a.b\"[9]`\n"
+    }
+  },
+  "edit del missing package.dotted.x": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `package.dotted.x`\n"
+    }
+  },
+  "edit del missing server.host": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `server.host`\n"
+    }
+  },
+  "edit del missing server[2]": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `server[2]`\n"
+    }
+  },
+  "edit del missing title.x": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `title.x`\n"
+    }
+  },
+  "edit del multiline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del package": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del package.\"a.b\"[1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del package.dotted": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del package.dotted.one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del package.name": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del server": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del server[-1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del server[0]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del server[0].tls": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del server[0].tls.on": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del server[1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del several": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit del title": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit dotted entries del u.a": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "w = {\n  a.x = 1, b = 2,\n  a.y = 3, # y\n  # own\n  c = 4\n  , a.z = 5 }\nv = {\n  a.x = 1,\n  a.y = 2 }\nu = {\n  # c\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit dotted entries del v.a": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "w = {\n  a.x = 1, b = 2,\n  a.y = 3, # y\n  # own\n  c = 4\n  , a.z = 5 }\nv = {}\nu = {\n  # c\n  a.x = 1, a.y = 2\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit dotted entries del w.a": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "w = {\n  b = 2,\n  # own\n  c = 4\n}\nv = {\n  a.x = 1,\n  a.y = 2 }\nu = {\n  # c\n  a.x = 1, a.y = 2\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit dotted parent in root": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a.b = 1\na.c = 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit empty document": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[a]\nb = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit empty string": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit empty table": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[t] # c\nb = 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit in-place": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 9\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "edit in-place failure keeps file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: f.toml: `title.x`: cannot traverse through scalar value\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "edit in-place unchanged": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "edit indented": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[t]\n\t a = 1 # c\n\t b = 2\n\n[u]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del a.b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del a.c": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del a.c.d": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del a.c.e": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del m": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del m.x": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del m.y": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del n.x": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `n.x`\n"
+    }
+  },
+  "edit inline del o.k": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = {\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del o.l": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del r.k": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {}\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline del t.q": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = {}\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set a.b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 9, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set a.c.e": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 9 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set a.c.f": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3, c.f = 9 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set a.z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3, z = 9 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set e.z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = { z = 9 }\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set m.y": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 9 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set m.z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2, # yy\n    z = 9,\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set n.z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n  z = 9,\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set o.z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2,\n  z = 9,\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set r.z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, }\nr = {\n  k = 1,\n  z = 9,\n}\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit inline set t.z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1, c.d = 2, c.e = 3 }\nm = {\n    # one\n    x = 1, # xx\n\n    y = 2 # yy\n}\ne = {}\nn = {\n  # c\n}\nt = { q = 1, z = 9, }\nr = {\n  k = 1 }\no = { k = 1,\n  l = 2, }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit invalid document": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: expected '=' after a key (byte 1)\n"
+    }
+  },
+  "edit later value wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\na = 2\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit multiline value": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"\"\"\na\n\"\"\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit only comment": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# c\nb = 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit order of operations": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\na = \"x\"\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit output": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      },
+      "out": {
+        "text": "# Package\ntitle = \"demo\" # name\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "edit raw alias": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\na = \"=x\"\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit replace": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 4\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit replace element": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [1.5, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit replace in array of tables": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = false\n\n[[server]]\nhost = \"c\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit replace in inline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = {a=1} }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit replace in table": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = 'y'\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit result invalid": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:21:9: value nests deeper than 64 levels (byte 337)\n"
+    }
+  },
+  "edit root before leading comment": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b = 2\n\n[t]"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit root before tables": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# c\n\nb = 2\n\n[t]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit section blank lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\n\n\n[t]\nb = 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit set str": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"a\\\"b\\\\\\n\\t\\u0001\\u007Fé\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit spaces around value": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = 1 # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit string applies to set": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"1\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit subtable before comment": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[[a]]\nx = 1\n\n[a.t]\nk = 1\n\n# c\n[[a]]\nx = 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit subtable between array elements": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[[a]]\nx = 1\n\n[a.t]\nk = 1\n\n[[a]]\nx = 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "edit without final newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\nb = 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty input": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "error array comma": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: expected a value (byte 5)\n"
+    }
+  },
+  "error array comment control": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:9: control character in a comment (byte 8)\n"
+    }
+  },
+  "error array open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:9: unterminated array (byte 8)\n"
+    }
+  },
+  "error array over table": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:3: table is defined more than once (byte 6)\n"
+    }
+  },
+  "error array separator": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: expected ',' or ']' in an array (byte 7)\n"
+    }
+  },
+  "error bad key": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:1: invalid character at the start of a key (byte 0)\n"
+    }
+  },
+  "error bad number": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: invalid number (byte 5)\n"
+    }
+  },
+  "error before info": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "error column of wide characters": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:12: expected a newline after the statement (byte 16)\n"
+    }
+  },
+  "error comment control": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:3: control character in a comment (byte 2)\n"
+    }
+  },
+  "error comment control inline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:9: control character in a comment (byte 8)\n"
+    }
+  },
+  "error continuation": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:12: a line-ending backslash must end its line (byte 11)\n"
+    }
+  },
+  "error cr cr lf": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: expected a newline after the statement (byte 5)\n"
+    }
+  },
+  "error date dash": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:12: expected '-' in a date (byte 11)\n"
+    }
+  },
+  "error date digit": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:14: expected a decimal digit in a date or time (byte 13)\n"
+    }
+  },
+  "error date short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:11: expected a decimal digit in a date or time (byte 10)\n"
+    }
+  },
+  "error day": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:13: day is out of range for this month (byte 12)\n"
+    }
+  },
+  "error day zero": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:13: day is out of range for this month (byte 12)\n"
+    }
+  },
+  "error dot then nothing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:4: invalid character at the start of a key (byte 3)\n"
+    }
+  },
+  "error dotted from another section": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:3:4: table is defined more than once (byte 15)\n"
+    }
+  },
+  "error dotted in subtable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":{\"b\":{\"c\":1,\"d\":{\"x\":1}}}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "error dotted over inline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:1: cannot extend an inline table or array (byte 14)\n"
+    }
+  },
+  "error dotted over table": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:3:1: cannot extend an already-defined table with a dotted key (byte 10)\n"
+    }
+  },
+  "error dotted over tables": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:3:1: cannot extend an array of tables with a dotted key (byte 12)\n"
+    }
+  },
+  "error dotted over value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:1: cannot open a table under a plain value (byte 6)\n"
+    }
+  },
+  "error dotted then table": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:2: table is defined more than once (byte 9)\n"
+    }
+  },
+  "error duplicate": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:2: duplicate key (byte 7)\n"
+    }
+  },
+  "error duplicate after bad value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:5: expected a value (byte 10)\n"
+    }
+  },
+  "error escape": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: invalid escape in a string (byte 6)\n"
+    }
+  },
+  "error escape end": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: unterminated escape (byte 6)\n"
+    }
+  },
+  "error exponent": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: expected a digit (byte 6)\n"
+    }
+  },
+  "error exponent sign": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: expected a digit (byte 7)\n"
+    }
+  },
+  "error fraction empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:14: expected a digit after the decimal point (byte 13)\n"
+    }
+  },
+  "error fraction underscore": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: an underscore must sit between digits (byte 7)\n"
+    }
+  },
+  "error fraction without seconds": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:10: fractional seconds require seconds (byte 9)\n"
+    }
+  },
+  "error header array open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected ']]' to close the array-of-tables header (byte 4)\n"
+    }
+  },
+  "error header empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: invalid character at the start of a key (byte 1)\n"
+    }
+  },
+  "error header open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:3: expected ']' to close the table header (byte 2)\n"
+    }
+  },
+  "error header spaces": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected ']]' to close the array-of-tables header (byte 4)\n"
+    }
+  },
+  "error hex bad": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:10: expected a hexadecimal digit in an escape (byte 9)\n"
+    }
+  },
+  "error hex double underscore": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: an underscore must sit between digits (byte 7)\n"
+    }
+  },
+  "error hex empty": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: expected a digit (byte 6)\n"
+    }
+  },
+  "error hex range": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:23: integer out of range for i64 (byte 22)\n"
+    }
+  },
+  "error hex short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:9: expected a hexadecimal digit in an escape (byte 8)\n"
+    }
+  },
+  "error hex signed": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: expected a newline after the statement (byte 6)\n"
+    }
+  },
+  "error hex underscore": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: an underscore cannot start a number (byte 6)\n"
+    }
+  },
+  "error hour": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: hour must be in 00..23 (byte 4)\n"
+    }
+  },
+  "error in crlf": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:7: control character in a string (byte 14)\n"
+    }
+  },
+  "error in file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: f:2:5: expected a value (byte 10)\n"
+    }
+  },
+  "error inf": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: expected a newline after the statement (byte 7)\n"
+    }
+  },
+  "error inline comma": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: invalid character at the start of a key (byte 6)\n"
+    }
+  },
+  "error inline duplicate": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:14: duplicate key (byte 13)\n"
+    }
+  },
+  "error inline open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: unterminated inline table (byte 5)\n"
+    }
+  },
+  "error inline open after comma": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:13: unterminated inline table (byte 12)\n"
+    }
+  },
+  "error inline open after entry": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:12: unterminated inline table (byte 11)\n"
+    }
+  },
+  "error inline separator": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:13: expected ',' or '}' in an inline table (byte 12)\n"
+    }
+  },
+  "error int leading zero": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: a decimal integer cannot have a leading zero (byte 5)\n"
+    }
+  },
+  "error int leading zero underscore": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: a decimal integer cannot have a leading zero (byte 5)\n"
+    }
+  },
+  "error int range": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:24: integer out of range for i64 (byte 23)\n"
+    }
+  },
+  "error int range negative": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:25: integer out of range for i64 (byte 24)\n"
+    }
+  },
+  "error int underscore": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: an underscore must sit between digits (byte 5)\n"
+    }
+  },
+  "error int underscore end": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: an underscore must sit between digits (byte 5)\n"
+    }
+  },
+  "error leap": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:22: a leap second must end a UTC month (byte 21)\n"
+    }
+  },
+  "error leap offset": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:22: a leap second must end a UTC month (byte 21)\n"
+    }
+  },
+  "error literal open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: unterminated string (byte 6)\n"
+    }
+  },
+  "error local offset": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:13: expected a newline after the statement (byte 12)\n"
+    }
+  },
+  "error lone cr": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: expected a newline after the statement (byte 5)\n"
+    }
+  },
+  "error minute": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: minute must be in 00..59 (byte 7)\n"
+    }
+  },
+  "error month": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:10: month must be in 01..12 (byte 9)\n"
+    }
+  },
+  "error month zero": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:10: month must be in 01..12 (byte 9)\n"
+    }
+  },
+  "error multi open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:11: unterminated string (byte 10)\n"
+    }
+  },
+  "error multiline key": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:3: expected '=' after a key (byte 2)\n"
+    }
+  },
+  "error no equals": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: expected '=' after a key (byte 1)\n"
+    }
+  },
+  "error no equals after space": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:3: expected '=' after a key (byte 2)\n"
+    }
+  },
+  "error no key": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:1: invalid character at the start of a key (byte 0)\n"
+    }
+  },
+  "error offset colon": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:27: expected ':' in a time offset (byte 26)\n"
+    }
+  },
+  "error offset hour": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:25: offset hour must be in 00..23 (byte 24)\n"
+    }
+  },
+  "error offset minute": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:28: offset minute must be in 00..59 (byte 27)\n"
+    }
+  },
+  "error point": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: a decimal point must be followed by a digit (byte 5)\n"
+    }
+  },
+  "error point exponent": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: a decimal point must be followed by a digit (byte 5)\n"
+    }
+  },
+  "error point start": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected a value (byte 4)\n"
+    }
+  },
+  "error quoted key open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: unterminated string (byte 6)\n"
+    }
+  },
+  "error second": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:11: second must be in 00..60 (byte 10)\n"
+    }
+  },
+  "error sign end": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: invalid number (byte 5)\n"
+    }
+  },
+  "error sign only": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: expected a number (byte 5)\n"
+    }
+  },
+  "error string control": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: control character in a string (byte 5)\n"
+    }
+  },
+  "error string end": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: unterminated string (byte 6)\n"
+    }
+  },
+  "error string open": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: control character in a string (byte 6)\n"
+    }
+  },
+  "error surrogate": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: escape is not a Unicode scalar value (byte 7)\n"
+    }
+  },
+  "error table over array": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:3: cannot extend an inline table or array (byte 9)\n"
+    }
+  },
+  "error table over inline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:2: cannot extend an inline table or array (byte 8)\n"
+    }
+  },
+  "error table over tables": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:2: cannot redefine an array of tables as a table (byte 7)\n"
+    }
+  },
+  "error table over value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:2: cannot open a table under a plain value (byte 7)\n"
+    }
+  },
+  "error table twice": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:2: table is defined more than once (byte 5)\n"
+    }
+  },
+  "error tagged exit": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: expected '=' after a key (byte 1)\n"
+    }
+  },
+  "error time after T": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:16: expected a decimal digit in a date or time (byte 15)\n"
+    }
+  },
+  "error time digit": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: expected a newline after the statement (byte 6)\n"
+    }
+  },
+  "error too large scalar": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:8: escape is not a Unicode scalar value (byte 7)\n"
+    }
+  },
+  "error trailing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: expected a newline after the statement (byte 6)\n"
+    }
+  },
+  "error trailing after header": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected a newline after the statement (byte 4)\n"
+    }
+  },
+  "error utf8 /xe3/x81": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: input is not valid UTF-8 (byte 2)\n"
+    }
+  },
+  "error utf8 /xff": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:1: input is not valid UTF-8 (byte 0)\n"
+    }
+  },
+  "error utf8 a = /x22/xc3/x22": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:7: input is not valid UTF-8 (byte 6)\n"
+    }
+  },
+  "error utf8 a = 1/x0a/xc0/x80": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:1: input is not valid UTF-8 (byte 6)\n"
+    }
+  },
+  "error value missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected a value (byte 4)\n"
+    }
+  },
+  "error value missing newline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:4: expected a value (byte 3)\n"
+    }
+  },
+  "error word": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected a value (byte 4)\n"
+    }
+  },
+  "error word upper": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected a value (byte 4)\n"
+    }
+  },
+  "file bytes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no\\xfe: No such file or directory\n"
+    }
+  },
+  "file named dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":1}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "file operand": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"title\":\"demo\",\"count\":3,\"package\":{\"name\":\"x\",\"a.b\":[10,20,{\"k\":\"v\"}],\"dotted\":{\"one\":1,\"two\":2.5}},\"server\":[{\"host\":\"a\",\"tls\":{\"on\":true}},{\"host\":\"b\"}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# head\n\n# second\nb = \"x\" #c\na = 1\n\n[t.\"q r\"] # h\nz = [1, 2, 3]\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nx = { b = 1, a = {} }\nw = {\n  # c\n  b = 1,\n  a = 2,\n}\n# tail\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\nu = []\ns = [\n  # only\n]\nr = {}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt 1.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = { b = 1 }\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt 1.0 refuses": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: invalid character at the start of a key (byte 5)\n"
+    }
+  },
+  "fmt blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt check changed": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: needs formatting\n"
+    }
+  },
+  "fmt check missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: m.toml: needs formatting\nhtoml: nope: No such file or directory\n"
+    }
+  },
+  "fmt check same": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt check several": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: m.toml: needs formatting\nhtoml: <stdin>: needs formatting\n"
+    }
+  },
+  "fmt check stops at an error": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: m.toml: needs formatting\nhtoml: bad:1:2: expected '=' after a key (byte 1)\n"
+    }
+  },
+  "fmt crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# head\n\n# second\nb = \"x\" #c\na = 1\n\n[t.\"q r\"] # h\nz = [1, 2, 3]\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nx = { b = 1, a = {} }\nw = {\n  # c\n  b = 1,\n  a = 2,\n}\n# tail\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\nu = []\ns = [\n  # only\n]\nr = {}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt crlf sort": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# head\n\na = 1\n# second\nb = \"x\" #c\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nr = {}\ns = [\n  # only\n]\nu = []\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\n\n[t.\"q r\"] # h\nw = {\n  a = 2,\n  # c\n  b = 1,\n}\nx = { a = {}, b = 1 }\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nz = [1, 2, 3]\n\n# tail\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt in-place": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "m.toml": {
+        "text": "# head\n\n# second\nb = \"x\" #c\na = 1\n\n[t.\"q r\"] # h\nz = [1, 2, 3]\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nx = { b = 1, a = {} }\nw = {\n  # c\n  b = 1,\n  a = 2,\n}\n# tail\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\nu = []\ns = [\n  # only\n]\nr = {}\n"
+      },
+      "ok": {
+        "text": "a = 1\n"
+      }
+    }
+  },
+  "fmt in-place stops at an error": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: bad:1:2: expected '=' after a key (byte 1)\n"
+    },
+    "files": {
+      "a": {
+        "text": "x = 1\n"
+      },
+      "b": {
+        "text": "x=1"
+      },
+      "bad": {
+        "text": "x"
+      }
+    }
+  },
+  "fmt indent ''": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '' for '--indent <N>': expected a number\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt indent '-1'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '-1' for '--indent <N>': expected a number\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt indent '0x2'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '0x2' for '--indent <N>': expected a number\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt indent '1.0'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '1.0' for '--indent <N>': expected a number\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt indent '65'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --indent must be between 0 and 64\n"
+    }
+  },
+  "fmt indent '99999999999999999999'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value '99999999999999999999' for '--indent <N>': expected a number at most 18446744073709551615\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt indent 'x'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value 'x' for '--indent <N>': expected a number\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt indent +8": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [\n        1,\n        [\n                {\n                        b = [\n                                2,\n                        ],\n                },\n        ],\n]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt indent 0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [\n1,\n[\n{\nb = [\n2,\n],\n},\n],\n]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt indent 007": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [\n       1,\n       [\n              {\n                     b = [\n                            2,\n                     ],\n              },\n       ],\n]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt indent 1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [\n 1,\n [\n  {\n   b = [\n    2,\n   ],\n  },\n ],\n]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt indent 4": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [\n    1,\n    [\n        {\n            b = [\n                2,\n            ],\n        },\n    ],\n]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt indent 64": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [\n                                                                1,\n                                                                [\n                                                                                                                                {\n                                                                                                                                                                                                b = [\n                                                                                                                                                                                                                                                                2,\n                                                                                                                                                                                                ],\n                                                                                                                                },\n                                                                ],\n]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt indent every one checked": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value 'x' for '--indent <N>': expected a number\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt indent last wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = [\n1,\n]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt invalid": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:5: expected a value (byte 4)\n"
+    }
+  },
+  "fmt no final newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt output": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "m.toml": {
+        "text": "\n\n\n# head   \t\n\n# second\n  b=\"x\"#c\t\na   =   1\n\n\n[ t . \"q r\" ]# h\nz=[1,2 ,3]\ny=[ 1,\n\n  2, # two\n\n\n  # own\n  3 # three\n  , # four\n]\nx={b=1,a={}}\nw={ # c\nb=1\n\n  , a=2, }\n# tail\n\n\n# before\n[[l]]\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [ [ 1,2],{a=\"\"\"\nx\"\"\"} ]\nu = [\n]\ns = [\n# only\n]\nr = { \n\n}\n"
+      },
+      "out": {
+        "text": "# head\n\n# second\nb = \"x\" #c\na = 1\n\n[t.\"q r\"] # h\nz = [1, 2, 3]\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nx = { b = 1, a = {} }\nw = {\n  # c\n  b = 1,\n  a = 2,\n}\n# tail\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\nu = []\ns = [\n  # only\n]\nr = {}\n"
+      }
+    }
+  },
+  "fmt output last wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "# head\n\n# second\nb = \"x\" #c\na = 1\n\n[t.\"q r\"] # h\nz = [1, 2, 3]\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nx = { b = 1, a = {} }\nw = {\n  # c\n  b = 1,\n  a = 2,\n}\n# tail\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\nu = []\ns = [\n  # only\n]\nr = {}\n"
+      }
+    }
+  },
+  "fmt output same file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "m.toml": {
+        "text": "# head\n\n# second\nb = \"x\" #c\na = 1\n\n[t.\"q r\"] # h\nz = [1, 2, 3]\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nx = { b = 1, a = {} }\nw = {\n  # c\n  b = 1,\n  a = 2,\n}\n# tail\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\nu = []\ns = [\n  # only\n]\nr = {}\n"
+      }
+    }
+  },
+  "fmt output stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "# head\n\n# second\nb = \"x\" #c\na = 1\n\n[t.\"q r\"] # h\nz = [1, 2, 3]\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nx = { b = 1, a = {} }\nw = {\n  # c\n  b = 1,\n  a = 2,\n}\n# tail\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\nu = []\ns = [\n  # only\n]\nr = {}\n"
+      }
+    }
+  },
+  "fmt refuses --check -i a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --check and --in-place cannot be used together\n"
+    }
+  },
+  "fmt refuses --check -o x a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --check and --output cannot be used together\n"
+    }
+  },
+  "fmt refuses --chek": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--chek' found\n\n  tip: a similar argument exists: '--check'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt refuses --set a=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--set' found\n\n  tip: to pass '--set' as a value, use '-- --set'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt refuses --tagged": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--tagged' found\n\n  tip: to pass '--tagged' as a value, use '-- --tagged'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt refuses -c": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-c' found\n\n  tip: to pass '-c' as a value, use '-- -c'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "fmt refuses -i": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --in-place requires FILE operands (cannot format stdin in place)\n"
+    }
+  },
+  "fmt refuses -i -": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --in-place requires FILE operands (cannot format stdin in place)\n"
+    }
+  },
+  "fmt refuses -i -o x a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --in-place and --output cannot be used together\n"
+    }
+  },
+  "fmt refuses -i a -": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --in-place requires FILE operands (cannot format stdin in place)\n"
+    }
+  },
+  "fmt refuses -o  f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: : No such file or directory\n"
+    }
+  },
+  "fmt refuses -o . f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: .: Invalid argument\n"
+    }
+  },
+  "fmt refuses -o d f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: d: Is a directory\n"
+    }
+  },
+  "fmt refuses -o d/ f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: d/: Is a directory\n"
+    }
+  },
+  "fmt refuses -o d/.. f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: d/..: Invalid argument\n"
+    }
+  },
+  "fmt refuses -o f.toml/ f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: f.toml/: Not a directory\n"
+    }
+  },
+  "fmt refuses -o f.toml/x f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: f.toml/x: Not a directory\n"
+    }
+  },
+  "fmt refuses -o new/ f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: new/: No such file or directory\n"
+    }
+  },
+  "fmt refuses -o no/x f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no/x: No such file or directory\n"
+    }
+  },
+  "fmt refuses -o x a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: --output accepts at most one input FILE\n"
+    }
+  },
+  "fmt refuses a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml fmt: multiple files require --in-place or --check\n"
+    }
+  },
+  "fmt refuses d": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: d: Is a directory\n"
+    }
+  },
+  "fmt sort": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# head\n\na = 1\n# second\nb = \"x\" #c\n\n# before\n[[l]]\n\n[[l]]\nk = \"\"\"\n a\n\"\"\"\nr = {}\ns = [\n  # only\n]\nu = []\nv = [\n  [1, 2],\n  { a = \"\"\"\nx\"\"\" },\n]\n\n[t.\"q r\"] # h\nw = {\n  a = 2,\n  # c\n  b = 1,\n}\nx = { a = {}, b = 1 }\ny = [\n  1,\n\n  2, # two\n\n  # own\n  3, # three\n  # four\n]\nz = [1, 2, 3]\n\n# tail\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt sort comments only": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# a\n\n# b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt sort inline comments": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = {\n  a = 2, # aa\n  # b\n\n  b = 1, # bb\n  # z\n}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fmt sort sections": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:12:2: cannot open a table under a plain value (byte 60)\n"
+    }
+  },
+  "get bytes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: argument 2 is not valid UTF-8 (byte 1: 0x3a)\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "get count[0]": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `count[0]`\n"
+    }
+  },
+  "get invalid document": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:2:5: expected a value (byte 10)\n"
+    }
+  },
+  "get last wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get nope": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `nope`\n"
+    }
+  },
+  "get numeric key": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"k\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get package": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"name\":\"x\",\"a.b\":[10,20,{\"k\":\"v\"}],\"dotted\":{\"one\":1,\"two\":2.5}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get package . \"\\u0061.b\" [ 0 ]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "10\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get package.\"a.b\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[10,20,{\"k\":\"v\"}]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get package.\"a.b\".+1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `package.\"a.b\".+1`\n"
+    }
+  },
+  "get package.\"a.b\".01": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `package.\"a.b\".01`\n"
+    }
+  },
+  "get package.\"a.b\"[-1]": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"k\":\"v\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get package.\"a.b\"[-4]": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `package.\"a.b\"[-4]`\n"
+    }
+  },
+  "get package.\"a.b\"[2].k": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"v\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get package.\"a.b\"[3]": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `package.\"a.b\"[3]`\n"
+    }
+  },
+  "get package.'a.b'.1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "20\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get path '\"a'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: unterminated string\n"
+    }
+  },
+  "get path ''": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 1: expected a key\n"
+    }
+  },
+  "get path '.a'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 1: invalid character at the start of a key\n"
+    }
+  },
+  "get path '[0]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 1: invalid character at the start of a key\n"
+    }
+  },
+  "get path 'a b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: expected '.' between path segments\n"
+    }
+  },
+  "get path 'a.\"\\\\q\"'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 5: invalid escape in a string\n"
+    }
+  },
+  "get path 'a.'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: expected a key\n"
+    }
+  },
+  "get path 'a..b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: invalid character at the start of a key\n"
+    }
+  },
+  "get path 'a.99999999999999999999'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `a.99999999999999999999`\n"
+    }
+  },
+  "get path 'a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a`\n"
+    }
+  },
+  "get path 'a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 132: path is too deep\n"
+    }
+  },
+  "get path 'a['": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: expected an array index after '['\n"
+    }
+  },
+  "get path 'a[-0]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: negative zero is not a valid array index\n"
+    }
+  },
+  "get path 'a[-9223372036854775808]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: array index out of range\n"
+    }
+  },
+  "get path 'a[-9223372036854775809]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: array index out of range\n"
+    }
+  },
+  "get path 'a[-]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 4: expected an integer array index\n"
+    }
+  },
+  "get path 'a[0'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 4: expected ']' after array index\n"
+    }
+  },
+  "get path 'a[01]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: array index cannot have a leading zero\n"
+    }
+  },
+  "get path 'a[0]b'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 5: expected '.' between path segments\n"
+    }
+  },
+  "get path 'a[18446744073709551616]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: array index out of range\n"
+    }
+  },
+  "get path 'a[9223372036854775807]'": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `a[9223372036854775807]`\n"
+    }
+  },
+  "get path 'a[9223372036854775808]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: array index out of range\n"
+    }
+  },
+  "get path 'a[]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: expected an integer array index\n"
+    }
+  },
+  "get path 'a[x]'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 3: expected an integer array index\n"
+    }
+  },
+  "get path 'é'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --get: column 1: invalid character at the start of a key\n"
+    }
+  },
+  "get server": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[{\"host\":\"a\",\"tls\":{\"on\":true}},{\"host\":\"b\"}]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get server.0.tls": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"on\":true}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get server.host": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `server.host`\n"
+    }
+  },
+  "get server[-1].host": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get server[1].host": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get string": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"x\\ny\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get tagged": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"name\":{\"type\":\"string\",\"value\":\"x\"},\"a.b\":[{\"type\":\"integer\",\"value\":\"10\"},{\"type\":\"integer\",\"value\":\"20\"},{\"k\":{\"type\":\"string\",\"value\":\"v\"}}],\"dotted\":{\"one\":{\"type\":\"integer\",\"value\":\"1\"},\"two\":{\"type\":\"float\",\"value\":\"2.5\"}}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get title": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"demo\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "get title.x": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: no value at `title.x`\n"
+    }
+  },
+  "info --help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Read, query, or edit TOML (default: write compact JSON)\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nCommands:\n  fmt  Format TOML canonically while preserving all comments\n  set  Set a TOML value at PATH while preserving comments\n  del  Delete a key, table, or array element at PATH while preserving comments\n\nArguments:\n  [FILE]...  Read FILE (multiple require --check), or stdin when omitted or -; use -- - for a file\n             named -\n\nOptions:\n      --toml <VER>           TOML specification version: 1.0 or 1.1 (default: 1.1)\n      --check                Validate one or more files (or stdin); print nothing on success\n      --tagged               Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid\n                             TOML without --get/--check)\n      --get <PATH>           Select a path: pkg.\"a.b\".0, arr[0].name, items[-1]\n      --set <PATH=VALUE>     Set a TOML value at PATH, preserving comments (repeatable)\n      --set-str <PATH=TEXT>  Set a raw string value at PATH without TOML quotes (repeatable)\n      --del <PATH>           Delete a key, table, or array element at PATH, preserving comments\n                             (repeatable)\n      --string, --raw        Treat --set values as raw strings instead of TOML literals\n      --if-exists            Ignore missing paths when using --del\n  -i, --in-place             Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>        Write output to PATH instead of stdout\n  -h, --help                 Print help\n  -V, --version              Print version\n\nRead, query, edit (--set/--del), or format (fmt) TOML 1.1 (or 1.0 with --toml 1.0). Exit 0 on success, 1 for missing key, fmt --check mismatch, or invalid TOML in --tagged decoder mode, 2 for other errors.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info --help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Read, query, or edit TOML (default: write compact JSON)\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nCommands:\n  fmt  Format TOML canonically while preserving all comments\n  set  Set a TOML value at PATH while preserving comments\n  del  Delete a key, table, or array element at PATH while preserving comments\n\nArguments:\n  [FILE]...  Read FILE (multiple require --check), or stdin when omitted or -; use -- - for a file\n             named -\n\nOptions:\n      --toml <VER>           TOML specification version: 1.0 or 1.1 (default: 1.1)\n      --check                Validate one or more files (or stdin); print nothing on success\n      --tagged               Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid\n                             TOML without --get/--check)\n      --get <PATH>           Select a path: pkg.\"a.b\".0, arr[0].name, items[-1]\n      --set <PATH=VALUE>     Set a TOML value at PATH, preserving comments (repeatable)\n      --set-str <PATH=TEXT>  Set a raw string value at PATH without TOML quotes (repeatable)\n      --del <PATH>           Delete a key, table, or array element at PATH, preserving comments\n                             (repeatable)\n      --string, --raw        Treat --set values as raw strings instead of TOML literals\n      --if-exists            Ignore missing paths when using --del\n  -i, --in-place             Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>        Write output to PATH instead of stdout\n  -h, --help                 Print help\n  -V, --version              Print version\n\nRead, query, edit (--set/--del), or format (fmt) TOML 1.1 (or 1.0 with --toml 1.0). Exit 0 on success, 1 for missing key, fmt --check mismatch, or invalid TOML in --tagged decoder mode, 2 for other errors.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info --version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -V": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info -h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Read, query, or edit TOML (default: write compact JSON)\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nCommands:\n  fmt  Format TOML canonically while preserving all comments\n  set  Set a TOML value at PATH while preserving comments\n  del  Delete a key, table, or array element at PATH while preserving comments\n\nArguments:\n  [FILE]...  Read FILE (multiple require --check), or stdin when omitted or -; use -- - for a file\n             named -\n\nOptions:\n      --toml <VER>           TOML specification version: 1.0 or 1.1 (default: 1.1)\n      --check                Validate one or more files (or stdin); print nothing on success\n      --tagged               Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid\n                             TOML without --get/--check)\n      --get <PATH>           Select a path: pkg.\"a.b\".0, arr[0].name, items[-1]\n      --set <PATH=VALUE>     Set a TOML value at PATH, preserving comments (repeatable)\n      --set-str <PATH=TEXT>  Set a raw string value at PATH without TOML quotes (repeatable)\n      --del <PATH>           Delete a key, table, or array element at PATH, preserving comments\n                             (repeatable)\n      --string, --raw        Treat --set values as raw strings instead of TOML literals\n      --if-exists            Ignore missing paths when using --del\n  -i, --in-place             Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>        Write output to PATH instead of stdout\n  -h, --help                 Print help\n  -V, --version              Print version\n\nRead, query, edit (--set/--del), or format (fmt) TOML 1.1 (or 1.0 with --toml 1.0). Exit 0 on success, 1 for missing key, fmt --check mismatch, or invalid TOML in --tagged decoder mode, 2 for other errors.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info before command": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Read, query, or edit TOML (default: write compact JSON)\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nCommands:\n  fmt  Format TOML canonically while preserving all comments\n  set  Set a TOML value at PATH while preserving comments\n  del  Delete a key, table, or array element at PATH while preserving comments\n\nArguments:\n  [FILE]...  Read FILE (multiple require --check), or stdin when omitted or -; use -- - for a file\n             named -\n\nOptions:\n      --toml <VER>           TOML specification version: 1.0 or 1.1 (default: 1.1)\n      --check                Validate one or more files (or stdin); print nothing on success\n      --tagged               Tag scalars with their TOML types (toml-test JSON; exits 1 on invalid\n                             TOML without --get/--check)\n      --get <PATH>           Select a path: pkg.\"a.b\".0, arr[0].name, items[-1]\n      --set <PATH=VALUE>     Set a TOML value at PATH, preserving comments (repeatable)\n      --set-str <PATH=TEXT>  Set a raw string value at PATH without TOML quotes (repeatable)\n      --del <PATH>           Delete a key, table, or array element at PATH, preserving comments\n                             (repeatable)\n      --string, --raw        Treat --set values as raw strings instead of TOML literals\n      --if-exists            Ignore missing paths when using --del\n  -i, --in-place             Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>        Write output to PATH instead of stdout\n  -h, --help                 Print help\n  -V, --version              Print version\n\nRead, query, edit (--set/--del), or format (fmt) TOML 1.1 (or 1.0 with --toml 1.0). Exit 0 on success, 1 for missing key, fmt --check mismatch, or invalid TOML in --tagged decoder mode, 2 for other errors.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info del --help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Delete a key, table, or array element at PATH while preserving comments\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nArguments:\n  <PATH>  Path to delete\n  [FILE]  Read FILE, or stdin when omitted or -\n\nOptions:\n      --if-exists      Ignore missing path instead of exiting 1\n  -i, --in-place       Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>  Write output to PATH instead of stdout\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info del --help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Delete a key, table, or array element at PATH while preserving comments\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nArguments:\n  <PATH>  Path to delete\n  [FILE]  Read FILE, or stdin when omitted or -\n\nOptions:\n      --if-exists      Ignore missing path instead of exiting 1\n  -i, --in-place       Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>  Write output to PATH instead of stdout\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info del --version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info del -V": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info del -h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Delete a key, table, or array element at PATH while preserving comments\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nArguments:\n  <PATH>  Path to delete\n  [FILE]  Read FILE, or stdin when omitted or -\n\nOptions:\n      --if-exists      Ignore missing path instead of exiting 1\n  -i, --in-place       Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>  Write output to PATH instead of stdout\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info first wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info fmt --help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Format TOML canonically while preserving all comments\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Files to format (stdin when omitted or -)\n\nOptions:\n      --check          Check whether input is already formatted (exit 0 if formatted, 1 if changes\n                       needed)\n  -i, --in-place       Format FILE(s) in place atomically (preserves permissions)\n  -o, --output <PATH>  Write formatted output to PATH instead of stdout\n      --indent <N>     Spaces per indent level in multiline arrays and inline tables (default: 2)\n                       [default: 2]\n      --sort-keys      Sort keys and tables alphabetically\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info fmt --help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Format TOML canonically while preserving all comments\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Files to format (stdin when omitted or -)\n\nOptions:\n      --check          Check whether input is already formatted (exit 0 if formatted, 1 if changes\n                       needed)\n  -i, --in-place       Format FILE(s) in place atomically (preserves permissions)\n  -o, --output <PATH>  Write formatted output to PATH instead of stdout\n      --indent <N>     Spaces per indent level in multiline arrays and inline tables (default: 2)\n                       [default: 2]\n      --sort-keys      Sort keys and tables alphabetically\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info fmt --version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info fmt -V": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info fmt -h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Format TOML canonically while preserving all comments\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nArguments:\n  [FILE]...  Files to format (stdin when omitted or -)\n\nOptions:\n      --check          Check whether input is already formatted (exit 0 if formatted, 1 if changes\n                       needed)\n  -i, --in-place       Format FILE(s) in place atomically (preserves permissions)\n  -o, --output <PATH>  Write formatted output to PATH instead of stdout\n      --indent <N>     Spaces per indent level in multiline arrays and inline tables (default: 2)\n                       [default: 2]\n      --sort-keys      Sort keys and tables alphabetically\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info set --help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Set a TOML value at PATH while preserving comments\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nArguments:\n  [ARG]...  PATH=VALUE [FILE], or PATH VALUE [FILE]\n\nOptions:\n      --string, --raw  Treat VALUE as a raw string instead of a TOML literal\n  -i, --in-place       Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>  Write output to PATH instead of stdout\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info set --help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Set a TOML value at PATH while preserving comments\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nArguments:\n  [ARG]...  PATH=VALUE [FILE], or PATH VALUE [FILE]\n\nOptions:\n      --string, --raw  Treat VALUE as a raw string instead of a TOML literal\n  -i, --in-place       Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>  Write output to PATH instead of stdout\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info set --version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info set -V": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "htoml <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "info set -h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Set a TOML value at PATH while preserving comments\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nArguments:\n  [ARG]...  PATH=VALUE [FILE], or PATH VALUE [FILE]\n\nOptions:\n      --string, --raw  Treat VALUE as a raw string instead of a TOML literal\n  -i, --in-place       Edit FILE in place atomically (preserves permissions)\n  -o, --output <PATH>  Write output to PATH instead of stdout\n  -h, --help           Print help\n\nGlobal Options:\n      --toml <VER>  TOML specification version: 1.0 or 1.1 (default: 1.1)\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "inline and arrays": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":[1,[2,[]]],\"b\":{\"x\":{\"y\":1,\"z\":2},\"w\":{}},\"c\":{\"k\":1,\"l\":[3]}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"title\":\"demo\",\"count\":3,\"package\":{\"name\":\"x\",\"a.b\":[10,20,{\"k\":\"v\"}],\"dotted\":{\"one\":1,\"two\":2.5}},\"server\":[{\"host\":\"a\",\"tls\":{\"on\":true}},{\"host\":\"b\"}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many keys": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39,\"k40\":40,\"k41\":41,\"k42\":42,\"k43\":43,\"k44\":44,\"k45\":45,\"k46\":46,\"k47\":47,\"k48\":48,\"k49\":49,\"k50\":50,\"k51\":51,\"k52\":52,\"k53\":53,\"k54\":54,\"k55\":55,\"k56\":56,\"k57\":57,\"k58\":58,\"k59\":59}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: nope: No such file or directory\n"
+    }
+  },
+  "numbers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":0,\"b\":0,\"c\":1000,\"d\":3735928559,\"e\":15,\"f\":10,\"g\":-9223372036854775808,\"h\":9223372036854775807,\"i\":1.0,\"j\":-0.0,\"k\":1e16,\"l\":1000000000000000.0,\"m\":0.0001,\"n\":1e-5,\"o\":5e-324,\"p\":\"inf\",\"q\":\"-inf\",\"r\":\"nan\",\"s\":102500000000.0,\"t\":1.2345678901234568e17,\"u\":0.0,\"v\":true,\"w\":false}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "numbers tagged": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":{\"type\":\"integer\",\"value\":\"0\"},\"b\":{\"type\":\"integer\",\"value\":\"0\"},\"c\":{\"type\":\"integer\",\"value\":\"1000\"},\"d\":{\"type\":\"integer\",\"value\":\"3735928559\"},\"e\":{\"type\":\"integer\",\"value\":\"15\"},\"f\":{\"type\":\"integer\",\"value\":\"10\"},\"g\":{\"type\":\"integer\",\"value\":\"-9223372036854775808\"},\"h\":{\"type\":\"integer\",\"value\":\"9223372036854775807\"},\"i\":{\"type\":\"float\",\"value\":\"1.0\"},\"j\":{\"type\":\"float\",\"value\":\"-0.0\"},\"k\":{\"type\":\"float\",\"value\":\"1e16\"},\"l\":{\"type\":\"float\",\"value\":\"1000000000000000.0\"},\"m\":{\"type\":\"float\",\"value\":\"0.0001\"},\"n\":{\"type\":\"float\",\"value\":\"1e-5\"},\"o\":{\"type\":\"float\",\"value\":\"5e-324\"},\"p\":{\"type\":\"float\",\"value\":\"inf\"},\"q\":{\"type\":\"float\",\"value\":\"-inf\"},\"r\":{\"type\":\"float\",\"value\":\"nan\"},\"s\":{\"type\":\"float\",\"value\":\"102500000000.0\"},\"t\":{\"type\":\"float\",\"value\":\"1.2345678901234568e17\"},\"u\":{\"type\":\"float\",\"value\":\"0.0\"},\"v\":{\"type\":\"bool\",\"value\":\"true\"},\"w\":{\"type\":\"bool\",\"value\":\"false\"}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only comments": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option --=x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--=x' found\n\n  tip: to pass '--=x' as a value, use '-- --=x'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --bogus": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --check=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected value '1' for '--check' found; no more were expected\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --chekc": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--chekc' found\n\n  tip: a similar argument exists: '--check'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --completions": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--completions' but none was supplied\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --completions=tcsh": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: invalid value 'tcsh' for '--completions': expected bash, zsh or fish\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --get": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--get <PATH>' but none was supplied\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --rae": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--rae' found\n\n  tip: a similar argument exists: '--raw'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --set-st": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--set-st' found\n\n  tip: a similar argument exists: '--set-str'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --strng": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--strng' found\n\n  tip: a similar argument exists: '--string'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --tom": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--tom' found\n\n  tip: a similar argument exists: '--toml'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option --toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--toml <VER>' but none was supplied\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option -ix": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-x' found\n\n  tip: to pass '-x' as a value, use '-- -x'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option -o": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--output <PATH>' but none was supplied\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-x' found\n\n  tip: to pass '-x' as a value, use '-- -x'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option -é": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-é' found\n\n  tip: to pass '-é' as a value, use '-- -é'\n\nUsage: htoml [OPTIONS] [FILE]...\n       htoml [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del --bogus": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del --in-plac": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--in-plac' found\n\n  tip: a similar argument exists: '--in-place'\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del --outpt=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--outpt' found\n\n  tip: a similar argument exists: '--output'\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del --tml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--tml' found\n\n  tip: a similar argument exists: '--toml'\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del --toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--toml <VER>' but none was supplied\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del -i=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-=' found\n\n  tip: to pass '-=' as a value, use '-- -='\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del -o": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--output <PATH>' but none was supplied\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option del -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-x' found\n\n  tip: to pass '-x' as a value, use '-- -x'\n\nUsage: htoml del [OPTIONS] <PATH> [FILE]\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt --bogus": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt --in-plac": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--in-plac' found\n\n  tip: a similar argument exists: '--in-place'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt --outpt=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--outpt' found\n\n  tip: a similar argument exists: '--output'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt --tml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--tml' found\n\n  tip: a similar argument exists: '--toml'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt --toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--toml <VER>' but none was supplied\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt -i=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-=' found\n\n  tip: to pass '-=' as a value, use '-- -='\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt -o": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--output <PATH>' but none was supplied\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option fmt -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-x' found\n\n  tip: to pass '-x' as a value, use '-- -x'\n\nUsage: htoml fmt [OPTIONS] [FILE]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set --bogus": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--bogus' found\n\n  tip: to pass '--bogus' as a value, use '-- --bogus'\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set --in-plac": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--in-plac' found\n\n  tip: a similar argument exists: '--in-place'\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set --outpt=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--outpt' found\n\n  tip: a similar argument exists: '--output'\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set --tml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--tml' found\n\n  tip: a similar argument exists: '--toml'\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set --toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--toml <VER>' but none was supplied\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set -i=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-=' found\n\n  tip: to pass '-=' as a value, use '-- -='\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set -o": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: a value is required for '--output <PATH>' but none was supplied\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "option set -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '-x' found\n\n  tip: to pass '-x' as a value, use '-- -x'\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    }
+  },
+  "refuses --check --get a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --check and --get cannot be used together\n"
+    }
+  },
+  "refuses --del  --set x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set: column 2: expected '=' between path and value (PATH=VALUE)\n"
+    }
+  },
+  "refuses --del a --string": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --string requires --set\n"
+    }
+  },
+  "refuses --del a --tagged": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set/--del cannot be combined with --check, --get, or --tagged\n"
+    }
+  },
+  "refuses --del a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --del: column 3: expected '.' between path segments\n"
+    }
+  },
+  "refuses --get a a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: multiple files require --check\n"
+    }
+  },
+  "refuses --if-exists": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --in-place, --string, and --if-exists require --set or --del\n"
+    }
+  },
+  "refuses --set =1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set: column 1: invalid character at the start of a key\n"
+    }
+  },
+  "refuses --set a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set: column 2: expected '=' between path and value (PATH=VALUE)\n"
+    }
+  },
+  "refuses --set a=1 --check": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set/--del cannot be combined with --check, --get, or --tagged\n"
+    }
+  },
+  "refuses --set a=1 --get a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set/--del cannot be combined with --check, --get, or --tagged\n"
+    }
+  },
+  "refuses --set a=1 --if-exists": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --if-exists requires --del\n"
+    }
+  },
+  "refuses --set a=1 -i": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --in-place requires a FILE operand (cannot edit stdin in place)\n"
+    }
+  },
+  "refuses --set a=1 -i ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: : No such file or directory\n"
+    }
+  },
+  "refuses --set a=1 -i -": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --in-place requires a FILE operand (cannot edit stdin in place)\n"
+    }
+  },
+  "refuses --set a=1 -i -o x f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --in-place and --output cannot be used together\n"
+    }
+  },
+  "refuses --set a=1 -i d": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: d: Is a directory\n"
+    }
+  },
+  "refuses --set a=1 -i d/": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: d/: Is a directory\n"
+    }
+  },
+  "refuses --set a=1 -i f.toml/": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: f.toml/: Not a directory\n"
+    }
+  },
+  "refuses --set a=1 -i nope": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: nope: No such file or directory\n"
+    }
+  },
+  "refuses --set a=1 f.toml x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: multiple files require --check\n"
+    }
+  },
+  "refuses --set a=1 nope": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: nope: No such file or directory\n"
+    }
+  },
+  "refuses --set a[=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set: column 3: expected an integer array index\n"
+    }
+  },
+  "refuses --set-str a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set-str: column 2: expected '=' between path and value (PATH=VALUE)\n"
+    }
+  },
+  "refuses --set-str a.=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --set-str: column 3: invalid character at the start of a key\n"
+    }
+  },
+  "refuses --string": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --in-place, --string, and --if-exists require --set or --del\n"
+    }
+  },
+  "refuses -i": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --in-place, --string, and --if-exists require --set or --del\n"
+    }
+  },
+  "refuses -o x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: --output requires --set, --del, or fmt\n"
+    }
+  },
+  "refuses a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: multiple files require --check\n"
+    }
+  },
+  "set ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml set: expected PATH=VALUE [FILE] or PATH VALUE [FILE]\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set \"a=b\" 1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"a=b\" = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set -- a=1 f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\na = 1\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set --if-exists a=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "error: unexpected argument '--if-exists' found\n\n  tip: to pass '--if-exists' as a value, use '-- --if-exists'\n\nUsage: htoml set [OPTIONS] [ARG]...\n\nFor more information, try '--help'.\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set --toml 1.0 a=07:32": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:2: a decimal integer cannot have a leading zero (byte 1)\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set -i -o x a=1 f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml set: --in-place and --output cannot be used together\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set -i a=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml set: --in-place requires a FILE operand (cannot edit stdin in place)\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml set: expected PATH=VALUE [FILE] or PATH VALUE [FILE]\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a  f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: f.toml:1:1: expected a TOML value (byte 0)\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a 1 f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\na = 1\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a 1 f.toml x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml set: unexpected extra argument\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a.[ 1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml set: column 3: invalid character at the start of a key\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a= f.toml": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: f.toml:1:1: expected a TOML value (byte 0)\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a=1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a=1 -": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a = 1\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a=1 f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 3\na = 1\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a=1 f.toml x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml set: unexpected extra argument\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set a[0].b 1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>: `a[0].b`: cannot create array element [0] under non-existent container\n"
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set bytes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: set: argument is not valid UTF-8\n"
+    }
+  },
+  "set count 5 f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"demo\" # name\ncount = 5\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set count=1 -i f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 1\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set count=1 -o out f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      },
+      "out": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 1\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set file bytes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: n\\xff: No such file or directory\n"
+    }
+  },
+  "set title x --string f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"x\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set title=x --raw f.toml": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# Package\ntitle = \"x\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "f.toml": {
+        "text": "# Package\ntitle = \"demo\" # name\ncount = 3\n\n[package]\nname = \"x\"\n\"a.b\" = [10, 20, { k = 'v' }]\ndotted.one = 1\ndotted.two = 2.50\n\n# servers\n[[server]]\nhost = \"a\"\n[server.tls]\non = true\n\n[[server]]\nhost = \"b\"\n"
+      }
+    }
+  },
+  "set value bytes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: set: argument is not valid UTF-8\n"
+    }
+  },
+  "strings": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"s\":\"é\\t\\\"\\\\\\u0000\\u001f😀\",\"l\":\"C:\\\\x \\\"q\\\"\",\"m\":\" a \\\"q\\\" b\",\"n\":\"'x' \\\"\\\"'\",\"k\":{\"\":1},\"a\\nb\":2,\"q\\\"r\":3,\"日本\":4}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strings tagged": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"s\":{\"type\":\"string\",\"value\":\"é\\t\\\"\\\\\\u0000\\u001f😀\"},\"l\":{\"type\":\"string\",\"value\":\"C:\\\\x \\\"q\\\"\"},\"m\":{\"type\":\"string\",\"value\":\" a \\\"q\\\" b\"},\"n\":{\"type\":\"string\",\"value\":\"'x' \\\"\\\"'\"},\"k\":{\"\":{\"type\":\"integer\",\"value\":\"1\"}},\"a\\nb\":{\"type\":\"integer\",\"value\":\"2\"},\"q\\\"r\":{\"type\":\"integer\",\"value\":\"3\"},\"日本\":{\"type\":\"integer\",\"value\":\"4\"}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tables": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":{\"b\":{\"c\":{\"x\":1},\"z\":3},\"y\":2},\"l\":{\"m\":[{},{\"n\":1,\"o\":{\"p\":2},\"q\":[{}]},{}]}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tagged": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"title\":{\"type\":\"string\",\"value\":\"demo\"},\"count\":{\"type\":\"integer\",\"value\":\"3\"},\"package\":{\"name\":{\"type\":\"string\",\"value\":\"x\"},\"a.b\":[{\"type\":\"integer\",\"value\":\"10\"},{\"type\":\"integer\",\"value\":\"20\"},{\"k\":{\"type\":\"string\",\"value\":\"v\"}}],\"dotted\":{\"one\":{\"type\":\"integer\",\"value\":\"1\"},\"two\":{\"type\":\"float\",\"value\":\"2.5\"}}},\"server\":[{\"host\":{\"type\":\"string\",\"value\":\"a\"},\"tls\":{\"on\":{\"type\":\"bool\",\"value\":\"true\"}}},{\"host\":{\"type\":\"string\",\"value\":\"b\"}}]}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "times": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":\"1979-05-27\",\"b\":\"07:32:00\",\"c\":\"07:32:00.999999\",\"d\":\"1979-05-27t07:32:00z\",\"e\":\"1979-05-27 07:32:00-07:00\",\"f\":\"1979-05-27T00:32:00.5+09:00\",\"g\":\"1979-05-27T07:32:00\",\"h\":\"2016-12-31T23:59:60Z\",\"i\":\"2017-01-01T08:59:60+09:00\",\"j\":\"2000-02-29\",\"k\":\"1979-05-27\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "times tagged": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":{\"type\":\"date-local\",\"value\":\"1979-05-27\"},\"b\":{\"type\":\"time-local\",\"value\":\"07:32:00\"},\"c\":{\"type\":\"time-local\",\"value\":\"07:32:00.999999\"},\"d\":{\"type\":\"datetime\",\"value\":\"1979-05-27t07:32:00z\"},\"e\":{\"type\":\"datetime\",\"value\":\"1979-05-27 07:32:00-07:00\"},\"f\":{\"type\":\"datetime\",\"value\":\"1979-05-27T00:32:00.5+09:00\"},\"g\":{\"type\":\"datetime-local\",\"value\":\"1979-05-27T07:32:00\"},\"h\":{\"type\":\"datetime\",\"value\":\"2016-12-31T23:59:60Z\"},\"i\":{\"type\":\"datetime\",\"value\":\"2017-01-01T08:59:60+09:00\"},\"j\":{\"type\":\"date-local\",\"value\":\"2000-02-29\"},\"k\":{\"type\":\"date-local\",\"value\":\"1979-05-27\"}}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version ''": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: unsupported TOML version '' (expected 1.0 or 1.1)\n"
+    }
+  },
+  "version '1'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: unsupported TOML version '1' (expected 1.0 or 1.1)\n"
+    }
+  },
+  "version '1.0'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: a decimal integer cannot have a leading zero (byte 5)\n"
+    }
+  },
+  "version '1.0.0'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: <stdin>:1:6: a decimal integer cannot have a leading zero (byte 5)\n"
+    }
+  },
+  "version '1.1'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":\"07:32:00\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version '1.1.0'": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":\"07:32:00\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version '2.0'": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "htoml: unsupported TOML version '2.0' (expected 1.0 or 1.1)\n"
+    }
+  }
+}
