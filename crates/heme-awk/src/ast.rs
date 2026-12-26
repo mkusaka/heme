@@ -18,6 +18,19 @@ pub enum RelOp {
     Ge,
 }
 
+impl RelOp {
+    /// The operator for exchanged operands.
+    pub fn flip(self) -> RelOp {
+        match self {
+            RelOp::Lt => RelOp::Gt,
+            RelOp::Le => RelOp::Ge,
+            RelOp::Gt => RelOp::Lt,
+            RelOp::Ge => RelOp::Le,
+            op => op,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ArithOp {
     Add,
@@ -250,6 +263,13 @@ pub struct Info {
     pub arrays: bool,
 }
 
+pub struct RegexLit {
+    pub text: Vec<u8>,
+    pub line: u32,
+    /// Estimated size when compiled.
+    pub bytes: usize,
+}
+
 #[derive(Default)]
 pub struct Ast {
     pub names: Vec<String>,
@@ -260,7 +280,7 @@ pub struct Ast {
     pub prec: Vec<u8>,
     pub stmts: Vec<Stmt>,
     stmt_info: Vec<Info>,
-    pub regexes: Vec<Vec<u8>>,
+    pub regexes: Vec<RegexLit>,
     pub begins: Vec<StmtId>,
     pub rules: Vec<Rule>,
     pub ends: Vec<StmtId>,

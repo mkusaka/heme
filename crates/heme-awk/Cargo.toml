@@ -13,9 +13,9 @@ path = "src/main.rs"
 
 [dependencies]
 hashbrown = "0.17"
+heme-regex = { path = "../heme-regex", version = "0.1.0" }
 libc = "0.2"
 memchr = "2.8"
-regex-automata = "0.4"
 
 [lints]
 workspace = true

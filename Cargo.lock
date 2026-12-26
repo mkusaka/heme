@@ -259,9 +259,9 @@ name = "heme-awk"
 version = "0.1.0"
 dependencies = [
  "hashbrown",
+ "heme-regex",
  "libc",
  "memchr",
- "regex-automata",
 ]
 
 [[package]]

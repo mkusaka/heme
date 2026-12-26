@@ -3,7 +3,7 @@
 
 /// Chooses UTF-8 or single-byte mode from the locale environment.
 pub fn detect_utf8(posix: bool) -> bool {
-    let var = |k| std::env::var_os(k).filter(|v| !v.is_empty());
+    let var = |k| crate::sys::var(k).filter(|v| !v.is_empty());
     let Some(v) = var("LC_ALL")
         .or_else(|| var("LC_CTYPE"))
         .or_else(|| var("LANG"))
@@ -130,8 +130,9 @@ fn map_char(c: char, upper: bool) -> char {
     }
 }
 
-pub fn map_case(s: &[u8], upper: bool, utf8: bool) -> Vec<u8> {
-    let mut out = Vec::with_capacity(s.len());
+/// Replaces `out` by the upper or lower case form of `s`.
+pub fn map_case(s: &[u8], upper: bool, utf8: bool, out: &mut Vec<u8>) {
+    out.clear();
     if !utf8 || s.is_ascii() {
         out.extend_from_slice(s);
         if upper {
@@ -139,7 +140,7 @@ pub fn map_case(s: &[u8], upper: bool, utf8: bool) -> Vec<u8> {
         } else {
             out.make_ascii_lowercase();
         }
-        return out;
+        return;
     }
     for chunk in s.utf8_chunks() {
         for c in chunk.valid().chars() {
@@ -147,7 +148,6 @@ pub fn map_case(s: &[u8], upper: bool, utf8: bool) -> Vec<u8> {
         }
         out.extend_from_slice(chunk.invalid());
     }
-    out
 }
 
 /// Decodes AWK escape sequences. `keep` retains the backslash of unknown escapes.

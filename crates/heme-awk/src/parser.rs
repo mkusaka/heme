@@ -11,6 +11,10 @@ use crate::ast::*;
 use crate::lexer::{Lexer, ParseError, Tok, Token, err};
 use crate::regex::{self, Regex};
 
+#[cfg(test)]
+#[path = "tests/parser.rs"]
+mod ported;
+
 const MAX_DEPTH: usize = 65_536;
 
 type Res<T> = Result<T, ParseError>;
@@ -100,7 +104,7 @@ pub struct Parser<'a> {
     cur: Token,
     ast: Ast,
     regexes: Vec<Rc<Regex>>,
-    cache: regex::Cache,
+    utf8: bool,
     posix: bool,
     safe: bool,
     block: Block,
@@ -124,7 +128,7 @@ pub fn parse(src: &[u8], posix: bool, utf8: bool, safe: bool) -> Res<(Ast, Vec<R
         cur,
         ast: Ast::default(),
         regexes: vec![],
-        cache: regex::Cache::new(utf8, posix),
+        utf8,
         posix,
         safe,
         block: Block::Rule,
@@ -760,7 +764,12 @@ impl Parser<'_> {
     fn regex_literal(&mut self) -> Res<ExprId> {
         let line = self.cur.line;
         let pat = self.lx.regex(self.cur.start, line)?;
-        let re = match self.cache.get(&pat, false) {
+        let known = self.ast.regexes.iter().position(|r| r.text == pat);
+        let re = match known {
+            Some(i) => Ok(self.regexes[i].clone()),
+            None => Regex::new(&pat, self.utf8, self.posix, false).map(Rc::new),
+        };
+        let re = match re {
             Ok(re) => re,
             Err(regex::Error::Invalid(msg)) => return err(line, msg),
             Err(regex::Error::TooDeep) => {
@@ -770,8 +779,12 @@ impl Parser<'_> {
         };
         self.cur = self.lx.next()?;
         let id = self.regexes.len() as u32;
+        self.ast.regexes.push(RegexLit {
+            text: pat,
+            line,
+            bytes: re.bytes,
+        });
         self.regexes.push(re);
-        self.ast.regexes.push(pat);
         Ok(self.ast.push_expr(Expr::Regex(id), line, 0))
     }
 

@@ -1,185 +1,159 @@
 //! POSIX ERE matching with AWK extensions and leftmost-longest spans.
 //!
-//! Patterns are translated to `regex-automata` syntax. That engine prefers the first
-//! alternative, so a general search runs in two steps: the ordinary search supplies the
-//! leftmost start (which both rules agree on), then an anchored lazy DFA that keeps every
-//! thread alive (`MatchKind::All`) extends it to the longest end. Literals and byte sets
-//! skip both.
+//! A pattern is translated to the syntax of `heme-regex`, which matches it with a DFA or, if
+//! that would be too large, with its Pike VM. Patterns that are just literals, byte sets or
+//! anchored text get engines of their own.
 //!
 //! In UTF-8 mode an ill-formed byte is a character of its own: `.` and negated sets match
-//! it, `\xHH` names it, and it belongs to no class. Text with such bytes is searched
-//! through a copy in which each one is replaced by an unassigned character.
+//! it, `\xHH` names it, and it belongs to no class. The parser represents byte `b` as the
+//! code point `0xdc00 + b`, which no text contains otherwise.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use hashbrown::HashMap;
+use heme_regex::{
+    BudgetMode, ByteSet, CompileOptions, Matcher, Parsed, Refused, Scratch, Span, Teddy,
+    parse_runtime_bytes, parse_runtime_lossy,
+};
 use memchr::memmem;
-use regex_automata::hybrid::dfa::{Cache as LazyCache, DFA};
-use regex_automata::meta;
-use regex_automata::nfa::thompson;
-use regex_automata::util::syntax;
-use regex_automata::{Anchored, Input, MatchKind};
 
+use crate::lru::{self, Lru};
+use crate::prefilter::{self, Prefilter};
+use crate::scan::same;
 use crate::utf;
 
-/// Ill-formed byte `b` is searched as the character `RAW + b` (U+E0F80..=U+E0FFF). These
-/// code points are unassigned, so like the byte itself they are in no named class.
-const RAW: u32 = 0xe_0f00;
-/// Code points used while parsing: a raw byte sits in the surrogate range.
+/// Code points of ill-formed bytes.
+#[cfg(test)]
+#[path = "tests/regex_ere.rs"]
+mod ported;
+
 const RAW_CP: u32 = 0xdc00;
 /// A code point no text contains.
 const NO_MATCH: u32 = 0x11_ffff;
 const DUP_MAX: u32 = 255;
 const DEPTH_LIMIT: u32 = 32;
-const SIZE_LIMIT: usize = 256 << 20;
-const CACHE_ENTRIES: usize = 256;
+/// Limits on the patterns kept: their number, and their estimated size together.
+const MAX_ARMS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
-    Invalid(&'static str),
+    Invalid(String),
     TooDeep,
     TooBig,
 }
 
 type Res<T> = Result<T, Error>;
 
-fn invalid<T>(msg: &'static str) -> Res<T> {
-    Err(Error::Invalid(msg))
+fn invalid<T>(msg: &str) -> Res<T> {
+    Err(Error::Invalid(msg.into()))
+}
+
+fn refused(r: &Refused) -> Error {
+    let has = |s: &str| r.why.contains(s);
+    if has("too deep") {
+        Error::TooDeep
+    } else if ["budget", "at most", "too big", "too many", "states"]
+        .iter()
+        .any(|s| has(s))
+    {
+        Error::TooBig
+    } else {
+        Error::Invalid(r.why.clone())
+    }
 }
 
 enum Engine {
     Empty,
     Literal(Box<memmem::Finder<'static>>),
+    /// Any of several literals.
+    Literals(Box<Teddy>),
+    /// `^text`, with a byte of a set after it if there is one.
+    Prefix(Box<[u8]>, Option<Box<ByteSet>>),
+    /// `text$`
+    Suffix(Box<[u8]>),
+    /// `^text$`
+    Exact(Box<[u8]>),
     /// One byte of a set, or a run of them. In UTF-8 mode the set is ASCII only.
-    Set(Box<[bool; 256]>, bool),
+    Set(Box<ByteSet>, bool),
+    /// One byte of a set, then any number of bytes of another.
+    SetRun(Box<[ByteSet; 2]>),
     General(Box<General>),
 }
 
 struct General {
-    re: meta::Regex,
-    cache: RefCell<meta::Cache>,
-    pattern: String,
-    longest: OnceCell<(DFA, RefCell<LazyCache>)>,
+    /// Text without which there is no match.
+    needs: Option<memmem::Finder<'static>>,
+    matcher: Matcher,
+    /// For ASCII text in a byte locale, when the first one has no DFA.
+    ascii: Option<Matcher>,
+    scratch: RefCell<Scratch>,
+    spans: RefCell<Vec<Span>>,
+}
+
+impl General {
+    fn pick(&self, text: &[u8]) -> &Matcher {
+        match &self.ascii {
+            Some(m) if text.is_ascii() => m,
+            _ => &self.matcher,
+        }
+    }
+
+    fn lacks(&self, text: &[u8]) -> bool {
+        self.needs.as_ref().is_some_and(|f| f.find(text).is_none())
+    }
 }
 
 pub struct Regex {
     engine: Engine,
     utf8: bool,
+    /// Estimated size, which counts against `lru::MAX_BYTES`.
+    pub bytes: usize,
 }
 
-/// The text of one search, converted once when it contains ill-formed bytes.
-pub struct Hay<'a> {
-    text: &'a [u8],
-    /// Converted copy and the offsets of the ill-formed bytes in `text`.
-    mapped: Option<(Vec<u8>, Vec<usize>)>,
+/// Whether `text` begins with `s` and then a byte of `set`, if there is one.
+fn starts(text: &[u8], s: &[u8], set: Option<&ByteSet>) -> bool {
+    text.len() >= s.len()
+        && same(&text[..s.len()], s)
+        && set.is_none_or(|t| text.get(s.len()).is_some_and(|b| t.contains(*b)))
 }
 
-impl<'a> Hay<'a> {
-    fn new(text: &'a [u8], check: bool) -> Hay<'a> {
-        if !check || std::str::from_utf8(text).is_ok() {
-            return Hay { text, mapped: None };
-        }
-        let mut copy = Vec::with_capacity(text.len() + 64);
-        let mut raw = vec![];
-        let mut at = 0;
-        for chunk in text.utf8_chunks() {
-            copy.extend_from_slice(chunk.valid().as_bytes());
-            at += chunk.valid().len();
-            for b in chunk.invalid() {
-                raw.push(at);
-                let c = char::from_u32(RAW + u32::from(*b)).expect("placeholder character");
-                copy.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
-                at += 1;
+fn options() -> CompileOptions {
+    CompileOptions {
+        budget: BudgetMode::Runtime,
+        longest: true,
+        ..CompileOptions::default()
+    }
+}
+
+fn parse(translated: &str, utf8: bool) -> Res<Parsed> {
+    if utf8 {
+        parse_runtime_lossy(translated)
+    } else {
+        parse_runtime_bytes(translated)
+    }
+    .map_err(|r| refused(&r))
+}
+
+/// Compiles a byte-mode pattern without bytes above 0x7f or named classes for ASCII text.
+fn ascii_matcher(translated: &str) -> Option<Matcher> {
+    let body = translated.strip_prefix("(?s-u)")?;
+    let b = body.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], b.get(i + 1)) {
+            (0x80.., _) | (b'[', Some(b':')) => return None,
+            (b'\\', Some(b'n')) => i += 2,
+            (b'\\', Some(b'x')) if b.get(i + 2).is_some_and(|h| (b'0'..=b'7').contains(h)) => {
+                i += 4
             }
-        }
-        Hay {
-            text,
-            mapped: Some((copy, raw)),
+            (b'\\', _) => return None,
+            _ => i += 1,
         }
     }
-}
-
-/// Each ill-formed byte takes four bytes in the converted copy.
-fn to_mapped(raw: &[usize], at: usize) -> usize {
-    at + 3 * raw.partition_point(|p| *p < at)
-}
-
-fn from_mapped(raw: &[usize], at: usize) -> usize {
-    // The i-th ill-formed byte starts at raw[i] + 3 * i in the copy.
-    let (mut lo, mut hi) = (0, raw.len());
-    while lo < hi {
-        let mid = usize::midpoint(lo, hi);
-        if raw[mid] + 3 * mid < at {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    at - 3 * lo
-}
-
-impl General {
-    fn new(pattern: String, utf8: bool) -> Res<General> {
-        let re = meta::Regex::builder()
-            .syntax(syntax_config(utf8))
-            .configure(
-                meta::Config::new()
-                    .nfa_size_limit(Some(SIZE_LIMIT))
-                    .utf8_empty(utf8),
-            )
-            .build(&pattern)
-            .map_err(|_| Error::TooBig)?;
-        let cache = RefCell::new(re.create_cache());
-        Ok(General {
-            re,
-            cache,
-            pattern,
-            longest: OnceCell::new(),
-        })
-    }
-
-    fn is_match(&self, text: &[u8]) -> bool {
-        let input = Input::new(text).earliest(true);
-        self.re
-            .search_half_with(&mut self.cache.borrow_mut(), &input)
-            .is_some()
-    }
-
-    fn find(&self, text: &[u8], from: usize, utf8: bool) -> Option<Range<usize>> {
-        let input = Input::new(text).range(from..);
-        let m = self.re.search_with(&mut self.cache.borrow_mut(), &input)?;
-        let (dfa, cache) = self.longest.get_or_init(|| {
-            let dfa = DFA::builder()
-                .syntax(syntax_config(utf8))
-                .thompson(thompson::Config::new().utf8(utf8).nfa_size_limit(None))
-                .configure(
-                    DFA::config()
-                        .match_kind(MatchKind::All)
-                        .cache_capacity(8 << 20)
-                        .skip_cache_capacity_check(true),
-                )
-                .build(&self.pattern)
-                .expect("the pattern already compiled once");
-            let cache = RefCell::new(dfa.create_cache());
-            (dfa, cache)
-        });
-        let input = Input::new(text).range(m.start()..).anchored(Anchored::Yes);
-        let end = dfa
-            .try_search_fwd(&mut cache.borrow_mut(), &input)
-            .expect("the lazy DFA has no quit bytes and never gives up")
-            .map_or(m.end(), |h| h.offset());
-        Some(m.start()..end)
-    }
-}
-
-fn syntax_config(utf8: bool) -> syntax::Config {
-    syntax::Config::new()
-        .unicode(utf8)
-        .utf8(utf8)
-        .dot_matches_new_line(true)
-        .nest_limit(10_000)
+    let parsed = parse_runtime_lossy(&format!("(?s){body}")).ok()?;
+    let m = Matcher::from_parsed(&parsed, options()).ok()?;
+    (!m.uses_pike()).then_some(m)
 }
 
 impl Regex {
@@ -187,68 +161,137 @@ impl Regex {
     /// when `RS` is empty.
     pub fn new(pat: &[u8], utf8: bool, posix: bool, paragraph: bool) -> Res<Regex> {
         let translated = translate(pat, utf8, posix, paragraph)?;
-        let done = |engine| Ok(Regex { engine, utf8 });
-        if !paragraph {
-            if pat.is_empty() {
-                return done(Engine::Empty);
-            }
-            if let Some(lit) = literal(pat, utf8) {
-                return done(Engine::Literal(Box::new(
-                    memmem::Finder::new(&lit).into_owned(),
-                )));
-            }
-            if let Some((set, plus)) = byte_set(pat, utf8) {
-                return done(Engine::Set(set, plus));
-            }
+        let base = pat.len() + translated.len() + 128;
+        let done = |engine, extra| {
+            Ok(Regex {
+                engine,
+                utf8,
+                bytes: base + extra,
+            })
+        };
+        if !paragraph && pat.is_empty() {
+            return done(Engine::Empty, 0);
         }
-        done(Engine::General(Box::new(General::new(translated, utf8)?)))
-    }
-
-    /// Prepares `text` for repeated searches.
-    pub fn hay<'a>(&self, text: &'a [u8]) -> Hay<'a> {
-        Hay::new(text, self.utf8 && matches!(self.engine, Engine::General(_)))
+        if let Some((e, extra)) = simple_engine(pat, utf8, paragraph) {
+            return done(e, extra);
+        }
+        let parsed = parse(&translated, utf8)?;
+        let needs = match &parsed.info().required_literals[..] {
+            [l] if !l.fold && l.text.len() >= 2 => {
+                Some(memmem::Finder::new(l.text.as_bytes()).into_owned())
+            }
+            _ => None,
+        };
+        let matcher = Matcher::from_parsed(&parsed, options()).map_err(|r| refused(&r))?;
+        let ascii = if !utf8 && matcher.uses_pike() {
+            ascii_matcher(&translated)
+        } else {
+            None
+        };
+        let size = |m: &Matcher, base, per| {
+            if m.has_flat_dfa() {
+                4096 + translated.len() * 16
+            } else {
+                base + translated.len() * per
+            }
+        };
+        let extra = size(&matcher, 1024, 8) + ascii.as_ref().map_or(0, |m| size(m, 1024, 0));
+        done(
+            Engine::General(Box::new(General {
+                needs,
+                matcher,
+                ascii,
+                scratch: RefCell::new(Scratch::new()),
+                spans: RefCell::default(),
+            })),
+            extra,
+        )
     }
 
     /// Leftmost-longest match starting at or after `from`. `^` matches only at offset 0.
-    pub fn find_at(&self, hay: &Hay, from: usize) -> Option<Range<usize>> {
-        let text = hay.text;
+    pub fn find_at(&self, text: &[u8], from: usize) -> Option<Range<usize>> {
         match &self.engine {
             Engine::Empty => Some(from..from),
             Engine::Literal(f) => {
                 let lo = from + f.find(&text[from..])?;
                 Some(lo..lo + f.needle().len())
             }
+            Engine::Literals(t) => t.find_longest_at(text, from).map(|m| m.lo..m.hi),
+            Engine::Prefix(s, set) => {
+                let n = s.len() + usize::from(set.is_some());
+                (from == 0 && starts(text, s, set.as_deref())).then_some(0..n)
+            }
+            Engine::Suffix(s) => {
+                let lo = text.len().checked_sub(s.len())?;
+                (lo >= from && text[lo..] == **s).then_some(lo..text.len())
+            }
+            Engine::Exact(s) => (from == 0 && *text == **s).then_some(0..s.len()),
             Engine::Set(set, plus) => {
-                let lo = from + text[from..].iter().position(|b| set[*b as usize])?;
-                let mut hi = lo + 1;
-                while *plus && hi < text.len() && set[text[hi] as usize] {
-                    hi += 1;
-                }
+                let lo = set.find_first(text, from)?;
+                let hi = if *plus {
+                    set.find_first_not(text, lo + 1).unwrap_or(text.len())
+                } else {
+                    lo + 1
+                };
                 Some(lo..hi)
             }
-            Engine::General(g) => match &hay.mapped {
-                None => g.find(text, from, self.utf8),
-                Some((copy, raw)) => {
-                    let m = g.find(copy, to_mapped(raw, from), self.utf8)?;
-                    Some(from_mapped(raw, m.start)..from_mapped(raw, m.end))
+            Engine::SetRun(sets) => {
+                let lo = sets[0].find_first(text, from)?;
+                Some(lo..sets[1].find_first_not(text, lo + 1).unwrap_or(text.len()))
+            }
+            Engine::General(g) => {
+                if g.lacks(&text[from..]) {
+                    return None;
                 }
-            },
+                let m = g.pick(text);
+                m.find_bytes_at_scratch(text, from, &mut g.scratch.borrow_mut())
+                    .map(|m| m.lo..m.hi)
+            }
         }
     }
 
+    /// Finds all matches in one pass and calls `f` for those that are not empty. Returns
+    /// false, having done nothing, if this pattern has no faster way than single searches.
+    pub fn each_match(&self, text: &[u8], f: &mut impl FnMut(usize, usize)) -> bool {
+        let Engine::General(g) = &self.engine else {
+            return false;
+        };
+        let m = g.pick(text);
+        if m.uses_pike() {
+            return false;
+        }
+        if g.lacks(text) {
+            return true;
+        }
+        let mut spans = g.spans.borrow_mut();
+        spans.clear();
+        m.find_all_bytes_into_scratch(text, &mut g.scratch.borrow_mut(), &mut spans);
+        spans
+            .iter()
+            .filter(|s| s.lo < s.hi)
+            .for_each(|s| f(s.lo, s.hi));
+        true
+    }
+
     pub fn find(&self, text: &[u8]) -> Option<Range<usize>> {
-        self.find_at(&self.hay(text), 0)
+        self.find_at(text, 0)
     }
 
     pub fn is_match(&self, text: &[u8]) -> bool {
         match &self.engine {
             Engine::Empty => true,
             Engine::Literal(f) => f.find(text).is_some(),
-            Engine::Set(set, _) => text.iter().any(|b| set[*b as usize]),
-            Engine::General(g) => match self.hay(text).mapped {
-                None => g.is_match(text),
-                Some((copy, _)) => g.is_match(&copy),
-            },
+            Engine::Literals(t) => t.is_match(text),
+            Engine::Prefix(s, set) => starts(text, s, set.as_deref()),
+            Engine::Suffix(s) => text.ends_with(s),
+            Engine::Exact(s) => *text == **s,
+            Engine::Set(set, _) => set.find_first(text, 0).is_some(),
+            Engine::SetRun(sets) => sets[0].find_first(text, 0).is_some(),
+            Engine::General(g) => {
+                !g.lacks(text)
+                    && g.pick(text)
+                        .is_match_bytes_at_scratch(text, 0, &mut g.scratch.borrow_mut())
+            }
         }
     }
 
@@ -256,6 +299,14 @@ impl Regex {
     pub fn as_literal(&self) -> Option<&memmem::Finder<'static>> {
         match &self.engine {
             Engine::Literal(f) => Some(f),
+            _ => None,
+        }
+    }
+
+    /// The single bytes this pattern matches, and whether it takes runs of them.
+    pub fn as_set(&self) -> Option<(&ByteSet, bool)> {
+        match &self.engine {
+            Engine::Set(set, plus) => Some((set, *plus)),
             _ => None,
         }
     }
@@ -269,17 +320,18 @@ impl Regex {
 pub struct Cache {
     utf8: bool,
     posix: bool,
-    map: HashMap<(Vec<u8>, bool), Rc<Regex>>,
-    /// The most recent entry: loops usually reuse one pattern.
+    kept: Lru<(Vec<u8>, bool), Regex>,
+    /// The most recent pattern: loops usually reuse one.
     last: Option<(Vec<u8>, bool, Rc<Regex>)>,
 }
 
 impl Cache {
-    pub fn new(utf8: bool, posix: bool) -> Cache {
+    /// `fixed` is the size of the patterns in the program, which are never dropped.
+    pub fn new(utf8: bool, posix: bool, fixed: usize) -> Cache {
         Cache {
             utf8,
             posix,
-            map: HashMap::new(),
+            kept: Lru::new(fixed),
             last: None,
         }
     }
@@ -291,20 +343,23 @@ impl Cache {
         {
             return Ok(re.clone());
         }
+        self.last = None;
         let key = (pat.to_vec(), paragraph);
-        let re = match self.map.get(&key) {
-            Some(re) => re.clone(),
+        let re = match self.kept.get(&key) {
+            Some(re) => re,
             None => {
-                let re = Rc::new(Regex::new(pat, self.utf8, self.posix, paragraph)?);
-                if self.map.len() >= CACHE_ENTRIES {
-                    self.map.clear();
-                }
-                self.map.insert(key, re.clone());
-                re
+                let re = Regex::new(pat, self.utf8, self.posix, paragraph)?;
+                let cost = re.bytes;
+                self.kept.insert(key, re, cost).ok_or(Error::TooBig)?
             }
         };
         self.last = Some((pat.to_vec(), paragraph, re.clone()));
         Ok(re)
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.kept.len()
     }
 }
 
@@ -397,22 +452,20 @@ fn read_unit(s: &[u8], at: usize, utf8: bool) -> Res<(u32, usize)> {
     }
 }
 
-/// Writes a code point as an escape, or nothing when no text can contain it.
-fn push_cp(out: &mut String, cp: u32, utf8: bool) {
-    let cp = if utf8 && (0xdc80..=0xdcff).contains(&cp) {
-        cp - RAW_CP + RAW
-    } else {
-        cp
-    };
+fn push_cp(out: &mut String, cp: u32) {
     match u8::try_from(cp) {
-        Ok(b) if b.is_ascii_alphanumeric() => out.push(b as char),
+        Ok(b) if is_safe(b) => out.push(b as char),
         Ok(b) => out.push_str(&format!("\\x{b:02x}")),
         Err(_) => out.push_str(&format!("\\u{{{cp:x}}}")),
     }
 }
 
-const NOTHING_UTF8: &str = r"[^\x00-\u{10ffff}]";
-const NOTHING_BYTES: &str = r"[^\x00-\xff]";
+/// Characters that mean themselves everywhere in a pattern.
+fn is_safe(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b" :=,/_;!@#%<>".contains(&b)
+}
+
+const NOTHING: &str = "[a--a]";
 
 struct Translator<'a> {
     s: &'a [u8],
@@ -599,24 +652,13 @@ impl Translator<'_> {
             prev = Some(cp);
         }
         let mut body = String::new();
-        for (lo, hi) in ranges {
-            // Raw bytes live in the surrogate block, which is not contiguous with the
-            // characters around it once translated.
-            let parts: &[(u32, u32)] = if self.utf8 {
-                &[(0, 0xd7ff), (0xdc80, 0xdcff), (0xe000, 0x10_ffff)]
-            } else {
-                &[(0, 0xff)]
-            };
-            for (a, b) in parts {
-                let (lo, hi) = (lo.max(*a), hi.min(*b));
-                if lo > hi {
-                    continue;
-                }
-                push_cp(&mut body, lo, self.utf8);
-                if hi > lo {
-                    body.push('-');
-                    push_cp(&mut body, hi, self.utf8);
-                }
+        let max = if self.utf8 { 0x10_ffff } else { 0xff };
+        for (lo, hi) in ranges.into_iter().filter(|r| r.0 <= max) {
+            let hi = hi.min(max);
+            push_cp(&mut body, lo);
+            if hi > lo {
+                body.push('-');
+                push_cp(&mut body, hi);
             }
         }
         for (name, unicode) in CLASSES.iter().zip(classes).filter(|c| c.1).map(|c| c.0) {
@@ -627,22 +669,13 @@ impl Translator<'_> {
             }
         }
         if body.is_empty() {
-            self.out
-                .push_str(if negated { "." } else { self.nothing() });
+            self.out.push_str(if negated { "." } else { NOTHING });
         } else {
             self.out.push_str(if negated { "[^" } else { "[" });
             self.out.push_str(&body);
             self.out.push(']');
         }
         Ok(())
-    }
-
-    fn nothing(&self) -> &'static str {
-        if self.utf8 {
-            NOTHING_UTF8
-        } else {
-            NOTHING_BYTES
-        }
     }
 }
 
@@ -744,15 +777,15 @@ fn translate(pat: &[u8], utf8: bool, posix: bool, paragraph: bool) -> Res<String
                     return invalid(NO_ATOM);
                 }
                 t.at += 1;
-                push_cp(&mut t.out, u32::from(b'{'), utf8);
+                push_cp(&mut t.out, u32::from(b'{'));
             }
             _ => {
                 let (cp, next) = read_unit(pat, t.at, utf8)?;
                 t.at = next;
                 if cp > 0x10_ffff || (!utf8 && cp > 0xff) {
-                    t.out.push_str(t.nothing());
+                    t.out.push_str(NOTHING);
                 } else {
-                    push_cp(&mut t.out, cp, utf8);
+                    push_cp(&mut t.out, cp);
                 }
             }
         }
@@ -765,7 +798,12 @@ fn translate(pat: &[u8], utf8: bool, posix: bool, paragraph: bool) -> Res<String
         return invalid(UNMATCHED);
     }
     t.opens.sort_unstable();
-    let mut full = String::with_capacity(t.out.len() + 3 * t.opens.len() + 8);
+    let size = 8 + t.out.len() + 3 * t.opens.len();
+    if size > lru::MAX_BYTES {
+        return Err(Error::TooBig);
+    }
+    let mut full = String::with_capacity(size + 8);
+    full.push_str(if utf8 { "(?s)" } else { "(?s-u)" });
     if paragraph {
         full.push_str("(?:\\n|");
     }
@@ -782,8 +820,8 @@ fn translate(pat: &[u8], utf8: bool, posix: bool, paragraph: bool) -> Res<String
     Ok(full)
 }
 
-/// The text `pat` stands for when it has no operators.
-fn literal(pat: &[u8], utf8: bool) -> Option<Vec<u8>> {
+/// The text `pat` stands for when it has no operators and is not empty.
+fn plain(pat: &[u8], utf8: bool) -> Option<Vec<u8>> {
     let mut out = vec![];
     let mut at = 0;
     while let Some(&b) = pat.get(at) {
@@ -800,18 +838,118 @@ fn literal(pat: &[u8], utf8: bool) -> Option<Vec<u8>> {
             out.push(u8::try_from(cp).ok()?);
         }
     }
-    Some(out)
+    (!out.is_empty()).then_some(out)
 }
 
-/// `[...]` or `[...]+` over single bytes without named classes.
-fn byte_set(pat: &[u8], utf8: bool) -> Option<(Box<[bool; 256]>, bool)> {
+/// Patterns that need no automaton, with their estimated extra size. `paragraph` also
+/// accepts a newline as a match.
+fn simple_engine(pat: &[u8], utf8: bool, paragraph: bool) -> Option<(Engine, usize)> {
+    let finder = |s: &[u8]| Engine::Literal(Box::new(memmem::Finder::new(s).into_owned()));
+    let text = |p: &[u8]| literal(p, utf8);
+    let max = MAX_ARMS - usize::from(paragraph);
+    if let Some(mut arms) = literal_arms(pat, utf8, max) {
+        let newline = b"\n".to_vec();
+        if paragraph {
+            arms.retain(|a| *a != newline);
+            arms.insert(0, newline);
+        }
+        if arms.len() == 1 {
+            let n = arms[0].len();
+            return Some((finder(&arms[0]), n));
+        }
+        let limit = if utf8 { 128 } else { 255 };
+        if arms.iter().all(|a| a.len() == 1 && a[0] < limit) {
+            let mut has = [0; 4];
+            arms.iter().for_each(|a| add_byte(&mut has, a[0]));
+            return Some((Engine::Set(Box::new(ByteSet::from_bitmap(&has)), false), 64));
+        }
+        if let Some(t) = Teddy::from_bytes(&arms, false) {
+            let n: usize = arms.iter().map(Vec::len).sum();
+            return Some((Engine::Literals(Box::new(t)), n + 512));
+        }
+        return None;
+    }
+    let inner = strip_parens(pat);
+    let set = |has: [usize; 4]| Box::new(ByteSet::from_bitmap(&has));
+    if let Some((mut has, next)) = byte_set(inner, utf8) {
+        match (&inner[next..], paragraph) {
+            (b"", _) => {
+                if paragraph {
+                    add_byte(&mut has, b'\n');
+                }
+                return Some((Engine::Set(set(has), false), 64));
+            }
+            (b"+", false) => return Some((Engine::Set(set(has), true), 64)),
+            _ => {}
+        }
+    }
+    if paragraph {
+        return None;
+    }
+    // A plain character before a bracket expression is a set of one.
+    let head = match inner {
+        [b, b'[', ..] if is_safe(*b) => {
+            let mut has = [0; 4];
+            add_byte(&mut has, *b);
+            Some((has, 1))
+        }
+        _ => byte_set(inner, utf8),
+    };
+    if let Some((head, next)) = head
+        && let Some((tail, n)) = byte_set(&inner[next..], utf8)
+        && inner[next + n..] == *b"*"
+    {
+        let sets = [*set(head), *set(tail)];
+        return Some((Engine::SetRun(Box::new(sets)), 128));
+    }
+    if let Some(rest) = pat.strip_prefix(b"^") {
+        if let Some(s) = rest.strip_suffix(b"$").and_then(text) {
+            let n = s.len();
+            return Some((Engine::Exact(s.into()), n));
+        }
+        if let Some(s) = text(rest) {
+            let n = s.len();
+            return Some((Engine::Prefix(s.into(), None), n));
+        }
+        let at = memchr::memchr(b'[', rest)?;
+        let (has, n) = byte_set(&rest[at..], utf8)?;
+        let s = text(&rest[..at])?;
+        let size = s.len() + 64;
+        return (at + n == rest.len()).then(|| (Engine::Prefix(s.into(), Some(set(has))), size));
+    }
+    let s = text(pat.strip_suffix(b"$")?)?;
+    let n = s.len();
+    Some((Engine::Suffix(s.into()), n))
+}
+
+fn add_byte(has: &mut [usize; 4], b: u8) {
+    has[usize::from(b >> 6)] |= 1 << (b & 63);
+}
+
+/// The alternatives of a pattern that has no other operators.
+fn literal_arms(pat: &[u8], utf8: bool, max: usize) -> Option<Vec<Vec<u8>>> {
+    let arms = alternatives(strip_parens(pat))?;
+    if arms.len() > max {
+        return None;
+    }
+    arms.iter().map(|a| plain(a, utf8)).collect()
+}
+
+/// `pat` if it is a single literal, possibly in parentheses.
+fn literal(pat: &[u8], utf8: bool) -> Option<Vec<u8>> {
+    literal_arms(pat, utf8, 1)?.pop()
+}
+
+/// Reads a bracket expression over single bytes without named classes, and returns the
+/// offset after it.
+fn byte_set(pat: &[u8], utf8: bool) -> Option<([usize; 4], usize)> {
     let inner = pat.strip_prefix(b"[")?;
     let negated = inner.first() == Some(&b'^');
     if negated && utf8 {
         return None;
     }
     let limit = if utf8 { 128 } else { 256 };
-    let mut set = Box::new([false; 256]);
+    let mut set = [0; 4];
     let start = 1 + usize::from(negated);
     let mut at = start;
     let mut prev: Option<u32> = None;
@@ -834,18 +972,185 @@ fn byte_set(pat: &[u8], utf8: bool) -> Option<(Box<[bool; 256]>, bool)> {
         }
         let lo = if range { prev? } else { cp };
         for c in lo..=cp {
-            set[c as usize] = true;
+            add_byte(&mut set, c as u8);
         }
         prev = (!range).then_some(cp);
         at = next;
     }
     if negated {
-        set.iter_mut().for_each(|b| *b = !*b);
+        set = set.map(|w| !w);
     }
-    match &pat[at + 1..] {
-        b"" => Some((set, false)),
-        b"+" => Some((set, true)),
-        _ => None,
+    (set != [0; 4]).then_some((set, at + 1))
+}
+
+/// Offset after the bracket expression that starts at `at`.
+fn skip_bracket(s: &[u8], at: usize) -> usize {
+    let mut i = at + 1 + usize::from(s.get(at + 1) == Some(&b'^'));
+    let first = i;
+    while i < s.len() {
+        if s[i] == b']' && i > first {
+            return i + 1;
+        }
+        i = match is_named(s, i).and_then(|k| close_of(s, i + 2, k)) {
+            Some(close) => close + 2,
+            None => i + 1 + usize::from(s[i] == b'\\'),
+        };
+    }
+    s.len()
+}
+
+/// Splits a pattern at the `|` outside groups and brackets. `None` if a group is not closed
+/// or a `)` stands alone.
+fn alternatives(pat: &[u8]) -> Option<Vec<&[u8]>> {
+    let (mut out, mut from, mut at, mut depth) = (vec![], 0, 0, 0usize);
+    while at < pat.len() {
+        match pat[at] {
+            b'\\' => at += 1,
+            b'[' => {
+                at = skip_bracket(pat, at);
+                continue;
+            }
+            b'(' => depth += 1,
+            b')' => depth = depth.checked_sub(1)?,
+            b'|' if depth == 0 => {
+                out.push(&pat[from..at]);
+                from = at + 1;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    out.push(pat.get(from..)?);
+    (depth == 0).then_some(out)
+}
+
+/// Drops parentheses around the whole pattern.
+fn strip_parens(mut pat: &[u8]) -> &[u8] {
+    while let [b'(', inner @ .., b')'] = pat {
+        // The last `)` must close the first `(` and must not be escaped.
+        if alternatives(inner).is_none() {
+            break;
+        }
+        pat = inner;
+    }
+    pat
+}
+
+/// Literal text of at least two bytes that every match contains, unless the pattern has
+/// alternatives outside groups.
+fn required_runs(pat: &[u8], utf8: bool) -> Option<Vec<Vec<u8>>> {
+    const MAX_RUNS: usize = 8;
+    let (mut runs, mut cur) = (vec![], vec![]);
+    let mut end = |cur: &mut Vec<u8>| {
+        let run = std::mem::take(cur);
+        if run.len() >= 2 && runs.len() < MAX_RUNS && !runs.contains(&run) {
+            runs.push(run);
+        }
+    };
+    let limit = if utf8 { 128 } else { 256 };
+    let (mut at, mut depth) = (0, 0);
+    while let Some(&b) = pat.get(at) {
+        match b {
+            b'[' => {
+                end(&mut cur);
+                at = skip_bracket(pat, at);
+                continue;
+            }
+            b'(' => {
+                end(&mut cur);
+                depth += 1;
+            }
+            // Also a `)` that is an ordinary character.
+            b')' | b'|' if depth == 0 => return None,
+            b')' => depth -= 1,
+            b'\\' if depth > 0 => at += 1,
+            _ if depth > 0 => {}
+            b'.' | b'^' | b'$' | b'*' | b'+' | b'?' | b'}' => end(&mut cur),
+            b'{' => {
+                end(&mut cur);
+                let Ok(Interval::Yes(_, _, next)) = interval(pat, at) else {
+                    return None;
+                };
+                at = next;
+                continue;
+            }
+            _ => {
+                let (cp, next) = read_unit(pat, at, utf8).ok()?;
+                at = next;
+                let (mut optional, mut repeated) = (false, false);
+                while let Some(q) = pat.get(at) {
+                    match q {
+                        b'*' | b'?' => optional = true,
+                        b'+' => repeated = true,
+                        b'{' => {
+                            let Ok(Interval::Yes(min, max, next)) = interval(pat, at) else {
+                                return None;
+                            };
+                            optional |= min == 0;
+                            repeated |= max != Some(1);
+                            at = next;
+                            continue;
+                        }
+                        _ => break,
+                    }
+                    at += 1;
+                }
+                if optional || cp >= limit || cp == 10 {
+                    end(&mut cur);
+                } else {
+                    cur.push(cp as u8);
+                    if repeated {
+                        end(&mut cur);
+                    }
+                }
+                continue;
+            }
+        }
+        at += 1;
+    }
+    if depth != 0 {
+        return None;
+    }
+    end(&mut cur);
+    Some(runs)
+}
+
+/// Text that every match of the pattern contains, and whether containing it is enough.
+pub fn prefilter(pat: &[u8], utf8: bool, posix: bool) -> (Prefilter, bool) {
+    const UNKNOWN: (Prefilter, bool) = (Prefilter::Any, false);
+    if pat.is_empty() {
+        return UNKNOWN;
+    }
+    if let Some(v) = literal_arms(pat, utf8, prefilter::MAX_ANY + 1) {
+        return prefilter::from_literals(v);
+    }
+    let inner = strip_parens(pat);
+    let bare = inner.strip_prefix(b"^").unwrap_or(inner);
+    let bare = bare.strip_suffix(b"$").unwrap_or(bare);
+    if bare.len() < inner.len()
+        && let Some(s) = literal(bare, utf8)
+    {
+        return (Prefilter::Lit(s), false);
+    }
+    if pat.len() > 4096 {
+        return UNKNOWN;
+    }
+    if inner.len() >= 4
+        && let Some(runs) = required_runs(inner, utf8)
+        && runs.len() >= 2
+    {
+        return (prefilter::from_runs(runs), false);
+    }
+    let parsed = translate(pat, utf8, posix, false).and_then(|t| parse(&t, utf8));
+    let Ok(parsed) = parsed else {
+        return UNKNOWN;
+    };
+    let info = parsed.info();
+    let texts = info.required_literals.iter();
+    let texts = texts.map(|l| (!l.fold && !l.text.is_empty()).then(|| l.text.clone().into_bytes()));
+    match texts.collect::<Option<Vec<_>>>() {
+        Some(v) => (prefilter::from_literals(v).0, false),
+        None => UNKNOWN,
     }
 }
 
@@ -886,7 +1191,7 @@ mod tests {
             ("[[:foo:]]", "unknown POSIX character class"),
         ] {
             let e = Regex::new(pat.as_bytes(), true, false, false).err();
-            assert_eq!(e, Some(Error::Invalid(msg)), "{pat}");
+            assert_eq!(e, Some(Error::Invalid(msg.into())), "{pat}");
         }
         let deep = format!("{}a{}", "(x".repeat(40), ")*".repeat(40));
         assert_eq!(
@@ -907,21 +1212,79 @@ mod tests {
         assert_eq!(span("é+", b"\xff\xc3\xa9\xc3\xa9\xffx"), Some((1, 5)));
     }
 
+    /// The engines for simple patterns must agree with the general one.
+    #[test]
+    fn simple_engines_agree_with_the_general_one() {
+        let pats = [
+            "ab|b|abc",
+            "a|b",
+            "(ab|ba)",
+            "^ab",
+            "^ab$",
+            "ab$",
+            "^a[bc]",
+            "a[bc]*",
+            "[ab][^c]*",
+            "[ab]+",
+            "[ab]",
+            "b.*c",
+            "(a|b)c",
+            "ab.",
+            "^a|b",
+            "é|ab",
+            "^é",
+            "é$",
+        ];
+        let mut s = 11u64;
+        let mut rnd = |n: usize| {
+            s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (s >> 40) as usize % n
+        };
+        for utf8 in [false, true] {
+            for paragraph in [false, true] {
+                for pat in pats {
+                    let re = Regex::new(pat.as_bytes(), utf8, false, paragraph).unwrap();
+                    let full = translate(pat.as_bytes(), utf8, false, paragraph).unwrap();
+                    let parsed = parse(&full, utf8).unwrap();
+                    let general = Regex {
+                        engine: Engine::General(Box::new(General {
+                            needs: None,
+                            matcher: Matcher::from_parsed(&parsed, options()).unwrap(),
+                            ascii: None,
+                            scratch: RefCell::new(Scratch::new()),
+                            spans: RefCell::default(),
+                        })),
+                        utf8,
+                        bytes: 0,
+                    };
+                    for _ in 0..300 {
+                        let n = rnd(9);
+                        let text: Vec<u8> = (0..n)
+                            .flat_map(|_| {
+                                [&b"a"[..], b"b", b"c", b"\n", "é".as_bytes(), b"\xc3"][rnd(6)]
+                            })
+                            .copied()
+                            .collect();
+                        assert_eq!(
+                            re.is_match(&text),
+                            general.is_match(&text),
+                            "{pat} {text:?}"
+                        );
+                        for from in 0..=text.len() {
+                            let got = re.find_at(&text, from);
+                            let want = general.find_at(&text, from);
+                            assert_eq!(got, want, "{pat} {text:?} {from}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn single_byte_matches_may_split_characters() {
         // The first alternative is empty, so the end comes from the longest-match DFA.
         let re = Regex::new(b"b*|.[\\xc3]", false, false, false).unwrap();
         assert_eq!(re.find(b" \xc3\xa9"), Some(0..2));
-    }
-
-    #[test]
-    fn maps_offsets_both_ways() {
-        let text = b"a\xffb\xfe\xfdc";
-        let hay = Hay::new(text, true);
-        let (copy, raw) = hay.mapped.unwrap();
-        assert_eq!(copy.len(), text.len() + 9);
-        for at in 0..=text.len() {
-            assert_eq!(from_mapped(&raw, to_mapped(&raw, at)), at);
-        }
     }
 }

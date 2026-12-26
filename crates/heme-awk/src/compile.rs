@@ -8,6 +8,9 @@ use hashbrown::HashMap;
 
 use crate::ast::*;
 use crate::code::*;
+use crate::lru;
+use crate::opt::{self, Role, Unit};
+use crate::prefilter;
 use crate::symbols::{CompileError, Kind, Symbols, Var};
 
 struct Loop {
@@ -16,47 +19,49 @@ struct Loop {
     iters: usize,
 }
 
-#[derive(Clone, Copy)]
-struct Mark(u32, u32);
-
 struct Compiler<'a> {
     ast: &'a Ast,
     sym: &'a Symbols,
     p: Program,
     func: Option<usize>,
-    /// Instruction position of each label.
-    labels: Vec<u32>,
+    /// Number of labels.
+    labels: u32,
     loops: Vec<Loop>,
     iters: usize,
-    /// Next free register and high-water mark of each bank.
+    /// Registers in use. They are never reused here; `opt` assigns the final ones.
     v: u32,
     f: u32,
-    max: Mark,
     params: u32,
     num_consts: HashMap<u64, Opd>,
     str_consts: HashMap<Vec<u8>, Opd>,
     uses_record: bool,
+    /// More than one field, or their number, matters.
+    many_fields: bool,
     too_big: bool,
+    /// Marks the body of the only rule when its condition can be skipped.
+    body: Option<u32>,
 }
 
-pub fn compile(ast: &Ast) -> Result<Program, CompileError> {
+pub fn compile(ast: &Ast, utf8: bool, posix: bool) -> Result<Program, CompileError> {
     let sym = Symbols::new(ast)?;
+    let regex_bytes = regex_bytes(ast)?;
     let mut c = Compiler {
         ast,
         sym: &sym,
         p: Program::default(),
         func: None,
-        labels: vec![],
+        labels: 0,
         loops: vec![],
         iters: 0,
         v: 0,
         f: 0,
-        max: Mark(0, 0),
         params: 0,
         num_consts: HashMap::new(),
         str_consts: HashMap::new(),
         uses_record: false,
+        many_fields: false,
         too_big: false,
+        body: None,
     };
     c.p.globals = sym
         .globals
@@ -64,38 +69,69 @@ pub fn compile(ast: &Ast) -> Result<Program, CompileError> {
         .zip(&sym.global_kinds)
         .map(|(n, k)| (ast.name(*n).to_string(), *k == Kind::Array))
         .collect();
+    let mut units = vec![];
     if !ast.begins.is_empty() {
-        c.p.begin = Some(c.section(0, |c| ast.begins.iter().for_each(|s| c.stmt(*s))));
+        units.push((
+            Role::Begin,
+            c.unit(0, |c| ast.begins.iter().for_each(|s| c.stmt(*s))),
+        ));
     }
     if !ast.rules.is_empty() {
-        c.p.main = Some(c.section(0, |c| ast.rules.iter().for_each(|r| c.rule(r))));
-        c.p.only_literal = c.only_literal();
+        let (needs, exact) = prefilter::find(ast, utf8, posix);
+        c.p.prefilter = needs;
+        c.body = exact.then(|| c.label());
+        units.push((
+            Role::Main,
+            c.unit(0, |c| ast.rules.iter().for_each(|r| c.rule(r))),
+        ));
     }
     c.uses_record = false;
     if !ast.ends.is_empty() {
-        c.p.end = Some(c.section(0, |c| ast.ends.iter().for_each(|s| c.stmt(*s))));
+        units.push((
+            Role::End,
+            c.unit(0, |c| ast.ends.iter().for_each(|s| c.stmt(*s))),
+        ));
     }
     for (i, f) in ast.funcs.iter().enumerate() {
         c.func = Some(i);
-        let mut s = c.section(f.params.len() as u32, |c| {
+        let mut u = c.unit(f.params.len() as u32, |c| {
             c.stmt(f.body);
             let none = c.none();
             c.emit(Op::Return { a: none });
         });
-        s.has_arrays = sym.local_kinds[i].contains(&Kind::Array);
-        c.p.funcs.push(s);
+        u.kinds.clone_from(&sym.local_kinds[i]);
+        units.push((Role::Func, u));
         c.p.func_names.push(ast.name(f.name).to_string());
     }
-    c.p.end_uses_record = c.uses_record;
-    c.p.regexes = ast.regexes.clone();
+    c.p.end_uses_record = c.uses_record && !ast.ends.is_empty();
+    c.p.only_field = Some(c.p.last_field).filter(|k| *k > 0 && !c.many_fields);
+    c.p.regexes = ast.regexes.iter().map(|r| r.text.clone()).collect();
+    c.p.regex_bytes = regex_bytes;
     if c.too_big || c.p.globals.len() >= INDEX_LIMIT || c.p.args.len() >= INDEX_LIMIT {
         return Err(CompileError {
             line: 0,
             msg: "program too large".into(),
         });
     }
-    c.link();
-    Ok(c.p)
+    Ok(opt::finish(c.p, units, c.labels, c.body))
+}
+
+/// The size of all regex literals together, if they fit in the cache.
+fn regex_bytes(ast: &Ast) -> Result<usize, CompileError> {
+    let mut seen = HashMap::new();
+    let mut bytes = 0;
+    for r in &ast.regexes {
+        if seen.insert(&r.text, ()).is_none() {
+            bytes += r.bytes;
+        }
+        if seen.len() > lru::MAX_ENTRIES || bytes > lru::MAX_BYTES {
+            return Err(CompileError {
+                line: r.line,
+                msg: "regular expression cache budget exceeded".into(),
+            });
+        }
+    }
+    Ok(bytes)
 }
 
 impl Compiler<'_> {
@@ -105,64 +141,37 @@ impl Compiler<'_> {
         self.p.code.push(op);
     }
 
-    fn section(&mut self, params: u32, body: impl FnOnce(&mut Self)) -> Section {
-        let entry = self.p.code.len();
+    fn unit(&mut self, params: u32, body: impl FnOnce(&mut Self)) -> Unit {
         self.params = params;
-        (self.v, self.f, self.max) = (params, 0, Mark(params, 0));
+        (self.v, self.f) = (params, 0);
         body(self);
         self.emit(Op::End);
-        Section {
-            entry,
-            values: self.max.0 as usize,
-            nums: self.max.1 as usize,
+        Unit {
+            code: std::mem::take(&mut self.p.code),
             params: params as usize,
-            has_arrays: false,
+            values: self.v as usize,
+            nums: self.f as usize,
+            kinds: vec![],
         }
     }
 
     fn label(&mut self) -> u32 {
-        self.labels.push(u32::MAX);
-        self.labels.len() as u32 - 1
+        self.labels += 1;
+        self.labels - 1
     }
 
     fn place(&mut self, label: u32) {
-        self.labels[label as usize] = self.p.code.len() as u32;
-    }
-
-    /// Replaces labels by positions.
-    fn link(&mut self) {
-        for op in &mut self.p.code {
-            if let Op::Jmp { t }
-            | Op::JTrue { t, .. }
-            | Op::JCmp { t, .. }
-            | Op::IterNext { t, .. }
-            | Op::JRange { t, .. } = op
-            {
-                *t = self.labels[*t as usize];
-            }
-        }
-    }
-
-    fn mark(&self) -> Mark {
-        Mark(self.v, self.f)
-    }
-
-    /// Frees registers allocated since `m`. An instruction may write its result over its
-    /// own operands because it reads them first.
-    fn release(&mut self, m: Mark) {
-        (self.v, self.f) = (m.0, m.1);
+        self.emit(Op::Label { t: label });
     }
 
     fn vreg(&mut self) -> u32 {
         self.v += 1;
-        self.max.0 = self.max.0.max(self.v);
         self.too_big |= self.v as usize >= INDEX_LIMIT;
         self.v - 1
     }
 
     fn freg(&mut self) -> u32 {
         self.f += 1;
-        self.max.1 = self.max.1.max(self.f);
         self.too_big |= self.f as usize >= INDEX_LIMIT;
         self.f - 1
     }
@@ -232,6 +241,8 @@ impl Compiler<'_> {
         if v == Var::Environ {
             self.p.uses_environ = true;
         }
+        self.many_fields |= v == Var::Special(Special::Nf);
+        self.p.uses_nr |= matches!(v, Var::Special(Special::Nr | Special::Fnr));
         v
     }
 
@@ -243,8 +254,41 @@ impl Compiler<'_> {
         }
     }
 
+    fn is_open(&self, v: Var) -> bool {
+        matches!(v, Var::Local(_) | Var::Global(_)) && self.sym.kind(self.func, v) == Kind::Open
+    }
+
+    /// The variable a name stands for, about to be read or assigned.
+    fn scalar(&mut self, v: Var) -> Opd {
+        let o = Self::var_opd(v).expect("scalar variable");
+        self.check_scalar(o);
+        o
+    }
+
+    fn check_scalar(&mut self, v: Opd) {
+        let i = v.index() as u32;
+        let (var, arr) = match v.tag() {
+            Tag::Global => (Var::Global(i), Arr::shared(i)),
+            Tag::V if i < self.params => (Var::Local(i), Arr::local(i)),
+            _ => return,
+        };
+        if self.is_open(var) {
+            self.emit(Op::UseScalar { v, arr });
+        }
+    }
+
     fn arr(&mut self, name: Name) -> Arr {
-        match self.var(name) {
+        let v = self.var(name);
+        let arr = self.arr_name(v);
+        if self.is_open(v) {
+            let v = Self::var_opd(v).expect("local or global");
+            self.emit(Op::UseArray { v, arr });
+        }
+        arr
+    }
+
+    fn arr_name(&self, v: Var) -> Arr {
+        match v {
             Var::Local(i) => Arr::local(i),
             Var::Global(i) => Arr::shared(i),
             Var::Argv => self.p.argv(),
@@ -277,9 +321,7 @@ impl Compiler<'_> {
             let o = self.expr(*k);
             return if later { self.pin(o) } else { o };
         }
-        let m = self.mark();
         let parts = self.list(keys, false);
-        self.release(m);
         let (at, n) = self.args(&parts);
         let d = self.vreg();
         self.emit(Op::Join { d, at, n });
@@ -291,10 +333,8 @@ impl Compiler<'_> {
         let id = self.ast.ungroup(id);
         match self.ast.expr(id) {
             Expr::Index(name, keys) => {
-                let m = self.mark();
                 let k = self.key(keys, false);
                 let arr = self.arr(*name);
-                self.release(m);
                 let d = self.freg();
                 self.emit(Op::GetNum { d, arr, k });
                 Opd::new(Tag::F, d)
@@ -327,13 +367,16 @@ impl Compiler<'_> {
             && x.trunc() == *x
             && (0.0..=crate::record::MAX_FIELD as f64).contains(x)
         {
-            self.p.last_field = self.p.last_field.max(*x as usize);
+            let k = *x as usize;
+            if k > 0 {
+                self.many_fields |= self.p.last_field != 0 && self.p.last_field != k;
+                self.p.last_field = self.p.last_field.max(k);
+            }
             return Opd::new(Tag::Field, *x as u32);
         }
         self.p.last_field = usize::MAX;
-        let m = self.mark();
+        self.many_fields = true;
         let a = self.num(e);
-        self.release(m);
         let d = self.freg();
         self.emit(Op::FieldNo { d, a });
         Opd::new(Tag::FieldAt, d)
@@ -369,7 +412,6 @@ impl Compiler<'_> {
     fn expr(&mut self, id: ExprId) -> Opd {
         let id = self.ast.ungroup(id);
         let ast = self.ast;
-        let m = self.mark();
         match ast.expr(id) {
             Expr::Num(x) => self.num_const(*x),
             Expr::Str(s) => self.str_const(s),
@@ -393,13 +435,12 @@ impl Compiler<'_> {
                     self.emit(Op::Special { sv, d });
                     return Opd::new(Tag::V, d);
                 }
-                Self::var_opd(v).expect("scalar variable")
+                self.scalar(v)
             }
             Expr::Field(e) => self.field_no(*e),
             Expr::Index(name, keys) => {
                 let k = self.key(keys, false);
                 let arr = self.arr(*name);
-                self.release(m);
                 let d = self.vreg();
                 self.emit(Op::Get { d, arr, k });
                 Opd::new(Tag::V, d)
@@ -407,7 +448,6 @@ impl Compiler<'_> {
             Expr::Unary(op, e) => {
                 if *op == UnOp::Not {
                     let a = self.expr(*e);
-                    self.release(m);
                     let d = self.freg();
                     self.emit(Op::Not { d, a });
                     return Opd::new(Tag::F, d);
@@ -419,7 +459,6 @@ impl Compiler<'_> {
                 if *op == UnOp::Plus && self.is_num(a) {
                     return a;
                 }
-                self.release(m);
                 let d = self.freg();
                 self.emit(if *op == UnOp::Neg {
                     Op::Neg { d, a }
@@ -430,7 +469,6 @@ impl Compiler<'_> {
             }
             Expr::Binary(BinOp::Arith(op), a, b) => {
                 let (a, b) = self.pair(*a, *b, true);
-                self.release(m);
                 let d = self.freg();
                 self.emit(Op::Arith { op: *op, d, a, b });
                 Opd::new(Tag::F, d)
@@ -438,7 +476,6 @@ impl Compiler<'_> {
             Expr::Binary(BinOp::Concat, ..) => {
                 let parts = self.concat_parts(id);
                 let parts = self.list(&parts, false);
-                self.release(m);
                 let (at, n) = self.args(&parts);
                 let d = self.vreg();
                 self.emit(Op::Concat { d, at, n });
@@ -450,7 +487,6 @@ impl Compiler<'_> {
                     a = self.pin(a);
                 }
                 let pat = self.pat(*b);
-                self.release(m);
                 let d = self.freg();
                 self.emit(Op::Match {
                     neg: *op == BinOp::NotMatch,
@@ -475,7 +511,6 @@ impl Compiler<'_> {
             }
             Expr::Rel(op, a, b) => {
                 let (a, b) = self.pair(*a, *b, false);
-                self.release(m);
                 let d = self.freg();
                 self.emit(Op::Cmp { op: *op, d, a, b });
                 Opd::new(Tag::F, d)
@@ -483,7 +518,6 @@ impl Compiler<'_> {
             Expr::In(keys, name) => {
                 let k = self.key(keys, false);
                 let arr = self.arr(*name);
-                self.release(m);
                 let d = self.freg();
                 self.emit(Op::In { d, arr, k });
                 Opd::new(Tag::F, d)
@@ -512,16 +546,19 @@ impl Compiler<'_> {
                 source,
                 pipe,
             } => {
-                self.uses_record = true;
                 let impure_source = source.is_some_and(|s| ast.info(s).impure);
+                let uses_nr = self.p.uses_nr;
                 let target = target.map(|t| self.lvalue(t, impure_source));
+                if matches!(target, Some(Place::Special(_))) {
+                    // Counting records matters only to someone who reads the count.
+                    self.p.uses_nr = uses_nr;
+                }
                 let source = source.map(|s| self.expr(s));
                 self.p.getlines.push(GetlineMeta {
                     target,
                     source,
                     pipe: *pipe,
                 });
-                self.release(m);
                 let d = self.freg();
                 let meta = self.p.getlines.len() as u32 - 1;
                 self.emit(Op::Getline { d, meta });
@@ -532,17 +569,14 @@ impl Compiler<'_> {
 
     /// Evaluates into the variable operand `to`.
     fn value_into(&mut self, to: Opd, e: ExprId) {
-        let m = self.mark();
         let a = self.expr(e);
         self.store(Place::Var(to), a, true);
-        self.release(m);
     }
 
     /// Jumps to `t` when the truth of `id` equals `want`.
     fn branch(&mut self, id: ExprId, t: u32, want: bool) {
         let ast = self.ast;
         let id = ast.ungroup(id);
-        let m = self.mark();
         match ast.expr(id) {
             Expr::Unary(UnOp::Not, e) => self.branch(*e, t, !want),
             Expr::Binary(op @ (BinOp::And | BinOp::Or), a, b) => {
@@ -573,7 +607,6 @@ impl Compiler<'_> {
                 self.emit(Op::JTrue { want, a, t });
             }
         }
-        self.release(m);
     }
 
     // ---- Assignment ----
@@ -586,21 +619,20 @@ impl Compiler<'_> {
                     self.uses_record |= sv == Special::Nf;
                     Place::Special(sv)
                 }
-                v => Place::Var(Self::var_opd(v).expect("scalar variable")),
+                v => Place::Var(self.scalar(v)),
             },
             Expr::Field(e) => {
+                self.many_fields = true;
                 if let Expr::Num(_) = ast.expr(ast.ungroup(*e)) {
                     return Place::Field(self.field_no(*e));
                 }
                 // The range check belongs to the access, not to the subscript.
                 self.uses_record = true;
                 self.p.last_field = usize::MAX;
-                let m = self.mark();
                 let a = self.num(*e);
                 if a.tag() == Tag::F {
                     return Place::Field(a);
                 }
-                self.release(m);
                 let d = self.freg();
                 self.emit(Op::ToNum { d, a });
                 Place::Field(Opd::new(Tag::F, d))
@@ -615,6 +647,10 @@ impl Compiler<'_> {
 
     /// Stores `a`. `last` allows moving out of a temporary.
     fn store(&mut self, to: Place, a: Opd, last: bool) {
+        if let Place::Var(to) = to {
+            // The value may come from a call that made the name an array.
+            self.check_scalar(to);
+        }
         self.emit(match to {
             Place::Var(to) if last && self.is_temp(a) => Op::Move {
                 to,
@@ -727,7 +763,6 @@ impl Compiler<'_> {
     }
 
     fn incr(&mut self, how: Incr, target: ExprId, need: bool) -> Opd {
-        let m = self.mark();
         let place = self.lvalue(target, false);
         if let Place::Special(sv) = place {
             let old = self.load_num(place);
@@ -752,7 +787,6 @@ impl Compiler<'_> {
                 new
             };
         }
-        self.release(m);
         let d = if need { self.freg() } else { NONE };
         self.emit(match place {
             Place::Var(to) => Op::Incr { how, to, d },
@@ -767,7 +801,6 @@ impl Compiler<'_> {
 
     fn builtin(&mut self, f: Func, args: &[ExprId]) -> Opd {
         let ast = self.ast;
-        let m = self.mark();
         match f {
             Func::Sub | Func::Gsub => {
                 let target_impure = args.get(2).is_some_and(|t| ast.info(*t).impure);
@@ -792,7 +825,6 @@ impl Compiler<'_> {
                     repl,
                     target,
                 });
-                self.release(m);
                 let d = self.freg();
                 let meta = self.p.subs.len() as u32 - 1;
                 self.emit(Op::Sub { d, meta });
@@ -815,7 +847,6 @@ impl Compiler<'_> {
                     }
                 };
                 self.p.splits.push(SplitMeta { src, arr, sep });
-                self.release(m);
                 let d = self.freg();
                 let meta = self.p.splits.len() as u32 - 1;
                 self.emit(Op::Split { d, meta });
@@ -827,7 +858,6 @@ impl Compiler<'_> {
                     a = self.pin(a);
                 }
                 let pat = self.pat(args[1]);
-                self.release(m);
                 let d = self.freg();
                 self.emit(Op::MatchPos { d, a, pat });
                 Opd::new(Tag::F, d)
@@ -845,9 +875,27 @@ impl Compiler<'_> {
                 self.emit(Op::Count { d, arr });
                 Opd::new(Tag::F, d)
             }
+            Func::Length if self.open_name(args[0]).is_some() => {
+                let v = self.open_name(args[0]).expect("just checked");
+                let arr = self.arr_name(v);
+                let (d, is) = (self.freg(), self.freg());
+                let (no, done) = (self.label(), self.label());
+                self.emit(Op::IsArray { d: is, arr });
+                self.emit(Op::JTrue {
+                    want: false,
+                    a: Opd::new(Tag::F, is),
+                    t: no,
+                });
+                self.emit(Op::Count { d, arr });
+                self.emit(Op::Jmp { t: done });
+                self.place(no);
+                let (at, n) = self.args(&[Self::var_opd(v).expect("local or global")]);
+                self.emit(Op::Num { f, d, at, n });
+                self.place(done);
+                Opd::new(Tag::F, d)
+            }
             _ => {
                 let v = self.list(args, false);
-                self.release(m);
                 let (at, n) = self.args(&v);
                 if matches!(
                     f,
@@ -878,6 +926,15 @@ impl Compiler<'_> {
         (self.sym.kind(self.func, v) == Kind::Array).then(|| self.arr(*name))
     }
 
+    /// The variable that a bare name denotes, if its kind is open.
+    fn open_name(&mut self, e: ExprId) -> Option<Var> {
+        let Expr::Var(name) = self.ast.expr(self.ast.ungroup(e)) else {
+            return None;
+        };
+        let v = self.var(*name);
+        self.is_open(v).then_some(v)
+    }
+
     fn call(&mut self, name: Name, args: &[ExprId], d: u32) {
         let func = self.sym.funcs[&name];
         let kinds = &self.sym.local_kinds[func];
@@ -886,6 +943,18 @@ impl Compiler<'_> {
         for (i, e) in args.iter().enumerate() {
             if let Some(arr) = self.array_arg(*e) {
                 out.push(Arg::Arr(arr));
+                continue;
+            }
+            if let Some(v) = self.open_name(*e) {
+                let mut o = Self::var_opd(v).expect("local or global");
+                if last.is_some_and(|l| i < l) {
+                    o = self.pin(o);
+                }
+                out.push(if i < kinds.len() {
+                    Arg::Open(o, self.arr_name(v))
+                } else {
+                    Arg::Unused
+                });
                 continue;
             }
             let mut o = self.expr(*e);
@@ -938,50 +1007,30 @@ impl Compiler<'_> {
 
     fn rule(&mut self, r: &Rule) {
         let skip = self.label();
-        match r.pat {
-            Pattern::Always => {}
-            Pattern::Single(e) => self.branch(e, skip, false),
-            Pattern::Range(a, b) => {
-                let id = self.p.ranges as u32;
-                self.p.ranges += 1;
-                let (active, keep) = (self.label(), self.label());
-                self.emit(Op::JRange { id, t: active });
-                self.branch(a, skip, false);
-                self.emit(Op::SetRange { id, on: true });
-                self.place(active);
-                self.branch(b, keep, false);
-                self.emit(Op::SetRange { id, on: false });
-                self.place(keep);
+        let mut action = r.action;
+        if let Some((cond, body)) = prefilter::guarded(self.ast, r) {
+            self.branch(cond, skip, false);
+            if let Some(l) = self.body {
+                self.place(l);
             }
+            action = body;
+        } else if let Pattern::Range(a, b) = r.pat {
+            let id = self.p.ranges as u32;
+            self.p.ranges += 1;
+            let (active, keep) = (self.label(), self.label());
+            self.emit(Op::JRange { id, t: active });
+            self.branch(a, skip, false);
+            self.emit(Op::SetRange { id, on: true });
+            self.place(active);
+            self.branch(b, keep, false);
+            self.emit(Op::SetRange { id, on: false });
+            self.place(keep);
         }
-        match r.action {
+        match action {
             Some(s) => self.stmt(s),
             None => self.print_record(),
         }
         self.place(skip);
-    }
-
-    /// A program with one `/literal/` rule can search the input buffer directly.
-    fn only_literal(&self) -> Option<u32> {
-        let [r] = &self.ast.rules[..] else {
-            return None;
-        };
-        let Pattern::Single(e) = r.pat else {
-            return None;
-        };
-        let Expr::Binary(BinOp::Match, a, b) = self.ast.expr(self.ast.ungroup(e)) else {
-            return None;
-        };
-        let zero = match self.ast.expr(self.ast.ungroup(*a)) {
-            Expr::Field(k) => {
-                matches!(self.ast.expr(self.ast.ungroup(*k)), Expr::Num(x) if *x == 0.0)
-            }
-            _ => false,
-        };
-        match self.ast.expr(self.ast.ungroup(*b)) {
-            Expr::Regex(i) if zero => Some(*i),
-            _ => None,
-        }
     }
 
     fn end_iters(&mut self, down_to: usize) {
@@ -999,7 +1048,6 @@ impl Compiler<'_> {
 
     fn stmt(&mut self, id: StmtId) {
         let ast = self.ast;
-        let m = self.mark();
         match ast.stmt(id) {
             Stmt::Empty => {}
             Stmt::Expr(e) => self.effect(*e),
@@ -1024,6 +1072,7 @@ impl Compiler<'_> {
                 self.emit(if *printf {
                     Op::Printf {
                         redir,
+                        ln: false,
                         at,
                         n,
                         target,
@@ -1102,7 +1151,7 @@ impl Compiler<'_> {
                         self.emit(Op::SetSpecial { sv, a });
                     }
                     v => {
-                        let to = Self::var_opd(v).expect("scalar variable");
+                        let to = self.scalar(v);
                         self.emit(Op::IterNext { to, t: brk });
                     }
                 }
@@ -1145,9 +1194,9 @@ impl Compiler<'_> {
                     Some(e) => self.expr(*e),
                     None => self.none(),
                 };
+                self.end_iters(0);
                 self.emit(Op::Return { a });
             }
         }
-        self.release(m);
     }
 }

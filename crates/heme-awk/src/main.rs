@@ -12,20 +12,25 @@ mod compile;
 mod format;
 mod input;
 mod lexer;
+mod lru;
 mod num;
+mod opt;
 mod parser;
+mod prefilter;
 mod record;
 mod regex;
 mod scan;
 mod streams;
 mod symbols;
+mod sys;
+#[cfg(test)]
+mod tests;
 mod utf;
 mod value;
 mod vm;
 
-use std::ffi::OsStr;
 use std::io::Read;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStringExt;
 
 use lexer::is_name;
 use streams::write_stderr;
@@ -141,6 +146,18 @@ fn say_fail(msg: &str, safe: bool) {
     }
 }
 
+fn read_stdin(out: &mut Vec<u8>) -> std::io::Result<()> {
+    let mut buf = [0; 8192];
+    loop {
+        match sys::read_stdin(&mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Joined program text and where each part of it came from.
 struct Source {
     text: Vec<u8>,
@@ -169,12 +186,11 @@ impl Source {
                 Part::File(path) => {
                     let shown = display(path);
                     let read = if path == b"-" || (!cli.posix && path == b"/dev/stdin") {
-                        std::io::stdin().read_to_end(&mut src.text)
+                        read_stdin(&mut src.text)
                     } else if cli.safe {
                         return Err(format!("safe mode: -f {shown} is disabled"));
                     } else {
-                        std::fs::File::open(OsStr::from_bytes(path))
-                            .and_then(|mut f| f.read_to_end(&mut src.text))
+                        sys::open(path).and_then(|mut f| f.read_to_end(&mut src.text).map(|_| ()))
                     };
                     read.map_err(|_| format!("can't open file {shown}"))?;
                     shown
@@ -189,24 +205,30 @@ impl Source {
     }
 
     fn locate(&self, line: u32) -> String {
-        match self.parts.iter().rev().find(|p| p.1 <= line) {
+        let part = self.parts.iter().rev().find(|p| p.1 <= line);
+        match part.or(self.parts.last()) {
             Some((name, first)) => {
-                format!("at source line {} source file {name}", line - first + 1)
+                let line = line.saturating_sub(*first) + 1;
+                format!("at source line {line} source file {name}")
             }
             None => format!("at source line {line}"),
         }
     }
 }
 
-fn compile(ast: &ast::Ast) -> Result<code::Program, symbols::CompileError> {
+fn compile(
+    ast: &ast::Ast,
+    utf8: bool,
+    posix: bool,
+) -> Result<code::Program, symbols::CompileError> {
     if ast.max_depth <= DEEP {
-        return compile::compile(ast);
+        return compile::compile(ast, utf8, posix);
     }
     let stack = (ast.max_depth as usize * 4096).min(4 << 30) + (16 << 20);
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(stack)
-            .spawn_scoped(s, || compile::compile(ast))
+            .spawn_scoped(s, || compile::compile(ast, utf8, posix))
             .map_err(|_| symbols::CompileError {
                 line: 0,
                 msg: "program nesting too deep".into(),
@@ -217,7 +239,13 @@ fn compile(ast: &ast::Ast) -> Result<code::Program, symbols::CompileError> {
 }
 
 fn run(name: Vec<u8>, args: Vec<Vec<u8>>) -> u8 {
-    let posix = std::env::var_os("POSIXLY_CORRECT").is_some();
+    run_in(name, args, false)
+}
+
+/// With `sandbox`, the program is held to the rules of `-safe`, but it may still come from
+/// a file.
+fn run_in(name: Vec<u8>, args: Vec<Vec<u8>>, sandbox: bool) -> u8 {
+    let posix = sys::var("POSIXLY_CORRECT").is_some();
     let cli = match parse_cli(args, posix) {
         Err(e) => {
             say(&e);
@@ -243,8 +271,9 @@ fn run(name: Vec<u8>, args: Vec<Vec<u8>>) -> u8 {
             return 2;
         }
     };
+    let safe = cli.safe || sandbox;
     let utf8 = utf::detect_utf8(cli.posix);
-    let (ast, regexes) = match parser::parse(&src.text, cli.posix, utf8, cli.safe) {
+    let (ast, regexes) = match parser::parse(&src.text, cli.posix, utf8, safe) {
         Ok(p) => p,
         Err(e) if e.safe => {
             say_fail(&e.msg, true);
@@ -255,7 +284,7 @@ fn run(name: Vec<u8>, args: Vec<Vec<u8>>) -> u8 {
             return 2;
         }
     };
-    let prog = match compile(&ast) {
+    let prog = match compile(&ast, utf8, cli.posix) {
         Ok(p) => p,
         Err(e) => {
             if e.line > 0 {
@@ -269,7 +298,7 @@ fn run(name: Vec<u8>, args: Vec<Vec<u8>>) -> u8 {
     let opt = Options {
         posix: cli.posix,
         utf8,
-        safe: cli.safe,
+        safe,
     };
     let mut vm = Vm::new(&prog, &regexes, opt);
     vm.set_args(&name, cli.operands);

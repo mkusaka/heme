@@ -1,10 +1,20 @@
 //! `printf` format compilation and rendering.
 
+use std::rc::Rc;
+
+use crate::lru::Lru;
 use crate::num::{self, fmt_u64};
 use crate::utf;
 
+#[cfg(test)]
+#[path = "tests/fmt.rs"]
+pub mod ported;
+
 pub const MAX_STR: usize = 1 << 30;
 const MAX_DIM: u64 = 1_000_000;
+
+/// Estimated size of a compiled part.
+const PART_COST: usize = 24;
 
 const LEFT: u8 = 1;
 const PLUS: u8 = 2;
@@ -161,6 +171,26 @@ pub fn compile(raw: &[u8]) -> Res<Plan> {
     Ok(plan)
 }
 
+/// Formats computed at run time, compiled once each.
+pub struct Cache(Lru<Vec<u8>, Plan>);
+
+impl Cache {
+    pub fn new() -> Cache {
+        Cache(Lru::new(0))
+    }
+
+    /// A format is compiled before anything is dropped for it, so a bad one costs nothing.
+    pub fn get(&mut self, raw: &[u8]) -> Res<Rc<Plan>> {
+        if let Some(p) = self.0.get(raw) {
+            return Ok(p);
+        }
+        let plan = compile(raw)?;
+        let cost = raw.len() + plan.parts.len() * PART_COST;
+        let kept = self.0.insert(raw.to_vec(), plan, cost);
+        kept.ok_or("printf format cache budget exceeded")
+    }
+}
+
 /// Number formatting state shared with `CONVFMT` conversion.
 #[derive(Clone, Copy)]
 pub struct Env<'a> {
@@ -258,11 +288,17 @@ fn emit_dec(
     pad(out, sign, zeros, d, flags, width, prec.is_none());
 }
 
+fn char_of(x: f64) -> Option<char> {
+    u32::try_from(num::to_i64_wrap(x))
+        .ok()
+        .and_then(char::from_u32)
+}
+
 fn emit_num(out: &mut Vec<u8>, x: f64, spec: Spec, width: usize, prec: Option<usize>, utf8: bool) {
     let flags = spec.flags;
     match spec.conv {
-        b'd' | b'i' => {
-            let t = if x.is_finite() { x.trunc() } else { 0.0 };
+        b'd' | b'i' if x.is_finite() => {
+            let t = x.trunc();
             if (-9_223_372_036_854_775_808.0..18_446_744_073_709_551_616.0).contains(&t) {
                 let neg = t < 0.0;
                 let mag = t.abs() as u64;
@@ -312,18 +348,12 @@ fn emit_num(out: &mut Vec<u8>, x: f64, spec: Spec, width: usize, prec: Option<us
             );
         }
         b'c' => {
-            let v = num::to_i64_wrap(x);
-            let c = u32::try_from(v)
-                .ok()
-                .and_then(char::from_u32)
-                .filter(|_| utf8);
-            let mut buf = [0; 4];
-            let s = match c {
-                Some(c) => c.encode_utf8(&mut buf).as_bytes(),
-                None => {
-                    buf[0] = v as u8;
-                    &buf[..1]
-                }
+            let mut buf = [num::to_i64_wrap(x) as u8, 0, 0, 0];
+            let s = if utf8 {
+                let c = char_of(x).unwrap_or(char::REPLACEMENT_CHARACTER);
+                c.encode_utf8(&mut buf).as_bytes()
+            } else {
+                &buf[..1]
             };
             pad_text(out, s, 1, flags, width);
         }
@@ -446,8 +476,19 @@ fn render_parts(out: &mut Vec<u8>, plan: &Plan, args: &[Arg], env: Env) -> Res<(
                 };
                 pad_text(out, s, 1, spec.flags, width);
             }
-            (_, Arg::Num(x)) => emit_num(out, x, spec, width, prec, env.utf8),
-            (_, Arg::Str(s)) => emit_num(out, num::to_num(s), spec, width, prec, env.utf8),
+            // A number that is not a character is a byte.
+            (b'c', Arg::Num(x)) if char_of(x).is_none() => {
+                emit_num(out, x, spec, width, prec, false);
+            }
+            (conv, arg) => {
+                let x = match arg {
+                    Arg::Num(x) => x,
+                    Arg::Str(s) => num::to_num(s),
+                };
+                let whole = matches!(conv, b'd' | b'i') && !x.is_finite();
+                let x = if whole { 0.0 } else { x };
+                emit_num(out, x, spec, width, prec, env.utf8);
+            }
         }
         if out.len() > MAX_STR {
             return Err(TOO_LONG);
@@ -592,6 +633,15 @@ mod tests {
             f("%a %.1A", &[Arg::Num(1.5), Arg::Num(-10.0)]),
             "0x1.8p+0 -0X1.4P+3"
         );
+    }
+
+    #[test]
+    fn a_number_that_is_no_character() {
+        // `printf` writes a byte; as `OFMT` the conversion replaces it.
+        assert_eq!(f("%c", &[Arg::Num(55_300.0)]), "\u{4}");
+        let mut out = vec![];
+        push_convfmt(&mut out, 55_300.5, b"%c", true);
+        assert_eq!(out, "\u{fffd}".as_bytes());
     }
 
     #[test]

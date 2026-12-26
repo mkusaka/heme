@@ -2,11 +2,9 @@
 
 use std::rc::Rc;
 
-use hashbrown::HashMap;
-
-use crate::array::{Array, Iter, Key};
+use crate::array::{Array, Iter, Key, Role};
 use crate::ast::{ArithOp, Func, Incr, Redir, RelOp, Special};
-use crate::bstr::Str;
+use crate::bstr::{REUSE_CAP, Str};
 use crate::code::*;
 use crate::format::{self, MAX_STR, Plan, TOO_LONG};
 use crate::input::{Reader, Source};
@@ -14,12 +12,22 @@ use crate::lexer::is_name;
 use crate::num;
 use crate::record::{MAX_FIELD, Record, Split};
 use crate::regex::{self, Regex};
+use crate::scan;
 use crate::streams::{Streams, write_stderr};
+use crate::sys;
 use crate::utf;
 use crate::value::{Pair, Side, Value, View, pair};
 
+#[cfg(test)]
+#[path = "tests/vm.rs"]
+pub mod ported;
+
+mod item_loop;
+mod num_loop;
+mod stream;
+use stream::{Hit, Passed, Shape};
+
 const MAX_CALLS: usize = 100_000;
-const PLAN_CACHE: usize = 256;
 
 #[derive(Debug)]
 pub struct Fail {
@@ -42,8 +50,8 @@ type Res<T> = Result<T, Fail>;
 pub fn regex_fail(e: regex::Error) -> Fail {
     Fail::new(match e {
         regex::Error::Invalid(m) => m,
-        regex::Error::TooDeep => "regular expression too deeply nested",
-        regex::Error::TooBig => "regular expression cache budget exceeded",
+        regex::Error::TooDeep => "regular expression too deeply nested".into(),
+        regex::Error::TooBig => "regular expression cache budget exceeded".into(),
     })
 }
 
@@ -253,7 +261,7 @@ impl Ctx {
             }
         };
         match v {
-            Value::Str(s) | Value::Input(s) => Key::Shared(s),
+            Value::Str(s) | Value::Input(s) => Key::Text(s.as_bytes()),
             Value::Uninit => Key::Text(&[]),
             Value::Num(x) => match num::as_int(*x) {
                 Some(i) => Key::Int(i),
@@ -301,7 +309,7 @@ impl Ctx {
         match v {
             View::Uninit => {}
             View::Num(x) => num::push_num(out, x, fmt, self.utf8),
-            View::Str(s) | View::Input(s) => out.extend_from_slice(s),
+            View::Str(s) | View::Input(s) => scan::append(out, s),
         }
     }
 
@@ -351,6 +359,15 @@ fn put_num(slot: &mut Value, x: f64) {
     match slot {
         Value::Num(old) => *old = x,
         _ => *slot = Value::Num(x),
+    }
+}
+
+/// Stores a string, reusing the buffer of an earlier one.
+#[inline]
+fn set_text(slot: &mut Value, s: &[u8]) {
+    match slot {
+        Value::Str(old) => old.assign(s),
+        _ => *slot = Value::str(s),
     }
 }
 
@@ -439,8 +456,9 @@ pub struct Vm<'p> {
     streams: Streams,
     regexes: regex::Cache,
     const_plans: Vec<Option<Rc<Plan>>>,
-    plans: HashMap<Vec<u8>, Rc<Plan>>,
-    lit_splits: HashMap<u32, Split>,
+    plans: format::Cache,
+    /// How often in a row each numeric loop could not run.
+    loop_failures: Vec<u8>,
     ranges: Vec<bool>,
     phase: Phase,
     exit: u8,
@@ -481,6 +499,7 @@ impl<'p> Vm<'p> {
         };
         let (vtop, ftop) = (size(|s| s.values), size(|s| s.nums));
         let consts = prog.consts.iter().map(|c| match c {
+            Const::Uninit => Value::Uninit,
             Const::Num(x) => Value::Num(*x),
             Const::Str(s) => Value::str(s),
         });
@@ -494,7 +513,7 @@ impl<'p> Vm<'p> {
                 fb: 0,
                 globals: vec![Value::Uninit; n],
                 consts: consts.collect(),
-                rec: Record::new(opt.utf8, prog.last_field),
+                rec: Record::new(opt.utf8, prog.last_field, prog.only_field),
                 rdr: Reader::new(Source::Closed),
                 ofs: b" ".to_vec(),
                 convfmt: b"%.6g".to_vec(),
@@ -509,10 +528,10 @@ impl<'p> Vm<'p> {
             frames: vec![],
             iters: vec![],
             streams: Streams::new(opt.posix),
-            regexes: regex::Cache::new(opt.utf8, opt.posix),
+            regexes: regex::Cache::new(opt.utf8, opt.posix, prog.regex_bytes),
             const_plans: vec![None; prog.consts.len()],
-            plans: HashMap::new(),
-            lit_splits: HashMap::new(),
+            plans: format::Cache::new(),
+            loop_failures: vec![0; prog.loops.len()],
             ranges: vec![false; prog.ranges],
             phase: Phase::Begin,
             exit: 0,
@@ -541,7 +560,7 @@ impl<'p> Vm<'p> {
         if prog.uses_environ && !vm.opt.safe {
             use std::os::unix::ffi::OsStrExt;
             let id = vm.arr_id(prog.environ());
-            for (k, v) in std::env::vars_os() {
+            for (k, v) in sys::vars() {
                 let e = vm.arrs[id].entry(Key::Text(k.as_bytes()));
                 if matches!(e, Value::Uninit) {
                     *e = Value::input(v.as_bytes());
@@ -679,7 +698,7 @@ impl<'p> Vm<'p> {
 
     fn sync_split(&mut self) -> Res<()> {
         if self.split_stale {
-            self.split = Split::new(&self.fs, self.rs.is_empty(), false, &mut self.regexes)?;
+            self.split = Split::new(&self.fs, self.rs.is_empty(), &mut self.regexes)?;
             self.split_stale = false;
         }
         Ok(())
@@ -756,9 +775,7 @@ impl<'p> Vm<'p> {
                 if stdin {
                     Source::Stdin
                 } else {
-                    use std::os::unix::ffi::OsStrExt;
-                    let path = std::ffi::OsStr::from_bytes(&arg);
-                    Source::File(std::fs::File::open(path).map_err(|_| {
+                    Source::File(sys::open(&arg).map_err(|_| {
                         Fail::new(format!("can't open file {}", utf::display(&arg)))
                     })?)
                 };
@@ -890,6 +907,36 @@ impl<'p> Vm<'p> {
         }
     }
 
+    #[cold]
+    fn use_scalar(&mut self, v: Opd, arr: Arr) -> Res<()> {
+        let id = self.arr_id(arr);
+        let unset = matches!(self.c.view(v), View::Uninit);
+        if unset && self.arrs[id].role == Role::Array {
+            return Err(Fail::new("attempt to use array in a scalar context"));
+        }
+        // What a parameter is used for does not bind the caller's variable, so it lets go
+        // of the caller's array.
+        if let Err(slot) = arr.split()
+            && self.slots[self.ab + slot] & OWNED == 0
+        {
+            self.slots[self.ab + slot] = NO_ARRAY;
+        }
+        let id = self.arr_id(arr);
+        self.arrs[id].role = Role::Scalar;
+        Ok(())
+    }
+
+    #[cold]
+    fn use_array(&mut self, v: Opd, arr: Arr) -> Res<()> {
+        let id = self.arr_id(arr);
+        let unset = matches!(self.c.view(v), View::Uninit);
+        if !unset || self.arrs[id].role == Role::Scalar {
+            return Err(Fail::new("attempt to use scalar in an array context"));
+        }
+        self.arrs[id].role = Role::Array;
+        Ok(())
+    }
+
     /// The element for a subscript operand, created if missing.
     #[inline]
     fn elem(&mut self, arr: Arr, k: Opd) -> &mut Value {
@@ -936,6 +983,12 @@ impl<'p> Vm<'p> {
                     let id = self.arr_id(a) as u32;
                     self.slots[ab + i] = id;
                 }
+                Arg::Open(o, a) => {
+                    let id = self.arr_id(a) as u32;
+                    self.slots[ab + i] = id;
+                    let v = self.c.value(o);
+                    self.c.v[vb + i] = v;
+                }
                 Arg::Arr(_) | Arg::Unused => {}
             }
         }
@@ -965,6 +1018,7 @@ impl<'p> Vm<'p> {
             if s != NO_ARRAY && s & OWNED != 0 {
                 let id = s & !OWNED;
                 self.arrs[id as usize].clear();
+                self.arrs[id as usize].role = Role::Open;
                 self.free_arrs.push(id);
             }
         }
@@ -1073,15 +1127,8 @@ impl<'p> Vm<'p> {
             self.const_plans[fmt.index()] = Some(p.clone());
             return Ok(p);
         }
-        if let Some(p) = self.plans.get(text) {
-            return Ok(p.clone());
-        }
-        let p = compile(text)?;
-        if self.plans.len() >= PLAN_CACHE {
-            self.plans.clear();
-        }
-        self.plans.insert(text.to_vec(), p.clone());
-        Ok(p)
+        check_len(text.len())?;
+        self.plans.get(text).map_err(Fail::new)
     }
 
     /// Appends `printf` output; the first operand is the format.
@@ -1154,17 +1201,33 @@ impl<'p> Vm<'p> {
         r
     }
 
-    fn print_formatted(&mut self, redir: Redir, args: &[Opd], target: Opd) -> Res<()> {
-        if redir == Redir::None {
-            let mut out = std::mem::take(&mut self.streams.out);
-            let r = self.printf(args, &mut out);
+    /// `ln` prints a finished string: nothing on failure, and `ORS` after it.
+    fn print_formatted(&mut self, redir: Redir, ln: bool, args: &[Opd], target: Opd) -> Res<()> {
+        let direct = redir == Redir::None;
+        let mut out = std::mem::take(if direct {
+            &mut self.streams.out
+        } else {
+            &mut self.scratch
+        });
+        if !direct {
+            out.clear();
+        }
+        let start = out.len();
+        let r = self.printf(args, &mut out);
+        if ln {
+            match r {
+                Ok(()) => out.extend_from_slice(&self.ors),
+                Err(_) => out.truncate(start),
+            }
+        }
+        if direct {
             self.streams.out = out;
             r?;
             return self.streams.check_out();
         }
-        let mut out = vec![];
-        self.printf(args, &mut out)?;
-        self.write_redirected(redir, target, &out)
+        let r = r.and_then(|()| self.write_redirected(redir, target, &out));
+        self.scratch = out;
+        r
     }
 
     fn substitute(&mut self, m: &SubMeta) -> Res<f64> {
@@ -1177,7 +1240,7 @@ impl<'p> Vm<'p> {
         let posix = self.opt.posix;
         let mut run = |c: &Ctx, v: View| {
             let src = c.text(v, &mut buf);
-            subst(&re, m.global, posix, &repl, src, &mut out)
+            subst(&re, m.global, posix, &repl, src, &mut out, MAX_STR)
         };
         let mut field = None;
         let count = match m.target {
@@ -1212,32 +1275,30 @@ impl<'p> Vm<'p> {
                 (None, t) => self.store(t, Value::str(&out))?,
             }
         }
-        self.scratch = out;
+        // One long text must not hold on to its memory.
+        if out.capacity() <= REUSE_CAP {
+            self.scratch = out;
+        }
         Ok(count as f64)
     }
 
     fn split_text(&mut self, m: &SplitMeta) -> Res<f64> {
         let id = self.arr_id(m.arr);
         let split = match m.sep {
-            Sep::Fs if self.rs.is_empty() => Split::new(&self.fs, false, false, &mut self.regexes)?,
+            Sep::Fs if self.rs.is_empty() => Split::new(&self.fs, false, &mut self.regexes)?,
             Sep::Fs => {
                 self.sync_split()?;
                 self.split.clone()
             }
-            Sep::Lit(i) => match self.lit_splits.get(&i) {
-                Some(s) => s.clone(),
-                None => {
-                    let pat = &self.prog.regexes[i as usize];
-                    let s = Split::new(pat, false, true, &mut self.regexes)?;
-                    self.lit_splits.insert(i, s.clone());
-                    s
-                }
-            },
+            Sep::Lit(i) => {
+                let i = i as usize;
+                Split::literal(&self.prog.regexes[i], &self.lits[i])
+            }
             Sep::Dyn(o) => {
                 self.c.prep(o);
                 let mut buf = NumBuf::default();
                 let text = self.c.text(self.c.view(o), &mut buf);
-                Split::new(text, false, false, &mut self.regexes)?
+                Split::new(text, false, &mut self.regexes)?
             }
         };
         self.c.prep(m.src);
@@ -1330,7 +1391,7 @@ impl<'p> Vm<'p> {
         })
     }
 
-    fn text_builtin(&mut self, f: Func, args: &[Opd]) -> Value {
+    fn text_builtin(&mut self, f: Func, d: u32, args: &[Opd]) {
         let bounds = |vm: &mut Self, i: usize, default| {
             args.get(i).map_or(default, |o| num::to_i64(vm.c.num(*o)))
         };
@@ -1342,11 +1403,16 @@ impl<'p> Vm<'p> {
         self.c.prep(args[0]);
         let mut buf = NumBuf::default();
         let text = self.c.text(self.c.view(args[0]), &mut buf);
+        // The result may replace the operand, so it is taken out of the way first.
+        let at = self.c.vb + d as usize;
         if f == Func::Substr {
-            Value::str(utf::substr(text, start, count, self.opt.utf8))
+            let text = utf::substr(text, start, count, self.opt.utf8);
+            self.scratch.clear();
+            self.scratch.extend_from_slice(text);
         } else {
-            Value::str(&utf::map_case(text, f == Func::Toupper, self.opt.utf8))
+            utf::map_case(text, f == Func::Toupper, self.opt.utf8, &mut self.scratch);
         }
+        set_text(&mut self.c.v[at], &self.scratch);
     }
 
     // ---- Main loop ----
@@ -1371,6 +1437,17 @@ impl<'p> Vm<'p> {
             pc += 1;
             match *op {
                 Op::End => return Ok(Flow::Done),
+                Op::Label { .. } => unreachable!("labels are resolved"),
+                Op::NumLoop { id } => {
+                    if let Some(t) = self.num_loop(id)? {
+                        pc = t;
+                    }
+                }
+                Op::ItemLoop { id } => {
+                    if self.item_loop(id) {
+                        pc = prog.items[id as usize].exit as usize;
+                    }
+                }
                 Op::Arith { op, d, a, b } => {
                     let x = self.c.num(a);
                     let y = self.c.num(b);
@@ -1505,11 +1582,11 @@ impl<'p> Vm<'p> {
                 }
                 Op::Concat { d, at, n } => {
                     self.gather(args(at, n), false)?;
-                    val_reg!(d) = Value::str(&self.scratch);
+                    set_text(&mut val_reg!(d), &self.scratch);
                 }
                 Op::Join { d, at, n } => {
                     self.gather(args(at, n), true)?;
-                    val_reg!(d) = Value::str(&self.scratch);
+                    set_text(&mut val_reg!(d), &self.scratch);
                 }
                 Op::Append { to, at, n } => self.append(to, args(at, n))?,
                 Op::Print {
@@ -1526,11 +1603,12 @@ impl<'p> Vm<'p> {
                 }
                 Op::Printf {
                     redir,
+                    ln,
                     at,
                     n,
                     target,
                 } => {
-                    self.print_formatted(redir, args(at, n), target)?;
+                    self.print_formatted(redir, ln, args(at, n), target)?;
                     if self.streams.epipe {
                         self.unwind();
                         return Ok(Flow::Stop);
@@ -1540,7 +1618,7 @@ impl<'p> Vm<'p> {
                     let mut out = std::mem::take(&mut self.scratch);
                     out.clear();
                     let r = self.printf(args(at, n), &mut out);
-                    val_reg!(d) = Value::str(&out);
+                    set_text(&mut val_reg!(d), &out);
                     self.scratch = out;
                     r?;
                 }
@@ -1549,8 +1627,7 @@ impl<'p> Vm<'p> {
                     num_reg!(d) = x;
                 }
                 Op::Text { f, d, at, n } => {
-                    let v = self.text_builtin(f, args(at, n));
-                    val_reg!(d) = v;
+                    self.text_builtin(f, d, args(at, n));
                 }
                 Op::MatchPos { d, a, pat } => {
                     let x = self.match_pos(a, pat)?;
@@ -1567,6 +1644,12 @@ impl<'p> Vm<'p> {
                 Op::Getline { d, meta } => {
                     let x = self.getline(&prog.getlines[meta as usize])?;
                     num_reg!(d) = x;
+                }
+                Op::UseScalar { v, arr } => self.use_scalar(v, arr)?,
+                Op::UseArray { v, arr } => self.use_array(v, arr)?,
+                Op::IsArray { d, arr } => {
+                    let id = self.arr_id(arr);
+                    num_reg!(d) = bool_num(self.arrs[id].role == Role::Array);
                 }
                 Op::Call { d, meta } => pc = self.call(&prog.calls[meta as usize], d, pc)?,
                 Op::Return { a } => {
@@ -1621,35 +1704,96 @@ impl<'p> Vm<'p> {
     /// Runs the main rules over all input.
     fn main_rules(&mut self) -> Res<()> {
         let prog = self.prog;
-        // Records that cannot matter are skipped without splitting the input first.
-        let can_skip = !prog.end_uses_record;
-        let literal = prog
-            .only_literal
-            .and_then(|i| self.lits[i as usize].as_literal())
-            .filter(|_| can_skip);
+        let Some(main) = &prog.main else {
+            return self.drain();
+        };
+        let mut filter = self.filter();
+        let shape = if filter.is_none() {
+            self.shape()
+        } else {
+            Shape::None
+        };
         loop {
-            if can_skip && let [sep] = self.rs[..] {
-                if prog.main.is_none() {
-                    let n = self.c.rdr.skip_buffered(sep);
-                    self.skipped(n);
-                } else if let Some(f) = literal
-                    && !f.needle().contains(&sep)
-                {
-                    let n = self.c.rdr.skip_to(f, sep, true);
-                    self.skipped(n);
+            if self.run_shape(&shape)? {
+                if self.streams.epipe {
+                    return Ok(());
+                }
+                continue;
+            }
+            let mut hit = Hit::Unknown;
+            if let Some(f) = &mut filter {
+                hit = self.apply_filter(f)?;
+                if self.streams.epipe {
+                    return Ok(());
                 }
             }
             if !self.next_record()? {
                 return Ok(());
             }
-            let Some(s) = &prog.main else { continue };
-            match self.exec(s.entry)? {
+            let mut entry = main.entry;
+            let mut batch = matches!(shape, Shape::None);
+            if let Some(f) = &mut filter {
+                match self.check(f, hit) {
+                    Passed::No => continue,
+                    Passed::Unknown => batch = false,
+                    // Searching has not paid off, so the rules just run for a while.
+                    Passed::Skipped => {}
+                    Passed::Yes => {
+                        batch = false;
+                        entry = prog.exact_body.unwrap_or(entry);
+                    }
+                }
+            }
+            let mut flow = self.exec(entry)?;
+            if batch && flow == Flow::Done {
+                flow = self.batch(entry)?;
+            }
+            match flow {
                 Flow::Done => {}
                 Flow::Stop => return Ok(()),
                 Flow::NextFile => {
                     self.c.rec.detach(self.c.rdr.data());
                     self.c.rdr.reset(Source::Closed);
                 }
+            }
+        }
+    }
+
+    /// Runs the rules for the records that are already in the buffer.
+    fn batch(&mut self, entry: usize) -> Res<Flow> {
+        loop {
+            let [sep] = self.rs[..] else {
+                return Ok(Flow::Done);
+            };
+            if self.split_stale || self.streams.epipe {
+                return Ok(Flow::Done);
+            }
+            let Some(r) = self.c.rdr.buffered(sep) else {
+                return Ok(Flow::Done);
+            };
+            self.c.rec.set_borrowed(r, &self.split);
+            if self.nf_text.is_some() {
+                self.nf_text = None;
+            }
+            self.count_record();
+            let flow = self.exec(entry)?;
+            if flow != Flow::Done {
+                return Ok(flow);
+            }
+        }
+    }
+
+    /// Reads all input for a program with only `END`.
+    fn drain(&mut self) -> Res<()> {
+        loop {
+            // Only the last record can matter.
+            if !self.prog.end_uses_record
+                && let [sep] = self.rs[..]
+            {
+                self.skip_all(sep);
+            }
+            if !self.next_record()? {
+                return Ok(());
             }
         }
     }
@@ -1720,6 +1864,10 @@ fn push_replacement(out: &mut Vec<u8>, repl: &[u8], matched: &[u8], posix: bool)
     out.extend_from_slice(r);
 }
 
+fn is_plain_replacement(repl: &[u8]) -> bool {
+    memchr::memchr2(b'&', b'\\', repl).is_none()
+}
+
 /// Substitutes the first or every match into `out` and returns how many there were. `out`
 /// is meaningful only if there were any.
 fn subst(
@@ -1729,13 +1877,21 @@ fn subst(
     repl: &[u8],
     src: &[u8],
     out: &mut Vec<u8>,
+    max: usize,
 ) -> Res<usize> {
-    let hay = re.hay(src);
+    let check = |n: usize| {
+        if n > max {
+            Err(Fail::new(TOO_LONG))
+        } else {
+            Ok(())
+        }
+    };
     let (mut count, mut copied, mut at) = (0, 0, 0);
+    let plain = is_plain_replacement(repl);
     // End of the previous non-empty match: an empty match there does not count.
     let mut prev = None;
     while at <= src.len() {
-        let Some(m) = re.find_at(&hay, at) else { break };
+        let Some(m) = re.find_at(src, at) else { break };
         if m.is_empty() && prev == Some(m.start) {
             if m.start >= src.len() {
                 break;
@@ -1744,8 +1900,12 @@ fn subst(
             continue;
         }
         out.extend_from_slice(&src[copied..m.start]);
-        push_replacement(out, repl, &src[m.clone()], posix);
-        check_len(out.len())?;
+        if plain {
+            out.extend_from_slice(repl);
+        } else {
+            push_replacement(out, repl, &src[m.clone()], posix);
+        }
+        check(out.len())?;
         count += 1;
         copied = m.end;
         if !global {
@@ -1763,7 +1923,7 @@ fn subst(
     }
     if count > 0 {
         out.extend_from_slice(&src[copied..]);
-        check_len(out.len())?;
+        check(out.len())?;
     }
     Ok(count)
 }

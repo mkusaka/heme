@@ -10,6 +10,10 @@ use crate::utf;
 use crate::value::{Value, View};
 use crate::vm::{Fail, regex_fail};
 
+#[cfg(test)]
+#[path = "tests/record.rs"]
+mod ported;
+
 pub const MAX_FIELD: usize = 1_048_576;
 
 /// `FS` in the form needed for splitting. A record keeps the one it was read with.
@@ -28,26 +32,24 @@ fn is_meta(b: u8) -> bool {
 }
 
 impl Split {
-    /// `literal` marks a `/regex/` argument of `split`, which has no special cases for a
-    /// blank but treats operators as such.
-    pub fn new(
-        fs: &[u8],
-        paragraph: bool,
-        literal: bool,
-        cache: &mut regex::Cache,
-    ) -> Result<Split, Fail> {
+    pub fn new(fs: &[u8], paragraph: bool, cache: &mut regex::Cache) -> Result<Split, Fail> {
         Ok(match fs {
             [] => Split::Chars,
-            b" " if !literal => Split::Blanks,
-            [b] if !(literal && is_meta(*b)) => {
-                if paragraph && *b != b'\n' {
-                    Split::ByteOrNewline(*b)
-                } else {
-                    Split::Byte(*b)
-                }
-            }
+            b" " => Split::Blanks,
+            [b] if paragraph && *b != b'\n' => Split::ByteOrNewline(*b),
+            [b] => Split::Byte(*b),
             _ => Split::Regex(cache.get(fs, paragraph).map_err(regex_fail)?),
         })
+    }
+
+    /// The separator `/text/` of `split`, compiled as `re`. A blank is not special in it,
+    /// but operators are.
+    pub fn literal(text: &[u8], re: &Rc<Regex>) -> Split {
+        match text {
+            [] => Split::Chars,
+            [b] if !is_meta(*b) => Split::Byte(*b),
+            _ => Split::Regex(re.clone()),
+        }
     }
 
     /// Splits `s` from `from` until `out` holds `want` fields. Returns where to resume.
@@ -66,6 +68,9 @@ impl Split {
             Split::Chars => {
                 let mut at = from;
                 while at < s.len() {
+                    if out.len() >= want {
+                        return Some(at);
+                    }
                     let n = utf::step(s, at, utf8);
                     out.push((at, at + n));
                     at += n;
@@ -74,10 +79,37 @@ impl Split {
             }
             Split::Regex(re) => {
                 let mut lo = from;
-                for (a, b) in separators(re, s, from, utf8) {
+                // One pass is cheaper unless the record is long and the rest may not be
+                // needed.
+                if from > 0 || (want < usize::MAX && s.len() > 256) {
+                    let mut at = from;
+                    while out.len() < want {
+                        let sep = if at < s.len() {
+                            re.find_at(s, at)
+                        } else {
+                            None
+                        };
+                        match sep {
+                            None => {
+                                out.push((lo, s.len()));
+                                return None;
+                            }
+                            Some(m) if m.is_empty() => {
+                                let last = m.start.min(s.len() - 1);
+                                at = m.start + utf::step(s, last, utf8);
+                            }
+                            Some(m) => {
+                                out.push((lo, m.start));
+                                (lo, at) = (m.end, m.end);
+                            }
+                        }
+                    }
+                    return Some(lo);
+                }
+                separators(re, s, from, utf8, |a, b| {
                     out.push((lo, a));
                     lo = b;
-                }
+                });
                 out.push((lo, s.len()));
                 None
             }
@@ -98,6 +130,8 @@ const ASSIGNED: usize = usize::MAX;
 pub struct Record {
     /// Text of `$0` when it is not a range of the reader's buffer.
     owned: Vec<u8>,
+    /// An unused buffer for the next rebuilt record.
+    spare: Vec<u8>,
     borrowed: Option<(usize, usize)>,
     fields: Vec<(usize, usize)>,
     assigned: Vec<Value>,
@@ -113,12 +147,18 @@ pub struct Record {
     utf8: bool,
     /// Splitting goes at least this far once it starts.
     last_field: usize,
+    /// The only field the program ever looks at. It is found without storing the others,
+    /// and `fields` then begins with it.
+    only_field: Option<usize>,
+    /// Number of the field before the first one in `fields`.
+    skipped: usize,
 }
 
 impl Record {
-    pub fn new(utf8: bool, last_field: usize) -> Record {
+    pub fn new(utf8: bool, last_field: usize, only_field: Option<usize>) -> Record {
         Record {
             owned: vec![],
+            spare: vec![],
             borrowed: None,
             fields: vec![],
             assigned: vec![],
@@ -129,6 +169,8 @@ impl Record {
             whole: None,
             utf8,
             last_field,
+            only_field,
+            skipped: 0,
         }
     }
 
@@ -137,6 +179,7 @@ impl Record {
             self.assigned.clear();
         }
         self.fields.clear();
+        self.skipped = 0;
         self.rest = (len > 0).then_some(0);
         if !matches!((&self.split, split), (Split::Blanks, Split::Blanks)) {
             self.split = split.clone();
@@ -177,11 +220,17 @@ impl Record {
         }
     }
 
-    fn raw<'a>(&'a self, buf: &'a [u8]) -> &'a [u8] {
+    /// Text of `$0` as it was read or assigned.
+    pub fn raw<'a>(&'a self, buf: &'a [u8]) -> &'a [u8] {
         match self.borrowed {
             Some((lo, hi)) => &buf[lo..hi],
             None => &self.owned,
         }
+    }
+
+    /// Whether a field was assigned.
+    pub fn is_changed(&self) -> bool {
+        self.dirty || !self.assigned.is_empty()
     }
 
     /// Splits until field `k` is known or there are no more.
@@ -194,6 +243,19 @@ impl Record {
             Some((lo, hi)) => &buf[lo..hi],
             None => &self.owned[..],
         };
+        if self.only_field == Some(k) {
+            let found = match self.split {
+                Split::Blanks => Some(scan::nth_word(text, k)).filter(|(lo, hi)| lo < hi),
+                Split::Byte(b) => scan::nth_field(text, b, k),
+                _ => None,
+            };
+            if matches!(self.split, Split::Blanks | Split::Byte(_)) {
+                self.fields.extend(found);
+                self.skipped = k - 1;
+                self.rest = None;
+                return;
+            }
+        }
         let want = k.max(self.last_field);
         self.rest = self
             .split
@@ -223,7 +285,7 @@ impl Record {
                 None => View::Str(self.raw(buf)),
             };
         }
-        match self.fields.get(k - 1) {
+        match self.fields.get(k - 1 - self.skipped) {
             None => View::Uninit,
             Some((i, ASSIGNED)) => View::from(&self.assigned[*i]),
             Some((lo, hi)) => View::Input(&self.raw(buf)[*lo..*hi]),
@@ -237,7 +299,9 @@ impl Record {
         }
         self.split_to(usize::MAX, buf);
         let mut fields = std::mem::take(&mut self.fields);
-        let mut out = Vec::with_capacity(self.raw(buf).len() + 16);
+        let mut out = std::mem::take(&mut self.spare);
+        out.clear();
+        out.reserve(self.raw(buf).len() + 16);
         for (i, f) in fields.iter_mut().enumerate() {
             if i > 0 {
                 out.extend_from_slice(ofs);
@@ -255,7 +319,7 @@ impl Record {
             }
         }
         self.fields = fields;
-        self.owned = out;
+        self.spare = std::mem::replace(&mut self.owned, out);
         self.borrowed = None;
         self.dirty = false;
         self.input = false;

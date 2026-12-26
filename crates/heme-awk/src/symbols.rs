@@ -7,6 +7,7 @@ use hashbrown::HashMap;
 
 use crate::ast::*;
 
+#[derive(Debug)]
 pub struct CompileError {
     pub line: u32,
     pub msg: String,
@@ -26,6 +27,9 @@ pub enum Kind {
     Unknown,
     Scalar,
     Array,
+    /// Spreading stopped before a scalar and an array use met. The use that comes first
+    /// decides while the program runs.
+    Open,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -39,6 +43,8 @@ pub enum Var {
 
 /// Index of the code outside functions.
 const MAIN: usize = usize::MAX;
+/// How often kinds are spread through all calls.
+const MAX_ROUNDS: usize = 64;
 
 struct CallEdge {
     caller: usize,
@@ -149,7 +155,7 @@ impl Symbols {
         let mut edges = std::mem::take(&mut self.edges);
         // Callers are visited in program order: the main program, then each function.
         edges.sort_by_key(|e| e.caller.wrapping_add(1));
-        loop {
+        for _ in 0..MAX_ROUNDS {
             let mut changed = false;
             for e in &edges {
                 for (p, arg) in e
@@ -187,6 +193,62 @@ impl Symbols {
             if !changed {
                 return Ok(());
             }
+        }
+        self.settle(&edges);
+        Ok(())
+    }
+
+    /// Decides the kinds of names connected through calls when that took too many rounds:
+    /// the one kind among them, or `Open`.
+    fn settle(&mut self, edges: &[CallEdge]) {
+        fn find(parent: &mut [usize], mut x: usize) -> usize {
+            while parent[x] != x {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            x
+        }
+        // Globals come first, then the parameters of each function.
+        let mut first = vec![];
+        let mut n = self.global_kinds.len();
+        for k in &self.local_kinds {
+            first.push(n);
+            n += k.len();
+        }
+        let mut parent: Vec<usize> = (0..n).collect();
+        for e in edges {
+            for (p, arg) in e.args.iter().enumerate() {
+                let actual = match arg {
+                    Some(Var::Local(i)) => first[e.caller] + *i as usize,
+                    Some(Var::Global(i)) => *i as usize,
+                    _ => continue,
+                };
+                if p < self.local_kinds[e.callee].len() {
+                    let (a, b) = (
+                        find(&mut parent, first[e.callee] + p),
+                        find(&mut parent, actual),
+                    );
+                    parent[a] = b;
+                }
+            }
+        }
+        let mut merged = vec![Kind::Unknown; n];
+        let all = self
+            .global_kinds
+            .iter()
+            .chain(self.local_kinds.iter().flatten());
+        for (i, k) in all.enumerate() {
+            let m = &mut merged[find(&mut parent, i)];
+            *m = match (*m, *k) {
+                (a, Kind::Unknown) => a,
+                (Kind::Unknown, b) => b,
+                (a, b) if a == b => a,
+                _ => Kind::Open,
+            };
+        }
+        let all = self.global_kinds.iter_mut();
+        for (i, k) in all.chain(self.local_kinds.iter_mut().flatten()).enumerate() {
+            *k = merged[find(&mut parent, i)];
         }
     }
 }

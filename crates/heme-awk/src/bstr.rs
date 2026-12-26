@@ -19,10 +19,21 @@ const HEADER: usize = size_of::<Header>();
 /// Smallest data capacity; with the header this fills a 32-byte allocation.
 const MIN_CAP: usize = 32 - HEADER;
 /// Uniquely owned buffers above this capacity are not reused for much shorter strings.
-const REUSE_CAP: usize = 65_536;
+pub const REUSE_CAP: usize = 65_536;
 
 /// `None` is the empty string, so empty values never allocate.
 pub struct Str(Option<NonNull<Header>>);
+
+#[cfg(test)]
+thread_local! {
+    static LIVE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Number of strings on the heap of this thread.
+#[cfg(test)]
+pub fn live() -> usize {
+    LIVE.get()
+}
 
 fn layout(cap: usize) -> Layout {
     Layout::from_size_align(HEADER + cap, align_of::<Header>()).expect("string layout")
@@ -40,6 +51,8 @@ impl Str {
         let Some(p) = NonNull::new(p) else {
             handle_alloc_error(l)
         };
+        #[cfg(test)]
+        LIVE.set(LIVE.get() + 1);
         // SAFETY: `p` is a fresh allocation, aligned for and at least as big as `Header`.
         unsafe {
             p.write(Header {
@@ -75,6 +88,16 @@ impl Str {
 
     pub fn len(&self) -> usize {
         self.header().map_or(0, |h| h.len as usize)
+    }
+
+    #[cfg(test)]
+    pub fn refs(&self) -> u32 {
+        self.header().map_or(0, |h| h.refs)
+    }
+
+    #[cfg(test)]
+    pub fn cap(&self) -> usize {
+        self.header().map_or(0, |h| h.cap as usize)
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -185,6 +208,8 @@ impl Drop for Str {
                 (*h).refs -= 1;
                 if (*h).refs == 0 {
                     dealloc(h.cast(), layout((*h).cap as usize));
+                    #[cfg(test)]
+                    LIVE.set(LIVE.get() - 1);
                 }
             }
         }

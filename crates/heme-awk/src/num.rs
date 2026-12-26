@@ -1,5 +1,11 @@
 //! Numeric parsing and number formatting with AWK semantics.
 
+use std::fmt::Write;
+
+#[cfg(test)]
+#[path = "tests/num.rs"]
+mod ported;
+
 /// Result of reading a number from the start of a string.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Parsed {
@@ -20,6 +26,35 @@ pub const POW10: [f64; 23] = [
 
 fn is_space(b: u8) -> bool {
     b == b' ' || (9..=13).contains(&b)
+}
+
+/// Reads plain decimal text of up to 15 digits, by far the most common form in input. All
+/// other text gives `None`, including text that is a number in some other form.
+#[inline(always)]
+pub fn parse_short(s: &[u8]) -> Option<f64> {
+    if s.is_empty() || s.len() > 16 {
+        return None;
+    }
+    let (mut acc, mut digits, mut point) = (0u64, 0, None);
+    for &c in s {
+        let d = c.wrapping_sub(b'0');
+        if d <= 9 {
+            acc = acc * 10 + u64::from(d);
+            digits += 1;
+        } else if c == b'.' && point.is_none() {
+            point = Some(digits);
+        } else {
+            return None;
+        }
+    }
+    if digits == 0 || digits > 15 {
+        return None;
+    }
+    // Both numbers are exact, so one division rounds correctly.
+    Some(match point {
+        Some(p) if p < digits => acc as f64 / POW10[digits - p],
+        _ => acc as f64,
+    })
 }
 
 pub fn parse(s: &[u8]) -> Parsed {
@@ -76,11 +111,13 @@ fn parse_slow(s: &[u8]) -> Parsed {
     }
     if !s[i].is_ascii_digit() && s[i] != b'.' {
         if signed && n - i >= 3 && (n - i == 3 || is_space(s[i + 3])) {
-            let word = s[i..i + 3].to_ascii_lowercase();
-            let v = match &word[..] {
-                b"inf" => f64::INFINITY,
-                b"nan" => f64::NAN.copysign(1.0),
-                _ => return NOT_A_NUMBER,
+            let word = &s[i..i + 3];
+            let v = if word.eq_ignore_ascii_case(b"inf") {
+                f64::INFINITY
+            } else if word.eq_ignore_ascii_case(b"nan") {
+                f64::NAN.copysign(1.0)
+            } else {
+                return NOT_A_NUMBER;
             };
             return Parsed {
                 val: if neg { -v } else { v },
@@ -128,7 +165,7 @@ fn parse_slow(s: &[u8]) -> Parsed {
 }
 
 pub fn to_num(s: &[u8]) -> f64 {
-    parse(s).val
+    parse_short(s).unwrap_or_else(|| parse(s).val)
 }
 
 /// Truncating conversion that saturates; NaN becomes 0.
@@ -267,8 +304,72 @@ fn push_exp(out: &mut Vec<u8>, upper: bool, exp: i32) {
     out.extend_from_slice(fmt_u64(e, &mut [0; 24]));
 }
 
-/// Significant digits and decimal exponent of finite non-zero `x`, correctly rounded.
-fn digits(x: f64, sig: usize) -> (Vec<u8>, i32) {
+/// The significant digits of a number; short ones stay off the heap.
+struct Digits {
+    small: [u8; 24],
+    big: Vec<u8>,
+    len: usize,
+}
+
+impl Digits {
+    fn zeros(n: usize) -> Digits {
+        let small = [b'0'; 24];
+        let big = if n > small.len() {
+            vec![b'0'; n]
+        } else {
+            vec![]
+        };
+        Digits { small, big, len: n }
+    }
+
+    fn get(&self) -> &[u8] {
+        let all = if self.big.is_empty() {
+            &self.small
+        } else {
+            &self.big[..]
+        };
+        &all[..self.len]
+    }
+
+    fn push(&mut self, b: u8) {
+        match self.small.get_mut(self.len) {
+            Some(slot) if self.big.is_empty() => *slot = b,
+            _ => {
+                if self.big.is_empty() {
+                    self.big = self.small.to_vec();
+                }
+                self.big.push(b);
+            }
+        }
+        self.len += 1;
+    }
+}
+
+/// Collects what `format!` would print of a number in scientific form.
+struct Scientific {
+    digits: Digits,
+    in_exp: bool,
+    neg: bool,
+    exp: i32,
+}
+
+impl std::fmt::Write for Scientific {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        for b in s.bytes() {
+            match b {
+                b'e' => self.in_exp = true,
+                b'-' => self.neg = true,
+                b'.' => {}
+                _ if self.in_exp => self.exp = self.exp * 10 + i32::from(b - b'0'),
+                _ => self.digits.push(b),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Significant digits and decimal exponent of finite positive `x`, correctly rounded.
+fn digits(x: f64, sig: usize) -> (Digits, i32) {
     // Common case: `%.6g`-sized output of a mid-range value.
     if sig <= 15 && (1e-5..1e15).contains(&x) {
         let mut e = if x >= 1.0 {
@@ -281,20 +382,26 @@ fn digits(x: f64, sig: usize) -> (Vec<u8>, i32) {
         // sends such values to the exact path.
         if let Some(n) = usize::try_from(k).ok().and_then(|k| round_scaled(x, k)) {
             let mut buf = [0; 24];
-            let mut d = fmt_u64(n, &mut buf).to_vec();
+            let mut d = fmt_u64(n, &mut buf);
             if d.len() == sig + 1 && x >= 1.0 && d[1..].iter().all(|b| *b == b'0') && d[0] == b'1' {
-                d.pop();
+                d = &d[..sig];
                 e += 1;
             }
             if d.len() == sig {
-                return (d, e);
+                let mut out = Digits::zeros(sig);
+                out.small[..sig].copy_from_slice(d);
+                return (out, e);
             }
         }
     }
-    let s = format!("{:.*e}", sig - 1, x);
-    let (mant, exp) = s.split_once('e').expect("exponent");
-    let d = mant.bytes().filter(|b| *b != b'.').collect();
-    (d, exp.parse().expect("exponent digits"))
+    let mut s = Scientific {
+        digits: Digits::zeros(0),
+        in_exp: false,
+        neg: false,
+        exp: 0,
+    };
+    write!(s, "{:.*e}", sig - 1, x).expect("formatting into memory");
+    (s.digits, if s.neg { -s.exp } else { s.exp })
 }
 
 /// Appends `%f`, `%e` or `%g` output for a finite, non-negative number.
@@ -319,17 +426,19 @@ pub fn push_float(out: &mut Vec<u8>, x: f64, mode: u8, upper: bool, prec: usize,
                 }
                 return;
             }
-            out.extend_from_slice(format!("{x:.prec$}").as_bytes());
+            std::io::Write::write_fmt(out, format_args!("{x:.prec$}"))
+                .expect("formatting into memory");
             if prec == 0 && alt {
                 out.push(b'.');
             }
         }
         b'e' => {
             let (d, exp) = if x == 0.0 {
-                (vec![b'0'; prec + 1], 0)
+                (Digits::zeros(prec + 1), 0)
             } else {
                 digits(x, prec + 1)
             };
+            let d = d.get();
             out.push(d[0]);
             if prec > 0 || alt {
                 out.push(b'.');
@@ -347,10 +456,13 @@ pub fn push_float(out: &mut Vec<u8>, x: f64, mode: u8, upper: bool, prec: usize,
                 }
                 return;
             }
-            let (mut d, exp) = digits(x, prec);
+            let (d, exp) = digits(x, prec);
+            let mut d = d.get();
             if !alt {
-                while d.len() > 1 && d.last() == Some(&b'0') {
-                    d.pop();
+                while let [rest @ .., b'0'] = d
+                    && !rest.is_empty()
+                {
+                    d = rest;
                 }
             }
             if exp < -4 || exp >= prec as i32 {
@@ -361,19 +473,17 @@ pub fn push_float(out: &mut Vec<u8>, x: f64, mode: u8, upper: bool, prec: usize,
                 out.extend_from_slice(&d[1..]);
                 push_exp(out, upper, exp);
             } else if exp >= 0 {
-                let int = exp as usize + 1;
-                if d.len() < int {
-                    d.resize(int, b'0');
-                }
-                out.extend_from_slice(&d[..int]);
-                if d.len() > int || alt {
+                let (int, frac) = d.split_at(d.len().min(exp as usize + 1));
+                out.extend_from_slice(int);
+                zeros(out, exp as usize + 1 - int.len());
+                if !frac.is_empty() || alt {
                     out.push(b'.');
                 }
-                out.extend_from_slice(&d[int..]);
+                out.extend_from_slice(frac);
             } else {
                 out.extend_from_slice(b"0.");
                 zeros(out, (-exp - 1) as usize);
-                out.extend_from_slice(&d);
+                out.extend_from_slice(d);
             }
         }
     }
@@ -526,6 +636,23 @@ mod tests {
     }
 
     #[test]
+    fn short_decimals_agree_with_the_full_parser() {
+        let mut s = 5u64;
+        for _ in 0..40_000 {
+            let mut text = vec![];
+            s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            for _ in 0..(s >> 40) % 19 {
+                s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                text.push(b"0123456789012345678901.-"[(s >> 40) as usize % 24]);
+            }
+            if let Some(x) = parse_short(&text) {
+                let full = parse(&text);
+                assert!(full.strnum && full.val.to_bits() == x.to_bits(), "{text:?}");
+            }
+        }
+    }
+
+    #[test]
     fn classifies_numeric_strings() {
         for s in ["1", " 1 ", "-1.5e3", ".5", "5.", "+inf", "-nan ", "0e999"] {
             assert!(parse(s.as_bytes()).strnum, "{s}");
@@ -557,7 +684,11 @@ mod tests {
                 let (d, e) = digits(x, prec + 1);
                 let exact = format!("{x:.prec$e}");
                 let (m, ex) = exact.split_once('e').unwrap();
-                assert_eq!(String::from_utf8(d).unwrap(), m.replace('.', ""), "{x:e}");
+                assert_eq!(
+                    String::from_utf8_lossy(d.get()),
+                    m.replace('.', ""),
+                    "{x:e}"
+                );
                 assert_eq!(e.to_string(), ex, "{x:e}");
             }
         }

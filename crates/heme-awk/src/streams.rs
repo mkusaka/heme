@@ -11,8 +11,13 @@ use hashbrown::HashMap;
 
 use crate::ast::Redir;
 use crate::input::{Reader, Source};
+use crate::sys;
 use crate::utf::display;
 use crate::vm::Fail;
+
+#[cfg(test)]
+#[path = "tests/streams.rs"]
+mod ported;
 
 const BUF: usize = 256 * 1024;
 /// Regular output files kept open at once. More are closed and reopened for append.
@@ -63,16 +68,10 @@ pub struct Streams {
 
 fn write_fd(fd: i32, mut b: &[u8]) -> io::Result<()> {
     while !b.is_empty() {
-        // SAFETY: `b` is valid for reads of `b.len()` bytes.
-        let n = unsafe { libc::write(fd, b.as_ptr().cast(), b.len()) };
-        match usize::try_from(n) {
+        match sys::write(fd, b) {
             Ok(n) => b = &b[n..],
-            Err(_) => {
-                let e = io::Error::last_os_error();
-                if e.kind() != io::ErrorKind::Interrupted {
-                    return Err(e);
-                }
-            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
         }
     }
     Ok(())
@@ -182,7 +181,7 @@ impl Streams {
         } else {
             o.write(true).truncate(true);
         }
-        let f = o.open(OsStr::from_bytes(path))?;
+        let f = sys::open_with(&o, path)?;
         let regular = f.metadata().is_ok_and(|m| m.is_file());
         Ok((f, regular))
     }
@@ -221,7 +220,10 @@ impl Streams {
         if f.file.is_none() {
             f.file = Streams::open(&f.path, true).ok().map(|o| o.0);
         }
-        let ok = f.file.as_mut().is_some_and(|w| w.write_all(&f.buf).is_ok());
+        let ok = f
+            .file
+            .as_mut()
+            .is_some_and(|w| sys::write_file(w, &f.buf).is_ok());
         f.buf.clear();
         if !ok {
             self.failed = true;
@@ -377,10 +379,7 @@ impl Streams {
                     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
                     self.ignoring_sigpipe = true;
                 }
-                let child = self
-                    .shell(cmd)
-                    .stdin(Stdio::piped())
-                    .spawn()
+                let child = sys::spawn(self.shell(cmd).stdin(Stdio::piped()))
                     .map_err(|_| Fail::new(format!("can't open pipe {}", display(cmd))))?;
                 self.pipes.push(OutPipe {
                     cmd: cmd.to_vec(),
@@ -415,7 +414,7 @@ impl Streams {
         }
         let src = if pipe {
             self.flush_all()?;
-            let child = self.shell(name).stdout(Stdio::piped()).spawn();
+            let child = sys::spawn(self.shell(name).stdout(Stdio::piped()));
             let Ok(mut child) = child else {
                 return Ok(None);
             };
@@ -431,7 +430,7 @@ impl Streams {
             if name == b"-" || (!self.posix && name == b"/dev/stdin") {
                 Source::Stdin
             } else {
-                match File::open(OsStr::from_bytes(name)) {
+                match sys::open(name) {
                     Ok(f) => Source::File(f),
                     Err(_) => return Ok(None),
                 }
@@ -477,7 +476,7 @@ impl Streams {
         if cmd.is_empty() {
             return Ok(0);
         }
-        Ok(status(self.shell(cmd).status()))
+        Ok(status(sys::run(&mut self.shell(cmd))))
     }
 
     /// Closes everything at exit and waits for the children.

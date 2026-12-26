@@ -2,12 +2,12 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::AsRawFd;
 use std::process::{Child, ChildStdout};
 
 use memchr::memmem;
 
 use crate::regex::{self, Regex};
+use crate::sys;
 use crate::utf;
 use crate::vm::Fail;
 
@@ -20,16 +20,21 @@ pub enum Source {
     Stdin,
     File(File),
     Pipe(Child, ChildStdout),
+    /// Only what `Reader::preload` put in the buffer.
+    #[cfg(test)]
+    Mem,
 }
 
 pub struct Reader {
     pub src: Source,
     /// `buf[pos..end]` is unread. A consumed byte is kept before `pos` so that `^` in a
     /// regex `RS` matches only at the start of the input.
-    buf: Vec<u8>,
+    pub buf: Vec<u8>,
     pub pos: usize,
-    end: usize,
-    eof: bool,
+    pub end: usize,
+    pub eof: bool,
+    /// How much of the input a regex `RS` may hold in memory.
+    pub limit: usize,
     /// Separators found by a regex `RS`, latest first.
     seps: Option<RegexSeps>,
 }
@@ -49,6 +54,7 @@ impl Reader {
             pos: 0,
             end: 0,
             eof: false,
+            limit: REGEX_LIMIT,
             seps: None,
         }
     }
@@ -60,6 +66,13 @@ impl Reader {
         self.seps = None;
     }
 
+    #[cfg(test)]
+    pub fn preload(&mut self, data: &[u8]) {
+        self.reset(Source::Mem);
+        self.buf = data.to_vec();
+        self.end = data.len();
+    }
+
     pub fn is_open(&self) -> bool {
         !matches!(self.src, Source::Closed)
     }
@@ -68,12 +81,8 @@ impl Reader {
         &self.buf[..self.end]
     }
 
-    /// Reads once more. Returns false at the end of input. Invalidates earlier ranges.
-    fn fill(&mut self) -> Result<bool, Fail> {
-        if self.eof {
-            return Ok(false);
-        }
-        self.seps = None;
+    /// Drops what was consumed, but for one byte.
+    pub fn compact(&mut self) {
         let keep = self.pos.min(1);
         if self.pos > keep {
             let from = self.pos - keep;
@@ -81,6 +90,15 @@ impl Reader {
             self.end -= from;
             self.pos = keep;
         }
+    }
+
+    /// Reads once more. Returns false at the end of input. Invalidates earlier ranges.
+    fn fill(&mut self) -> Result<bool, Fail> {
+        if self.eof {
+            return Ok(false);
+        }
+        self.seps = None;
+        self.compact();
         if self.buf.len() - self.end < CHUNK / 2 {
             let size = (self.buf.len() * 2).max(CHUNK);
             self.buf.resize(size, 0);
@@ -89,7 +107,9 @@ impl Reader {
         let n = loop {
             let r = match &mut self.src {
                 Source::Closed => Ok(0),
-                Source::Stdin => read_fd(&io::stdin(), room),
+                #[cfg(test)]
+                Source::Mem => Ok(0),
+                Source::Stdin => sys::read_stdin(room),
                 Source::File(f) => f.read(room),
                 Source::Pipe(_, out) => out.read(room),
             };
@@ -205,8 +225,8 @@ impl Reader {
         utf8: bool,
     ) -> Result<Option<(usize, usize)>, Fail> {
         const TOO_BIG: &str = "regex RS input exceeds maximum buffered size";
-        while self.end - self.pos <= REGEX_LIMIT && self.fill()? {}
-        if self.end - self.pos > REGEX_LIMIT {
+        while self.end - self.pos <= self.limit && self.fill()? {}
+        if self.end - self.pos > self.limit {
             return Err(Fail::new(TOO_BIG));
         }
         if self.pos >= self.end {
@@ -220,11 +240,14 @@ impl Reader {
             let re = regexes.get(rs, false).map_err(|e| {
                 Fail::new(match e {
                     regex::Error::Invalid(m) => m,
-                    regex::Error::TooDeep => "regex RS nesting exceeds limit",
-                    regex::Error::TooBig => "regex cache budget exceeded",
+                    regex::Error::TooDeep => "regex RS nesting exceeds limit".into(),
+                    regex::Error::TooBig => "regex cache budget exceeded".into(),
                 })
             })?;
-            let mut spans = separators(&re, self.data(), self.pos, utf8);
+            let mut spans = vec![];
+            separators(&re, self.data(), self.pos, utf8, |lo, hi| {
+                spans.push((lo, hi));
+            });
             spans.reverse();
             self.seps = Some(RegexSeps {
                 rs: rs.to_vec(),
@@ -239,67 +262,47 @@ impl Reader {
         Ok(self.take(hi, next))
     }
 
-    /// Consumes every complete record in the buffer and returns how many there were.
-    pub fn skip_buffered(&mut self, sep: u8) -> usize {
+    /// The unread part of the buffer up to its last separator, if it is at most `max`
+    /// bytes in all and has a separator.
+    pub fn complete(&self, sep: u8, max: usize) -> Option<(usize, usize)> {
         let text = &self.buf[self.pos..self.end];
-        let Some(last) = memchr::memrchr(sep, text) else {
-            return 0;
-        };
-        let n = memchr::memchr_iter(sep, &text[..=last]).count();
-        self.pos += last + 1;
-        n
-    }
-
-    /// Skips buffered records before the first one containing `needle`, which must not
-    /// contain `sep`. Returns how many were skipped, counting only if asked.
-    pub fn skip_to(&mut self, needle: &memmem::Finder, sep: u8, count: bool) -> usize {
-        let text = &self.buf[self.pos..self.end];
-        let limit = needle.find(text).unwrap_or(text.len());
-        let Some(last) = memchr::memrchr(sep, &text[..limit]) else {
-            return 0;
-        };
-        let n = if count {
-            memchr::memchr_iter(sep, &text[..=last]).count()
-        } else {
-            0
-        };
-        self.pos += last + 1;
-        n
+        if text.len() > max {
+            return None;
+        }
+        let last = memchr::memrchr(sep, text)?;
+        Some((self.pos, self.pos + last + 1))
     }
 }
 
-/// Non-empty matches of `re` in `text` from `from` on.
-pub fn separators(re: &Regex, text: &[u8], from: usize, utf8: bool) -> Vec<(usize, usize)> {
-    let hay = re.hay(text);
-    let mut out = vec![];
+/// Calls `f` for the non-empty matches of `re` in `text` from `from` on.
+pub fn separators(
+    re: &Regex,
+    text: &[u8],
+    from: usize,
+    utf8: bool,
+    mut f: impl FnMut(usize, usize),
+) {
+    if from == 0 && re.each_match(text, &mut f) {
+        return;
+    }
     let mut at = from;
     while at <= text.len() {
-        let Some(m) = re.find_at(&hay, at) else { break };
+        let Some(m) = re.find_at(text, at) else { break };
         if m.is_empty() {
             if m.start >= text.len() {
                 break;
             }
             at = m.start + utf::step(text, m.start, utf8);
         } else {
-            out.push((m.start, m.end));
+            f(m.start, m.end);
             at = m.end;
         }
     }
-    out
 }
 
 /// Whether a multi-character `RS` or `FS` has no regex operators.
-fn is_literal(s: &[u8], utf8: bool) -> bool {
+pub fn is_literal(s: &[u8], utf8: bool) -> bool {
     !s.iter().any(|b| b"^$.*+?()[]{}|\\".contains(b)) && (!utf8 || std::str::from_utf8(s).is_ok())
-}
-
-/// Reads a descriptor directly. The interpreter buffers by itself and must not read more
-/// than one chunk ahead of a child process sharing the descriptor.
-pub fn read_fd(fd: &impl AsRawFd, buf: &mut [u8]) -> io::Result<usize> {
-    // SAFETY: `buf` is valid for writes of `buf.len()` bytes and the descriptor outlives
-    // the call.
-    let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-    usize::try_from(n).map_err(|_| io::Error::last_os_error())
 }
 
 /// The system's text for an error, without the code Rust appends.
