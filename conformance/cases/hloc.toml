@@ -343,12 +343,12 @@ rename_stdout = true
 [[case]]
 name = "names"
 args = ["-H", "--files", "--json"]
-files = { "Makefile" = "x\n", "MAKEFILE" = "x\n", "GNUmakefile" = "x\n", "gnumakefile" = "x\n", "Dockerfile" = "x\n", "dockerfile.dev" = "x\n", "x.dockerfile" = "x\n", "Containerfile.x.y" = "x\n", "Rakefile" = "x\n", "Gemfile" = "x\n", "rakefile" = "x\n", ".bashrc" = "x\n", ".zshrc" = "x\n", ".profile" = "x\n", ".foo.rs" = "x\n", "A.RS" = "x\n", "a.rs.bak" = "x\n", "rs" = "x\n", "x." = "x\n", "a.b.ts" = "x\n", "x.graphql" = "x\n", "y.toolongext" = "x\n" }
+files = { "Makefile" = "x\n", "GNUmakefile" = "x\n", "Dockerfile" = "x\n", "dockerfile.dev" = "x\n", "x.dockerfile" = "x\n", "Containerfile.x.y" = "x\n", "Rakefile" = "x\n", "Gemfile" = "x\n", ".bashrc" = "x\n", ".zshrc" = "x\n", ".profile" = "x\n", ".foo.rs" = "x\n", "A.RS" = "x\n", "a.rs.bak" = "x\n", "rs" = "x\n", "x." = "x\n", "a.b.ts" = "x\n", "x.graphql" = "x\n", "y.toolongext" = "x\n" }
 
 [[case]]
 name = "names-without-hidden"
 args = ["--files", "--json"]
-files = { "Makefile" = "x\n", "MAKEFILE" = "x\n", "GNUmakefile" = "x\n", "gnumakefile" = "x\n", "Dockerfile" = "x\n", "dockerfile.dev" = "x\n", "x.dockerfile" = "x\n", "Containerfile.x.y" = "x\n", "Rakefile" = "x\n", "Gemfile" = "x\n", "rakefile" = "x\n", ".bashrc" = "x\n", ".zshrc" = "x\n", ".profile" = "x\n", ".foo.rs" = "x\n", "A.RS" = "x\n", "a.rs.bak" = "x\n", "rs" = "x\n", "x." = "x\n", "a.b.ts" = "x\n", "x.graphql" = "x\n", "y.toolongext" = "x\n" }
+files = { "Makefile" = "x\n", "GNUmakefile" = "x\n", "Dockerfile" = "x\n", "dockerfile.dev" = "x\n", "x.dockerfile" = "x\n", "Containerfile.x.y" = "x\n", "Rakefile" = "x\n", "Gemfile" = "x\n", ".bashrc" = "x\n", ".zshrc" = "x\n", ".profile" = "x\n", ".foo.rs" = "x\n", "A.RS" = "x\n", "a.rs.bak" = "x\n", "rs" = "x\n", "x." = "x\n", "a.b.ts" = "x\n", "x.graphql" = "x\n", "y.toolongext" = "x\n" }
 
 [[case]]
 name = "control-bytes-in-name"
@@ -639,3 +639,9 @@ env = { XDG_CONFIG_HOME = "h" }
 name = "option cut off inside a character"
 args = ["--bogus\\xe3\\x81"]
 escape = true
+
+# Names that differ only in case need separate directories on macOS.
+[[case]]
+name = "names-in-other-case"
+args = ["--files", "--json"]
+files = { "a/MAKEFILE" = "x\n", "b/gnumakefile" = "x\n", "c/rakefile" = "x\n" }

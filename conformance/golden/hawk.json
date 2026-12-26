@@ -1255,9 +1255,7 @@
     "stdout": {
       "text": "1 2\nab\np\nq\n"
     },
-    "stderr": {
-      "text": "/bin/sh: 1: command not found\n"
-    }
+    "stderr": "missing"
   },
   "getline-pipe": {
     "exit": 0,

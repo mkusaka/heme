@@ -1621,6 +1621,7 @@ args = ['BEGIN{print "a\tb\\c\"d\/e\101\x41\u00e9\q\0x|" ; print length("\0"),"\
 
 [[case]]
 name = "getline-parse"
+ignore_stderr = "the message comes from the system's /bin/sh"
 args = ['BEGIN{"echo 1 2"|getline x;print x;"echo " "a" "b"|getline y;print y;while("echo p;echo q"|getline z)print z;print "x"|getline;close("cat")}']
 stdin = "cat\n"
 
