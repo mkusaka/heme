@@ -1,0 +1,37 @@
+setup = """
+cat > gen.py <<'PY'
+import random
+random.seed(1)
+words = [''.join(random.choices('abcdefghijklmnop', k=random.randint(1, 9))) for _ in range(5000)]
+cjk = ['漢字', 'かな', '。', 'é', '🙂', '\\u3000']
+with open('ascii.txt', 'w') as f:
+    line = [' '.join(random.choices(words, k=random.randint(0, 14))) + '\\n' for _ in range(20000)]
+    f.write(''.join(line) * 100)
+with open('mixed.txt', 'w') as f:
+    line = [' '.join(random.choices(words + cjk * 800, k=12)) + '\\n' for _ in range(10000)]
+    f.write(''.join(line) * 100)
+PY
+python3 -I gen.py
+"""
+
+[[workload]]
+name = "default-ascii-90mb"
+args = ["ascii.txt"]
+original = ["wc", "ascii.txt"]
+compare = "trim"
+
+[[workload]]
+name = "lines-ascii-90mb"
+args = ["-l", "ascii.txt"]
+original = ["wc", "-l", "ascii.txt"]
+compare = "trim"
+
+[[workload]]
+name = "chars-mixed"
+args = ["-m", "mixed.txt"]
+original = ["wc", "-m", "mixed.txt"]
+compare = "trim"
+
+[[workload]]
+name = "words-and-max-line-mixed"
+args = ["-wL", "mixed.txt"]

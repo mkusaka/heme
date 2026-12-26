@@ -1,0 +1,23 @@
+[package]
+name = "heme-wc"
+description = "Rust port of Blood's bwc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hwc"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+memchr = "2"
+simdutf8 = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

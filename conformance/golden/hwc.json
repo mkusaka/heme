@@ -1,0 +1,1042 @@
+{
+  "all-clustered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       7      29      37      13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bad--7": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-bogus--help-14": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-bogus-0": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-completions-11": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-completions-eq--12": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-completions-tcsh-13": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-debug-20": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-files0-from-eq-x-18": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-hVx-16": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-help-eq-1-9": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-hx-15": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-l-8": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-l-eq-1-17": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-lin-5": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-lines-eq--4": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-lines-eq-1-3": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-lx-2": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-no-lines-6": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-total-eq-never-19": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-unicode-21": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-utf8-flag": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-version-eq--10": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "bad-x-1": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "carriage-return-and-form-feed-end-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "combining-and-wide": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "12\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-bash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# bash completion for hwc -- generated by std.cli; edit the spec, not this file.\n_hwc_complete() {\n    local cur prev path w cand skip opt seen_dd\n    cur=\"${COMP_WORDS[COMP_CWORD]}\"\n    prev=\"${COMP_WORDS[COMP_CWORD-1]}\"\n    path=\"\"\n    skip=0\n    opt=\"\"\n    seen_dd=0\n    for w in \"${COMP_WORDS[@]:1:$((COMP_CWORD - 1))}\"; do\n        if (( skip > 0 )); then\n            skip=$((skip - 1))\n            (( skip == 0 )) && opt=\"\"\n            continue\n        fi\n        if [[ \"$w\" == \"--\" ]]; then\n            seen_dd=1\n            break\n        fi\n        case \"${path:+$path }$w\" in\n        esac\n    done\n    if (( seen_dd )); then\n        COMPREPLY=()\n        return 0\n    fi\n    case \"$path\" in\n        \"\")\n            COMPREPLY=()\n            for cand in '-l' '--lines' '-w' '--words' '-c' '--bytes' '-m' '--chars' '-L' '--max-line-length' '-h' '--help' '-V' '--version'; do\n                [[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )\n            done\n            ;;\n    esac\n}\ncomplete -o default -F _hwc_complete 'hwc'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-fish": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# fish completion for hwc -- generated by std.cli; edit the spec, not this file.\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'l' -l 'lines' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'w' -l 'words' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'c' -l 'bytes' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'm' -l 'chars' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'L' -l 'max-line-length' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s h -l help -f -d 'Print help'\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s V -l version -f -d 'Print version'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-win-over-later-help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "# fish completion for hwc -- generated by std.cli; edit the spec, not this file.\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'l' -l 'lines' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'w' -l 'words' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'c' -l 'bytes' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'm' -l 'chars' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s 'L' -l 'max-line-length' -f -d ''\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s h -l help -f -d 'Print help'\ncomplete -c 'hwc' -n '__fish_use_subcommand' -s V -l version -f -d 'Print version'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "completions-zsh": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "#compdef hwc\n# zsh completion for hwc -- generated by std.cli; edit the spec, not this file.\n_hwc_complete() {\n    _arguments -C \\\n        '(-l --lines)-l[]' '(-l --lines)--lines[]' \\\n        '(-w --words)-w[]' '(-w --words)--words[]' \\\n        '(-c --bytes)-c[]' '(-c --bytes)--bytes[]' \\\n        '(-m --chars)-m[]' '(-m --chars)--chars[]' \\\n        '(-L --max-line-length)-L[]' '(-L --max-line-length)--max-line-length[]' \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '(-V --version)-V[Print version]' '(-V --version)--version[Print version]' \\\n        '*::arg:->args'\n}\n_hwc_complete \"$@\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "controls-have-no-width": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directory": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "      0       0       0 d\n"
+    },
+    "stderr": {
+      "text": "hwc: d: Is a directory\n"
+    }
+  },
+  "directory-bytes": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "0 d\n"
+    },
+    "stderr": {
+      "text": "hwc: d: Is a directory\n"
+    }
+  },
+  "directory-then-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "      0       0       0 d\n      1       2       4 f\n      0       0       0 d\n      1       2       4 total\n"
+    },
+    "stderr": {
+      "text": "hwc: d: Is a directory\nhwc: d: Is a directory\n"
+    }
+  },
+  "empty-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0 0 0 f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-file-bytes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0 f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-operand": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: : No such file or directory\n"
+    }
+  },
+  "empty-stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      0       0       0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-stdin-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      0       0       0       0       0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flag-after-operand": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2 f\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hwc [OPTION]... [FILE]...\nPrint newline, word, character, byte and maximum line length counts.\n  -l, --lines            count newlines\n  -w, --words            count whitespace-separated words\n  -c, --bytes            count bytes\n  -m, --chars            count UTF-8 characters\n  -L, --max-line-length  longest display line\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is `-` before `--`, read standard input.\nPass `-- -` to read a literal file named `-`. The default is -l -w -c.\nExits 0 on success, 1 on an invalid flag or an I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hwc [OPTION]... [FILE]...\nPrint newline, word, character, byte and maximum line length counts.\n  -l, --lines            count newlines\n  -w, --words            count whitespace-separated words\n  -c, --bytes            count bytes\n  -m, --chars            count UTF-8 characters\n  -L, --max-line-length  longest display line\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is `-` before `--`, read standard input.\nPass `-- -` to read a literal file named `-`. The default is -l -w -c.\nExits 0 on success, 1 on an invalid flag or an I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hwc [OPTION]... [FILE]...\nPrint newline, word, character, byte and maximum line length counts.\n  -l, --lines            count newlines\n  -w, --words            count whitespace-separated words\n  -c, --bytes            count bytes\n  -m, --chars            count UTF-8 characters\n  -L, --max-line-length  longest display line\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is `-` before `--`, read standard input.\nPass `-- -` to read a literal file named `-`. The default is -l -w -c.\nExits 0 on success, 1 on an invalid flag or an I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-then-bad": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hwc [OPTION]... [FILE]...\nPrint newline, word, character, byte and maximum line length counts.\n  -l, --lines            count newlines\n  -w, --words            count whitespace-separated words\n  -c, --bytes            count bytes\n  -m, --chars            count UTF-8 characters\n  -L, --max-line-length  longest display line\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is `-` before `--`, read standard input.\nPass `-- -` to read a literal file named `-`. The default is -l -w -c.\nExits 0 on success, 1 on an invalid flag or an I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-then-bad-utf8-flag": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "help-then-missing-shell": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hwc [OPTION]... [FILE]...\nPrint newline, word, character, byte and maximum line length counts.\n  -l, --lines            count newlines\n  -w, --words            count whitespace-separated words\n  -c, --bytes            count bytes\n  -m, --chars            count UTF-8 characters\n  -L, --max-line-length  longest display line\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is `-` before `--`, read standard input.\nPass `-- -` to read a literal file named `-`. The default is -l -w -c.\nExits 0 on success, 1 on an invalid flag or an I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-then-version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hwc [OPTION]... [FILE]...\nPrint newline, word, character, byte and maximum line length counts.\n  -l, --lines            count newlines\n  -w, --words            count whitespace-separated words\n  -c, --bytes            count bytes\n  -m, --chars            count UTF-8 characters\n  -L, --max-line-length  longest display line\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is `-` before `--`, read standard input.\nPass `-- -` to read a literal file named `-`. The default is -l -w -c.\nExits 0 on success, 1 on an invalid flag or an I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid-lead-then-lead": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      0       3       4      10       5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid-overlong": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      0       3       2      11       2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid-stray-continuation": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      0       2       1       4       1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid-surrogate": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      0       1       0       3       0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "invalid-truncated-lead": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      0       3       4       7       4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "literal-dash-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1 2 4 -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "literal-dash-missing": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: -: No such file or directory\n"
+    }
+  },
+  "locale-c": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       8      44      44      13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-character-count-c": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-character-count-utf8": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-ctype": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       9      33      44      13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-lang-no-codeset": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       8      44      44      13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-lc-all-wins": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       8      44      44      13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-modifier": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       9      33      44      13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-posix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       8      44      44      13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-word-count-c": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "locale-word-count-utf8": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lone-double-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      1       2       4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-bytes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "37\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-chars": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "29\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-max-line-length": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-words": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "many-lines-over-blocks": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "     40     560    2000    2560      56\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing-among-files": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": "1 a\n2 b\n3 total\n"
+    },
+    "stderr": {
+      "text": "hwc: no: No such file or directory\n"
+    }
+  },
+  "missing-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: nope.txt: No such file or directory\n"
+    }
+  },
+  "name-with-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1 1 2 'a'$'\\n''b'\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "name-with-newlines-and-quotes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1 1 2 ''$'\\n\\n''it'\\''s'$'\\n'\\'''\n1 1 2 q'q\n2 2 4 total\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "non-utf8-chars": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "non-utf8-missing-operand": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "hex": "6877633a20ff3a204e6f20737563682066696c65206f72206469726563746f72790a"
+    }
+  },
+  "non-utf8-operand-with-help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "usage: hwc [OPTION]... [FILE]...\nPrint newline, word, character, byte and maximum line length counts.\n  -l, --lines            count newlines\n  -w, --words            count whitespace-separated words\n  -c, --bytes            count bytes\n  -m, --chars            count UTF-8 characters\n  -L, --max-line-length  longest display line\n  -h, --help             show this help\n  -V, --version          show the version\nWith no FILE, or when FILE is `-` before `--`, read standard input.\nPass `-- -` to read a literal file named `-`. The default is -l -w -c.\nExits 0 on success, 1 on an invalid flag or an I/O error.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "not-word-spaces": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only-c": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "37\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only-l": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only-m": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "29\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only-max-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "13\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only-w": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "operand-below-a-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: f/x: Not a directory\n"
+    }
+  },
+  "option cut off inside a character": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hwc: bad command line; try `hwc --help`\n"
+    }
+  },
+  "option-like-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1 2 4 -l\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "repeated-flag": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-byte-nbsp": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-column-width": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "200 a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "space-across-blocks": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-and-file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      1       1       2 -\n      1       2       4 f\n      2       3       6 total\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      1       2       4 -\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-default": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      2       3       6\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "      4 -\n      0 -\n      4 total\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "25\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "total-max-line-is-the-maximum": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " 5 a\n 3 b\n 5 total\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "two-files-total": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1 1 2 a\n1 2 4 b\n2 3 6 total\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unassigned-codepoints": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-spaces-split-words": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "     12      23\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hwc <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hwc <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-then-help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hwc <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "width-from-total-size": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " 60 120 a\n  0  20 b\n 60 140 total\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}

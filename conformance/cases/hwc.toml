@@ -1,0 +1,514 @@
+[[case]]
+name = "stdin-default"
+stdin = "a b\nc\n"
+
+[[case]]
+name = "non-utf8-chars"
+args = ["-m"]
+stdin = '\xff\xfeabc\x0a'
+escape = true
+
+[[case]]
+name = "missing-file"
+args = ["nope.txt"]
+
+[[case]]
+name = "two-files-total"
+args = ["a", "b"]
+files = { "a" = "x\n", "b" = "y z\n" }
+
+[[case]]
+name = "only-l"
+args = ['-l']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "only-w"
+args = ['-w']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "only-c"
+args = ['-c']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "only-m"
+args = ['-m']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "only-max-line"
+args = ['-L']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "long-lines"
+args = ['--lines']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "long-words"
+args = ['--words']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "long-bytes"
+args = ['--bytes']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "long-chars"
+args = ['--chars']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "long-max-line-length"
+args = ['--max-line-length']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "all-clustered"
+args = ['-Lmcwl']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "repeated-flag"
+args = ['-l', '--lines', '-ll']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast"
+
+[[case]]
+name = "flag-after-operand"
+args = ['f', '-l']
+files = { 'f' = "a\nb\n" }
+
+[[case]]
+name = "locale-c"
+args = ['-lwmcL']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast x y"
+env = { LC_ALL = 'C' }
+
+[[case]]
+name = "locale-posix"
+args = ['-lwmcL']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast x y"
+env = { LC_ALL = 'POSIX' }
+
+[[case]]
+name = "locale-ctype"
+args = ['-lwmcL']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast x y"
+env = { LC_ALL = '', LC_CTYPE = 'en_US.utf8' }
+
+[[case]]
+name = "locale-lang-no-codeset"
+args = ['-lwmcL']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast x y"
+env = { LC_ALL = '', LANG = 'en_US' }
+
+[[case]]
+name = "locale-modifier"
+args = ['-lwmcL']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast x y"
+env = { LC_ALL = 'ja_JP.UTF-8@mod' }
+
+[[case]]
+name = "locale-lc-all-wins"
+args = ['-lwmcL']
+stdin = "one two\tthree\r\n漢字 café 🙂\nlast x y"
+env = { LC_ALL = 'C', LANG = 'C.UTF-8' }
+
+[[case]]
+name = "locale-character-count-c"
+args = ['-m']
+stdin = "é🙂\n"
+env = { LC_ALL = 'C' }
+
+[[case]]
+name = "locale-word-count-c"
+args = ['-w']
+stdin = "é one two\n"
+env = { LC_ALL = 'C' }
+
+[[case]]
+name = "locale-character-count-utf8"
+args = ['-m']
+stdin = "é🙂\n"
+env = { LC_ALL = 'C.UTF-8' }
+
+[[case]]
+name = "locale-word-count-utf8"
+args = ['-w']
+stdin = "é one two\n"
+env = { LC_ALL = 'C.UTF-8' }
+
+[[case]]
+name = "empty-stdin"
+
+[[case]]
+name = "empty-stdin-all"
+args = ['-lwmcL']
+stdin = ''
+
+[[case]]
+name = "empty-file"
+args = ['f']
+files = { 'f' = '' }
+
+[[case]]
+name = "empty-file-bytes"
+args = ['-c', 'f']
+files = { 'f' = '' }
+
+[[case]]
+name = "help"
+args = ['--help']
+rename_stdout = true
+
+[[case]]
+name = "help-short"
+args = ['-h']
+rename_stdout = true
+
+[[case]]
+name = "help-all"
+args = ['--help-all']
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ['--version']
+rename_stdout = true
+
+[[case]]
+name = "version-short"
+args = ['-V']
+rename_stdout = true
+
+[[case]]
+name = "bad-bogus-0"
+args = ['--bogus']
+
+[[case]]
+name = "bad-x-1"
+args = ['-x']
+
+[[case]]
+name = "bad-lx-2"
+args = ['-lx']
+
+[[case]]
+name = "bad-lines-eq-1-3"
+args = ['--lines=1']
+
+[[case]]
+name = "bad-lines-eq--4"
+args = ['--lines=']
+
+[[case]]
+name = "bad-lin-5"
+args = ['--lin']
+
+[[case]]
+name = "bad-no-lines-6"
+args = ['--no-lines']
+
+[[case]]
+name = "bad--7"
+args = ['---']
+
+[[case]]
+name = "bad-l-8"
+args = ['-l-']
+
+[[case]]
+name = "bad-help-eq-1-9"
+args = ['--help=1']
+
+[[case]]
+name = "bad-version-eq--10"
+args = ['--version=']
+
+[[case]]
+name = "bad-completions-11"
+args = ['--completions']
+
+[[case]]
+name = "bad-completions-eq--12"
+args = ['--completions=']
+
+[[case]]
+name = "bad-completions-tcsh-13"
+args = ['--completions', 'tcsh']
+
+[[case]]
+name = "bad-bogus--help-14"
+args = ['--bogus', '--help']
+
+[[case]]
+name = "bad-hx-15"
+args = ['-hx']
+
+[[case]]
+name = "bad-hVx-16"
+args = ['-hVx']
+
+[[case]]
+name = "bad-l-eq-1-17"
+args = ['-l=1']
+
+[[case]]
+name = "bad-files0-from-eq-x-18"
+args = ['--files0-from=x']
+
+[[case]]
+name = "bad-total-eq-never-19"
+args = ['--total=never']
+
+[[case]]
+name = "bad-debug-20"
+args = ['--debug']
+
+[[case]]
+name = "bad-unicode-21"
+args = ['-é']
+
+[[case]]
+name = "help-then-bad"
+args = ['--help', '--bogus']
+rename_stdout = true
+
+[[case]]
+name = "help-then-version"
+args = ['-hV']
+rename_stdout = true
+
+[[case]]
+name = "version-then-help"
+args = ['-V', '--help']
+rename_stdout = true
+
+[[case]]
+name = "help-then-missing-shell"
+args = ['-h', '--completions']
+rename_stdout = true
+
+[[case]]
+name = "bad-utf8-flag"
+args = ['-l\xff']
+escape = true
+
+[[case]]
+name = "help-then-bad-utf8-flag"
+args = ['-h', '--a\xff']
+escape = true
+
+[[case]]
+name = "non-utf8-operand-with-help"
+args = ['-h', '\xff']
+escape = true
+rename_stdout = true
+
+[[case]]
+name = "completions-bash"
+args = ['--completions', 'bash']
+rename_stdout = true
+
+[[case]]
+name = "completions-zsh"
+args = ['--completions', 'zsh']
+rename_stdout = true
+
+[[case]]
+name = "completions-fish"
+args = ['--completions', 'fish']
+rename_stdout = true
+
+[[case]]
+name = "completions-win-over-later-help"
+args = ['--completions=fish', '--help']
+rename_stdout = true
+
+[[case]]
+name = "non-utf8-missing-operand"
+args = ['\xff']
+escape = true
+
+[[case]]
+name = "empty-operand"
+args = ['']
+
+[[case]]
+name = "operand-below-a-file"
+args = ['f/x']
+files = { 'f' = 'x' }
+
+[[case]]
+name = "directory"
+args = ['d']
+files = { 'd/' = '' }
+
+[[case]]
+name = "directory-then-file"
+args = ['d', 'f', 'd']
+files = { 'd/' = '', 'f' = "a b\n" }
+
+[[case]]
+name = "directory-bytes"
+args = ['-c', 'd']
+files = { 'd/' = '' }
+
+[[case]]
+name = "stdin-dash"
+args = ['-']
+stdin = "a b\n"
+
+[[case]]
+name = "stdin-twice"
+args = ['-c', '-', '-']
+stdin = "a b\n"
+
+[[case]]
+name = "stdin-and-file"
+args = ['-', 'f']
+stdin = "q\n"
+files = { 'f' = "a b\n" }
+
+[[case]]
+name = "literal-dash-file"
+args = ['--', '-']
+files = { '-' = "x y\n" }
+
+[[case]]
+name = "literal-dash-missing"
+args = ['--', '-']
+stdin = "x\n"
+
+[[case]]
+name = "option-like-file"
+args = ['--', '-l']
+files = { '-l' = "x y\n" }
+
+[[case]]
+name = "lone-double-dash"
+args = ['--']
+stdin = "x y\n"
+
+[[case]]
+name = "name-with-newline"
+args = ["a\nb"]
+files = { "a\nb" = "x\n" }
+
+[[case]]
+name = "name-with-newlines-and-quotes"
+args = ["\n\nit's\n'", "q'q"]
+files = { "\n\nit's\n'" = "x\n", "q'q" = "y\n" }
+
+[[case]]
+name = "missing-among-files"
+args = ['-l', 'a', 'no', 'b']
+files = { 'a' = "1\n", 'b' = "1\n2\n" }
+
+[[case]]
+name = "width-from-total-size"
+args = ['-lc', 'a', 'b']
+files = { 'a' = "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n", 'b' = 'yyyyyyyyyyyyyyyyyyyy' }
+
+[[case]]
+name = "total-max-line-is-the-maximum"
+args = ['-L', 'a', 'b']
+files = { 'a' = "12345\n", 'b' = "123\n" }
+
+[[case]]
+name = "single-column-width"
+args = ['-l', 'a']
+files = { 'a' = "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n" }
+
+[[case]]
+name = "carriage-return-and-form-feed-end-lines"
+args = ['-L']
+stdin = 'abc\x0dabcdef\x0cab'
+escape = true
+
+[[case]]
+name = "tabs"
+args = ['-L']
+stdin = "a\tb\t\tc\n1234567\t8\n12345678\t9"
+
+[[case]]
+name = "controls-have-no-width"
+args = ['-Lw']
+stdin = 'a\x00b\x7f\x01\x0bc\x08\x0a'
+escape = true
+
+[[case]]
+name = "combining-and-wide"
+args = ['-L']
+stdin = "é​漢Ａ🙂🇯🇵☰㉈\n"
+
+[[case]]
+name = "unassigned-codepoints"
+args = ['-L']
+stdin = "͸𯿾𿿽\n"
+
+[[case]]
+name = "unicode-spaces-split-words"
+args = ['-wm']
+stdin = 'x x x x x x x x x x⁠x　x'
+
+[[case]]
+name = "not-word-spaces"
+args = ['-w']
+stdin = "a\u0085b​c﻿d᠎e\n"
+
+[[case]]
+name = "single-byte-nbsp"
+args = ['-w']
+stdin = 'a\xa0b\xc2\xa0c'
+env = { LC_ALL = 'C' }
+escape = true
+
+[[case]]
+name = "invalid-truncated-lead"
+args = ['-lwmcL']
+stdin = 'a \xe2\x82 b\xe2'
+escape = true
+
+[[case]]
+name = "invalid-stray-continuation"
+args = ['-lwmcL']
+stdin = '\x80\x80 \xbf'
+escape = true
+
+[[case]]
+name = "invalid-overlong"
+args = ['-lwmcL']
+stdin = '\xc0\x80 \xe0\x80\x80 \xf0\x80\x80\x80'
+escape = true
+
+[[case]]
+name = "invalid-surrogate"
+args = ['-lwmcL']
+stdin = '\xed\xa0\x80'
+escape = true
+
+[[case]]
+name = "invalid-lead-then-lead"
+args = ['-lwmcL']
+stdin = '\xe2\xc2\xa0x\xf0\x9f\xe3\x80\x80y'
+escape = true
+
+[[case]]
+name = "space-across-blocks"
+args = ['-w']
+stdin = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　bccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc deeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee f'
+
+[[case]]
+name = "many-lines-over-blocks"
+args = ['-lwmcL']
+stdin = "word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \nword 漢 word 漢 word 漢 word 漢 word 漢 word 漢 word 漢 \n"
+
+[[case]]
+name = "option cut off inside a character"
+args = ["--bogus\\xe3\\x81"]
+escape = true
