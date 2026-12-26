@@ -23,12 +23,19 @@ def hyperfine_version(exe):
     return out[1]
 
 
-def measure(exe, cmds, cwd, runs):
+def available_metrics(exe):
+    """Drops instructions where the machine has no usable hardware counters, as on most virtual machines."""
+    probe = subprocess.run([exe, "--shell=none", "--style=none", "--runs=1", "--metrics=instructions", "true"],
+                           stdin=subprocess.DEVNULL, capture_output=True)
+    return [m for m in METRICS if m != "instructions" or probe.returncode == 0]
+
+
+def measure(exe, metrics, cmds, cwd, runs):
     """Returns summaries and raw values per command, in seconds, bytes, and instruction counts."""
     out = Path(cwd) / ".hyperfine.json"
     # Failing exit codes are expected (diff, grep); their equality was checked before.
     subprocess.run([exe, "--shell=none", "--ignore-failure", "--style=none", f"--warmup={WARMUP}", f"--runs={runs}",
-                    "--metrics=" + ",".join(METRICS), f"--export-json={out}", *map(shlex.join, cmds.values())],
+                    "--metrics=" + ",".join(metrics), f"--export-json={out}", *map(shlex.join, cmds.values())],
                    cwd=cwd, check=True, stdin=subprocess.DEVNULL)
     data = json.loads(out.read_text())
     out.unlink()
@@ -83,6 +90,7 @@ def main():
               "os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
               "load_before": os.getloadavg(), "runs": a.runs,
               "hyperfine": hyperfine_version(a.hyperfine), "results": []}
+    metrics = available_metrics(a.hyperfine)
     failed = False
     for tool in a.tools:
         spec = tomllib.loads((ROOT / f"benchmarks/workloads/{tool}.toml").read_text())
@@ -112,7 +120,7 @@ def main():
                     print(f"{tool}/{w['name']}: {row['error']}")
                     report["results"].append(row)
                     continue
-                for k, e in measure(a.hyperfine, cmds, cwd, a.runs).items():
+                for k, e in measure(a.hyperfine, metrics, cmds, cwd, a.runs).items():
                     exe = cmds[k][0]
                     row["entries"][k] = {"version": version(exe), "binary_bytes": os.path.getsize(exe), **e}
                 print(f"{tool}/{w['name']}: " + "  ".join(brief(k, e) for k, e in row["entries"].items()), flush=True)
