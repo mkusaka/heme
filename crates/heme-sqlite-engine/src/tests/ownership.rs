@@ -30,6 +30,7 @@ fn local_ownership_an_overflow_chain_in_another_table_s_index_claims_every_page(
     }
     {
         let _fs = MemRoot::new();
+
         let body = mem_repeat_str(1000, b'x');
         let sql = format!(
             "PRAGMA page_size=512; BEGIN; CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT); INSERT INTO t VALUES(1,'old'); CREATE TABLE b(k TEXT); CREATE INDEX by_k ON b(k); INSERT INTO b VALUES('{body}'); COMMIT"
@@ -56,6 +57,7 @@ fn local_ownership_a_secondary_child_cannot_also_be_a_primary_leaf() -> TestResu
     }
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&format!("{}; PRAGMA journal_mode=DELETE", edit_seed(144)))?;
         let mut image = fs::read("/db")?;
         assert!(image[512] == PAGE_INTERIOR_TABLE && image[1024] == PAGE_INTERIOR_INDEX);
@@ -166,6 +168,7 @@ fn local_ownership_wal_validates_resident_and_staged_writers_before_publishing_p
     for &edit in ["INSERT INTO t VALUES(2,'new') RETURNING id", "BEGIN; UPDATE t SET v='new' WHERE id=1 RETURNING id; UPDATE t SET v='end' WHERE id=1; COMMIT", "BEGIN; SAVEPOINT s; UPDATE t SET v='new' WHERE id=1 RETURNING id; RELEASE s; COMMIT"].iter() {
 {
 let _fs = MemRoot::new();
+
 let mut image = ownership_wal()?;
 borrow_target(&mut image)?;
 refuse_shared_leaf(&image, edit)?;
@@ -182,6 +185,7 @@ fn local_ownership_inherited_wal_uses_current_page_edges_and_refuses_a_second_ow
     }
     {
         let _fs = MemRoot::new();
+
         let mut image = ownership_wal()?;
         fs::write("/db", &image)?;
         assert_eq!(
@@ -221,6 +225,7 @@ fn local_ownership_trailing_leaf_index_cell_overflow_cannot_alias_the_target_lea
     }
     {
         let _fs = MemRoot::new();
+
         let body = mem_repeat_str(1000, b'y');
         let sql = format!(
             "PRAGMA page_size=512; BEGIN; CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT); INSERT INTO t VALUES(1,'old'); CREATE TABLE b(k TEXT); CREATE INDEX by_k ON b(k); INSERT INTO b VALUES('a'); INSERT INTO b VALUES('b'); INSERT INTO b VALUES('{body}'); COMMIT"

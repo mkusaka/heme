@@ -282,6 +282,7 @@ fn session_idlelocked_index_returns_none_from_sample_published_and_release_exclu
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(1)",
         )?;
@@ -1348,6 +1349,7 @@ fn session_ss_restamp_updates_slots_in_place_drops_stale_epochs_and_preserves_ha
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut s = write_session("/db", "/")?;
         let mut out = Output::memory();
         let got = 'try_6: {
@@ -1844,6 +1846,91 @@ fn database_open_memory_rw_with_key_returns_identical_sql_results_across_distinc
         assert!(&out1.buf == &out2.buf);
         out1.release();
         out2.release();
+        Ok(())
+    }
+}
+
+#[test]
+fn outcome_ran_reports_whether_a_statement_executed_on_database_exec_and_script_helpers()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&STDIO, Capture::provide());
+
+        service(&STDIO).clear();
+        for &s in [
+            "",
+            "  \t\r\n",
+            "-- comment\n",
+            "/* block */",
+            " ; -- c\n /* x */ ; ",
+        ]
+        .iter()
+        {
+            let res = execute_script_stdio("/empty.db", s, false, "")?;
+            assert!(!res.ran);
+            assert!(!fs::exists("/empty.db")?);
+            assert_eq!(&*service(&STDIO).written_text()?, "");
+            let out_fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
+            let raw = out_fd.0;
+            let res_in = match execute_script_in("/empty2.db", s, false, raw, "") {
+                Ok(v) => v,
+                Err(e) => {
+                    close_quiet(Fd(raw));
+                    return Err(e.into());
+                }
+            };
+            close_quiet(Fd(raw));
+            assert!(!res_in.ran);
+            assert!(!fs::exists("/empty2.db")?);
+        }
+        let db = Database::open_memory_rw()?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        for &s in [
+            "",
+            "  \t\r\n",
+            "-- comment\n",
+            "/* block */",
+            " ; -- c\n /* x */ ; ",
+        ]
+        .iter()
+        {
+            let res = db.exec(s)?;
+            assert!(!res.ran);
+        }
+        for &s in [
+            "CREATE TABLE t(x INT)",
+            "INSERT INTO t VALUES(1)",
+            "SELECT 1",
+            "/* lead */ ; SELECT 1 WHERE 0",
+        ]
+        .iter()
+        {
+            let res = db.exec(s)?;
+            assert!(res.ran);
+        }
+        let created = Database::open_writer("/ran.db", "")?;
+        Database::close(created);
+        service(&STDIO).clear();
+        let one = execute_script_stdio("/ran.db", "SELECT 1", false, "")?;
+        assert!(one.ran);
+        assert_eq!(&*service(&STDIO).written_text()?, "1\n");
+        service(&STDIO).clear();
+        let lead = execute_script_stdio("/ran.db", "/* lead */ ; SELECT 1 WHERE 0", false, "")?;
+        assert!(lead.ran);
+        assert_eq!(&*service(&STDIO).written_text()?, "");
+        let out_fd2 = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
+        let raw2 = out_fd2.0;
+        let ran_in = match execute_script_in("/ran.db", "SELECT 1", false, raw2, "") {
+            Ok(v) => v,
+            Err(e) => {
+                close_quiet(Fd(raw2));
+                return Err(e.into());
+            }
+        };
+        close_quiet(Fd(raw2));
+        assert!(ran_in.ran);
         Ok(())
     }
 }

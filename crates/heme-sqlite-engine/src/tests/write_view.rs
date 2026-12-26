@@ -4,6 +4,7 @@ use super::*;
 fn instead_of_freezes_old_rows_once_and_gives_insert_and_update_distinct_affinity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(i INTEGER PRIMARY KEY,v TEXT COLLATE NOCASE,n NUMERIC,r REAL);
             CREATE TABLE log(i,v,n,r);
@@ -46,6 +47,7 @@ fn instead_of_reuse_bound_values_early_reset_schema_replacement_rollback_and_ign
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -171,6 +173,7 @@ fn view_changes_can_nest_through_both_trigger_kinds_with_a_single_foreign_key_bo
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -202,6 +205,7 @@ fn a_view_has_no_implicit_rowid_table_triggers_upsert_target_or_write_without_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -241,6 +245,7 @@ fn fts5_sync_triggers_succeed_under_outer_insert_or_ignore_and_or_replace_while_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_outer_policy.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

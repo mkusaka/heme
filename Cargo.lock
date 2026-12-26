@@ -482,6 +482,7 @@ dependencies = [
 name = "heme-sqlite-engine"
 version = "0.1.0"
 dependencies = [
+ "heme-simd",
  "libc",
 ]
 

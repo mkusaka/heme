@@ -41,6 +41,7 @@ pub fn tpd_params(db: &mut Database, sql: &str, params: &[OwnedVal]) -> String {
 fn tcl_parity_d_zero_arg_printf_format_and_json_group_aggregate_classification() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_fn", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -100,6 +101,7 @@ fn tcl_parity_d_zero_arg_printf_format_and_json_group_aggregate_classification()
 fn tcl_parity_d_correlated_scalar_subquery_preserves_column_affinity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_aff", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -120,6 +122,7 @@ fn tcl_parity_d_correlated_scalar_subquery_preserves_column_affinity() -> TestRe
 fn tcl_parity_d_row_value_inline_comparisons_3vl_collations_and_true_false() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_rv_cmp", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -210,6 +213,7 @@ fn tcl_parity_d_row_value_inline_comparisons_3vl_collations_and_true_false() -> 
 fn tcl_parity_d_row_value_between_and_case() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_rv_bc", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -271,6 +275,7 @@ fn tcl_parity_d_row_value_between_and_case() -> TestResult {
 fn tcl_parity_d_row_value_in_lists_subqueries_and_indexed_16_row_path() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_rv_in", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -343,6 +348,7 @@ fn tcl_parity_d_row_value_in_lists_subqueries_and_indexed_16_row_path() -> TestR
 fn tcl_parity_d_row_value_subqueries_pairs_correlated_rowscalar_and_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_rv_sub", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -445,6 +451,7 @@ fn tcl_parity_d_row_value_subqueries_pairs_correlated_rowscalar_and_dml() -> Tes
 fn tcl_parity_d_row_value_misuse_errors_and_unqualified_outer_ref_classification() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_err", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -511,6 +518,7 @@ fn tcl_parity_d_rhs_precedence_scalar_star_multiply_subqueries_and_subquery_betw
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_prec", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -640,6 +648,7 @@ fn tcl_parity_d_star_pair_dml_correlation_collate_propagation_case_predicate_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_r3", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -838,6 +847,7 @@ fn tcl_parity_d_star_pair_dml_correlation_collate_propagation_case_predicate_and
 fn tcl_parity_d_limit_row_values_empty_rowsubin_probe_errors_and_star_to_multi_in() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_r4", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -918,6 +928,7 @@ fn tcl_parity_d_p1_audit_regressions_outer_truth_heterogeneous_in_multi_tuple_dm
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_p1", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1137,6 +1148,7 @@ fn tcl_parity_d_sqlite_3_55_0_row_value_regressions_alias_vs_outer_values_compou
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_r2", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -4034,6 +4046,7 @@ fn tcl_parity_d_sqlite_3_55_0_row_value_regressions_alias_vs_outer_values_compou
 fn tcl_parity_d_cte_truth_scope_scalar_in_collation_compound_and_indexed_between() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_qv", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -5007,6 +5020,7 @@ fn tcl_parity_d_fail_closed_guards_for_between_empty_in_aggregate_in_lifted_scop
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpd_fg", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

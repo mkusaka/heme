@@ -136,6 +136,7 @@ pub fn fs_is_point(db: &mut Database, sql: &str) -> Result<bool, Error> {
 fn typed_count_counts_borrowed_leaves_on_empty_one_leaf_and_multi_level_tables() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -199,6 +200,7 @@ fn typed_count_counts_borrowed_leaves_on_empty_one_leaf_and_multi_level_tables()
 fn rowid_bounds_fold_fractional_textual_null_and_extreme_operands_exactly() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, v); INSERT INTO t VALUES(-9223372036854775808,'min'),(-1,'m'),(0,'z'),(1,'a'),(2,'b'),(3,'c'),(4,'d'),(5,'e'),(9223372036854775807,'max')",
         )?;
@@ -276,6 +278,7 @@ fn rowid_bounds_fold_fractional_textual_null_and_extreme_operands_exactly() -> T
 fn bound_point_projections_of_two_to_eight_columns_decode_one_record_header() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; CREATE TABLE p(id INTEGER PRIMARY KEY, a, b REAL, c TEXT, d, e, f, g); INSERT INTO p VALUES(1, 10, 2, 'x', NULL, x'0102', -7, 3.5), (2, 'big', 1, 'y', 1, 2, 3, 4)",
         )?;
@@ -339,6 +342,7 @@ fn register_aggregates_match_sqlite_on_empty_null_mixed_overflowing_and_filtered
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE e(id INTEGER PRIMARY KEY, v INT); CREATE TABLE n(id INTEGER PRIMARY KEY, v INT); INSERT INTO n VALUES(1,NULL),(2,NULL)",
         )?;
@@ -440,6 +444,7 @@ fn register_grouping_keeps_null_and_negative_keys_ordering_and_unbounded_group_c
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE g(id INTEGER PRIMARY KEY, k INT, v INT); INSERT INTO g VALUES(1,2,5),(2,NULL,1),(3,-4,7),(4,2,NULL),(5,-4,-1),(6,NULL,3),(7,0,0)",
         )?;
@@ -492,6 +497,7 @@ fn register_grouping_keeps_null_and_negative_keys_ordering_and_unbounded_group_c
 fn a_late_text_group_key_goes_straight_to_the_general_executor_with_exact_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE x(id INTEGER PRIMARY KEY, k, v INT)")?;
         let _ = write_test_script(&fs_fill("x", 3000))?;
         let _ = write_test_script(
@@ -515,6 +521,7 @@ fn a_late_text_group_key_goes_straight_to_the_general_executor_with_exact_rows()
 fn an_overflowing_row_in_a_filtered_aggregate_hands_the_whole_scan_back() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; CREATE TABLE o(id INTEGER PRIMARY KEY, v INT, s TEXT); INSERT INTO o VALUES(1,4,'a'),(2,5,zeroblob(5000)),(3,6,'c')",
         )?;
@@ -557,6 +564,7 @@ pub fn fs_nan_fixture() -> Result<(), Error> {
 fn a_stored_ieee_nan_reads_as_null_in_point_projections_and_aggregates() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs_nan_fixture()?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -589,6 +597,7 @@ fn a_stored_ieee_nan_reads_as_null_in_point_projections_and_aggregates() -> Test
 fn borrowed_pull_serves_local_overflow_index_generated_and_clock_default_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; CREATE TABLE loc(id INTEGER PRIMARY KEY, k INT, v INT); CREATE INDEX loc_k ON loc(k); INSERT INTO loc VALUES(1,1,10),(2,2,20),(3,2,30),(4,3,40); CREATE TABLE p(id INTEGER PRIMARY KEY, k INT, s TEXT, g INT GENERATED ALWAYS AS (k * 10 + 1) VIRTUAL); CREATE INDEX p_k ON p(k); INSERT INTO p(id,k,s) VALUES(1,2,'small'),(2,2,hex(zeroblob(800))),(3,3,'tail'),(4,2,'mid');",
         )?;
@@ -710,6 +719,7 @@ fn borrowed_pull_serves_local_overflow_index_generated_and_clock_default_rows() 
 fn count_stays_exact_across_committed_and_uncommitted_wal_pages() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -737,6 +747,7 @@ fn proven_range_scan_reuses_localfields_skips_out_of_range_cells_and_survives_mi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -852,6 +863,7 @@ fn index_equality_stripping_preserves_null_affinity_collation_desc_point_seek_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1055,6 +1067,7 @@ fn bounded_scan_rejects_corrupt_next_leaf_after_mid_leaf_eviction_or_overflow_sp
         for &evict in [true, false].iter() {
             {
                 let _fs = MemRoot::new();
+
                 fs_corrupt_two_leaf(!evict)?;
                 let db = Database::open("/db")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1242,6 +1255,7 @@ fn specialized_ascii_like_filters_match_sqlite_on_case_nul_mixed_types_limits_an
     ));
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, c); CREATE TABLE rf(id INTEGER PRIMARY KEY, r REAL);",
         )?;
@@ -1572,6 +1586,7 @@ fn specialized_arithmetic_scans_and_eval_leaves_match_sqlite_on_overflow_null_te
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE a(id INTEGER PRIMARY KEY, x, y, r REAL, k INT);")?;
         let _ = write_test_script(
             "INSERT INTO a VALUES (1, 10, 3, 2, 1), (2, -4, 7, 1.5, 1), (3, NULL, 5, 3, 2), (4, 2, NULL, NULL, 2), (5, '12', 3, 4, 1), (6, 1.5, 2, 5, 2);",
@@ -1766,6 +1781,7 @@ fn fast_agg_unary_length_octet_length_and_abs_route_cleanly_and_match_generic_on
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE e(id INTEGER PRIMARY KEY, k INT, pad TEXT, grp INT); CREATE TABLE t(id INTEGER PRIMARY KEY, k INT, pad TEXT, grp INT); INSERT INTO t VALUES (1, -10, 'alpha', 1), (2, 20, 'abCde', 2), (3, -5, 'zzabc', 1), (4, NULL, NULL, NULL), (5, 0, '', NULL), (6, 7, char(1, 127), 2);",
         )?;
@@ -2083,6 +2099,7 @@ assert_eq!(&*fs_route(sql)?, "done");
 fn fast_agg_unary_treats_stored_ieee_nan_as_null() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs_nan_fixture()?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -2098,6 +2115,7 @@ fn fast_agg_unary_treats_stored_ieee_nan_as_null() -> TestResult {
 fn fast_agg_declines_sampled_grouped_unary_min_max_and_matches_retention_limits() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/db", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -2231,6 +2249,7 @@ fn fast_agg_declines_sampled_grouped_unary_min_max_and_matches_retention_limits(
     // followed by a group whose abs(k) overflows. Must fail ResourceLimit, not succeed or IntegerOverflow.
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/db", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -2350,6 +2369,7 @@ fn fast_agg_declines_sampled_grouped_unary_min_max_and_matches_retention_limits(
     // Mixed unary + bare MIN/MAX (sampled -> ineligible) vs unsampled grouped unary MIN/MAX (done).
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE mixm(g INT, k INT, b BLOB); INSERT INTO mixm VALUES (1, 5, X'01'), (1, -2, X'010203'), (2, -9, X''), (2, 4, X'0102'), (NULL, 3, X'aa'), (NULL, -7, X'bbbb');",
         )?;
@@ -2395,6 +2415,7 @@ fn fast_agg_declines_sampled_grouped_unary_min_max_and_matches_retention_limits(
 fn fast_agg_declines_bounded_unary_scans_and_matches_baseline_error_semantics() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut root: u32 = 0;
         let mut page_size: u64 = 0;
         {
@@ -2461,6 +2482,7 @@ fn fast_agg_declines_bounded_unary_scans_and_matches_baseline_error_semantics() 
     // unbounded unary and non-unary bounded scans remain .Done.
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/db", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -2522,6 +2544,7 @@ fn fast_agg_propagates_pager_originated_resourcelimit_without_retrying() -> Test
     for &fast in [true, false].iter() {
         {
             let _fs = MemRoot::new();
+
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
@@ -2564,6 +2587,7 @@ fn fast_agg_propagates_pager_originated_resourcelimit_without_retrying() -> Test
     // Verify fast_agg itself propagates .ResourceLimit directly (not .BailToGeneric or .Ineligible).
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2623,6 +2647,7 @@ fn without_rowid_fastpoint_runs_plan_rules_when_promoting_non_text_clustertextbi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/wr_pr", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2794,6 +2819,7 @@ fn eval_unary_simd_upper_lower_write_spare_hex_text_len_fast_length_stack_int_an
     // End-to-end SQLite semantics including nested AggText (upper(lower(...))), blob, UTF-8, NUL, i64.MIN, and NULL.
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT typeof(NULL), typeof(1), typeof(1.5), typeof('a'), typeof(x'01')"
@@ -2834,6 +2860,7 @@ fn eval_unary_simd_upper_lower_write_spare_hex_text_len_fast_length_stack_int_an
 fn eval_quote_stack_simd_paths_eval_zeroblob_direct_fill_and_printf_bulk_pad() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT quote(NULL), quote(0), quote(-9223372036854775808), quote(x''), quote(x'000aFF')"
@@ -2885,6 +2912,7 @@ fn eval_replace_eval_trim_sqlite_version_and_randomblob_fast_paths_preserve_edge
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(&*write_test_script("SELECT sqlite_version()")?, "3.55.0\n");
         // replace: no-match (text, int->text, blob->text, embedded NUL, nested AggText), empty pat, and matched.
         assert_eq!(
@@ -2941,6 +2969,7 @@ fn eval_replace_eval_trim_sqlite_version_and_randomblob_fast_paths_preserve_edge
 fn sqlite_scalar_results_trim_treats_blob_edges_as_text() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT quote(trim(x'2061')), quote(ltrim(x'')), quote(rtrim(x'c3a9', 'é'))"
@@ -2974,6 +3003,7 @@ fn sqlite_scalar_results_sign_and_math_functions_accept_numeric_text_but_reject_
 {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT quote(sign(x'31')), quote(sign(CAST('-2' AS BLOB))), quote(sign(' -2e1 ')), quote(sign('2x')), quote(sign(NULL))"
@@ -2995,6 +3025,7 @@ fn sqlite_scalar_results_replace_ignores_a_null_replacement_only_for_an_empty_or
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT quote(replace('ab', '', NULL)), quote(replace(42, x'', NULL)), quote(replace(x'c3a9', '', NULL))"
@@ -3022,6 +3053,7 @@ fn sqlite_scalar_results_replace_uses_full_byte_lengths_except_for_a_leading_nul
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let s = "'a' || char(0) || 'b'";
         assert_eq!(
             &*write_test_script(&format!(
@@ -3051,6 +3083,7 @@ fn sqlite_scalar_results_replace_uses_full_byte_lengths_except_for_a_leading_nul
 fn sqlite_scalar_results_an_update_using_replace_preserves_bytes_after_a_nul() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(s); INSERT INTO t VALUES (x'4869005468657265'), ('a' || char(0) || 'b'); UPDATE t SET s = replace(s, 'There', 'World')",
         )?;
@@ -3067,6 +3100,7 @@ fn sqlite_scalar_results_printf_and_format_preserve_the_prefix_before_an_incompl
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT quote(printf('abc%')), quote(printf('abc%5')), quote(printf('abc%kd'))"
@@ -3104,6 +3138,7 @@ fn eval_substr_and_eval_instr_simd_find_non_ascii_paths_preserve_utf_8_nul_blob_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Empty, ASCII short & long (> 256 B), negative start/length, out-of-range, identity return, int/blob, embedded NUL.
         assert_eq!(
             &*write_test_script(
@@ -3179,6 +3214,247 @@ pub fn clocked_default_eq(q: &Query, col: u32, want: &[u8]) -> bool {
         }
     }
     false
+}
+
+#[test]
+fn pull_next_clocked_caches_cloned_query_across_rows_refreshes_on_clock_change_and_clears_on_reset()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let t1: i64 = 1704164645 * 1_000_000_000;
+        let t2: i64 = t1 + 3600 * 1_000_000_000;
+        db.set_clock_wall_ns(t1);
+        let _ = db.exec("CREATE TABLE clk(id INTEGER PRIMARY KEY); ALTER TABLE clk ADD ts TEXT DEFAULT CURRENT_TIMESTAMP; INSERT INTO clk(id) VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12);")?;
+        let mut st = db.prepare("SELECT id, ts FROM clk")?;
+        let run = 'try_21: {
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) == StepResult::Row
+            );
+            assert_eq!(
+                match integer_cell(match st.column(0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                },
+                1
+            );
+            assert!(
+                matches!(match st.column(1) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }, OwnedVal::Text(a) if a == b"2024-01-02 03:04:05")
+            );
+            assert!(db.session.frame.len() == 1 && db.session.frame[0].clocked_query.len() == 1);
+            assert_eq!(db.session.frame[0].clocked_query[0].sql.now_ns, t1);
+            assert!(clocked_default_eq(
+                &db.session.frame[0].clocked_query[0],
+                1,
+                b"2024-01-02 03:04:05"
+            ));
+            let a0 = heap_allocs();
+            for i in 2i64..13 {
+                assert!(
+                    (match st.step(db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_21 Err(e),
+                    }) == StepResult::Row
+                );
+                assert_eq!(
+                    match integer_cell(match st.column(0) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_21 Err(e),
+                    }) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_21 Err(e),
+                    },
+                    i
+                );
+                assert!(
+                    matches!(match st.column(1) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }, OwnedVal::Text(b) if b == b"2024-01-02 03:04:05")
+                );
+                assert_eq!(db.session.frame[0].clocked_query.len() as u64, 1);
+            }
+            // <= 4 allocs/row for owned Text cell; a full Query clone would exceed this per row.
+            assert!(heap_allocs() - a0 <= 44);
+            assert!(clocked_default_eq(
+                &db.session.frame[0].clocked_query[0],
+                1,
+                b"2024-01-02 03:04:05"
+            ));
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) == StepResult::Done
+            );
+            assert_eq!(db.session.frame[0].clocked_query.len() as u64, 0);
+            // Completion already dropped the cache; post-completion reset keeps it empty, and mid-scan reset drops it too.
+            match st.reset(db) {
+                Ok(v) => v,
+                Err(e) => break 'try_21 Err(e),
+            };
+            assert_eq!(db.session.frame[0].clocked_query.len() as u64, 0);
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) == StepResult::Row
+            );
+            assert_eq!(
+                match integer_cell(match st.column(0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                },
+                1
+            );
+            assert_eq!(db.session.frame[0].clocked_query.len() as u64, 1);
+            assert!(clocked_default_eq(
+                &db.session.frame[0].clocked_query[0],
+                1,
+                b"2024-01-02 03:04:05"
+            ));
+            // Mid-scan clock change refreshes the cached Query defaults in place.
+            st.clock = Some(SqlClock {
+                now_ns: t2,
+                now_set: true,
+                zone_offset_s: 0,
+            });
+            let a_ref = heap_allocs();
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) == StepResult::Row
+            );
+            assert_eq!(
+                match integer_cell(match st.column(0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                },
+                2
+            );
+            assert!(
+                matches!(match st.column(1) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }, OwnedVal::Text(c) if c == b"2024-01-02 03:04:05")
+            );
+            assert!(db.session.frame.len() == 1 && db.session.frame[0].clocked_query.len() == 1);
+            assert_eq!(db.session.frame[0].clocked_query[0].sql.now_ns, t2);
+            assert!(clocked_default_eq(
+                &db.session.frame[0].clocked_query[0],
+                1,
+                b"2024-01-02 04:04:05"
+            ));
+            // Refresh allocates one timestamp string; row 2's stored Text is one cell; no Query clone.
+            assert!(heap_allocs() - a_ref <= 8);
+            // Mid-scan reset drops the cache; the same statement prepared at t1 then picks up t2.
+            match st.reset(db) {
+                Ok(v) => v,
+                Err(e) => break 'try_21 Err(e),
+            };
+            assert!(db.session.frame.len() == 1 && db.session.frame[0].clocked_query.is_empty());
+            db.set_clock_wall_ns(t2);
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) == StepResult::Row
+            );
+            assert_eq!(
+                match integer_cell(match st.column(0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                },
+                1
+            );
+            assert!(db.session.frame.len() == 1 && db.session.frame[0].clocked_query.len() == 1);
+            assert_eq!(db.session.frame[0].clocked_query[0].sql.now_ns, t2);
+            assert!(clocked_default_eq(
+                &db.session.frame[0].clocked_query[0],
+                1,
+                b"2024-01-02 04:04:05"
+            ));
+            Ok(())
+        };
+        checked_finish(st, db)?;
+        if let Err(e) = run {
+            return Err(e.into());
+        }
+        assert!(db.session.frame.len() == 1 && db.session.frame[0].clocked_query.is_empty());
+        // A scalar-only projection still enters pull_next_clocked, then reuses the one clone with no per-row allocation.
+        let mut ids = db.prepare("SELECT id FROM clk")?;
+        let ids_run = 'try_22: {
+            assert!(
+                (match ids.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_22 Err(e),
+                }) == StepResult::Row
+                    && (match integer_cell(match ids.column(0) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_22 Err(e),
+                    }) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_22 Err(e),
+                    }) == 1
+            );
+            assert!(db.session.frame.len() == 1 && db.session.frame[0].clocked_query.len() == 1);
+            let a1 = heap_allocs();
+            for i in 2i64..13 {
+                assert!(
+                    (match ids.step(db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_22 Err(e),
+                    }) == StepResult::Row
+                );
+                assert_eq!(
+                    match integer_cell(match ids.column(0) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_22 Err(e),
+                    }) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_22 Err(e),
+                    },
+                    i
+                );
+                assert_eq!(db.session.frame[0].clocked_query.len() as u64, 1);
+            }
+            assert_eq!(heap_allocs(), a1);
+            assert!(
+                (match ids.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_22 Err(e),
+                }) == StepResult::Done
+            );
+            assert_eq!(db.session.frame[0].clocked_query.len() as u64, 0);
+            Ok(())
+        };
+        checked_finish(ids, db)?;
+        if let Err(e) = ids_run {
+            return Err(e.into());
+        }
+        // A second table prepared at a later clock never reuses the first table's cached Query.
+        db.set_clock_wall_ns(t2);
+        let _ = db.exec("CREATE TABLE clk2(id INTEGER PRIMARY KEY); ALTER TABLE clk2 ADD ts TEXT DEFAULT CURRENT_TIMESTAMP; INSERT INTO clk2(id) VALUES(1),(2);")?;
+        assert_eq!(
+            &*fs_prepared(db, "SELECT id, ts FROM clk2", &[])?,
+            "1\t2024-01-02 04:04:05\n2\t2024-01-02 04:04:05\n"
+        );
+        assert!(db.session.frame.len() == 1 && db.session.frame[0].clocked_query.is_empty());
+        Ok(())
+    }
 }
 
 #[test]
@@ -3467,6 +3743,7 @@ fn fast_agg_singleton_rowid_range_validates_interior_sibling_child_pointers_like
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE sb(id INTEGER PRIMARY KEY, pad TEXT)")?;
         let _ = write_test_script(&fs_fill("sb", 80))?;
         let _ = write_test_script("UPDATE sb SET pad = hex(zeroblob(150))")?;
@@ -3525,6 +3802,7 @@ fn fast_topk_singleton_rowid_range_matches_scan_point_on_corrupt_interior_siblin
     // fetched), and LIMIT 1 as control.
     {
         let _fs = MemRoot::new();
+
         // Include a non-rowid integer column `k` so `ORDER BY k` stays in `q.order` (IntOnly)
         // instead of folding into `q.row_order` like `ORDER BY id`.
         let _ = write_test_script("CREATE TABLE sb(id INTEGER PRIMARY KEY, k INTEGER, pad TEXT)")?;
@@ -3595,6 +3873,7 @@ fn fast_topk_singleton_rowid_range_matches_scan_point_on_corrupt_interior_siblin
     // page_layout's basic freeblock chain checks, yet seek_cell's extent walk rejects it.
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE lf(id INTEGER PRIMARY KEY, k INTEGER, pad TEXT)")?;
         let _ = write_test_script(&fs_fill("lf", 4))?;
         let _ = write_test_script("UPDATE lf SET k = id, pad = hex(zeroblob(40))")?;

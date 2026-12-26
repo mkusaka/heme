@@ -89,6 +89,7 @@ pub fn tw_put_empty_idx_interior(img: &mut Vec<u8>, pgno: u32, right_child: u32)
 fn trusted_writer_open_modes_persistence_admission_skip_and_header_admit_guards() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Default untrusted constructors keep trusted = false everywhere.
         let ev0 = empty_evidence();
         assert!(!ev0.trusted);
@@ -332,6 +333,7 @@ fn trusted_writer_open_modes_persistence_admission_skip_and_header_admit_guards(
 fn trusted_writer_count_parity_vs_open_writer_and_fast_path_gating() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let schema = "PRAGMA page_size=512;
              CREATE TABLE ce(id INTEGER PRIMARY KEY, k INT);
              CREATE INDEX ix_ce ON ce(k);
@@ -515,6 +517,7 @@ fn trusted_writer_count_parity_vs_open_writer_and_fast_path_gating() -> TestResu
 fn trusted_writer_count_index_cells_and_count_index_eq_bounds_and_error_checks() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut img_cyc = numbered_pages(8)?;
         tw_put_empty_idx_interior(&mut img_cyc, 2, 2);
         tw_put_empty_idx_interior(&mut img_cyc, 3, 4);
@@ -627,6 +630,7 @@ fn trusted_writer_dml_parity_across_secondary_indexes_affinity_desc_subqueries_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let schema = "CREATE TABLE t(id INTEGER PRIMARY KEY, u TEXT UNIQUE, k INT, s TEXT COLLATE NOCASE, a INT, b INT, v INT);
              CREATE INDEX ix_k ON t(k);
              CREATE INDEX ix_s ON t(s);
@@ -751,6 +755,7 @@ fn trusted_writer_fk_parity_across_actions_multi_column_self_referencing_and_con
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let schema = "CREATE TABLE p(id INTEGER PRIMARY KEY, code TEXT UNIQUE);
              CREATE TABLE c_cas(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id) ON DELETE CASCADE ON UPDATE CASCADE, pcode TEXT REFERENCES p(code));
              CREATE INDEX ix_cc_pid ON c_cas(pid);
@@ -847,6 +852,7 @@ fn trusted_writer_fk_actions_on_unordered_secondary_index_preserve_primary_key_o
 {
     {
         let _fs = MemRoot::new();
+
         let schema = "CREATE TABLE p(id INTEGER PRIMARY KEY);
              CREATE TABLE c(id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p(id) ON DELETE CASCADE, k INTEGER);
              CREATE INDEX ix_c_pid_k ON c(pid, k);
@@ -941,6 +947,7 @@ fn trusted_writer_schema_changes_and_vacuum_preserve_trusted_mode_and_index_accu
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer_trusted("/tw_ddl.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -987,6 +994,7 @@ fn trusted_writer_untrusted_open_and_open_writer_never_use_stale_or_short_second
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Stale secondary index: table row 1 changed from 'ztag1' to 'ztag9', index still has 2 'ztag1' entries.
         {
             let w = Database::open_writer("/tw_stale.db", "")?;
@@ -1098,6 +1106,7 @@ pub fn tw_query_unsupported(db: &mut Database, sql: &str, params: &[OwnedVal]) -
 fn partial_index_qualified_predicate_update_maintenance_and_implied_indexed_by() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fk_on in [false, true].iter() {
             let p = if fk_on {
                 "/tw_part_fk.db"
@@ -1185,6 +1194,7 @@ fn partial_index_indexed_by_reordered_conjuncts_prepared_params_without_rowid_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer_trusted("/tw_part_gates.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

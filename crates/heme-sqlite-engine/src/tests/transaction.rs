@@ -29,6 +29,7 @@ pub fn write_test_script(sql: &str) -> Result<String, Error> {
 fn transaction_preserve_delete_drain_wal_on_explicit_switch_and_retain_counters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script("CREATE TABLE t(x); INSERT INTO t VALUES(7); PRAGMA journal_mode")?,
             "delete\n"
@@ -66,6 +67,7 @@ fn transaction_preserve_delete_drain_wal_on_explicit_switch_and_retain_counters(
 fn transaction_ignore_restores_every_live_key_and_returns_only_accepted_candidates() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(a INT PRIMARY KEY, b TEXT COLLATE NOCASE UNIQUE, c INT UNIQUE CHECK(c>0) NOT NULL) WITHOUT ROWID; INSERT INTO t VALUES(1,'A',10),(2,'B',20),(3,'C',30)",
         )?;
@@ -98,6 +100,7 @@ fn snapshot_composite_primary_locator_spans_declared_terms_and_collation_sensiti
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE w(a TEXT COLLATE NOCASE, v INT, b INT, data TEXT, PRIMARY KEY(b DESC,a)) WITHOUT ROWID; CREATE INDEX ix ON w(v,a); CREATE INDEX other ON w(v,a COLLATE BINARY); INSERT INTO w VALUES('a',1,4,'x'),('A',1,3,'y'),('z',2,3,'z')",
         )?;
@@ -117,6 +120,7 @@ fn snapshot_composite_primary_locator_spans_declared_terms_and_collation_sensiti
 fn transaction_rollback_named_marks_defaults_and_read_your_writes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "BEGIN IMMEDIATE; CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT UNIQUE, v INT NOT NULL DEFAULT 5 CHECK(v>0)); INSERT INTO t(k) VALUES('a;1'),('b') RETURNING id,v; SAVEPOINT s; UPDATE t SET v=v+3 WHERE id=2; SAVEPOINT other; DROP TABLE t; ROLLBACK TO s; RELEASE s; SELECT k,v FROM t ORDER BY id; COMMIT".to_string();
         assert_eq!(&*write_test_script(&sql)?, "1\t5\n2\t5\na;1\t5\nb\t5\n");
         assert_eq!(
@@ -147,6 +151,7 @@ fn transaction_failed_multi_row_statements_never_publish_a_prefix_or_returning_r
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT UNIQUE NOT NULL, n INT CHECK(n>=0))",
         )?;
@@ -189,6 +194,7 @@ fn transaction_failed_multi_row_statements_never_publish_a_prefix_or_returning_r
 fn transaction_without_rowid_insert_select_and_wal_tail_recovery() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE w(v TEXT, k INTEGER PRIMARY KEY) WITHOUT ROWID; INSERT INTO w VALUES('two',2),('one',1)",
         )?;
@@ -222,6 +228,7 @@ fn transaction_without_rowid_insert_select_and_wal_tail_recovery() -> TestResult
 fn transaction_numeric_affinity_strict_any_and_immediate_key_checks() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "BEGIN; CREATE TABLE r(id INTEGER PRIMARY KEY,k TEXT UNIQUE,n ANY) STRICT; INSERT INTO r VALUES(1,'a','010'),(2,'b',12); CREATE TABLE e(n NUMERIC); INSERT INTO e VALUES(-9223372036854775808.0),('-9223372036854775808'); COMMIT",
         )?;
@@ -258,6 +265,7 @@ fn transaction_numeric_affinity_strict_any_and_immediate_key_checks() -> TestRes
 fn numeric_affinity_preserves_negative_real_zero_and_the_source_of_the_lower_bound() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "CREATE TABLE z(n NUMERIC);
@@ -289,6 +297,7 @@ fn numeric_affinity_preserves_negative_real_zero_and_the_source_of_the_lower_bou
 fn transaction_checkpoint_threshold_and_append_fallback_remain_readable() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;CREATE TABLE t(id INTEGER PRIMARY KEY,k INT);INSERT INTO t VALUES(1,2);INSERT INTO t VALUES(2,1)",
         )?;
@@ -312,6 +321,7 @@ fn transaction_checkpoint_threshold_and_append_fallback_remain_readable() -> Tes
 fn transaction_rejected_scripts_rollback_and_empty_commits_never_create_files() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &sql in [
             "BOGUS SQL",
             "CREATE TABLE bad(a INT DEFAULT)",
@@ -358,6 +368,7 @@ fn transaction_rejected_scripts_rollback_and_empty_commits_never_create_files() 
 fn transaction_only_transaction_verbs_can_report_a_transaction_state_error() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &sql in [
             "ALTER TABLE t ADD COLUMN z INT",
             "BEGIN; ALTER TABLE t RENAME TO u",
@@ -454,6 +465,7 @@ fn transaction_malformed_or_unsupported_pragma_queries_never_emit_partial_output
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &sql in [
             "PRAGMA synchronous(1",
             "PRAGMA synchronous garbage",
@@ -536,6 +548,7 @@ fn transaction_pragma_journal_mode_wal_updates_sqlite_header_counters_preserves_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(&*write_test_script("PRAGMA journal_mode=WAL")?, "wal\n");
         assert!(!fs::exists("/db-wal")?);
         let created = fs::read("/db")?;
@@ -614,6 +627,7 @@ fn transaction_a_result_over_64_kib_stays_private_across_late_binding_and_evalua
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut pad = String::new();
         for _ in 0u64..1024 {
             pad.push_str("X");
@@ -716,6 +730,695 @@ pub struct CreateRaceState {
     pub held_raw: i32,
 }
 
+pub trait CreateRaceCtrl {
+    fn arm(&self, mode: u8);
+    fn take_if_armed(&self, path: &str, how: OpenHow) -> u8;
+    fn record_remove(&self, path: &str);
+    fn remove_count(&self) -> u64;
+    fn set_held(&self, raw: i32);
+    fn take_held(&self) -> i32;
+}
+pub static CREATE_RACE_CTRL: Service<dyn CreateRaceCtrl> = Service::new();
+
+pub struct CreateRaceMem {
+    state: Rc<RefCell<CreateRaceState>>,
+}
+impl CreateRaceMem {
+    pub fn provide() -> Rc<Self> {
+        let state = Rc::new(RefCell::new(CreateRaceState {
+            mode: 0,
+            fired: false,
+            remove_db_calls: 0,
+            held_raw: -1,
+        }));
+        Rc::new(Self { state })
+    }
+}
+impl CreateRaceCtrl for CreateRaceMem {
+    fn arm(&self, mode: u8) {
+        (|s: &mut CreateRaceState| -> () {
+            s.mode = mode;
+            s.fired = false;
+            s.remove_db_calls = 0;
+            s.held_raw = -1;
+        })(&mut *self.state.borrow_mut());
+    }
+    fn take_if_armed(&self, path: &str, how: OpenHow) -> u8 {
+        (|s: &mut CreateRaceState| {
+            if !s.fired && s.mode != 0 && path == "/db" && how == OpenHow::CreateNew {
+                s.fired = true;
+                s.mode
+            } else if !s.fired && s.mode == 8 && path == "/db" && how == OpenHow::ReadWrite {
+                s.fired = true;
+                8
+            } else {
+                0
+            }
+        })(&mut *self.state.borrow_mut())
+    }
+    fn record_remove(&self, path: &str) {
+        if path == "/db" {
+            (|s: &mut CreateRaceState| -> () {
+                s.remove_db_calls += 1;
+            })(&mut *self.state.borrow_mut());
+        }
+    }
+    fn remove_count(&self) -> u64 {
+        (|s: &mut CreateRaceState| s.remove_db_calls)(&mut *self.state.borrow_mut())
+    }
+    fn set_held(&self, raw: i32) {
+        (|s: &mut CreateRaceState| -> () {
+            s.held_raw = raw;
+        })(&mut *self.state.borrow_mut());
+    }
+    fn take_held(&self) -> i32 {
+        (|s: &mut CreateRaceState| -> i32 {
+            let r = s.held_raw;
+            s.held_raw = -1;
+            r
+        })(&mut *self.state.borrow_mut())
+    }
+}
+
+pub struct CreateRaceFs {}
+impl CreateRaceFs {
+    pub fn provide() -> Rc<Self> {
+        Rc::new(Self {})
+    }
+}
+impl FsLayer for CreateRaceFs {
+    fn native(&self) -> bool {
+        false
+    }
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        fs::read(path)
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write(path, bytes)
+    }
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        fs::stat(path)
+    }
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        fs::stat_fd(fd)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        {
+            let got = service(&CREATE_RACE_CTRL).record_remove(path);
+            got
+        };
+        fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::rename(from, to)
+    }
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        fs::exists(path)
+    }
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        fs::make_dir_all(path)
+    }
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        let fd = fs::open(path, how)?;
+        let raw = fd.0;
+        let result: Result<_, IoError> = (|| {
+            let m = {
+                let got = service(&CREATE_RACE_CTRL).take_if_armed(path, how);
+                got
+            };
+            if m == 1 {
+                // Schedule 1: Active competing writer acquires exclusive lock on the newly published 0-byte /db.
+                let w2 = fs::open("/db", OpenHow::ReadWrite)?;
+                let w2_raw = w2.0;
+                let result: Result<_, IoError> = (|| {
+                    let w2_ref = Fd(w2_raw);
+                    if target_os() as u8 != 1 {
+                        fs::lock(w2_ref, FlockMode::ExclusiveNonBlocking)?;
+                    }
+                    fs::lock(
+                        w2_ref,
+                        FlockMode::RangeExclusive {
+                            start: SQLITE_LOCK_START,
+                            len: SQLITE_LOCK_LEN,
+                        },
+                    )?;
+                    {
+                        let got = service(&CREATE_RACE_CTRL).set_held(w2_raw);
+                        got
+                    };
+                    Ok(())
+                })();
+                if result.is_err() {
+                    close_quiet(Fd(w2_raw));
+                }
+                result?;
+            } else if m == 2 {
+                // Schedule 2: Competing WAL writer commits into 0-byte /db + /db-wal and closes BEFORE W1 locks.
+                if !race_w2_exec(
+                    "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222)",
+                ) {
+                    return Err(io_error(IoKind::Invalid, path));
+                }
+            } else if m == 3 {
+                // Schedule 3: Competing writer commits & checkpoints (/db = 8192B, /db-wal = 0B -> removed) BEFORE W1 locks.
+                if !race_w2_exec(
+                    "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222); PRAGMA wal_checkpoint(TRUNCATE)",
+                ) {
+                    return Err(io_error(IoKind::Invalid, path));
+                }
+                fs::remove("/db-wal")?;
+            } else if m == 4 {
+                // Schedule 4: Competing atomic rename replacement with a fresh 0-byte inode (fd.len is still 0, inode differs!).
+                fs::write("/stage.db", &[])?;
+                fs::rename("/stage.db", "/db")?;
+            } else if m == 5 {
+                // Schedule 5: Competing unlink of /db between CreateNew and lock.
+                fs::remove("/db")?;
+            } else if m == 6 {
+                // Schedule 6: Racing 0-byte /db-wal created between CreateNew and lock when none pre-existed.
+                fs::write("/db-wal", &[])?;
+            } else if m == 7 {
+                // Schedule 7: Racing /db-shm created between CreateNew and lock.
+                fs::write("/db-shm", &[])?;
+            } else if m == 9 {
+                // Schedule 9: Preexisting 0-byte /db-wal atomically replaced by a fresh 0-byte inode between CreateNew and lock.
+                fs::write("/stage-wal", &[])?;
+                fs::rename("/stage-wal", "/db-wal")?;
+            } else if m == 8 {
+                // Schedule 8: Open-existing-empty /db in guard_database where W2 commits w2_tbl before W1 locks.
+                if !race_w2_exec(
+                    "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(777); PRAGMA wal_checkpoint(TRUNCATE)",
+                ) {
+                    return Err(io_error(IoKind::Invalid, path));
+                }
+            }
+            Ok(Fd(raw))
+        })();
+        if result.is_err() {
+            close_quiet(Fd(raw));
+        }
+        result
+    }
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write_all(fd, bytes)
+    }
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        fs::sync(fd, how)
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        fs::lock(fd, how)
+    }
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        fs::read_at(fd, at, len, into)
+    }
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        fs::write_at(fd, at, bytes)
+    }
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        fs::truncate(fd, len)
+    }
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        fs::temp_seed(leaf)
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        fs::close(fd)
+    }
+    fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        fs::open_mode_os(path, how, mode)
+    }
+    fn stat_follow_os(&self, path: &str) -> Result<Stat, IoError> {
+        fs::stat_follow(path)
+    }
+    fn link_os(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::link_os(from, to)
+    }
+    fn sync_dir_os(&self, dir: &str) -> Result<(), IoError> {
+        fs::sync_dir_os(dir)
+    }
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        SharedReadMap::map(fd)
+    }
+}
+
+pub fn verify_create_race_suite() -> Result<(), AnyError> {
+    // 0. Preexisting sidecars beside absent /db refuse BEFORE CreateNew (never creating /db),
+    //    while preexisting 0-byte -wal / 0-byte -journal allow legitimate new DB creation.
+    fs::write("/db-shm", &[0])?;
+    assert!(
+        (match 'try_13: {
+            let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        })
+    );
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-shm")?;
+    fs::write("/db-journal", &[1, 2])?;
+    assert!(
+        (match 'try_14: {
+            let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                Ok(v) => v,
+                Err(e) => break 'try_14 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Unsupported),
+        })
+    );
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-journal")?;
+    fs::write("/db-wal", &zero_image(32))?;
+    assert!(
+        (match 'try_15: {
+            let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                Ok(v) => v,
+                Err(e) => break 'try_15 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Corrupt),
+        })
+    );
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-wal")?;
+    // Legitimate new DB + preexisting 0-byte -wal and 0-byte -journal succeeds cleanly!
+    fs::write("/db-wal", &[])?;
+    fs::write("/db-journal", &[])?;
+    assert_eq!(
+        &*write_test_script(
+            "PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES(55); SELECT x FROM t"
+        )?,
+        "wal\n55\n"
+    );
+    fs::remove("/db")?;
+    fs::remove("/db-wal")?;
+    assert!(!fs::exists("/db-journal")?);
+    // 1. Active competing lock holder on newly published /db: W1 fails Busy, NEVER unlinks /db, W2 can commit!
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(1);
+            got
+        };
+        let r1 = match 'try_16: {
+            let _ = match write_test_script(
+                "CREATE TABLE w1_tbl(x INT); INSERT INTO w1_tbl VALUES(111)",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_16 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        let held = {
+            let got = service(&CREATE_RACE_CTRL).take_held();
+            got
+        };
+        if held >= 0 {
+            close_quiet(Fd(held));
+        }
+        assert!(
+            r1 && {
+                let got = service(&CREATE_RACE_CTRL).remove_count();
+                got
+            } == 0
+                && fs::exists("/db")?
+                && !fs::exists("/db-wal")?
+        );
+        assert_eq!(
+            &*write_test_script(
+                "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222); SELECT x FROM w2_tbl"
+            )?,
+            "wal\n222\n"
+        );
+    }
+    fs::remove("/db")?;
+    fs::remove("/db-wal")?;
+    // 2. Finished WAL writer before W1 locks: W1 fails Busy (NOT Corrupt), NEVER unlinks /db, W2 rows intact!
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(2);
+            got
+        };
+        let r2 = match 'try_17: {
+            let _ = match write_test_script(
+                "CREATE TABLE w1_tbl(x INT); INSERT INTO w1_tbl VALUES(111)",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_17 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        assert!(
+            r2 && {
+                let got = service(&CREATE_RACE_CTRL).remove_count();
+                got
+            } == 0
+                && fs::exists("/db")?
+                && fs::exists("/db-wal")?
+        );
+        assert_eq!(&*write_test_script("SELECT x FROM w2_tbl")?, "222\n");
+        assert_eq!(
+            &*write_test_script("INSERT INTO w2_tbl VALUES(333); SELECT sum(x) FROM w2_tbl")?,
+            "555\n"
+        );
+    }
+    fs::remove("/db")?;
+    fs::remove("/db-wal")?;
+    // 3. Finished checkpointed writer (/db = 8192B, no -wal/-shm) before W1 locks: W1 fails Busy, NEVER overwrites Page 1!
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(3);
+            got
+        };
+        let r3 = match 'try_18: {
+            let _ = match write_test_script(
+                "CREATE TABLE w1_tbl(x INT); INSERT INTO w1_tbl VALUES(111)",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_18 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        assert!(
+            r3 && {
+                let got = service(&CREATE_RACE_CTRL).remove_count();
+                got
+            } == 0
+                && fs::read("/db")?.len() == 8192
+        );
+        assert_eq!(
+            &*write_test_script(
+                "SELECT name FROM sqlite_schema WHERE type='table'; SELECT x FROM w2_tbl"
+            )?,
+            "w2_tbl\n222\n"
+        );
+    }
+    fs::remove("/db")?;
+    // 4. Competing atomic rename replacement to a fresh 0-byte inode: W1 catches inode mismatch and fails Busy without creating /db-wal!
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(4);
+            got
+        };
+        let r4 = match 'try_19: {
+            let _ = match write_test_script(
+                "CREATE TABLE w1_tbl(x INT); INSERT INTO w1_tbl VALUES(111)",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_19 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        assert!(
+            r4 && {
+                let got = service(&CREATE_RACE_CTRL).remove_count();
+                got
+            } == 0
+                && fs::read("/db")?.is_empty()
+                && !fs::exists("/db-wal")?
+        );
+    }
+    fs::remove("/db")?;
+    // 5. Competing unlink between CreateNew and lock: W1 fails Busy and creates zero orphan /db-wal!
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(5);
+            got
+        };
+        let r5 = match 'try_20: {
+            let _ = match write_test_script(
+                "CREATE TABLE w1_tbl(x INT); INSERT INTO w1_tbl VALUES(111)",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_20 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        assert!(r5 && !fs::exists("/db")? && !fs::exists("/db-wal")?);
+    }
+    // 6 & 7. Racing 0-byte -wal or -shm appearing after CreateNew fails Busy without writing to /db!
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(6);
+            got
+        };
+        let r6 = match 'try_21: {
+            let _ = match write_test_script("CREATE TABLE w1_tbl(x INT)") {
+                Ok(v) => v,
+                Err(e) => break 'try_21 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        assert!(r6 && fs::read("/db")?.is_empty());
+    }
+    fs::remove("/db")?;
+    fs::remove("/db-wal")?;
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(7);
+            got
+        };
+        let r7 = match 'try_22: {
+            let _ = match write_test_script("CREATE TABLE w1_tbl(x INT)") {
+                Ok(v) => v,
+                Err(e) => break 'try_22 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        assert!(r7 && fs::read("/db")?.is_empty());
+    }
+    fs::remove("/db")?;
+    fs::remove("/db-shm")?;
+    // 7b. Preexisting 0-byte -wal replaced by a fresh 0-byte -wal inode after CreateNew fails Busy without writing to /db!
+    fs::write("/db-wal", &[])?;
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(9);
+            got
+        };
+        let r9 = match 'try_23: {
+            let _ = match write_test_script("CREATE TABLE w1_tbl(x INT)") {
+                Ok(v) => v,
+                Err(e) => break 'try_23 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Busy),
+        };
+        assert!(r9 && fs::read("/db")?.is_empty());
+    }
+    fs::remove("/db")?;
+    fs::remove("/db-wal")?;
+    // 8. Open-existing-empty (0-byte /db from interrupted init) where W2 populates w2_tbl before W1 acquires lock:
+    //    W1 observes post-lock size > 0 in guard_database, loads W2's snapshot, and serializes w1_tbl cleanly on top!
+    fs::write("/db", &[])?;
+    {
+        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+
+        {
+            let got = service(&CREATE_RACE_CTRL).arm(8);
+            got
+        };
+        assert_eq!(
+            &*write_test_script("CREATE TABLE w1_tbl(y INT); INSERT INTO w1_tbl VALUES(111)")?,
+            ""
+        );
+    }
+    assert_eq!(
+        &*write_test_script("SELECT x FROM w2_tbl; SELECT y FROM w1_tbl")?,
+        "777\n111\n"
+    );
+    fs::remove("/db")?;
+    fs::remove("/db-wal")?;
+    Ok(())
+}
+
+#[test]
+fn create_database_guard_database_concurrent_creation_replacement_preexisting_sidecars_and_open_existing_empty_preserve_com()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&CREATE_RACE_CTRL, CreateRaceMem::provide());
+
+        verify_create_race_suite()?;
+    }
+    {
+        let _layer_0 = provide(&DISK, SimDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_1 = provide(&CREATE_RACE_CTRL, CreateRaceMem::provide());
+
+            verify_create_race_suite()
+        }
+    }
+}
+
+#[test]
+fn create_database_systemfs_dev_inode_revalidation_preexisting_sidecars_interrupted_0_byte_init_and_multi_process_concurren()
+-> TestResult {
+    if target_os() as u8 == 0 || target_os() as u8 == 1 {
+        {
+            let (pid, nonce) = fs::temp_seed("b2_bsqlite_cr");
+            let dir = format!("{}/b2_bsqlite_cr_{pid}_{nonce}", env_var("TMPDIR").unwrap());
+            fs::make_dir_all(&dir)?;
+            let result: Result<_, AnyError> = (|| {
+                let out_fd = fs::open(&format!("{}/{}", dir, "out.tsv"), OpenHow::Truncate)?;
+                let out_raw = out_fd.0;
+                let result: Result<_, AnyError> = (|| {
+                    // 1. Host SystemFs populates both non-zero st.dev and st.inode across stat and stat_fd.
+                    let probe_p = format!("{}/{}", dir, "dev_ino.db");
+                    fs::write(&probe_p, &[])?;
+                    let st_p = fs::stat(&probe_p)?;
+                    let p_fd = fs::open(&probe_p, OpenHow::ReadWrite)?;
+                    let st_f = match fs::stat_fd(p_fd) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            close_quiet(p_fd);
+                            return Err(e.into());
+                        }
+                    };
+                    fs::close(p_fd)?;
+                    assert!(
+                        st_p.file_id().is_some_and(|id| id.dev != 0 && id.ino != 0)
+                            && same_regular_file(st_p, st_f)
+                    );
+                    // 2. Interrupted 0-byte initialization recovers cleanly on subsequent read and write.
+                    let _ = execute_script(
+                        &probe_p,
+                        "SELECT count(*) FROM sqlite_schema",
+                        false,
+                        out_raw,
+                    )?;
+                    assert_eq!(fs::read(&probe_p)?.len() as u64, 0);
+                    let _ = execute_script(
+                        &probe_p,
+                        "CREATE TABLE t(x INT); INSERT INTO t VALUES(91)",
+                        false,
+                        out_raw,
+                    )?;
+                    let mut d_rec = Database::open(&probe_p)?;
+                    let rs_rec = match d_rec.query("SELECT x FROM t") {
+                        Ok(v) => v,
+                        Err(e) => {
+                            Database::close(d_rec);
+                            return Err(e.into());
+                        }
+                    };
+                    Database::close(d_rec);
+                    assert!(
+                        rs_rec.rows.len() == 1
+                            && matches!(rs_rec.rows[0].vals[0], OwnedVal::Int(91))
+                    );
+                    // 3. Multi-process race: child PID holds classic POSIX F_WRLCK on a 0-byte DB while bsqlite attempts write:
+                    //    bsqlite fails Busy without unlinking the file!
+                    let mp_db = format!("{}/{}", dir, "mp_race.db");
+                    let rdy_f = format!("{}/{}", dir, "mp_rdy");
+                    let done_f = format!("{}/{}", dir, "mp_done");
+                    let mut py_lock_empty = "import fcntl, os, struct, sys, time\n".to_string();
+                    py_lock_empty.push_str("db, rdy, done = sys.argv[1:4]\n");
+                    py_lock_empty.push_str("linux = sys.platform.startswith('linux')\n");
+                    py_lock_empty.push_str("F_SETLK, F_WRLCK = (6, 1) if linux else (8, 3)\n");
+                    py_lock_empty.push_str("fl = struct.pack('hh4xqqi4x', F_WRLCK, 0, 0x40000000, 512, 0) if linux else struct.pack('qqihh', 0x40000000, 512, 0, F_WRLCK, 0)\n");
+                    py_lock_empty.push_str("pid = os.fork()\n");
+                    py_lock_empty.push_str("if pid == 0:\n");
+                    py_lock_empty.push_str(
+                        "    fd = os.open(db, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o644)\n",
+                    );
+                    py_lock_empty.push_str("    fcntl.fcntl(fd, F_SETLK, fl)\n");
+                    py_lock_empty.push_str("    open(rdy, 'wb').write(b'1')\n");
+                    py_lock_empty.push_str("    for _ in range(3000):\n");
+                    py_lock_empty.push_str("        if os.path.exists(done): break\n");
+                    py_lock_empty.push_str("        time.sleep(0.002)\n");
+                    py_lock_empty.push_str("    os.close(fd)\n");
+                    py_lock_empty.push_str("    os._exit(0)\n");
+                    py_lock_empty.push_str("for _ in range(3000):\n");
+                    py_lock_empty.push_str("    if os.path.exists(rdy): break\n");
+                    py_lock_empty.push_str("    time.sleep(0.002)\n");
+                    let mut cmd_mp = command("/usr/bin/env");
+                    arg(&mut cmd_mp, "python3");
+                    arg(&mut cmd_mp, "-c");
+                    arg(&mut cmd_mp, &py_lock_empty);
+                    arg(&mut cmd_mp, &mp_db);
+                    arg(&mut cmd_mp, &rdy_f);
+                    arg(&mut cmd_mp, &done_f);
+                    let mp_out = run_status(&cmd_mp)?;
+                    assert!(matches!(mp_out.status, Exit::Code(0)));
+                    let w_busy = match 'try_24: {
+                        let _ = match execute_script(
+                            &mp_db,
+                            "CREATE TABLE t(x INT); INSERT INTO t VALUES(1)",
+                            false,
+                            out_raw,
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_24 Err(e),
+                        };
+                        Ok(false)
+                    } {
+                        Ok(v) => v,
+                        Err(e) => matches!(e, Error::Busy),
+                    };
+                    assert!(w_busy && fs::exists(&mp_db)? && !fs::exists(&format!("{mp_db}-wal"))?);
+                    fs::write(&done_f, &[1])?;
+                    Ok(())
+                })();
+                close_quiet(Fd(out_raw));
+                result
+            })();
+            let _ = remove_tree(&dir);
+            result
+        }
+    } else {
+        assert!((target_os() as u8 == 2 || target_os() as u8 == 3));
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdMask {
     Passthrough,
@@ -728,6 +1431,14 @@ pub enum IdMask {
     FdLinksOne,
     HighOnly,
     DifferentHigh,
+}
+
+pub fn high_number(_st: Stat) -> Stat {
+    panic!("128-bit file numbers exist only on Windows")
+}
+
+pub fn changed_high(_st: Stat) -> Stat {
+    panic!("128-bit file numbers exist only on Windows")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -748,10 +1459,1286 @@ pub struct MissingIdState {
     pub main_fd: i32,
 }
 
+pub trait MissingIdCtrl {
+    fn configure(&self, mask: IdMask, race: IdRace);
+    fn mask_path(&self, path: &str, st: Stat) -> Stat;
+    fn mask_fd(&self, raw: i32, st: Stat) -> Stat;
+    fn note_open(&self, path: &str, how: OpenHow, raw: i32) -> IdRace;
+    fn link_shm_on_lock(&self, how: FlockMode) -> bool;
+    fn note_close(&self, raw: i32);
+}
+pub static MISSING_ID_CTRL: Service<dyn MissingIdCtrl> = Service::new();
+
+pub struct MissingIdMem {
+    state: Rc<RefCell<MissingIdState>>,
+}
+impl MissingIdMem {
+    pub fn provide() -> Rc<Self> {
+        let state = Rc::new(RefCell::new(MissingIdState {
+            mask: IdMask::Passthrough,
+            race: IdRace::None,
+            fired: false,
+            main_fd: -1,
+        }));
+        Rc::new(Self { state })
+    }
+}
+impl MissingIdCtrl for MissingIdMem {
+    fn configure(&self, mask: IdMask, race: IdRace) {
+        (|s: &mut MissingIdState| -> () {
+            s.mask = mask;
+            s.race = race;
+            s.fired = false;
+            s.main_fd = -1;
+        })(&mut *self.state.borrow_mut());
+    }
+    fn mask_path(&self, path: &str, st: Stat) -> Stat {
+        (|s: &mut MissingIdState| -> Stat {
+            let is_main = path == "/db";
+            let is_sidecar = path == "/db-wal" || path == "/db-shm" || path == "/db-journal";
+            if !is_main && !is_sidecar {
+                return st;
+            }
+            match s.mask {
+                IdMask::Passthrough
+                | IdMask::StatFdZeroOnly
+                | IdMask::FdLinksZero
+                | IdMask::FdLinksOne => st,
+                IdMask::NameLinksZero => st.with_nlink(0),
+                IdMask::HighOnly => high_number(st),
+                IdMask::DifferentHigh => changed_high(st),
+                IdMask::AllZero(dev) => st.with_inode(0).with_dev(dev),
+                IdMask::StatZeroOnly => st.with_inode(0),
+                IdMask::SidecarsZero(dev) => {
+                    if is_sidecar {
+                        st.with_inode(0).with_dev(dev)
+                    } else {
+                        st
+                    }
+                }
+            }
+        })(&mut *self.state.borrow_mut())
+    }
+    fn mask_fd(&self, raw: i32, st: Stat) -> Stat {
+        (|s: &mut MissingIdState| -> Stat {
+            let is_main = raw >= 0 && raw == s.main_fd;
+            match s.mask {
+                IdMask::Passthrough
+                | IdMask::StatZeroOnly
+                | IdMask::DifferentHigh
+                | IdMask::NameLinksZero => st,
+                IdMask::FdLinksZero | IdMask::FdLinksOne => {
+                    st.with_nlink(if matches!(s.mask, IdMask::FdLinksZero) {
+                        0
+                    } else {
+                        1
+                    })
+                }
+                IdMask::HighOnly => high_number(st),
+                IdMask::AllZero(dev) => st.with_inode(0).with_dev(dev),
+                IdMask::StatFdZeroOnly => st.with_inode(0),
+                IdMask::SidecarsZero(dev) => {
+                    if !is_main {
+                        st.with_inode(0).with_dev(dev)
+                    } else {
+                        st
+                    }
+                }
+            }
+        })(&mut *self.state.borrow_mut())
+    }
+    fn note_open(&self, path: &str, how: OpenHow, raw: i32) -> IdRace {
+        (|s: &mut MissingIdState| -> IdRace {
+            if path == "/db" {
+                s.main_fd = raw;
+            }
+            if !s.fired {
+                if matches!(s.race, IdRace::ReplaceDbOnOpen) && path == "/db" {
+                    s.fired = true;
+                    return IdRace::ReplaceDbOnOpen;
+                }
+                if matches!(s.race, IdRace::ReplaceWalOnOpen)
+                    && (path == "/db" && how == OpenHow::CreateNew || path == "/db-wal")
+                {
+                    s.fired = true;
+                    return IdRace::ReplaceWalOnOpen;
+                }
+                if matches!(s.race, IdRace::LinkSidecarOnOpen)
+                    && matches!(how, OpenHow::ReadWrite)
+                    && (path == "/db-wal" || path == "/db-shm" || path == "/db-journal")
+                {
+                    s.fired = true;
+                    return IdRace::LinkSidecarOnOpen;
+                }
+            }
+            IdRace::None
+        })(&mut *self.state.borrow_mut())
+    }
+    fn note_close(&self, raw: i32) {
+        (|s: &mut MissingIdState| {
+            if s.main_fd == raw {
+                s.main_fd = -1;
+            }
+        })(&mut *self.state.borrow_mut());
+    }
+    fn link_shm_on_lock(&self, how: FlockMode) -> bool {
+        (|s: &mut MissingIdState| -> bool {
+            if !s.fired
+                && let FlockMode::RangeExclusive { start, len } = how
+            {
+                if (matches!(s.race, IdRace::LinkShmOnMainExclusive)
+                    && start == GUARD_LOCK_START
+                    && len == GUARD_LOCK_LEN)
+                    || (matches!(s.race, IdRace::LinkShmOnMarkExclusive)
+                        && start == GUARD_WAL_READ_LOCK + 1
+                        && len == 1)
+                {
+                    s.fired = true;
+                    return true;
+                }
+            }
+            false
+        })(&mut *self.state.borrow_mut())
+    }
+}
+
+pub struct MissingIdFs {}
+impl MissingIdFs {
+    pub fn provide() -> Rc<Self> {
+        Rc::new(Self {})
+    }
+}
+impl FsLayer for MissingIdFs {
+    fn native(&self) -> bool {
+        false
+    }
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        fs::read(path)
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write(path, bytes)
+    }
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        let st = fs::stat(path)?;
+        Ok({
+            let got = service(&MISSING_ID_CTRL).mask_path(path, st);
+            got
+        })
+    }
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        let st = fs::stat_fd(fd)?;
+        Ok({
+            let got = service(&MISSING_ID_CTRL).mask_fd(fd.0, st);
+            got
+        })
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::rename(from, to)
+    }
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        fs::exists(path)
+    }
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        fs::make_dir_all(path)
+    }
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        let fd = fs::open(path, how)?;
+        let raw = fd.0;
+        let result: Result<_, IoError> = (|| {
+            match {
+                let got = service(&MISSING_ID_CTRL).note_open(path, how, raw);
+                got
+            } {
+                IdRace::None | IdRace::LinkShmOnMainExclusive | IdRace::LinkShmOnMarkExclusive => {}
+                IdRace::ReplaceDbOnOpen => {
+                    fs::rename("/stage.db", "/db")?;
+                }
+                IdRace::ReplaceWalOnOpen => {
+                    fs::rename("/stage-wal", "/db-wal")?;
+                }
+                IdRace::LinkSidecarOnOpen => {
+                    fs::link_os(path, "/outside")?;
+                }
+            }
+            Ok(Fd(raw))
+        })();
+        if result.is_err() {
+            {
+                {
+                    let got = service(&MISSING_ID_CTRL).note_close(raw);
+                    got
+                };
+                close_quiet(Fd(raw));
+            }
+        }
+        result
+    }
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write_all(fd, bytes)
+    }
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        fs::sync(fd, how)
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        if {
+            let got = service(&MISSING_ID_CTRL).link_shm_on_lock(how);
+            got
+        } {
+            fs::link_os("/db-shm", "/outside")?;
+        }
+        fs::lock(fd, how)
+    }
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        fs::read_at(fd, at, len, into)
+    }
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        fs::write_at(fd, at, bytes)
+    }
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        fs::truncate(fd, len)
+    }
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        fs::temp_seed(leaf)
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        let raw = fd.0;
+        {
+            let got = service(&MISSING_ID_CTRL).note_close(raw);
+            got
+        };
+        fs::close(Fd(raw))
+    }
+    fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        fs::open_mode_os(path, how, mode)
+    }
+    fn stat_follow_os(&self, path: &str) -> Result<Stat, IoError> {
+        let st = fs::stat_follow(path)?;
+        Ok({
+            let got = service(&MISSING_ID_CTRL).mask_path(path, st);
+            got
+        })
+    }
+    fn link_os(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::link_os(from, to)
+    }
+    fn sync_dir_os(&self, dir: &str) -> Result<(), IoError> {
+        fs::sync_dir_os(dir)
+    }
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        SharedReadMap::map(fd)
+    }
+}
+
+#[test]
+fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollback_refresh()
+-> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        let tmp = TempDir::with_prefix("bsq-sidecar-links")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let path = format!("{dir}/db");
+        let outside = format!("{dir}/outside");
+        let wal = format!("{path}-wal");
+        let shm = format!("{path}-shm");
+        let mut before = zero_image(66_009);
+        before[4] = 91;
+        fs::write(&path, &test_bytes(&FIXTURE_WAL_DB))?;
+        fs::write(&wal, &test_bytes(&FIXTURE_WAL))?;
+        fs::write(&outside, &before)?;
+        fs::link_os(&outside, &shm)?;
+        assert!(
+            (match 'try_25: {
+                let db = match Database::open(&path) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_25 Err(e),
+                };
+                Database::close(db);
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+        assert!(fs::read(&outside)? == before);
+        assert_eq!(fs::stat(&shm)?.nlink, 2);
+        fs::remove(&shm)?;
+        // A second opener cannot join or write marks in a linked live index.
+        {
+            let owner = Database::open(&path)?;
+            let mut owner_scope = Scoped::new(owner, Database::close);
+            let owner = &mut *owner_scope;
+            let live_alias = format!("{dir}/live-alias");
+            fs::link_os(&shm, &live_alias)?;
+            let index = fs::read(&live_alias)?;
+            assert!(
+                (match 'try_26: {
+                    let db = match Database::open(&path) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_26 Err(e),
+                    };
+                    Database::close(db);
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+            assert!(fs::read(&live_alias)? == index);
+            fs::remove(&live_alias)?;
+        }
+        // A main-file alias and a read-only WAL alias remain valid inputs.
+        let alias = format!("{dir}/alias");
+        fs::link_os(&path, &alias)?;
+        fs::link_os(&wal, &format!("{alias}-wal"))?;
+        {
+            let db = Database::open(&alias)?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            assert_eq!(connection_int(db, "SELECT count(*) FROM w")?, 4);
+        }
+        assert!(
+            (match 'try_27: {
+                let db = match Database::open_rw(&path) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_27 Err(e),
+                };
+                Database::close(db);
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+        assert!(fs::read(&wal)? == test_bytes(&FIXTURE_WAL));
+        fs::remove(&format!("{alias}-wal"))?;
+        {
+            let db = Database::open_rw(&path)?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            assert_eq!(connection_int(db, "SELECT count(*) FROM w")?, 4);
+        }
+        let rollback = format!("{dir}/rollback");
+        let journal = format!("{rollback}-journal");
+        let empty = format!("{dir}/empty");
+        let parked = Database::open_rw(&rollback)?;
+        let mut parked_scope = Scoped::new(parked, Database::close);
+        let parked = &mut *parked_scope;
+        let _ = parked.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(7)")?;
+        fs::write(&empty, &[])?;
+        fs::link_os(&empty, &journal)?;
+        {
+            let db = Database::open(&rollback)?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            assert_eq!(connection_int(db, "SELECT x FROM t")?, 7);
+        }
+        assert!(
+            (match 'try_28: {
+                let db = match Database::open_rw(&rollback) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_28 Err(e),
+                };
+                Database::close(db);
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+        assert!(matches!(parked.exec("UPDATE t SET x=8"), Err(Error::Io)));
+        assert!(fs::read(&empty)?.is_empty() && fs::stat(&journal)?.nlink == 2);
+        fs::remove(&journal)?;
+        assert_eq!(connection_int(parked, "SELECT x FROM t")?, 7);
+        // Refreshing a parked rollback connection must check a newly visible index.
+        {
+            let peer = Database::open_rw(&rollback)?;
+            let mut peer_scope = Scoped::new(peer, Database::close);
+            let peer = &mut *peer_scope;
+            let _ = peer.exec("PRAGMA journal_mode=WAL; INSERT INTO t VALUES(8)")?;
+        }
+        if fs::exists(&format!("{rollback}-shm"))? {
+            fs::remove(&format!("{rollback}-shm"))?;
+        }
+        fs::link_os(&outside, &format!("{rollback}-shm"))?;
+        assert!(matches!(
+            parked.query("SELECT count(*) FROM t"),
+            Err(Error::Io)
+        ));
+        assert!(fs::read(&outside)? == before);
+        fs::remove(&format!("{rollback}-shm"))?;
+        // The same refusal applies if the aliased index appears on a lock retry.
+        fs::write(&format!("{rollback}-shm"), &zero_image(GUARD_SHM_REGION))?;
+        parked.set_busy_timeout(Duration {
+            ns: 200 * 1_000_000,
+        });
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, false, false, 1);
+                got
+            };
+            {
+                let arg_0 = &format!("{rollback}-shm");
+                let got = service(&PL_FS_CTRL).set_shm_swap(arg_0, &outside);
+                got
+            };
+            assert!(matches!(
+                parked.query("SELECT count(*) FROM t"),
+                Err(Error::Io)
+            ));
+            assert_eq!(
+                {
+                    let got = service(&PL_FS_CTRL).recover_hits();
+                    got
+                },
+                1
+            );
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            }
+        }
+        assert!(fs::read(&outside)? == before);
+        fs::remove(&format!("{rollback}-shm"))?;
+        assert_eq!(connection_int(parked, "SELECT count(*) FROM t")?, 2);
+        let lazy = format!("{dir}/lazy");
+        wr_seed_wal_without_sidecars(&lazy)?;
+        let db = Database::open_rw(&lazy)?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        fs::link_os(&empty, &format!("{lazy}-wal"))?;
+        assert!(matches!(
+            db.exec("INSERT INTO t VALUES(11)"),
+            Err(Error::Io)
+        ));
+        assert!(fs::read(&empty)?.is_empty() && fs::stat(&format!("{lazy}-wal"))?.nlink == 2);
+        fs::remove(&format!("{lazy}-wal"))?;
+        let _ = db.exec("INSERT INTO t VALUES(11)")?;
+        assert_eq!(connection_int(db, "SELECT x FROM t")?, 11);
+        for &suffix in ["-journal", "-wal"].iter() {
+            let missing = format!("{dir}/missing");
+            fs::link_os(&empty, &format!("{missing}{suffix}"))?;
+            assert!(
+                (match 'try_29: {
+                    let new = match Database::open_rw(&missing) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_29 Err(e),
+                    };
+                    Database::close(new);
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+            assert!(!fs::exists(&missing)? && fs::read(&empty)?.is_empty());
+            fs::remove(&format!("{missing}{suffix}"))?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_including_creation()
+-> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&MISSING_ID_CTRL, MissingIdMem::provide());
+
+        let _ = write_test_script("CREATE TABLE t(x INT); INSERT INTO t VALUES(7)")?;
+        fs::write("/db-journal", &[])?;
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            for &mask in [IdMask::NameLinksZero, IdMask::FdLinksZero].iter() {
+                {
+                    let got = service(&MISSING_ID_CTRL).configure(mask, IdRace::None);
+                    got
+                };
+                {
+                    let db = Database::open("/db")?;
+                    let mut db_scope = Scoped::new(db, Database::close);
+                    let db = &mut *db_scope;
+                    assert_eq!(connection_int(db, "SELECT x FROM t")?, 7);
+                }
+                assert!(
+                    (match 'try_30: {
+                        let db = match Database::open_rw("/db") {
+                            Ok(v) => v,
+                            Err(e) => break 'try_30 Err(e),
+                        };
+                        Database::close(db);
+                        Ok(false)
+                    } {
+                        Ok(v) => v,
+                        Err(e) => matches!(e, Error::Io),
+                    })
+                );
+            }
+        }
+        assert!(fs::read("/db-journal")?.is_empty());
+        fs::remove("/db-journal")?;
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let got = service(&MISSING_ID_CTRL)
+                    .configure(IdMask::FdLinksOne, IdRace::LinkSidecarOnOpen);
+                got
+            };
+            let db = Database::open_rw("/db")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            assert!(matches!(db.exec("UPDATE t SET x=8"), Err(Error::Io)));
+        }
+        assert!(fs::read("/outside")?.is_empty() && fs::stat("/db-journal")?.nlink == 2);
+        fs::remove("/outside")?;
+        fs::remove("/db-journal")?;
+        assert_eq!(&*write_test_script("SELECT x FROM t")?, "7\n");
+        fs::remove("/db")?;
+        let _ = uj_hot_fixture()?;
+        let journal = fs::read("/db-journal")?;
+        let damaged = fs::read("/db")?;
+        fs::link_os("/db-journal", "/outside")?;
+        {
+            let p = Pager::open("/db")?;
+            let mut p_scope = Scoped::new(p, Pager::close);
+            let p = &mut *p_scope;
+            assert!(
+                matches!(p.snap.base, Base::Recovered(_)) && lp_is(p, 2, 0, b"\x00\x00\x00\x02")?
+            );
+        }
+        assert!(
+            (match 'try_31: {
+                let p = match lp_open("/db", "/", 4) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_31 Err(e),
+                };
+                Pager::close(p);
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+        assert!(fs::read("/outside")? == journal && fs::read("/db")? == damaged);
+        fs::remove("/outside")?;
+        fs::remove("/db-journal")?;
+        fs::remove("/db")?;
+        fs::write("/db", &test_bytes(&FIXTURE_WAL_DB))?;
+        fs::write("/db-wal", &test_bytes(&FIXTURE_WAL))?;
+        {
+            let owner = Database::open("/db")?;
+            let mut owner_scope = Scoped::new(owner, Database::close);
+            let owner = &mut *owner_scope;
+            sg_prepare_stale_mark(&mut owner.session.pager, false)?;
+            let index = fs::read("/db-shm")?;
+            {
+                let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+                {
+                    let got = service(&MISSING_ID_CTRL)
+                        .configure(IdMask::FdLinksOne, IdRace::LinkShmOnMarkExclusive);
+                    got
+                };
+                assert!(
+                    (match 'try_32: {
+                        let db = match Database::open("/db") {
+                            Ok(v) => v,
+                            Err(e) => break 'try_32 Err(e),
+                        };
+                        Database::close(db);
+                        Ok(false)
+                    } {
+                        Ok(v) => v,
+                        Err(e) => matches!(e, Error::Io),
+                    })
+                );
+            }
+            assert!(fs::read("/outside")? == index && fs::stat("/db-shm")?.nlink == 2);
+            fs::remove("/outside")?;
+        }
+        fs::remove("/db-wal")?;
+        fs::remove("/db")?;
+        wr_seed_wal_without_sidecars("/db")?;
+        let mut index = zero_image(66_009);
+        index[7] = 42;
+        fs::write("/db-shm", &index)?;
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let got = service(&MISSING_ID_CTRL)
+                    .configure(IdMask::FdLinksOne, IdRace::LinkSidecarOnOpen);
+                got
+            };
+            assert!(
+                (match 'try_33: {
+                    let db = match Database::open("/db") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_33 Err(e),
+                    };
+                    Database::close(db);
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+        }
+        assert!(fs::read("/outside")? == index && fs::stat("/db-shm")?.nlink == 2);
+        fs::remove("/outside")?;
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let got = service(&MISSING_ID_CTRL)
+                    .configure(IdMask::FdLinksOne, IdRace::LinkShmOnMainExclusive);
+                got
+            };
+            assert!(
+                (match 'try_34: {
+                    let db = match Database::open("/db") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_34 Err(e),
+                    };
+                    Database::close(db);
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+        }
+        assert!(fs::read("/outside")? == index && fs::stat("/db-shm")?.nlink == 2);
+        fs::remove("/outside")?;
+        fs::remove("/db-shm")?;
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let got = service(&MISSING_ID_CTRL)
+                    .configure(IdMask::FdLinksOne, IdRace::LinkSidecarOnOpen);
+                got
+            };
+            assert!(
+                (match 'try_35: {
+                    let db = match Database::open("/db") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_35 Err(e),
+                    };
+                    Database::close(db);
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+        }
+        assert!(fs::read("/outside")?.is_empty() && fs::stat("/db-shm")?.nlink == 2);
+        fs::remove("/outside")?;
+        fs::remove("/db-shm")?;
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let got = service(&MISSING_ID_CTRL).configure(IdMask::Passthrough, IdRace::None);
+                got
+            };
+            let db = Database::open_rw("/db")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            {
+                let got = service(&MISSING_ID_CTRL)
+                    .configure(IdMask::FdLinksOne, IdRace::LinkSidecarOnOpen);
+                got
+            };
+            assert!(matches!(db.exec("INSERT INTO t VALUES(9)"), Err(Error::Io)));
+        }
+        assert!(fs::read("/outside")?.is_empty() && fs::stat("/db-wal")?.nlink == 2);
+        Ok(())
+    }
+}
+
+pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
+    // 1. Valid MemFs/SimFs control (`dev == 0`, `inode != 0`): normal creation, WAL append,
+    //    preexisting 0-byte sidecars, checkpoint, and real-inode competing replacement (`Busy`) all work.
+    fs::write("/db-wal", &[])?;
+    fs::write("/db-journal", &[])?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let got = service(&MISSING_ID_CTRL).configure(IdMask::Passthrough, IdRace::None);
+            got
+        };
+        assert_eq!(
+            &*write_test_script(
+                "PRAGMA journal_mode=WAL; CREATE TABLE ctrl_t(x INT); INSERT INTO ctrl_t VALUES(42); SELECT x FROM ctrl_t"
+            )?,
+            "wal\n42\n"
+        );
+        let st_ctrl = fs::stat("/db")?;
+        assert!(
+            // Blood checks for device 0 here. MemFs files live on a real device in this port.
+            st_ctrl.file_id().is_some_and(|id| id.ino != 0) && has_file_identity(st_ctrl)
+        );
+        assert_eq!(
+            &*write_test_script("PRAGMA wal_checkpoint(TRUNCATE); SELECT x FROM ctrl_t")?,
+            "0\t0\t0\n42\n"
+        );
+    }
+    fs::remove("/db-wal")?;
+    assert!(!fs::exists("/db-journal")?);
+    fs::rename("/db", "/stage.db")?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let got =
+                service(&MISSING_ID_CTRL).configure(IdMask::Passthrough, IdRace::ReplaceDbOnOpen);
+            got
+        };
+        assert!(
+            (match 'try_36: {
+                let _ = match write_test_script(
+                    "CREATE TABLE w1_tbl(x INT); INSERT INTO w1_tbl VALUES(1)",
+                ) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_36 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Busy),
+            })
+        );
+    }
+    assert!(!fs::exists("/db-wal")? && write_test_script("SELECT x FROM ctrl_t")? == "42\n");
+    fs::remove("/db")?;
+    // 2. Competing replacement during `create_database` under missing file IDs (`inode == 0`, both `dev == 0` and `dev == 77`,
+    //    plus asymmetric `StatZeroOnly` and `StatFdZeroOnly`): fails closed (`Error.Io`), creates zero `/db-wal`,
+    //    and leaves W2's replacement `/db` (`w2_tbl = 222`) completely untouched.
+    for &mask in [
+        IdMask::AllZero(0),
+        IdMask::AllZero(77),
+        IdMask::StatZeroOnly,
+        IdMask::StatFdZeroOnly,
+    ]
+    .iter()
+    {
+        assert_eq!(
+            &*write_test_script(
+                "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222); PRAGMA wal_checkpoint(TRUNCATE)"
+            )?,
+            "wal\n0\t0\t0\n"
+        );
+        fs::remove("/db-wal")?;
+        fs::rename("/db", "/stage.db")?;
+        let failed_io = {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let got = service(&MISSING_ID_CTRL).configure(mask, IdRace::ReplaceDbOnOpen);
+                got
+            };
+            match 'try_37: {
+                let _ = match write_test_script(
+                    "CREATE TABLE w1_tbl(x INT); INSERT INTO w1_tbl VALUES(111)",
+                ) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_37 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            }
+        };
+        assert!(failed_io && !fs::exists("/db-wal")? && fs::read("/db")?.len() == 8192);
+        assert_eq!(
+            &*write_test_script(
+                "SELECT name FROM sqlite_schema WHERE type='table'; SELECT x FROM w2_tbl"
+            )?,
+            "w2_tbl\n222\n"
+        );
+        // 3. Existing `/db` open & write (`Pager.open`, `read_batch` SELECT/PRAGMA, `guard_database`) also fail closed (`Error.Io`)
+        //    under missing file IDs without mutating `/db`.
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let got = service(&MISSING_ID_CTRL).configure(mask, IdRace::None);
+                got
+            };
+            assert!(
+                (match 'try_38: {
+                    let _ = match write_test_script("SELECT x FROM w2_tbl") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_38 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+            assert!(
+                (match 'try_39: {
+                    let _ = match write_test_script("PRAGMA journal_mode") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_39 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+            assert!(
+                (match 'try_40: {
+                    let _ = match write_test_script("INSERT INTO w2_tbl VALUES(999)") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_40 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+        }
+        assert!(!fs::exists("/db-wal")? && write_test_script("SELECT x FROM w2_tbl")? == "222\n");
+        fs::remove("/db")?;
+    }
+    // 4. Sidecar coverage (`SidecarsZero`: main `/db` has real `inode != 0`, sidecars `/db-*` return `inode == 0`):
+    // 4a. Absent `/db` + preexisting sidecars fail closed BEFORE `CreateNew` (never creating `/db`):
+    fs::write("/db-shm", &[0])?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_41: {
+                let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_41 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Busy),
+            })
+        );
+        assert!(
+            (match 'try_42: {
+                let _ = match write_test_script("PRAGMA journal_mode") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_42 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Busy),
+            })
+        );
+    }
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-shm")?;
+    fs::write("/db-journal", &[1])?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_43: {
+                let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_43 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Unsupported),
+            })
+        );
+    }
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-journal")?;
+    fs::write("/db-wal", &zero_image(32))?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_44: {
+                let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_44 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Corrupt),
+            })
+        );
+    }
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-wal")?;
+    // Preexisting 0-byte `-journal` or 0-byte `-wal` with `inode == 0` cannot be pinned across CreateNew -> fails `Io` before creating `/db`.
+    fs::write("/db-journal", &[])?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_45: {
+                let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_45 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+        assert!(
+            (match 'try_46: {
+                let _ = match write_test_script("PRAGMA journal_mode") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_46 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+    }
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-journal")?;
+    fs::write("/db-wal", &[])?;
+    fs::write("/stage-wal", &[])?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::ReplaceWalOnOpen);
+            got
+        };
+        assert!(
+            (match 'try_47: {
+                let _ = match write_test_script("CREATE TABLE t(x INT)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_47 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+    }
+    assert!(!fs::exists("/db")?);
+    fs::remove("/db-wal")?;
+    fs::remove("/stage-wal")?;
+    // 4b. Newly created `/db-wal` in `open_log` when `/db` has real `inode != 0` and `/db-wal` returns `inode == 0`:
+    //     `verify_locked_path("/db-wal", fd)` fails `Error.Io` before writing any WAL frames.
+    assert_eq!(&*write_test_script("PRAGMA journal_mode=WAL")?, "wal\n");
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_48: {
+                let _ = match write_test_script("CREATE TABLE t(x INT); INSERT INTO t VALUES(1)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_48 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+    }
+    assert_eq!(fs::read("/db-wal")?.len() as u64, 0);
+    // The index name was created before its identity could be verified; missing
+    // identity fails closed and never authorizes unlinking the SHM.
+    assert!(fs::exists("/db-shm")?);
+    fs::remove("/db-shm")?;
+    fs::remove("/db-wal")?;
+    fs::remove("/db")?;
+    // 4c. Existing committed WAL `/db` + sidecars (`-shm`, `-journal`, and `0` / `16` / `>=32`-byte `-wal`) under `SidecarsZero`:
+    assert_eq!(
+        &*write_test_script(
+            "PRAGMA journal_mode=WAL; CREATE TABLE base_t(x INT); INSERT INTO base_t VALUES(500)"
+        )?,
+        "wal\n"
+    );
+    let saved_wal = fs::read("/db-wal")?;
+    assert!(saved_wal.len() as u64 >= WAL_HEADER_LEN);
+    // Live/committed `>= 32B` `-wal` with `inode == 0` (+ competing replacement) fails `Error.Io` on read and write without corrupting `/db` or `/db-wal`.
+    fs::write("/stage-wal", &saved_wal)?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::ReplaceWalOnOpen);
+            got
+        };
+        assert!(
+            (match 'try_49: {
+                let _ = match write_test_script("SELECT x FROM base_t") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_49 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+    }
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_50: {
+                let _ = match write_test_script("INSERT INTO base_t VALUES(501)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_50 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+    }
+    assert_eq!(&*write_test_script("SELECT x FROM base_t")?, "500\n");
+    // Checkpoint `/db` so main file holds `500`, then test `0`-byte `-wal`, `16`-byte `-wal`, `0`-byte `-journal`, and `-shm` under `SidecarsZero`.
+    assert_eq!(
+        &*write_test_script("PRAGMA wal_checkpoint(TRUNCATE)")?,
+        "0\t0\t0\n"
+    );
+    for wal_stub in [zero_image(0), zero_image(16)].iter() {
+        fs::write("/db-wal", wal_stub)?;
+        {
+            let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+            {
+                let arg_0 = IdMask::SidecarsZero(77);
+                let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+                got
+            };
+            assert!(
+                (match 'try_51: {
+                    let _ = match write_test_script("SELECT x FROM base_t") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_51 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+            assert!(
+                (match 'try_52: {
+                    let _ = match write_test_script("INSERT INTO base_t VALUES(502)") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_52 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e, Error::Io),
+                })
+            );
+        }
+    }
+    fs::remove("/db-wal")?;
+    fs::write("/db-journal", &[])?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_53: {
+                let _ = match write_test_script("SELECT x FROM base_t") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_53 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+        assert!(
+            (match 'try_54: {
+                let _ = match write_test_script("INSERT INTO base_t VALUES(502)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_54 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+    }
+    fs::remove("/db-journal")?;
+    fs::write("/db-shm", &zero_image(128))?;
+    {
+        let _layer_0 = provide(&FS, MissingIdFs::provide());
+
+        {
+            let arg_0 = IdMask::SidecarsZero(77);
+            let got = service(&MISSING_ID_CTRL).configure(arg_0, IdRace::None);
+            got
+        };
+        assert!(
+            (match 'try_55: {
+                let _ = match write_test_script("SELECT x FROM base_t") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_55 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+        assert!(
+            (match 'try_56: {
+                let _ = match write_test_script("INSERT INTO base_t VALUES(502)") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_56 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            })
+        );
+    }
+    fs::remove("/db-shm")?;
+    assert_eq!(&*write_test_script("SELECT x FROM base_t")?, "500\n");
+    fs::remove("/db")?;
+    Ok(())
+}
+
+#[test]
+fn nb1_missing_inode_0_identity_fails_closed_across_create_open_replacement_and_sidecars_while_preserving_memfs_simfs_dev_0()
+-> TestResult {
+    // Unknown inode=0 never matches even when kind and dev match.
+    assert!(!same_regular_file(
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 0, 0)),
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 0, 0))
+    ));
+    assert!(!same_regular_file(
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(77, 0, 0)),
+        Stat::new(FileKind::File, 8192, 1, 0o644, file_number(77, 0, 0))
+    ));
+    assert!(!same_regular_file(
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(77, 42, 0)),
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(77, 0, 0))
+    ));
+    // Legitimate MemFs/SimFs (`dev == 0`, `inode != 0`) and host `SystemFs` (`dev != 0`, `inode != 0`) match iff regular file + `(dev, inode)` match.
+    assert!(same_regular_file(
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 42, 0)),
+        Stat::new(FileKind::File, 4096, 1, 0o644, file_number(0, 42, 0))
+    ));
+    assert!(!same_regular_file(
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 42, 0)),
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 43, 0))
+    ));
+    assert!(same_regular_file(
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0)),
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0))
+    ));
+    assert!(!same_regular_file(
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0)),
+        Stat::new(FileKind::File, 0, 1, 0o644, file_number(6, 42, 0))
+    ));
+    assert!(!same_regular_file(
+        Stat::new(FileKind::Dir, 0, 1, 0o644, file_number(5, 42, 0)),
+        Stat::new(FileKind::Dir, 0, 1, 0o644, file_number(5, 42, 0))
+    ));
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&MISSING_ID_CTRL, MissingIdMem::provide());
+
+        verify_missing_identity_suite()?;
+    }
+    {
+        let _layer_0 = provide(&DISK, SimDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_1 = provide(&MISSING_ID_CTRL, MissingIdMem::provide());
+
+            verify_missing_identity_suite()
+        }
+    }
+}
+
 #[test]
 fn local_pragmas_empty_pages_setting_rollback_and_all_checkpoint_modes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &[])?;
         assert_eq!(
             &*write_test_script(
@@ -799,6 +2786,7 @@ fn local_pragmas_empty_pages_setting_rollback_and_all_checkpoint_modes() -> Test
 fn ignored_composite_collisions_preserve_every_row_and_issue_no_commit_or_header() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE w(a INT, b TEXT, c INT UNIQUE, PRIMARY KEY(a,a DESC,b COLLATE NOCASE,b COLLATE RTRIM)) WITHOUT ROWID; INSERT INTO w VALUES (1,'x',11),(2,'y',22)",
         )?;
@@ -827,6 +2815,7 @@ fn ignored_composite_collisions_preserve_every_row_and_issue_no_commit_or_header
 fn transaction_sparse_integer_indexes_keep_duplicate_rowids_in_order_across_edits() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER); CREATE INDEX ix ON t(k DESC); BEGIN; INSERT INTO t VALUES ".to_string();
         for i in 0..129u64 {
             if i != 0 {
@@ -861,6 +2850,7 @@ fn transaction_sparse_integer_indexes_keep_duplicate_rowids_in_order_across_edit
 fn transaction_equality_probes_exclude_nulls_and_keep_signed_extremes_distinct() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX ix ON t(k); INSERT INTO t VALUES(1,NULL),(2,9223372036854775807),(3,-9223372036854775808),(4,9223372036854775807),(5,NULL)",
         )?;
@@ -880,6 +2870,7 @@ fn transaction_equality_probes_exclude_nulls_and_keep_signed_extremes_distinct()
 fn transaction_wide_integer_indexes_fall_back_before_packing_rank_and_row_position() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Enough rows to take the sparse-integer path and cross index pages.
         // No NULL on the first pass: the full signed span must reject packing.
         let mut sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX ix ON t(k DESC); INSERT INTO t VALUES (1,9223372036854775807),(2,-9223372036854775808)".to_string();
@@ -920,6 +2911,7 @@ fn transaction_one_inline_update_commits_just_its_leaf_which_carries_the_commit_
 {
     {
         let _fs = MemRoot::new();
+
         let mut sql = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v TEXT CHECK(v!='bad')); CREATE INDEX ix ON t(k,id); INSERT INTO t VALUES (1,1,'one')".to_string();
         for i in 2..501u64 {
             sql.push_str(&format!(",({i},{i},'old')"));
@@ -981,6 +2973,7 @@ fn transaction_growing_records_other_edits_and_restored_savepoints_rebuild_consi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, v INT); CREATE INDEX ix ON t(a, b DESC); INSERT INTO t VALUES (1,2,3,127),(2,2,4,42); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -1027,6 +3020,7 @@ fn transaction_the_first_create_table_formats_an_empty_stock_512_byte_database_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &unformatted_512())?;
         // A rolled-back CREATE leaves the file unformatted, as stock does.
         assert_eq!(
@@ -1074,6 +3068,7 @@ fn transaction_pragma_journal_mode_wal_keeps_synchronous_at_2_until_the_first_pa
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Apple's SQLite adopts synchronous=1 for WAL when it next reads
         // page 1; other builds stay at 2.
         let wal = if cfg!(target_os = "macos") { "1" } else { "2" };
@@ -1134,6 +3129,7 @@ fn transaction_failed_create_unique_index_rolls_back_its_schema_row_in_begin_and
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
         let s = write_session("/db", "/")?;
         let mut s_scope = Scoped::new(s, close_session);
@@ -1199,6 +3195,7 @@ fn transaction_shallow_1000x_savepoint_rollback_keeps_catalog_layout_and_trigger
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); CREATE TABLE log(x INT); CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO log VALUES(new.v); END",
         )?;
@@ -1252,6 +3249,7 @@ fn transaction_deep_savepoint_index_duplicates_case_folding_statement_marks_and_
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE t(id INTEGER PRIMARY KEY, v INT)")?;
         let s = write_session("/db", "/")?;
         let mut s_scope = Scoped::new(s, close_session);
@@ -1358,6 +3356,7 @@ fn transaction_savepoint_rollback_across_ddl_invalidates_catalog_layout_and_trig
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1511,6 +3510,7 @@ fn transaction_savepoint_rollback_across_ddl_invalidates_catalog_layout_and_trig
 fn transaction_read_only_savepoints_preserve_cap_duplicates_and_index_cleanup() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE t(x INT); INSERT INTO t VALUES(42)")?;
         let s = read_session(acquire("/db", Access::Reader, "")?)?;
         let mut s_scope = Scoped::new(s, close_session);
@@ -1705,6 +3705,7 @@ fn transaction_parse_control_fast_path_matches_full_lexer_on_edge_cases_and_erro
     // End-to-end quoted/bracketed/commented savepoints via execute_script.
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(x INT); BEGIN; SAVEPOINT \"My\"\"Sp\"; INSERT INTO t VALUES(1); SAVEPOINT [My\"Sp]; INSERT INTO t VALUES(2); ROLLBACK /* ok */ TO `my\"sp`; RELEASE [MY\"SP]; SELECT count(*), sum(x) FROM t; COMMIT";
         assert_eq!(&*write_test_script(sql)?, "1\t1\n");
         Ok(())

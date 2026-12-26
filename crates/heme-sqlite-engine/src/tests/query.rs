@@ -4,6 +4,7 @@ use super::*;
 fn rebinding_a_point_query_keeps_owned_rows_and_misses_on_the_same_snapshot() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO names VALUES (-1,'negative')".to_string();
         for i in 1..501u64 {
             seed.push_str(&format!(",({i},'name {i}')"));
@@ -53,6 +54,7 @@ fn rebinding_a_point_query_keeps_owned_rows_and_misses_on_the_same_snapshot() ->
 fn parameter_use_beyond_a_direct_rowid_operand_still_binds_the_entire_statement() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(k INTEGER PRIMARY KEY); INSERT INTO t VALUES(-2),(-1),(0),(1),(2)",
         )?;
@@ -88,6 +90,7 @@ fn parameter_use_beyond_a_direct_rowid_operand_still_binds_the_entire_statement(
 fn one_offline_handle_binds_typed_parameters_across_ctes_and_returns_owned_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         let (rows, nulls) = {
             let db = Database::open("/p")?;
@@ -121,6 +124,7 @@ fn one_offline_handle_binds_typed_parameters_across_ctes_and_returns_owned_rows(
 fn binding_treats_punctuation_as_data_and_refuses_arity_errors_before_scanning() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         let db = Database::open("/p")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -145,6 +149,7 @@ fn binding_treats_punctuation_as_data_and_refuses_arity_errors_before_scanning()
 fn a_wrong_qualifier_and_an_ambiguous_self_join_are_both_binding_errors() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         let db = Database::open("/p")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -168,6 +173,7 @@ fn a_wrong_qualifier_and_an_ambiguous_self_join_are_both_binding_errors() -> Tes
 fn a_repeated_cte_has_independent_relation_ids_merged_names_and_reusable_bytes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         let sql = "WITH c(k, i) AS (SELECT a, id FROM d) SELECT k, x.i, y.i FROM c x JOIN c y USING (k) WHERE x.i<y.i ORDER BY 1,2,3".to_string();
         assert_eq!(&*r9_sql("/p", &sql)?, "10\t1\t2\n10\t1\t4\n10\t2\t4\n");
@@ -193,6 +199,7 @@ fn a_repeated_cte_has_independent_relation_ids_merged_names_and_reusable_bytes()
 fn a_constant_row_is_filtered_and_reduced_like_every_other_input() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         assert_eq!(&*r9_sql("/p", "SELECT 1 WHERE 0")?, "");
         assert_eq!(&*r9_sql("/p", "SELECT 1 LIMIT 1 OFFSET 1")?, "");
@@ -222,6 +229,7 @@ fn a_constant_row_is_filtered_and_reduced_like_every_other_input() -> TestResult
 fn grouping_distinct_limit_and_collation_use_one_admission_path() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql(
@@ -278,6 +286,7 @@ fn grouping_distinct_limit_and_collation_use_one_admission_path() -> TestResult 
 fn correlation_evaluates_one_key_per_outer_row_and_respects_empty_sets() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         let sql = "SELECT x.id,(SELECT count(*) FROM d y WHERE y.a=x.a AND y.id<3),EXISTS(SELECT 1 FROM d y WHERE y.a=x.a AND y.id<3) FROM d x ORDER BY x.id".to_string();
         assert_eq!(
@@ -306,6 +315,7 @@ fn correlation_evaluates_one_key_per_outer_row_and_respects_empty_sets() -> Test
 fn compound_operators_compare_storage_classes_without_column_affinity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         let sql = "SELECT typeof(k) FROM (SELECT NULL AS k UNION SELECT NULL UNION SELECT 1 UNION SELECT 1.0 UNION SELECT '1' UNION SELECT x'31')".to_string();
         assert_eq!(&*r9_sql("/p", &sql)?, "null\nreal\ntext\nblob\n");
@@ -335,6 +345,7 @@ fn compound_operators_compare_storage_classes_without_column_affinity() -> TestR
 fn aggregate_filters_and_heap_admission_preserve_the_first_distinct_representative() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/p", "SELECT count(*) FILTER (WHERE id>1) FROM d")?,
@@ -362,6 +373,7 @@ fn aggregate_filters_and_heap_admission_preserve_the_first_distinct_representati
 fn an_index_hint_forces_a_real_walk_and_cannot_override_the_available_columns() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         let db = Database::open("/p")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -390,6 +402,7 @@ fn an_index_hint_forces_a_real_walk_and_cannot_override_the_available_columns() 
 fn sql_separators_hexadecimal_integers_and_extreme_shifts_are_not_text_conversions() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         assert_eq!(
             &*r9_sql(
@@ -413,6 +426,7 @@ fn sql_separators_hexadecimal_integers_and_extreme_shifts_are_not_text_conversio
 fn a_complete_integer_before_nul_selects_real_arithmetic_not_integer_division() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         assert_eq!(
             &*r9_sql(
@@ -437,6 +451,7 @@ fn numeric_storage_and_comparison_use_the_decimal_terminator_never_binary_trunca
 {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "CREATE TABLE t(id INTEGER PRIMARY KEY, x NUMERIC); CREATE INDEX j ON t(x); INSERT INTO t VALUES(1,CAST(x'310078' AS TEXT)),(2,x'310078'),(3,CAST(x'317800' AS TEXT)) RETURNING id,typeof(x)"
@@ -483,6 +498,7 @@ fn right_side_joins_skip_virtual_columns_unless_projected_and_resolve_unique_row
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql(
@@ -538,6 +554,7 @@ fn right_side_joins_skip_virtual_columns_unless_projected_and_resolve_unique_row
 fn ctes_bind_forward_in_their_declaring_scope_including_over_a_real_table() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql(
@@ -588,6 +605,7 @@ fn ctes_bind_forward_in_their_declaring_scope_including_over_a_real_table() -> T
 fn main_schema_qualification_bypasses_cte_shadowing_and_rejects_ephemeral_sources() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/p", "WITH d(id) AS (SELECT 99) SELECT count(*) FROM d")?,
@@ -635,6 +653,7 @@ fn parenthesized_and_collated_ordinals_multi_word_cast_all_aggregates_and_expres
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql(
@@ -697,6 +716,7 @@ fn parenthesized_and_collated_ordinals_multi_word_cast_all_aggregates_and_expres
 fn compound_set_operations_and_in_subqueries_follow_sqlite_arm_collation_rules() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/p", "SELECT 'A' UNION SELECT 'a' COLLATE NOCASE")?,
@@ -746,6 +766,7 @@ fn compound_set_operations_and_in_subqueries_follow_sqlite_arm_collation_rules()
 fn correlated_scalar_projections_self_key_in_and_schema_views_execute_cleanly() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql(
@@ -799,6 +820,7 @@ fn a_resident_range_larger_than_the_disk_budget_preserves_the_previous_signed_ro
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let pad = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
         let mut sql = "PRAGMA page_size=4096; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v TEXT); CREATE INDEX ix ON t(k DESC); INSERT INTO t VALUES(-1,0,'z')".to_string();
         for i in 0..1400u64 {
@@ -824,6 +846,7 @@ fn a_resident_range_larger_than_the_disk_budget_preserves_the_previous_signed_ro
 fn correlated_membership_uses_the_outer_collation_and_meets_differing_collations() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE a(x TEXT COLLATE BINARY); CREATE TABLE b(y TEXT COLLATE NOCASE); INSERT INTO a VALUES('a'); INSERT INTO b VALUES('A')",
         )?;
@@ -873,6 +896,7 @@ fn correlated_membership_uses_the_outer_collation_and_meets_differing_collations
 fn correlated_self_key_membership_refuses_distinct_and_exists_drops_it() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // The lift compares under the WHERE comparison's left operand, so a
         // NOCASE outer column meets 'A' inside and the outer IN probe again.
         let _ = write_test_script(
@@ -916,6 +940,7 @@ fn count_cells_inside_begin_in_wal_mode_pools_pages_and_stays_exact_across_updat
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/cnt", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -953,6 +978,7 @@ fn count_cells_inside_begin_in_wal_mode_pools_pages_and_stays_exact_across_updat
 fn in_and_not_in_accept_bare_and_qualified_single_column_tables_views_and_ctes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let seed = "CREATE TABLE t1(x INTEGER); INSERT INTO t1 VALUES(1),(2); CREATE TABLE te(x INTEGER); CREATE TABLE tn(x INTEGER); INSERT INTO tn VALUES(1),(NULL); CREATE TABLE t2(x INTEGER, y INTEGER); INSERT INTO t2 VALUES(1,2); CREATE TABLE \"my tab\"(x INTEGER); INSERT INTO \"my tab\" VALUES(42); CREATE TABLE tc(x TEXT COLLATE NOCASE); INSERT INTO tc VALUES('abc'); CREATE VIEW v1 AS SELECT x FROM t1;";
         let _ = write_test_script(seed)?;
         assert_eq!(
@@ -1035,6 +1061,7 @@ fn streaming_json_extract_and_arrows_preserve_validation_escapes_types_json5_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE jf(id INTEGER PRIMARY KEY, doc TEXT, p TEXT);".to_string();
         ddl.push_str("INSERT INTO jf VALUES(1, '{\"n\":42,\"s\":\"hello_world_swar_16b\",\"obj\": { \"k\" : [ 1 , 2 ] } }', '$.n');");
         ddl.push_str("INSERT INTO jf VALUES(2, '{\"n\":-0,\"s\":\"x\\\"y\\\\z\",\"obj\":[10,20,30]}', '$.s');");
@@ -1189,6 +1216,7 @@ fn streaming_json_extract_and_arrows_preserve_validation_escapes_types_json5_and
 fn streaming_json_extract_skips_virtual_generated_paths_and_keeps_error_order() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1285,6 +1313,7 @@ fn streaming_json_extraction_delegates_whitespace_padded_containers_near_scratch
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1344,6 +1373,7 @@ fn streaming_json_extraction_delegates_whitespace_padded_containers_near_scratch
 fn json_arrow_shorthand_matches_sqlite_bracket_empty_escape_and_nul_rules() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Empty and NUL-only shorthand fail as bad JSON paths.
         assert!(matches!(
             write_test_script("SELECT '[10,20]' -> ''"),
@@ -1660,6 +1690,7 @@ fn cached_join_plan_4_way_ipk_and_unique_repeated_binds_null_coercion_edges_clea
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1994,6 +2025,7 @@ fn cached_join_plan_2_way_3_way_left_cross_self_join_without_rowid_using_group_b
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2313,6 +2345,7 @@ fn cached_join_plan_ddl_invalidation_dml_empty_non_empty_rollback_vacuum_error_r
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2849,6 +2882,7 @@ fn cached_join_plan_indexed_by_rejects_as_unsupported_and_not_indexed_matches_un
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/hintdb", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -3015,6 +3049,7 @@ fn cached_join_plan_selectivity_inner_params_virtual_abs_overflow_resource_limit
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. Virtual column abs(i64::MIN) overflow counterexample (both parameter orders) + inner NULL switch.
         {
             let w = Database::open_writer("/sel1", "")?;
@@ -3258,6 +3293,7 @@ fn cached_join_plan_type_switches_multi_index_left_on_param_limit_offset_dml_inv
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/sel3", "/")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -3638,6 +3674,7 @@ fn cached_join_plan_failing_finish_defers_cache_install_warmed_indexed_probe_rec
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/sel4", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -3902,6 +3939,7 @@ fn cached_join_plan_between_null_preserves_baseline_virtual_overflow_and_cached_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. Exact virtual-column abs(i64::MIN) counterexample on unindexed t.
         {
             let w = Database::open_writer("/bnull1", "")?;
@@ -4169,6 +4207,7 @@ fn join_probe_fast_leaf_seek_load_local_fast_emit_join_row_overflow_defaults_gen
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/jpf1", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -4405,6 +4444,7 @@ fn join_probe_fast_secondary_index_batching_asc_desc_nulls_text_real_nocase_comp
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/jpf2", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -4606,6 +4646,7 @@ fn join_probe_fast_eval_pred_fast_filter_done_left_on_vs_where_limit_offset_dist
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/jpf3", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -5158,6 +5199,7 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let pad60 = "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp".to_string();
         let pad100 = "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq".to_string();
         // (a) Malformed divider (d - 1) with left leaf [1..d] and right leaf [d+1..100]:
@@ -5655,6 +5697,7 @@ fn boxed_cachedjoinsteps_and_simple_join_acc_reuse_across_repeated_executions_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/w9_join", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -5784,6 +5827,7 @@ pub fn q_text(db: &mut Database, sql: &str) -> Result<String, Error> {
 fn correlated_scalar_subqueries_defer_runtime_errors_per_correlation_key_b631() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/b631", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -6216,6 +6260,7 @@ fn correlated_scalar_subqueries_defer_runtime_errors_per_correlation_key_b631() 
 fn likelihood_requires_bare_real_literal_in_0_0_1_0_and_min_max_accept_all() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT min(ALL 1, 2), max(ALL 1, 2), min(ALL 3, 1, 2), max(ALL 3, 1, 2), min(ALL 'b', 'a'), min(ALL 1, NULL) IS NULL, max(ALL NULL, 2) IS NULL"
@@ -6244,6 +6289,7 @@ fn likelihood_requires_bare_real_literal_in_0_0_1_0_and_min_max_accept_all() -> 
 fn lower_using_accepts_case_insensitive_duplicate_columns_in_using_clause() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "CREATE TABLE a(x INT, y INT); CREATE TABLE b(x INT, z INT); INSERT INTO a VALUES(1, 10); INSERT INTO b VALUES(1, 20); SELECT * FROM a JOIN b USING (x, x); SELECT * FROM a JOIN b USING (x, X); SELECT x FROM a JOIN b USING (x, x)"
@@ -6259,6 +6305,7 @@ fn correlated_where_accepts_unqualified_inner_columns_across_forms_aliases_shado
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/corr_unqual", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

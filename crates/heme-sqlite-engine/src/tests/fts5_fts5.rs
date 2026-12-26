@@ -1377,6 +1377,22 @@ pub fn ref_fts5_all_ids(docs: &[Fts5RefDoc]) -> Vec<i64> {
     out
 }
 
+// Seeded generators
+pub fn fts5_pick_words(t: &mut Tape, min_len: u64, max_len: u64) -> (Vec<String>, String) {
+    let count = t.uint_span(min_len, max_len);
+    let mut words = Vec::with_capacity(count as usize);
+    let mut text = String::new();
+    for i in 0..count {
+        let word = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+        if i > 0 {
+            text.push_str(" ");
+        }
+        text.push_str(word);
+        words.push(word.to_string());
+    }
+    (words, text)
+}
+
 // Pure unit and format-contract tests
 #[test]
 fn fts5_pure_helpers_run_within_zero_allocation_budget() -> TestResult {
@@ -1766,11 +1782,742 @@ fn fts5_porter_stemmer_and_unicode61_remove_diacritics_0_1_2_parity() -> TestRes
     Ok(())
 }
 
+// Seeded property tests (pure)
+#[test]
+fn seeded_fts5_varint_boundaries_and_poslist_decoding_match_reference() -> TestResult {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        for trial in 0u64..32 {
+            let v = if trial < FTS5_VARINT_BOUNDARIES.len() as u64 {
+                FTS5_VARINT_BOUNDARIES[trial as usize]
+            } else if trial == FTS5_VARINT_BOUNDARIES.len() as u64 {
+                0
+            } else {
+                let bits = t.uint_span(1, 63);
+                t.uint_span(0, (1 << bits) - 1)
+            };
+            let (buf, n) = encode_varint(v);
+            let want_len = ref_fts5_varint_len(v);
+            assert!(
+                n == want_len,
+                "{}",
+                format!("varint len for {v}: got {n}, want {want_len}")
+            );
+            let mut encoded = Vec::with_capacity((n + 2) as usize);
+            encoded.push(0x55);
+            for i in 0..n {
+                encoded.push(buf[i as usize]);
+            }
+            encoded.push(0x7f);
+            let (decoded, next) = varint(&encoded, 1)?;
+            assert_eq!(decoded, v);
+            assert_eq!(next, 1 + n);
+            assert_eq!(fts_varint_end(&encoded, 1), 1 + n);
+            if n > 1 {
+                let trunc = &(&encoded)[1..n as usize];
+                assert_eq!(fts_varint_end(trunc, 0), n - 1);
+                assert!(matches!(varint(trunc, 0), Err(Error::Truncated)));
+            }
+            // Build a valid sorted multi-column poslist (strictly increasing column IDs with 0
+            // allowed only first, and strictly increasing positions within each column).
+            // Force non-empty shapes on opening trials; place the empty poslist after them.
+            let n_cols = if trial < 4 {
+                trial + 1
+            } else if trial == 4 {
+                0
+            } else {
+                t.uint_span(1, 4)
+            };
+            let mut raw: Vec<u8> = Vec::new();
+            let col_filter = if trial % 3 == 0 {
+                None
+            } else {
+                Some(t.uint_span(0, 8) as u32)
+            };
+            let mut want_filtered: Vec<u64> = Vec::new();
+            let mut next_col: u64 = 0;
+            for ci in 0..n_cols {
+                let col = if ci == 0 {
+                    if trial == 0 {
+                        1
+                    } else if trial == 1 || t.bool() {
+                        0
+                    } else {
+                        t.uint_span(1, 2)
+                    }
+                } else {
+                    next_col + t.uint_span(0, 1)
+                };
+                next_col = col + 1;
+                if col != 0 {
+                    push_varint(&mut raw, 1);
+                    push_varint(&mut raw, col);
+                }
+                let hits = t.uint_span(1, 5);
+                let mut pos: u64 = 0;
+                for hi in 0..hits {
+                    let delta = if hi == 0 {
+                        if trial == 0 { 0 } else { t.uint_span(0, 300) }
+                    } else {
+                        t.uint_span(1, 300)
+                    };
+                    pos += delta;
+                    push_varint(&mut raw, delta + 2);
+                    let packed = (col << 32) | pos;
+                    if matches!(col_filter, None) || col_filter == Some(col as u32) {
+                        want_filtered.push(packed);
+                    }
+                }
+            }
+            let mut got: Vec<u64> = Vec::new();
+            let mut retained: u64 = 0;
+            let matched = fts_decode_poslist(&raw, col_filter, true, &mut retained, &mut got)?;
+            assert!(matched == !want_filtered.is_empty());
+            assert_eq!(got.len() as u64, want_filtered.len() as u64);
+            for i in 0..got.len() as u64 {
+                assert_eq!(got[i as usize], want_filtered[i as usize]);
+            }
+            assert_eq!(retained, want_filtered.len() as u64 * 8);
+            let mut probe_out: Vec<u64> = Vec::new();
+            let mut probe_ret: u64 = 0;
+            let probed =
+                fts_decode_poslist(&raw, col_filter, false, &mut probe_ret, &mut probe_out)?;
+            assert!(probed == !want_filtered.is_empty());
+            assert!(probe_out.is_empty());
+            assert_eq!(probe_ret, 0);
+        }
+        Ok(())
+    }
+    (0..4).try_for_each(run)
+}
+
+#[test]
+fn seeded_fts5_tombstone_page_insert_lookup_and_load_limit_match_reference() -> TestResult {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        let shapes: [(u8, u64); 4] = [(4, 1), (8, 1), (4, 3), (8, 5)];
+        for trial in 0u64..32 {
+            let (sz_key, n_pg) = if trial < shapes.len() as u64 {
+                shapes[trial as usize]
+            } else {
+                let k: u8 = if t.bool() { 4 } else { 8 };
+                (k, t.uint_span(1, 7))
+            };
+            let mut page = fts5_new_tomb_page(FTS_TOMB_MINSLOT, sz_key);
+            let mut model: Vec<u64> = Vec::new();
+            let mut has_zero = false;
+            let ops = if trial == shapes.len() as u64 {
+                0
+            } else {
+                t.uint_span(12, 24)
+            };
+            for step in 0..ops {
+                let key = if step < FTS5_EDGE_ROWIDS.len() as u64 && trial < shapes.len() as u64 {
+                    FTS5_EDGE_ROWIDS[step as usize] as u64
+                } else if t.pick(4) == 0 {
+                    FTS5_EDGE_ROWIDS[t.pick(FTS5_EDGE_ROWIDS.len() as u64) as usize] as u64
+                } else if sz_key == 4 {
+                    t.uint_span(0, 80)
+                } else {
+                    t.uint_span(0, 80) + (if t.bool() { 0 } else { u32::MAX as u64 + 1 })
+                };
+                let force = step >= 18 && model.len() as u64 + 1 < FTS_TOMB_MINSLOT;
+                let rc = fts_tomb_add_to_page(&mut page, force, n_pg, key)?;
+                if sz_key == 4 && key > u32::MAX as u64 {
+                    assert_eq!(rc, 2);
+                } else if key == 0 {
+                    assert_eq!(rc, 0);
+                    has_zero = true;
+                } else if model.contains(&key) {
+                    assert_eq!(rc, 0);
+                } else if !force && model.len() as u64 >= FTS_TOMB_MINSLOT / 2 {
+                    assert_eq!(rc, 1);
+                } else {
+                    assert_eq!(rc, 0);
+                    model.push(key);
+                }
+            }
+            assert_eq!(be32(&page, 4)? as u64, model.len() as u64);
+            assert!(fts_tomb_page_has(&page, n_pg, 0)? == has_zero);
+            for &key in model.iter() {
+                assert!(fts_tomb_page_has(&page, n_pg, key)?);
+            }
+            for _ in 0u64..8 {
+                let probe = t.uint_span(1, 120);
+                assert!(fts_tomb_page_has(&page, n_pg, probe)? == model.contains(&probe));
+            }
+        }
+        Ok(())
+    }
+    (0..4).try_for_each(run)
+}
+
+#[test]
+fn seeded_fts5_unicode61_tokenizer_and_diacritic_modes_match_reference() -> TestResult {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        for trial in 0u64..32 {
+            let mode = if trial < 3 {
+                trial as u8
+            } else {
+                t.pick(3) as u8
+            };
+            let mut indices: Vec<u64> = Vec::new();
+            if trial < 3 {
+                // Force leading mark, precomposed simple/compound letters, mid-token mark, and separator.
+                indices = vec![11, 4, 12, 6, 8, 13, 0, 7, 9, 1, 2];
+            } else if trial == 3 {
+                // Empty input placed after the three forced mode trials.
+            } else if trial == 4 {
+                indices = vec![8, 11, 9, 12, 10, 13];
+            } else {
+                let len = t.uint_span(1, 24);
+                for _ in 0..len {
+                    indices.push(t.pick((*FTS5_ATOMS).len() as u64));
+                }
+            }
+            let mut raw = String::new();
+            for &idx in indices.iter() {
+                raw.push_str(&(*FTS5_ATOMS)[idx as usize].raw);
+            }
+            let want = ref_fts5_tokenize(&indices, mode);
+            let tokenizer = FtsTokenizer {
+                remove_diacritics: mode,
+                porter: false,
+            };
+            let mut out: Vec<Vec<u8>> = Vec::new();
+            let mut retained: u64 = 0;
+            fts_tokenize_with(tokenizer, raw.as_bytes(), &mut out, &mut retained)?;
+            assert!(
+                out.len() == want.len(),
+                "{}",
+                format!(
+                    "mode {mode} len: got {}, want {}",
+                    out.len() as u64,
+                    want.len() as u64
+                )
+            );
+            let mut want_ret: u64 = 0;
+            for i in 0..want.len() as u64 {
+                assert_fts5_token_eq(&out[i as usize], &want[i as usize]);
+                want_ret += 32 + out[i as usize].len() as u64;
+            }
+            assert_eq!(retained, want_ret);
+            // Streaming fts_next_token yields the exact same token sequence and charge.
+            let mut cursor: u64 = 0;
+            let mut scratch: Vec<u8> = Vec::new();
+            let mut stream_ret: u64 = 0;
+            let mut seen: u64 = 0;
+            while fts_next_token(
+                tokenizer,
+                raw.as_bytes(),
+                &mut cursor,
+                &mut scratch,
+                &mut stream_ret,
+            )? {
+                assert!(seen < want.len() as u64);
+                assert_fts5_token_eq(&scratch, &want[seen as usize]);
+                seen += 1;
+            }
+            assert_eq!(seen, want.len() as u64);
+            assert_eq!(stream_ret, want_ret);
+        }
+        Ok(())
+    }
+    (0..4).try_for_each(run)
+}
+
+#[test]
+fn seeded_fts5_porter_stemmer_preserves_prefix_bounds_and_measure_invariants() -> TestResult {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        let porter_tok = FtsTokenizer {
+            porter: true,
+            remove_diacritics: 1,
+        };
+        let suffix_count = (*FTS5_PORTER_SUFFIXES).len() as u64;
+        let digits_trial = suffix_count + 2;
+        for trial in 0u64..40 {
+            let mut word = String::new();
+            if trial < suffix_count {
+                let stem_len = t.uint_span(2, 8);
+                for _ in 0..stem_len {
+                    word.push(char::from((b'a' as u64 + t.pick(26)) as u8 & 127));
+                }
+                word.push_str(&(*FTS5_PORTER_SUFFIXES)[trial as usize]);
+            } else if trial == suffix_count {
+                word = format!("{}es", "x".repeat((FTS_PORTER_MAX_TOKEN - 2) as usize));
+            } else if trial == suffix_count + 1 {
+                word = format!("{}es", "x".repeat((FTS_PORTER_MAX_TOKEN - 1) as usize));
+            } else if trial == digits_trial {
+                word = "0123456789".to_string();
+            } else if trial == suffix_count + 3 {
+                word = "a".to_string();
+            } else if trial == suffix_count + 4 {
+                word = "ab".to_string();
+            } else {
+                let len = t.uint_span(3, 20);
+                for _ in 0..len {
+                    word.push(char::from((b'a' as u64 + t.pick(26)) as u8 & 127));
+                }
+            }
+            let mut tok = fts5_prefixed_token(&word);
+            fts_porter_stem(&mut tok);
+            assert!(!tok.is_empty());
+            assert_eq!(tok[0], FTS_TERM_PREFIX);
+            let stemmed = bytes_to_str(&tok[1..tok.len()])?;
+            if word.len() <= 2 || word.len() as u64 > FTS_PORTER_MAX_TOKEN || trial == digits_trial
+            {
+                assert_eq!(&*stemmed, &*word);
+            } else {
+                assert!(!stemmed.is_empty());
+                assert!(stemmed.len() <= word.len());
+                for i in 0..stemmed.len() as u64 {
+                    let b = stemmed.as_bytes()[i as usize];
+                    assert!(b >= b'a');
+                    assert!(b <= b'z');
+                }
+                let mut buf = [0; 64];
+                for i in 0..word.len() as u64 {
+                    buf[i as usize] = word.as_bytes()[i as usize];
+                }
+                let m = ref_fts5_porter_measure(buf, word.len() as u64);
+                assert!(fts_porter_m_gt0(buf, word.len() as u64) == (m > 0));
+                assert!(fts_porter_m_eq1(buf, word.len() as u64) == (m == 1));
+                assert!(fts_porter_m_gt1(buf, word.len() as u64) == (m > 1));
+                // Random ASCII casing folds to the exact same stem through fts_tokenize_with.
+                let mut mixed = String::new();
+                for i in 0..word.len() as u64 {
+                    let b = word.as_bytes()[i as usize];
+                    let c = if t.bool() { b - 32 } else { b };
+                    mixed.push(char::from(c & 127));
+                }
+                assert_fts5_tokens(porter_tok, &mixed, &[stemmed])?;
+            }
+            // Independent stem-plus-suffix step 1a rule check (stem ends outside s/i/e).
+            let (suffix, drop_len) = &(*FTS5_PORTER_STEP1A_SUFFIXES)
+                [(trial % (*FTS5_PORTER_STEP1A_SUFFIXES).len() as u64) as usize];
+            let stem_len = t.uint_span(1, 8);
+            let mut sbuf = [0; 64];
+            for i in 0..stem_len - 1 {
+                sbuf[i as usize] = (b'a' as u64 + t.pick(26)) as u8;
+            }
+            sbuf[(stem_len - 1) as usize] = FTS5_PORTER_STEP1A_STEM_TAILS.as_bytes()
+                [t.pick(FTS5_PORTER_STEP1A_STEM_TAILS.len() as u64) as usize];
+            for i in 0..suffix.len() as u64 {
+                sbuf[(stem_len + i) as usize] = suffix.as_bytes()[i as usize];
+            }
+            let full_len = stem_len + suffix.len() as u64;
+            assert_eq!(fts_porter_step1a(sbuf, full_len), full_len - *drop_len);
+        }
+        Ok(())
+    }
+    (0..4).try_for_each(run)
+}
+
+#[test]
+fn seeded_fts5_match_query_parser_matches_reference_grammar() -> TestResult {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        let tokenizer = FtsTokenizer {
+            porter: false,
+            remove_diacritics: 1,
+        };
+        // SQLite reduces each whitespace-separated group first (dropping empty-token phrases) and
+        // intersects groups at explicit AND, so a query matches nothing iff any group has zero terms.
+        // When n_groups > 1, each group stays either all-empty or all-non-empty because fts_parse_match
+        // currently diverges from SQLite on mixed groups with an empty phrase adjacent to AND
+        // (such as `alpha "" AND beta` and `alpha AND "" beta`), left for a separate production fix.
+        for trial in 0u64..32 {
+            let n_groups = if trial == 0 || trial == 1 || trial == 3 {
+                1
+            } else if trial == 2 || trial == 4 || trial == 5 {
+                2
+            } else {
+                t.uint_span(1, 3)
+            };
+            let mut raw = String::new();
+            let mut want: Vec<Fts5RefPhrase> = Vec::new();
+            let mut want_empty = false;
+            for gi in 0..n_groups {
+                if gi > 0 {
+                    raw.push_str(" AND ");
+                }
+                let group_empty_only = if n_groups == 1 {
+                    false
+                } else if trial == 2 {
+                    false
+                } else if trial == 4 {
+                    gi == 1
+                } else if trial == 5 {
+                    gi == 0
+                } else {
+                    t.pick(4) == 0
+                };
+                let n_items = if trial < 6 {
+                    if n_groups == 1 { 2 } else { 1 }
+                } else if n_groups == 1 {
+                    t.uint_span(1, 5)
+                } else {
+                    t.uint_span(1, 3)
+                };
+                let mut group_has_term = false;
+                for i in 0..n_items {
+                    if i > 0 {
+                        raw.push_str(" ");
+                    }
+                    let item = if group_empty_only {
+                        Fts5QueryItem::Empty
+                    } else if trial == 0 && i == 0 {
+                        Fts5QueryItem::Word
+                    } else if trial == 1 && i == 0 {
+                        Fts5QueryItem::QuotedPair
+                    } else if trial == 3 && i == 1 {
+                        Fts5QueryItem::Empty
+                    } else if n_groups == 1 {
+                        FTS5_QUERY_ITEMS[t.pick(FTS5_QUERY_ITEMS.len() as u64) as usize]
+                    } else {
+                        FTS5_NONEMPTY_QUERY_ITEMS
+                            [t.pick(FTS5_NONEMPTY_QUERY_ITEMS.len() as u64) as usize]
+                    };
+                    let prefix = if trial == 1 && i == 0 { true } else { t.bool() };
+                    let mut toks: Vec<String> = Vec::new();
+                    match item {
+                        Fts5QueryItem::Word => {
+                            let w = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                            raw.push_str(w);
+                            toks.push(w.to_string());
+                        }
+                        Fts5QueryItem::QuotedPair => {
+                            let w1 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                            let w2 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                            let sep = if t.bool() { " " } else { "\"\"_" };
+                            raw.push_str(&format!("\"{w1}{sep}{w2}\""));
+                            toks.push(w1.to_string());
+                            toks.push(w2.to_string());
+                        }
+                        Fts5QueryItem::Empty => {
+                            raw.push_str(if t.bool() { "\"\"" } else { "\"_\"" })
+                        }
+                        Fts5QueryItem::JoinedPair => {
+                            let w1 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                            let w2 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                            raw.push_str(&format!("{w1}_{w2}"));
+                            toks.push(w1.to_string());
+                            toks.push(w2.to_string());
+                        }
+                    }
+                    if prefix {
+                        raw.push_str("*");
+                    }
+                    if !toks.is_empty() {
+                        want.push(Fts5RefPhrase {
+                            tokens: toks,
+                            prefix,
+                        });
+                        group_has_term = true;
+                    }
+                }
+                if !group_has_term {
+                    want_empty = true;
+                }
+            }
+            let mut ret: u64 = 0;
+            let (got, got_empty) = fts_parse_match(tokenizer, raw.as_bytes(), &mut ret)?;
+            assert!(
+                got_empty == want_empty,
+                "{}",
+                format!("empty flag for '{raw}'")
+            );
+            assert!(
+                got.len() == want.len(),
+                "{}",
+                format!("phrase count for '{raw}'")
+            );
+            for i in 0..want.len() as u64 {
+                assert!(got[i as usize].prefix == want[i as usize].prefix);
+                assert_eq!(
+                    got[i as usize].tokens.len() as u64,
+                    want[i as usize].tokens.len() as u64
+                );
+                for k in 0..want[i as usize].tokens.len() as u64 {
+                    assert_fts5_token_eq(
+                        &got[i as usize].tokens[k as usize],
+                        &want[i as usize].tokens[k as usize],
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+    (0..4).try_for_each(run)
+}
+
+// Seeded property tests (MemFs SQL oracles)
+#[test]
+fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestResult {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        {
+            let _fs = MemRoot::new();
+
+            let db = Database::open_memory_rw()?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            fts5_exec_all(db, &["CREATE TABLE docs(id INTEGER PRIMARY KEY, a TEXT, b TEXT)".to_string(), "CREATE VIRTUAL TABLE f USING fts5(a, b, content='docs', content_rowid='id')".to_string(), "INSERT INTO f(f, rank) VALUES('pgsz', 64)".to_string(), "CREATE TRIGGER ai AFTER INSERT ON docs BEGIN INSERT INTO f(rowid, a, b) VALUES(new.id, new.a, new.b); END".to_string(), "CREATE TRIGGER ad AFTER DELETE ON docs BEGIN INSERT INTO f(f, rowid, a, b) VALUES('delete', old.id, old.a, old.b); END".to_string(), "CREATE TRIGGER au AFTER UPDATE ON docs BEGIN INSERT INTO f(f, rowid, a, b) VALUES('delete', old.id, old.a, old.b); INSERT INTO f(rowid, a, b) VALUES(new.id, new.a, new.b); END".to_string()])?;
+            let mut model: Vec<Fts5RefDoc> = Vec::new();
+            let q_all = "SELECT rowid FROM f WHERE f MATCH ?1 ORDER BY rowid";
+            let q_a = "SELECT rowid FROM f WHERE a MATCH ?1 ORDER BY rowid";
+            for trial in 0u64..20 {
+                let chosen = if trial < 3 {
+                    Fts5DocOp::Insert
+                } else if trial == 3 {
+                    Fts5DocOp::Update
+                } else if trial == 4 {
+                    Fts5DocOp::Delete
+                } else if trial == 5 {
+                    Fts5DocOp::Savepoint
+                } else {
+                    FTS5_DOC_OPS[t.pick(FTS5_DOC_OPS.len() as u64) as usize]
+                };
+                let op = if model.is_empty()
+                    && (matches!(chosen, Fts5DocOp::Update) || matches!(chosen, Fts5DocOp::Delete))
+                {
+                    Fts5DocOp::Savepoint
+                } else {
+                    chosen
+                };
+                match op {
+                    Fts5DocOp::Insert => {
+                        let id = (trial + 1) as i64;
+                        let (wa, ta) = fts5_pick_words(&mut t, 1, 3);
+                        let (wb, tb) = fts5_pick_words(&mut t, 0, 2);
+                        let _ = db.exec_params(
+                            "INSERT INTO docs VALUES(?1, ?2, ?3)",
+                            &[OwnedVal::Int(id), OwnedVal::text(&ta), OwnedVal::text(&tb)],
+                        )?;
+                        model.push(Fts5RefDoc {
+                            id,
+                            col_a: wa,
+                            col_b: wb,
+                        });
+                    }
+                    Fts5DocOp::Update => {
+                        let slot = t.pick(model.len() as u64);
+                        let id = model[slot as usize].id;
+                        let (wa, ta) = fts5_pick_words(&mut t, 0, 3);
+                        let (wb, tb) = fts5_pick_words(&mut t, 0, 2);
+                        let _ = db.exec_params(
+                            "UPDATE docs SET a = ?1, b = ?2 WHERE id = ?3",
+                            &[OwnedVal::text(&ta), OwnedVal::text(&tb), OwnedVal::Int(id)],
+                        )?;
+                        model[slot as usize].col_a = wa;
+                        model[slot as usize].col_b = wb;
+                    }
+                    Fts5DocOp::Delete => {
+                        let id = model[t.pick(model.len() as u64) as usize].id;
+                        let _ =
+                            db.exec_params("DELETE FROM docs WHERE id = ?1", &[OwnedVal::Int(id)])?;
+                        model.retain(|doc| doc.id != id);
+                    }
+                    Fts5DocOp::Savepoint => {
+                        let snap = model.clone();
+                        let id = (100 + trial) as i64;
+                        let (wa, ta) = fts5_pick_words(&mut t, 1, 2);
+                        let probe = wa[0].to_string();
+                        fts_t_exec(db, "SAVEPOINT sp")?;
+                        let _ = db.exec_params(
+                            "INSERT INTO docs VALUES(?1, ?2, '')",
+                            &[OwnedVal::Int(id), OwnedVal::text(&ta)],
+                        )?;
+                        model.push(Fts5RefDoc {
+                            id,
+                            col_a: wa,
+                            col_b: Vec::new(),
+                        });
+                        assert_fts5_match_ids(
+                            db,
+                            q_all,
+                            &probe,
+                            &ref_fts5_match_ids(
+                                &model,
+                                &[probe.to_string()],
+                                Fts5MatchKind::Exact,
+                                Fts5ColumnScope::All,
+                            ),
+                        )?;
+                        if trial == 5 || t.bool() {
+                            fts_t_exec(db, "ROLLBACK TO sp")?;
+                            model = snap;
+                        }
+                        fts_t_exec(db, "RELEASE sp")?;
+                    }
+                }
+                let w1 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                let w2 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                let p1 = [w1.to_string()];
+                let p12 = [w1.to_string(), w2.to_string()];
+                assert_fts5_match_ids(
+                    db,
+                    q_all,
+                    w1,
+                    &ref_fts5_match_ids(&model, &p1, Fts5MatchKind::Exact, Fts5ColumnScope::All),
+                )?;
+                assert_fts5_match_ids(
+                    db,
+                    q_a,
+                    w1,
+                    &ref_fts5_match_ids(&model, &p1, Fts5MatchKind::Exact, Fts5ColumnScope::First),
+                )?;
+                assert_fts5_match_ids(
+                    db,
+                    q_all,
+                    "alp*",
+                    &ref_fts5_match_ids(
+                        &model,
+                        &["alp".to_string()],
+                        Fts5MatchKind::Prefix,
+                        Fts5ColumnScope::All,
+                    ),
+                )?;
+                assert_fts5_match_ids(
+                    db,
+                    q_all,
+                    &format!("\"{w1} {w2}\""),
+                    &ref_fts5_match_ids(&model, &p12, Fts5MatchKind::Exact, Fts5ColumnScope::All),
+                )?;
+                assert_fts5_match_ids(
+                    db,
+                    q_all,
+                    &format!("{w1} AND {w2}"),
+                    &ref_fts5_match_both_ids(&model, w1, w2),
+                )?;
+            }
+            Ok(())
+        }
+    }
+    (0..4).try_for_each(run)
+}
+
+#[test]
+fn seeded_fts5_contentless_delete_tombstones_and_savepoints_match_oracle() -> TestResult {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        {
+            let _fs = MemRoot::new();
+
+            let db = Database::open_memory_rw()?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            fts5_exec_all(
+                db,
+                &[
+                    "CREATE VIRTUAL TABLE s USING fts5(a, b, content='', contentless_delete=1)"
+                        .to_string(),
+                    "INSERT INTO s(s, rank) VALUES('pgsz', 64)".to_string(),
+                ],
+            )?;
+            let mut model: Vec<Fts5RefDoc> = Vec::new();
+            let q_all = "SELECT rowid FROM s WHERE s MATCH ?1 ORDER BY rowid";
+            for trial in 0u64..20 {
+                let id = if trial < 4 {
+                    FTS5_EDGE_ROWIDS[trial as usize]
+                } else {
+                    FTS5_EDGE_ROWIDS[t.pick(FTS5_EDGE_ROWIDS.len() as u64) as usize]
+                };
+                let exists = model.iter().any(|doc| doc.id == id);
+                if trial == 4 {
+                    assert!(!model.is_empty());
+                    let victim = model[0].id;
+                    let _ =
+                        db.exec_params("DELETE FROM s WHERE rowid = ?1", &[OwnedVal::Int(victim)])?;
+                    model.retain(|doc| doc.id != victim);
+                } else if trial == 5 {
+                    assert!(!model.is_empty());
+                    assert!(!model[0].col_a.is_empty());
+                    let snap = model.clone();
+                    let victim = model[0].id;
+                    let probe = model[0].col_a[0].to_string();
+                    fts_t_exec(db, "SAVEPOINT sp")?;
+                    let _ =
+                        db.exec_params("DELETE FROM s WHERE rowid = ?1", &[OwnedVal::Int(victim)])?;
+                    model.retain(|doc| doc.id != victim);
+                    assert_fts5_ids(
+                        db,
+                        "SELECT rowid FROM s ORDER BY rowid",
+                        &[],
+                        &ref_fts5_all_ids(&model),
+                    )?;
+                    assert_fts5_match_ids(
+                        db,
+                        q_all,
+                        &probe,
+                        &ref_fts5_match_ids(
+                            &model,
+                            &[probe.to_string()],
+                            Fts5MatchKind::Exact,
+                            Fts5ColumnScope::All,
+                        ),
+                    )?;
+                    fts_t_exec(db, "ROLLBACK TO sp")?;
+                    fts_t_exec(db, "RELEASE sp")?;
+                    model = snap;
+                } else if !exists {
+                    let (wa, ta) = fts5_pick_words(&mut t, if trial < 4 { 1 } else { 0 }, 2);
+                    let (wb, tb) = fts5_pick_words(&mut t, 0, 2);
+                    let _ = db.exec_params(
+                        "INSERT INTO s(rowid, a, b) VALUES(?1, ?2, ?3)",
+                        &[OwnedVal::Int(id), OwnedVal::text(&ta), OwnedVal::text(&tb)],
+                    )?;
+                    model.push(Fts5RefDoc {
+                        id,
+                        col_a: wa,
+                        col_b: wb,
+                    });
+                } else {
+                    let _ =
+                        db.exec_params("DELETE FROM s WHERE rowid = ?1", &[OwnedVal::Int(id)])?;
+                    model.retain(|doc| doc.id != id);
+                    if t.bool() {
+                        let (wa, ta) = fts5_pick_words(&mut t, 1, 2);
+                        let _ = db.exec_params(
+                            "INSERT INTO s(rowid, a, b) VALUES(?1, ?2, '')",
+                            &[OwnedVal::Int(id), OwnedVal::text(&ta)],
+                        )?;
+                        model.push(Fts5RefDoc {
+                            id,
+                            col_a: wa,
+                            col_b: Vec::new(),
+                        });
+                    }
+                }
+                let w = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
+                let pw = [w.to_string()];
+                assert_fts5_match_ids(
+                    db,
+                    q_all,
+                    w,
+                    &ref_fts5_match_ids(&model, &pw, Fts5MatchKind::Exact, Fts5ColumnScope::All),
+                )?;
+                assert_fts5_ids(
+                    db,
+                    "SELECT rowid FROM s ORDER BY rowid",
+                    &[],
+                    &ref_fts5_all_ids(&model),
+                )?;
+            }
+            Ok(())
+        }
+    }
+    (0..4).try_for_each(run)
+}
+
 // Deterministic MemFs SQL tests
 #[test]
 fn fts5_ddl_validation_collisions_introspection_and_unsupported_forms() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_ddl.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1858,6 +2605,7 @@ fn fts5_ddl_validation_collisions_introspection_and_unsupported_forms() -> TestR
 fn fts5_notes_schema_alter_add_column_with_triggers_and_trigger_sync() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/notes.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2025,6 +2773,7 @@ fn fts5_notes_schema_alter_add_column_with_triggers_and_trigger_sync() -> TestRe
 fn fts5_match_syntax_phrase_prefix_unicode61_and_error_parity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_match.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2154,6 +2903,7 @@ fn fts5_match_syntax_phrase_prefix_unicode61_and_error_parity() -> TestResult {
 fn fts5_rollback_savepoints_empty_docs_extreme_rowids_memory_and_compaction() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_tx.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2287,6 +3037,7 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_locks.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2423,6 +3174,7 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
 fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_drift.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2831,6 +3583,7 @@ fn fts5_deleting_missing_or_already_deleted_rowid_fails_corrupt_without_mutating
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_missing_del.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2886,6 +3639,7 @@ fn fts5_duplicate_rowid_insert_fails_constraint_and_conflict_clauses_fail_unsupp
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_dup_rowid.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2988,6 +3742,7 @@ fn fts5_duplicate_rowid_insert_fails_constraint_and_conflict_clauses_fail_unsupp
 fn fts5_contentless_default_content_bearing_and_drop_cleanup() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_modes.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3098,6 +3853,7 @@ fn fts5_contentless_delete_1_v2_tombstones_edge_rowids_rehash_compaction_and_sub
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_cd.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3258,6 +4014,7 @@ fn fts5_contentless_delete_1_v2_tombstones_edge_rowids_rehash_compaction_and_sub
 fn fts5_trigger_when_exists_and_delete_from_fts_with_new_old_subqueries() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_trig.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3305,6 +4062,7 @@ fn fts5_trigger_when_exists_and_delete_from_fts_with_new_old_subqueries() -> Tes
 fn fts5_real_rowid_bounds_hidden_column_delete_and_non_external_content_rowid() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_rowid_bounds.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3377,6 +4135,7 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fts_trig_scope.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

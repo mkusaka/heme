@@ -106,6 +106,7 @@ pub fn r9_be32(v: &mut Vec<u8>, n: u32) {
 fn r9_1_a_desc_index_seeks_in_physical_order_and_yields_every_match() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         let mut p = Pager::open("/r9.db")?;
         let s = load_schema(&mut p)?;
@@ -132,6 +133,7 @@ fn r9_1_a_desc_index_seeks_in_physical_order_and_yields_every_match() -> TestRes
 fn r9_2_block_comments_are_whitespace_and_a_trailing_token_is_refused() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql(
@@ -179,6 +181,7 @@ fn r9_2_block_comments_are_whitespace_and_a_trailing_token_is_refused() -> TestR
 fn r9_3_a_column_added_by_alter_reads_its_declared_default_never_null() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         let got = r9_sql("/r9.db", "SELECT x, y, z, s, f, n, p, q FROM ad ORDER BY x")?;
         assert_eq!(
@@ -210,6 +213,7 @@ fn r9_3_a_column_added_by_alter_reads_its_declared_default_never_null() -> TestR
 fn r9_4_a_virtual_generated_column_does_not_shift_the_stored_slots() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         // v is (a, b VIRTUAL, c): a is record slot 0, c is slot 1, never 2
         assert_eq!(
@@ -236,6 +240,7 @@ fn r9_4_a_virtual_generated_column_does_not_shift_the_stored_slots() -> TestResu
 fn r9_5_a_comma_inside_a_default_string_is_one_column_not_two() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/r9.db", "SELECT a, b, c FROM cd ORDER BY a")?,
@@ -314,6 +319,7 @@ fn r9_6_a_wal_page_size_that_differs_from_the_database_is_corrupt() -> TestResul
 fn r9_7_the_count_fast_path_stays_off_for_having_offset_and_limit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/r9.db", "SELECT count(*) FROM d HAVING count(*) > 999")?,
@@ -345,6 +351,7 @@ fn r9_7_the_count_fast_path_stays_off_for_having_offset_and_limit() -> TestResul
 fn r9_8_order_by_and_group_by_integers_are_select_list_ordinals() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/r9.db", "SELECT a, id FROM d ORDER BY 1 DESC, 2")?,
@@ -387,6 +394,7 @@ fn r9_9_9223372036854775808_is_an_integer_not_a_real() -> TestResult {
     }
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/r9.db", "SELECT -9223372036854775808")?,
@@ -400,6 +408,7 @@ fn r9_9_9223372036854775808_is_an_integer_not_a_real() -> TestResult {
 fn r9_10_a_quoted_integer_primary_key_name_is_the_rowid_alias() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         assert_eq!(
             &*r9_sql("/r9.db", "SELECT label, row_id, n FROM qd ORDER BY row_id")?,
@@ -437,6 +446,7 @@ fn r9_10_a_quoted_integer_primary_key_name_is_the_rowid_alias() -> TestResult {
 fn r9_11_limit_0_stops_before_order_by_and_materialization() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/r9.db", &r9_fixture(&FIXTURE_R9))?;
         let mut out = Bytes::with_capacity(64);
         let res = r9_exec(
@@ -474,6 +484,7 @@ fn m3_1_table_level_primary_key_id_on_integer_column_aliases_rowid() -> TestResu
     assert!(c4.len() == 2 && !c4[0].integer_pk && !c4[1].integer_pk);
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql("/m3.db", "SELECT rowid, id, name FROM pk_tbl ORDER BY id")?,
@@ -499,6 +510,7 @@ fn m3_1_table_level_primary_key_id_on_integer_column_aliases_rowid() -> TestResu
 fn m3_2_declared_column_named_rowid_takes_precedence_over_pseudo_rowid() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql(
@@ -519,6 +531,7 @@ fn m3_2_declared_column_named_rowid_takes_precedence_over_pseudo_rowid() -> Test
 fn m3_3_order_by_and_group_by_resolve_select_aliases_with_sqlite_precedence() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql("/m3.db", "SELECT v AS n FROM alias_t ORDER BY n DESC")?,
@@ -556,6 +569,7 @@ fn m3_3_order_by_and_group_by_resolve_select_aliases_with_sqlite_precedence() ->
 fn m3_4_alter_table_add_column_default_applies_declared_column_affinity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql("/m3.db", "SELECT a, n, nf, nr, nt FROM alter_t")?,
@@ -577,6 +591,7 @@ fn m3_5_in_and_between_apply_column_affinity_and_reversed_text_comparison_keeps_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql(
@@ -619,6 +634,7 @@ fn m3_6_integer_vs_real_comparisons_preserve_full_64_bit_integer_precision() -> 
     assert!(cmp_int_real(i64::MIN, -9223372036854775808.0) == Some(Ordering::Equal));
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql(
@@ -635,6 +651,7 @@ fn m3_6_integer_vs_real_comparisons_preserve_full_64_bit_integer_precision() -> 
 fn m3_7_real_modulo_returns_real_and_preserves_real_division_afterwards() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql(
@@ -651,6 +668,7 @@ fn m3_7_real_modulo_returns_real_and_preserves_real_division_afterwards() -> Tes
 fn m3_8_like_matches_one_utf_8_codepoint_for_and_formats_numeric_operands() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m3.db", &r9_fixture(&FIXTURE_M3))?;
         assert_eq!(
             &*r9_sql(

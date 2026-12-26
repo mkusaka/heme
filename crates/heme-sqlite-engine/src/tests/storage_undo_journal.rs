@@ -114,6 +114,71 @@ fn undo_journal_sum_adds_the_nonce_and_every_200th_byte_counted_from_the_end() -
 }
 
 #[test]
+fn undo_journal_header_parses_an_armed_stock_segment_and_treats_recognized_unarmed_prefixes_as_inert()
+-> TestResult {
+    let mut j = uj_header(1, 77, 3, 512, 512);
+    let mut rec = vec![0; 520];
+    store_u32_le(&mut rec, 0, 2u32.swap_bytes());
+    let sum = uj_sum(77, &rec[4..516]).swap_bytes();
+    store_u32_le(&mut rec, 516, sum);
+    j.extend_from_slice(&rec);
+    let Some(s) = journal_header(&j, 0, j.len() as u64)? else {
+        return Err(Error::Corrupt.into());
+    };
+    assert!(
+        s.start == 0
+            && s.sector == 512
+            && s.size == 512
+            && s.count == 1
+            && s.nonce == 77
+            && s.original == 3
+    );
+    assert!(s.form == JournalForm::Stock);
+    let mut unarmed = uj_header(1, 77, 3, 512, 512);
+    unarmed[0] = 0;
+    for &cut in [1u64, 2, 5, 7, 8, 16, 24, 31, 32, 512].iter() {
+        assert!(matches!(
+            journal_header(&unarmed[..cut as usize], 0, cut)?,
+            None
+        ));
+    }
+    for &bad in [
+        *b"\x00\x62\x61\x64",
+        *b"\xd9\xd5\x05\xf9",
+        *b"\x00\xd5\x05\x78",
+    ]
+    .iter()
+    {
+        assert!(
+            (match 'try_1: {
+                let _ = match journal_header(&bad, 0, 4) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Unsupported),
+            })
+        );
+    }
+    let wrong = uj_header(1, 77, 3, 512, 1000);
+    assert!(
+        (match 'try_2: {
+            let _ = match journal_header(&wrong, 0, wrong.len() as u64) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Corrupt),
+        })
+    );
+    Ok(())
+}
+
+#[test]
 fn undo_p09_lock_gap_bands_merge_sector_closures_and_omit_the_lock_page_exactly_once() -> TestResult
 {
     let tmp = TempDir::with_prefix("w1b-gap")?;
@@ -247,6 +312,87 @@ fn undo_p09_armed_journal_geometry_at_512_4096_and_65536_bytes_per_page() -> Tes
 }
 
 #[test]
+fn undo_delete_publication_follows_the_verified_journal_arm_main_unlink_and_directory_order()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let original = numbered_pages(12)?;
+            lp_seed("/db", &original)?;
+            let p = lp_open("/db", "/", 4)?;
+            let mut p_scope = Scoped::new(p, Pager::close);
+            let p = &mut *p_scope;
+            let start = trace_lines()?.len() as u64;
+            lp_commit(
+                p,
+                3,
+                8,
+                b"pub!",
+                Settings {
+                    sync: SyncPolicy::Default,
+                    threshold: 1000,
+                    fullfsync: false,
+                    exclusive: false,
+                    temp_store: 0,
+                },
+            )?;
+            let ev = lp_events(
+                start,
+                &[
+                    "/db".to_string(),
+                    "/db-journal".to_string(),
+                    "/".to_string(),
+                ],
+            )?;
+            let mut kinds: Vec<String> = Vec::new();
+            for line in ev.iter() {
+                let kind = if line == "write /db-journal 0 1" {
+                    "arm"
+                } else if line.starts_with("write /db-journal ") {
+                    "write J"
+                } else if line.starts_with("write /db ") {
+                    "write M"
+                } else if line.starts_with("trunc /db ") {
+                    ""
+                } else if line == "sync /db-journal" {
+                    "sync J"
+                } else if line == "sync /db" {
+                    "sync M"
+                } else if line == "sync /" {
+                    "sync D"
+                } else if line == "remove /db-journal" {
+                    "remove J"
+                } else {
+                    line
+                };
+                if !kind.is_empty() && (kinds.is_empty() || kinds[kinds.len() - 1] != *kind) {
+                    kinds.push(kind.to_string());
+                }
+            }
+            let want = [
+                "write J", "sync J", "arm", "sync J", "sync D", "write M", "sync M", "remove J",
+                "sync D",
+            ];
+            assert_eq!(kinds.len() as u64, 9);
+            for i in 0u64..9 {
+                assert!(kinds[i as usize] == *want[i as usize]);
+            }
+            assert_eq!(&*ev[lp_last(&ev, "write /db ") as usize], "write /db 0 512");
+            let main = lp_read("/db")?;
+            assert!(main.len() as u64 == 12 * 512 && !lp_exists("/db-journal")?);
+            assert!(&(&main)[1024 + 8..1024 + 12] == b"pub!" && be32(&main, 24)? == 1);
+            assert!(&(&main)[512..1024] == &(&original)[512..1024]);
+            assert!(&(&main)[1536..6144] == &(&original)[1536..6144]);
+            assert!(lp_is(p, 3, 8, b"pub!")? && header(p).change_counter == 1);
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn undo_a_header_only_delete_commit_changes_only_page_1_counters_and_the_version_field()
 -> TestResult {
     let tmp = TempDir::with_prefix("w1b-delhdr")?;
@@ -294,10 +440,186 @@ fn undo_a_header_only_delete_commit_changes_only_page_1_counters_and_the_version
 }
 
 #[test]
+fn undo_p09_a_fault_at_every_durable_step_leaves_old_or_new_after_power_loss_never_a_mixture()
+-> TestResult {
+    let mut finished = false;
+    for k in 1u64..48 {
+        if finished {
+            break;
+        }
+        {
+            let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                let original = numbered_pages(12)?;
+                lp_seed("/db", &original)?;
+                let mut p = lp_open("/db", "/", 4)?;
+                begin(&mut p, Transaction::Explicit)?;
+                vt_put(&mut p, 2, 8, b"newA")?;
+                vt_put(&mut p, 11, 8, b"newB")?;
+                let batch = match seal(&mut p)? {
+                    Some(b) => b,
+                    None => return Err(Error::Corrupt.into()),
+                };
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: k,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let done = publish(
+                    &mut p,
+                    batch,
+                    Settings {
+                        sync: SyncPolicy::Default,
+                        threshold: 1000,
+                        fullfsync: false,
+                        exclusive: false,
+                        temp_store: 0,
+                    },
+                );
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 0,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let log = trace_lines()?;
+                let eio_at = lp_first(&log, "EIO ");
+                let no_eio = eio_at == log.len() as u64;
+                if matches!(done, Ok(_)) && !no_eio {
+                    // Only post-commit best-effort truncation of the unlinked spill file may swallow EIO.
+                    assert!(eio_at > lp_last(&log, "sync /"));
+                    for li in eio_at..log.len() as u64 {
+                        if log[li as usize].starts_with("EIO ") {
+                            assert!(log[li as usize].starts_with("EIO trunc /.bsqlite-body."));
+                        }
+                    }
+                }
+                finished = matches!(done, Ok(_)) && no_eio;
+                Pager::close(p);
+                {
+                    let got = service(&DISK).crash(k);
+                    got
+                };
+                let q = lp_open("/db", "/", 4)?;
+                let mut q_scope = Scoped::new(q, Pager::close);
+                let q = &mut *q_scope;
+                let a = lp_is(q, 2, 8, b"newA")?;
+                let b = lp_is(q, 11, 8, b"newB")?;
+                assert!(a == b);
+                if matches!(done, Ok(_)) {
+                    assert!(a);
+                }
+                if !a {
+                    assert!(
+                        lp_is(q, 2, 0, b"\x00\x00\x00\x02")?
+                            && lp_is(q, 11, 0, b"\x00\x00\x00\x0b")?
+                    );
+                }
+            }
+        }
+    }
+    assert!(finished);
+    Ok(())
+}
+
+#[test]
+fn undo_hot_replay_restores_damaged_main_byte_for_byte_survives_a_second_crash_and_then_retires()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let original = numbered_pages(12)?;
+            lp_seed("/db", &original)?;
+            let mut p = lp_open("/db", "/", 4)?;
+            let touch: Vec<u32> = vec![2, 11];
+            let batch = uj_seal_pages(&mut p, &touch)?;
+            let armed = arm_undo(&mut p, &batch, SyncPolicy::Default);
+            abort_sealed(&mut p, batch);
+            Pager::close(p);
+            assert!(matches!(armed, Ok(_)) && lp_exists("/db-journal")?);
+            uj_damage("/db", 12 * 512 - 1)?;
+            let damaged = lp_read("/db")?;
+            let mut r = lp_open("/db", "/", 4)?;
+            assert!(lp_is(&mut r, 2, 0, b"\x00\x00\x00\x02")? && header(&r).page_count == 12);
+            let unread = lp_read("/db")?;
+            assert!(&unread == &damaged);
+            {
+                let got = service(&DISK).faults(SimFsFaults {
+                    eio_at: 2,
+                    space: 0,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+            let first = restore_hot(&mut r);
+            {
+                let got = service(&DISK).faults(SimFsFaults {
+                    eio_at: 0,
+                    space: 0,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+            Pager::close(r);
+            assert!(matches!(first, Err(_)));
+            {
+                let got = service(&DISK).crash(3);
+                got
+            };
+            let s = lp_open("/db", "/", 4)?;
+            let mut s_scope = Scoped::new(s, Pager::close);
+            let s = &mut *s_scope;
+            assert!(lp_is(s, 11, 0, b"\x00\x00\x00\x0b")?);
+            restore_hot(s)?;
+            let restored = lp_read("/db")?;
+            assert!(&restored == &original && !lp_exists("/db-journal")?);
+            assert!(lp_is(s, 2, 0, b"\x00\x00\x00\x02")?);
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn undo_inert_unarmed_journals_leave_main_visible_foreign_prefixes_refuse_unsupported() -> TestResult
 {
     {
         let _fs = MemRoot::new();
+
         let original = numbered_pages(12)?;
         let mut unarmed = uj_header(1, 77, 12, 512, 512);
         unarmed[0] = 0;
@@ -351,6 +673,7 @@ fn undo_a_stock_journal_with_512_byte_sectors_under_4096_byte_pages_replays_from
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let original = lp_pages(4096, 4)?;
         let mut damaged = original.clone();
         for i in 4096u64..12288 {
@@ -380,6 +703,7 @@ fn undo_publication_refuses_a_journal_name_that_appeared_after_open_and_leaves_b
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let original = numbered_pages(12)?;
         lp_seed("/db", &original)?;
         let p = lp_open("/db", "/", 4)?;
@@ -438,6 +762,7 @@ fn undo_a_multi_segment_stock_spill_journal_replays_every_segment_from_its_own_s
 {
     {
         let _fs = MemRoot::new();
+
         let original = lp_pages(1024, 6)?;
         let mut damaged = original.clone();
         for i in 1024u64..6144 {
@@ -562,6 +887,7 @@ fn undo_p1_1_stock_persist_zeroed_headers_are_inert_and_the_next_commit_replaces
 {
     {
         let _fs = MemRoot::new();
+
         let original = numbered_pages(12)?;
         // Stock PERSIST zeroes the first 28 header bytes and leaves the records.
         let mut j = uj_header(3, 55, 12, 512, 512);
@@ -613,6 +939,7 @@ fn undo_p0_2_a_super_journal_footer_a_corrupt_or_torn_armed_segment_2_and_foreig
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let original = numbered_pages(12)?;
         let mut damaged = original.clone();
         for i in 512u64..1024 {
@@ -687,6 +1014,7 @@ fn undo_p0_2_p09_a_short_main_needs_every_missing_original_page_in_the_journal_n
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Regression reproducer: 263 pages of 512 bytes, page 263 ends in 0xab,
         // journal 1..128 plus 263, main cut by one byte.
         let mut original = lp_pages(512, 263)?;
@@ -753,10 +1081,75 @@ fn undo_p0_2_p09_a_short_main_needs_every_missing_original_page_in_the_journal_n
 }
 
 #[test]
+fn undo_p0_3_a_commit_over_an_unrestored_hot_journal_restores_main_first_and_publishes()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let original = uj_hot_fixture()?;
+            let p = lp_open("/db", "/", 4)?;
+            let mut p_scope = Scoped::new(p, Pager::close);
+            let p = &mut *p_scope;
+            assert!(matches!(p.snap.base, Base::Recovered(_)));
+            let start = trace_lines()?.len() as u64;
+            lp_commit(
+                p,
+                3,
+                8,
+                b"post",
+                Settings {
+                    sync: SyncPolicy::Default,
+                    threshold: 1000,
+                    fullfsync: false,
+                    exclusive: false,
+                    temp_store: 0,
+                },
+            )?;
+            assert!(
+                matches!(p.phase, Phase::Snapshot)
+                    && matches!(p.snap.base, Base::Main)
+                    && !lp_exists("/db-journal")?
+            );
+            let ev = lp_events(
+                start,
+                &[
+                    "/db".to_string(),
+                    "/db-journal".to_string(),
+                    "/".to_string(),
+                ],
+            )?;
+            // The old journal is retired after main is restored and drained,
+            // before the new journal is written.
+            let gone = lp_first(&ev, "remove /db-journal");
+            assert!(lp_first(&ev, "write /db ") < gone && lp_first(&ev, "sync /db") < gone);
+            assert!(gone < lp_first(&ev, "write /db-journal "));
+            let main = lp_read("/db")?;
+            assert_eq!(main.len() as u64, 12 * 512);
+            assert!(&(&main)[512..1024] == &(&original)[512..1024]);
+            assert!(&(&main)[1024 + 8..1024 + 12] == b"post");
+            assert!(&(&main)[5120..6144] == &(&original)[5120..6144]);
+            let q = lp_open("/db", "/", 4)?;
+            let mut q_scope = Scoped::new(q, Pager::close);
+            let q = &mut *q_scope;
+            assert!(
+                lp_is(q, 2, 0, b"\x00\x00\x00\x02")?
+                    && lp_is(q, 3, 8, b"post")?
+                    && header(q).change_counter == 1
+            );
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn undo_p0_3_a_mode_switch_over_an_unrestored_hot_journal_restores_it_before_any_wal_exists()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let original = uj_hot_fixture()?;
         let p = lp_open("/db", "/", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -796,6 +1189,7 @@ fn undo_p0_3_a_mode_switch_over_an_unrestored_hot_journal_restores_it_before_any
 fn undo_p1_3_pinned_tagged_journals_recover_only_with_their_exact_layout() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 0x42535101: sector 4096, every page 1..N in order.
         let full = numbered_pages(12)?;
         let mut damaged = full.clone();
@@ -900,6 +1294,74 @@ pub fn uj_durable(path: &str) -> Result<(), Error> {
     sync_parent(path)
 }
 
+/// One header-only commit of user_version v with the k-th durable effect failing.
+pub fn uj_genesis_commit(v: u32, k: u64) -> Result<bool, Error> {
+    let mut p = lp_open("/db", "/", 4)?;
+    {
+        let got = service(&DISK).faults(SimFsFaults {
+            eio_at: k,
+            space: 0,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            short_write_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        got
+    };
+    let done = 'try_6: {
+        match begin(&mut p, Transaction::Auto) {
+            Ok(v) => v,
+            Err(e) => break 'try_6 Err(e),
+        };
+        let mut h = header(&p);
+        h.user_version = v;
+        match edit_header(&mut p, h) {
+            Ok(v) => v,
+            Err(e) => break 'try_6 Err(e),
+        };
+        match match seal(&mut p) {
+            Ok(v) => v,
+            Err(e) => break 'try_6 Err(e),
+        } {
+            Some(batch) => match publish(
+                &mut p,
+                batch,
+                Settings {
+                    sync: SyncPolicy::Default,
+                    threshold: 1000,
+                    fullfsync: false,
+                    exclusive: false,
+                    temp_store: 0,
+                },
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_6 Err(e),
+            },
+            None => break 'try_6 Err(Error::Corrupt),
+        }
+        Ok(())
+    };
+    {
+        let got = service(&DISK).faults(SimFsFaults {
+            eio_at: 0,
+            space: 0,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            short_write_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        got
+    };
+    Pager::close(p);
+    Ok(matches!(done, Ok(_)))
+}
+
 /// One header-only commit of user_version v through the public store API.
 pub fn uj_commit_version(p: &mut Pager, v: u32) -> Result<(), Error> {
     begin(p, Transaction::Auto)?;
@@ -931,10 +1393,107 @@ pub fn uj_seen_version() -> Result<u32, Error> {
 }
 
 #[test]
+fn undo_r2_p0_1_a_torn_genesis_main_beside_its_armed_journal_is_truncated_before_the_journal_goes()
+-> TestResult {
+    for k in 0u64..12 {
+        {
+            let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                let mut torn = Bytes::new();
+                for _ in 0u64..625 {
+                    torn.extend_from_slice(b"\xde\xad\xbe\xef");
+                }
+                lp_seed("/db", &torn)?;
+                uj_durable("/db")?;
+                let j = uj_genesis_journal();
+                lp_seed("/db-journal", &j)?;
+                uj_durable("/db-journal")?;
+                let start = trace_lines()?.len() as u64;
+                let ok = uj_genesis_commit(9, k)?;
+                let ev = lp_events(
+                    start,
+                    &[
+                        "/db".to_string(),
+                        "/db-journal".to_string(),
+                        "/".to_string(),
+                    ],
+                )?;
+                let cut = lp_first(&ev, "trunc /db 0");
+                let gone = lp_first(&ev, "remove /db-journal");
+                // main is truncated and drained before the armed journal is unlinked.
+                if gone < ev.len() as u64 {
+                    assert!(cut < gone && lp_first(&ev, "sync /db") < gone);
+                }
+                if k == 0 {
+                    assert!(ok);
+                }
+                {
+                    let got = service(&DISK).crash(k);
+                    got
+                };
+                let main = lp_read("/db")?;
+                // Never torn bytes without the journal that explains them.
+                assert!((lp_exists("/db-journal")? || main.is_empty() || be32(&main, 60)? == 9));
+                let v = uj_seen_version()?;
+                assert!((v == 0 || v == 9));
+                if ok {
+                    assert_eq!(v, 9);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn undo_r2_p0_1_a_crashed_genesis_commit_is_never_resurrected_by_a_later_failed_commit()
+-> TestResult {
+    for k1 in 1u64..12 {
+        for k2 in 1u64..8 {
+            {
+                let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+                {
+                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                    lp_seed("/db", b"")?;
+                    uj_durable("/db")?;
+                    let first = uj_genesis_commit(7, k1)?;
+                    {
+                        let got = service(&DISK).crash(k1);
+                        got
+                    };
+                    let before = uj_seen_version()?;
+                    assert!((before == 0 || before == 7));
+                    if first {
+                        assert_eq!(before, 7);
+                    }
+                    let second = uj_genesis_commit(9, k2)?;
+                    {
+                        let got = service(&DISK).crash(k2);
+                        got
+                    };
+                    let after = uj_seen_version()?;
+                    assert!((after == before || after == 9));
+                    if second {
+                        assert_eq!(after, 9);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn undo_r2_p1_1_restore_hot_refuses_inside_a_transaction_or_without_exclusive_access_and_never_touches_a_stored_main()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let original = numbered_pages(12)?;
         lp_seed("/db", &original)?;
         let p = lp_open("/db", "/", 4)?;
@@ -979,11 +1538,204 @@ fn undo_r2_p1_1_restore_hot_refuses_inside_a_transaction_or_without_exclusive_ac
     }
 }
 
+pub fn uj_sync_trace(policy: SyncPolicy) -> Result<Vec<String>, Error> {
+    let original = numbered_pages(12)?;
+    lp_seed("/db", &original)?;
+    let p = lp_open("/db", "/", 4)?;
+    let mut p_scope = Scoped::new(p, Pager::close);
+    let p = &mut *p_scope;
+    let start = trace_lines()?.len() as u64;
+    lp_commit(
+        p,
+        3,
+        8,
+        b"pub!",
+        Settings {
+            sync: policy,
+            threshold: 1000,
+            fullfsync: false,
+            exclusive: false,
+            temp_store: 0,
+        },
+    )?;
+    let ev = lp_events(
+        start,
+        &[
+            "/db".to_string(),
+            "/db-journal".to_string(),
+            "/".to_string(),
+        ],
+    )?;
+    let mut kinds: Vec<String> = Vec::new();
+    for line in ev.iter() {
+        let kind = if line == "write /db-journal 0 1" {
+            "arm"
+        } else if line.starts_with("write /db-journal ") {
+            "write J"
+        } else if line.starts_with("write /db ") {
+            "write M"
+        } else if line.starts_with("trunc /db ") {
+            ""
+        } else if line == "sync /db-journal" {
+            "sync J"
+        } else if line == "sync /db" {
+            "sync M"
+        } else if line == "sync /" {
+            "sync D"
+        } else if line == "remove /db-journal" {
+            "remove J"
+        } else {
+            line
+        };
+        if !kind.is_empty() && (kinds.is_empty() || kinds[kinds.len() - 1] != *kind) {
+            kinds.push(kind.to_string());
+        }
+    }
+    Ok(kinds)
+}
+
+#[test]
+fn undo_delete_honors_synchronous_full_extra_5_syncs_normal_3_syncs_and_off_0_syncs() -> TestResult
+{
+    let full: Vec<String> = vec![
+        "write J".to_string(),
+        "sync J".to_string(),
+        "arm".to_string(),
+        "sync J".to_string(),
+        "sync D".to_string(),
+        "write M".to_string(),
+        "sync M".to_string(),
+        "remove J".to_string(),
+        "sync D".to_string(),
+    ];
+    let normal: Vec<String> = vec![
+        "write J".to_string(),
+        "arm".to_string(),
+        "sync J".to_string(),
+        "sync D".to_string(),
+        "write M".to_string(),
+        "sync M".to_string(),
+        "remove J".to_string(),
+    ];
+    let off: Vec<String> = vec![
+        "write J".to_string(),
+        "arm".to_string(),
+        "write M".to_string(),
+        "remove J".to_string(),
+    ];
+    for &policy in [
+        SyncPolicy::Full,
+        SyncPolicy::Extra,
+        SyncPolicy::Default,
+        SyncPolicy::Normal,
+        SyncPolicy::Off,
+    ]
+    .iter()
+    {
+        {
+            let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                let got = uj_sync_trace(policy)?;
+                let want = match policy {
+                    SyncPolicy::Normal => &normal,
+                    SyncPolicy::Off => &off,
+                    _ => &full,
+                };
+                assert_eq!(got.len() as u64, want.len() as u64);
+                for i in 0..want.len() as u64 {
+                    assert_eq!(&*got[i as usize], &*want[i as usize]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn undo_1_mib_publication_run_coalesces_multi_sector_writes_preserves_extra_verification_and_shrink_tail()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let size = 512u64;
+            let n = 400u64;
+            let image = lp_pages(size, n)?;
+            lp_seed("/db", &image)?;
+            let old = lp_read("/db")?;
+            let mut p = lp_open("/db", "/", 16)?;
+            begin(&mut p, Transaction::Explicit)?;
+            for pg in 2u32..321 {
+                vt_put(&mut p, pg, 8, b"bulk")?;
+            }
+            set_extent(&mut p, 320)?;
+            let start = trace_lines()?.len() as u64;
+            let batch = match seal(&mut p)? {
+                Some(b) => b,
+                None => return Err(Error::Corrupt.into()),
+            };
+            publish(
+                &mut p,
+                batch,
+                Settings {
+                    sync: SyncPolicy::Extra,
+                    threshold: 1000,
+                    fullfsync: false,
+                    exclusive: false,
+                    temp_store: 0,
+                },
+            )?;
+            assert_eq!(p.io.batch.len() as u64, 0);
+            Pager::close(p);
+            let ev = lp_events(
+                start,
+                &[
+                    "/db".to_string(),
+                    "/db-journal".to_string(),
+                    "/".to_string(),
+                ],
+            )?;
+            let mut j_writes = 0u64;
+            let mut m_writes = 0u64;
+            for line in ev.iter() {
+                if line.starts_with("write /db-journal ") {
+                    j_writes += 1;
+                }
+                if line.starts_with("write /db ") {
+                    m_writes += 1;
+                }
+            }
+            // Header + page 1 + one coalesced 2..400 run (including truncated tail) + 1-byte arm = 4.
+            assert_eq!(j_writes, 4);
+            // One coalesced 2..320 run + page 1 last = 2.
+            assert_eq!(m_writes, 2);
+            assert_eq!(&*ev[lp_last(&ev, "write /db ") as usize], "write /db 0 512");
+            let main = lp_read("/db")?;
+            assert_eq!(main.len() as u64, 320 * size);
+            for pg in 2u64..321 {
+                let at = (pg - 1) * size;
+                assert!(&(&main)[(at + 8) as usize..(at + 12) as usize] == b"bulk");
+                assert!(
+                    &(&main)[(at + 12) as usize..(at + size) as usize]
+                        == &(&old)[(at + 12) as usize..(at + size) as usize]
+                );
+            }
+            Ok(())
+        }
+    }
+}
+
 #[test]
 fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record_genesis_journals()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // .Stock armed genesis: original 0, count EOF, one 64 KiB sector.
         let eof_genesis = uj_header(0xffff_ffff, 5, 0, 65536, 4096);
         lp_seed("/sdb", b"")?;

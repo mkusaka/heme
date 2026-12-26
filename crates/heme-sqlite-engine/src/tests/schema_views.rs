@@ -5,6 +5,7 @@ fn views_store_canonical_rootless_rows_and_preserve_physical_identities_through_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let seed = "CREATE TABLE obsolete(i);CREATE VIEW IF NOT EXISTS main.v (x,x) AS SELECT i,v FROM t;DROP TABLE obsolete;CREATE TABLE t(i INTEGER PRIMARY KEY,v INT);INSERT INTO t VALUES(1,8),(2,7)";
         assert_eq!(&*write_test_script(seed)?, "");
         let catalog =
@@ -44,6 +45,7 @@ fn stored_select_syntax_is_checked_recursively_names_and_functions_are_bound_on_
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -102,6 +104,7 @@ fn view_kind_conflicts_invalid_neighbors_and_writes_fail_without_catalog_or_cook
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -140,6 +143,7 @@ fn view_kind_conflicts_invalid_neighbors_and_writes_fail_without_catalog_or_cook
 fn prepared_ddl_spans_data_commits_rolls_back_and_invalidates_a_dependent_reader() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -237,6 +241,7 @@ fn prepared_ddl_spans_data_commits_rolls_back_and_invalidates_a_dependent_reader
 fn catalog_rejects_forged_view_roots_owners_and_definitions_before_write_admission() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -294,6 +299,7 @@ fn catalog_rejects_forged_view_roots_owners_and_definitions_before_write_admissi
 fn stored_views_allow_wide_bodies_above_960_tokens_up_to_the_stored_read_cap() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -347,6 +353,7 @@ fn relation_names_follow_env_hash_key_and_match_across_distinct_sipkeys() -> Tes
     let key_b = SipKey::from_bytes(&[42; 16]);
     {
         let _fs = MemRoot::new();
+
         let db_a = Database::open_memory_rw_with_key(key_a)?;
         let mut db_a_scope = Scoped::new(db_a, Database::close);
         let db_a = &mut *db_a_scope;

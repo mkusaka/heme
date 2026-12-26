@@ -136,6 +136,7 @@ fn wal_a_frame_supersedes_partial_main_and_stops_a_proof_window_before_the_overr
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/wal", &test_bytes(&FIXTURE_WAL_DB[..4101]))?;
         fs::write("/wal-wal", &test_bytes(&FIXTURE_WAL))?;
         let p = open_test_log()?;
@@ -161,6 +162,7 @@ fn private_wal_writer_rejects_rewritten_frames_on_seek_and_read_ahead_misses_aft
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/wal", &test_bytes(&FIXTURE_WAL_DB))?;
         fs::write("/wal-wal", &test_bytes(&FIXTURE_WAL))?;
         let p = open_test_log()?;
@@ -212,6 +214,7 @@ fn wal_aligned_main_plus_one_distinct_old_page_override_cannot_cover_a_missing_t
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut main = test_bytes(&FIXTURE_WAL_DB);
         main[92] ^= 1;
         let mut log = test_bytes(&FIXTURE_WAL);
@@ -333,6 +336,7 @@ fn wal_a_rejected_frame_never_advances_the_checked_chain_or_the_committed_fronti
 fn wal_zero_frame_log_keeps_the_main_projection_and_probes_no_frame_directory() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/wal", &test_bytes(&FIXTURE_WAL_DB))?;
         fs::write("/wal-wal", &test_bytes(&FIXTURE_WAL[..32]))?;
         let p = open_test_log()?;
@@ -357,6 +361,7 @@ fn wal_a_torn_suffix_past_the_last_commit_leaves_the_newest_committed_frame_visi
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/wal", &test_bytes(&FIXTURE_WAL_DB))?;
         fs::write("/wal-wal", &test_bytes(&FIXTURE_WAL[..9272]))?;
         let p = open_test_log()?;
@@ -375,6 +380,7 @@ fn wal_a_torn_suffix_past_the_last_commit_leaves_the_newest_committed_frame_visi
 fn wal_a_valid_uncommitted_suffix_keeps_its_newer_bytes_out_of_the_committed_view() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut log = test_bytes(&FIXTURE_WAL);
         // Frame three stays checksum-valid but stops committing: dbSize zero, chain
         // recomputed from 79135bf6:ce24b79e.
@@ -442,6 +448,7 @@ fn wal_pressure_read_only_replay_and_spill_backed_views_agree_after_the_ninth_di
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut b = numbered_pages(11)?;
         b[18] = 2;
         b[19] = 2;
@@ -579,6 +586,7 @@ fn wal_a_peer_s_completed_backfill_retires_stale_main_frames_when_this_writer_tr
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // A caches row 1 from main and updates it in its log, a peer
         // backfills the whole log, and A then retires the log with each mode.
         for &mode in ["TRUNCATE", "RESTART"].iter() {
@@ -699,6 +707,7 @@ fn count_cells_memo_keeps_wal_snapshot_isolation_warms_hits_and_bypasses_uncommi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/cnt-iso", "/")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;

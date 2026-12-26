@@ -43,6 +43,7 @@ pub fn dc_case_one(
     let prepared = matches!(mode, DcMode::PrepFast | DcMode::PrepSlow);
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -334,6 +335,7 @@ fn dml_counters_conflict_policies_upsert_and_transactions() -> TestResult {
     // Explicit ROLLBACK / SAVEPOINT ROLLBACK TO preserve counters.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -379,6 +381,7 @@ fn dml_counters_conflict_policies_upsert_and_transactions() -> TestResult {
     )?;
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -760,6 +763,7 @@ fn dml_counters_fk_cascade_completion_and_live_trigger_total_changes() -> TestRe
     // Live total_changes() only increments when a nested command finishes (not per row).
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY); CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE log(k TEXT, c INT, tc INT); CREATE TRIGGER bi BEFORE INSERT ON t BEGIN INSERT INTO a VALUES(10),(11); INSERT INTO log VALUES('after-a', changes(), total_changes()); END; CREATE TRIGGER a_ai AFTER INSERT ON a BEGIN INSERT INTO log VALUES('ai-'||new.id, changes(), total_changes()); END; INSERT INTO t VALUES(1); SELECT k, c, tc FROM log ORDER BY rowid;",
         )?;
@@ -768,6 +772,7 @@ fn dml_counters_fk_cascade_completion_and_live_trigger_total_changes() -> TestRe
     // Live total_changes() inside child AFTER DELETE does not yet include the cascade itself.
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "PRAGMA foreign_keys=ON; CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id) ON DELETE CASCADE); CREATE TABLE log(k TEXT, c INT, tc INT); INSERT INTO p VALUES(1); INSERT INTO c VALUES(10,1),(11,1); CREATE TRIGGER cd AFTER DELETE ON c BEGIN INSERT INTO log VALUES('cd-'||old.id, changes(), total_changes()); END; CREATE TRIGGER pd AFTER DELETE ON p BEGIN INSERT INTO log VALUES('pd', changes(), total_changes()); END; DELETE FROM p WHERE id=1; SELECT k, c, tc FROM log ORDER BY rowid;",
         )?;
@@ -776,6 +781,7 @@ fn dml_counters_fk_cascade_completion_and_live_trigger_total_changes() -> TestRe
     // Prior stale attempt is never leaked when a later statement fails before execute_dml.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -793,6 +799,7 @@ fn dml_counters_fk_cascade_completion_and_live_trigger_total_changes() -> TestRe
 fn dml_counters_parked_concurrent_reader_does_not_clobber_aborted_counters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -847,6 +854,7 @@ fn dml_counters_cancelled_returning_drain_publishes_aborted_total_and_last_inser
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-ret-cancel", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -874,6 +882,7 @@ fn dml_counters_cancelled_returning_drain_publishes_aborted_total_and_last_inser
 fn dml_counters_fast_inside_insert_saturates_total_changes_at_i64_max() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-sat-inside", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -933,6 +942,7 @@ fn sqlite_sequence_rename_and_drop_update_every_duplicate_row_including_case_equ
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-seq-dup", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1178,6 +1188,7 @@ fn membership_index_stamps_sipkey_and_promotes_hashed_text_row_value_in_across_d
     assert!(k1.hash13(probe) != z && k2.hash13(probe) != z && k1.hash13(probe) != k2.hash13(probe));
     {
         let _fs = MemRoot::new();
+
         dml_run_keyed_subquery_probe(k1)?;
         dml_run_keyed_subquery_probe(k2)?;
         Ok(())
@@ -1213,6 +1224,7 @@ fn dml_counters_failed_insert_foreign_key_updates_last_insert_rowid_per_sqlite_3
     // Verify extended error code and row rollback directly on the eager-FK failure path.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-fk-err", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

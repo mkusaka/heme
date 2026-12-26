@@ -48,9 +48,47 @@ fn dt_civil_helpers_match_proleptic_gregorian_boundaries_and_day_rollover() -> T
 }
 
 #[test]
+fn dt_civil_helpers_round_trip_a_400_year_cycle_and_i64_extremes() -> TestResult {
+    let mut y: i64 = 0;
+    while y < 400 {
+        let jan1 = dt_days_from_civil(y, 1, 1);
+        let feb28 = dt_days_from_civil(y, 2, 28);
+        let mar1 = dt_days_from_civil(y, 3, 1);
+        let dec31 = dt_days_from_civil(y, 12, 31);
+        assert!(dt_civil_is(jan1, y, 1, 1));
+        assert!(dt_civil_is(feb28, y, 2, 28));
+        assert!(dt_civil_is(mar1, y, 3, 1));
+        assert!(dt_civil_is(dec31, y, 12, 31));
+        assert_eq!(dt_days_from_civil(y, 2, 29), feb28 + 1);
+        assert_eq!(dt_days_from_civil(y, 2, 31), feb28 + 3);
+        assert_eq!(dec31 + 1, dt_days_from_civil(y + 1, 1, 1));
+        let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        assert_eq!(mar1 - feb28, (if leap { 2 } else { 1 }));
+        y += 1;
+    }
+    assert_eq!(
+        dt_days_from_civil(400, 1, 1) - dt_days_from_civil(0, 1, 1),
+        146097
+    );
+    // One day past std.time.civil_from_days's i32-year bounds in both directions.
+    assert!(dt_civil_is(-784_353_015_833i64 - 1, -2147483649, 12, 31));
+    assert!(dt_civil_is(784_351_576_776i64 + 1, 2147483648, 1, 1));
+    assert_eq!(
+        dt_days_from_civil(-2147483649, 12, 31),
+        -784_353_015_833i64 - 1
+    );
+    assert_eq!(dt_days_from_civil(2147483648, 1, 1), 784_351_576_776i64 + 1);
+    // Full i64 day extremes (rem_floor avoids era * 146097 overflow near i64.MIN).
+    assert!(dt_civil_is(i64::MIN, -25252734927764585, 6, 7));
+    assert!(dt_civil_is(i64::MAX, 25252734927768524, 7, 27));
+    Ok(())
+}
+
+#[test]
 fn julianday_modifier_accepts_numbers_and_numeric_text_before_other_modifiers() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*drop_sql(
                 "SELECT datetime(2451545.0,'julianday'), date(' 2451545.0 ','julianday','+1 day'), time(2451545,'JuLiAnDaY')"
@@ -81,6 +119,7 @@ fn julianday_modifier_accepts_numbers_and_numeric_text_before_other_modifiers() 
 fn julianday_modifier_rounds_to_milliseconds_before_applying_shifts() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*drop_sql("SELECT date(2451545.5000462905,'julianday','-4 seconds')")?,
             "2000-01-02\n"
@@ -113,6 +152,7 @@ fn julianday_modifier_rounds_to_milliseconds_before_applying_shifts() -> TestRes
 fn julianday_modifier_requires_an_in_range_number_as_the_initial_time_value() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*drop_sql(
                 "SELECT datetime(0,'julianday'), datetime('5373484.499999','julianday'), date(-0.1,'julianday') IS NULL, date(5373484.5,'julianday') IS NULL"
@@ -157,6 +197,7 @@ fn julianday_modifier_requires_an_in_range_number_as_the_initial_time_value() ->
 fn timediff_avoids_negative_days_on_multi_step_month_overshoot() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_sql(
             "SELECT timediff('2024-03-01','2024-01-31'), timediff('2023-03-01','2023-01-31'), timediff('2024-03-02','2024-01-31'), timediff('2023-03-03','2023-01-31'), timediff('2024-03-01','2023-01-31')",
         )?;
@@ -173,6 +214,7 @@ fn timediff_steps_backward_from_b_for_negative_spans_across_month_ends_leap_year
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Issue #1373 cases and their reversed positive spans.
         assert_eq!(
             &*drop_sql(
@@ -269,6 +311,7 @@ pub fn dt_assert_nondet_sql(db: &mut Database, sql: &str) -> Result<(), Error> {
 fn schema_datetime_determinism_rejects_blob_now_literals_and_runtime_values() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/dt-det", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -455,6 +498,7 @@ fn dt_computed_helpers_and_default_int_val_stack_paths_cover_0_alloc_h24_i64_min
     ));
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE ti_j67(x INT); INSERT INTO ti_j67 VALUES(-9223372036854775808),(0),(9223372036854775807)",
         )?;
@@ -485,6 +529,7 @@ fn timediff_24_byte_stack_path_matches_positive_negative_zero_and_multi_year_dif
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT timediff('2026-12-20 13:20:09.123', '2026-12-20 13:20:09.123')"
@@ -518,6 +563,7 @@ fn datetime_matches_sqlite_on_date_only_tz_offset_hour_limit_24_00_normalization
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. Date-only strings with timezone suffix are rejected; time-bearing and time-only accept them.
         assert_eq!(
             &*write_test_script("SELECT quote(datetime('2024-01-01Z'))")?,
@@ -612,6 +658,7 @@ fn dt_unix_to_ms_covers_full_jd_0_range_and_numeric_modifiers_allow_unsigned_dig
 {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT quote(datetime(-100000000001, 'unixepoch')), quote(datetime(-210866760000, 'unixepoch')), quote(datetime(-210866760001, 'unixepoch')), quote(datetime(-210866760000.0004, 'unixepoch')), quote(datetime(-150000000000, 'auto'))"
@@ -633,6 +680,7 @@ fn t_1_arg_strftime_defaults_time_value_to_now_while_rejecting_0_arg_and_schema_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT strftime('%Y-%m-%dT%H:%M:%f') = strftime('%Y-%m-%dT%H:%M:%f', 'now')"
@@ -678,6 +726,7 @@ fn ceil_ceiling_floor_and_trunc_preserve_integer_and_match_sqlite_across_storage
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Exact #426 repro and signed/zero/i64-extreme integers (no f64 rounding loss).
         assert_eq!(
             &*write_test_script(
@@ -757,6 +806,7 @@ fn datetime_time_shift_modifiers_match_sqlite_across_signed_unsigned_fractional_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT datetime('2024-01-01', '+01:30'), datetime('2024-01-01', '-01:30'), datetime('2024-01-01', '+01:02:03'), datetime('2024-01-01', '-02:15:30'), datetime('2024-01-01 10:00:00', '-00:30')"
@@ -811,6 +861,7 @@ fn datetime_date_shift_modifiers_match_sqlite_across_ymd_ymd_hms_bounds_and_inva
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "SELECT datetime('2024-01-01', '-0001-02-03'), datetime('2024-01-01', '+0001-02-03'), datetime('2024-01-01', '+0001-02-03 04:05'), datetime('2024-01-01', '+0001-02-03 04:05:06'), datetime('2024-01-01', '+0001-02-03 04:05:06.789', 'subsec')"
@@ -843,6 +894,7 @@ fn datetime_date_shift_modifiers_match_sqlite_across_ymd_ymd_hms_bounds_and_inva
 fn datetime_floor_and_ceiling_modifiers_match_sqlite_3_46_overflow_semantics() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Exact #426 repros plus leap, non-leap, 30-day, multi-month, year, and negative-year shifts.
         assert_eq!(
             &*write_test_script(
@@ -915,6 +967,7 @@ fn datetime_floor_and_ceiling_modifiers_match_sqlite_3_46_overflow_semantics() -
 pub fn assert_dt_row_at_zone(offset_s: i64, sql: &str, want: &[&[u8]]) -> Result<(), Error> {
     let rows = {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -937,6 +990,7 @@ fn datetime_range_guards_cached_ymd_zone_tracking_and_utc_floor_clearing_match_s
 {
     {
         let _fs = MemRoot::new();
+
         // Julian day 5373484.499999994 rounds to DT_MS_MAX (10000-01-01): fixed-offset, subsec,
         // floor, and ceiling modifiers stay deferred, while calendar/timezone modifiers return NULL.
         assert_eq!(

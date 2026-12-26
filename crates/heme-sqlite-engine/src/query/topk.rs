@@ -1572,7 +1572,7 @@ pub fn fast_materialize(
             missing: false,
         };
         let mut orow = bare_row();
-        orow.vals.reserve(q.cols.len());
+        orow.vals.reserve_exact(q.cols.len());
         let mut row_budget = retained;
         charge(&mut row_budget, orow.bytes)?;
         let mut data = 0u64;

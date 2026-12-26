@@ -57,6 +57,7 @@ pub fn jtvf_exec(db: &mut Database, sql: &str) -> Result<(), Error> {
 fn json_each_and_json_tree_schema_types_hidden_columns_fullkey_quoting_and_roots() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/jtvf_basic.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -201,6 +202,7 @@ fn json_each_and_json_tree_schema_types_hidden_columns_fullkey_quoting_and_roots
 fn json_each_lateral_joins_left_join_views_and_forward_self_reference_errors() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/jtvf_join.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -256,6 +258,7 @@ fn per_row_correlated_select_subqueries_short_circuit_128_rows_errors_and_sessio
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/jtvf_corr.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -378,6 +381,7 @@ fn json_each_json_tree_decorrelated_predicates_nested_ctes_and_lateral_guard_sco
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/jtvf_rev.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -709,6 +713,7 @@ fn json_each_json_tree_decorrelated_predicates_nested_ctes_and_lateral_guard_sco
 fn json_each_json_tree_trigger_correlation_hidden_columns_and_prepare_exec_parity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/jtvf_r2.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1012,6 +1017,7 @@ fn json_each_json_tree_trigger_correlation_hidden_columns_and_prepare_exec_parit
 fn json_each_json_tree_row_value_subquery_slots_rowid_precedence_and_json_subtypes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/jtvf_r3.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1278,6 +1284,29 @@ fn json_each_json_tree_row_value_subquery_slots_rowid_precedence_and_json_subtyp
     }
 }
 
+pub fn jtvf_one(db: &mut Database, tag: &str, sql: &str, want: &str) {
+    match jtvf_prep_rows(db, sql) {
+        Ok(rows) => {
+            if !(rows.len() == 1 && rows[0] == *want) {
+                let got = if !rows.is_empty() {
+                    rows[0].clone()
+                } else {
+                    "<EMPTY>".to_string()
+                };
+                let _ = tag.to_string();
+                let _ = got.to_string();
+                let _ = want.to_string();
+                assert!(false);
+            }
+        }
+        Err(err) => {
+            let _ = tag.to_string();
+            let _ = err;
+            assert!(false);
+        }
+    }
+}
+
 pub fn jtvf_rows(db: &mut Database, tag: &str, sql: &str) -> Vec<String> {
     match jtvf_prep_rows(db, sql) {
         Ok(rows) => rows,
@@ -1318,10 +1347,6403 @@ pub fn jtvf_exec_ok(db: &mut Database, tag: &str, sql: &str) {
 }
 
 #[test]
+fn json_each_json_tree_outer_scope_tracking_and_scalar_subquery_edge_cases() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_r5.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        jtvf_exec_ok(db, "e1", "CREATE TABLE tr(id INTEGER PRIMARY KEY, x INT)");
+        jtvf_exec_ok(
+            db,
+            "e2",
+            "CREATE TABLE t_imp(a INT); INSERT INTO t_imp VALUES (9)",
+        );
+        jtvf_exec_ok(
+            db,
+            "e3",
+            "CREATE TABLE t_exp(rowid INT, a INT); INSERT INTO t_exp VALUES (5, 9)",
+        );
+        jtvf_exec_ok(
+            db,
+            "e4",
+            "CREATE TABLE tw(id INT PRIMARY KEY) WITHOUT ROWID",
+        );
+        jtvf_exec_ok(db, "e5", "CREATE TABLE log(tag TEXT, v INT)");
+        jtvf_exec_ok(
+            db,
+            "e6",
+            "CREATE TRIGGER tg_self AFTER INSERT ON tr WHEN (SELECT new.value FROM json_each(new.rowid) AS new) = 7 BEGIN INSERT INTO log VALUES ('self', 1); END",
+        );
+        jtvf_exec_ok(
+            db,
+            "e7",
+            "CREATE TRIGGER tg_imp AFTER INSERT ON tr WHEN (SELECT x.value FROM json_each(new.rowid) AS x, t_imp AS new) = 7 BEGIN INSERT INTO log VALUES ('imp', 1); END",
+        );
+        jtvf_exec_ok(db, "e8", "INSERT INTO tr(rowid, x) VALUES (7, 2)");
+        let r_tg = jtvf_prep_rows(db, "SELECT tag FROM log ORDER BY tag")?;
+        assert!(r_tg.len() == 2 && r_tg[0] == "imp" && r_tg[1] == "self");
+        jtvf_exec_ok(
+            db,
+            "e9",
+            "CREATE TRIGGER tg_exp AFTER INSERT ON tr WHEN (SELECT x.value FROM json_each(new.rowid) AS x, t_exp AS new) = 8 BEGIN INSERT INTO log VALUES ('exp', 1); END",
+        );
+        assert!(matches!(
+            db.exec("INSERT INTO tr(rowid, x) VALUES (8, 3)"),
+            Err(Error::NotFound)
+        ));
+        jtvf_exec_ok(
+            db,
+            "e10",
+            "CREATE TRIGGER tg_wr AFTER INSERT ON tw WHEN (SELECT count(*) FROM json_each(new.rowid) AS new) > 0 BEGIN INSERT INTO log VALUES ('wr', 1); END",
+        );
+        assert!(matches!(
+            db.exec("INSERT INTO tw VALUES (1)"),
+            Err(Error::Ambiguous)
+        ));
+        jtvf_exec_ok(db, "e11", "DROP TRIGGER tg_wr");
+        jtvf_exec_ok(
+            db,
+            "e12",
+            "CREATE VIRTUAL TABLE f5 USING fts5(body); INSERT INTO f5 VALUES ('hello')",
+        );
+        jtvf_exec_ok(
+            db,
+            "e13",
+            "CREATE TRIGGER tg_f5 AFTER INSERT ON tw WHEN (SELECT count(*) FROM f5, t_imp AS new WHERE f5 MATCH new.rowid) > 0 BEGIN INSERT INTO log VALUES ('f5', 1); END",
+        );
+        assert!(matches!(
+            db.exec("INSERT INTO tw VALUES (2)"),
+            Err(Error::Ambiguous)
+        ));
+        // Shadowed TVF arg fails NotFound before evaluating a later malformed TVF.
+        assert!(matches!(db.exec("SELECT (SELECT x.value FROM json_each(x.value) AS x, json_each('{bad}') AS y) FROM (SELECT '[1]' AS value) AS x"), Err(Error::NotFound)));
+        // Merged describe_only retry keeps err_stmts (enforcing 128-statement cap) and checks parent_shadows_outer.
+        let mut many = String::with_capacity(9_600);
+        many.push_str("SELECT ");
+        let mut mi: u64 = 0;
+        while mi < 140 {
+            if mi > 0 {
+                many.push_str(",");
+            }
+            many.push_str("CASE WHEN 0 THEN (1,(SELECT abs(-9223372036854775808)))=(1,1) END");
+            mi += 1;
+        }
+        many.push_str(" FROM (SELECT 1 AS k)");
+        assert!(matches!(db.exec(&many), Err(Error::ResourceLimit)));
+        jtvf_one(
+            db,
+            "r_ps",
+            "SELECT (SELECT CASE WHEN o.y = 0 THEN (SELECT abs(-9223372036854775808) UNION ALL SELECT x) ELSE 9 END FROM (SELECT 2 AS x) AS t) FROM (SELECT 1 AS x, 1 AS y) AS o",
+            "9",
+        );
+        jtvf_one(
+            db,
+            "r_dia",
+            "SELECT (1,2)=(2,(WITH a AS (SELECT abs(-9223372036854775808)), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT 1 FROM b,b,b,b,b,b,b,b,b,b,b)) FROM (SELECT 1)",
+            "0",
+        );
+        // EXISTS skips discarded projections for DISTINCT (offset 0) and ORDER BY aliases.
+        jtvf_one(
+            db,
+            "r_ex1",
+            "SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) ORDER BY 1)",
+            "1",
+        );
+        assert!(matches!(
+            db.exec(
+                "SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT 1 OFFSET 1)"
+            ),
+            Err(Error::IntegerOverflow)
+        ));
+        jtvf_one(
+            db,
+            "r_ex2",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS x ORDER BY x)",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "r_ex3",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS x ORDER BY x LIMIT 1 OFFSET 1)",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "r_ex4",
+            "SELECT EXISTS(SELECT 1 ORDER BY (SELECT abs(-9223372036854775808)))",
+            "1",
+        );
+        assert!(matches!(
+            db.exec("SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS x ORDER BY nope)"),
+            Err(Error::NotFound)
+        ));
+        // Scalar-subquery TVF JSON subtype preservation vs SQLite 3.55.0.
+        jtvf_exec_ok(
+            db,
+            "e14",
+            "CREATE TABLE tj(k INT, j TEXT); INSERT INTO tj VALUES (1, '[[1]]'), (2, '[[2]]')",
+        );
+        jtvf_one(
+            db,
+            "r_pin1",
+            "SELECT json_array((SELECT coalesce(CASE WHEN (random() & 1) >= 0 THEN json('[1]') END, (SELECT x.value FROM json_each(tj.j) x)) FROM tj WHERE k = 1))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_pin2",
+            "SELECT json_array(coalesce(CASE WHEN (random() & 1) >= 0 THEN '[1]' ELSE json('[1]') END, (SELECT x.value FROM json_each(tj.j) x))) FROM tj WHERE k = 1",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_arr1",
+            "SELECT json_array((SELECT CASE WHEN 1 THEN value ELSE value -> '$' END FROM json_each('[[1]]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_arr2",
+            "SELECT json_array((SELECT CASE WHEN 1 THEN value ELSE value ->> '$' END FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_ni1",
+            "SELECT json_array((SELECT nullif(value, 0) FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_ni2",
+            "SELECT json_array((SELECT nullif(value, json('[9]')) FROM json_each('[[1]]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_ni3",
+            "SELECT json_array((SELECT CASE WHEN 1 THEN value ELSE nullif(0, json('[1]')) END FROM json_each('[[1]]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_pos1",
+            "SELECT json_array((SELECT +value FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_pos2",
+            "SELECT json_array((SELECT +json('[1]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_lk1",
+            "SELECT json_array((SELECT likely(value) FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_lk2",
+            "SELECT json_array((SELECT CASE WHEN 1 THEN value ELSE likely(json('[1]')) END FROM json_each('[[1]]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_jv",
+            "SELECT json_array((SELECT coalesce(value, json_valid('[]')) FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_jt",
+            "SELECT json_array((SELECT CASE WHEN 1 THEN value ELSE json_type(value) END FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_jl",
+            "SELECT json_array((SELECT CASE WHEN 1 THEN value ELSE length(json('[1]')) END FROM json_each('[[1]]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_jc",
+            "SELECT json_array((SELECT CASE WHEN 1 THEN value ELSE json('[1]') || '' END FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_rc1",
+            "SELECT json_array((SELECT CASE (1, 2) WHEN (1, 2) THEN value ELSE 0 END FROM json_each('[[1]]')))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_rc2",
+            "SELECT json_array((SELECT CASE (1, 2) WHEN (1, 2) THEN value ELSE json('[2]') END FROM json_each('[[1]]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_ok",
+            "SELECT json_array((SELECT (SELECT value FROM json_each(tj.j)) FROM tj ORDER BY tj.k DESC LIMIT 1))",
+            "[\"[2]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_or",
+            "SELECT json_array((SELECT (SELECT value FROM json_each(tj.j)) FROM tj ORDER BY tj.rowid DESC LIMIT 1))",
+            "[[2]]",
+        );
+        jtvf_one(
+            db,
+            "r_ta",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_td",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid DESC))",
+            "[\"[2]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_v1",
+            "SELECT json_array((VALUES (x.value))) FROM json_each('[[1]]') AS x",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "r_v2",
+            "SELECT json_array((VALUES (x.value), ('[2]'))) FROM json_each('[[1]]') AS x",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "r_gb",
+            "SELECT json_array((SELECT value FROM json_each('[[1]]') GROUP BY key))",
+            "[\"[1]\"]",
+        );
+        // Decorrelated scalar lookup and DML/trigger scalar subqueries preserve col0_json.
+        let r_dc = jtvf_prep_rows(
+            db,
+            "SELECT json_array((SELECT x.value FROM json_each('[[1],\"[2]\"]') x WHERE x.key = t.key)) FROM json_each('[0,1,2]') t",
+        )?;
+        assert!(
+            r_dc.len() == 3 && r_dc[0] == "[[1]]" && r_dc[1] == "[\"[2]\"]" && r_dc[2] == "[null]"
+        );
+        jtvf_one(
+            db,
+            "r_dc2",
+            "SELECT json_array((SELECT (SELECT x.value FROM json_each('[[1]]') x WHERE x.key = t.key) FROM json_each('[0]') t))",
+            "[[1]]",
+        );
+        jtvf_exec_ok(db, "e15", "CREATE TABLE dmlj(v TEXT)");
+        jtvf_exec_ok(
+            db,
+            "e16",
+            "INSERT INTO dmlj SELECT json_array((SELECT value FROM json_each('[[1]]')))",
+        );
+        jtvf_one(db, "r_di", "SELECT v FROM dmlj", "[[1]]");
+        jtvf_exec_ok(
+            db,
+            "e17",
+            "UPDATE dmlj SET v = json_array((SELECT value FROM json_each('[[2]]')))",
+        );
+        jtvf_one(db, "r_du0", "SELECT v FROM dmlj", "[[2]]");
+        jtvf_exec_ok(db, "e17b", "UPDATE dmlj SET v = '[[4]]'");
+        jtvf_exec_ok(
+            db,
+            "e18",
+            "UPDATE dmlj SET v = json_array((SELECT value FROM json_each(dmlj.v)))",
+        );
+        jtvf_one(db, "r_du", "SELECT v FROM dmlj", "[[4]]");
+        jtvf_exec_ok(
+            db,
+            "e19",
+            "CREATE TABLE trigj(j TEXT); CREATE TABLE trigj_hit(x INT)",
+        );
+        jtvf_exec_ok(
+            db,
+            "e20",
+            "CREATE TRIGGER tg_jsub AFTER INSERT ON trigj WHEN json_array((SELECT value FROM json_each(new.j))) = '[[3]]' BEGIN INSERT INTO trigj_hit VALUES (1); END",
+        );
+        jtvf_exec_ok(db, "e21", "INSERT INTO trigj VALUES ('[[3]]')");
+        jtvf_one(db, "r_dh", "SELECT x FROM trigj_hit", "1");
+        // Row comparisons and row CASE short-circuit unreachable correlated subqueries.
+        jtvf_exec_ok(
+            db,
+            "e22",
+            "CREATE TABLE tb(j TEXT); INSERT INTO tb VALUES ('{bad}')",
+        );
+        jtvf_one(
+            db,
+            "r_sc1",
+            "SELECT (0, (SELECT value FROM json_each(tb.j))) = (1, 10) FROM tb",
+            "0",
+        );
+        assert!(matches!(
+            db.exec("SELECT (1, (SELECT value FROM json_each(tb.j))) = (1, 10) FROM tb"),
+            Err(Error::Sql(_))
+        ));
+        jtvf_one(
+            db,
+            "r_sc2",
+            "SELECT (SELECT 1, 0) = (2, (SELECT value FROM json_each(tb.j))) FROM tb",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "r_sc3",
+            "SELECT CASE (1, 2) WHEN (0, 1) THEN (SELECT value FROM json_each(tb.j)) ELSE 9 END FROM tb",
+            "9",
+        );
+        jtvf_one(
+            db,
+            "r_sc4",
+            "SELECT CASE (1, 2) WHEN (0, (SELECT value FROM json_each(tb.j))) THEN 1 ELSE 9 END FROM tb",
+            "9",
+        );
+        jtvf_one(
+            db,
+            "r_sc5",
+            "SELECT CASE (SELECT 1, 10) WHEN (1, 99) THEN (SELECT value FROM json_each(tb.j)) ELSE 0 END FROM tb",
+            "0",
+        );
+        assert!(matches!(db.exec("SELECT CASE (SELECT 1, 10) WHEN (1, 10) THEN (SELECT value FROM json_each(tb.j)) ELSE 0 END FROM tb"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "r_sc6",
+            "SELECT ((random() & 0), (SELECT value FROM json_each(tb.j))) = (1, 10) FROM tb",
+            "0",
+        );
+        // Safe source-independent WHERE and inner-join ON guards skip eager TVF evaluation.
+        jtvf_empty(db, "SELECT value FROM json_each('bad') WHERE 0");
+        jtvf_empty(db, "SELECT value FROM json_each('bad') WHERE NULL");
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE value = 1 AND 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE json_valid('bad')",
+        );
+        jtvf_one(
+            db,
+            "r_wc",
+            "SELECT count(*) FROM json_each('bad') WHERE 0",
+            "0",
+        );
+        jtvf_empty(db, "SELECT value FROM json_each('bad') LIMIT 0");
+        jtvf_one(
+            db,
+            "r_wo",
+            "SELECT (SELECT value FROM json_each(tb.j) WHERE json_valid(tb.j)) FROM tb",
+            "<NULL>",
+        );
+        jtvf_one(
+            db,
+            "r_we",
+            "SELECT EXISTS(SELECT 1 FROM json_each(tb.j) WHERE json_valid(tb.j)) FROM tb",
+            "0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') a JOIN (SELECT 1) b ON 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a LEFT JOIN json_each('bad') b ON 1 WHERE 0",
+        );
+        assert!(matches!(
+            db.exec("SELECT * FROM (SELECT 1) a LEFT JOIN json_each('bad') b ON 0"),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(
+            db.exec("SELECT value FROM json_each('bad') WHERE (SELECT 0)"),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(
+            db.exec("SELECT value FROM json_each('bad') WHERE (random() & 0) = 1"),
+            Err(Error::Sql(_))
+        ));
+        // JSON5 raw member-key spelling in fullkey/path and unquoted \uXXXX decoding.
+        jtvf_one(
+            db,
+            "r_j5a",
+            "SELECT key, fullkey FROM json_each('{''a\\x62'':1}')",
+            "ab|$.\"a\\x62\"",
+        );
+        jtvf_one(
+            db,
+            "r_j5b",
+            "SELECT key, fullkey FROM json_each('{''a\"b'':1}')",
+            "a\"b|$.\"a\\\"b\"",
+        );
+        jtvf_one(
+            db,
+            "r_j5c",
+            "SELECT key, fullkey FROM json_each('{''a\\\"b'':1}')",
+            "a\"b|$.\"a\\\"b\"",
+        );
+        jtvf_one(
+            db,
+            "r_j5d",
+            "SELECT key, fullkey FROM json_each('{''a\\\\\"b'':1}')",
+            "a\\\"b|$.\"a\\\\\\\"b\"",
+        );
+        jtvf_one(
+            db,
+            "r_j5e",
+            "SELECT key, fullkey FROM json_each('{''a\\''b'':1}')",
+            "a'b|$.\"a\\'b\"",
+        );
+        jtvf_one(
+            db,
+            "r_j5f",
+            "SELECT key, fullkey FROM json_each('{a\\u0062:1}')",
+            "ab|$.\"a\\u0062\"",
+        );
+        assert!(matches!(
+            db.exec("SELECT key FROM json_each('{a\\x62:1}')"),
+            Err(Error::Sql(_))
+        ));
+        // Lexer-backed tvf_hidden_needs skips whitespace before (, comments, string literals, and quoted calls.
+        let mut big = String::with_capacity(20_500);
+        big.push_str("[");
+        let mut bi: u64 = 0;
+        while bi < 10_000 {
+            if bi > 0 {
+                big.push_str(",");
+            }
+            big.push_str("0");
+            bi += 1;
+        }
+        big.push_str("]");
+        jtvf_one(
+            db,
+            "r_b1",
+            &format!("SELECT (SELECT json (x.value)) FROM json_each('{big}') AS x LIMIT 1"),
+            "0",
+        );
+        jtvf_one(
+            db,
+            "r_b2",
+            &format!("SELECT (SELECT 'json' || x.value) FROM json_each('{big}') AS x LIMIT 1"),
+            "json0",
+        );
+        jtvf_one(
+            db,
+            "r_b3",
+            &format!("SELECT (SELECT /* json */ x.value) FROM json_each('{big}') AS x LIMIT 1"),
+            "0",
+        );
+        jtvf_one(
+            db,
+            "r_b4",
+            "SELECT (SELECT x.json) FROM json_each('[9]') AS x",
+            "[9]",
+        );
+        jtvf_one(
+            db,
+            "r_cte_sh",
+            "WITH c(x) AS (SELECT a) SELECT (SELECT x FROM c), (SELECT (SELECT x FROM c) FROM (SELECT 99 AS a)), (SELECT x FROM c) FROM (SELECT 1 AS a)",
+            "1|99|1",
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn json_each_json_tree_exists_projection_stripping_and_correlated_cte_caching() -> TestResult {
+    assert_eq!(std::mem::size_of::<JMember>() as u64, J_MEMBER_BYTES);
+    assert_eq!(std::mem::size_of::<JNode>() as u64, J_NODE_BYTES);
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_r6.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        // EXISTS(SELECT DISTINCT ...) with explicit zero/negative OFFSET does not skip execution,
+        // while omitted OFFSET returns 1 and LIMIT 0 with OFFSET returns 0.
+        jtvf_one(
+            db,
+            "case_1_no_off",
+            "SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT 1)",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_2_l0_o0",
+            "SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT 0 OFFSET 0)",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_3_l0_o1",
+            "SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT 0 OFFSET 1)",
+            "0",
+        );
+        assert!(matches!(
+            db.query(
+                "SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT 1 OFFSET 0)"
+            ),
+            Err(_)
+        ));
+        assert!(matches!(
+            db.query(
+                "SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT 0, 1)"
+            ),
+            Err(_)
+        ));
+        assert!(matches!(db.query("SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT -1 OFFSET 0)"), Err(_)));
+        assert!(matches!(db.query("SELECT EXISTS(SELECT DISTINCT (SELECT abs(-9223372036854775808)) LIMIT 1 OFFSET -1)"), Err(_)));
+        // NULLS LAST strips ascending TVF rowid subtype; NULLS FIRST & COLLATE keep it.
+        jtvf_one(
+            db,
+            "case_4_nl",
+            "SELECT json_array((SELECT value FROM json_each('[[1]]') ORDER BY rowid NULLS LAST))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_5_nf",
+            "SELECT json_array((SELECT value FROM json_each('[[1]]') ORDER BY rowid NULLS FIRST))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_6_cn",
+            "SELECT json_array((SELECT value FROM json_each('[[1]]') ORDER BY rowid COLLATE nocase))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_7_cb",
+            "SELECT json_array((SELECT value FROM json_each('[[1]]') ORDER BY rowid COLLATE binary))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_8_cn_nl",
+            "SELECT json_array((SELECT value FROM json_each('[[1]]') ORDER BY rowid COLLATE nocase NULLS LAST))",
+            "[\"[1]\"]",
+        );
+        // post-window projection strips TVF .value and correlated outer TVF subtype,
+        // while keeping window-arg evaluation, unused WINDOW, and non-outer scalar subqueries tagged.
+        jtvf_one(
+            db,
+            "case_9_1",
+            "SELECT json_array(value), count(*) OVER () FROM json_each('[[1]]')",
+            "[\"[1]\"]|1",
+        );
+        jtvf_one(
+            db,
+            "case_10_2",
+            "SELECT json_array((SELECT CASE WHEN count(*) OVER () > 0 THEN value END FROM json_each('[[1]]')))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_11_3",
+            "SELECT json_array(value) FROM json_each('[[1]]') ORDER BY count(*) OVER ()",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_12_4",
+            "SELECT json_array((SELECT CASE WHEN count(*) OVER () > 0 THEN x.value END FROM (SELECT 1))) FROM json_each('[[1]]') x",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_13_5",
+            "SELECT first_value(json_array(value)) OVER () FROM json_each('[[1]]')",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_14_6",
+            "SELECT json_array(CASE WHEN count(*) OVER () > 0 THEN (SELECT value FROM json_each('[[1]]')) END)",
+            "[[1]]",
+        );
+        // eval_tvf_pre_guards continues past subquery conjunct at tvf_src == 0.
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE (SELECT 1) AND 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE (SELECT 0) AND 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE (SELECT 0) AND json_valid('bad')",
+        );
+        // lazy cached non-lateral si >= 1 TVFs skip on empty prefix / falsy guard.
+        jtvf_exec_ok(db, "mk_emp", "CREATE TABLE emp(x INT)");
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('[]') a LEFT JOIN json_each('bad') b ON 1",
+        );
+        jtvf_empty(db, "SELECT * FROM emp CROSS JOIN json_each('bad')");
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 AS a) t JOIN json_each('bad') b ON t.a = 2",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON (SELECT 0)",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM (SELECT 1) a LEFT JOIN json_each('bad') b ON 0"),
+            Err(Error::Sql(..))
+        ));
+        let r_cross = jtvf_prep_rows(
+            db,
+            "SELECT a.value, b.value FROM json_each('[1,2]') a, json_each('[10,20]') b ORDER BY a.value, b.value",
+        )?;
+        assert!(r_cross.len() == 4 && r_cross[0] == "1|10" && r_cross[3] == "2|20");
+        // unqualified outer ref in single-TVF projection subquery routes to per-row fallback.
+        jtvf_exec_ok(
+            db,
+            "mk_doc",
+            "CREATE TABLE doc(x INT, j TEXT); INSERT INTO doc VALUES (7, '[10,20]')",
+        );
+        jtvf_one(
+            db,
+            "case_15_cnt",
+            "SELECT (SELECT count(*) FROM json_each(j)) FROM doc",
+            "2",
+        );
+        jtvf_one(
+            db,
+            "case_16_val",
+            "SELECT (SELECT value FROM json_each(j)) FROM doc",
+            "10",
+        );
+        jtvf_one(
+            db,
+            "case_17_x",
+            "SELECT (SELECT x FROM json_each(j)) FROM doc",
+            "7",
+        );
+        assert!(matches!(
+            db.query("SELECT 1 FROM doc WHERE (SELECT count(*) FROM json_each(j)) > 0"),
+            Err(Error::Unsupported)
+        ));
+        // correlated CTE diamonds stay cached inside per-row validation and execution.
+        jtvf_one(
+            db,
+            "case_18_val",
+            "SELECT (WITH a AS (SELECT 1), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT o.x FROM b,b,b,b,b,b,b,b,b,b,b) FROM (SELECT 9 AS x) o",
+            "9",
+        );
+        jtvf_one(
+            db,
+            "case_19_out",
+            "SELECT (WITH a AS (SELECT o.x AS v), b AS MATERIALIZED (SELECT a1.v FROM a AS a1,a,a,a,a,a,a,a,a,a,a LIMIT 1) SELECT (SELECT v FROM b) FROM b,b,b,b,b,b,b,b,b,b,b LIMIT 1) FROM (SELECT 9 AS x) o",
+            "9",
+        );
+        // EXISTS suppression ignores projection alias shadowed by input column or unrelated WHERE subquery.
+        jtvf_one(
+            db,
+            "case_20_tvf",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS value FROM json_each('[1]') WHERE value = 1)",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_21_der",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k FROM (SELECT 1 AS k) WHERE k = 1)",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_22_unrel",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE (SELECT 1) = 1)",
+            "1",
+        );
+        // scalar short-circuit rules (conditional NULL AND, NOT(NULL OR), conditional BETWEEN, IN).
+        jtvf_one(
+            db,
+            "case_23_and_c",
+            "SELECT CASE WHEN t.k AND (SELECT value FROM json_each(t.j)) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "0",
+        );
+        assert!(matches!(
+            db.query(
+                "SELECT t.k AND (SELECT value FROM json_each(t.j)) FROM (SELECT NULL k, 'bad' j) t"
+            ),
+            Err(Error::Sql(..))
+        ));
+        jtvf_one(
+            db,
+            "case_24_nor_c",
+            "SELECT CASE WHEN NOT (t.k OR (SELECT value FROM json_each(t.j))) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "0",
+        );
+        assert!(matches!(db.query("SELECT CASE WHEN NOT (t.k AND (SELECT value FROM json_each(t.j))) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        jtvf_one(
+            db,
+            "case_25_if_c",
+            "SELECT IF(t.k AND (SELECT value FROM json_each(t.j)), 1, 0) FROM (SELECT NULL k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_26_bet_c",
+            "SELECT CASE WHEN t.k BETWEEN 10 AND (SELECT value FROM json_each(t.j)) THEN 1 ELSE 0 END FROM (SELECT 1 k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_27_bet_cn",
+            "SELECT CASE WHEN t.k BETWEEN 10 AND (SELECT value FROM json_each(t.j)) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_28_nbet_c",
+            "SELECT CASE WHEN t.k NOT BETWEEN 10 AND (SELECT value FROM json_each(t.j)) THEN 1 ELSE 0 END FROM (SELECT 1 k, 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT CASE WHEN t.k NOT BETWEEN 10 AND (SELECT value FROM json_each(t.j)) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT t.k BETWEEN 10 AND (SELECT value FROM json_each(t.j)) FROM (SELECT 1 k, 'bad' j) t"), Err(Error::Sql(..))));
+        jtvf_one(
+            db,
+            "case_29_in",
+            "SELECT t.k IN (1, (SELECT value FROM json_each(t.j))) FROM (SELECT 1 k, 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_30_nin",
+            "SELECT t.k NOT IN (1, (SELECT value FROM json_each(t.j))) FROM (SELECT 1 k, 'bad' j) t",
+            "0",
+        );
+        assert!(matches!(db.query("SELECT t.k IN (1, (SELECT value FROM json_each(t.j))) FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT t.k IN (NULL, (SELECT value FROM json_each(t.j))) FROM (SELECT 1 k, 'bad' j) t"), Err(Error::Sql(..))));
+        // strict JSON5 unquoted keys and NUL truncation of args[0].
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{a\\u0062-c:1}')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{a-b:1}')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{1a:1}')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{a\"b:1}')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{a.b:1}')"),
+            Err(Error::Sql(..))
+        ));
+        jtvf_one(
+            db,
+            "case_31_u1",
+            "SELECT key, fullkey FROM json_each('{\\u0031a:1}')",
+            "1a|$.\"\\u0031a\"",
+        );
+        jtvf_one(
+            db,
+            "case_32_u2",
+            "SELECT key, fullkey FROM json_each('{a\\u002db:1}')",
+            "a-b|$.\"a\\u002db\"",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_nul",
+            "SELECT key, value, json, length(json) FROM json_each('[1]' || char(0) || 'bad')",
+            "0|1|[1]|3",
+        );
+        // step-by-step TVF root path resolution matching SQLite 3.55.0.
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"x\":1}', '$[\"x\"]')");
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('[1]', '$[\"x\"]')"),
+            Err(Error::Sql(..))
+        ));
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"x\":1}', '$.notfound[')");
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"x\":1}', '$.x[')");
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"x\":1}', '$[bad')");
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('[1]', '$.[')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('{\"x\":1}', '$bad')"),
+            Err(Error::Sql(..))
+        ));
+        // shared per-document preorder node IDs across json_each and json_tree (and root paths).
+        let r_join_id = jtvf_prep_rows(
+            db,
+            "SELECT e.key, t.fullkey FROM json_each('[[1],[2]]') e JOIN json_tree('[[1],[2]]') t ON e.id = t.id ORDER BY e.key",
+        )?;
+        assert!(r_join_id.len() == 2 && r_join_id[0] == "0|$[0]" && r_join_id[1] == "1|$[1]");
+        let r_sub_id = jtvf_prep_rows(
+            db,
+            "SELECT e.key, t.fullkey FROM json_each('[[1],[2]]', '$[1]') e JOIN json_tree('[[1],[2]]', '$[1]') t ON e.id = t.id",
+        )?;
+        assert!(r_sub_id.len() == 1 && r_sub_id[0] == "0|$[1][0]");
+        // .FnPlain strips sibling TVF subtype across a scalar-subquery boundary.
+        jtvf_exec_ok(
+            db,
+            "mk_tj",
+            "CREATE TABLE tj(k INT, j TEXT); INSERT INTO tj VALUES (1, '[[1]]')",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_fp",
+            "SELECT json_array((SELECT coalesce(CASE WHEN (random() & 1) >= 0 THEN NULL ELSE json('[1]') END, (SELECT x.value FROM json_each(tj.j) x)) FROM tj WHERE k = 1))",
+            "[\"[1]\"]",
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn json_each_json_tree_trailing_join_guards_alias_resolution_and_truth_keywords() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_r7.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        // trailing INNER JOIN ON falsy guards skip i >= 1 TVFs even when sources[0] is not a TVF,
+        // while trailing LEFT JOIN ON 0 still opens and fails.
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 1 JOIN (SELECT 1) c ON 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a LEFT JOIN json_each('bad') b ON 1 JOIN (SELECT 1) c ON 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 AS x) a JOIN json_each('bad') b ON 1 JOIN (SELECT 1) c ON a.x = 2",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 AS x) a LEFT JOIN json_each('bad') b ON 1 JOIN (SELECT 1) c ON a.x = 2",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 1 JOIN (SELECT 1) c ON (SELECT 0)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a LEFT JOIN json_each('bad') b ON 1 WHERE 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a LEFT JOIN json_each('bad') b ON 1 WHERE (SELECT 0)",
+        );
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 1 LEFT JOIN (SELECT 1) c ON 0"), Err(Error::Sql(..))));
+        // nondeterministic i >= 1 TVF args are not cached across outer rows.
+        jtvf_one(
+            db,
+            "case_33_rnd",
+            "SELECT count(DISTINCT b.value) FROM json_each('[1,2,3,4,5]') a, json_each('[' || abs(random()) || ']') b",
+            "5",
+        );
+        jtvf_one(
+            db,
+            "case_34_rblob",
+            "SELECT count(DISTINCT b.value) FROM json_each('[1,2,3]') a, json_each(json_array(hex(randomblob(8)))) b",
+            "3",
+        );
+        // CASE/IF result arms stay in value mode, COLLATE clears conditional mode,
+        // conditional IS [NOT] TRUE/FALSE propagates, and IN list evaluates earlier items left-to-right even when LHS is NULL.
+        assert!(matches!(db.query("SELECT CASE WHEN (CASE WHEN 1 THEN t.k AND (SELECT value FROM json_each(t.j)) END) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT CASE WHEN IF(1, t.k AND (SELECT value FROM json_each(t.j)), 0) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT CASE WHEN (CASE WHEN 1 THEN t.k BETWEEN 10 AND (SELECT value FROM json_each(t.j)) END) THEN 1 ELSE 0 END FROM (SELECT 1 k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT CASE WHEN (t.k AND (SELECT value FROM json_each(t.j))) COLLATE nocase THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT CASE WHEN (t.k BETWEEN 10 AND (SELECT value FROM json_each(t.j))) COLLATE nocase THEN 1 ELSE 0 END FROM (SELECT 1 k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT CASE WHEN NOT ((t.k OR (SELECT value FROM json_each(t.j))) COLLATE nocase) THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        jtvf_one(
+            db,
+            "case_35_ist",
+            "SELECT CASE WHEN (t.k AND (SELECT value FROM json_each(t.j))) IS TRUE THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_36_isnt",
+            "SELECT CASE WHEN (t.k AND (SELECT value FROM json_each(t.j))) IS NOT TRUE THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_37_isf",
+            "SELECT CASE WHEN (t.k OR (SELECT value FROM json_each(t.j))) IS FALSE THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_38_isnf",
+            "SELECT CASE WHEN (t.k OR (SELECT value FROM json_each(t.j))) IS NOT FALSE THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (t.k AND (SELECT value FROM json_each(t.j))) IS TRUE FROM (SELECT NULL k, 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT NULL IN (abs(-9223372036854775808), (SELECT value FROM json_each(t.j))) FROM (SELECT 'bad' j) t"), Err(Error::IntegerOverflow)));
+        // post-window projection preserves lifted outer-TVF scalar subqueries while still stripping bare outer refs.
+        jtvf_one(
+            db,
+            "case_39_lift1",
+            "SELECT (SELECT json_array(CASE WHEN count(*) OVER () > 0 THEN (SELECT x.value) END) FROM (SELECT 1)) FROM json_each('[[1]]') x",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_40_lift2",
+            "SELECT (SELECT json_array((SELECT x.value FROM (SELECT 1))) FROM (SELECT 1) ORDER BY count(*) OVER ()) FROM json_each('[[1]]') x",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_41_bare",
+            "SELECT (SELECT json_array(CASE WHEN count(*) OVER () > 0 THEN x.value END) FROM (SELECT 1)) FROM json_each('[[1]]') x",
+            "[\"[1]\"]",
+        );
+        // TVF quoted root key scanning & from-end index bracket validation.
+        let r_b5v = jtvf_prep_rows(
+            db,
+            "SELECT hex(key), value FROM json_tree('{\"\\u000b\":7}', '$.\"\\v\"')",
+        )?;
+        assert!(r_b5v.len() == 1 && r_b5v[0] == "0B|7");
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"v\":7}', '$.\"\\v\"')");
+        let r_b50 = jtvf_prep_rows(
+            db,
+            "SELECT hex(key), value FROM json_tree('{\"\\u0000\":7}', '$.\"\\0\"')",
+        )?;
+        assert!(r_b50.len() == 1 && r_b50[0] == "00|7");
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"0\":7}', '$.\"\\0\"')");
+        jtvf_empty(
+            db,
+            "SELECT key FROM json_tree('{\"\\u00001\":1}', '$.\"\\01\"')",
+        );
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{\"\\01\":1}')"),
+            Err(Error::Sql(..))
+        ));
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"az\":1}', '$.\"a\\z\"')");
+        let r_b5c = jtvf_prep_rows(
+            db,
+            "SELECT hex(key), value FROM json_tree('{\"a\\u0001\":1}', '$.\"a' || char(1) || '\"')",
+        )?;
+        assert!(r_b5c.len() == 1 && r_b5c[0] == "6101|1");
+        let r_b5x = jtvf_prep_rows(
+            db,
+            "SELECT key, value FROM json_tree('{\"aA\":1}', '$.\"a\\x41\"')",
+        )?;
+        assert!(r_b5x.len() == 1 && r_b5x[0] == "aA|1");
+        let r_b5l = jtvf_prep_rows(
+            db,
+            "SELECT key, value FROM json_tree('{\"ab\":1}', '$.\"a\\' || char(10) || 'b\"')",
+        )?;
+        assert!(r_b5l.len() == 1 && r_b5l[0] == "ab|1");
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"x\":1}', '$.\"a\\u12\"')");
+        jtvf_empty(
+            db,
+            "SELECT key FROM json_tree('{\"x\":1}', '$.\"a\\u123g\"')",
+        );
+        jtvf_empty(db, "SELECT key FROM json_tree('{\"x\":1}', '$.\"a\\x\"')");
+        jtvf_empty(db, "SELECT key FROM json_tree('[1]', '$.\"a\"b')");
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('{\"a\":1}', '$.\"a\"b')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('{\"x\":1}', '$.\"a\\\"')"),
+            Err(Error::Sql(..))
+        ));
+        jtvf_empty(db, "SELECT key FROM json_tree('[1]', '$[#-2x]')");
+        jtvf_empty(db, "SELECT key FROM json_tree('[1]', '$[#-2')");
+        jtvf_empty(
+            db,
+            "SELECT key FROM json_tree('[1]', '$[#-99999999999999999999x]')",
+        );
+        jtvf_empty(db, "SELECT key FROM json_tree('[1]', '$[#-0]')");
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('[1]', '$[#-0x]')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('[1]', '$[#-1x]')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('[1]', '$[#-1')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_tree('[1]', '$[2x]')"),
+            Err(Error::Sql(..))
+        ));
+        // parent_has_input_col honors oid/_rowid_ on sqlite_schema and FTS5.
+        jtvf_exec_ok(
+            db,
+            "mk_ft",
+            "CREATE VIRTUAL TABLE ft USING fts5(body); INSERT INTO ft(rowid, body) VALUES (1, 'hi')",
+        );
+        jtvf_one(
+            db,
+            "case_42_sch",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS oid FROM sqlite_schema WHERE oid = 1)",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_43_ft",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS oid FROM ft WHERE oid = 1)",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_44_ft2",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS _rowid_ FROM ft WHERE _rowid_ = 1)",
+            "1",
+        );
+        // JSON5 whitespace (Unicode + \v/\f) ends unquoted keys instead of joining them.
+        jtvf_one(
+            db,
+            "case_45_ls",
+            "SELECT hex(key) FROM json_each('{a' || char(8232) || ':1}')",
+            "61",
+        );
+        jtvf_one(
+            db,
+            "case_46_nbsp",
+            "SELECT hex(key) FROM json_each('{a' || char(160) || ':1}')",
+            "61",
+        );
+        jtvf_one(
+            db,
+            "case_47_ideog",
+            "SELECT hex(key) FROM json_each('{a' || char(12288) || ':1}')",
+            "61",
+        );
+        jtvf_one(
+            db,
+            "case_48_bom",
+            "SELECT hex(key) FROM json_each('{a' || char(65279) || ':1}')",
+            "61",
+        );
+        jtvf_one(
+            db,
+            "case_49_vt",
+            "SELECT hex(key) FROM json_each('{a' || char(11) || ':1}')",
+            "61",
+        );
+        jtvf_one(
+            db,
+            "case_50_ff",
+            "SELECT hex(key) FROM json_each('{a' || char(12) || ':1}')",
+            "61",
+        );
+        jtvf_one(
+            db,
+            "case_51_lead",
+            "SELECT hex(key) FROM json_each('{' || char(8232) || 'a:1}')",
+            "61",
+        );
+        jtvf_one(
+            db,
+            "case_52_esc",
+            "SELECT hex(key) FROM json_each('{\\u00a0:1}')",
+            "C2A0",
+        );
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{a' || char(8232) || 'b:1}')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT key FROM json_each('{a' || char(12288) || 'b:1}')"),
+            Err(Error::Sql(..))
+        ));
+        // deferrable runtime errors inside uncorrelated TVF-argument subqueries wait until the TVF opens.
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('[]') a CROSS JOIN json_each((SELECT value FROM json_each('bad'))) b",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each((SELECT value FROM json_each('bad'))) WHERE 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each((SELECT value FROM json_each('bad'))) b ON 0",
+        );
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a LEFT JOIN json_each((SELECT value FROM json_each('bad'))) b ON 0"), Err(Error::Sql(..))));
+        assert!(matches!(
+            db.query("SELECT * FROM json_each('[]') a CROSS JOIN json_each((SELECT nope_col)) b"),
+            Err(Error::NotFound)
+        ));
+        // volatile outer-dependent CTEs are not cached across references, while uncorrelated ones stay cached.
+        jtvf_one(
+            db,
+            "case_53_cor",
+            "SELECT (WITH c(x) AS MATERIALIZED (SELECT hex(randomblob(16)) || d.x) SELECT l.x = r.x FROM c l, c r WHERE d.x = 1) FROM (SELECT 1 x) d",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_54_unc",
+            "SELECT (WITH c(x) AS MATERIALIZED (SELECT hex(randomblob(16))) SELECT l.x = r.x FROM c l, c r) FROM (SELECT 1 x) d",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_55_rnd",
+            "SELECT (WITH c(x) AS MATERIALIZED (SELECT random() + d.x) SELECT l.x = r.x FROM c l, c r) FROM (SELECT 1 x) d",
+            "0",
+        );
+        // projection alias in ORDER BY / unrelated WHERE subquery / shadowed input col allows per-row TVF correlation.
+        jtvf_one(
+            db,
+            "case_56_ord",
+            "SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j) d ORDER BY k",
+            "7",
+        );
+        jtvf_one(
+            db,
+            "case_57_wsub",
+            "SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j) d WHERE (SELECT 1) ORDER BY k",
+            "7",
+        );
+        jtvf_one(
+            db,
+            "case_58_shad",
+            "SELECT (SELECT value FROM json_each(d.k)) AS k FROM (SELECT '[7]' k) d WHERE k = '[7]' ORDER BY k",
+            "7",
+        );
+        let r_ord2 = jtvf_prep_rows(
+            db,
+            "SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[9]' j UNION ALL SELECT '[2]') d ORDER BY k",
+        )?;
+        assert!(r_ord2.len() == 2 && r_ord2[0] == "2" && r_ord2[1] == "9");
+        // EXISTS alias detection ignores local aliases/columns inside nested WHERE subqueries.
+        jtvf_one(
+            db,
+            "case_59_loc",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE (SELECT 1 AS k))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_60_der",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE (SELECT k FROM (SELECT 1 AS k)))",
+            "1",
+        );
+        assert!(matches!(
+            db.query(
+                "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE (SELECT k))"
+            ),
+            Err(_)
+        ));
+        // unqualified true/false TVF arguments bind to outer columns when present.
+        jtvf_exec_ok(
+            db,
+            "mk_tf",
+            "CREATE TABLE doctf(\"true\" TEXT, \"false\" TEXT); INSERT INTO doctf VALUES ('[42]', '[99]'), ('[7]', '[8]')",
+        );
+        let r_tf = jtvf_prep_rows(
+            db,
+            "SELECT (SELECT value FROM json_each(true)), (SELECT value FROM json_each(false)) FROM doctf",
+        )?;
+        assert!(r_tf.len() == 2 && r_tf[0] == "42|99" && r_tf[1] == "7|8");
+        // SQLite 3.55.0 renames derived/CTE/view columns named true/false to columnN, so true stays literal 1.
+        jtvf_one(
+            db,
+            "case_61_der",
+            "SELECT (SELECT value FROM json_each(true)) FROM (SELECT '[55]' AS \"true\")",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_62_cte",
+            "WITH c(\"true\") AS (SELECT '[55]') SELECT (SELECT value FROM json_each(true)) FROM c",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_63_tbl_sub",
+            "SELECT (SELECT value FROM json_each(true)) FROM (SELECT \"true\" FROM doctf LIMIT 1)",
+            "1",
+        );
+        jtvf_exec_ok(
+            db,
+            "mk_ftt",
+            "CREATE VIRTUAL TABLE ftt USING fts5(\"true\"); INSERT INTO ftt VALUES ('[77]')",
+        );
+        jtvf_one(
+            db,
+            "case_64_fts",
+            "SELECT (SELECT value FROM json_each(true)) FROM ftt",
+            "77",
+        );
+        jtvf_one(
+            db,
+            "case_65_join",
+            "SELECT (SELECT value FROM json_each(true)) FROM (SELECT 1) JOIN doctf ON 1 WHERE doctf.rowid = 1",
+            "42",
+        );
+        // non-whitelisted 0-column conjuncts before decisive falsy guards (and error preservation).
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE random() AND 0",
+        );
+        jtvf_empty(db, "SELECT value FROM json_each('bad') WHERE abs(1) AND 0");
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE (SELECT 1) AND random() AND 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE 0 AND abs(-9223372036854775808)",
+        );
+        assert!(matches!(
+            db.query("SELECT value FROM json_each('bad') WHERE abs(-9223372036854775808) AND 0"),
+            Err(Error::IntegerOverflow)
+        ));
+        assert!(matches!(
+            db.query("SELECT value FROM json_each('bad') WHERE json('bad') AND 0"),
+            Err(Error::Sql(..))
+        ));
+        Ok(())
+    }
+}
+
+#[test]
+fn json_each_json_tree_nested_alias_depth_and_boolean_short_circuit_scheduling() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_r8.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        // synthetic alias probe depth stays below u32.MAX across nested per-row subs.
+        jtvf_one(
+            db,
+            "case_66_nest1",
+            "SELECT EXISTS(SELECT (SELECT 1) AS k WHERE (SELECT (SELECT (SELECT 1 AS k FROM json_each(b.value)) FROM json_each(a.j) b) FROM (SELECT '[\"[1]\"]' j) a))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_67_nest2",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE (SELECT (SELECT (SELECT value FROM json_each(y.value)) FROM json_each(x.value) y) AS k FROM json_each('[[[1]]]') x))",
+            "1",
+        );
+        // projection alias referenced in later IN / row-value subquery LHS operands.
+        jtvf_one(
+            db,
+            "case_68_ex_in",
+            "SELECT EXISTS(SELECT (SELECT 1) AS k WHERE k IN (SELECT 1))",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE k IN (SELECT 1))"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j) d WHERE k IN (SELECT 7)"), Err(Error::Unsupported)));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j) d WHERE (1, k) IN (SELECT 1, 7)"), Err(Error::Unsupported)));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j) d JOIN (SELECT 1) e ON k IN (SELECT 7)"), Err(Error::Unsupported)));
+        // alias probe exposes q.sources (no NotFound false positive) and honors direct query params.
+        jtvf_one(
+            db,
+            "case_69_src1",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k FROM (SELECT 1 AS x) t WHERE (SELECT t.x AS k))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_70_src2",
+            "SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j, 1 x) d WHERE (SELECT d.x AS k)",
+            "7",
+        );
+        let rs_p1 = db.query_params(
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE (SELECT ? AS k))",
+            &[OwnedVal::Int(1)],
+        )?;
+        assert!(rs_p1.rows.len() == 1 && matches!(rs_p1.rows[0].vals[0], OwnedVal::Int(1)));
+        let rs_p2 = db.query_params("SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j) d WHERE (SELECT ? AS k)", &[OwnedVal::Int(1)])?;
+        assert!(rs_p2.rows.len() == 1 && matches!(rs_p2.rows[0].vals[0], OwnedVal::Int(7)));
+        // 15-level nested derived query with TVF subquery finishes immediately (no 3^15 blowup).
+        let mut deep = "SELECT 1 AS x".to_string();
+        for _ in 0u64..15 {
+            deep = format!("SELECT (SELECT value FROM json_each('[1]')) AS x FROM ({deep})");
+        }
+        jtvf_one(db, "case_71_deep15", &deep, "1");
+        // 3-pass TVF pre-guard ordering.
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE (1, 2) = (3, 4)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 1 WHERE (1, 2) = (3, 4)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (1, 2) BETWEEN (3, 4) AND (5, 6)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 1 WHERE (1, 2) BETWEEN (3, 4) AND (5, 6)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE CASE (1, 2) WHEN (3, 4) THEN 1 ELSE 0 END",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 1 WHERE (1, 2) IN (VALUES (3, 4))",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM json_each('bad') WHERE (1, 2) IN (VALUES (3, 4), (5, 6))"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query("SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 0 WHERE json('bad')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a LEFT JOIN json_each('bad') b ON 1 JOIN (SELECT 1) c ON 0 WHERE json('bad')"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON json('bad') WHERE (1, 2) = (3, 4)"), Err(Error::Sql(..))));
+        assert!(matches!(
+            db.query("SELECT * FROM json_each('bad') WHERE (1, 2) = (3, 4) AND json('bad')"),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 1 WHERE (SELECT 0) AND json('bad')"), Err(Error::Sql(..))));
+        assert!(matches!(
+            db.query(
+                "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON (SELECT 0) AND json('bad')"
+            ),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(db.query("SELECT value FROM (SELECT 1 x WHERE 0) a JOIN json_each('[]') b ON abs(-9223372036854775808)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT value FROM (SELECT 1 x WHERE 0) a JOIN json_each('[]') b ON (1, json('bad')) = (1, 'x')"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT value FROM (SELECT 1 x WHERE 0) a LEFT JOIN json_each('[]') b ON 1 WHERE json('bad')"), Err(Error::Sql(..))));
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 x WHERE 0) a LEFT JOIN json_each('[]') b ON (1, json('bad')) = (1, 'x')",
+        );
+        assert!(matches!(db.query("SELECT value FROM (SELECT 1 x) a JOIN json_each('[]') b ON a.x = 2 AND abs(-9223372036854775808)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 x WHERE 0) a LEFT JOIN json_each('[]') b ON abs(-9223372036854775808)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON json('bad') WHERE random() AND 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON json('bad') WHERE abs(1) AND 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON 0 WHERE (1, json('bad')) = (1, 'x')",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON (1, 2) = (3, 4) WHERE (1, json('bad')) = (1, 'x')",
+        );
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON (1, json('bad')) = (1, 'x') WHERE (1, 2) = (3, 4)"), Err(Error::Sql(..))));
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT -9223372036854775808 x) a JOIN json_each('bad') b ON 1 WHERE abs(a.x) AND 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT -9223372036854775808 x) a LEFT JOIN json_each('bad') b ON 1 WHERE abs(a.x) AND 0",
+        );
+        jtvf_one(
+            db,
+            "case_72_cnt0",
+            "SELECT count(*) FROM (SELECT 1) a JOIN json_each('bad') b ON 1 WHERE 0",
+            "0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM (SELECT 'text' kind, 'bad' j) a JOIN json_each(a.j) b ON lower(a.kind) = 'json'",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM (SELECT 'text' kind, 'bad' j) a JOIN json_each(a.j) b ON a.kind LIKE 'json%'",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM (SELECT 1 x, 'bad' j) a JOIN json_each(a.j) b ON abs(a.x) = 2",
+        );
+        assert!(matches!(db.query("SELECT a.kind, b.value FROM (SELECT 'text' kind, 'bad' j) a LEFT JOIN json_each(a.j) b ON lower(a.kind) = 'json'"), Err(Error::Sql(..))));
+        jtvf_empty(
+            db,
+            "SELECT a.kind, b.value FROM (SELECT 'text' kind, 'bad' j) a LEFT JOIN json_each(a.j) b ON 1 WHERE lower(a.kind) = 'json'",
+        );
+        // Base-table Pass 3 runs WHERE before ON (pushDownWhereTerms reversal on FROM-less derived coroutines is documented out of scope).
+        jtvf_exec_ok(
+            db,
+            "mk_ta8",
+            "CREATE TABLE ta8(x INT); INSERT INTO ta8 VALUES (-9223372036854775808)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM ta8 a JOIN json_each('bad') b ON abs(a.x) = 1 WHERE (SELECT 0)",
+        );
+        assert!(matches!(
+            db.query(
+                "SELECT * FROM ta8 a JOIN json_each('bad') b ON (SELECT 0) WHERE abs(a.x) = 1"
+            ),
+            Err(Error::IntegerOverflow)
+        ));
+        // chained .Alias hops under EXPR_HINT_SCALAR_SUB preserve JsonText during post-window projection.
+        jtvf_one(
+            db,
+            "case_73_chain",
+            "SELECT (SELECT (1, '[1]') = (SELECT n, x.value AS a FROM (SELECT 1 n UNION ALL SELECT 2) ORDER BY CASE WHEN n = 1 THEN json_array((SELECT a)) = '[[1]]' ELSE 0 END DESC, n DESC, count(*) OVER () LIMIT 1)) FROM json_each('[[1]]') x",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_74_bare",
+            "SELECT (SELECT (1, '[1]') = (SELECT n, x.value AS a FROM (SELECT 1 n UNION ALL SELECT 2) ORDER BY CASE WHEN n = 1 THEN json_array(a) = '[[1]]' ELSE 0 END DESC, n DESC, count(*) OVER () LIMIT 1)) FROM json_each('[[1]]') x",
+            "0",
+        );
+        // LHS correlated subquery short-circuits on decisive non-subquery RHS operand.
+        jtvf_one(
+            db,
+            "case_75_and0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND t.k FROM (SELECT 0 k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_76_or1",
+            "SELECT (SELECT value FROM json_each(t.j)) OR t.k FROM (SELECT 1 k, 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_77_lit0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND 0 FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_78_rnd0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (random() & 0) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_79_cwn",
+            "SELECT CASE WHEN (SELECT value FROM json_each(t.j)) AND t.k THEN 1 ELSE 0 END FROM (SELECT NULL k, 'bad' j) t",
+            "0",
+        );
+        assert!(matches!(
+            db.query(
+                "SELECT (SELECT value FROM json_each(t.j)) AND t.k FROM (SELECT NULL k, 'bad' j) t"
+            ),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(
+            db.query(
+                "SELECT (SELECT value FROM json_each(t.j)) AND (SELECT 0) FROM (SELECT 'bad' j) t"
+            ),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND abs(t.k) FROM (SELECT -9223372036854775808 k, 'bad' j) t"), Err(Error::IntegerOverflow)));
+        jtvf_one(
+            db,
+            "case_80_sub0_l",
+            "SELECT (SELECT 0 FROM (SELECT 1) WHERE t.k = 0) AND (SELECT value FROM json_each(t.j)) FROM (SELECT 0 k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_81_rhs_f",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (0 AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_82_rhs_f2",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((SELECT 1) AND 0) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        // row-valued TVF argument subqueries defer runtime errors while validating width/names eagerly.
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM json_each('[]') a CROSS JOIN json_each((1, 2) = (SELECT 1, value FROM json_each('bad'))) b",
+        );
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each((1, 2) = (SELECT 1, value FROM json_each('bad'))) WHERE 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM json_each('[]') a CROSS JOIN json_each((SELECT 1, 2) = (SELECT 1, value FROM json_each('bad'))) b",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM json_each('[]') a CROSS JOIN json_each((SELECT 1, value FROM json_each('bad')) = (1, 2)) b",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM json_each('[]') a CROSS JOIN json_each((SELECT 1, value FROM json_each('bad')) = (SELECT 1, 2)) b",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM json_each('[]') a CROSS JOIN json_each((1, 2) IN (SELECT 1, value FROM json_each('bad'))) b",
+        );
+        assert!(matches!(
+            db.query(
+                "SELECT b.value FROM json_each('[]') a CROSS JOIN json_each((1, 2) = (SELECT 1)) b"
+            ),
+            Err(Error::Sql(..))
+        ));
+        assert!(matches!(db.query("SELECT b.value FROM json_each('[]') a CROSS JOIN json_each((SELECT 1) = (SELECT 1, value FROM json_each('bad'))) b"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT a.value, b.value FROM json_each('[1]') a LEFT JOIN json_each((1, 2) = (SELECT 1, value FROM json_each('bad'))) b ON 0"), Err(Error::Sql(..))));
+        // lone surrogate scalar value/atom preserve WTF-8 bytes matching SQLite 3.55.0.
+        let r_surr = jtvf_prep_rows(
+            db,
+            "SELECT hex(value), hex(atom) FROM json_each('[\"\\uD800\"]')",
+        )?;
+        assert!(r_surr.len() == 1 && r_surr[0] == "EDA080|EDA080");
+        // multi-source TVF subquery referencing outer true column routes to per_row.
+        jtvf_exec_ok(
+            db,
+            "mk_dtf8",
+            "CREATE TABLE doctf8(\"true\" TEXT); INSERT INTO doctf8 VALUES ('[42]')",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_multi",
+            "SELECT (SELECT a.value FROM (SELECT 1), json_each(true) a) FROM doctf8",
+            "42",
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn json_each_json_tree_diamond_cte_isolation_rowid_shadowing_and_coalesce_folding() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_r9.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        // false TVF pre-guards never wipe shared .Ready / .ReadyOuter CTE tables.
+        let r_cte1 = jtvf_prep_rows(
+            db,
+            "WITH c AS (SELECT 1 AS x) SELECT (SELECT count(*) FROM c JOIN json_each('[1]') WHERE 0), (SELECT count(*) FROM c)",
+        )?;
+        assert!(r_cte1.len() == 1 && r_cte1[0] == "0|1");
+        let r_cte2 = jtvf_prep_rows(
+            db,
+            "WITH c AS (SELECT 1 AS x) SELECT (SELECT count(*) FROM c JOIN json_each('[1]') WHERE (1, 2) = (3, 4)), (SELECT count(*) FROM c)",
+        )?;
+        assert!(r_cte2.len() == 1 && r_cte2[0] == "0|1");
+        jtvf_one(
+            db,
+            "case_83_ne",
+            "WITH c AS (SELECT 1 AS x) SELECT x FROM c WHERE NOT EXISTS (SELECT 1 FROM c JOIN json_each('[1]') WHERE 0)",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_84_ua",
+            "WITH c AS (SELECT 1 AS x) SELECT x FROM c JOIN json_each('[1]') WHERE 0 UNION ALL SELECT x FROM c",
+            "1",
+        );
+        let r_cte3 = jtvf_prep_rows(
+            db,
+            "WITH c AS (SELECT d.x) SELECT (SELECT count(*) FROM c JOIN json_each('[1]') WHERE 0), (SELECT count(*) FROM c) FROM (SELECT 1 x) d",
+        )?;
+        assert!(r_cte3.len() == 1 && r_cte3[0] == "0|1");
+        let r_cte4 = jtvf_prep_rows(
+            db,
+            "WITH c(x) AS (SELECT 7) SELECT (SELECT count(*) FROM c, json_each('bad') WHERE 0), x FROM c",
+        )?;
+        assert!(r_cte4.len() == 1 && r_cte4[0] == "0|7");
+        // spec_work resets across outer rows (>255 rows do not exhaust cap 512).
+        let mut arr301 = String::with_capacity(700);
+        arr301.push_str("[");
+        for i in 0u64..301 {
+            if i > 0 {
+                arr301.push_str(",");
+            }
+            arr301.push_str("1");
+        }
+        arr301.push_str("]");
+        let rs_301 = db.query_params("SELECT count(*), sum(v) FROM (SELECT (SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS x FROM (SELECT 1 AS x) WHERE x) FROM json_each(d.value)) AS v FROM json_each(?) d)", &[OwnedVal::Text(own_bytes(arr301.as_bytes()))])?;
+        assert!(
+            rs_301.rows.len() == 1
+                && matches!(rs_301.rows[0].vals[0], OwnedVal::Int(301))
+                && matches!(rs_301.rows[0].vals[1], OwnedVal::Int(301))
+        );
+        jtvf_exec_ok(db, "mk_t300", "CREATE TABLE t300(x INT)");
+        jtvf_exec_ok(
+            db,
+            "ins_t300",
+            &format!(
+                "INSERT INTO t300 SELECT rowid + 1 FROM json_each('{arr301}') WHERE rowid < 300"
+            ),
+        );
+        // 4-way diamond CTE (c0..c12) stays O(N) in child_has_outer_truth_ref and spec_desc.
+        jtvf_exec_ok(
+            db,
+            "mk_dtf9",
+            "CREATE TABLE doctf9(\"true\" INT); INSERT INTO doctf9 VALUES (1)",
+        );
+        let mut dcte_hdr = String::with_capacity(1024);
+        dcte_hdr.push_str("WITH c0 AS (SELECT 1 AS x)");
+        for i in 1u64..13 {
+            let prev = i - 1;
+            dcte_hdr.push_str(&format!(
+                ", c{i} AS (SELECT a.x FROM c{prev} a, c{prev} b, c{prev} c, c{prev} d)"
+            ));
+        }
+        let dcte_t =
+            format!("{dcte_hdr} SELECT (SELECT 1 FROM c12, json_each('[1]') LIMIT 1) FROM doctf9");
+        jtvf_one(db, "case_85_diam_t", &dcte_t, "1");
+        let rs_dt = db.query(&dcte_t)?;
+        assert!(rs_dt.rows.len() == 1 && matches!(rs_dt.rows[0].vals[0], OwnedVal::Int(1)));
+        let dcte_n = format!(
+            "{dcte_hdr} SELECT (SELECT 1 FROM c12, json_each('[1]')) FROM json_each('[1]')"
+        );
+        jtvf_one(db, "case_86_diam_n", &dcte_n, "1");
+        // short-circuit pinning, collapsed LHS, and bound param provenance.
+        jtvf_one(
+            db,
+            "case_87_0and",
+            "SELECT (0 AND (SELECT value FROM json_each(t.j))) AND abs(t.k) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_88_and0",
+            "SELECT ((SELECT value FROM json_each(t.j)) AND 0) AND abs(t.k) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_89_and01",
+            "SELECT ((0 AND (SELECT value FROM json_each(t.j))) AND 1) AND abs(t.k) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_90_1or",
+            "SELECT (1 OR (SELECT value FROM json_each(t.j))) OR abs(t.k) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_91_or1",
+            "SELECT ((SELECT value FROM json_each(t.j)) OR 1) OR abs(t.k) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_92_coal0",
+            "SELECT coalesce((SELECT value FROM json_each(t.j)), abs(t.k)) AND t.f FROM (SELECT -9223372036854775808 k, '[1]' j, 0 f) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_93_coal1",
+            "SELECT coalesce((SELECT value FROM json_each(t.j)), abs(t.k)) OR t.f FROM (SELECT -9223372036854775808 k, '[1]' j, 1 f) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_abs0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (abs(t.k) AND 0) FROM (SELECT -9223372036854775808 k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_rsub0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (((1, (SELECT abs(-9223372036854775808))) = (1, 1)) AND 0) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_abs_0s",
+            "SELECT abs(t.k) AND (0 AND (SELECT value FROM json_each(t.j))) FROM (SELECT -9223372036854775808 k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_abs_s0",
+            "SELECT abs(t.k) AND ((SELECT value FROM json_each(t.j)) AND 0) FROM (SELECT -9223372036854775808 k, 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_lhs_a0s",
+            "SELECT (abs(t.k) AND 0) AND (SELECT value FROM json_each(t.j)) FROM (SELECT -9223372036854775808 k, 'bad' j) t",
+            "0",
+        );
+        assert!(matches!(db.query_params("SELECT (SELECT value FROM json_each(t.j)) AND (? AND (SELECT 1)) FROM (SELECT 'bad' j) t", &[OwnedVal::Int(0)]), Err(Error::Sql(..))));
+        assert!(matches!(db.query_params("SELECT (SELECT value FROM json_each(t.j)) OR (? OR (SELECT 0)) FROM (SELECT 'bad' j) t", &[OwnedVal::Int(1)]), Err(Error::Sql(..))));
+        let rs_bp = db.query_params(
+            "SELECT (SELECT value FROM json_each(t.j)) AND ? FROM (SELECT 'bad' j) t",
+            &[OwnedVal::Int(0)],
+        )?;
+        assert!(rs_bp.rows.len() == 1 && matches!(rs_bp.rows[0].vals[0], OwnedVal::Int(0)));
+        // .Rowid stripped, USING merged, sibling projection aliases exposed in alias probe.
+        jtvf_exec_ok(
+            db,
+            "mk_r9",
+            "CREATE TABLE r9(rowid INT); INSERT INTO r9 VALUES (1); CREATE TABLE ua9(x INT, j TEXT); INSERT INTO ua9 VALUES (1, '[7]'); CREATE TABLE ub9(x INT); INSERT INTO ub9 VALUES (1)",
+        );
+        jtvf_one(
+            db,
+            "case_94_rid1",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k FROM json_each('[1]') t, r9 WHERE (SELECT rowid AS k))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_95_rid2",
+            "SELECT (SELECT value FROM json_each(t.value)) AS k FROM json_each('[\"[7]\"]') t, r9 WHERE (SELECT rowid AS k)",
+            "7",
+        );
+        jtvf_one(
+            db,
+            "case_96_u1",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k FROM ua9 JOIN ub9 USING (x) WHERE (SELECT x AS k))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_97_u2",
+            "SELECT (SELECT value FROM json_each(ua9.j)) AS k FROM ua9 JOIN ub9 USING (x) WHERE (SELECT x AS k)",
+            "7",
+        );
+        jtvf_one(
+            db,
+            "case_98_utvf",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k FROM json_each('[1]') a JOIN json_each('[1]') b USING (value) WHERE (SELECT value AS k))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_sib",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k, 1 AS m WHERE (SELECT m AS k))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_srid",
+            "SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k, 0 AS rowid FROM json_each('[1]') WHERE (SELECT rowid AS k))",
+            "0",
+        );
+        // killed LEFT JOIN prefix returns without NULL-padding (while empty-arg TVF still NULL-pads).
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 x) a LEFT JOIN json_each('bad') b ON 1 JOIN (SELECT -9223372036854775808 y) c ON abs(c.y) = 1 WHERE a.x = 2",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 x) a LEFT JOIN json_each('bad') b ON 1 JOIN (SELECT -9223372036854775808 y) c ON abs(c.y) = 1 AND a.x = 2",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM (SELECT 'bad' j) a LEFT JOIN json_each(a.j) b ON 1 WHERE json(coalesce(b.value, 'bad')) AND lower(a.j) = 'ok'",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1 x) a LEFT JOIN json_each() b ON 1 JOIN (SELECT -9223372036854775808 y) c ON abs(c.y) = 1 WHERE a.x = 2",
+        );
+        let r_lpad = jtvf_prep_rows(
+            db,
+            "SELECT a.x, b.value FROM (SELECT 1 x) a LEFT JOIN json_each() b ON 1 WHERE a.x = 1",
+        )?;
+        assert!(r_lpad.len() == 1 && r_lpad[0] == "1|<NULL>");
+        // RowListBetween / RowCase / empty RowListIn(_, 0) run in Pass 1; RowListCmp runs in Pass 2.
+        assert!(matches!(db.query("SELECT * FROM json_each('bad') WHERE CASE (1, json('bad')) WHEN (1, 'x') THEN 1 ELSE 0 END AND 0"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT * FROM json_each('bad') WHERE (1, json('bad')) BETWEEN (1, 'x') AND (2, 'y') AND 0"), Err(Error::Sql(..))));
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON json('bad') WHERE CASE (1, 2) WHEN (3, 4) THEN 1 ELSE 0 END",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON json('bad') WHERE (1, 2) BETWEEN (3, 4) AND (5, 6)",
+        );
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON (1, 2) = (3, 4) WHERE CASE (1, json('bad')) WHEN (1, 'x') THEN 1 ELSE 0 END"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON (1, 2) = (3, 4) WHERE (1, json('bad')) BETWEEN (1, 'x') AND (2, 'y')"), Err(Error::Sql(..))));
+        jtvf_empty(db, "SELECT * FROM json_each('bad') WHERE (1, 2) IN ()");
+        jtvf_one(
+            db,
+            "case_99_ine",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((1, 2) IN ()) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        // Pass 1 forward; Pass 3 default forward where.c order on base table (WHERE -> own ON -> trailing INNER ON).
+        jtvf_exec_ok(
+            db,
+            "mk_ta9",
+            "CREATE TABLE ta9(x INT, y INT); INSERT INTO ta9 VALUES (-9223372036854775808, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('[1]') b ON 0 JOIN json_each('[1]') c ON abs(-9223372036854775808)",
+        );
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('[1]') b ON abs(-9223372036854775808) JOIN json_each('[1]') c ON 0"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM ta9 JOIN json_each('[1]') b ON ta9.y = 0 JOIN json_each('[1]') c ON abs(ta9.x)",
+        );
+        assert!(matches!(db.query("SELECT * FROM ta9 JOIN json_each('[1]') b ON abs(ta9.x) JOIN json_each('[1]') c ON ta9.y = 0"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM ta9 JOIN json_each('[1]') b ON ta9.y = 0 AND abs(ta9.x)",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM ta9 JOIN json_each('[1]') b ON abs(ta9.x) AND ta9.y = 0"),
+            Err(Error::IntegerOverflow)
+        ));
+        jtvf_empty(
+            db,
+            "SELECT * FROM ta9 JOIN json_each('[1]') b ON abs(ta9.x) WHERE ta9.y = 0",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM ta9 JOIN json_each('[1]') b ON ta9.y = 0 WHERE abs(ta9.x)"),
+            Err(Error::IntegerOverflow)
+        ));
+        jtvf_empty(
+            db,
+            "SELECT * FROM ta9 LEFT JOIN json_each('[1]') b ON 1 JOIN (SELECT 1) c ON abs(ta9.x) WHERE ta9.y = 0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM ta9 LEFT JOIN json_each('bad') b ON 1 JOIN (SELECT -9223372036854775808 z) c ON abs(c.z) = 1 AND ta9.y = 0",
+        );
+        assert!(matches!(db.query("SELECT * FROM (SELECT 1) a JOIN json_each('[1]') b ON (1, 2) = (3, 4) JOIN json_each('[1]') c ON (1, abs(-9223372036854775808)) = (1, 1)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('[1]') b ON (1, abs(-9223372036854775808)) = (1, 1) JOIN json_each('[1]') c ON (1, 2) = (3, 4)",
+        );
+        assert!(matches!(db.query("SELECT * FROM json_each('bad') WHERE (1, 2) = (3, 4) AND (1, json('bad')) = (1, 'x')"), Err(Error::Sql(..))));
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (1, json('bad')) = (1, 'x') AND (1, 2) = (3, 4)",
+        );
+        // row_pair IN prefers RHS error while row_pair comparison prefers LHS error when both fail.
+        assert!(matches!(db.query("SELECT * FROM json_each((SELECT 1, abs(-9223372036854775808)) IN (SELECT 1, value FROM json_each('bad')))"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT * FROM json_each((SELECT 1, abs(-9223372036854775808)) = (SELECT 1, value FROM json_each('bad')))"), Err(Error::IntegerOverflow)));
+        // spec_work reset on 300-row outer table.
+        let rs_t300 = db.query("SELECT count(*), sum(v) FROM (SELECT EXISTS(SELECT (SELECT abs(-9223372036854775808)) AS k WHERE t300.x > 0 AND (SELECT t300.x AS k)) AS v FROM t300)")?;
+        assert!(
+            rs_t300.rows.len() == 1
+                && matches!(rs_t300.rows[0].vals[0], OwnedVal::Int(300))
+                && matches!(rs_t300.rows[0].vals[1], OwnedVal::Int(300))
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn json_each_json_tree_syntactic_zero_folding_absorbed_constants_and_order_by_purity() -> TestResult
+{
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_r10.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        // positive syntactic int-literal tracking excludes -?, -0, -1, +0, >i32::MAX, 0_0, and COLLATE.
+        assert!(matches!(db.query_params("SELECT (SELECT value FROM json_each(t.j)) AND (-? AND (SELECT 1)) FROM (SELECT 'bad' j) t", &[OwnedVal::Int(0)]), Err(Error::Sql(..))));
+        assert!(matches!(db.query_params("SELECT (SELECT value FROM json_each(t.j)) OR (-? OR (SELECT 0)) FROM (SELECT 'bad' j) t", &[OwnedVal::Int(1)]), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (-0 AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (-0x0 AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (-(-0) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (+0 AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (0_0 AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR (-1 OR (SELECT 0)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR (-9223372036854775808 OR (SELECT 0)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR (2147483648 OR (SELECT 0)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR (0x80000000 OR (SELECT 0)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT abs(t.k) AND ((-0) AND (SELECT value FROM json_each(t.j))) FROM (SELECT 'bad' j, -9223372036854775808 k) t"), Err(Error::IntegerOverflow)));
+        jtvf_one(
+            db,
+            "case_100_2147",
+            "SELECT (SELECT value FROM json_each(t.j)) OR (2147483647 OR (SELECT 0)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_101_hexmax",
+            "SELECT (SELECT value FROM json_each(t.j)) OR (0x7fffffff OR (SELECT 0)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_102_00",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (00 AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_103_false",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (FALSE AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_104_bare_neg0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (-0) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        // in-place COLLATE prevents absorption across enclosing AND/OR while allowing root RHS simplification.
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND ((0 COLLATE NOCASE) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND ((0 COLLATE BINARY) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND ((FALSE COLLATE NOCASE) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR ((1 COLLATE NOCASE) OR (SELECT 0)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (((1 AND 0) COLLATE NOCASE) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (((0 AND (SELECT 1)) COLLATE NOCASE) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR ((0 OR 1) COLLATE NOCASE OR (SELECT 0)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        jtvf_one(
+            db,
+            "case_105_rhs_coll",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((0 AND (SELECT 1)) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_106_coll_and1",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (((0 AND (SELECT 1)) COLLATE NOCASE) AND 1) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_107_or_s1_coll",
+            "SELECT (SELECT value FROM json_each(t.j)) OR (((SELECT 1) OR 1) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR (((1 OR (SELECT 0)) COLLATE NOCASE) OR (SELECT 0)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        jtvf_one(
+            db,
+            "case_108_or_coll_or0",
+            "SELECT (SELECT value FROM json_each(t.j)) OR (((1 OR abs(t.k)) COLLATE NOCASE) OR 0) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_109_or_s1_and1",
+            "SELECT (SELECT value FROM json_each(t.j)) OR (((SELECT 1) OR 1) AND 1) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        // nested absorbed pinning, 0 OR 0 / 1 AND 1, and AND 0 vs OR 1 EP_Subquery parity.
+        jtvf_one(
+            db,
+            "case_110_or0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((abs(t.k) AND 0) OR 0) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_111_coal",
+            "SELECT (SELECT value FROM json_each(t.j)) AND coalesce(abs(t.k) AND 0, 1) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_112_coll_coal",
+            "SELECT (SELECT value FROM json_each(t.j)) AND coalesce((abs(t.k) AND 0) COLLATE NOCASE, 1) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_eq",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((abs(t.k) AND 0) = 1) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_not_abs",
+            "SELECT (SELECT value FROM json_each(t.j)) AND NOT (abs(t.k) OR 1) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_not_0and",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_rsub_eq",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (((1, (SELECT abs(-9223372036854775808))) = (1, 1) AND 0) = 1) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND NOT ((SELECT 1) OR 1) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND NOT (1 OR (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (((SELECT 1) OR 1) = 0) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR (((SELECT 1) OR 1) = 1) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        jtvf_one(
+            db,
+            "tvf_case_0or0",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((0 OR 0) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_1and1",
+            "SELECT (SELECT value FROM json_each(t.j)) OR ((1 AND 1) OR (SELECT 0)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_0or0_lhs",
+            "SELECT ((0 OR 0) AND (SELECT value FROM json_each(t.j))) AND abs(t.k) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        // only top-level = / IS RowListCmp stays in Pass 2; inequalities & wrapped =/IS run in Pass 1.
+        jtvf_exec_ok(
+            db,
+            "mk_tb10",
+            "CREATE TABLE tb10(x INT, y INT); INSERT INTO tb10 VALUES (-9223372036854775808, 1)",
+        );
+        assert!(matches!(
+            db.query(
+                "SELECT * FROM json_each('bad') WHERE (1, abs(-9223372036854775808)) < (1, 1) AND 0"
+            ),
+            Err(Error::IntegerOverflow)
+        ));
+        assert!(matches!(db.query("SELECT * FROM json_each('bad') WHERE (1, abs(-9223372036854775808)) != (1, 1) AND 0"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM json_each('bad') WHERE (1, abs(-9223372036854775808)) IS NOT (1, 1) AND 0"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 1) a JOIN json_each('bad') b ON abs(-9223372036854775808) WHERE (1, 2) < (1, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (1, 2) < (1, 1) AND (1, abs(-9223372036854775808)) < (1, 1)",
+        );
+        assert!(matches!(db.query("SELECT * FROM json_each('bad') WHERE NOT ((1, abs(-9223372036854775808)) = (1, 1)) AND 0"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM tb10 JOIN json_each('bad') ON abs(-9223372036854775808) WHERE NOT ((1, 1) = (1, 1))",
+        );
+        // empty scalar & row IN () skip LHS/col/subquery; top-level row =/IS decomposes per component forward.
+        jtvf_empty(db, "SELECT * FROM json_each('bad') WHERE value IN ()");
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE abs(-9223372036854775808) IN ()",
+        );
+        jtvf_empty(db, "SELECT * FROM json_each('bad') WHERE (value, 1) IN ()");
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (1, (SELECT 1)) IN ()",
+        );
+        jtvf_empty(db, "SELECT * FROM json_each('bad') WHERE (SELECT 1) IN ()");
+        jtvf_empty(
+            db,
+            "SELECT * FROM tb10 JOIN json_each('bad') b ON abs(-9223372036854775808) WHERE b.value IN ()",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM json_each('bad') WHERE value NOT IN ()"),
+            Err(Error::Sql(..))
+        ));
+        jtvf_one(
+            db,
+            "case_113_ines",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((1, (SELECT 1)) IN ()) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (value, 1) = (1, 2)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (value, 1) IS (1, 2)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (value, 1) = (1, NULL)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (value, 1) IS (1, NULL)",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM json_each('bad') WHERE (value, NULL) IS (1, NULL)"),
+            Err(Error::Sql(..))
+        ));
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (value, 1, abs(-9223372036854775808)) = (1, 2, 3)",
+        );
+        assert!(matches!(db.query("SELECT * FROM json_each('bad') WHERE (value, abs(-9223372036854775808), 1) = (1, 2, 2)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM tb10 a JOIN json_each('bad') b ON (b.value, a.y) = (1, 0)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT b.value FROM tb10 a JOIN json_each('bad') b ON (b.value, a.y, abs(a.x)) = (1, 0, 1)",
+        );
+        assert!(matches!(db.query("SELECT b.value FROM tb10 a JOIN json_each('bad') b ON (b.value, abs(a.x), a.y) = (1, 1, 0)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM tb10 a JOIN json_each('bad') b ON (b.value, 1) = (1, 2) WHERE (1, json('bad')) = (1, 'x')",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM tb10 a JOIN json_each('bad') b ON (1, 2) = (3, 4) WHERE (b.value, json('bad')) = (1, 'x')",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (value, '1') = (1, 1)",
+        );
+        // earlier duplicate projection alias shadows later projection.
+        jtvf_one(
+            db,
+            "tvf_case_dup1",
+            "SELECT EXISTS(SELECT 1 AS k, (SELECT abs(-9223372036854775808)) AS k WHERE (SELECT k))",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "tvf_case_dup2",
+            "SELECT EXISTS(SELECT 1 AS k, (SELECT abs(-9223372036854775808)) AS k WHERE k = 1)",
+            "1",
+        );
+        // decorrelation with extra unqualified outer TVF arg falls back to per-row projection.
+        jtvf_exec_ok(
+            db,
+            "mk_doc10",
+            "CREATE TABLE doc10(j TEXT, kind TEXT); INSERT INTO doc10 VALUES ('[42]', 'integer'), ('[\"a\"]', 'text')",
+        );
+        let r_tvf_flt = jtvf_prep_rows(
+            db,
+            "SELECT (SELECT x.value FROM json_each(j) x WHERE x.type = d.kind) FROM doc10 d",
+        )?;
+        assert!(r_tvf_flt.len() == 2 && r_tvf_flt[0] == "42" && r_tvf_flt[1] == "a");
+        let r_tvf_cnt = jtvf_prep_rows(
+            db,
+            "SELECT (SELECT count(*) FROM json_each(j) x WHERE x.type = d.kind) FROM doc10 d",
+        )?;
+        assert!(r_tvf_cnt.len() == 2 && r_tvf_cnt[0] == "1" && r_tvf_cnt[1] == "1");
+        // per-row validation caches enclosing .Pending CTE diamonds via temp_desc (no 132-stmt blowup).
+        jtvf_one(
+            db,
+            "case_114_val",
+            "WITH a AS (SELECT 1), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT (SELECT v.value FROM b,b,b,b,b,b,b,b,b,b,b,json_each(d.j) v) FROM (SELECT '[7]' j) d",
+            "7",
+        );
+        // previously materialized .Ready CTE does not trigger false outer truth-column dependency.
+        jtvf_exec_ok(
+            db,
+            "mk_tf10",
+            "CREATE TABLE tf10(\"true\" INT); INSERT INTO tf10 VALUES (8)",
+        );
+        let r_cte_cnt = jtvf_prep_rows(
+            db,
+            "WITH c(x) AS (SELECT 1) SELECT count(*), (SELECT value FROM c, json_each('[6]')), (SELECT value FROM c, json_each('[7]')) FROM tf10",
+        )?;
+        assert!(r_cte_cnt.len() == 1 && r_cte_cnt[0] == "1|6|7");
+        // trailing ORDER BY terms after ascending TVF rowid.
+        jtvf_one(
+            db,
+            "case_115_key",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_116_kdesc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key DESC))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_117_kdnl",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key DESC NULLS LAST))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_118_kcb",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_119_1p0",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 1+0 NULLS LAST))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_120_kp0",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key+0))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_121_abs",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, abs(key)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_122_knl",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key NULLS LAST))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_123_kdnf",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key DESC NULLS FIRST))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_124_kcn",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key COLLATE NOCASE))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_125_ordnl",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 1 NULLS LAST))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_126_rnd",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, random()))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_127_sub",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (SELECT 1)))",
+            "[\"[1]\"]",
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restoration() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_r11.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        // 35-deep nested row comparison finishes immediately (no 2^35 duplicate probe walk).
+        let mut nested = "1".to_string();
+        for _ in 0u64..35 {
+            nested = format!("({nested},2)=(1,2)");
+        }
+        jtvf_one(
+            db,
+            "case_128_nest35",
+            &format!("SELECT value FROM json_each({nested})"),
+            "1",
+        );
+        // order_term_is_const handles .CmpCol, IS/IS NOT, changes(), outer col, rowid COLLATE, non-empty RowListIn.
+        jtvf_one(
+            db,
+            "case_129_cmpcol",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key = 0))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_130_cmpnull",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key = 0 NULLS LAST))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_131_is",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 1 IS 1))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_132_isnot",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (1, 1) IS NOT (1, 2)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_133_chg",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, changes()))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_134_tchg",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, total_changes()))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_135_lid",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, last_insert_rowid()))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_136_ridnc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, rowid COLLATE NOCASE))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_137_in_ne",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 1 IN (1, 2)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_138_rin_ne",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (1, 2) IN ((1, 2))))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_139_0ands",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (SELECT 1)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "case_140_fands",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, FALSE AND (SELECT 1)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_141_00ands",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (0 OR 0) AND (SELECT 1)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_142_colls",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (1 OR (SELECT 0)) COLLATE NOCASE))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_143_outer",
+            "SELECT (SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, o.x))) FROM (SELECT 1 x) o",
+            "[\"[1]\"]",
+        );
+        // Pass 3a (non-split forward) then Pass 3b (top-level =/IS reverse); OR 0/FALSE unwrapping.
+        jtvf_exec_ok(
+            db,
+            "mk_p311",
+            "CREATE TABLE p3a(x INT, y INT); INSERT INTO p3a VALUES (-9223372036854775808, 1); CREATE TABLE p3c(x INT, y INT); INSERT INTO p3c VALUES (-9223372036854775808, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM p3a a JOIN json_each('bad') b ON 1 WHERE (abs(a.x), b.value) = (1, 1) AND a.y = 0",
+        );
+        assert!(matches!(db.query("SELECT * FROM p3a a JOIN json_each('bad') b ON 1 WHERE (a.y, b.value) = (0, 1) AND abs(a.x)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM p3a a JOIN json_each('bad') b ON 1 WHERE (a.y, b.value) = (0, 1) AND (abs(a.x), b.value) = (1, 1)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM p3a a JOIN json_each('bad') b ON 1 WHERE (abs(a.x), b.value) = (1, 1) AND (a.y, b.value) = (0, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM p3a a JOIN json_each('bad') b ON a.y = 0 WHERE (abs(a.x), b.value) = (1, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM p3a a JOIN json_each('bad') b ON (a.y, b.value) = (0, 1) WHERE (abs(a.x), b.value) = (1, 1)",
+        );
+        assert!(matches!(db.query("SELECT * FROM p3a a JOIN json_each('bad') b ON (abs(a.x), b.value) = (1, 1) WHERE (a.y, b.value) = (0, 1)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM p3a a JOIN json_each('bad') b ON (a.y, b.value) = (0, 1) JOIN p3c c ON (abs(a.x), c.y) = (1, 1)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM p3a a JOIN json_each('bad') b ON (abs(a.x), b.value) = (1, 1) JOIN p3c c ON (a.y, c.y) = (0, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE ((value, 1) = (1, 2) OR 0)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE ((value, 1) = (1, 2) OR FALSE)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM json_each('bad') WHERE (0 OR (value, 1) = (1, 2))",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM json_each('bad') WHERE ((value, 1) = (1, 2) OR -0)"),
+            Err(Error::Sql(..))
+        ));
+        // TempDescEntry caches previously .Described / .ReadyOuter CTE diamonds and try_per_row_desc.
+        let r_td1 = jtvf_rows(
+            db,
+            "r_td1",
+            "WITH a AS (SELECT 1), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT (SELECT 1 FROM b LIMIT 0), (SELECT v.value FROM b,b,b,b,b,b,b,b,b,b,b,json_each(d.j) v) FROM (SELECT '[7]' j) d",
+        );
+        assert!(r_td1.len() == 1 && r_td1[0] == "<NULL>|7");
+        let r_td2 = jtvf_rows(
+            db,
+            "r_td2",
+            "WITH a AS (SELECT 1), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT (SELECT count(*) FROM b), (SELECT v.value FROM b,b,b,b,b,b,b,b,b,b,b,json_each(d.j) v) FROM (SELECT '[7]' j) d",
+        );
+        assert!(r_td2.len() == 1 && r_td2[0] == "1|7");
+        jtvf_one(
+            db,
+            "case_144_ro",
+            "SELECT (WITH a AS (SELECT o.x), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT (SELECT 1 FROM b) + (SELECT v.value FROM b,b,b,b,b,b,b,b,b,b,b,json_each(d.j) v) FROM (SELECT '[7]' j) d) FROM (SELECT 1 x) o",
+            "8",
+        );
+        jtvf_one(
+            db,
+            "case_145_pend",
+            "SELECT (WITH a AS (SELECT o.x), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT (SELECT v.value FROM b,b,b,b,b,b,b,b,b,b,b,json_each(d.j) v) FROM (SELECT '[7]' j) d) FROM (SELECT 1 x) o",
+            "7",
+        );
+        let r_ro2o = jtvf_rows(
+            db,
+            "r_ro2o",
+            "SELECT (WITH a AS (SELECT o.x AS v), b AS MATERIALIZED (SELECT a1.v FROM a AS a1,a,a,a,a,a,a,a,a,a,a) SELECT (SELECT v FROM b) + (SELECT tv.value FROM b,b,b,b,b,b,b,b,b,b,b,json_each(d.j) tv) FROM (SELECT '[7]' j) d) FROM (SELECT 1 AS x UNION ALL SELECT 5 AS x) o",
+        );
+        assert!(r_ro2o.len() == 2 && r_ro2o[0] == "8" && r_ro2o[1] == "12");
+        jtvf_one(
+            db,
+            "case_146_sh2",
+            "SELECT (WITH a AS (SELECT x) SELECT (SELECT * FROM a) FROM (SELECT 2 x UNION ALL SELECT 3 x) d LIMIT 1 OFFSET 1) FROM (SELECT 1 x) o",
+            "3",
+        );
+        jtvf_empty(
+            db,
+            "WITH a AS (SELECT 1), b AS MATERIALIZED (SELECT 1 FROM a,a,a,a,a,a,a,a,a,a,a) SELECT (SELECT (SELECT abs(-9223372036854775808)) + x FROM b,b,b,b,b,b,b,b,b,b,b) FROM (SELECT 1 x WHERE 0) d",
+        );
+        // decorrelate rollback sees derived/CTE/view unqualified outer refs.
+        jtvf_one(
+            db,
+            "case_147_der",
+            "SELECT (SELECT x.value FROM json_each(j) x WHERE x.type = d.kind) FROM (SELECT '[42]' AS j, 'integer' AS kind) d",
+            "42",
+        );
+        jtvf_one(
+            db,
+            "case_148_cte",
+            "WITH d(j, kind) AS (SELECT '[42]', 'integer') SELECT (SELECT x.value FROM json_each(j) x WHERE x.type = d.kind) FROM d",
+            "42",
+        );
+        jtvf_exec_ok(
+            db,
+            "mk_dv11",
+            "CREATE VIEW dv11 AS SELECT '[42]' AS j, 'integer' AS kind",
+        );
+        jtvf_one(
+            db,
+            "case_149_view",
+            "SELECT (SELECT x.value FROM json_each(j) x WHERE x.type = d.kind) FROM dv11 d",
+            "42",
+        );
+        // LitZero vs ConstFalse, COLLATE drops EP_Subquery, empty IN (), CASE/COALESCE pinning.
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (FALSE AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 OR 0) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND ((FALSE AND (SELECT 1)) = 1) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        jtvf_one(
+            db,
+            "case_150_f0",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((FALSE AND 0) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_151_nc",
+            "SELECT (SELECT value FROM json_each(t.j)) AND NOT ((1 OR (SELECT 0)) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_152_eq",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (((1 OR (SELECT 0)) COLLATE NOCASE) = 0) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_153_wrap",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((NOT (1 OR (SELECT 0))) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_154_f_nc",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((FALSE AND (SELECT 1)) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_155_s0_nc",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((SELECT 0) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_156_scase",
+            "SELECT CASE WHEN abs(t.k) AND 0 THEN (SELECT value FROM json_each(t.j)) ELSE 1 END FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_157_kcase",
+            "SELECT CASE (abs(t.k) AND 0) WHEN 1 THEN (SELECT value FROM json_each(t.j)) ELSE 9 END FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "9",
+        );
+        jtvf_one(
+            db,
+            "case_158_coal",
+            "SELECT coalesce(abs(t.k) AND 0, (SELECT value FROM json_each(t.j))) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_159_insub",
+            "SELECT ((abs(t.k) AND 0) IN (SELECT 1)) AND (SELECT value FROM json_each(t.j)) FROM (SELECT 'bad' j, -9223372036854775808 k) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_160_in",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((1 IN ()) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_161_rin",
+            "SELECT (SELECT value FROM json_each(t.j)) OR (((1, 2) NOT IN ()) OR (SELECT 0)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_162_not_in",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((1 IN ()) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) AND (((1 IN ()) COLLATE NOCASE) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(..))));
+        // correlated TVF subqueries on unevaluated LHS of empty IN () validate without executing.
+        jtvf_one(
+            db,
+            "case_163_sc",
+            "SELECT (SELECT value FROM json_each(t.j)) IN () FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_164_ni",
+            "SELECT (SELECT value FROM json_each(t.j)) NOT IN () FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "case_165_row",
+            "SELECT (1, (SELECT value FROM json_each(t.j))) IN () FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "case_166_grp",
+            "SELECT (SELECT value FROM json_each(t.j)) IN () FROM (SELECT 'bad' j) t GROUP BY t.j",
+            "0",
+        );
+        jtvf_empty(
+            db,
+            "SELECT 1 FROM (SELECT 'bad' j) t WHERE (SELECT value FROM json_each(t.j)) IN ()",
+        );
+        // root lookup compares decoded object labels via until_nul while preserving full key in json_tree.key.
+        let r_nul1 = jtvf_rows(
+            db,
+            "r_nul1",
+            "SELECT hex(key), value FROM json_tree('{\"a\\u0000b\":7,\"a\":8}', '$.a')",
+        );
+        assert!(r_nul1.len() == 1 && r_nul1[0] == "610062|7");
+        jtvf_one(
+            db,
+            "case_167_each",
+            "SELECT value FROM json_each('{\"a\\u0000b\":7,\"a\":8}', '$.a')",
+            "7",
+        );
+        let r_nul2 = jtvf_rows(
+            db,
+            "r_nul2",
+            "SELECT hex(key), value FROM json_tree('{\"a\\u0000b\":7}', '$.\"a\\u0000x\"')",
+        );
+        assert!(r_nul2.len() == 1 && r_nul2[0] == "610062|7");
+        // Nested enter_temp_desc preserves a promoted .Ready CTE and its retained charge.
+        let r_td3 = jtvf_rows(
+            db,
+            "r_td3",
+            "WITH a AS (SELECT 7 v) SELECT (SELECT coalesce((SELECT 1 FROM a LIMIT 0), (SELECT a.v FROM a, json_each(d.value))) FROM json_each(t.j) d) FROM (SELECT '[1]' j UNION ALL SELECT '[2]') t",
+        );
+        assert!(r_td3.len() == 2 && r_td3[0] == "7" && r_td3[1] == "7");
+        let r_td4 = jtvf_rows(
+            db,
+            "r_td4",
+            "WITH c AS MATERIALIZED (SELECT 42 AS v) SELECT (SELECT (SELECT v FROM c LIMIT 0) FROM json_each(o.j)), (SELECT (SELECT v FROM c, json_each(i.j)) FROM (SELECT '[1]' AS j) i WHERE o.id > 0) FROM (SELECT 1 AS id, '[1]' AS j UNION ALL SELECT 2 AS id, '[1]' AS j) o ORDER BY o.id",
+        );
+        assert!(r_td4.len() == 2 && r_td4[0] == "<NULL>|42" && r_td4[1] == "<NULL>|42");
+        // Empty-IN validation isolates temp_desc so truncated outer_refs never hide a live CTE dependency.
+        let r_ei1 = jtvf_rows(
+            db,
+            "r_ei1",
+            "WITH a AS (SELECT t.j AS v) SELECT (SELECT a.v FROM a) IN (), (SELECT a.v FROM a, json_each(t.x)) FROM (SELECT 7 j, '[1]' x) t",
+        );
+        assert!(r_ei1.len() == 1 && r_ei1[0] == "0|7");
+        // Single-row correlated subqueries clamp non-integral LIMITs (Membership stays rejected).
+        let r_lim = jtvf_rows(
+            db,
+            "r_lim",
+            "SELECT (SELECT x.value FROM json_each(j) x WHERE x.type = d.kind LIMIT 1.5), EXISTS(SELECT x.value FROM json_each(j) x WHERE x.type = d.kind LIMIT 1.5) FROM (SELECT '[42]' j, 'integer' kind) d",
+        );
+        assert!(r_lim.len() == 1 && r_lim[0] == "42|1");
+        assert!(matches!(db.query("SELECT 42 IN (SELECT x.value FROM json_each(j) x LIMIT 1.5) FROM (SELECT '[42]' j) d"), Err(_)));
+        // Function-bearing 0 AND f(...) and f(...) [NOT] IN () keep sibling AST / EP_Subquery.
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND abs(1)) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(_)));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT ((abs(1) IN ()) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(_)));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT ((abs(1) + (SELECT 1)) IN ()) FROM (SELECT 'bad' j) t"), Err(_)));
+        jtvf_one(
+            db,
+            "fn_0s",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (abs(1) AND (0 AND (SELECT 1))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "fn_cast",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND CAST(1 AS INT)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "fn_in1",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((1 + (SELECT 1)) IN ()) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "ord_absk",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND abs(key)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_in_ak",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, abs(key) IN ()))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_rnd",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND random()))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_abs1s",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (0 AND abs(1)) AND (SELECT 1)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_abs1",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND abs(1)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_cast",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND CAST(key AS INT)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_srnd",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (SELECT random())))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_ct",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, CURRENT_TIMESTAMP))",
+            "[[1]]",
+        );
+        // Leading constant ORDER BY terms and repeated COLLATE wrappers on TVF subtype retention.
+        jtvf_one(
+            db,
+            "ord_lc_r",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY 1+1, rowid))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_lc_o",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY 1+1))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_k_cc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, key COLLATE BINARY COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_pk_cc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (key COLLATE BINARY) COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_r_cc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY 1+1, rowid COLLATE BINARY COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_pk_c",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (key) COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_c_cc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (1+1) COLLATE BINARY COLLATE BINARY))",
+            "[[1]]",
+        );
+        // COLLATE drops EP_Subquery on lowered SetTest, And/Or/Alias, and per-row subqueries (both directions).
+        jtvf_one(
+            db,
+            "coll_in",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((1 IN (SELECT 0)) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "coll_and",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((1 AND (SELECT 0)) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "coll_or",
+            "SELECT (SELECT value FROM json_each(t.j)) OR ((1 AND (SELECT 1)) COLLATE NOCASE) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT ((SELECT value FROM json_each(t.j)) COLLATE NOCASE) AND t.x FROM (SELECT 'bad' j, 0 x) t"), Err(_)));
+        assert!(matches!(db.query("SELECT ((1 + (SELECT value FROM json_each(t.j))) COLLATE NOCASE) AND (t.k = 0) FROM (SELECT 'bad' j, 1 k) t"), Err(_)));
+        jtvf_one(
+            db,
+            "coll_pra",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((SELECT value FROM json_each(t.a)) COLLATE NOCASE) FROM (SELECT 'bad' j, '[0]' a) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "coll_pro",
+            "SELECT (SELECT value FROM json_each(t.j)) OR ((SELECT value FROM json_each(t.a)) COLLATE NOCASE) FROM (SELECT 'bad' j, '[1]' a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "coll_pri",
+            "SELECT (SELECT value FROM json_each(t.j)) AND ((1 IN (SELECT value FROM json_each(t.a))) COLLATE NOCASE) FROM (SELECT 'bad' j, '[0]' a) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "coll_prn",
+            "SELECT (SELECT value FROM json_each(t.j)) AND NOT ((SELECT value FROM json_each(t.a)) COLLATE NOCASE) FROM (SELECT 'bad' j, '[1]' a) t",
+            "0",
+        );
+        jtvf_one(
+            db,
+            "coll_pr2",
+            "SELECT (SELECT value FROM json_each(t.j)) AND (((SELECT value FROM json_each(t.b)) AND ((SELECT value FROM json_each(t.a)) COLLATE NOCASE)) COLLATE NOCASE) FROM (SELECT 'bad' j, 'bad2' b, '[0]' a) t",
+            "0",
+        );
+        // Per-row membership probes and final projection expressions pin absorbed constants before evaluation.
+        jtvf_one(
+            db,
+            "pin_case",
+            "SELECT CASE WHEN (abs(t.k) AND 0) IN (SELECT value FROM json_each(t.j)) THEN 7 ELSE (SELECT value FROM json_each(t.j)) END FROM (SELECT -9223372036854775808 k, '[0]' j) t",
+            "7",
+        );
+        jtvf_one(
+            db,
+            "pin_solo",
+            "SELECT (abs(t.k) AND 0) IN (SELECT value FROM json_each(t.j)) FROM (SELECT -9223372036854775808 k, '[0]' j) t",
+            "1",
+        );
+        // pass2_row_cmp_target unwraps .ConstFalseSub OR siblings (Pass 2 and Pass 3b).
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE (value, 1) = (1, 2) OR (FALSE AND (SELECT 1))",
+        );
+        jtvf_empty(
+            db,
+            "SELECT value FROM json_each('bad') WHERE (value, 1) = (1, 2) OR ((0 AND abs(1)) AND (SELECT 1))",
+        );
+        jtvf_empty(
+            db,
+            "SELECT a.y FROM (SELECT 1 y) a JOIN json_each('bad') b ON 1 WHERE (a.y, b.value) = (0, 1) OR (FALSE AND (SELECT 1))",
+        );
+        // COLLATE clears function provenance for syntactic 0-AND folding and ORDER BY constancy.
+        jtvf_one(
+            db,
+            "fn_coll_bin",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND (abs(1) COLLATE BINARY)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "fn_coll_nc",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND (abs(1) COLLATE NOCASE)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "fn_coll_add",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND ((abs(1) + 0) COLLATE BINARY)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "fn_coll_add0",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND (abs(1) COLLATE BINARY + 0)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND (abs(1) COLLATE BINARY + abs(2))) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "fn_coll_arr",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND (('{}' -> 'a') COLLATE BINARY)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "fn_coll_like",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND ((1 LIKE '1') COLLATE BINARY)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "fn_coll_not",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND (NOT (abs(1) COLLATE BINARY))) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND CURRENT_TIMESTAMP) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "fn_coll_ct",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND (CURRENT_TIMESTAMP COLLATE BINARY)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (((0 AND abs(1)) COLLATE BINARY) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "fn_coll_nest",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND ((0 AND abs(1)) COLLATE BINARY)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (((abs(1) IN ()) COLLATE BINARY) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (((abs(1) COLLATE BINARY) IN ()) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Unsupported)));
+        jtvf_one(
+            db,
+            "fn_coll_ein0",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND ((abs(1) IN ()) COLLATE BINARY)) AND (SELECT 1)) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "ord_absk_c",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (abs(key) COLLATE BINARY)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_out_c",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (0 AND abs(key)) COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_rnd_c",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (random() COLLATE BINARY)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_lhs_c",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (abs(key) COLLATE BINARY) AND 0))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_nest_c",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND ((0 AND abs(key)) COLLATE BINARY)))",
+            "[[1]]",
+        );
+        assert!(matches!(db.query("SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (abs(key) COLLATE BINARY) IN ()))"), Err(Error::Unsupported)));
+        jtvf_one(
+            db,
+            "ord_ein_oc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (abs(key) IN ()) COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        assert!(matches!(db.query("SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (abs(key) COLLATE BINARY, 1) IN ()))"), Err(Error::Unsupported)));
+        jtvf_one(
+            db,
+            "ord_rein_oc",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, ((abs(key), 1) IN ()) COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        // CURRENT_DATE / CURRENT_TIME / CURRENT_TIMESTAMP are constant for ORDER BY tie-breaking.
+        jtvf_one(
+            db,
+            "ord_cd",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, CURRENT_DATE))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_ctm",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, CURRENT_TIME))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_ct_lead",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY CURRENT_TIMESTAMP, rowid))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_ct_and0",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND CURRENT_TIMESTAMP))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_ct_only",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY CURRENT_TIMESTAMP))",
+            "[\"[1]\"]",
+        );
+        // Repeated COLLATE directly on an ORDER BY alias collapses to its outermost collation.
+        jtvf_one(
+            db,
+            "ord_al_bb",
+            "SELECT json_array((SELECT value AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v COLLATE BINARY COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_al_nb",
+            "SELECT json_array((SELECT value AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v COLLATE NOCASE COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_al_pbb",
+            "SELECT json_array((SELECT value AS v FROM json_each('[[1],[2]]') ORDER BY rowid, (v COLLATE BINARY) COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_al_rnb",
+            "SELECT json_array((SELECT value AS v FROM json_each('[[1],[2]]') ORDER BY rowid, ((v COLLATE NOCASE) COLLATE RTRIM) COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_al_bn",
+            "SELECT json_array((SELECT value AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v COLLATE BINARY COLLATE NOCASE))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_def_bb",
+            "SELECT json_array((SELECT value COLLATE BINARY AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_def_nb",
+            "SELECT json_array((SELECT value COLLATE BINARY AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v COLLATE NOCASE COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_def_cc",
+            "SELECT json_array((SELECT value COLLATE BINARY COLLATE BINARY AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_1_bb",
+            "SELECT json_array((SELECT value AS v FROM json_each('[[1],[2]]') ORDER BY rowid, 1 COLLATE BINARY COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_1_nb",
+            "SELECT json_array((SELECT value AS v FROM json_each('[[1],[2]]') ORDER BY rowid, 1 COLLATE NOCASE COLLATE BINARY))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "ord_col_bb",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, value COLLATE BINARY COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_rid_pbb",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, (rowid COLLATE BINARY) COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        // Speculative describe rollback leaves untouched enclosing .Described CTEs intact.
+        let cte_spec_sql = "WITH c AS (SELECT o.x AS v) SELECT (SELECT (SELECT c2.v FROM c c2, json_each(d.j)) + ((SELECT (SELECT value FROM json_each(z)) FROM (SELECT '[3]' z)) IN ()) FROM c, (SELECT '[2]' j) d WHERE o.x > 0) FROM (SELECT 1 AS x UNION ALL SELECT 2) o";
+        let r_cs_dir = db.query(cte_spec_sql)?;
+        assert!(
+            (if r_cs_dir.rows.len() == 2
+                && let OwnedVal::Int(v0) = &r_cs_dir.rows[0].vals[0]
+                && *v0 == 1
+                && let OwnedVal::Int(v1) = &r_cs_dir.rows[1].vals[0]
+                && *v1 == 2
+            {
+                true
+            } else {
+                false
+            })
+        );
+        let r_cs_prep = jtvf_prep_rows(db, cte_spec_sql)?;
+        assert!(r_cs_prep.len() == 2 && r_cs_prep[0] == "1" && r_cs_prep[1] == "2");
+        let cte_spec2_sql = "WITH c AS (SELECT o.x AS v), d AS (SELECT '[2]' AS j) SELECT (SELECT (SELECT c2.v FROM c c2, json_each(d2.j)) + (SELECT (SELECT value FROM json_each('[3]')) IN ()) FROM c, d d2 WHERE o.x > 0) FROM (SELECT 1 AS x UNION ALL SELECT 2) o";
+        let r_cs2_dir = db.query(cte_spec2_sql)?;
+        assert!(
+            (if r_cs2_dir.rows.len() == 2
+                && let OwnedVal::Int(w0) = &r_cs2_dir.rows[0].vals[0]
+                && *w0 == 1
+                && let OwnedVal::Int(w1) = &r_cs2_dir.rows[1].vals[0]
+                && *w1 == 2
+            {
+                true
+            } else {
+                false
+            })
+        );
+        let r_cs2_prep = jtvf_prep_rows(db, cte_spec2_sql)?;
+        assert!(r_cs2_prep.len() == 2 && r_cs2_prep[0] == "1" && r_cs2_prep[1] == "2");
+        // Pending per-row membership and row-value subqueries preserve operand function provenance.
+        let in_fn_sql = "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (abs(1) IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t";
+        assert!(matches!(db.query(in_fn_sql), Err(Error::Sql(_))));
+        assert!(matches!(jtvf_prep_rows(db, in_fn_sql), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (abs(1) NOT IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (CURRENT_TIMESTAMP IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((1 + abs(1)) IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((NOT abs(1)) IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (abs(1) IN (SELECT 1 WHERE 0))) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((1, abs(1)) IN (SELECT 1, 2))) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((1, abs(1)) = (SELECT 1, 2))) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((SELECT 1, 2) BETWEEN (1, abs(1)) AND (1, 3))) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "in_u_rsb_lit",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((SELECT 1, 2) BETWEEN (1, 0) AND (1, 3))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (abs(1) IN (SELECT t.a WHERE t.a > 0))) FROM (SELECT 'bad' j, 1 a) t"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (abs(1) IN (SELECT t.a WHERE 0))) FROM (SELECT 'bad' j, 1 a) t"), Err(Error::Unsupported)));
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (abs(1) IN (SELECT t.a))) FROM (SELECT 'bad' j, 1 a) t"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "in_lift_lit",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1 IN (SELECT t.a))) FROM (SELECT 'bad' j, 1 a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_lift_0_lit",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1 IN (SELECT t.a WHERE 0))) FROM (SELECT 'bad' j, 1 a) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((1, abs(1)) IN (SELECT 1, value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t"), Err(Error::Unsupported)));
+        jtvf_one(
+            db,
+            "in_pr_lit",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1 IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_u_emp_lit",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1 IN (SELECT 1 WHERE 0))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_u_rin_lit",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((1, 2) IN (SELECT 1, 2))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_u_rcmp_lit",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((1, 2) = (SELECT 1, 2))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_u_rcmp_col",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((1, abs(1) COLLATE BINARY) = (SELECT 1, 2))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_pr_fcol",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((abs(1) COLLATE BINARY) IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_pr_ncol",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((NOT (abs(1) COLLATE BINARY)) IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_pr_ocol",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((abs(1) IN (SELECT value FROM json_each(t.a))) COLLATE BINARY)) FROM (SELECT 'bad' j, '[0]' a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_pr_subfn",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((SELECT abs(1)) IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "in_pr_prfn",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND ((SELECT abs(value) FROM json_each(t.a)) IN (SELECT value FROM json_each(t.a)))) FROM (SELECT 'bad' j, '[0]' a) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "ord_in_fn",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (abs(1) IN (SELECT 1))))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_in_lit",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (1 IN (SELECT 1))))",
+            "[[1]]",
+        );
+        // Lifted scalar-subquery Alias wrappers are never peeled or collapsed as ORDER BY aliases.
+        jtvf_one(
+            db,
+            "ord_lsub_bb",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') x ORDER BY rowid, (SELECT x.value) COLLATE BINARY COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_lsub_nb",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') x ORDER BY rowid, (SELECT x.key) COLLATE NOCASE COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_lsub_rid",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') x ORDER BY (SELECT x.rowid) COLLATE BINARY COLLATE BINARY))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_lsub_pln",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') x ORDER BY rowid, (SELECT x.value)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_lsub_v",
+            "SELECT json_array((SELECT (SELECT x.value) AS v FROM json_each('[[1],[2]]') x ORDER BY rowid, v))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_lsub_1c",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') x ORDER BY (SELECT 1) COLLATE BINARY, rowid))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_lsub_a0",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') x ORDER BY rowid, 0 AND (SELECT x.value)))",
+            "[[1]]",
+        );
+        // Non-empty RowListIn RHS tuples do not contribute EP_HasFunc; LHS tuples and scalar IN RHS still do.
+        jtvf_one(
+            db,
+            "rli_rhs_fn",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1, 2) IN ((1, abs(1)))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "rli_rhs_fn2",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1, 2) IN ((1, 2), (3, abs(1)))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "rli_rhs_nin",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1, 2) NOT IN ((1, abs(1)))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        jtvf_one(
+            db,
+            "rli_rhs_sub",
+            "SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1, 2) IN ((1, abs(1) + (SELECT 1)))) FROM (SELECT 'bad' j) t",
+            "1",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT (0 AND (1, abs(1)) IN ((1, 2))) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "rli_ord_rhs",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (1, 2) IN ((1, abs(1)))))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "rli_ord_key",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (1, 2) IN ((1, abs(key)))))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "rli_ord_lhs",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (1, abs(1)) IN ((1, 2))))",
+            "[\"[1]\"]",
+        );
+        assert!(matches!(db.query("SELECT (SELECT value FROM json_each(t.j)) OR NOT ((0 AND 1 IN (abs(1))) AND (SELECT 1)) FROM (SELECT 'bad' j) t"), Err(Error::Sql(_))));
+        jtvf_one(
+            db,
+            "sc_ord_rhs",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND 1 IN (abs(key))))",
+            "[\"[1]\"]",
+        );
+        // Result aliases are function-free for syntactic EP_HasFunc folding (resolved after parse-time 0-AND/IN()).
+        jtvf_one(
+            db,
+            "al_0and_v",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND v))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "al_v_ein",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v IN ()))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "al_v_insub",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (v IN (SELECT 1))))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "al_v_paren",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, (0 AND v)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "al_v_rli",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (1, v) IN ((1, 'a'))))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "al_v_scr",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND 'a' IN (v)))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "al_v_bare",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, v))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "al_ctrl_fn",
+            "SELECT json_array((SELECT coalesce(value, NULL) AS v FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND coalesce(value, NULL)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "al_pfn",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, 0 AND (abs(key))))",
+            "[\"[1]\"]",
+        );
+        // Lifted scalar-subquery ORDER BY rowid/IPK on base tables is not peeled into row_order.
+        let _ = db.exec(
+            "CREATE TABLE ord_btj(j TEXT); INSERT INTO ord_btj VALUES ('[[1]]'), ('[[2]]');",
+        )?;
+        let _ = db.exec("CREATE TABLE ord_bt(k INT); INSERT INTO ord_bt VALUES (1), (2);")?;
+        let _ = db.exec("CREATE TABLE ord_bt2(id INTEGER PRIMARY KEY, k INT); INSERT INTO ord_bt2 VALUES (1, 10), (2, 20);")?;
+        jtvf_one(
+            db,
+            "btj_sub_desc",
+            "SELECT json_array((SELECT (SELECT value FROM json_each(ord_btj.j)) FROM ord_btj ORDER BY (SELECT ord_btj.rowid) DESC LIMIT 1))",
+            "[\"[2]\"]",
+        );
+        jtvf_one(
+            db,
+            "btj_sub_asc",
+            "SELECT json_array((SELECT (SELECT value FROM json_each(ord_btj.j)) FROM ord_btj ORDER BY (SELECT ord_btj.rowid)))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "btj_raw_desc",
+            "SELECT json_array((SELECT (SELECT value FROM json_each(ord_btj.j)) FROM ord_btj ORDER BY ord_btj.rowid DESC LIMIT 1))",
+            "[[2]]",
+        );
+        jtvf_one(
+            db,
+            "bt_sub_rid",
+            "SELECT json_array((SELECT x.value FROM ord_bt ORDER BY (SELECT ord_bt.rowid))) FROM json_each('[[1]]') x",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "bt_sub_unq",
+            "SELECT json_array((SELECT x.value FROM ord_bt ORDER BY (SELECT rowid))) FROM json_each('[[1]]') x",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "bt_sub_nl",
+            "SELECT json_array((SELECT x.value FROM ord_bt ORDER BY (SELECT ord_bt.rowid) NULLS LAST)) FROM json_each('[[1]]') x",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "bt_raw_rid",
+            "SELECT json_array((SELECT x.value FROM ord_bt ORDER BY ord_bt.rowid)) FROM json_each('[[1]]') x",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "bt_raw_nl",
+            "SELECT json_array((SELECT x.value FROM ord_bt ORDER BY ord_bt.rowid NULLS LAST)) FROM json_each('[[1]]') x",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
+            "bt2_sub_id",
+            "SELECT json_array((SELECT x.value FROM ord_bt2 ORDER BY (SELECT ord_bt2.id))) FROM json_each('[[1]]') x",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "bt2_raw_id",
+            "SELECT json_array((SELECT x.value FROM ord_bt2 ORDER BY ord_bt2.id)) FROM json_each('[[1]]') x",
+            "[[1]]",
+        );
+        // pass2_row_cmp_target stops at lifted scalar-subquery Alias wrappers in Pass 2 and Pass 3b.
+        let _ = db.exec("CREATE TABLE p2_a(x INT); INSERT INTO p2_a VALUES (1);")?;
+        assert!(matches!(
+            db.query("SELECT (1, 1) = (2, 1) AS k FROM json_each('bad') WHERE (SELECT k)"),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(
+            db.query("SELECT (1, 1) IS (2, 1) AS k FROM json_each('bad') WHERE (SELECT k)"),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(
+            db.query("SELECT (1, 1) = (2, 1) AS k FROM json_each('bad') WHERE 0 OR (SELECT k)"),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(
+            db.query(
+                "SELECT (1, 1) = (2, 1) AS k FROM json_each('bad') WHERE (SELECT k) COLLATE BINARY"
+            ),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(
+            db.query("SELECT (1, value) = (2, 1) AS k FROM json_each('bad') WHERE (SELECT k)"),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(db.query("SELECT (1, abs(-9223372036854775808)) = (1, 1) AS k FROM json_each('bad') WHERE (SELECT k)"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (p2_a.x, b.value) = (2, 1) AS k FROM p2_a, json_each('bad') b WHERE (SELECT k)"), Err(Error::Sql(_))));
+        assert!(matches!(db.query("SELECT (abs(-9223372036854775808), b.value) = (1, 1) AS k FROM p2_a, json_each('bad') b WHERE (SELECT k)"), Err(Error::Sql(_))));
+        jtvf_empty(
+            db,
+            "SELECT (1, 1) = (2, 1) AS k FROM json_each('bad') WHERE k",
+        );
+        jtvf_empty(
+            db,
+            "SELECT (1, value) = (2, 1) AS k FROM json_each('bad') WHERE k",
+        );
+        jtvf_empty(
+            db,
+            "SELECT (p2_a.x, b.value) = (2, 1) AS k FROM p2_a, json_each('bad') b WHERE k",
+        );
+        jtvf_empty(
+            db,
+            "SELECT (1, abs(-9223372036854775808)) = (1, 1) AS k FROM p2_a, json_each('bad') b WHERE (p2_a.x + 1 = 3) AND (SELECT k)",
+        );
+        assert!(matches!(db.query("SELECT (1, abs(-9223372036854775808)) = (1, 1) AS k FROM p2_a, json_each('bad') b WHERE (p2_a.x + 1 = 3) AND k"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT (1, 1) = (2, 1) AS k FROM json_each('bad') WHERE k OR (0 AND (SELECT 1))",
+        );
+        // Documented conservative subtype stripping on grouped scalar subqueries (SQLite preserves [[1]]).
+        jtvf_one(
+            db,
+            "grp_outer_tvf",
+            "SELECT json_array((SELECT x.value FROM ord_bt GROUP BY (SELECT ord_bt.rowid))) FROM json_each('[[1]]') x",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "grp_local_rid",
+            "SELECT json_array((SELECT value FROM json_each('[[1]]') GROUP BY rowid))",
+            "[\"[1]\"]",
+        );
+        // TVF path builders enforce remaining byte headroom before allocating.
+        assert!(matches!(
+            j_tvf_append_key(b"$", b"abc", 4),
+            Err(Error::ResourceLimit)
+        ));
+        let ok_k = j_tvf_append_key(b"$", b"abc", 5)?;
+        assert!(&ok_k == b"$.abc");
+        assert!(matches!(
+            j_tvf_append_key(b"$", b"a\"b", 7),
+            Err(Error::ResourceLimit)
+        ));
+        let ok_qk = j_tvf_append_key(b"$", b"a\"b", 8)?;
+        assert!(&ok_qk == b"$.\"a\\\"b\"");
+        assert!(matches!(
+            j_tvf_append_index(b"$", 0, 24),
+            Err(Error::ResourceLimit)
+        ));
+        let ok_i = j_tvf_append_index(b"$", 0, 25)?;
+        assert!(&ok_i == b"$[0]");
+        assert!(matches!(
+            j_tvf_eval(TvfKind::JsonEach, &[ss_text("{\"a\":1}")], false, false, 1),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(matches!(
+            j_tvf_eval(TvfKind::JsonEach, &[ss_text("[1]")], false, false, 1),
+            Err(Error::ResourceLimit)
+        ));
+        // Root row charges 447 bytes for {"a":1} (449 leaves 2 < 3 for $.a) and 442 for [1] (466 leaves 24 < 25).
+        assert!(matches!(
+            j_tvf_eval(
+                TvfKind::JsonTree,
+                &[ss_text("{\"a\":1}")],
+                false,
+                false,
+                449
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(matches!(
+            j_tvf_eval(
+                TvfKind::JsonTree,
+                &[ss_text("{\"a\":1}")],
+                false,
+                false,
+                447
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(matches!(
+            j_tvf_eval(TvfKind::JsonTree, &[ss_text("[1]")], false, false, 466),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(matches!(
+            j_tvf_eval(TvfKind::JsonTree, &[ss_text("[1]")], false, false, 442),
+            Err(Error::ResourceLimit)
+        ));
+        let hr_ctx = JTvfContext {
+            max_bytes: 100,
+            root_bytes: Vec::new(),
+            tmp: Bytes::new(),
+            next_rowid: 0,
+            need_json: true,
+            need_root: true,
+        };
+        let mut hr_rel = relation();
+        hr_rel.retained = 100;
+        assert_eq!(j_tvf_headroom(&hr_ctx, &hr_rel), 0);
+        hr_rel.retained = 150;
+        assert_eq!(j_tvf_headroom(&hr_ctx, &hr_rel), 0);
+        hr_rel.retained = 60;
+        assert_eq!(j_tvf_headroom(&hr_ctx, &hr_rel), 40);
+        // Volatile FTS5 MATCH RHS propagates used_nondet when !describe (WHERE and ON) and
+        // prevents caching a correlated CTE across repeated references.
+        let _ = db.exec(
+            "CREATE TABLE nd_src(id INTEGER PRIMARY KEY, body TEXT);
+             CREATE VIRTUAL TABLE nd_fts USING fts5(body, content='nd_src', content_rowid='id');
+             INSERT INTO nd_src VALUES(1, 'alpha'), (2, 'beta'), (3, 'beta');
+             INSERT INTO nd_fts(rowid, body) VALUES(1, 'alpha'), (2, 'beta'), (3, 'beta');",
+        )?;
+        fresh_catalog(&mut db.session)?;
+        let Some(nd_cat) = &db.session.catalog else {
+            return Err(Error::Corrupt.into());
+        };
+        let nd_cases: &[(String, bool, bool)] = &[("SELECT rowid FROM nd_fts WHERE nd_fts MATCH 'alpha'".to_string(), false, false), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), true, false), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), false, true), ("SELECT f.rowid FROM (SELECT 1 x) d LEFT JOIN nd_fts f ON f.body MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), false, true), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha' || hex(randomblob(4)), 1, 5)".to_string(), false, true), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH 'alpha' AND nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), false, true)];
+        for (sql, desc, want) in nd_cases.iter() {
+            let mut q = parse_select(sql)?;
+            let mut env = Scope {
+                tables: Vec::new(),
+                retained: 0,
+                statements: 0,
+                params: &[],
+                hash_key: db.session.hash_key,
+                describe_only: *desc,
+                bindings: Vec::new(),
+                visible: None,
+                view_stack: Vec::new(),
+                pass: ReadPass::Direct,
+                no_values_merge: false,
+                no_cte_cache: false,
+                cte_cache_floor: 0,
+                temp_desc: Vec::new(),
+                outer: None,
+                outer_extra: Vec::new(),
+                used_outer: false,
+                used_nondet: false,
+                spec_work: 0,
+                total_spec_work: 0,
+                correlated_execs: 0,
+                min_non_trig_depth: u32::MAX,
+                min_outer_depth: u32::MAX,
+                outer_refs: Vec::new(),
+                fragments: Vec::new(),
+                tracking: false,
+                resolved: Vec::new(),
+                fts_plans: Vec::new(),
+            };
+            let _ = fts_prepare_query(&mut db.session.pager, &mut q, &nd_cat.schema, &mut env, 0)?;
+            assert!(env.used_nondet == *want);
+        }
+        {
+            // Preserve an already-true env.used_nondet on deterministic MATCH, and leave it false on a later error.
+            let mut q_keep = parse_select("SELECT rowid FROM nd_fts WHERE nd_fts MATCH 'alpha'")?;
+            let mut env_keep = Scope {
+                tables: Vec::new(),
+                retained: 0,
+                statements: 0,
+                params: &[],
+                hash_key: db.session.hash_key,
+                used_nondet: true,
+                bindings: Vec::new(),
+                visible: None,
+                view_stack: Vec::new(),
+                pass: ReadPass::Direct,
+                describe_only: false,
+                no_values_merge: false,
+                no_cte_cache: false,
+                cte_cache_floor: 0,
+                temp_desc: Vec::new(),
+                outer: None,
+                outer_extra: Vec::new(),
+                used_outer: false,
+                spec_work: 0,
+                total_spec_work: 0,
+                correlated_execs: 0,
+                min_non_trig_depth: u32::MAX,
+                min_outer_depth: u32::MAX,
+                outer_refs: Vec::new(),
+                fragments: Vec::new(),
+                tracking: false,
+                resolved: Vec::new(),
+                fts_plans: Vec::new(),
+            };
+            let _ = fts_prepare_query(
+                &mut db.session.pager,
+                &mut q_keep,
+                &nd_cat.schema,
+                &mut env_keep,
+                0,
+            )?;
+            assert!(env_keep.used_nondet);
+            let mut q_err = parse_select(
+                "SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5) AND nd_fts MATCH NULL",
+            )?;
+            let mut env_err = Scope {
+                tables: Vec::new(),
+                retained: 0,
+                statements: 0,
+                params: &[],
+                hash_key: db.session.hash_key,
+                bindings: Vec::new(),
+                visible: None,
+                view_stack: Vec::new(),
+                pass: ReadPass::Direct,
+                describe_only: false,
+                no_values_merge: false,
+                no_cte_cache: false,
+                cte_cache_floor: 0,
+                temp_desc: Vec::new(),
+                outer: None,
+                outer_extra: Vec::new(),
+                used_outer: false,
+                used_nondet: false,
+                spec_work: 0,
+                total_spec_work: 0,
+                correlated_execs: 0,
+                min_non_trig_depth: u32::MAX,
+                min_outer_depth: u32::MAX,
+                outer_refs: Vec::new(),
+                fragments: Vec::new(),
+                tracking: false,
+                resolved: Vec::new(),
+                fts_plans: Vec::new(),
+            };
+            assert!(matches!(
+                fts_prepare_query(
+                    &mut db.session.pager,
+                    &mut q_err,
+                    &nd_cat.schema,
+                    &mut env_err,
+                    0
+                ),
+                Err(Error::Sql(..))
+            ));
+            assert!(!env_err.used_nondet);
+        }
+        let mut saw_diff = false;
+        for _ in 0u64..80 {
+            let r_nd = jtvf_prep_rows(
+                db,
+                "SELECT (WITH c(n) AS MATERIALIZED (SELECT count(*) FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5) AND rowid >= d.x) SELECT l.n != r.n FROM c l, c r) FROM (SELECT 1 x) d",
+            )?;
+            if r_nd.len() == 1 && r_nd[0] == "1" {
+                saw_diff = true;
+                break;
+            }
+        }
+        assert!(saw_diff);
+        Ok(())
+    }
+}
+
+#[test]
+fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre_guards()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/jtvf_subq_guards.db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(-9223372036854775808);")?;
+        let _ = db.exec("CREATE TABLE p(k INT); INSERT INTO p VALUES(1),(2); CREATE TABLE p99(k INT); INSERT INTO p99 VALUES(99);")?;
+        let _ = db.exec(
+            "CREATE TABLE kv(k INT, a INT, b INT); INSERT INTO kv VALUES(1, 10, 20), (2, 1, 20);",
+        )?;
+        // Retained ORDER BY terms pin absorbed constants alongside projections.
+        let r_ord = jtvf_prep_rows(
+            db,
+            "SELECT (SELECT value FROM json_each('[' || p.k || ']')) AS v FROM p ORDER BY v DESC, (json('{bad}') AND 0)",
+        )?;
+        assert!(r_ord.len() == 2 && r_ord[0] == "2" && r_ord[1] == "1");
+        // UNION ALL OFFSET forwards skip_proj into unordered correlated arms.
+        let r_ua = jtvf_prep_rows(
+            db,
+            "SELECT 1 UNION ALL SELECT (SELECT value FROM json_each(CASE WHEN p.k = 1 THEN 'bad' ELSE '[9]' END)) FROM p LIMIT 10 OFFSET 2",
+        )?;
+        assert!(r_ua.len() == 1 && r_ua[0] == "9");
+        // RowScalar short-circuits decisive columns before running later failing per-row subqueries.
+        // Row k=1 has a=10 != 1 (decisive -> skips bad JSON); k=2 has a=1 == 1 (evaluates second slot -> [20] == 20).
+        let r_rs = jtvf_prep_rows(
+            db,
+            "SELECT (1, (SELECT value FROM json_each(CASE WHEN p.k = 1 THEN 'bad' ELSE '[20]' END))) = (SELECT kv.a, kv.b FROM kv WHERE kv.k = p.k) FROM p ORDER BY p.k",
+        )?;
+        assert!(r_rs.len() == 2 && r_rs[0] == "0" && r_rs[1] == "1");
+        // When no row matches kv (NULL scalar row), SQLite still checks the second column and fails on bad JSON.
+        assert!(matches!(
+            jtvf_prep_rows(
+                db,
+                "SELECT (1, (SELECT value FROM json_each('bad' || p99.k))) = (SELECT kv.a, kv.b FROM kv WHERE kv.k = p99.k) FROM p99"
+            ),
+            Err(Error::Sql(..))
+        ));
+        // env.outer_refs stays empty during multi-row and LIMIT 0 correlated execution, and deduplicates/charges in describe mode.
+        fresh_catalog(&mut db.session)?;
+        let Some(cat) = &db.session.catalog else {
+            return Err(Error::Corrupt.into());
+        };
+        let mut q_cor =
+            parse_select("SELECT (SELECT value FROM json_each('[' || p.k || ']')) FROM p")?;
+        let mut env_cor = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_cor = relation();
+        let mut out_cor = Output::memory();
+        let _ = run_query(
+            &mut db.session.pager,
+            &mut q_cor,
+            &cat.schema,
+            &mut env_cor,
+            Run {
+                destination: Destination::Typed,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rel_cor,
+            &mut out_cor,
+        )?;
+        assert!(env_cor.outer_refs.is_empty() && env_cor.retained == 0);
+        let mut q_l0 =
+            parse_select("SELECT (SELECT value FROM json_each('[' || p.k || ']')) FROM p LIMIT 0")?;
+        let mut env_l0 = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_l0 = relation();
+        let mut out_l0 = Output::memory();
+        let _ = run_query(
+            &mut db.session.pager,
+            &mut q_l0,
+            &cat.schema,
+            &mut env_l0,
+            Run {
+                destination: Destination::Typed,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rel_l0,
+            &mut out_l0,
+        )?;
+        assert!(env_l0.outer_refs.is_empty() && env_l0.retained == 0);
+        let mut env_dup = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        push_outer_ref(&mut env_dup, (1, 0))?;
+        push_outer_ref(&mut env_dup, (1, 0))?;
+        push_outer_ref(&mut env_dup, (1, 2))?;
+        assert!(env_dup.outer_refs.len() == 2 && env_dup.retained == 16);
+        truncate_outer_refs(&mut env_dup, 0);
+        assert!(env_dup.outer_refs.is_empty() && env_dup.retained == 0);
+        // Correlated execution counter is strictly monotonic and enforces MAX_CORRELATED_EXECS.
+        let mut q_bud =
+            parse_select("SELECT (SELECT value FROM json_each('[' || p.k || ']')) FROM p")?;
+        let mut env_bud = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            correlated_execs: MAX_CORRELATED_EXECS - 1,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_bud = relation();
+        let mut out_bud = Output::memory();
+        assert!(matches!(
+            run_query(
+                &mut db.session.pager,
+                &mut q_bud,
+                &cat.schema,
+                &mut env_bud,
+                Run {
+                    destination: Destination::Typed,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rel_bud,
+                &mut out_bud
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert_eq!(env_bud.correlated_execs, MAX_CORRELATED_EXECS);
+        // Error exit from a per-row membership subquery truncates q.sets and resets per-row target expressions.
+        let mut q_in_err = parse_select(
+            "SELECT (1 IN (SELECT value FROM json_each('[' || p.k || ']'))), (SELECT value FROM json_each('bad' || p.k)) FROM p",
+        )?;
+        let mut env_in_err = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_in_err = relation();
+        let mut out_in_err = Output::memory();
+        assert!(matches!(
+            run_query(
+                &mut db.session.pager,
+                &mut q_in_err,
+                &cat.schema,
+                &mut env_in_err,
+                Run {
+                    destination: Destination::Typed,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rel_in_err,
+                &mut out_in_err
+            ),
+            Err(Error::Sql(..))
+        ));
+        assert!(
+            env_in_err.correlated_execs == 2
+                && q_in_err.sets.is_empty()
+                && env_in_err.retained == 0
+        );
+        for sub in q_in_err.subqueries.iter() {
+            if sub.per_row {
+                assert!(matches!(
+                    q_in_err.exprs[sub.target.raw as usize].kind,
+                    ExprKind::Lit(Val::Null)
+                ));
+            }
+        }
+        // Exhausted total_spec_work rejects required validate_per_row_subs admission with Error.ResourceLimit.
+        let mut q_sw =
+            parse_select("SELECT (SELECT value FROM json_each('[' || p.k || ']')) FROM p")?;
+        let mut env_sw = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            total_spec_work: MAX_TOTAL_SPEC_WORK,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_sw = relation();
+        let mut out_sw = Output::memory();
+        assert!(matches!(
+            run_query(
+                &mut db.session.pager,
+                &mut q_sw,
+                &cat.schema,
+                &mut env_sw,
+                Run {
+                    destination: Destination::Typed,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rel_sw,
+                &mut out_sw
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        // validate_per_row_subs charges each sibling into total_spec_work even on a mid-loop error,
+        // and rejects a second sibling once total_spec_work hits MAX_TOTAL_SPEC_WORK.
+        // Both siblings defer with 0 statements in prepare_nested_mode (correlated json_each),
+        // so total_spec_work isolates validate_per_row_subs's per-sibling charging through a mid-loop error.
+        let mut q_sw_err = parse_select(
+            "SELECT (SELECT value FROM json_each('[' || p.k || ']')), (SELECT value + no_such_col FROM json_each('[' || p.k || ']')) FROM p",
+        )?;
+        let mut env_sw_err = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_sw_err = relation();
+        let mut out_sw_err = Output::memory();
+        assert!(matches!(
+            run_query(
+                &mut db.session.pager,
+                &mut q_sw_err,
+                &cat.schema,
+                &mut env_sw_err,
+                Run {
+                    destination: Destination::Typed,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rel_sw_err,
+                &mut out_sw_err
+            ),
+            Err(Error::NotFound)
+        ));
+        assert!(q_sw_err.subqueries[0].per_row && q_sw_err.subqueries[1].per_row);
+        assert!(
+            env_sw_err.total_spec_work == 2
+                && env_sw_err.retained == 0
+                && env_sw_err.outer_refs.is_empty()
+        );
+        // defer_nested_sub refuses to refund spent statements once total_spec_work is already exhausted.
+        let mut q_def_cap = parse_select(
+            "SELECT (SELECT 1 + no_such_col FROM p x), (SELECT 2 + no_such_col FROM p x) FROM p",
+        )?;
+        let mut env_def_cap = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            total_spec_work: MAX_TOTAL_SPEC_WORK,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_def_cap = relation();
+        let mut out_def_cap = Output::memory();
+        assert!(matches!(
+            run_query(
+                &mut db.session.pager,
+                &mut q_def_cap,
+                &cat.schema,
+                &mut env_def_cap,
+                Run {
+                    destination: Destination::Typed,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rel_def_cap,
+                &mut out_def_cap
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(
+            !q_def_cap.subqueries[0].per_row
+                && env_def_cap.total_spec_work == MAX_TOTAL_SPEC_WORK + 1
+                && env_def_cap.retained == 0
+        );
+        let mut q_sw_one =
+            parse_select("SELECT (SELECT value FROM json_each('[' || p.k || ']')) FROM p")?;
+        let mut env_sw_one = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_sw_one = relation();
+        let mut out_sw_one = Output::memory();
+        let _ = run_query(
+            &mut db.session.pager,
+            &mut q_sw_one,
+            &cat.schema,
+            &mut env_sw_one,
+            Run {
+                destination: Destination::Typed,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rel_sw_one,
+            &mut out_sw_one,
+        )?;
+        let one_sib = env_sw_one.total_spec_work;
+        assert!(one_sib > 0);
+        let mut q_sw_cap = parse_select(
+            "SELECT (SELECT value FROM json_each('[' || p.k || ']')), (SELECT value FROM json_each('[' || p.k || ']')) FROM p",
+        )?;
+        let mut env_sw_cap = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            total_spec_work: MAX_TOTAL_SPEC_WORK - one_sib,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_sw_cap = relation();
+        let mut out_sw_cap = Output::memory();
+        assert!(matches!(
+            run_query(
+                &mut db.session.pager,
+                &mut q_sw_cap,
+                &cat.schema,
+                &mut env_sw_cap,
+                Run {
+                    destination: Destination::Typed,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rel_sw_cap,
+                &mut out_sw_cap
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(
+            env_sw_cap.total_spec_work == MAX_TOTAL_SPEC_WORK
+                && env_sw_cap.retained == 0
+                && env_sw_cap.outer_refs.is_empty()
+        );
+        // prepare_nested_mode's error-description retry enforces spec_work_exhausted before launching a retry.
+        let retry_sql = "SELECT (SELECT CASE (1, 2) WHEN (1, 2) THEN j.value ELSE (SELECT abs(-9223372036854775808)) END FROM json_each('[' || p.k || ']') j) FROM p";
+        let mut q_rt0 = parse_select(retry_sql)?;
+        let mut env_rt0 = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_rt0 = relation();
+        let mut out_rt0 = Output::memory();
+        let _ = run_query(
+            &mut db.session.pager,
+            &mut q_rt0,
+            &cat.schema,
+            &mut env_rt0,
+            Run {
+                destination: Destination::Typed,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rel_rt0,
+            &mut out_rt0,
+        )?;
+        assert!(env_rt0.total_spec_work >= 2);
+        let mut q_rt1 = parse_select(retry_sql)?;
+        let mut env_rt1 = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            total_spec_work: MAX_TOTAL_SPEC_WORK - (env_rt0.total_spec_work - 1),
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut rel_rt1 = relation();
+        let mut out_rt1 = Output::memory();
+        assert!(matches!(
+            run_query(
+                &mut db.session.pager,
+                &mut q_rt1,
+                &cat.schema,
+                &mut env_rt1,
+                Run {
+                    destination: Destination::Typed,
+                    header: false,
+                    depth: 0,
+                    pull: false,
+                    exists_only: false,
+                    key_proj: KeyProj::None,
+                    trusted_indexes: false
+                },
+                &mut rel_rt1,
+                &mut out_rt1
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(
+            env_rt1.total_spec_work == MAX_TOTAL_SPEC_WORK
+                && env_rt1.retained == 0
+                && env_rt1.correlated_execs == 2
+        );
+        // push_outer_ref enforces MAX_RETAINED and rolls back env.outer_refs on overflow.
+        let mut env_full = Scope {
+            tables: Vec::new(),
+            retained: MAX_RETAINED - 8,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        push_outer_ref(&mut env_full, (1, 0))?;
+        assert!(matches!(
+            push_outer_ref(&mut env_full, (1, 1)),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(env_full.outer_refs.len() == 1 && env_full.retained == MAX_RETAINED);
+        truncate_outer_refs(&mut env_full, 0);
+        assert!(env_full.outer_refs.is_empty() && env_full.retained == MAX_RETAINED - 8);
+        // Statements and correlated_execs are retained (not refunded) on exit.
+        let mut env_sp = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut q_sp =
+            parse_select("SELECT (SELECT value FROM json_each('[' || p.k || ']')) FROM p")?;
+        let mut rel_sp = relation();
+        let mut out_sp = Output::memory();
+        let _ = run_query(
+            &mut db.session.pager,
+            &mut q_sp,
+            &cat.schema,
+            &mut env_sp,
+            Run {
+                destination: Destination::Typed,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut rel_sp,
+            &mut out_sp,
+        )?;
+        assert!(env_sp.correlated_execs == 2 && env_sp.statements >= 2);
+        // Depth-cap and out-of-bounds fail-closed on expr_can_return_subtype and expr_has_nondet.
+        let q_d = parse_select("SELECT 1")?;
+        let lit0 = ExprId { raw: 0 };
+        assert!(expr_can_return_subtype(&q_d, lit0, MAX_EXPR_DEPTH));
+        assert!(expr_has_nondet(&q_d, lit0, MAX_EXPR_DEPTH));
+        assert!(expr_can_return_subtype(&q_d, ExprId { raw: 999_999 }, 0));
+        assert!(expr_has_nondet(&q_d, ExprId { raw: 999_999 }, 0));
+        // guard_expr_may_fail treats JSON-subtype-producing TVF columns and .Tvf/.Fn literals as fallible,
+        // while keeping ordinary TEXT columns and 1-arg json_valid(ordinary_col) infallible.
+        let mut g_plain = parse_select("SELECT 1 FROM p WHERE json_valid(k)")?;
+        let g_plain_cols: Vec<ColSpec> = vec![ColSpec {
+            name: "k".to_string(),
+            decl: "TEXT".to_string(),
+            affinity: Affinity::Text,
+            coll: Collation::Binary,
+            pk: false,
+            integer_pk: false,
+            slot: 0,
+            dflt: Dflt::None,
+            generated_virtual: false,
+            is_json_tvf_val: false,
+            has_coll: true,
+            source: 0,
+            visibility: Visibility::Visible,
+            not_null: false,
+            dflt_text: None,
+            generated: false,
+            generated_expr: String::new(),
+            autoincrement: false,
+        }];
+        let g_tvf_cols: Vec<ColSpec> = vec![ColSpec {
+            name: "k".to_string(),
+            decl: "TEXT".to_string(),
+            affinity: Affinity::Text,
+            coll: Collation::Binary,
+            pk: false,
+            integer_pk: false,
+            slot: 0,
+            dflt: Dflt::None,
+            generated_virtual: false,
+            is_json_tvf_val: true,
+            has_coll: true,
+            source: 0,
+            visibility: Visibility::Visible,
+            not_null: false,
+            dflt_text: None,
+            generated: false,
+            generated_expr: String::new(),
+            autoincrement: false,
+        }];
+        let g_col = ExprId {
+            raw: g_plain.exprs.len() as u64 as u32,
+        };
+        g_plain.exprs.push(ExprNode {
+            kind: ExprKind::Col(0),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        let g_lit_plain = ExprId {
+            raw: g_plain.exprs.len() as u64 as u32,
+        };
+        g_plain.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::LitText { off: 0, len: 0 }),
+            json_lit: JsonLit::None,
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        let g_lit_tvf = ExprId {
+            raw: g_plain.exprs.len() as u64 as u32,
+        };
+        g_plain.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::LitText { off: 0, len: 0 }),
+            json_lit: JsonLit::Tvf,
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        let g_lit_fn = ExprId {
+            raw: g_plain.exprs.len() as u64 as u32,
+        };
+        g_plain.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::LitText { off: 0, len: 0 }),
+            json_lit: JsonLit::Fn,
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        let g_jv_ok = ExprId {
+            raw: g_plain.exprs.len() as u64 as u32,
+        };
+        let g_jv_arg0 = g_plain.args.len() as u64 as u32;
+        g_plain.args.push(g_col);
+        g_plain.exprs.push(ExprNode {
+            kind: ExprKind::Call(Call {
+                func: Scalar::Json(JsonFn::JsonValid),
+                first: g_jv_arg0,
+                count: 1,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        let g_in = ExprId {
+            raw: g_plain.exprs.len() as u64 as u32,
+        };
+        let g_in_arg0 = g_plain.args.len() as u64 as u32;
+        g_plain.args.push(g_col);
+        g_plain.args.push(g_col);
+        g_plain.exprs.push(ExprNode {
+            kind: ExprKind::InList(InList {
+                operand: g_col,
+                first: g_in_arg0,
+                count: 2,
+                negated: false,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        assert!(!guard_expr_may_fail(&g_plain, g_col, &g_plain_cols, 0));
+        assert!(guard_expr_may_fail(&g_plain, g_col, &g_tvf_cols, 0));
+        assert!(!guard_expr_may_fail(
+            &g_plain,
+            g_lit_plain,
+            &g_plain_cols,
+            0
+        ));
+        assert!(guard_expr_may_fail(&g_plain, g_lit_tvf, &g_plain_cols, 0));
+        assert!(guard_expr_may_fail(&g_plain, g_lit_fn, &g_plain_cols, 0));
+        assert!(!guard_expr_may_fail(&g_plain, g_jv_ok, &g_plain_cols, 0));
+        assert!(guard_expr_may_fail(&g_plain, g_jv_ok, &g_tvf_cols, 0));
+        assert!(!guard_expr_may_fail(&g_plain, g_in, &g_plain_cols, 0));
+        assert!(guard_expr_may_fail(&g_plain, g_in, &g_tvf_cols, 0));
+        // Skipped earlier same-prefix guards stop later fallible conjuncts/components (including across Pass 3a -> Pass 3b and WHERE -> ON).
+        jtvf_empty(
+            db,
+            "SELECT * FROM t, json_each('[1]') WHERE (random() & 0) = 1 AND abs(t.x) = 1",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM t, json_each('[1]') WHERE ((random() & 0), abs(t.x)) = (1, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM t, json_each('[1]') WHERE (random() & 0) = 1 AND (abs(t.x), t.x) = (1, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM t JOIN json_each('[]') ON abs(t.x) = 1 WHERE (random() & 0) = 1",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM t, json_each('[]') WHERE (abs(t.x), 1) = (1, 1) AND (random() & 0) = 1",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM t, json_each('[]') WHERE (abs(t.x), 1) = (1, 1) AND (t.x - t.x + (random() & 0), 1) = (1, 1)",
+        );
+        assert!(matches!(db.query("SELECT * FROM t, json_each('[]') WHERE (t.x - t.x + (random() & 0), 1) = (1, 1) AND (abs(t.x), 1) = (1, 1)"), Err(Error::IntegerOverflow)));
+        // Nondeterministic prefix guards that pass still reach later errors/guards even on empty or bad TVFs,
+        // and evaluate once per outer row (all 8 joined rows or 0, never partial).
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN json_each('[]') WHERE (t.x - t.x + (random() & 0)) = 0 AND abs(t.x) = 1"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM t CROSS JOIN json_each('[]') WHERE (t.x - t.x + (random() & 0)) = 1 AND abs(t.x) = 1",
+        );
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 'z' AS s) ts CROSS JOIN json_each('bad') WHERE (random() & 0) = 0 AND lower(ts.s) = 'y'",
+        );
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN json_each('[]') WHERE (t.x - t.x + (random() & 0), abs(t.x)) = (0, 1)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM t CROSS JOIN json_each('[]') WHERE (t.x - t.x + (random() & 0), abs(t.x)) = (1, 1)",
+        );
+        for _ in 0..20u64 {
+            let rc = jtvf_prep_rows(
+                db,
+                "SELECT count(*) FROM (SELECT 1 AS x) o CROSS JOIN json_each('[1,2,3,4,5,6,7,8]') WHERE (o.x - o.x + (random() & 1)) = 0",
+            )?;
+            assert!(rc.len() == 1 && (rc[0] == "0" || rc[0] == "8"));
+            let rlc = jtvf_prep_rows(
+                db,
+                "SELECT count(*) FROM (SELECT 1 AS x) o CROSS JOIN json_each('[1,2,3,4,5,6,7,8]') WHERE (o.x - o.x + (random() & 1), 1) = (0, 1)",
+            )?;
+            assert!(rlc.len() == 1 && (rlc[0] == "0" || rlc[0] == "8"));
+        }
+        // Multi-table prefix (sp.source >= 2): earlier-table predicates run before later-table predicates (Pass 3a, 3a->3b, 3b).
+        let _ = db.exec("CREATE TABLE t2(y INT); INSERT INTO t2 VALUES(1);")?;
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN t2 CROSS JOIN json_each('[]') WHERE (t2.y - t2.y + (random() & 0)) = 1 AND abs(t.x) = 1"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN t2 CROSS JOIN json_each('bad') WHERE (t2.y - t2.y + (random() & 0)) = 1 AND abs(t.x) = 1"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN t2 CROSS JOIN json_each('[]') WHERE (abs(t.x), t2.y) = (1, 1) AND (t2.y - t2.y + (random() & 0)) = 1"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN t2 CROSS JOIN json_each('[]') WHERE (t2.y - t2.y + (random() & 0), abs(t.x)) = (1, 1)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN t2 CROSS JOIN json_each('[]') WHERE (abs(t.x), 1) = (1, 1) AND (t2.y - t2.y + (random() & 0), 1) = (1, 1)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM t CROSS JOIN t2 CROSS JOIN json_each('[]') WHERE (t.x - t.x + (random() & 0)) = 1 AND (abs(t.x), t2.y) = (1, 1)",
+        );
+        // SELECT-alias row comparisons evaluate and shadow at the WHERE node without mutating SELECT expressions (< q.projected).
+        jtvf_empty(
+            db,
+            "SELECT ((random() & 0), 1) = (1, 1) AS al FROM t, json_each('[1]') WHERE (abs(t.x), 1) = (1, 1) AND al",
+        );
+        assert!(matches!(db.query("SELECT ((random() & 0), 1) = (0, 1) AS al FROM t, json_each('[]') WHERE (abs(t.x), 1) = (1, 1) AND al"), Err(Error::IntegerOverflow)));
+        let r_al = jtvf_prep_rows(
+            db,
+            "SELECT ((random() & 0), b.value) = (0, 1) AS al FROM (SELECT 1) o, json_each('[1,2]') b WHERE al",
+        )?;
+        assert!(r_al.len() == 1 && r_al[0] == "1");
+        // Multi-row intermediate source: level-0 guard runs once before descending into u (0 or 8, never partial),
+        // and runs before empty/rejecting/erroring intermediate sources; same-level WHERE runs before intermediate INNER ON.
+        let _ = db.exec("CREATE TABLE u1(x INT); INSERT INTO u1 VALUES(1); CREATE TABLE u8(y INT); INSERT INTO u8 VALUES(1),(2),(3),(4),(5),(6),(7),(8); CREATE TABLE u0(y INT); CREATE TABLE um(y INT); INSERT INTO um VALUES(-9223372036854775808);")?;
+        for _ in 0..20u64 {
+            let ru = jtvf_prep_rows(
+                db,
+                "SELECT count(*) FROM u1 CROSS JOIN u8 CROSS JOIN json_each('[1]') WHERE (u1.x - u1.x + (random() & 1)) = 0",
+            )?;
+            assert!(ru.len() == 1 && (ru[0] == "0" || ru[0] == "8"));
+            let run_on = jtvf_prep_rows(
+                db,
+                "SELECT count(*) FROM u1 CROSS JOIN u8 ON (u1.x - u1.x + (random() & 1)) = 0 CROSS JOIN json_each('[1]')",
+            )?;
+            assert!(run_on.len() == 1 && (run_on[0] == "0" || run_on[0] == "8"));
+            let ru_lj = jtvf_prep_rows(
+                db,
+                "SELECT count(*) FROM u1 CROSS JOIN u8 LEFT JOIN json_each('[]') ON 1 WHERE (u1.x - u1.x + (random() & 1)) = 0",
+            )?;
+            assert!(ru_lj.len() == 1 && (ru_lj[0] == "0" || ru_lj[0] == "8"));
+        }
+        assert!(matches!(
+            db.query(
+                "SELECT * FROM t CROSS JOIN u0 CROSS JOIN json_each('[1]') WHERE abs(t.x) = 1"
+            ),
+            Err(Error::IntegerOverflow)
+        ));
+        assert!(matches!(db.query("SELECT * FROM t CROSS JOIN u8 ON u8.y = 999 CROSS JOIN json_each('[1]') WHERE abs(t.x) = 1"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM t CROSS JOIN um ON abs(um.y) = 1 CROSS JOIN json_each('[1]') WHERE t.x = 0",
+        );
+        // In a multi-source join, t.rowid binds to the hidden rowid column and rejects early at k = 1.
+        jtvf_empty(
+            db,
+            "SELECT * FROM t CROSS JOIN um CROSS JOIN json_each('[]') WHERE t.rowid = 0 AND abs(um.y) = 1",
+        );
+        // Intermediate INNER JOIN: same-level WHERE precedes its own ON in Pass 3a, and ON precedes WHERE in Pass 3b;
+        // nondeterministic intermediate INNER ON is pinned once across descendant rows, while LEFT JOIN ON stays separate.
+        jtvf_empty(
+            db,
+            "SELECT * FROM u1 CROSS JOIN um NOT INDEXED ON abs(um.y) = 1 CROSS JOIN json_each('[]') WHERE (um.y & 0) = 1",
+        );
+        assert!(matches!(db.query("SELECT * FROM u1 CROSS JOIN um NOT INDEXED ON (um.y & 0) = 1 CROSS JOIN json_each('[]') WHERE abs(um.y) = 1"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT * FROM u1 CROSS JOIN um ON (um.y & 0, 1) = (1, 1) CROSS JOIN json_each('[]') WHERE (abs(um.y), 1) = (1, 1)",
+        );
+        assert!(matches!(db.query("SELECT * FROM u1 CROSS JOIN um ON (abs(um.y), 1) = (1, 1) CROSS JOIN json_each('[]') WHERE (um.y & 0, 1) = (1, 1)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM u1 LEFT JOIN um ON abs(um.y) = 1 CROSS JOIN json_each('[]') WHERE um.y IS NULL"), Err(Error::IntegerOverflow)));
+        for _ in 0..20u64 {
+            let ri_nd = jtvf_prep_rows(
+                db,
+                "SELECT count(*) FROM u1 CROSS JOIN (SELECT 1 AS y) um1 ON (um1.y & 0) + (random() & 1) = 0 CROSS JOIN json_each('[1,2,3,4,5,6,7,8]')",
+            )?;
+            assert!(ri_nd.len() == 1 && (ri_nd[0] == "0" || ri_nd[0] == "8"));
+        }
+        // Scalar DeferredErr sentinels (id == u32::MAX) stay at their true prefix level and preserve short-circuit order.
+        assert!(matches!(db.query("SELECT 1 FROM u1 CROSS JOIN json_each('[1]') WHERE (u1.x + (SELECT abs(-9223372036854775808)), u1.x + (random() & 0)) = (1, 0)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT 1 FROM u1 CROSS JOIN json_each('[]') WHERE (u1.x + (SELECT abs(-9223372036854775808)), u1.x + (random() & 0)) = (1, 0)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT 1 FROM u1 CROSS JOIN json_each('[1]') WHERE (u1.x + (SELECT abs(-9223372036854775808)), u1.x) = (1, 0)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT 1 FROM u1 CROSS JOIN json_each('[1]') WHERE (u1.x + (random() & 0), u1.x + (SELECT abs(-9223372036854775808))) = (0, 1)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT 1 FROM u1 CROSS JOIN json_each('[]') WHERE (u1.x + (random() & 0), u1.x + (SELECT abs(-9223372036854775808))) = (0, 1)",
+        );
+        assert!(matches!(db.query("SELECT 1 FROM u1 CROSS JOIN json_each('[]') WHERE (u1.x + (random() & 0), u1.x + (SELECT abs(-9223372036854775808))) = (1, 1)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT 1 FROM u1 CROSS JOIN json_each('[1]') WHERE (u1.x + (SELECT abs(-9223372036854775808)), 1) = (1, 0)",
+        );
+        assert!(matches!(db.query("SELECT 1 FROM u1 CROSS JOIN json_each('[]') b WHERE (u1.x IN (SELECT abs(-9223372036854775808)), u1.x + (random() & 0)) = (1, 0)"), Err(Error::IntegerOverflow)));
+        jtvf_empty(
+            db,
+            "SELECT 1 FROM u1 CROSS JOIN json_each('[]') b WHERE (b.value IN (SELECT abs(-9223372036854775808)), u1.x + (random() & 0)) = (1, 0)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT 1 FROM u1 CROSS JOIN json_each('[]') b WHERE (b.value + (SELECT abs(-9223372036854775808)), u1.x + (random() & 0)) = (1, 0)",
+        );
+        // Projection shadowing reuses a single literal-one ExprId, keeps SetTest.probe synced with args[base],
+        // and enforces the active retained-memory budget before allocating.
+        let mut qs = parse_select("SELECT 1")?;
+        let qf0 = qs.facts.len() as u64;
+        for _ in qf0..qs.exprs.len() as u64 {
+            qs.facts.push(ExprFacts {
+                aff: Affinity::None,
+                declared: None,
+                explicit: None,
+                ep_collate: false,
+                depth: 1,
+                aggregate: false,
+                window: false,
+                need: 0,
+            });
+        }
+        let qs_cols: Vec<ColSpec> = vec![ColSpec {
+            name: "x".to_string(),
+            decl: "INT".to_string(),
+            affinity: Affinity::Integer,
+            coll: Collation::Binary,
+            pk: false,
+            integer_pk: false,
+            slot: 0,
+            dflt: Dflt::None,
+            generated_virtual: false,
+            has_coll: true,
+            source: 0,
+            visibility: Visibility::Visible,
+            not_null: false,
+            dflt_text: None,
+            generated: false,
+            generated_expr: String::new(),
+            autoincrement: false,
+            is_json_tvf_val: false,
+        }];
+        let qs_tref = TableRef {
+            cols: &qs_cols,
+            rowid_alias: None,
+            root: 0,
+            without_rowid: false,
+            generated: None,
+        };
+        let mut qs_lhs: Vec<ExprId> = Vec::new();
+        let mut qs_rhs: Vec<ExprId> = Vec::new();
+        let qs_w: u64 = 16;
+        for _ in 0..qs_w {
+            let rnd_id = ExprId {
+                raw: qs.exprs.len() as u64 as u32,
+            };
+            qs.exprs.push(ExprNode {
+                kind: ExprKind::Call(Call {
+                    func: Scalar::Core(CoreFn::Random),
+                    first: 0,
+                    count: 0,
+                }),
+                qualifier: None,
+                outer_col: NO_TRIGGER_OUTER_COL,
+                in_main: false,
+                no_alias: false,
+                from_outer: false,
+                hint: 0,
+                json_lit: JsonLit::None,
+                affinity: Affinity::None,
+                register_coll: None,
+                collate: None,
+            });
+            qs.facts.push(ExprFacts {
+                aff: Affinity::None,
+                declared: None,
+                explicit: None,
+                ep_collate: false,
+                depth: 1,
+                aggregate: false,
+                window: false,
+                need: 0,
+            });
+            let z_id = ExprId {
+                raw: qs.exprs.len() as u64 as u32,
+            };
+            qs.exprs.push(ExprNode {
+                kind: ExprKind::Lit(Val::Int(0)),
+                qualifier: None,
+                outer_col: NO_TRIGGER_OUTER_COL,
+                in_main: false,
+                no_alias: false,
+                from_outer: false,
+                hint: 0,
+                json_lit: JsonLit::None,
+                affinity: Affinity::None,
+                register_coll: None,
+                collate: None,
+            });
+            qs.facts.push(ExprFacts {
+                aff: Affinity::None,
+                declared: None,
+                explicit: None,
+                ep_collate: false,
+                depth: 1,
+                aggregate: false,
+                window: false,
+                need: 0,
+            });
+            let ba_id = ExprId {
+                raw: qs.exprs.len() as u64 as u32,
+            };
+            qs.exprs.push(ExprNode {
+                kind: ExprKind::Bin(ExprBin {
+                    lhs: rnd_id,
+                    rhs: z_id,
+                    op: OP_AND,
+                }),
+                qualifier: None,
+                outer_col: NO_TRIGGER_OUTER_COL,
+                in_main: false,
+                no_alias: false,
+                from_outer: false,
+                hint: 0,
+                json_lit: JsonLit::None,
+                affinity: Affinity::None,
+                register_coll: None,
+                collate: None,
+            });
+            qs.facts.push(ExprFacts {
+                aff: Affinity::None,
+                declared: None,
+                explicit: None,
+                ep_collate: false,
+                depth: 1,
+                aggregate: false,
+                window: false,
+                need: 0,
+            });
+            qs_lhs.push(ba_id);
+            qs_rhs.push(z_id);
+        }
+        let qs_base = qs.args.len() as u64 as u32;
+        for &e in qs_lhs.iter() {
+            qs.args.push(e);
+        }
+        for &e in qs_rhs.iter() {
+            qs.args.push(e);
+        }
+        let qs_sid = qs.sets.len() as u64;
+        qs.sets.push(empty_row_membership(qs_base, qs_w as u32));
+        // Also construct a RowListCmp where slot 0 is deterministic and slot 1 is nondeterministic (j > 0 first rewrite).
+        let det1 = ExprId {
+            raw: qs.exprs.len() as u64 as u32,
+        };
+        qs.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::Int(1)),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qs.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let rnd_d = ExprId {
+            raw: qs.exprs.len() as u64 as u32,
+        };
+        qs.exprs.push(ExprNode {
+            kind: ExprKind::Call(Call {
+                func: Scalar::Core(CoreFn::Random),
+                first: 0,
+                count: 0,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qs.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let z_d = ExprId {
+            raw: qs.exprs.len() as u64 as u32,
+        };
+        qs.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::Int(0)),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qs.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let ba_d = ExprId {
+            raw: qs.exprs.len() as u64 as u32,
+        };
+        qs.exprs.push(ExprNode {
+            kind: ExprKind::Bin(ExprBin {
+                lhs: rnd_d,
+                rhs: z_d,
+                op: OP_AND,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qs.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qs_d_base = qs.args.len() as u64 as u32;
+        qs.args.push(det1);
+        qs.args.push(ba_d);
+        qs.args.push(det1);
+        qs.args.push(z_d);
+        let qs_d_sid = qs.sets.len() as u64;
+        qs.sets.push(empty_row_membership(qs_d_base, 2));
+        qs.projected = qs.exprs.len() as u64;
+        // Place qs_ce_d/qs_ce1/qs_ce2 above the projected watermark and fill qs.exprs to exact capacity.
+        let qs_ce_d = ExprId {
+            raw: qs.exprs.len() as u64 as u32,
+        };
+        qs.exprs.push(ExprNode {
+            kind: ExprKind::SetTest(SetTest {
+                probe: det1,
+                id: qs_d_sid as u32,
+                kind: TestKind::RowListCmp(CMP_EQ),
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qs.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qs_ce1 = ExprId {
+            raw: qs.exprs.len() as u64 as u32,
+        };
+        qs.exprs.push(ExprNode {
+            kind: ExprKind::SetTest(SetTest {
+                probe: qs_lhs[0],
+                id: qs_sid as u32,
+                kind: TestKind::RowListCmp(CMP_EQ),
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qs.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qs_ce2 = ExprId {
+            raw: qs.exprs.len() as u64 as u32,
+        };
+        qs.exprs.push(ExprNode {
+            kind: ExprKind::SetTest(SetTest {
+                probe: qs_lhs[0],
+                id: qs_sid as u32,
+                kind: TestKind::RowListCmp(CMP_EQ),
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qs.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let pad_n: u64 = qs.exprs.capacity() as u64 - qs.exprs.len() as u64;
+        for _ in 0..pad_n {
+            qs.exprs.push(ExprNode {
+                kind: ExprKind::Lit(Val::Null),
+                qualifier: None,
+                outer_col: NO_TRIGGER_OUTER_COL,
+                in_main: false,
+                no_alias: false,
+                from_outer: false,
+                hint: 0,
+                json_lit: JsonLit::None,
+                affinity: Affinity::None,
+                register_coll: None,
+                collate: None,
+            });
+            qs.facts.push(ExprFacts {
+                aff: Affinity::None,
+                declared: None,
+                explicit: None,
+                ep_collate: false,
+                depth: 1,
+                aggregate: false,
+                window: false,
+                need: 0,
+            });
+        }
+        let qs_exprs0 = qs.exprs.len() as u64;
+        let qs_ec0 = qs.exprs.capacity() as u64;
+        let qs_fc0 = qs.facts.capacity() as u64;
+        let qs_args0 = qs.args.len() as u64;
+        let qs_ac0 = qs.args.capacity() as u64;
+        let qs_sets0 = qs.sets.len() as u64;
+        let qs_sc0 = qs.sets.capacity() as u64;
+        assert!(qs_exprs0 == qs_ec0 && qs_ec0 >= 16 && qs.facts.len() as u64 == qs_exprs0);
+        let esz = std::mem::size_of::<ExprNode>() as u64;
+        let fsz = std::mem::size_of::<ExprFacts>() as u64;
+        let asz = std::mem::size_of::<ExprId>() as u64;
+        let ssz = std::mem::size_of::<Membership>() as u64;
+        let vsz = std::mem::size_of::<PinnedGuardExpr>() as u64;
+        // First pin on empty pinned.exprs includes min-4/slab growth; 1 byte under rejects without allocating.
+        let Some(first_pin_need) = vec_grow_delta_bytes(0, 0, 1, vsz) else {
+            return Err(Error::Corrupt.into());
+        };
+        let mut fp_short = new_pinned_guards(&qs, first_pin_need - 1);
+        assert!(matches!(
+            pin_guard_expr(
+                &mut qs,
+                qs_ce1,
+                ExprNode {
+                    kind: ExprKind::Truth(true),
+                    qualifier: None,
+                    outer_col: NO_TRIGGER_OUTER_COL,
+                    in_main: false,
+                    no_alias: false,
+                    from_outer: false,
+                    hint: 0,
+                    json_lit: JsonLit::None,
+                    affinity: Affinity::None,
+                    register_coll: None,
+                    collate: None
+                },
+                &mut fp_short
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(fp_short.exprs.is_empty() && fp_short.exprs.capacity() == 0);
+        let mut fp_ok = new_pinned_guards(&qs, first_pin_need);
+        pin_guard_expr(
+            &mut qs,
+            qs_ce1,
+            ExprNode {
+                kind: ExprKind::Truth(true),
+                qualifier: None,
+                outer_col: NO_TRIGGER_OUTER_COL,
+                in_main: false,
+                no_alias: false,
+                from_outer: false,
+                hint: 0,
+                json_lit: JsonLit::None,
+                affinity: Affinity::None,
+                register_coll: None,
+                collate: None,
+            },
+            &mut fp_ok,
+        )?;
+        assert!(fp_ok.exprs.len() == 1 && fp_ok.exprs.capacity() >= 4);
+        assert_eq!(
+            fp_ok.vec_charged,
+            vec_alloc_bytes(fp_ok.exprs.capacity() as u64, vsz)
+        );
+        restore_pinned_guards(&mut qs, &fp_ok);
+        let qs_tup = Tuple {
+            values: vec![Val::Int(1)],
+            bytes: Bytes::new(),
+            key: Bytes::new(),
+            sql: qs.sql,
+            key_peak: 0,
+            steps: 0,
+            fast: false,
+            skip_filter: false,
+            tvf_guard_end: 0,
+            guard_skipped: false,
+            pending_inner_res: Residual::None,
+            memo_gen: 0,
+            usable: 0,
+            max_pg: 0,
+            reachable: 0,
+            direct_cols: Vec::new(),
+        };
+        let mut qs_tmp = Bytes::new();
+        let mut qs_skip = false;
+        let Some(d_e) = vec_grow_delta_bytes(qs_exprs0, qs_ec0, 1, esz) else {
+            return Err(Error::Corrupt.into());
+        };
+        let Some(d_f) = vec_grow_delta_bytes(qs_exprs0, qs_fc0, 1, fsz) else {
+            return Err(Error::Corrupt.into());
+        };
+        let Some(d_a) = vec_grow_delta_bytes(qs_args0, qs_ac0, qs_w * 2, asz) else {
+            return Err(Error::Corrupt.into());
+        };
+        let Some(d_s) = vec_grow_delta_bytes(qs_sets0, qs_sc0, 1, ssz) else {
+            return Err(Error::Corrupt.into());
+        };
+        assert!(d_e >= qs_ec0 * esz);
+        let full_need: u64 = d_e + d_f + d_a + d_s + first_pin_need;
+        // Full, nonempty qs.exprs: 1 byte under doubling cost fails without changing length or capacity.
+        let mut qs_short = new_pinned_guards(&qs, full_need - 1);
+        assert!(matches!(
+            eval_row_cmp_guard_parts(
+                &mut qs,
+                qs_tref,
+                qs_ce1,
+                CMP_EQ,
+                qs_sid,
+                0,
+                false,
+                &qs_tup,
+                &mut qs_skip,
+                &mut qs_short,
+                &mut qs_tmp
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(qs.exprs.len() as u64 == qs_exprs0 && qs.exprs.capacity() as u64 == qs_ec0);
+        assert!(
+            qs.facts.capacity() as u64 == qs_fc0
+                && qs.args.capacity() as u64 == qs_ac0
+                && qs.sets.capacity() as u64 == qs_sc0
+        );
+        assert!(qs_short.exprs.is_empty() && qs_short.exprs.capacity() == 0);
+        // Exact preflight budget succeeds, reuses one literal-one ExprId, and charges actual capacity deltas.
+        let mut qs_pin = new_pinned_guards(&qs, full_need);
+        assert!(eval_row_cmp_guard_parts(
+            &mut qs,
+            qs_tref,
+            qs_ce1,
+            CMP_EQ,
+            qs_sid,
+            0,
+            false,
+            &qs_tup,
+            &mut qs_skip,
+            &mut qs_pin,
+            &mut qs_tmp
+        )?);
+        assert!(qs.exprs.len() as u64 == qs_exprs0 + 1 && qs.exprs.capacity() as u64 >= qs_ec0 * 2);
+        assert!(
+            qs.args.len() as u64 == qs_args0 + qs_w * 2 && qs.sets.len() as u64 == qs_sets0 + 1
+        );
+        let exp_q_act: u64 = vec_cap_delta(qs_ec0, qs.exprs.capacity() as u64, esz)
+            + vec_cap_delta(qs_fc0, qs.facts.capacity() as u64, fsz)
+            + vec_cap_delta(qs_ac0, qs.args.capacity() as u64, asz)
+            + vec_cap_delta(qs_sc0, qs.sets.capacity() as u64, ssz);
+        assert_eq!(qs_pin.q_cap_bytes, exp_q_act);
+        assert_eq!(
+            qs_pin.vec_charged,
+            vec_alloc_bytes(qs_pin.exprs.capacity() as u64, vsz)
+        );
+        if let ExprKind::SetTest(st1) = qs.exprs[qs_ce1.raw as usize].kind {
+            let Some((b1, n1, vp1)) = set_test_children(&qs, st1) else {
+                return Err(Error::Corrupt.into());
+            };
+            assert!(n1 == qs_w * 2 && !vp1 && qs.args[b1 as usize].raw == qs_exprs0 as u32);
+        } else {
+            return Err(Error::Corrupt.into());
+        }
+        restore_pinned_guards(&mut qs, &qs_pin);
+        assert!(
+            qs.exprs.len() as u64 == qs_exprs0
+                && qs.args.len() as u64 == qs_args0
+                && qs.sets.len() as u64 == qs_sets0
+        );
+        // Subsequent outer rows reuse already-grown Query backing buffers (q_cap_bytes == 0) and cover j > 0 probe sync.
+        let mut qs_pin2 = new_pinned_guards(&qs, first_pin_need + 65_536);
+        assert!(eval_row_cmp_guard_parts(
+            &mut qs,
+            qs_tref,
+            qs_ce1,
+            CMP_EQ,
+            qs_sid,
+            0,
+            false,
+            &qs_tup,
+            &mut qs_skip,
+            &mut qs_pin2,
+            &mut qs_tmp
+        )?);
+        assert_eq!(qs_pin2.q_cap_bytes, 0);
+        assert!(eval_row_cmp_guard_parts(
+            &mut qs,
+            qs_tref,
+            qs_ce_d,
+            CMP_EQ,
+            qs_d_sid,
+            0,
+            false,
+            &qs_tup,
+            &mut qs_skip,
+            &mut qs_pin2,
+            &mut qs_tmp
+        )?);
+        if let ExprKind::SetTest(std1) = qs.exprs[qs_ce_d.raw as usize].kind {
+            let Some((bd, nd, vpd)) = set_test_children(&qs, std1) else {
+                return Err(Error::Corrupt.into());
+            };
+            assert!(std1.id as u64 != qs_d_sid && bd >= qs_args0 + qs_w * 2 && nd == 4 && !vpd);
+            assert_eq!(qs.args[bd as usize].raw, det1.raw);
+            assert!(
+                qs.args[(bd + 1) as usize].raw == qs_exprs0 as u32
+                    && qs.args[(bd + 3) as usize].raw == qs_exprs0 as u32
+            );
+        } else {
+            return Err(Error::Corrupt.into());
+        }
+        restore_pinned_guards(&mut qs, &qs_pin2);
+        assert!(
+            qs.exprs.len() as u64 == qs_exprs0
+                && qs.args.len() as u64 == qs_args0
+                && qs.sets.len() as u64 == qs_sets0
+        );
+        // Fill qs.args to exact capacity to unconditionally verify 1-byte-short rejection without growing q.args.
+        let pad_a: u64 = qs.args.capacity() as u64 - qs.args.len() as u64;
+        for _ in 0..pad_a {
+            qs.args.push(det1);
+        }
+        let ac3_0 = qs.args.capacity() as u64;
+        assert_eq!(qs.args.len() as u64, ac3_0);
+        let Some(da3) = vec_grow_delta_bytes(ac3_0, ac3_0, qs_w * 2, asz) else {
+            return Err(Error::Corrupt.into());
+        };
+        let Some(ds3) =
+            vec_grow_delta_bytes(qs.sets.len() as u64, qs.sets.capacity() as u64, 1, ssz)
+        else {
+            return Err(Error::Corrupt.into());
+        };
+        assert!(da3 >= ac3_0 * asz);
+        let mut qs_pin3 = new_pinned_guards(&qs, da3 + ds3 + first_pin_need - 1);
+        assert!(matches!(
+            eval_row_cmp_guard_parts(
+                &mut qs,
+                qs_tref,
+                qs_ce2,
+                CMP_EQ,
+                qs_sid,
+                0,
+                false,
+                &qs_tup,
+                &mut qs_skip,
+                &mut qs_pin3,
+                &mut qs_tmp
+            ),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(
+            qs.args.len() as u64 == ac3_0
+                && qs.args.capacity() as u64 == ac3_0
+                && qs_pin3.exprs.capacity() == 0
+        );
+        // Independent guarded-mode 8 -> 16 ExprId regression (40 -> 72 B = 32 B exact vs 72 - 64 = 8 B slab-rounded).
+        assert!(vec_grow_delta_bytes(8, 8, 1, 4) == Some(32));
+        assert_eq!(vec_cap_delta(8, 16, 4), 32);
+        assert_eq!(vec_cap_delta(4, 8, 4), 32);
+        let mut g8_pin = new_pinned_guards(&qs, 100);
+        pin_record_deltas(&mut g8_pin, vec_cap_delta(8, 16, 4), 0)?;
+        assert!(g8_pin.q_cap_bytes == 32 && pin_remaining(&g8_pin) == 68);
+        // Under BLOOD_RT_GUARD=1 (exact Vec.with_capacity(8)), exercise live 8 -> 16 q.args growth and remaining budget.
+        let mut q8 = parse_select("SELECT 1")?;
+        let q8f0 = q8.facts.len() as u64;
+        for _ in q8f0..q8.exprs.len() as u64 {
+            q8.facts.push(ExprFacts {
+                aff: Affinity::None,
+                declared: None,
+                explicit: None,
+                ep_collate: false,
+                depth: 1,
+                aggregate: false,
+                window: false,
+                need: 0,
+            });
+        }
+        let q8_r = ExprId {
+            raw: q8.exprs.len() as u64 as u32,
+        };
+        q8.exprs.push(ExprNode {
+            kind: ExprKind::Call(Call {
+                func: Scalar::Core(CoreFn::Random),
+                first: 0,
+                count: 0,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        q8.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let q8_z = ExprId {
+            raw: q8.exprs.len() as u64 as u32,
+        };
+        q8.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::Int(0)),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        q8.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let q8_ba = ExprId {
+            raw: q8.exprs.len() as u64 as u32,
+        };
+        q8.exprs.push(ExprNode {
+            kind: ExprKind::Bin(ExprBin {
+                lhs: q8_r,
+                rhs: q8_z,
+                op: OP_AND,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        q8.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        q8.args = Vec::with_capacity(8);
+        for _ in 0..4u64 {
+            q8.args.push(q8_ba);
+        }
+        for _ in 0..4u64 {
+            q8.args.push(q8_z);
+        }
+        q8.sets = Vec::with_capacity(2);
+        q8.sets.push(empty_row_membership(0, 4));
+        q8.projected = q8.exprs.len() as u64;
+        let q8_ce = ExprId {
+            raw: q8.exprs.len() as u64 as u32,
+        };
+        q8.exprs.push(ExprNode {
+            kind: ExprKind::SetTest(SetTest {
+                probe: q8_ba,
+                id: 0,
+                kind: TestKind::RowListCmp(CMP_EQ),
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        q8.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        q8.exprs.reserve(2);
+        q8.facts.reserve(2);
+        if q8.args.capacity() == 8
+            && q8.sets.capacity() >= 2
+            && q8.exprs.capacity() > q8.exprs.len()
+            && q8.facts.capacity() > q8.facts.len()
+        {
+            let mut q8_pin = new_pinned_guards(&q8, first_pin_need + 100);
+            let mut q8_skip = false;
+            assert!(eval_row_cmp_guard_parts(
+                &mut q8,
+                qs_tref,
+                q8_ce,
+                CMP_EQ,
+                0,
+                0,
+                false,
+                &qs_tup,
+                &mut q8_skip,
+                &mut q8_pin,
+                &mut qs_tmp
+            )?);
+            assert!(
+                q8.args.capacity() == 16
+                    && q8_pin.q_cap_bytes == 32
+                    && pin_remaining(&q8_pin) == 68
+            );
+            restore_pinned_guards(&mut q8, &q8_pin);
+        }
+        // Direct join_next test for downward guard_skipped propagation and restoration on exit:
+        // unsafe level-0 ExprKind.Rowid skips, preventing level-1 abs(i64::MIN) = 1 from running.
+        fresh_catalog(&mut db.session)?;
+        let Some(cat_g) = &db.session.catalog else {
+            return Err(Error::Corrupt.into());
+        };
+        let mut qg = parse_select("SELECT 1 FROM u1 CROSS JOIN um CROSS JOIN u0")?;
+        let qgf0 = qg.facts.len() as u64;
+        for _ in qgf0..qg.exprs.len() as u64 {
+            qg.facts.push(ExprFacts {
+                aff: Affinity::None,
+                declared: None,
+                explicit: None,
+                ep_collate: false,
+                depth: 1,
+                aggregate: false,
+                window: false,
+                need: 0,
+            });
+        }
+        let qg_cols: Vec<ColSpec> = vec![
+            ColSpec {
+                name: "x".to_string(),
+                decl: "INT".to_string(),
+                affinity: Affinity::Integer,
+                coll: Collation::Binary,
+                source: 0,
+                pk: false,
+                integer_pk: false,
+                slot: 0,
+                dflt: Dflt::None,
+                generated_virtual: false,
+                has_coll: true,
+                visibility: Visibility::Visible,
+                not_null: false,
+                dflt_text: None,
+                generated: false,
+                generated_expr: String::new(),
+                autoincrement: false,
+                is_json_tvf_val: false,
+            },
+            ColSpec {
+                name: "y".to_string(),
+                decl: "INT".to_string(),
+                affinity: Affinity::Integer,
+                coll: Collation::Binary,
+                source: 1,
+                pk: false,
+                integer_pk: false,
+                slot: 0,
+                dflt: Dflt::None,
+                generated_virtual: false,
+                has_coll: true,
+                visibility: Visibility::Visible,
+                not_null: false,
+                dflt_text: None,
+                generated: false,
+                generated_expr: String::new(),
+                autoincrement: false,
+                is_json_tvf_val: false,
+            },
+            ColSpec {
+                name: "z".to_string(),
+                decl: "INT".to_string(),
+                affinity: Affinity::Integer,
+                coll: Collation::Binary,
+                source: 2,
+                pk: false,
+                integer_pk: false,
+                slot: 0,
+                dflt: Dflt::None,
+                generated_virtual: false,
+                has_coll: true,
+                visibility: Visibility::Visible,
+                not_null: false,
+                dflt_text: None,
+                generated: false,
+                generated_expr: String::new(),
+                autoincrement: false,
+                is_json_tvf_val: false,
+            },
+        ];
+        let qg_tref = TableRef {
+            cols: &qg_cols,
+            rowid_alias: None,
+            root: 0,
+            without_rowid: false,
+            generated: None,
+        };
+        let qg_l0 = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Rowid,
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qg_y = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Col(1),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qg_a0 = qg.args.len() as u64 as u32;
+        qg.args.push(qg_y);
+        let qg_abs = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Call(Call {
+                func: Scalar::Abs,
+                first: qg_a0,
+                count: 1,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qg_one = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::Int(1)),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qg_eq = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Bin(ExprBin {
+                lhs: qg_abs,
+                rhs: qg_one,
+                op: CMP_EQ,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let qg_and = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::And(qg_l0, qg_eq),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        qg.filter = Some(qg_and);
+        let r0 = relation();
+        let mut r1 = relation();
+        r1.rows.push(OutRow {
+            vals: vec![OwnedVal::Int(i64::MIN)],
+            keys: Vec::new(),
+            ord: 0,
+            bytes: 0,
+            col0_json: false,
+        });
+        let r2 = relation();
+        let env_g = Scope {
+            tables: vec![r0, r1, r2],
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: db.session.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let scans_g: Vec<SourceScan> = vec![
+            empty_source_scan(),
+            empty_source_scan(),
+            empty_source_scan(),
+        ];
+        let steps_g: Vec<StepPlan> = vec![
+            StepPlan {
+                source: 0,
+                start: 0,
+                width: 1,
+                packed: false,
+                packed_locals: Vec::new(),
+                step: JoinStep::Walk(Residual::None),
+                on_filters: Vec::new(),
+                post_filters: Vec::new(),
+            },
+            StepPlan {
+                source: 1,
+                start: 1,
+                width: 1,
+                packed: false,
+                packed_locals: Vec::new(),
+                step: JoinStep::Walk(Residual::None),
+                on_filters: Vec::new(),
+                post_filters: Vec::new(),
+            },
+            StepPlan {
+                source: 2,
+                start: 2,
+                width: 1,
+                packed: false,
+                packed_locals: Vec::new(),
+                step: JoinStep::Walk(Residual::None),
+                on_filters: Vec::new(),
+                post_filters: Vec::new(),
+            },
+        ];
+        let mut tup_g = Tuple {
+            values: vec![Val::Int(1), Val::Null, Val::Null],
+            bytes: Bytes::new(),
+            key: Bytes::new(),
+            sql: qg.sql,
+            tvf_guard_end: 2,
+            key_peak: 0,
+            steps: 0,
+            fast: false,
+            skip_filter: false,
+            guard_skipped: false,
+            pending_inner_res: Residual::None,
+            memo_gen: 0,
+            usable: 0,
+            max_pg: 0,
+            reachable: 0,
+            direct_cols: Vec::new(),
+        };
+        let mut probes_g: Vec<ProbeState> = Vec::new();
+        let mut acc_g = accumulator(&qg, false);
+        let mut out_g = Output::memory();
+        join_next(
+            &mut db.session.pager,
+            &mut qg,
+            qg_tref,
+            &cat_g.schema,
+            &env_g,
+            &[0, 1, 2],
+            &scans_g,
+            &steps_g,
+            1,
+            &mut tup_g,
+            &mut probes_g,
+            &mut acc_g,
+            &mut out_g,
+        )?;
+        assert!(!tup_g.guard_skipped);
+        // Negative control: once level-0 is safe Truth(true), level-1 runs and raises IntegerOverflow, still restoring guard_skipped.
+        qg.exprs[qg_l0.raw as usize] = ExprNode {
+            kind: ExprKind::Truth(true),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        };
+        assert!(matches!(
+            join_next(
+                &mut db.session.pager,
+                &mut qg,
+                qg_tref,
+                &cat_g.schema,
+                &env_g,
+                &[0, 1, 2],
+                &scans_g,
+                &steps_g,
+                1,
+                &mut tup_g,
+                &mut probes_g,
+                &mut acc_g,
+                &mut out_g
+            ),
+            Err(Error::IntegerOverflow)
+        ));
+        assert!(!tup_g.guard_skipped);
+        // Pre-seeded parent guard_skipped = true suppresses level-1 at k = 2 and stays true on exit.
+        tup_g.values[1] = Val::Int(i64::MIN);
+        tup_g.guard_skipped = true;
+        join_next(
+            &mut db.session.pager,
+            &mut qg,
+            qg_tref,
+            &cat_g.schema,
+            &env_g,
+            &[0, 1, 2],
+            &scans_g,
+            &steps_g,
+            2,
+            &mut tup_g,
+            &mut probes_g,
+            &mut acc_g,
+            &mut out_g,
+        )?;
+        assert!(tup_g.guard_skipped);
+        // Passing nondeterministic intermediate INNER ON predicate is pinned to Truth(true) before
+        // eval_residual runs (so random() cannot be evaluated twice) and restored afterward.
+        let on_z = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Lit(Val::Int(0)),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let on_y0 = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Bin(ExprBin {
+                lhs: qg_y,
+                rhs: on_z,
+                op: OP_AND,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let on_rnd = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Call(Call {
+                func: Scalar::Core(CoreFn::Random),
+                first: 0,
+                count: 0,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let on_r0 = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Bin(ExprBin {
+                lhs: on_rnd,
+                rhs: on_z,
+                op: OP_AND,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        let on_eq = ExprId {
+            raw: qg.exprs.len() as u64 as u32,
+        };
+        qg.exprs.push(ExprNode {
+            kind: ExprKind::Bin(ExprBin {
+                lhs: on_y0,
+                rhs: on_r0,
+                op: CMP_EQ,
+            }),
+            qualifier: None,
+            outer_col: NO_TRIGGER_OUTER_COL,
+            in_main: false,
+            no_alias: false,
+            from_outer: false,
+            hint: 0,
+            json_lit: JsonLit::None,
+            affinity: Affinity::None,
+            register_coll: None,
+            collate: None,
+        });
+        qg.facts.push(ExprFacts {
+            aff: Affinity::None,
+            declared: None,
+            explicit: None,
+            ep_collate: false,
+            depth: 1,
+            aggregate: false,
+            window: false,
+            need: 0,
+        });
+        qg.sources[1].on = Some(on_eq);
+        assert!(expr_has_nondet(&qg, on_eq, 0));
+        let mut on_skip = false;
+        let mut on_pin = new_pinned_guards(&qg, first_pin_need);
+        let mut on_tmp = Bytes::new();
+        assert!(eval_tvf_pre_guards(
+            &mut qg,
+            qg_tref,
+            1,
+            on_eq,
+            &tup_g,
+            &mut on_skip,
+            &mut on_pin,
+            &mut on_tmp
+        )?);
+        assert!(
+            matches!(qg.exprs[on_eq.raw as usize].kind, ExprKind::Truth(true))
+                && !expr_has_nondet(&qg, on_eq, 0)
+        );
+        assert!(eval_residual(
+            &qg,
+            qg_tref,
+            1,
+            Residual::All,
+            &tup_g,
+            &mut on_tmp
+        )?);
+        restore_pinned_guards(&mut qg, &on_pin);
+        assert!(
+            matches!(qg.exprs[on_eq.raw as usize].kind, ExprKind::Bin(_))
+                && expr_has_nondet(&qg, on_eq, 0)
+        );
+        // Also verify a synthetic wide repeated-alias SQL query passes cleanly (reusing one literal-one ExprId).
+        let mut wide_sql = "SELECT (".to_string();
+        for wi in 0..64u64 {
+            if wi > 0 {
+                wide_sql.push_str(",");
+            }
+            wide_sql.push_str("(random()&0)");
+        }
+        wide_sql.push_str(")=(");
+        for wi in 0..64u64 {
+            if wi > 0 {
+                wide_sql.push_str(",");
+            }
+            wide_sql.push_str("0");
+        }
+        wide_sql.push_str(") AS al FROM u1 CROSS JOIN json_each('[]') WHERE ");
+        for wa in 0..32u64 {
+            if wa > 0 {
+                wide_sql.push_str(" AND ");
+            }
+            wide_sql.push_str("al");
+        }
+        jtvf_empty(db, &wide_sql);
+        // LIKE stays fallible in guard_expr_may_fail (over-long patterns raise ResourceLimit).
+        let _ = db.exec("CREATE TABLE tlike(s TEXT, p TEXT); INSERT INTO tlike VALUES('a', hex(zeroblob(25001)));")?;
+        assert!(matches!(
+            db.query("SELECT * FROM tlike WHERE tlike.s LIKE tlike.p"),
+            Err(Error::ResourceLimit)
+        ));
+        jtvf_empty(
+            db,
+            "SELECT * FROM tlike, json_each('[1]') WHERE (random() & 0) = 1 AND tlike.s LIKE tlike.p",
+        );
+        jtvf_empty(
+            db,
+            "SELECT ((random() & 0), 1) = (1, 1) AS al FROM tlike, json_each('[1]') WHERE (tlike.s LIKE tlike.p, 1) = (1, 1) AND al",
+        );
+        // Deferring RowListCmp to Pass 3b does not poison Pass 3b itself (matches SQLite where.c Pass 3a -> Pass 3b order).
+        jtvf_empty(
+            db,
+            "SELECT * FROM (SELECT 'z' s) a, json_each('bad') WHERE (lower(a.s), 1) = ('y', 1)",
+        );
+        assert!(matches!(
+            db.query("SELECT * FROM t, json_each('[1]') WHERE (abs(t.x), t.x) = (1, 1)"),
+            Err(Error::IntegerOverflow)
+        ));
+        assert!(matches!(
+            db.query("SELECT * FROM t JOIN json_each('bad') b ON 1 WHERE (abs(t.x), 1) = (1, 1)"),
+            Err(Error::IntegerOverflow)
+        ));
+        assert!(matches!(
+            db.query(
+                "SELECT * FROM t, json_each('[1]') WHERE (abs(t.x), 1) = (1, 1) AND abs(1) = 1"
+            ),
+            Err(Error::IntegerOverflow)
+        ));
+        // Pass 2 hoists deterministic 0-column row components across clauses independently of skipped non-constant terms.
+        assert!(matches!(db.query("SELECT * FROM t JOIN json_each('[1]') ON ((random() & 0), 1) = (1, 1) WHERE (abs(-9223372036854775808), 1) = (1, 1)"), Err(Error::IntegerOverflow)));
+        assert!(matches!(db.query("SELECT * FROM t, json_each('[1]') WHERE ((random() & 0), abs(-9223372036854775808)) = (1, 1)"), Err(Error::IntegerOverflow)));
+        // Provably infallible 1-arg json_valid still guards json_each even after a skipped row comparison or nondeterministic conjunct.
+        let _ = db.exec(
+            "CREATE TABLE dj2(k INT, j TEXT); INSERT INTO dj2 VALUES(1, '[5]'), (2, 'bad');",
+        )?;
+        let r_jv = jtvf_prep_rows(
+            db,
+            "SELECT x.value FROM dj2, json_each(dj2.j) x WHERE json_valid(dj2.j)",
+        )?;
+        assert!(r_jv.len() == 1 && r_jv[0] == "5");
+        jtvf_empty(
+            db,
+            "SELECT x.value FROM dj2, json_each(dj2.j) x WHERE (dj2.k, 1) = (2, 1) AND json_valid(dj2.j)",
+        );
+        jtvf_empty(
+            db,
+            "SELECT x.value FROM dj2, json_each(dj2.j) x WHERE (dj2.k, dj2.k) = (2, 2) AND json_valid(dj2.j)",
+        );
+        let r_jv_nd = jtvf_prep_rows(
+            db,
+            "SELECT x.value FROM dj2, json_each(dj2.j) x WHERE (random() & 0) = 0 AND json_valid(dj2.j)",
+        )?;
+        assert!(r_jv_nd.len() == 1 && r_jv_nd[0] == "5");
+        jtvf_empty(
+            db,
+            "SELECT x.value FROM dj2, json_each(dj2.j) x WHERE (random() & 0) = 1 AND json_valid(dj2.j)",
+        );
+        let r_jv_rc = jtvf_prep_rows(
+            db,
+            "SELECT x.value FROM dj2, json_each(dj2.j) x WHERE ((random() & 0), json_valid(dj2.j)) = (0, 1)",
+        )?;
+        assert!(r_jv_rc.len() == 1 && r_jv_rc[0] == "5");
+        // Valid DeferredErr sentinel inside CASE keeps TVF JSON subtype preservation intact.
+        jtvf_one(
+            db,
+            "deferred_err_subtype",
+            "SELECT json_array((SELECT CASE (1, 2) WHEN (1, 2) THEN j.value ELSE (SELECT abs(-9223372036854775808)) END FROM json_each('[[1]]') j))",
+            "[[1]]",
+        );
+        // Pinning absorbed constants on retained ORDER BY still strips TVF JSON subtypes.
+        jtvf_one(
+            db,
+            "ord_pin_strip_or",
+            "SELECT json_array((SELECT (SELECT value FROM json_each(j.value)) AS v FROM json_each('[\"[[1]]\"]') j ORDER BY rowid, 1 OR v))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "ord_pin_strip_dist",
+            "SELECT json_array((SELECT DISTINCT (SELECT value FROM json_each(j.value)) FROM json_each('[\"[[1]]\"]') j ORDER BY rowid, 0 AND abs(j.key)))",
+            "[\"[1]\"]",
+        );
+        // Persisted views isolate env.outer_refs so colliding (depth, parent_col) pairs are not deduplicated across views.
+        let _ = db.exec("CREATE TABLE vp(a INT); CREATE TABLE vq(b INT PRIMARY KEY) WITHOUT ROWID; CREATE TABLE vt(c INT); CREATE VIEW vv AS SELECT (SELECT value FROM json_each('[' || vt.c || ']')) AS al FROM vt WHERE EXISTS(SELECT al);")?;
+        assert!(matches!(db.query("SELECT (SELECT coalesce((SELECT value FROM json_each('[' || vq.b || ']')), (SELECT 1 FROM vv, json_each('[' || vq.b || ']'))) FROM vq, json_each('[' || vp.a || ']')) FROM vp"), Err(Error::Unsupported)));
+        Ok(())
+    }
+}
+
+#[test]
 fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_budget_cap()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/jtvf_retained_cap.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

@@ -3,6 +3,7 @@ pub mod clauses;
 pub mod eval;
 pub mod expr;
 pub mod lexer;
+pub mod nested;
 pub mod parameters;
 pub mod slots;
 pub use bind::*;
@@ -10,6 +11,7 @@ pub use clauses::*;
 pub use eval::*;
 pub use expr::*;
 pub use lexer::*;
+pub use nested::*;
 pub use parameters::*;
 pub use slots::*;
 

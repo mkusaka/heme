@@ -1,5 +1,6 @@
 //! Byte-slice helpers with `u64` offsets.
 
+use super::simd::search;
 use super::{Malformed, NotFound};
 use std::cmp::Ordering;
 
@@ -132,13 +133,7 @@ pub fn push_counted(b: &mut Vec<u8>, src: &[u8]) {
 /// The first `needle` in `b[from..to]`, or `to`.
 #[inline]
 pub fn find_byte(b: &[u8], from: u64, to: u64, needle: u8) -> u64 {
-    match b[from as usize..to as usize]
-        .iter()
-        .position(|&c| c == needle)
-    {
-        Some(i) => from + i as u64,
-        None => to,
-    }
+    search!(b, from, to, v => v.eq(needle), c => c == needle)
 }
 
 /// How many leading bytes `a` and `b` share.
@@ -167,6 +162,10 @@ pub fn bytes_to_str(b: &[u8]) -> Result<String, Malformed> {
 
 /// Append `x` in decimal.
 pub fn push_u64_text(b: &mut Vec<u8>, x: u64) {
+    if b.capacity() == 0 {
+        // A small vector grows in steps of 8, 16 and 32 bytes, and most numbers go into new ones.
+        b.reserve(32);
+    }
     let mut buf = [0u8; 20];
     let mut at = buf.len();
     let mut x = x;

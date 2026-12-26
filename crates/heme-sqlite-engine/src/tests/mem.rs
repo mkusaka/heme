@@ -116,6 +116,7 @@ pub fn mem_broken_overflow() -> Result<Vec<u8>, Error> {
 fn a_projection_that_needs_no_payload_column_never_reads_an_overflow_page() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &mem_fixture(&FIXTURE_BASIC))?;
         let base = mem_sql("SELECT a FROM t ORDER BY a")?;
         assert_eq!(
@@ -145,6 +146,7 @@ fn a_projection_that_needs_no_payload_column_never_reads_an_overflow_page() -> T
 fn and_the_same_query_over_the_intact_file_still_prints_every_row() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &mem_fixture(&FIXTURE_BASIC))?;
         let got = mem_sql("SELECT a, b FROM t ORDER BY a")?;
         assert!(got.contains("alpha"));
@@ -157,6 +159,7 @@ fn and_the_same_query_over_the_intact_file_still_prints_every_row() -> TestResul
 fn a_bounded_order_by_keeps_only_limit_plus_offset_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &mem_fixture(&FIXTURE_BASIC))?;
         // eight rows, one kept: a batch sort would have held all eight
         let one = mem_run("SELECT a FROM t ORDER BY a+0 LIMIT 1")?;
@@ -176,6 +179,7 @@ fn a_bounded_order_by_keeps_only_limit_plus_offset_rows() -> TestResult {
 fn a_plain_where_streams_its_rows_and_holds_none_of_them() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &mem_fixture(&FIXTURE_BASIC))?;
         let res = mem_run("SELECT a FROM t WHERE a > 0")?;
         assert_eq!(res.rows, 6);
@@ -190,6 +194,7 @@ fn a_plain_where_streams_its_rows_and_holds_none_of_them() -> TestResult {
 fn the_payload_a_query_must_hold_is_only_what_it_compares_sorts_or_groups() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &mem_fixture(&FIXTURE_BASIC))?;
         let p = Pager::open("/m.db")?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -226,6 +231,7 @@ fn the_payload_a_query_must_hold_is_only_what_it_compares_sorts_or_groups() -> T
 fn a_limit_whose_offset_is_past_any_run_answers_without_wrapping() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &mem_fixture(&FIXTURE_BASIC))?;
         // The maximum signed OFFSET must never be added to a signed LIMIT.
         let res = mem_run("SELECT a FROM t ORDER BY a LIMIT 5 OFFSET 9223372036854775807")?;
@@ -240,6 +246,7 @@ fn a_limit_whose_offset_is_past_any_run_answers_without_wrapping() -> TestResult
 fn a_real_column_past_an_overflow_prefix_still_prints_as_real() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // `x` sits after a 4,000-byte text, past the assembled prefix: its value is an
         // integer serial on disk and must still read back as `5.0`, never `5`
         fs::write("/m.db", &mem_fixture(&FIXTURE_REAL))?;
@@ -253,6 +260,7 @@ fn a_real_column_past_an_overflow_prefix_still_prints_as_real() -> TestResult {
 fn limit_stops_before_the_next_leaf_even_when_that_leaf_is_corrupt() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut bytes = mem_fixture(&FIXTURE_BASIC);
         // Replace the root with a two-child branch. The original leaf becomes
         // its left child; the right child has an invalid page type.
@@ -299,6 +307,7 @@ fn limit_stops_before_the_next_leaf_even_when_that_leaf_is_corrupt() -> TestResu
 fn a_repeated_rowid_pointer_and_a_freeblock_cycle_are_clean_errors() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut bytes = mem_fixture(&FIXTURE_BASIC);
         bytes[522] = bytes[520];
         bytes[523] = bytes[521];
@@ -324,6 +333,7 @@ fn a_repeated_rowid_pointer_and_a_freeblock_cycle_are_clean_errors() -> TestResu
 fn a_clipped_projection_can_advance_revisit_a_real_and_rewind_the_overflow_chain() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // r.big has 445 local z's followed by seven 512-byte pages.
         // Terminate in the first overflow page. r.x is the final byte.
         let mut image = mem_fixture(&FIXTURE_REAL);
@@ -376,6 +386,7 @@ pub fn mem_repeat_str(n: u64, ch: u8) -> String {
 fn predicate_scratch_is_cleared_before_projection_and_aggregation() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &mem_fixture(&FIXTURE_REAL))?;
         // Each expression is MAX_BUFFERED_RECORD / 2 + 1 (33,554,433 bytes); together they
         // exceed 64 MiB if predicate scratch survives into projection or aggregation.
@@ -426,6 +437,7 @@ fn predicate_scratch_is_cleared_before_projection_and_aggregation() -> TestResul
 fn push_span_reuses_numeric_scratch_across_spilled_widths_boundaries_and_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = Database::open_writer("/sp.db", "")?;
         let setup = 'try_3: {
             let _ = match db.exec("CREATE TABLE sp(id INTEGER PRIMARY KEY, a TEXT, i8 INTEGER, b TEXT, fv REAL, i2 INTEGER, i1 INTEGER, rf REAL, i6 INTEGER, c TEXT)") { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
@@ -465,6 +477,7 @@ fn skip_proj_skips_placeholder_outrow_allocation_in_emit_emit_join_row_and_union
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/sp_skip.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -688,6 +701,7 @@ fn skip_proj_skips_placeholder_outrow_allocation_in_emit_emit_join_row_and_union
 fn length_of_an_overflowing_blob_reads_only_the_record_header() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/blob_len.db", "")?;
             let mut w_scope = Scoped::new(w, Database::close);

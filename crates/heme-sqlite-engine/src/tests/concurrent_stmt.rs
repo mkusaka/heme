@@ -276,10 +276,12 @@ pub fn cs_run_nested(fast: bool) -> Result<(), Error> {
 fn concurrent_nested_select_inside_select_matches_with_fast_paths_on_and_off() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_run_nested(true)?;
     }
     {
         let _fs = MemRoot::new();
+
         cs_run_nested(false)?;
         Ok(())
     }
@@ -290,6 +292,7 @@ fn concurrent_six_interleaved_selects_with_out_of_order_reset_finish_group_by_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/cs_six", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -645,6 +648,7 @@ fn concurrent_wal_read_mark_stays_pinned_across_sibling_finish_local_commit_fail
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_seed_wal("/cs_wal")?;
         let c1 = Database::open_writer("/cs_wal", "/")?;
         let mut c1_scope = Scoped::new(c1, Database::close);
@@ -879,6 +883,7 @@ fn concurrent_autocommit_select_interleaved_with_insert_update_delete_on_differe
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fast in [true, false].iter() {
             let path = if fast { "/cs_same_1" } else { "/cs_same_0" };
             let db = Database::open_writer(path, "/")?;
@@ -1090,6 +1095,7 @@ fn concurrent_secondary_index_scan_repositions_cleanly_across_same_table_deletes
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fast in [true, false].iter() {
             let path = if fast { "/cs_idx_1" } else { "/cs_idx_0" };
             let flag = if fast { "1" } else { "0" };
@@ -1169,6 +1175,7 @@ fn concurrent_secondary_index_scan_repositions_cleanly_across_same_table_deletes
 fn concurrent_explicit_begin_deferred_and_immediate_with_commit_and_rollback() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_seed_wal("/cs_tx")?;
         let c1 = Database::open_writer("/cs_tx", "/")?;
         let mut c1_scope = Scoped::new(c1, Database::close);
@@ -1348,6 +1355,7 @@ fn concurrent_error_mid_step_reset_mid_step_and_finalize_mid_step_never_leak_act
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/cs_leak", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1488,6 +1496,7 @@ fn concurrent_insert_returning_interleaves_with_select_and_blocks_a_second_concu
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fast in [true, false].iter() {
             let path = if fast { "/cs_ret_1" } else { "/cs_ret_0" };
             let flag = if fast { "1" } else { "0" };
@@ -1625,6 +1634,7 @@ fn concurrent_ddl_vacuum_reindex_and_mutating_pragmas_return_busy_while_select_i
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_seed_wal("/cs_ddl")?;
         let db = Database::open_writer("/cs_ddl", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -1745,6 +1755,7 @@ fn concurrent_parked_mutating_pragma_preserves_wal_read_mark_and_snapshot_until_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_seed_wal("/cs_pragma")?;
         let c1 = Database::open_writer("/cs_pragma", "/")?;
         let mut c1_scope = Scoped::new(c1, Database::close);
@@ -1930,6 +1941,7 @@ fn concurrent_begin_immediate_raise_rollback_pins_wal_read_mark_before_dropping_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_seed_wal("/cs_rb")?;
         let c1 = Database::open_writer("/cs_rb", "/")?;
         let mut c1_scope = Scoped::new(c1, Database::close);
@@ -2075,6 +2087,7 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fast in [true, false].iter() {
             let path = if fast { "/cs_ovf_1" } else { "/cs_ovf_0" };
             let db = Database::open_writer(path, "/")?;
@@ -2271,6 +2284,7 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
 fn concurrent_fast_paths_parity_on_insert_past_the_last_row_of_a_single_leaf() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut out_fast: Vec<i64> = Vec::new();
         let mut out_slow: Vec<i64> = Vec::new();
         for &fast in [true, false].iter() {
@@ -2350,6 +2364,7 @@ fn concurrent_database_close_with_active_select_and_returning_releases_wal_locks
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_seed_wal("/cs_close")?;
         let c2 = Database::open_writer("/cs_close", "/")?;
         let mut c2_scope = Scoped::new(c2, Database::close);
@@ -2407,6 +2422,7 @@ fn concurrent_implicit_rollback_after_ddl_fails_active_cursors_busy_instead_of_r
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut idx = 0i64;
         for &fast in [true, false].iter() {
             for &use_trigger in [true, false].iter() {
@@ -2598,6 +2614,7 @@ fn concurrent_pin_before_release_write_and_ensure_fresh_session_verify_pin_publi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cs_seed_wal("/cs_pin_pub")?;
         let c1 = Database::open_writer("/cs_pin_pub", "/")?;
         let mut c1_scope = Scoped::new(c1, Database::close);

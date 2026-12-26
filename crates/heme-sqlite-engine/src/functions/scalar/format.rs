@@ -559,11 +559,11 @@ pub fn math_int_or_real(v: Val, buf: Buf<'_>) -> Option<Val> {
         start
     };
     let raw = &b[sign as usize..end as usize];
-    let s = bytes_to_str(raw).unwrap_or_default();
-    if let Some(i) = parse_i64_opt(&s) {
+    let s = std::str::from_utf8(raw).unwrap_or_default();
+    if let Some(i) = parse_i64_opt(s) {
         return Some(Val::Int(i));
     }
-    if let Some(f) = parse_f64_opt(&s) {
+    if let Some(f) = parse_f64_opt(s) {
         return if f.is_nan() { None } else { Some(Val::Real(f)) };
     }
     // SQLite accepts leading-dot and trailing-dot decimals (e.g. '.5', '-.5', '5.')
@@ -588,8 +588,8 @@ pub fn math_int_or_real(v: Val, buf: Buf<'_>) -> Option<Val> {
     if raw.len() as u64 > p0 && raw[raw.len() - 1] == b'.' {
         patched.push(b'0');
     }
-    let ps = bytes_to_str(&patched).unwrap_or_default();
-    if let Some(f) = parse_f64_opt(&ps) {
+    let ps = std::str::from_utf8(&patched).unwrap_or_default();
+    if let Some(f) = parse_f64_opt(ps) {
         return if f.is_nan() { None } else { Some(Val::Real(f)) };
     }
     None
@@ -1056,6 +1056,45 @@ pub fn push_exp_suffix(out: &mut Bytes, exp: i64, upper: bool) {
     push_u64_text(out, ae as u64);
 }
 
+/// Append `x` with exactly `decimals` digits after the point, half away from zero, as
+/// `fmt_f64_fixed` writes it. `x * 10^decimals` is below 2^113 before the shift, so the
+/// rounding is exact.
+pub fn push_f64_fixed(out: &mut Bytes, x: f64, decimals: u64) {
+    let p = decimals.min(18) as usize;
+    let bits = x.to_bits();
+    let shift = 1075 - (bits >> 52 & 0x7ff) as i64;
+    if shift < 1 {
+        // An integer of 2^52 or more, an infinity or NaN.
+        out.extend_from_slice(fmt_f64_fixed(x, decimals).as_bytes());
+        return;
+    }
+    let unit = 10u64.pow(p as u32);
+    // Past 113 bits (zero and the subnormals too) every value rounds to zero.
+    let q: u128 = if shift > 113 {
+        0
+    } else {
+        let m = bits & ((1 << 52) - 1) | 1 << 52;
+        (u128::from(m) * u128::from(unit) + (1 << (shift - 1))) >> shift
+    };
+    let (whole, part) = match u64::try_from(q) {
+        Ok(q) => (q / unit, q % unit),
+        Err(_) => ((q / u128::from(unit)) as u64, (q % u128::from(unit)) as u64),
+    };
+    if bits >> 63 != 0 {
+        out.push(b'-');
+    }
+    push_u64_text(out, whole);
+    if p > 0 {
+        let mut buf = [b'.'; 19];
+        let mut left = part;
+        for d in buf[1..=p].iter_mut().rev() {
+            *d = b'0' + (left % 10) as u8;
+            left /= 10;
+        }
+        out.extend_from_slice(&buf[..=p]);
+    }
+}
+
 pub fn exp_body(mag: f64, prec: u64, upper: bool, out: &mut Bytes) {
     let p: u64 = if prec > 18 { 18 } else { prec };
     if mag == 0.0 {
@@ -1077,16 +1116,14 @@ pub fn exp_body(mag: f64, prec: u64, upper: bool, out: &mut Bytes) {
         scaled *= 10.0;
         exp -= 1;
     }
-    let s0 = fmt_f64_fixed(scaled, p);
-    let b0 = s0.as_bytes();
-    let s = if b0.len() >= 2 && b0[0] == b'1' && b0[1] == b'0' {
+    let start = out.len();
+    push_f64_fixed(out, scaled, p);
+    if out[start..].starts_with(b"10") {
         scaled /= 10.0;
         exp += 1;
-        fmt_f64_fixed(scaled, p)
-    } else {
-        s0
-    };
-    out.extend_from_slice(s.as_bytes());
+        out.truncate(start);
+        push_f64_fixed(out, scaled, p);
+    }
     push_exp_suffix(out, exp, upper);
 }
 
@@ -1113,16 +1150,14 @@ pub fn sci_digits(mag: f64, sig: u64) -> (Bytes, i64) {
         scaled *= 10.0;
         exp -= 1;
     }
-    let s0 = fmt_f64_fixed(scaled, p - 1);
-    let b0 = s0.as_bytes();
-    let s = if b0.len() >= 2 && b0[0] == b'1' && b0[1] == b'0' {
+    let mut sb = Bytes::new();
+    push_f64_fixed(&mut sb, scaled, p - 1);
+    if sb.starts_with(b"10") {
         scaled /= 10.0;
         exp += 1;
-        fmt_f64_fixed(scaled, p - 1)
-    } else {
-        s0
-    };
-    let sb = s.as_bytes();
+        sb.clear();
+        push_f64_fixed(&mut sb, scaled, p - 1);
+    }
     for &c in sb.iter() {
         if c != b'.' && (digits.len() as u64) < p {
             digits.push(c);
@@ -1247,6 +1282,10 @@ pub fn eval_printf(
     let mut out = Bytes::new();
     let mut i: u64 = 0;
     let mut argi: u64 = 1;
+    // Emptied for every conversion, so that only the first one allocates.
+    let mut body = Bytes::new();
+    let mut prefix = Bytes::new();
+    let mut raw = Bytes::new();
     while i < fmt.len() as u64 {
         let c = fmt[i as usize];
         if c != b'%' || i + 1 == fmt.len() as u64 {
@@ -1381,8 +1420,9 @@ pub fn eval_printf(
         let v = arg_at(q, row, args, argi, tmp)?;
         argi += 1;
         let buf = row.buf(q, tmp);
-        let mut body = Bytes::new();
-        let mut prefix = Bytes::new();
+        body.clear();
+        prefix.clear();
+        raw.clear();
         let mut_zero = zero;
         if conv == b'd' || conv == b'i' || conv == b'u' {
             let n = integer_value(v, buf);
@@ -1405,7 +1445,6 @@ pub fn eval_printf(
             } else if conv != b'u' && space {
                 prefix.push(b' ');
             }
-            let mut raw = Bytes::new();
             push_u64_digits(&mut raw, mag);
             let mut min_digits: u64 = if has_prec { prec } else { 1 };
             if mut_zero && width > prefix.len() as u64 {
@@ -1432,7 +1471,6 @@ pub fn eval_printf(
             let base: u64 = if conv == b'o' { 8 } else { 16 };
             let upper_hex = conv == b'X' || conv == b'p';
             if has_prec {
-                let mut raw = Bytes::new();
                 push_u64_base(&mut raw, mag, base, upper_hex);
                 if (raw.len() as u64) < prec {
                     if prec > MAX_BUFFERED_RECORD {
@@ -1474,8 +1512,7 @@ pub fn eval_printf(
                 } else {
                     6
                 };
-                let s = fmt_f64_fixed(mag, dec);
-                body.extend_from_slice(s.as_bytes());
+                push_f64_fixed(&mut body, mag, dec);
             } else if conv == b'e' || conv == b'E' {
                 let dec: u64 = if has_prec { prec } else { 6 };
                 exp_body(mag, dec, conv == b'E', &mut body);
@@ -1612,4 +1649,58 @@ pub fn eval_printf(
         }
     }
     computed(&out, true, tmp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_formatting_agrees_with_the_exact_formatter() {
+        let mut out = Bytes::new();
+        let mut check = |x: f64| {
+            for p in [0, 1, 2, 3, 6, 15, 17, 18, 40] {
+                out.clear();
+                push_f64_fixed(&mut out, x, p);
+                assert_eq!(out, fmt_f64_fixed(x, p).as_bytes(), "{x:e} at {p}");
+            }
+        };
+        for x in [
+            0.0,
+            0.5,
+            2.5,
+            0.125,
+            1.005,
+            9.5,
+            0.9999999999,
+            5e-324,
+            f64::MIN_POSITIVE,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NAN,
+            4503599627370495.5,
+            4503599627370496.0,
+            9007199254740991.0,
+            9007199254740992.0,
+        ] {
+            check(x);
+            check(-x);
+        }
+        // Around every power of two, where the shift changes.
+        for e in 1..2047u64 {
+            for m in [0, 1, (1 << 52) - 1, 1 << 51] {
+                check(f64::from_bits(e << 52 | m));
+            }
+        }
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for i in 0..20_000u64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            check(f64::from_bits(state));
+            // Everyday sizes, and exact ties at each precision.
+            check((state >> 24) as f64 / 1e6);
+            check((state >> 40) as f64 / (1u64 << (i % 20)) as f64);
+        }
+    }
 }

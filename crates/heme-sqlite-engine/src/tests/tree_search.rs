@@ -1088,6 +1088,7 @@ fn compact_leafcache_root_separator_cache_eviction_savepoints_and_fast_paths_0_p
 {
     {
         let _fs = MemRoot::new();
+
         let a = w8_open("/w9_fast", true)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -1318,6 +1319,143 @@ pub fn w9_raw_rec(raw: &[u8]) -> Bytes {
     let mut b = Bytes::new();
     b.extend_from_slice(raw);
     b
+}
+
+#[test]
+fn zero_copy_comparator_parity_across_all_serial_types_and_int_vs_real_edges() -> TestResult {
+    // Serial 0: NULL
+    // Serial 8/9: 0 and 1 constants
+    // Explicit 1-byte ints carrying 0 and 1 (non-canonical serial 1)
+    // Serial 1..6: 1/2/3/4/6/8-byte signed ints
+    // Serial 7: IEEE-754 f64 edges
+    // TEXT (odd >= 13) and BLOB (even >= 12)
+    // Reserved serials 10 and 11
+    // Truncated / corrupt records
+    let cands: Vec<Bytes> = vec![
+        w9_encode_vals(&[OwnedVal::Null])?,
+        w9_encode_vals(&[OwnedVal::Int(0)])?,
+        w9_encode_vals(&[OwnedVal::Int(1)])?,
+        w9_raw_rec(&[2, 1, 0]),
+        w9_raw_rec(&[2, 1, 1]),
+        w9_encode_vals(&[OwnedVal::Int(-128)])?,
+        w9_encode_vals(&[OwnedVal::Int(127)])?,
+        w9_encode_vals(&[OwnedVal::Int(-32768)])?,
+        w9_encode_vals(&[OwnedVal::Int(32767)])?,
+        w9_encode_vals(&[OwnedVal::Int(-8_388_608)])?,
+        w9_encode_vals(&[OwnedVal::Int(8_388_607)])?,
+        w9_encode_vals(&[OwnedVal::Int(-2_147_483_648)])?,
+        w9_encode_vals(&[OwnedVal::Int(2_147_483_647)])?,
+        w9_encode_vals(&[OwnedVal::Int(-140_737_488_355_328)])?,
+        w9_encode_vals(&[OwnedVal::Int(140_737_488_355_327)])?,
+        w9_encode_vals(&[OwnedVal::Int(i64::MIN)])?,
+        w9_encode_vals(&[OwnedVal::Int(i64::MAX)])?,
+        w9_encode_vals(&[OwnedVal::Int(9_007_199_254_740_991)])?,
+        w9_encode_vals(&[OwnedVal::Int(9_007_199_254_740_992)])?,
+        w9_encode_vals(&[OwnedVal::Int(9_007_199_254_740_993)])?,
+        w9_encode_vals(&[OwnedVal::Int(-9_007_199_254_740_993)])?,
+        w9_encode_vals(&[OwnedVal::Real(0.0)])?,
+        w9_encode_vals(&[OwnedVal::Real(-0.0)])?,
+        w9_encode_vals(&[OwnedVal::Real(1.0)])?,
+        w9_encode_vals(&[OwnedVal::Real(f64::from_bits(1.0f64.to_bits() + 1))])?,
+        w9_encode_vals(&[OwnedVal::Real(-1.5)])?,
+        w9_encode_vals(&[OwnedVal::Real(9007199254740992.0)])?,
+        w9_encode_vals(&[OwnedVal::Real(-9223372036854775808.0)])?,
+        w9_encode_vals(&[OwnedVal::Real(-1.0e20)])?,
+        w9_encode_vals(&[OwnedVal::Real(9223372036854775808.0)])?,
+        w9_encode_vals(&[OwnedVal::Real(9223372036854774784.0)])?,
+        w9_encode_vals(&[OwnedVal::Real(f64::INFINITY)])?,
+        w9_encode_vals(&[OwnedVal::Real(-f64::INFINITY)])?,
+        w9_encode_vals(&[OwnedVal::Real(f64::from_bits(0x7ff8_0000_0000_0000))])?,
+        w9_encode_vals(&[OwnedVal::Real(f64::from_bits(0xfff8_0000_0000_0001))])?,
+        w9_encode_vals(&[OwnedVal::Text(Vec::new())])?,
+        w9_encode_vals(&[OwnedVal::Text(b"a".to_vec())])?,
+        w9_encode_vals(&[OwnedVal::Text(b"Z".to_vec())])?,
+        w9_encode_vals(&[OwnedVal::Text(b"0123456789abcdef".to_vec())])?,
+        w9_encode_vals(&[OwnedVal::Text(tt_text(1, 70))])?,
+        w9_encode_vals(&[OwnedVal::Blob(Vec::new())])?,
+        w9_encode_vals(&[OwnedVal::Blob(vec![0])])?,
+        w9_encode_vals(&[OwnedVal::Blob(b"a".to_vec())])?,
+        w9_encode_vals(&[OwnedVal::Blob(tt_text(2, 70))])?,
+        w9_raw_rec(&[2, 10]),
+        w9_raw_rec(&[2, 11]),
+        w9_raw_rec(&[]),
+        w9_raw_rec(&[0]),
+        w9_raw_rec(&[5, 1, 2]),
+        w9_raw_rec(&[2, 4, 1, 2]),
+        w9_raw_rec(&[2, 1, 7, 9]),
+        w9_raw_rec(&[2, 0x81]),
+    ];
+    let colls: &[Collation] = &[Collation::Binary, Collation::NoCase, Collation::RTrim];
+    let dirs: &[Direction] = &[Direction::Asc, Direction::Desc];
+    for &c in colls.iter() {
+        for &d in dirs.iter() {
+            let spec = w9_rec_spec(
+                &[SortTerm {
+                    field: 0,
+                    coll: c,
+                    direction: d,
+                }],
+                1,
+            );
+            for i in 0..cands.len() as u64 {
+                for j in 0..cands.len() as u64 {
+                    w9_assert_cmp_parity(&spec, &cands[i as usize], &cands[j as usize], 1);
+                }
+            }
+        }
+    }
+    // Verify specific exact SQLite int-vs-real & NaN outcomes explicitly.
+    let asc = w9_rec_spec(
+        &[SortTerm {
+            field: 0,
+            coll: Collation::Binary,
+            direction: Direction::Asc,
+        }],
+        1,
+    );
+    let mut lr = rec_new();
+    let mut rr = rec_new();
+    let r_null = w9_encode_vals(&[OwnedVal::Null])?;
+    let r_nan = w9_encode_vals(&[OwnedVal::Real(f64::from_bits(0x7ff8_0000_0000_0000))])?;
+    let r_zero = w9_encode_vals(&[OwnedVal::Int(0)])?;
+    let r_nzero = w9_encode_vals(&[OwnedVal::Real(-0.0)])?;
+    let r_p53 = w9_encode_vals(&[OwnedVal::Int(9_007_199_254_740_992)])?;
+    let r_p53_1 = w9_encode_vals(&[OwnedVal::Int(9_007_199_254_740_993)])?;
+    let r_fp53 = w9_encode_vals(&[OwnedVal::Real(9007199254740992.0)])?;
+    let r_imax = w9_encode_vals(&[OwnedVal::Int(i64::MAX)])?;
+    let r_f2_63 = w9_encode_vals(&[OwnedVal::Real(9223372036854775808.0)])?;
+    let r_fmax = w9_encode_vals(&[OwnedVal::Real(9223372036854774784.0)])?;
+    let r_imin = w9_encode_vals(&[OwnedVal::Int(i64::MIN)])?;
+    let r_fmin = w9_encode_vals(&[OwnedVal::Real(-9223372036854775808.0)])?;
+    assert!(matches!(
+        compare_split(&asc, &r_nan, &r_null, 1, &mut lr, &mut rr)?,
+        Ordering::Equal
+    ));
+    assert!(matches!(
+        compare_split(&asc, &r_zero, &r_nzero, 1, &mut lr, &mut rr)?,
+        Ordering::Equal
+    ));
+    assert!(matches!(
+        compare_split(&asc, &r_p53, &r_fp53, 1, &mut lr, &mut rr)?,
+        Ordering::Equal
+    ));
+    assert!(matches!(
+        compare_split(&asc, &r_p53_1, &r_fp53, 1, &mut lr, &mut rr)?,
+        Ordering::Greater
+    ));
+    assert!(matches!(
+        compare_split(&asc, &r_imax, &r_f2_63, 1, &mut lr, &mut rr)?,
+        Ordering::Less
+    ));
+    assert!(matches!(
+        compare_split(&asc, &r_imax, &r_fmax, 1, &mut lr, &mut rr)?,
+        Ordering::Greater
+    ));
+    assert!(matches!(
+        compare_split(&asc, &r_imin, &r_fmin, 1, &mut lr, &mut rr)?,
+        Ordering::Equal
+    ));
+    Ok(())
 }
 
 #[test]
@@ -1634,6 +1772,7 @@ fn index_tree_4_frame_eviction_overflow_leaf_branch_keys_mixed_serials_and_remov
     }
     {
         let _fs = MemRoot::new();
+
         let db = w8_open("/w9_wr_stress", true)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1705,6 +1844,7 @@ fn tr_record_slot_matches_linear_compare_split_slow_on_binary_int_composite_desc
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = w8_open("/w9_wr_shapes", true)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

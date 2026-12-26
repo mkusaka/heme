@@ -95,6 +95,7 @@ fn index_trimmed_order_asc_desc_index_x_order_by_x_limit_ranges_composite_prefix
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/isp_order.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -240,6 +241,7 @@ fn index_trimmed_order_collation_mismatch_null_placement_ties_virtual_column_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/isp_edge.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -499,6 +501,7 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Overflowing 600-byte keys on 512-byte pages under a 4-frame pool.
         {
             let db = Database::open_writer("/isp_ov.db", "")?;
@@ -955,6 +958,7 @@ fn local_scan_header_cache_tail_aligned_integer_reads_and_between_bounds() -> Te
     assert!(matches!(f.read(&rec_bad_tail, 2), Err(_)));
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/isp_bet.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1309,6 +1313,7 @@ fn local_scan_header_cache_tail_aligned_integer_reads_and_between_bounds() -> Te
 fn index_scan_exhausted_probe_budget_aggregate_fast_path_fallback_and_safety() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/isp_fb.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1547,6 +1552,7 @@ fn without_rowid_order_by_limit_prefix_equality_unfiltered_offset_multi_column_o
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. Multi-column WITHOUT ROWID PK with mixed ASC/DESC + NOCASE collation, OFFSET, ranges, and fallback controls.
         {
             let db = Database::open_writer("/isp_wr902.db", "")?;
@@ -2243,6 +2249,7 @@ fn prepared_secondary_index_where_col_order_by_id_o_log_n_page_requests_and_prob
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. 10x table scaling across single-col, composite (invoice_id, id),
         //    reverse-ordered composite (invoice_id, val), and DESC indexes.
         let idx_specs = [
@@ -2489,6 +2496,7 @@ fn prepared_secondary_index_order_by_id_ordering_null_collations_limit_residuals
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/isp1282_edge.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -3332,6 +3340,7 @@ fn prepared_secondary_index_order_by_id_streams_past_max_retained_and_evaluates_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. 36 rows * 4 MiB = 144 MiB > MAX_RETAINED (128 MiB), below INDEX_PROBE_CAP (256).
         //    Prepared streaming reads every row one at a time via `.Rowids` while query_params hits ResourceLimit.
         {
@@ -3649,6 +3658,7 @@ fn prepared_secondary_index_order_by_id_dml_rollback_savepoint_wal_and_mid_step_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &mode_i in [0u64, 1u64].iter() {
             let path = if mode_i == 0 {
                 "/isp1282_dml_del.db"
@@ -3898,6 +3908,7 @@ fn dml_prefix_seeks_untrusted_numeric_single_column_int_index_and_without_rowid_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. Untrusted ASC NUMERIC-affinity single-column BINARY index certifies and seeks via .Prefix,
         //    DESC NUMERIC stays uncertified, conjunctive INTEGER equality stays off .Prefix (so
         //    mu_pick_range keeps an already-certified sibling index), and bare INTEGER equality in
@@ -4315,9 +4326,412 @@ pub fn check_trim_scan_budget(
 }
 
 #[test]
+fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_verifies_in_two_passes()
+-> TestResult {
+    let c0 = TableCell {
+        rowid: 0,
+        payload_off: 16,
+        total: 4,
+        local: 4,
+    };
+    let h1 = PrimaryHit { page: 2, cell: c0 };
+    let h2 = PrimaryHit {
+        page: 2,
+        cell: TableCell {
+            rowid: 0,
+            payload_off: 32,
+            total: 4,
+            local: 4,
+        },
+    };
+    let h3 = PrimaryHit { page: 3, cell: c0 };
+    let dummy_q = parse_read(b"SELECT 1", &[], None)?;
+    // Untrimmed and LIMIT <= 1 skip tracking even with zero headroom.
+    let idle_limits: [Option<u64>; 3] = [None, Some(0), Some(1)];
+    for &lim in idle_limits.iter() {
+        let mut idle_acc = accumulator(&dummy_q, false);
+        idle_acc.results.retained = MAX_RETAINED;
+        let mut idle = trim_seen_new(lim, MAX_RETAINED);
+        trim_seen_record(&mut idle, h1, &mut idle_acc)?;
+        assert!(
+            idle.locators.is_empty()
+                && idle.charged == 0
+                && idle_acc.results.retained == MAX_RETAINED
+        );
+    }
+    // Distinct hits charge live Vec.cap() * 8 on native (reserved minimum on VM); duplicates fail Corrupt.
+    let mut ts_acc = accumulator(&dummy_q, false);
+    let mut ts = trim_seen_new(Some(3), 0);
+    trim_seen_record(&mut ts, h1, &mut ts_acc)?;
+    let slot_bytes = ts.charged;
+    assert!(slot_bytes >= 24 && ts_acc.results.retained == slot_bytes);
+    if 0u64 == 0 {
+        assert_eq!(slot_bytes, ts.locators.capacity() as u64 * 8);
+    } else {
+        assert_eq!(slot_bytes, 24);
+    }
+    trim_seen_record(&mut ts, h2, &mut ts_acc)?;
+    trim_seen_record(&mut ts, h1, &mut ts_acc)?;
+    assert!(matches!(
+        trim_seen_finish_pass(&mut ts, 3, 3, &mut ts_acc.results.retained),
+        Err(Error::Corrupt)
+    ));
+    trim_seen_release(&mut ts, &mut ts_acc.results.retained);
+    assert!(ts_acc.results.retained == 0 && ts.charged == 0 && ts.locators.is_empty());
+    // Duplicate caught before failing ResourceLimit when a resize would exceed MAX_RETAINED with no rows to drop.
+    let mut dup_acc = accumulator(&dummy_q, false);
+    let mut dup = trim_seen_new(Some(20), 0);
+    let first_hit = PrimaryHit { page: 10, cell: c0 };
+    trim_seen_record(&mut dup, first_hit, &mut dup_acc)?;
+    let initial_cap = dup.charged / 8;
+    assert!(initial_cap >= 8);
+    for i in 1u64..initial_cap {
+        trim_seen_record(
+            &mut dup,
+            PrimaryHit {
+                page: (10 + i) as u32,
+                cell: c0,
+            },
+            &mut dup_acc,
+        )?;
+    }
+    let dup_charged = dup.charged;
+    let mut tight_acc = accumulator(&dummy_q, false);
+    tight_acc.results.retained = MAX_RETAINED - 1;
+    dup.base_retained = MAX_RETAINED - 1 - dup_charged;
+    assert!(matches!(
+        trim_seen_record(&mut dup, first_hit, &mut tight_acc),
+        Err(Error::Corrupt)
+    ));
+    trim_seen_release(&mut dup, &mut dup_acc.results.retained);
+    assert!(dup_acc.results.retained == 0 && dup_charged == initial_cap * 8);
+    // Distinct hit with insufficient headroom and no buffered rows fails ResourceLimit cleanly.
+    let fb_seed = MAX_RETAINED - 16;
+    let mut fb_acc = accumulator(&dummy_q, false);
+    fb_acc.results.retained = fb_seed;
+    let mut fb = trim_seen_new(Some(20), fb_seed);
+    assert!(matches!(
+        trim_seen_record(&mut fb, h3, &mut fb_acc),
+        Err(Error::ResourceLimit)
+    ));
+    assert!(fb.charged == 0 && fb.locators.is_empty() && fb_acc.results.retained == fb_seed);
+    // Uniqueness check above 16,384 shuffled locators runs with zero heap allocations.
+    let big_n: u64 = 20_000;
+    let mut big_locs = Vec::with_capacity(big_n as usize);
+    for i in 0u64..big_n {
+        big_locs.push(((i * 2_654_435_761) & 0xFFFF_FFFF) | 1 << 33);
+    }
+    let mut big_dup_locs = big_locs.clone();
+    let repeat_val = big_dup_locs[0];
+    big_dup_locs[(big_n - 1) as usize] = repeat_val;
+    let mut big_ts = TrimSeen {
+        locators: big_locs,
+        limit: big_n,
+        phase: TrimPhase::Combined,
+        charged: 0,
+        base_retained: 0,
+    };
+    check_trim_unique_zero_alloc(&mut big_ts)?;
+    let mut big_dup_ts = TrimSeen {
+        locators: big_dup_locs,
+        limit: big_n,
+        phase: TrimPhase::Combined,
+        charged: 0,
+        base_retained: 0,
+    };
+    assert!(matches!(
+        check_trim_unique_zero_alloc(&mut big_dup_ts),
+        Err(Error::Corrupt)
+    ));
+    let mut row1_bytes: u64 = 0;
+    {
+        let _fs = MemRoot::new();
+
+        {
+            let w = Database::open_writer("/isp_trim_budget.db", "")?;
+            let mut w_scope = Scoped::new(w, Database::close);
+            let w = &mut *w_scope;
+            let _ = w.exec("CREATE TABLE tb(id INT PRIMARY KEY, b INT) WITHOUT ROWID; CREATE INDEX ixb ON tb(b); INSERT INTO tb VALUES (1, 10), (2, 20), (3, 30), (4, 40);")?;
+        }
+        {
+            let p = Pager::open("/isp_trim_budget.db")?;
+            let mut p_scope = Scoped::new(p, Pager::close);
+            let p = &mut *p_scope;
+            let s = load_schema(p)?;
+            let Some(ti) = s.table_index("tb") else {
+                return Err(Error::Corrupt.into());
+            };
+            let t = table_ref_of(&s.tables[ti as usize]);
+            let (asc_ret, asc_rev) = check_trim_scan_budget(
+                p,
+                &s,
+                t,
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 3",
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 1048577",
+                3,
+                slot_bytes,
+            )?;
+            let (desc_ret, desc_rev) = check_trim_scan_budget(
+                p,
+                &s,
+                t,
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 3",
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 1048577",
+                3,
+                slot_bytes,
+            )?;
+            assert!(!asc_rev && desc_rev && asc_ret == desc_ret);
+            // LIMIT 1 leaves room only for its single emitted row (zero TrimSeen charge).
+            let mut out = Output {
+                buf: Bytes::new(),
+                destination: Destination::Discard,
+                cells: Vec::new(),
+                returning: spool_new(),
+                scratch: String::new(),
+                spill: None,
+                spilled: 0,
+                sent: 0,
+                sealed: 0,
+                last_size: 0,
+                repeats: Vec::new(),
+            };
+            let mut q1 = parse_read(
+                b"SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 1",
+                &[],
+                None,
+            )?;
+            bind_query(&mut q1, t)?;
+            let Some(p1) = choose_index(&s, &q1, t)? else {
+                return Err(Error::Corrupt.into());
+            };
+            row1_bytes = asc_ret / 3;
+            let mut a1 = accumulator(&q1, false);
+            a1.results.retained = MAX_RETAINED - row1_bytes;
+            let _ = scan_secondary(p, &q1, t, &s, p1, &mut a1, &mut out)?;
+            assert!(a1.results.rows.len() == 1 && a1.results.retained == MAX_RETAINED);
+        }
+        // Corrupt duplicate locator fails Corrupt when emit hits MAX_RETAINED and transitions to .VerifyOnly.
+        {
+            let w = Database::open_writer("/isp_trim_budget_dup.db", "")?;
+            let mut w_scope = Scoped::new(w, Database::close);
+            let w = &mut *w_scope;
+            let _ = w.exec("PRAGMA page_size=512; CREATE TABLE tb(id INT PRIMARY KEY, b INT) WITHOUT ROWID; CREATE INDEX ixb ON tb(b); INSERT INTO tb VALUES (1, 10), (2, 20);")?;
+        }
+        let droot = isp_index_root("/isp_trim_budget_dup.db", "ixb")?;
+        let mut dimg = fs::read("/isp_trim_budget_dup.db")?;
+        let drows: Vec<WriteRow> = vec![
+            WriteRow {
+                id: 0,
+                vals: vec![OwnedVal::Int(10), OwnedVal::Int(1)],
+            },
+            WriteRow {
+                id: 0,
+                vals: vec![OwnedVal::Int(20), OwnedVal::Int(1)],
+            },
+        ];
+        pack_tree(
+            &mut dimg,
+            512,
+            droot,
+            PayloadKind::Index,
+            &drows,
+            &Vec::new(),
+            &vec![0, 1],
+        )?;
+        fs::write("/isp_trim_budget_dup.db", &dimg)?;
+        {
+            let p = Pager::open("/isp_trim_budget_dup.db")?;
+            let mut p_scope = Scoped::new(p, Pager::close);
+            let p = &mut *p_scope;
+            let s = load_schema(p)?;
+            let Some(ti) = s.table_index("tb") else {
+                return Err(Error::Corrupt.into());
+            };
+            let t = table_ref_of(&s.tables[ti as usize]);
+            let mut out = Output {
+                buf: Bytes::new(),
+                destination: Destination::Discard,
+                cells: Vec::new(),
+                returning: spool_new(),
+                scratch: String::new(),
+                spill: None,
+                spilled: 0,
+                sent: 0,
+                sealed: 0,
+                last_size: 0,
+                repeats: Vec::new(),
+            };
+            for &sql in [
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 2",
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 2",
+            ]
+            .iter()
+            {
+                let mut q = parse_read(sql.as_bytes(), &[], None)?;
+                bind_query(&mut q, t)?;
+                let Some(plan) = choose_index(&s, &q, t)? else {
+                    return Err(Error::Corrupt.into());
+                };
+                let seed = MAX_RETAINED - row1_bytes - slot_bytes;
+                let mut acc = accumulator(&q, false);
+                acc.results.retained = seed;
+                assert!(matches!(
+                    scan_secondary(p, &q, t, &s, plan, &mut acc, &mut out),
+                    Err(Error::Corrupt)
+                ));
+                assert_eq!(acc.results.retained, seed);
+            }
+        }
+        // LIMIT 18 at exact 18-row headroom forces the 16->32 resize at hit 17 into .VerifyOnly.
+        // A clean 20-row table succeeds with 18 rows; a duplicate at hit 18 (matching pre-drop
+        // hit 1 or post-drop hit 17) still fails Corrupt in both ASC and DESC order.
+        {
+            let w = Database::open_writer("/isp_trim_budget_18.db", "")?;
+            let mut w_scope = Scoped::new(w, Database::close);
+            let w = &mut *w_scope;
+            let _ = w.exec("PRAGMA page_size=4096; CREATE TABLE tb(id INT PRIMARY KEY, b INT) WITHOUT ROWID; CREATE INDEX ixb ON tb(b);")?;
+            for i in 1i64..21 {
+                let _ = w.exec(&format!("INSERT INTO tb VALUES ({i}, {});", i * 10))?;
+            }
+        }
+        let seed18 = MAX_RETAINED - 18 * row1_bytes;
+        {
+            let p = Pager::open("/isp_trim_budget_18.db")?;
+            let mut p_scope = Scoped::new(p, Pager::close);
+            let p = &mut *p_scope;
+            let s = load_schema(p)?;
+            let Some(ti) = s.table_index("tb") else {
+                return Err(Error::Corrupt.into());
+            };
+            let t = table_ref_of(&s.tables[ti as usize]);
+            let mut out = Output {
+                buf: Bytes::new(),
+                destination: Destination::Discard,
+                cells: Vec::new(),
+                returning: spool_new(),
+                scratch: String::new(),
+                spill: None,
+                spilled: 0,
+                sent: 0,
+                sealed: 0,
+                last_size: 0,
+                repeats: Vec::new(),
+            };
+            for &sql in [
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 18",
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 18",
+            ]
+            .iter()
+            {
+                let mut q = parse_read(sql.as_bytes(), &[], None)?;
+                bind_query(&mut q, t)?;
+                let Some(plan) = choose_index(&s, &q, t)? else {
+                    return Err(Error::Corrupt.into());
+                };
+                let mut ok_acc = accumulator(&q, false);
+                ok_acc.results.retained = seed18;
+                let _ = scan_secondary(p, &q, t, &s, plan, &mut ok_acc, &mut out)?;
+                assert!(
+                    ok_acc.results.rows.len() == 18
+                        && ok_acc.seen == 18
+                        && ok_acc.results.retained == MAX_RETAINED
+                );
+                let mut short_acc = accumulator(&q, false);
+                short_acc.results.retained = seed18 + 1;
+                assert!(matches!(
+                    scan_secondary(p, &q, t, &s, plan, &mut short_acc, &mut out),
+                    Err(Error::ResourceLimit)
+                ));
+                assert_eq!(short_acc.results.rows.len() as u64, 17);
+            }
+        }
+        let root18 = isp_index_root("/isp_trim_budget_18.db", "ixb")?;
+        let base_img18 = fs::read("/isp_trim_budget_18.db")?;
+        let dup_cases: [(i64, i64, String); 4] = [
+            (
+                18,
+                1,
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 18".to_string(),
+            ),
+            (
+                18,
+                17,
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 18".to_string(),
+            ),
+            (
+                3,
+                20,
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 18".to_string(),
+            ),
+            (
+                3,
+                4,
+                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 18".to_string(),
+            ),
+        ];
+        for (bad_pos, target_id, sql) in dup_cases.iter() {
+            let mut img = base_img18.clone();
+            let mut rows = Vec::with_capacity(20);
+            for i in 1i64..21 {
+                let pk = if i == *bad_pos { *target_id } else { i };
+                rows.push(WriteRow {
+                    id: 0,
+                    vals: vec![OwnedVal::Int(i * 10), OwnedVal::Int(pk)],
+                });
+            }
+            pack_tree(
+                &mut img,
+                4096,
+                root18,
+                PayloadKind::Index,
+                &rows,
+                &Vec::new(),
+                &vec![0, 1],
+            )?;
+            fs::write("/isp_trim_budget_18_dup.db", &img)?;
+            let p = Pager::open("/isp_trim_budget_18_dup.db")?;
+            let mut p_scope = Scoped::new(p, Pager::close);
+            let p = &mut *p_scope;
+            let s = load_schema(p)?;
+            let Some(ti) = s.table_index("tb") else {
+                return Err(Error::Corrupt.into());
+            };
+            let t = table_ref_of(&s.tables[ti as usize]);
+            let mut out = Output {
+                buf: Bytes::new(),
+                destination: Destination::Discard,
+                cells: Vec::new(),
+                returning: spool_new(),
+                scratch: String::new(),
+                spill: None,
+                spilled: 0,
+                sent: 0,
+                sealed: 0,
+                last_size: 0,
+                repeats: Vec::new(),
+            };
+            let mut q = parse_read(sql.as_bytes(), &[], None)?;
+            bind_query(&mut q, t)?;
+            let Some(plan) = choose_index(&s, &q, t)? else {
+                return Err(Error::Corrupt.into());
+            };
+            let mut acc = accumulator(&q, false);
+            acc.results.retained = seed18;
+            assert!(matches!(
+                scan_secondary(p, &q, t, &s, plan, &mut acc, &mut out),
+                Err(Error::Corrupt)
+            ));
+            assert!(acc.results.retained == seed18 && acc.results.rows.is_empty());
+        }
+        Ok(())
+    }
+}
+
+#[test]
 fn unfiltered_order_by_on_an_indexed_column_with_limit_uses_a_trimmed_index_scan() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/isp_order_only.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);

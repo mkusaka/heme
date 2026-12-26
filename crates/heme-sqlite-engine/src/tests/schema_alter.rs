@@ -5,6 +5,7 @@ fn add_column_keeps_old_records_short_applies_affinity_and_invalidates_prepared_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY,a INT); INSERT INTO t VALUES(4,2),(8,5)",
         )?;
@@ -120,6 +121,7 @@ fn add_column_empty_exceptions_and_existing_row_validation_never_commit_partial_
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -171,6 +173,7 @@ fn t_3_55_alter_check_and_column_nullability_rebind_rules_and_validate_pending_r
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -240,6 +243,7 @@ fn drop_column_preserves_rowids_implicit_indexes_and_clustered_composite_primary
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &tail in ["", " WITHOUT ROWID"].iter() {
             let _ = write_test_script(&format!(
                 "CREATE TABLE t(first TEXT,a INT,mid BLOB,b TEXT UNIQUE,last INT, PRIMARY KEY(b DESC,a)){tail}; CREATE INDEX j ON t(a,b); INSERT INTO t VALUES('hi',1,NULL,'a',3),('bye',2,x'02','b',4)"
@@ -288,6 +292,7 @@ fn drop_column_preserves_rowids_implicit_indexes_and_clustered_composite_primary
 fn drop_column_checks_the_projected_catalog_for_dependencies_even_without_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -319,6 +324,7 @@ fn drop_column_checks_the_projected_catalog_for_dependencies_even_without_rows()
 fn constraint_source_spans_skip_comments_literals_and_named_siblings() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(a,b int CONSTRAINT n NOT NULL ON CONFLICT ABORT  default 1, /*same*/ CONSTRAINT k CHECK(a!='k'))",
         )?;
@@ -344,6 +350,7 @@ fn alter_literal_defaults_distinguish_bare_names_strings_null_and_clock_expressi
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(a);INSERT INTO t VALUES(2);ALTER TABLE t ADD z TEXT DEFAULT word;ALTER TABLE t ADD q TEXT DEFAULT 'NULL';ALTER TABLE t ADD b INTEGER DEFAULT TRUE;INSERT INTO t(a) VALUES(3)",
         )?;
@@ -387,6 +394,7 @@ fn drop_column_validates_trigger_guards_and_bodies_and_rename_fails_closed_with_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db-trig-drop", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -493,6 +501,7 @@ fn drop_column_validates_trigger_guards_and_bodies_and_rename_fails_closed_with_
 fn execute_delta_rejects_empty_edits_with_non_metadata_rewrite() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-empty-delta", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -542,6 +551,7 @@ fn execute_delta_rejects_empty_edits_with_non_metadata_rewrite() -> TestResult {
 fn drop_not_null_and_set_not_null_remove_all_duplicate_not_null_rules() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(a INT NOT NULL NOT NULL NOT NULL);CREATE TABLE s(a INT NOT NULL NOT NULL, b INT NOT NULL);CREATE TABLE u(a INT NOT NULL   /* dup */ NOT NULL DEFAULT 7, b INT);CREATE TABLE v(a INT CONSTRAINT n1 NOT NULL ON CONFLICT ABORT DEFAULT 3 NOT NULL);CREATE TABLE w(a INT NOT NULL NOT NULL)",
         )?;
@@ -606,6 +616,7 @@ fn alter_table_add_column_with_expression_defaults_matches_sqlite_empty_table_ru
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-alter-expr-dflt", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

@@ -4,6 +4,7 @@ use super::*;
 fn fts5_combine_direct_inserts_until_reads_and_transaction_boundaries() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let path = "/fts_batch.db";
         {
             let db = Database::open_writer(path, "/")?;
@@ -89,6 +90,7 @@ fn fts5_combine_direct_inserts_until_reads_and_transaction_boundaries() -> TestR
 fn fts5_inserts_stay_visible_while_a_shadow_reader_is_parked() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -124,6 +126,7 @@ fn fts5_inserts_stay_visible_while_a_shadow_reader_is_parked() -> TestResult {
 fn fts5_switching_tables_and_reading_from_a_write_preserve_posting_order() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -171,6 +174,7 @@ pub fn fts_batch_large_doc() -> String {
 fn fts5_statement_abort_after_a_batch_spill_retains_prior_inserts_only() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -217,6 +221,7 @@ fn fts5_statement_abort_after_a_batch_spill_retains_prior_inserts_only() -> Test
 fn fts5_failed_table_switch_and_compile_error_preserve_tokenless_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -307,6 +312,7 @@ fn fts5_multiple_spills_preserve_positions_and_weighted_bm25_after_reopen() -> T
 fn fts5_external_content_update_and_delete_triggers_see_pending_inserts() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

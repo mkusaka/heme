@@ -1,9 +1,205 @@
 use super::*;
 
 #[test]
+fn prepared_values_binds_once_across_tuples_expressions_and_returning() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec(
+            "CREATE TABLE t(id INTEGER PRIMARY KEY, v INT UNIQUE CHECK(v>0), tag TEXT, b BLOB)",
+        )?;
+        let mut st = db.prepare("INSERT INTO t VALUES(?2,?3,?,?5),(?2+1,?3*2,'?1',x'') RETURNING id,v,tag,b,?1 AS tail,?+1;")?;
+        let run = 'try_1: {
+            assert_eq!(st.parameter_count(), 6);
+            assert!(
+                st.column_count() == 6
+                    && mu_bytes(
+                        match st.column_name(4) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_1 Err(e),
+                        },
+                        b"tail"
+                    )
+            );
+            assert_eq!(
+                match connection_int(db, "SELECT count(*) FROM t") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                },
+                0
+            );
+            match st.bind(2, &OwnedVal::Int(1)) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.bind(3, &OwnedVal::Int(10)) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.bind(4, &OwnedVal::Text(vec![65, 0, 66])) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.bind(5, &OwnedVal::Blob(vec![0, 255])) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.bind(6, &OwnedVal::Real(0.5)) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) == StepResult::Row
+            );
+            assert!(
+                (match test_integer(&st, 0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) == 1
+                    && (match test_integer(&st, 1) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    }) == 10
+            );
+            assert!(
+                text_is(
+                    match st.column(2) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    },
+                    b"A\0B"
+                ) && blob_is(
+                    match st.column(3) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    },
+                    &[0, 255]
+                )
+            );
+            assert!(
+                null_cell(match st.column(4) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) && (match real_bits(match st.column(5) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) == 1.5f64.to_bits()
+            );
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) == StepResult::Row
+            );
+            assert!(
+                (match test_integer(&st, 0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) == 2
+                    && (match test_integer(&st, 1) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    }) == 20
+            );
+            assert!(
+                text_is(
+                    match st.column(2) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    },
+                    b"?1"
+                ) && blob_is(
+                    match st.column(3) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    },
+                    b""
+                )
+            );
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) == StepResult::Done
+                    && (match st.step(db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    }) == StepResult::Done
+            );
+            match st.reset(db) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.bind(1, &OwnedVal::Blob(Vec::new())) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.bind(2, &OwnedVal::Int(3)) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.bind(3, &OwnedVal::Text(vec![51, 48])) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }) == StepResult::Row
+                    && (match test_integer(&st, 1) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    }) == 30
+            );
+            assert!(blob_is(
+                match st.column(4) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                },
+                b""
+            ));
+            match st.reset(db) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match st.reset(db) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            assert_eq!(
+                match connection_int(db, "SELECT sum(v) FROM t") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                },
+                120
+            );
+            assert_eq!(db.session.pager.observed.compiles, 1);
+            Ok(())
+        };
+        checked_finish(st, db)?;
+        if let Err(e) = run {
+            return Err(e.into());
+        }
+        assert_eq!(connection_int(db, "SELECT count(*) FROM t")?, 4);
+        Ok(())
+    }
+}
+
+#[test]
 fn prepared_update_and_delete_re_evaluate_comparisons_and_see_savepoint_rollback() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -163,6 +359,7 @@ fn prepared_abort_returns_no_prefix_preserves_the_parent_and_reports_the_failure
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -210,6 +407,7 @@ fn prepared_ddl_decodes_without_effects_index_rebuild_and_schema_rollback_invali
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -382,6 +580,7 @@ fn prepared_insert_select_freezes_the_original_rows_and_resolves_nested_slots_on
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -520,6 +719,65 @@ pub fn exercise_drain(db: &mut Database, st: &mut Statement, exit: DrainExit) ->
     Ok(())
 }
 
+#[test]
+fn prepared_spilled_returning_completes_257_updates_once_on_done_reset_and_finish() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let _ = write_test_script(&edit_seed(257))?;
+        let mut plus = 0i64;
+        for &exit in [
+            DrainExit::All,
+            DrainExit::Reset,
+            DrainExit::Finish,
+            DrainExit::Commit,
+            DrainExit::Undo,
+        ]
+        .iter()
+        {
+            let db = Database::open_writer("/db", "")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let explicit = exit == DrainExit::Commit || exit == DrainExit::Undo;
+            if explicit {
+                let _ = db.exec("BEGIN")?;
+            }
+            let mut st = db.prepare("UPDATE t SET k=k+?1 RETURNING id,k-?3,?2")?;
+            let run = 'try_7: {
+                match st.bind(3, &OwnedVal::Int(plus)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_7 Err(e),
+                };
+                match exercise_drain(db, &mut st, exit) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_7 Err(e),
+                }
+                Ok(())
+            };
+            checked_finish(st, db)?;
+            if let Err(e) = run {
+                return Err(e.into());
+            }
+            assert!(db.session.pager.work.spool_top == 0 && db.session.draining.is_empty());
+            assert!(in_transaction(&db.session.pager) == explicit);
+            if exit == DrainExit::Commit {
+                let _ = db.exec("COMMIT")?;
+            }
+            if exit == DrainExit::Undo {
+                let _ = db.exec("ROLLBACK")?;
+            } else {
+                plus += 1;
+            }
+            assert_eq!(
+                db.session.pager.observed.successors,
+                (if exit == DrainExit::Undo { 0 } else { 1 })
+            );
+            assert_eq!(connection_int(db, "SELECT sum(k-id) FROM t")?, 257 * plus);
+        }
+        Ok(())
+    }
+}
+
 pub fn abandon_write() -> Result<Statement, Error> {
     let db = Database::open_writer("/db", "")?;
     let mut db_scope = Scoped::new(db, Database::close);
@@ -537,6 +795,7 @@ pub fn abandon_write() -> Result<Statement, Error> {
 fn prepared_close_without_finalizing_abandons_every_pending_row() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(257))?;
         let orphan = abandon_write()?;
         release_orphan(orphan)?;
@@ -545,6 +804,45 @@ fn prepared_close_without_finalizing_abandons_every_pending_row() -> TestResult 
         let db = &mut *db_scope;
         assert_eq!(connection_int(db, "SELECT sum(k-id) FROM t")?, 0);
         Ok(())
+    }
+}
+
+#[test]
+fn prepared_finalize_reports_a_late_publish_error_leaves_the_connection_close_only() -> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ =
+                db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(k INT); INSERT INTO t VALUES(1)")?;
+            let mut st = db.prepare("UPDATE t SET k=k+1 RETURNING k")?;
+            let row = st.step(db);
+            {
+                let got = service(&DISK).faults(SimFsFaults {
+                    eio_at: 1,
+                    space: 0,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+            let closed = checked_finish(st, db);
+            assert!(matches!(row, Ok(StepResult::Row)) && matches!(closed, Err(Error::Io)));
+            assert!(matches!(db.session.pager.phase, Phase::Poisoned));
+            assert!(matches!(db.exec("ROLLBACK"), Err(Error::Io)));
+            assert!(matches!(prepare_error(db, "SELECT 1"), Some(Error::Io)));
+            Ok(())
+        }
     }
 }
 
@@ -607,6 +905,7 @@ pub fn prepared_cycle(db: &mut Database, start: &mut Statement) -> Result<(), Er
 fn prepared_point_commits_transfer_admission_through_checkpoint_no_op_and_rebind() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(32))?;
         for &n in [0i64, 4].iter() {
             let db = Database::open_writer("/db", "")?;
@@ -634,6 +933,7 @@ fn prepared_writes_cannot_escalate_a_reader_and_a_wal_writer_edits_its_pinned_fi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(3))?;
         {
             let db = Database::open("/db")?;
@@ -711,6 +1011,7 @@ fn prepared_late_check_failure_drops_spilled_rows_and_only_its_private_statement
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(257))?;
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);

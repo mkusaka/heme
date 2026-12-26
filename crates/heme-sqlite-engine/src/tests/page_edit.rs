@@ -15,6 +15,7 @@ pub fn edit_seed(rows: u64) -> String {
 fn local_edits_deleting_a_promoted_key_replaces_its_divider_in_a_multilevel_index() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(3600))?;
         let before = fs::read("/db")?;
         let root = &(&before)[1024..1536];
@@ -65,6 +66,7 @@ fn local_edits_repeated_keys_ignored_changes_and_delete_reinsert_coalesce_across
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(500))?;
         let script = "BEGIN; UPDATE t SET k=72 WHERE id=17; UPDATE OR IGNORE t SET k=99,v='bad' WHERE id=17; INSERT INTO t VALUES(990,88,'x'); UPDATE t SET k=89 WHERE id=990; DELETE FROM t WHERE id=990; SAVEPOINT a; UPDATE t SET k=102 WHERE id=17; DROP INDEX asc_k; ROLLBACK TO a; SELECT id FROM t INDEXED BY asc_k WHERE k=72; RELEASE a; UPDATE t SET k=17 WHERE id=17; DELETE FROM t WHERE id=20; INSERT INTO t VALUES(20,20,'again'); COMMIT";
         assert_eq!(&*write_test_script(script)?, "17\n72\n");
@@ -93,6 +95,7 @@ fn local_edits_a_growing_leaf_can_split_under_a_stable_root_and_keep_unrelated_p
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(1200))?;
         let before = fs::read("/db")?;
         let mut growth = "abcdefghijklmnopqrstuvwxyz".to_string();
@@ -127,6 +130,7 @@ fn local_edits_a_bad_index_child_refuses_publication_instead_of_retrying_as_a_re
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(600))?;
         let mut main = fs::read("/db")?;
         put_be32(&mut main, 1024 + 8, 2);
@@ -155,6 +159,7 @@ fn local_edits_sparse_rows_stay_ordered_through_a_miss_an_ignored_earlier_row_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(600))?;
         let first = "BEGIN; UPDATE t SET v='done' WHERE id=550; UPDATE OR IGNORE t SET v='bad' WHERE id=1; COMMIT";
         assert_eq!(&*write_test_script(first)?, "");
@@ -186,6 +191,7 @@ fn local_edits_falling_back_for_overflow_or_unique_keys_keeps_earlier_changes_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(420))?;
         let mut large = "1234567890".to_string();
         for _ in 0..7u64 {
@@ -215,6 +221,7 @@ fn local_edits_a_drained_table_leaf_goes_to_the_freelist_and_a_later_split_can_r
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut sql = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT); INSERT INTO t VALUES(1,'seed')".to_string();
         for i in 2..1201u64 {
             sql.push_str(&format!(",({i},'seed')"));
@@ -257,6 +264,7 @@ fn local_edits_a_full_root_splits_under_both_table_and_index_without_changing_ro
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(10))?;
         let mut more = "INSERT INTO t VALUES(-1,-1,'neg')".to_string();
         for i in 11..21u64 {
@@ -297,6 +305,7 @@ fn local_edits_a_full_root_splits_under_both_table_and_index_without_changing_ro
 fn bulk_packing_a_cached_integer_probe_cannot_drop_nulls_or_reverse_ties() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut sql = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER); CREATE INDEX a ON t(k); CREATE INDEX d ON t(k DESC); INSERT INTO t VALUES(1,NULL,0)".to_string();
         for i in 2..251u64 {
             sql.push_str(&format!(",({i},{},0)", i % 2));
@@ -323,6 +332,7 @@ fn bulk_packing_a_cached_integer_probe_cannot_drop_nulls_or_reverse_ties() -> Te
 fn a_pending_split_can_be_changed_again_rolled_back_and_followed_by_a_fresh_commit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(700))?;
         let initial = fs::read("/db")?;
         let mut sql = "BEGIN; INSERT INTO t VALUES(701,0,'after')".to_string();
@@ -350,6 +360,7 @@ fn a_pending_split_can_be_changed_again_rolled_back_and_followed_by_a_fresh_comm
 fn a_late_repack_restores_the_other_tree_s_staged_edits_before_applying_them_once() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(400))?;
         let _ = write_test_script(
             "CREATE TABLE u(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO u VALUES(1,'a'); PRAGMA wal_checkpoint(TRUNCATE)",
@@ -377,6 +388,7 @@ fn a_late_repack_restores_the_other_tree_s_staged_edits_before_applying_them_onc
 fn adjacent_changes_respect_signed_keys_predicates_returning_and_a_new_schema() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,v INT); INSERT INTO t VALUES(-9223372036854775808,0),(-5,0),(0,0),(6,0),(9223372036854775807,0); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -412,6 +424,7 @@ fn adjacent_changes_respect_signed_keys_predicates_returning_and_a_new_schema() 
 fn local_commits_reuse_verified_leaves_only_in_the_writer_that_checked_them() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(1200))?;
         let mut script = String::new();
         for i in 1..11u64 {
@@ -439,6 +452,7 @@ fn slotted_index_edits_fragmented_freeblocks_too_small_for_a_wide_insert_compact
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 50 rows * (2 B ptr + 7 B cell) = 450 B + 8 B header = 458 B (54 B left on 512 B page).
         // Deleting 5 non-adjacent rows frees 35 B across five 7 B freeblocks (total free = 89 B),
         // while middle gap stays 54 B. Inserting four 16 B 64-bit pairs needs 64 B + 8 B ptrs = 72 B
@@ -478,6 +492,7 @@ fn sparse_ordering_narrow_and_full_width_integer_runs_agree_after_cancellation_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(2400))?;
         let filter = "SELECT count(*),sum(id) FROM t INDEXED BY asc_k WHERE k=-7; SELECT id FROM t INDEXED BY desc_k WHERE k=-7 LIMIT 3";
         for &wide in [false, true].iter() {

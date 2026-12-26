@@ -7,6 +7,7 @@ fn sparse_batches_appended_and_updated_keys_participate_in_later_deletes_includi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(800))?;
         let first = "BEGIN; INSERT INTO t VALUES(1002,44,'temp'),(1001,45,'keep'); UPDATE t SET k=44 WHERE id=2; UPDATE t SET k=111 WHERE id=80; DELETE FROM t WHERE k=44 RETURNING id; DELETE FROM t WHERE k=80 RETURNING id; SELECT count(*),sum(id) FROM t WHERE k BETWEEN 44 AND 45; COMMIT";
         let next = "BEGIN; DELETE FROM t WHERE k=45 RETURNING id; DELETE FROM t WHERE k=111 RETURNING id; SELECT count(*) FROM t; COMMIT";
@@ -30,6 +31,7 @@ fn sparse_batches_pending_reads_share_a_page_image_only_until_a_new_edit_or_a_re
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(900))?;
         let sql = "BEGIN; INSERT INTO t(k,v) VALUES(4,'one'),(5,'two') RETURNING id; DELETE FROM t WHERE k=6; SELECT id FROM t INDEXED BY asc_k WHERE k=4; SELECT count(*) FROM t; UPDATE t SET k=5 WHERE id=901; SELECT id FROM t INDEXED BY asc_k WHERE k=4; SAVEPOINT x; DELETE FROM t WHERE k=5; ROLLBACK TO x; COMMIT";
         assert_eq!(&*write_test_script(sql)?, "901\n902\n4\n901\n901\n4\n");
@@ -48,6 +50,7 @@ fn sparse_batches_mid_statement_promotion_admits_middle_keys_once_and_catches_a_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(300))?;
         let sql = "BEGIN; INSERT INTO t VALUES(310,9,'a'),(-2,10,'b'),(301,11,'c') RETURNING id; INSERT INTO t(k,v) VALUES(19,'d') RETURNING id; COMMIT";
         assert_eq!(&*write_test_script(sql)?, "310\n-2\n301\n311\n");
@@ -75,6 +78,7 @@ fn sparse_batches_a_tombstone_on_an_inserted_key_survives_promotion_and_reinsert
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(50))?;
         let sql = "BEGIN; INSERT INTO t VALUES(60,66,'temp'); DELETE FROM t WHERE k=66; DELETE FROM t WHERE id=2; UPDATE t SET v='absent' WHERE id=2; INSERT INTO t VALUES(2,3,'back'); INSERT INTO t SELECT 70,70,v FROM t WHERE id=2; COMMIT";
         assert_eq!(&*write_test_script(sql)?, "");
@@ -92,6 +96,7 @@ fn sparse_batches_a_tombstone_on_an_inserted_key_survives_promotion_and_reinsert
 fn sparse_batches_a_large_append_or_a_noninteger_key_takes_the_full_evaluator() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(1200))?;
         let sql = "BEGIN; INSERT INTO t VALUES(1300,'abc','text'); DELETE FROM t WHERE k=5; UPDATE t SET v='bulk' WHERE id>30; COMMIT";
         assert_eq!(&*write_test_script(sql)?, "");
@@ -122,6 +127,7 @@ fn sparse_batches_a_missing_secondary_entry_cannot_silently_hide_a_matching_prim
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(10))?;
         let mut original = fs::read("/db")?;
         let mut incomplete: Vec<WriteRow> = Vec::new();
@@ -166,6 +172,7 @@ fn sparse_batches_a_missing_secondary_entry_cannot_silently_hide_a_matching_prim
 fn sparse_batches_an_indexed_default_missing_from_short_records_is_still_visible() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER DEFAULT 7); CREATE INDEX ix ON t(k); INSERT INTO t(id) VALUES(1),(2),(3); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -203,6 +210,7 @@ fn sparse_batches_a_broad_integer_match_promotes_before_deleting_pending_and_com
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE h(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX hk ON h(k); INSERT INTO h VALUES(1,8)".to_string();
         for i in 2..500u64 {
             seed.push_str(&format!(",({i},8)"));
@@ -228,6 +236,7 @@ fn lookahead_does_not_decide_an_indexed_predicate_or_move_a_late_failure_before_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT); CREATE INDEX ix ON t(k); INSERT INTO t VALUES(1,-2,'alpha'),(2,65534,'bravo'),(3,-2,'gamma'),(4,2,'delta'),(5,3,'theta'),(6,3,'omega'),(7,4,'sigma'),(8,NULL,'ivory'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -246,6 +255,7 @@ fn lookahead_does_not_decide_an_indexed_predicate_or_move_a_late_failure_before_
 fn record_layout_reuse_checks_the_exact_serial_bytes_size_and_every_row_s_key() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, x TEXT, v TEXT); CREATE INDEX ix ON t(k); INSERT INTO t VALUES(1,42,'abcd','efgh'),(2,43,'ijkl','mnop'),(3,44,'qrst','uvwx'),(4,45,'xyz','12345'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -288,6 +298,7 @@ fn lean_tombstones_returning_order_repeated_deletes_tombstoned_updates_and_promo
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT); CREATE INDEX asc_k ON t(k); CREATE INDEX desc_k ON t(k DESC); INSERT INTO t VALUES(1,1,'s1')".to_string();
         for i in 2..41u64 {
             let k = i % 10;
@@ -324,6 +335,7 @@ fn lean_tombstones_short_record_defaults_and_nullable_secondary_indexes_repack_c
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER DEFAULT 7, s TEXT DEFAULT 'old'); CREATE INDEX ix ON t(k); INSERT INTO t(id) VALUES(1),(2),(3); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -377,6 +389,7 @@ fn bound_mutations_assignments_run_again_for_each_typed_comparison_and_changed_s
 {
     {
         let _fs = MemRoot::new();
+
         let setup = "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,n INT CHECK(n<100)); INSERT INTO t VALUES(-9223372036854775808,0),(-2,0),(1,0),(2,0),(3,0),(9223372036854775807,0); PRAGMA wal_checkpoint(TRUNCATE)";
         let _ = write_test_script(setup)?;
         let inc = "UPDATE t SET n=n+1 WHERE id=";
@@ -404,6 +417,7 @@ fn bound_mutations_schema_undo_a_later_syntax_error_and_constraint_failure_keep_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,n INT CHECK(n<10)); INSERT INTO t VALUES(1,0),(2,7); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;

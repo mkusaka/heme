@@ -770,6 +770,7 @@ fn a_virtual_genesis_materializes_only_through_a_persistent_seal_and_never_by_ge
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let p = opening_pager("/new", Access::Exclusive, "/")?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
@@ -1000,6 +1001,27 @@ pub fn lp_pages(size: u64, n: u64) -> Result<Vec<u8>, Error> {
     Ok(b)
 }
 
+/// Trace lines from index from, keeping only events on the named paths.
+pub fn lp_events(from: u64, names: &[String]) -> Result<Vec<String>, Error> {
+    let all = trace_lines()?;
+    let mut out: Vec<String> = Vec::new();
+    for i in from..all.len() as u64 {
+        let line = &all[i as usize];
+        for name in names.iter() {
+            if *line == format!("sync {name}")
+                || *line == format!("remove {name}")
+                || line.starts_with(&format!("write {name} "))
+                || line.starts_with(&format!("trunc {name} "))
+                || line.starts_with("EIO ")
+            {
+                out.push(line.to_string());
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn lp_count(lines: &[String], want: &str) -> u64 {
     let mut n = 0u64;
     for line in lines.iter() {
@@ -1040,10 +1062,64 @@ pub fn lp_last(lines: &[String], pat: &str) -> u64 {
 }
 
 #[test]
+fn trace_disk_logs_durable_effects_by_opened_path_and_counts_faults_from_the_request() -> TestResult
+{
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let fd = fs::open("/f", OpenHow::CreateNew)?;
+            let _fd_guard = Scoped::new(fd, close_quiet);
+            write_exact(fd, 0, b"abc")?;
+            fs::sync(fd, SyncMode::Stable)?;
+            {
+                let got = service(&DISK).faults(SimFsFaults {
+                    eio_at: 2,
+                    space: 0,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+            write_exact(fd, 3, b"d")?;
+            assert!(
+                (match 'try_20: {
+                    match fs::sync(fd, SyncMode::Stable) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_20 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(e) => matches!(e.kind, IoKind::Other(_)),
+                })
+            );
+            sync_parent("/f")?;
+            let lines = trace_lines()?;
+            assert!(lines.len() == 5 && lines[0] == "write /f 0 3" && lines[1] == "sync /f");
+            assert!(
+                lines[2] == "write /f 3 1" && lines[3] == "EIO sync /f" && lines[4] == "sync /"
+            );
+            let only = lp_events(0, &["/f".to_string()])?;
+            assert!(only.len() == 4 && lp_count(&only, "sync /f") == 1);
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn a_header_only_change_on_a_virtual_database_materializes_page_1_and_publishes_a_one_page_file()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut p = acquire("/new", Access::Exclusive, "/")?;
         let published = 'try_21: {
             match begin(&mut p, Transaction::Auto) {

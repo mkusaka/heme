@@ -38,6 +38,7 @@ pub fn pragma_bool_read_i64(db: &mut Database, sql: &str) -> Result<i64, Error> 
 fn pragma_boolean_values_match_sqlite3getboolean_32_bit_rules_sqlite_3_55_0() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/pragma_bool.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

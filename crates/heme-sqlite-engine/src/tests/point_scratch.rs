@@ -4,6 +4,7 @@ use super::*;
 fn rebinding_across_overflow_and_misses_preserves_projected_bytes_and_collation() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         let sql = "SELECT b COLLATE NOCASE AS label, a+1 AS n FROM t WHERE a=?1";
         let saved = {
@@ -33,6 +34,7 @@ fn rebinding_across_overflow_and_misses_preserves_projected_bytes_and_collation(
 fn rebound_rowid_misses_still_finalize_aggregates_and_apply_offsets() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         let db = Database::open("/p")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -56,6 +58,7 @@ fn rebound_rowid_misses_still_finalize_aggregates_and_apply_offsets() -> TestRes
 fn a_warmed_typed_point_lookup_refuses_a_newly_published_shared_index() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(a INTEGER PRIMARY KEY,c TEXT); INSERT INTO t VALUES(1,'one'),(2,'two'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -97,6 +100,7 @@ fn a_warmed_typed_point_lookup_refuses_a_newly_published_shared_index() -> TestR
 fn rebound_projections_cross_leaf_boundaries_and_own_values_and_long_labels() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut seed = "PRAGMA page_size=512; CREATE TABLE s(k INTEGER PRIMARY KEY, v REAL, b BLOB); INSERT INTO s VALUES(-64,-64,x'00ff')".to_string();
         for i in 1..129u64 {
             let k = i as i64 - 64;
@@ -141,6 +145,7 @@ fn rebound_projections_cross_leaf_boundaries_and_own_values_and_long_labels() ->
 fn cached_lookup_obeys_branch_bounds_and_discards_a_leaf_on_failed_descent() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // The original leaf contains key 9, but the divider routes it to a
         // corrupt sibling. The bounds come from the tree, not the leaf's keys.
         let mut bytes = fixture(&FIXTURE_BASIC);
@@ -187,6 +192,7 @@ fn cached_lookup_obeys_branch_bounds_and_discards_a_leaf_on_failed_descent() -> 
 fn an_expression_error_after_copying_a_projected_value_leaves_the_cursor_reusable() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
         let db = Database::open("/p")?;
         let mut db_scope = Scoped::new(db, Database::close);

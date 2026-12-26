@@ -19,6 +19,7 @@ fn borrowed_seek_rejects_overlapping_pointers_nonmonotone_keys_and_cyclic_freebl
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for damage in 0u64..3 {
             let mut db = seek_image()?;
             if damage == 0 {
@@ -121,6 +122,7 @@ fn borrowed_seek_rejects_interior_child_page_1_on_right_first_cell_and_interpola
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Page 2 = interior table page with 3 separators (keys 10, 20, 30), all children = 1 (corrupt!).
         let mut db = numbered_pages(8)?;
         // Header: kind 0x05, free 0, count 3, cell_start 496 (0x01f0), frag 0, right_child 1, ptrs 496, 501, 506
@@ -177,6 +179,7 @@ fn borrowed_leaf_expires_on_eviction_and_slot_reuse_even_when_the_same_row_comes
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &seek_image()?)?;
         let p = test_pager("/db", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -224,6 +227,7 @@ fn patch_page_retires_the_layout_and_borrowed_record_before_a_private_page_is_re
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &seek_image()?)?;
         let p = test_pager("/db", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -272,6 +276,7 @@ fn sparse_rowids_include_both_i64_endpoints_and_overflow_hands_the_owned_leaf_to
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &test_bytes(&FIXTURE_BASIC))?;
         let p = test_pager("/db", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -328,6 +333,7 @@ fn a_cached_main_leaf_cannot_hide_a_poisoned_pager_or_consume_a_wrapping_request
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &seek_image()?)?;
         let p = test_pager("/db", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -368,6 +374,7 @@ fn a_committed_leaf_keeps_its_proof_across_eviction_while_a_new_main_generation_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &seek_image()?)?;
         let p = test_pager("/db", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -467,6 +474,7 @@ pub fn ix_exec_param(db: &mut Database, sql: &str, params: &[OwnedVal]) -> Resul
 fn index_without_rowid_clustered_seek_composite_pk_hints_overflow_and_tiny_pool() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut big = "z".to_string();
         for _ in 0..600u64 {
             big.push_str("x");
@@ -685,6 +693,7 @@ fn index_composite_narrowing_covers_asc_desc_nulls_scoring_5_columns_and_bound_p
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/comp_idx.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -931,6 +940,7 @@ fn index_like_prefix_narrowing_covers_ascii_1_127_utf_8_blobs_desc_concat_bounds
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/like_idx.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1193,6 +1203,7 @@ fn index_between_with_parenthesized_scalar_concat_collate_null_and_row_value_bou
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/btw_paren.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1400,6 +1411,7 @@ fn index_between_concat_enforces_shared_per_row_scratch_budget_and_clause_bounda
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/btw_budget.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1799,6 +1811,7 @@ fn scalar_fast_like_match_matches_sqlite_semantics_on_simd_boundaries_nul_utf_8_
     assert!(like_match(&[0xc2, 0x61], b"%a%", b"")?);
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/like_nul.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1818,6 +1831,7 @@ fn scalar_fast_like_match_matches_sqlite_semantics_on_simd_boundaries_nul_utf_8_
 fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/like_bounds.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2228,6 +2242,7 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
 fn index_exhausted_limit_cursor_returns_done_after_same_connection_index_mutation() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/limit_mut.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2377,6 +2392,7 @@ fn index_exhausted_limit_cursor_returns_done_after_same_connection_index_mutatio
 fn schema_formats_1_3_normalize_without_rowid_and_secondary_index_directions() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Build physically ascending [1, 2, 3] trees, then rewrite "ASC " -> "DESC"
         // in sqlite_schema (same byte width) and set header schema_format to 1..3.
         {
@@ -2512,6 +2528,7 @@ fn schema_formats_1_3_normalize_without_rowid_and_secondary_index_directions() -
 fn index_cursor_budget_resets_across_same_extent_page_reuse() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/wr_reuse.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2638,6 +2655,7 @@ fn clustered_prefix_assembly_separates_comparison_demand_from_resume_key_and_lik
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/wr_ovf.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3474,6 +3492,7 @@ fn index_cursor_park_and_reopen_recycle_owned_buffer_and_preserve_like_phase_par
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/cur_park.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3726,6 +3745,7 @@ fn index_fast_seek_without_rowid_text_lengths_0_64_high_bit_utf_8_nul_prefix_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/idx_fast_wr_txt.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -4116,6 +4136,7 @@ fn index_fast_seek_int_numeric_boundaries_cross_class_keys_null_unique_nocase_rt
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let p = "/idx_fast_num.db";
         {
             let db = Database::open_writer(p, "")?;
@@ -4378,6 +4399,7 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let p = "/idx_fast_comp.db";
         {
             let db = Database::open_writer(p, "")?;
@@ -4703,6 +4725,7 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
 fn index_fast_seek_unique_mutation_rewind_preserves_replacement_row() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let p = "/idx_fast_mut_rewind.db";
         let db = Database::open_writer(p, "")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -5120,6 +5143,7 @@ fn index_fast_seek_unique_mutation_rewind_preserves_replacement_row() -> TestRes
 fn index_fast_seek_text_collate_rtrim_with_int_bounds_preserves_collation() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/idx_fast_rtrim_int.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -5470,6 +5494,7 @@ pub fn ix_step_int_reseek(
 fn index_fast_seek_mutation_re_seek_preserves_numeric_affinity_text_keys() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Case A: [13, 14, 15, '12', '12.0'] (previously dropped '12.0' via early_miss).
         let ins_a = "INSERT INTO t VALUES(3, 13), (4, 14), (5, 15);";
         let a_base = ix_step_int_reseek("/reseek_a_0.db", 0, ins_a, false)?;
@@ -5529,6 +5554,7 @@ fn index_fast_seek_mutation_re_seek_preserves_numeric_affinity_text_keys() -> Te
 fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut tgt: Vec<OwnedVal> = Vec::new();
         // 1. BINARY TEXT UNIQUE leaf: ('a', rowid 1), ('b', invalid TEXT rowid 0x0d).
         ix_write_leaf2(
@@ -6086,6 +6112,7 @@ pub fn ix_check_param_reuse(
 fn index_fast_seek_unforced_parameterized_queries_and_rebuild_seek_plan_columns() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/idx_fast_param_unforced.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

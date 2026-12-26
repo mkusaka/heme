@@ -40,6 +40,7 @@ fn wal_index_slot_zero_reads_only_main_and_excludes_checkpoints_even_with_frames
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(x); INSERT INTO t VALUES(5); PRAGMA journal_mode=WAL; UPDATE t SET x=6",
         )?;
@@ -70,6 +71,7 @@ fn wal_index_the_advertised_last_commit_must_validate_failed_open_releases_every
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(9)",
         )?;
@@ -102,6 +104,7 @@ fn wal_index_a_shared_main_owner_without_a_visible_index_cannot_authorize_an_off
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(9)",
         )?;
@@ -134,6 +137,7 @@ fn wal_index_a_shared_main_owner_without_a_visible_index_cannot_authorize_an_off
 fn wal_index_a_damaged_backfill_count_cannot_skip_an_update_still_absent_from_main() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(x); INSERT INTO t VALUES(41); PRAGMA journal_mode=WAL; UPDATE t SET x=42",
         )?;
@@ -180,6 +184,7 @@ fn wal_index_the_first_reader_rebuilds_the_sqlite_index_pins_its_end_and_retires
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(9); UPDATE t SET x=10",
         )?;
@@ -238,6 +243,7 @@ fn wal_index_the_first_reader_rebuilds_the_sqlite_index_pins_its_end_and_retires
 fn wal_index_the_shared_map_and_the_single_checked_pass_agree_on_every_page() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut sql =
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)".to_string();
         let pad = "abcdefghij".repeat(90);
@@ -315,6 +321,7 @@ fn wal_index_the_shared_map_and_the_single_checked_pass_agree_on_every_page() ->
 fn wal_index_an_uncommitted_overwrite_never_hides_the_committed_frame_beneath_it() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/u", &h_fixture(&FIXTURE_WAL_DB))?;
         let mut w = h_wal_header(4096, 7, 9);
         let h = parse_wal_header(&w)?;
@@ -351,6 +358,7 @@ fn wal_index_a_live_index_without_page_numbers_for_its_frames_falls_back_to_the_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(x); INSERT INTO t VALUES(5); PRAGMA journal_mode=WAL; UPDATE t SET x=6",
         )?;
@@ -380,6 +388,7 @@ fn wal_index_a_live_index_without_page_numbers_for_its_frames_falls_back_to_the_
 fn wal_index_shared_hash_lookup_rejects_out_of_range_slots_above_region_capacity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // A header-only commit last, so the lookup of page 2 probes the hash.
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(9); UPDATE t SET x=10; PRAGMA user_version=1",

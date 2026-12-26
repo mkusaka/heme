@@ -806,3 +806,85 @@ fn fast_paths_1_and_0_produce_identical_state_and_counters_under_exclusive_wal()
         Ok(())
     }
 }
+
+/// Fails every sync once a truncate has succeeded, proving empty-TRUNCATE
+/// failures after the cut poison the pager.
+pub struct W8xSyncFailFs {
+    cut: Rc<RefCell<u32>>,
+}
+impl W8xSyncFailFs {
+    pub fn provide() -> Rc<Self> {
+        let cut = Rc::new(RefCell::new(0));
+        Rc::new(Self { cut })
+    }
+}
+impl FsLayer for W8xSyncFailFs {
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        fs::truncate(fd, len)?;
+        (|v: &mut u32| -> () {
+            *v = 1;
+        })(&mut *self.cut.borrow_mut());
+        Ok(())
+    }
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        let failed = (|v: &mut u32| *v != 0)(&mut *self.cut.borrow_mut());
+        if failed {
+            return Err(io_error(IoKind::Other(libc::EIO), "sync"));
+        }
+        fs::sync(fd, how)
+    }
+}
+
+#[test]
+fn exclusive_wal_failed_sync_after_empty_truncate_poisons_pager() -> TestResult {
+    if target_os() as u8 != 0 && target_os() as u8 != 1 {
+        return Ok(());
+    }
+    {
+        let tmp = TempDir::with_prefix("bsq-w8x-empty-trunc")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let path = format!("{dir}/db");
+        let db = Database::open_writer(&path, dir)?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ =
+            db.exec("PRAGMA page_size=4096; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
+        assert!(w8x_text(db, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
+        let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, v INT)")?;
+        w8x_insert_rows(db, 1, 5)?;
+        let _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
+        assert_eq!(fs::stat(&format!("{path}-wal"))?.len, 0);
+        let Base::Wal(log) = db.session.pager.snap.base else {
+            return Err(Error::Corrupt.into());
+        };
+        assert_eq!(log.committed.frames, 0);
+        let mut torn = h_wal_header(4096, 7, 9);
+        let junk: &[u8] = b"\x01\x02\x03\x04\x05\x06\x07\x08";
+        torn.extend_from_slice(junk);
+        let wfd = fs::open(&format!("{path}-wal"), OpenHow::ReadWrite)?;
+        let _wfd_guard = Scoped::new(wfd, close_quiet);
+        let _ = fs::write_at(wfd, 0, &torn)?;
+        assert!(fs::stat(&format!("{path}-wal"))?.len > WAL_HEADER_LEN);
+        let failed = {
+            let _layer_0 = provide(&FS, W8xSyncFailFs::provide());
+
+            match 'try_12: {
+                let _ = match checkpoint(&mut db.session.pager, Checkpoint::Truncate) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_12 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            }
+        };
+        assert!(failed);
+        assert!(matches!(db.session.pager.phase, Phase::Poisoned));
+        assert!(matches!(db.session.pager.wal_token, None));
+        assert_eq!(fs::stat(&format!("{path}-wal"))?.len, 0);
+        Ok(())
+    }
+}

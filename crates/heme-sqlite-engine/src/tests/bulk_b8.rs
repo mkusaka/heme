@@ -55,6 +55,11 @@ pub fn b8_stock(db: &str, sql: &str) -> Result<String, Error> {
     Ok(out.stdout)
 }
 
+/// A decimal answer line.
+pub fn b8_num(s: &str) -> Result<u64, Error> {
+    Ok(parse_u64_text(s.trim()).map_err(|_| Error::Corrupt)?)
+}
+
 /// A 3,000-byte text that always spills to overflow pages.
 pub fn b8_long() -> String {
     let mut s = String::new();
@@ -94,6 +99,94 @@ pub const B8_DIGEST: &str = "SELECT count(*), sum(id), sum(length(v)), sum(lengt
 /// The row listing stock SQLite must agree with byte for byte.
 pub const B8_ROWS: &str = "SELECT id, length(v), substr(v, 1, 12), hex(b) FROM t ORDER BY id";
 
+/// VACUUM db and prove parity, an empty freelist, a smaller or equal file,
+/// no journal, stock integrity and a working AUTOINCREMENT afterwards.
+pub fn b8_vacuum_parity(dir: &str, db: &str, stock: bool) -> Result<(), Error> {
+    let before = b8_run(dir, db, B8_DIGEST)?;
+    let pages = b8_run(dir, db, "PRAGMA page_count")?;
+    assert_eq!(
+        &*b8_run(dir, db, "VACUUM MAIN; PRAGMA freelist_count")?,
+        "0\n"
+    );
+    assert_eq!(&*b8_run(dir, db, B8_DIGEST)?, &*before);
+    let after = b8_run(dir, db, "PRAGMA page_count")?;
+    assert!(b8_num(&after)? <= b8_num(&pages)?);
+    assert!(!fs::exists(&format!("{db}-journal")).map_err(|_| Error::Io)?);
+    if stock {
+        assert_eq!(&*b8_stock(db, "PRAGMA integrity_check")?, "ok\n");
+        assert_eq!(&*b8_stock(db, B8_ROWS)?, &*b8_run(dir, db, B8_ROWS)?);
+    }
+    let seq = b8_run(dir, db, "SELECT seq FROM sqlite_sequence WHERE name='t'")?;
+    let next = b8_num(&seq)? + 1;
+    assert_eq!(
+        &*b8_run(
+            dir,
+            db,
+            "INSERT INTO t(v) VALUES('after'); SELECT max(id) FROM t"
+        )?,
+        &*format!("{next}\n")
+    );
+    if stock {
+        assert_eq!(&*b8_stock(db, "PRAGMA integrity_check")?, "ok\n");
+    };
+    Ok(())
+}
+
+#[test]
+fn b8_vacuum_main_keeps_exact_rows_across_one_page_medium_and_multi_run_tables_in_delete_and_wal()
+-> TestResult {
+    let tmp = TempDir::with_prefix("b8-vac")?;
+    let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+    let tmp = &mut *tmp_scope;
+    let dir = tmp.path();
+    let stock = b8_has_stock();
+    for &n in [4u64, 300, 2000].iter() {
+        for &wal in [false, true].iter() {
+            if wal && n != 2000 {
+                continue;
+            }
+            let mode = if wal { "w" } else { "d" };
+            let db = format!("{dir}/t{n}{mode}");
+            let pre = if wal { "PRAGMA journal_mode=WAL; " } else { "" };
+            let _ = b8_run(dir, &db, &b8_seed_sql(n, pre))?;
+            b8_vacuum_parity(dir, &db, stock)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn b8_vacuum_main_at_512_4096_and_65536_byte_pages_empties_a_real_freelist() -> TestResult {
+    let tmp = TempDir::with_prefix("b8-ps")?;
+    let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+    let tmp = &mut *tmp_scope;
+    let dir = tmp.path();
+    let stock = b8_has_stock();
+    for &ps in [512u64, 4096, 65536].iter() {
+        let db = format!("{dir}/p{ps}");
+        let mut junk = "CREATE TABLE junk(x BLOB); BEGIN;".to_string();
+        for i in 0..120u64 {
+            junk.push_str(&format!(
+                " INSERT INTO junk VALUES(zeroblob({}));",
+                2000 + i
+            ));
+        }
+        junk.push_str(" COMMIT;");
+        let _ = b8_run(
+            dir,
+            &db,
+            &b8_seed_sql(600, &format!("PRAGMA page_size={ps}; {junk} ")),
+        )?;
+        let _ = b8_run(dir, &db, "DROP TABLE junk")?;
+        let free = b8_run(dir, &db, "PRAGMA freelist_count")?;
+        assert!(b8_num(&free)? > 0);
+        assert_eq!(&*b8_run(dir, &db, "PRAGMA page_size")?, &*format!("{ps}\n"));
+        b8_vacuum_parity(dir, &db, stock)?;
+        assert_eq!(&*b8_run(dir, &db, "PRAGMA page_size")?, &*format!("{ps}\n"));
+    }
+    Ok(())
+}
+
 /// Run sql against the simulated /db.
 pub fn b8_sim(sql: &str) -> Result<String, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
@@ -111,6 +204,89 @@ pub fn b8_sim(sql: &str) -> Result<String, Error> {
     close_quiet(Fd(raw));
     let bytes = fs::read("/out").map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_default())
+}
+
+#[test]
+fn b8_vacuum_main_failing_at_any_write_or_sync_of_a_multi_run_batch_leaves_the_old_rows_after_a_crash()
+-> TestResult {
+    if target_os() as u8 == 2 {
+        return Ok(());
+    }
+    let seeded = {
+        let _fs = MemRoot::new();
+
+        let _ = b8_sim(&b8_seed_sql(1500, ""))?;
+        let digest = b8_sim(B8_DIGEST)?;
+        (fs::read("/db")?, digest)
+    };
+    let (db, digest) = seeded;
+    let mut finished = false;
+    let mut failed = 0u64;
+    // Op 1 is the seed write itself; the first possible VACUUM fault is op 2.
+    for cut in 2..400u64 {
+        if finished {
+            break;
+        }
+        {
+            let _layer_0 = provide(&DISK, SimDisk::provide());
+
+            let done = {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                fs::write("/db", &db)?;
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: cut,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let ran = b8_sim("VACUUM MAIN");
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 0,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                matches!(ran, Ok(_))
+            };
+            if !done {
+                failed += 1;
+            }
+            finished = done;
+            {
+                let got = service(&DISK).crash(cut);
+                got
+            };
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                // VACUUM never changes content: old or new image, same rows.
+                assert_eq!(&*b8_sim(B8_DIGEST)?, &*digest);
+                // The next writer retires any hot journal the cut left.
+                let _ = b8_sim("CREATE TABLE z(x); DROP TABLE z")?;
+                assert!(!fs::exists("/db-journal")?);
+                assert_eq!(&*b8_sim(B8_DIGEST)?, &*digest);
+            }
+        }
+    }
+    assert!(finished && failed > 8);
+    Ok(())
 }
 
 #[test]
@@ -554,6 +730,164 @@ fn b8b_interleaved_spools_keep_their_reserved_ranges_and_charge_their_read_windo
     Ok(())
 }
 
+#[test]
+fn b8b_truncated_spool_fails_cleanly_and_simdisk_eio_at_protects_spilled_create_index() -> TestResult
+{
+    {
+        let tmp = TempDir::with_prefix("b8b-trunc")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let image = tt_image(512, 0, &[PAGE_LEAF_TABLE, PAGE_LEAF_INDEX], 0)?;
+        let p = tt_open(dir, "db", &image, 4)?;
+        let mut p_scope = Scoped::new(p, Pager::close);
+        let p = &mut *p_scope;
+        let mut s = spool_new();
+        for i in 0..20u64 {
+            let row = b8b_bytes(i, 5000);
+            spool_row(&mut p.work, &mut s, &row)?;
+        }
+        let mut got = Bytes::new();
+        assert!(spool_next(&mut p.work, &mut s, &mut got)?);
+        s.span = Some(SpillRange {
+            start: 0,
+            len: 500_000,
+        });
+        p.work.spool_top = 500_000;
+        s.pos = 200_000;
+        assert!(matches!(
+            spool_next(&mut p.work, &mut s, &mut got),
+            Err(Error::Io)
+        ));
+        let mut cat = bk_catalog(p, &[3])?;
+        cat.trees[1].order.clear();
+        let mut r = sort_new(StreamKind::BuildKeys);
+        p.work.spool_top = 0;
+        for i in 0..30u64 {
+            let k = b8b_bytes(i, 4000);
+            sort_add(
+                &mut p.work,
+                &mut r,
+                &cat,
+                TreeId { raw: 1 },
+                ChangeKind::Add,
+                i,
+                &k,
+            )?;
+        }
+        sort_seal(&mut p.work, &mut r, &cat)?;
+        let real_end = r.output.span.start + r.output.span.len;
+        r.output.span.len += 10;
+        p.work.spool_top = real_end + 10;
+        r.position = real_end;
+        assert!(matches!(
+            sort_next(&mut p.work, &mut r, &mut got),
+            Err(Error::Corrupt)
+        ));
+        r.output.span.len = 500_000;
+        p.work.spool_top = r.output.span.start + 500_000;
+        r.position = r.output.span.start + 300_000;
+        assert!(matches!(
+            sort_next(&mut p.work, &mut r, &mut got),
+            Err(Error::Io)
+        ));
+    }
+    if target_os() as u8 == 2 {
+        return Ok(());
+    }
+    let mut seed_sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT); BEGIN;".to_string();
+    for i in 1..1601u64 {
+        seed_sql.push_str(&format!(
+            " INSERT INTO t VALUES({i}, 'k{}-abcdefghijklmnopqrstuvwxyz0123456789');",
+            (i * 37) % 997
+        ));
+    }
+    seed_sql.push_str(" COMMIT;");
+    let check_sql = "SELECT count(*), sum(id), sum(length(v)) FROM t";
+    let seeded = {
+        let _fs = MemRoot::new();
+
+        let _ = b8_sim(&seed_sql)?;
+        let digest = b8_sim(check_sql)?;
+        (fs::read("/db")?, digest)
+    };
+    let (db, digest) = seeded;
+    let mut finished = false;
+    let mut failed = 0u64;
+    for cut in 2..400u64 {
+        if finished {
+            break;
+        }
+        {
+            let _layer_0 = provide(&DISK, SimDisk::provide());
+
+            let done = {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                fs::write("/db", &db)?;
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: cut,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let ran = b8_sim("CREATE INDEX t_v ON t(v)");
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 0,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                matches!(ran, Ok(_))
+            };
+            if !done {
+                failed += 1;
+            }
+            finished = done;
+            {
+                let got = service(&DISK).crash(cut);
+                got
+            };
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                assert_eq!(&*b8_sim(check_sql)?, &*digest);
+                // The index is absent or complete: every row is reachable through it.
+                let has = b8_sim("SELECT count(*) FROM sqlite_schema WHERE name = 't_v'")?;
+                if done {
+                    assert_eq!(&*has, "1\n");
+                }
+                if has == "1\n" {
+                    assert_eq!(
+                        &*b8_sim(&format!("{check_sql} INDEXED BY t_v WHERE v >= ''"))?,
+                        &*digest
+                    );
+                } else {
+                    assert_eq!(&*has, "0\n");
+                }
+            }
+        }
+    }
+    assert!(finished && failed > 0);
+    Ok(())
+}
+
 // ---- CREATE INDEX on a single integer key ------------------------------------
 #[test]
 fn b8i_put_index_int_record_is_put_record_byte_for_byte_on_every_integer_width_boundary()
@@ -885,6 +1219,7 @@ fn b8i_create_unique_index_on_an_integer_key_refuses_a_repeat_before_writing_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, s INT); INSERT INTO t VALUES(1, 5), (2, NULL), (3, -5), (4, NULL), (5, 5)",
         )?;
@@ -926,6 +1261,7 @@ fn b8b_bk_flush_rejects_interleaved_spool_append_without_overwriting_bytes_or_re
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let image = tt_image(512, 0, &[PAGE_LEAF_TABLE, PAGE_LEAF_INDEX], 0)?;
         let p = tt_open("", "sort-interleave", &image, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -969,6 +1305,7 @@ fn b8b_spool_row_spills_an_oversized_first_row_immediately_while_keeping_exact_b
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let image = tt_image(512, 0, &[PAGE_LEAF_TABLE], 0)?;
         let p = tt_open("", "spool-first", &image, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);

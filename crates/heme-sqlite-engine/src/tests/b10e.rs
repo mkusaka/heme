@@ -39,6 +39,7 @@ pub fn b10e_read_i64(db: &mut Database, sql: &str) -> Result<i64, Error> {
 fn b10e_pragma_trusted_schema_default_metadata_boolean_forms_and_invalid_inputs() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/ts.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -135,6 +136,7 @@ fn b10e_pragma_trusted_schema_works_in_transactions_on_readers_and_is_per_connec
 {
     {
         let _fs = MemRoot::new();
+
         {
             let w = Database::open_writer("/ts_tx.db", "/")?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -173,6 +175,7 @@ fn b10e_pragma_trusted_schema_off_allows_innocuous_schema_expressions_and_reject
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/ts_safe.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

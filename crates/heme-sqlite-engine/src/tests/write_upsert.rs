@@ -27,6 +27,7 @@ fn upsert_arbitrates_every_values_row_preserves_stored_spelling_and_freezes_sele
 fn upsert_arm_order_chooses_the_actual_conflicting_tree_not_the_first_primary_hit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -51,6 +52,7 @@ fn upsert_arm_order_chooses_the_actual_conflicting_tree_not_the_first_primary_hi
 fn upsert_prepared_scoped_slots_rebind_independently_of_values_and_returning() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -230,6 +232,7 @@ fn upsert_do_update_abort_discards_earlier_edits_and_returning_but_not_the_outer
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -305,6 +308,7 @@ fn upsert_matches_composite_key_identities_collations_nulls_and_without_rowid_lo
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -348,6 +352,7 @@ fn upsert_rejects_unmatched_targets_ambiguous_select_and_escaped_registers_at_pr
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -443,10 +448,113 @@ pub fn real_bits_is(value: &OwnedVal, expected: f64) -> bool {
 }
 
 #[test]
+fn upsert_rowid_fast_path_covers_literals_params_affinity_overflow_null_nan_0_0_text_and_blob()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec(
+            "CREATE TABLE u(id INTEGER PRIMARY KEY, n INT DEFAULT 0, r REAL, s TEXT, b BLOB, opt)",
+        )?;
+        // Single-row no-conflict insert and default column.
+        let _ = db.exec("INSERT INTO u(id, n, r, s, b) VALUES(1, 10, 2, 'hi', X'0102') ON CONFLICT(id) DO UPDATE SET n = n + 1")?;
+        assert_eq!(connection_int(db, "SELECT n FROM u WHERE id = 1")?, 10);
+        // Excluded column, target arithmetic, literal, text, blob copy.
+        let _ = db.exec("INSERT INTO u(id, n, r, s, b) VALUES(1, 5, 3, 'bye', X'AABB') ON CONFLICT(id) DO UPDATE SET n = n + excluded.n, r = r + 1, s = excluded.s, b = excluded.b")?;
+        let q1 = db.query("SELECT n, r, s, b, typeof(r) FROM u WHERE id = 1")?;
+        assert!(matches!(q1.rows[0].vals[0], OwnedVal::Int(15)));
+        assert!(real_bits_is(&q1.rows[0].vals[1], 3.0));
+        assert!(text_is(&q1.rows[0].vals[2], b"bye"));
+        assert!(blob_is(&q1.rows[0].vals[3], &[0xAA, 0xBB]));
+        assert!(text_is(&q1.rows[0].vals[4], b"real"));
+        // Literal assignment and NULL propagation.
+        let _ = db.exec("INSERT INTO u(id, n) VALUES(1, NULL) ON CONFLICT(id) DO UPDATE SET n = n + excluded.n, s = 'lit'")?;
+        let q2 = db.query("SELECT n, s FROM u WHERE id = 1")?;
+        assert!(null_cell(&q2.rows[0].vals[0]));
+        assert!(text_is(&q2.rows[0].vals[1], b"lit"));
+        // i64::MAX + 1 overflows to REAL matching SQLite.
+        let _ = db.exec("INSERT INTO u(id, n) VALUES(2, 9223372036854775807) ON CONFLICT(id) DO UPDATE SET n = n + 1")?;
+        let _ =
+            db.exec("INSERT INTO u(id, n) VALUES(2, 0) ON CONFLICT(id) DO UPDATE SET n = n + 1")?;
+        let q3 = db.query("SELECT n, typeof(n) FROM u WHERE id = 2")?;
+        assert!(real_bits_is(&q3.rows[0].vals[0], 9223372036854775808.0));
+        assert!(text_is(&q3.rows[0].vals[1], b"real"));
+        // Bound parameters including NaN -> NULL and -0.0 sign preservation.
+        let mut st = db.prepare("INSERT INTO u(id, opt, r) VALUES(?1, 1, 1.0) ON CONFLICT(id) DO UPDATE SET opt = ?2, r = ?3")?;
+        let run = 'try_3: {
+            match st.bind(1, &OwnedVal::Int(2)) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            match st.bind(2, &OwnedVal::Real(0.0 / 0.0)) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            match st.bind(3, &OwnedVal::Real(-0.0)) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                }) == StepResult::Done
+            );
+            match st.reset(db) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            match st.bind(1, &OwnedVal::Int(3)) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            match st.bind(2, &OwnedVal::Int(99)) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            match st.bind(3, &OwnedVal::Real(1.5)) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                }) == StepResult::Done
+            );
+            Ok(())
+        };
+        checked_finish(st, db)?;
+        if let Err(e) = run {
+            return Err(e.into());
+        }
+        let q4 = db.query("SELECT opt, r FROM u WHERE id = 2")?;
+        assert!(null_cell(&q4.rows[0].vals[0]));
+        if let OwnedVal::Real(negz) = &q4.rows[0].vals[1] {
+            assert_eq!((*negz).to_bits(), (-0.0f64).to_bits());
+        } else {
+            assert!(false);
+        }
+        assert_eq!(connection_int(db, "SELECT opt FROM u WHERE id = 3")?, 1);
+        // DO NOTHING leaves row untouched.
+        let _ =
+            db.exec("INSERT INTO u(id, n, s) VALUES(1, 777, 'nope') ON CONFLICT(id) DO NOTHING")?;
+        let q5 = db.query("SELECT n, s FROM u WHERE id = 1")?;
+        assert!(null_cell(&q5.rows[0].vals[0]));
+        assert!(text_is(&q5.rows[0].vals[1], b"lit"));
+        Ok(())
+    }
+}
+
+#[test]
 fn upsert_simultaneous_assignments_rowid_alias_update_where_predicate_and_generated_columns()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -493,6 +601,7 @@ fn upsert_multi_unique_primary_vs_secondary_selection_without_rowid_and_large_pa
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -661,6 +770,7 @@ fn upsert_multi_unique_bounded_winner_cache_handles_arm_order_ties_do_nothing_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1037,6 +1147,7 @@ fn upsert_do_nothing_defers_strict_check_past_rowid_probe_matching_sqlite_3_55()
     for &fp in [1i64, 0i64].iter() {
         {
             let _fs = MemRoot::new();
+
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;

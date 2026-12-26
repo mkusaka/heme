@@ -180,6 +180,7 @@ pub fn b7_check_sort(q: &Query, input: &[OutRow]) {
 fn b7_join_flat_int_hash_preserves_duplicate_order_nulls_residuals_and_cross_left() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE l(id INTEGER PRIMARY KEY, k INTEGER, c1 TEXT, c2 TEXT, c3 TEXT, c4 TEXT, c5 TEXT, keep INTEGER);".to_string();
         ddl.push_str("INSERT INTO l VALUES (1,10,'a','b','c','d','e',1),(2,NULL,'a','b','c','d','e',1),(3,20,'a','b','c','d','e',1),(4,30,'a','b','c','d','e',0),(5,-9223372036854775808,'a','b','c','d','e',1),(6,9223372036854775807,'a','b','c','d','e',1);");
         ddl.push_str("CREATE TABLE r(rid INTEGER PRIMARY KEY, k INTEGER, tag TEXT);");
@@ -255,6 +256,7 @@ fn b7_join_flat_int_hash_preserves_duplicate_order_nulls_residuals_and_cross_lef
 fn b7_join_affinity_real_text_nocase_and_multi_key_fallbacks() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
         ddl.push_str("INSERT INTO a VALUES (1,1),(2,1.0),(3,1.5),(4,'1'),(5,'01'),(6,'abc'),(7,9223372036854775808.0),(8,9223372036854775807),(9,-0.0),(10,NULL);");
         // Strictly integer right side (exercises ProbeInt with real/text probes).
@@ -342,6 +344,7 @@ fn b7_join_affinity_real_text_nocase_and_multi_key_fallbacks() -> TestResult {
 fn b7_join_a_stripped_equality_keeps_three_valued_residual_evaluation() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // `a.f` is NULL, so ON must still evaluate `abs(b.v)` and overflow.
         let mut cte =
             "WITH a(k,f) AS (VALUES(1,NULL)), b(k,v) AS (VALUES(1,-9223372036854775808)) "
@@ -457,6 +460,7 @@ fn b7_budget_sparse_join_and_duplicate_in_keys_fall_back_to_generic_lookups() ->
 fn b7_subquery_int_set_3vl_nulls_empty_set_mixed_types_and_scratch_reuse() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl =
             "CREATE TABLE s_null(x INTEGER); INSERT INTO s_null VALUES (1),(NULL),(3),(1);"
                 .to_string();
@@ -559,6 +563,7 @@ fn b7_subquery_int_set_3vl_nulls_empty_set_mixed_types_and_scratch_reuse() -> Te
 fn b7_topk_and_predicates_nulls_offset_limit_0_overflow_and_defaults() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "PRAGMA page_size=512; CREATE TABLE items(id INTEGER PRIMARY KEY, grp INTEGER, active INTEGER, score INTEGER, tag TEXT, bio TEXT);".to_string();
         ddl.push_str("INSERT INTO items VALUES (1,1,1,NULL,'Hi','short')");
         for i in 2..160u64 {
@@ -672,6 +677,7 @@ fn b7_topk_and_predicates_nulls_offset_limit_0_overflow_and_defaults() -> TestRe
 fn b7_topk_an_overflowing_row_hands_the_scan_back_to_the_generic_loader() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = b7_sql(
             "PRAGMA page_size=512; CREATE TABLE t(k INTEGER, payload BLOB); INSERT INTO t VALUES (2, X'02'), (1, X'01'), (3, NULL);",
         )?;
@@ -887,6 +893,7 @@ fn b7_results_flat_int_sort_matches_order_cmp_on_nulls_extremes_ties_and_fallbac
     // End-to-end DISTINCT key buffer reuse across duplicate and unique rows.
     {
         let _fs = MemRoot::new();
+
         let mut seed = "CREATE TABLE d(id INTEGER PRIMARY KEY, a TEXT, b INTEGER); INSERT INTO d VALUES (1,'dup-0',0)".to_string();
         for i in 2..120u64 {
             let m: u64 = i % 7;
@@ -910,6 +917,7 @@ fn b7_index_prefix_search_wide_trailing_cols_overflow_ties_without_rowid_and_tin
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "PRAGMA page_size=512; CREATE TABLE wide(id INTEGER PRIMARY KEY, k INTEGER, p1 TEXT, p2 TEXT, p3 TEXT);".to_string();
         ddl.push_str("CREATE INDEX ix_wide_asc ON wide(k, p1, p2, p3);");
         ddl.push_str("CREATE INDEX ix_wide_desc ON wide(k DESC, p1, p2, p3);");
@@ -1013,6 +1021,7 @@ fn b7b_order_an_unbounded_integer_order_owns_each_row_once_and_matches_the_boxed
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE o(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER, s TEXT, raw BLOB, r REAL);".to_string();
         ddl.push_str("INSERT INTO o VALUES (1,10,10,'a',X'0102',1.5),(2,NULL,20,'b',X'',NULL),(3,-9223372036854775808,30,'min',NULL,0.5),");
         ddl.push_str("(4,10,40,NULL,X'6869',2.0),(5,9223372036854775807,50,'max',X'41',-0.5),(6,NULL,60,'n',NULL,3.0),");
@@ -1125,6 +1134,7 @@ fn b7b_order_a_late_row_the_registers_cannot_order_hands_back_and_large_limits_s
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE m(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER); INSERT INTO m(id, k, v) VALUES (1, 5, 1);".to_string();
         for _ in 0..9u64 {
             ddl.push_str("INSERT INTO m(k, v) SELECT (k * 7 + v) % 13, v + 1 FROM m;");
@@ -1181,6 +1191,7 @@ fn b7b_order_a_late_row_the_registers_cannot_order_hands_back_and_large_limits_s
 fn b7b_in_count_over_integer_membership_answers_in_and_not_in_exactly() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1,000 integer keys 0..99 ten times each, then ten NULL keys.
         let mut ddl = "CREATE TABLE src(id INTEGER PRIMARY KEY, k INTEGER, r REAL); INSERT INTO src(id, k) VALUES (1, 1);".to_string();
         ddl.push_str("INSERT INTO src(k) SELECT k FROM src; INSERT INTO src(k) SELECT k FROM src; INSERT INTO src(k) SELECT k FROM src;");
@@ -1369,6 +1380,7 @@ fn b7_join_indexed_4_way_left_affinity_collation_without_rowid_partial_desc_and_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Populate >= 80 rows per indexed table so direct index probes are exercised.
         let mut ddl = "CREATE TABLE t1(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);".to_string();
         ddl.push_str("CREATE TABLE t2(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);");
@@ -1464,6 +1476,7 @@ fn b7_join_indexed_4_way_left_affinity_collation_without_rowid_partial_desc_and_
 fn b7_join_left_join_filter_placement_partial_index_wide_columns_and_defaults() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE lj_l(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
         ddl.push_str(
             "CREATE TABLE lj_r(id INTEGER PRIMARY KEY, k INTEGER, flag INTEGER, pad TEXT);",
@@ -1595,6 +1608,7 @@ fn b7_join_indexed_affinity_boundaries_collations_without_rowid_self_join_and_ev
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = b7_sql(
             "CREATE TABLE af_int(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX af_int_k ON af_int(k); CREATE TABLE af_txt(id INTEGER PRIMARY KEY, k TEXT); CREATE INDEX af_txt_k ON af_txt(k); CREATE TABLE af_real(id INTEGER PRIMARY KEY, k REAL); CREATE INDEX af_real_k ON af_real(k); CREATE TABLE af_none(id INTEGER PRIMARY KEY, k); CREATE INDEX af_none_k ON af_none(k);",
         )?;
@@ -1896,6 +1910,7 @@ fn b7_join_expression_index_virtual_generated_column_indexed_by_and_text_bound_n
     ));
     {
         let _fs = MemRoot::new();
+
         // (a) Expression indexes (lower(c), a + 1) on >= 64 rows must be skipped.
         let mut ddl = "CREATE TABLE ei_l(id INTEGER PRIMARY KEY, a INTEGER, c TEXT);".to_string();
         ddl.push_str("CREATE TABLE ei_r(id INTEGER PRIMARY KEY, a INTEGER, c TEXT);");
@@ -2084,6 +2099,7 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // (d) Genuine multi-page (> 5,000 B on 4 KiB pages) overflowing rows.
         let mut ddl = "CREATE TABLE ov_drv(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
         ddl.push_str("CREATE TABLE ov_ipk(id INTEGER PRIMARY KEY, k INTEGER, big TEXT, raw BLOB);");
@@ -2235,6 +2251,7 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
 fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE mr_s(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
         ddl.push_str("CREATE TABLE mr_m(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("CREATE TABLE mr_b(id INTEGER PRIMARY KEY, k INTEGER);");
@@ -2590,6 +2607,7 @@ pub fn b7_inner_plan_probe(
 fn b7_join_fallible_on_predicates_preserve_left_to_right_order() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let l_left_ovf = "WITH l(t,k) AS (SELECT 'x',CAST(0 AS INTEGER)), r(t,k) AS (SELECT 'x',CAST(-9223372036854775808 AS INTEGER)) SELECT l.t,r.t FROM l LEFT JOIN r ON l.t=r.t AND abs(r.k+l.k) AND l.k=r.k";
         assert!(matches!(b7_sql(l_left_ovf), Err(Error::IntegerOverflow)));
         let l_left_ok = "WITH l(t,k) AS (SELECT 'x',CAST(0 AS INTEGER)), r(t,k) AS (SELECT 'x',CAST(-9223372036854775808 AS INTEGER)) SELECT l.t,r.t FROM l LEFT JOIN r ON l.t=r.t AND l.k=r.k AND abs(r.k+l.k)";
@@ -2639,6 +2657,7 @@ fn b7_join_fallible_on_predicates_preserve_left_to_right_order() -> TestResult {
 fn b7_join_cross_join_ordering_fences_and_streaming_unindexed_outer() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE ca(k INTEGER); CREATE TABLE cai(k INTEGER); CREATE INDEX cai_k ON cai(k);".to_string();
         ddl.push_str("CREATE TABLE cb(k INTEGER); CREATE INDEX cb_k ON cb(k);");
         ddl.push_str("CREATE TABLE cc(k INTEGER);");
@@ -2763,6 +2782,7 @@ assert!(bytes_to_str(&out.buf).unwrap_or_default() == "1\n" && env.retained == M
 fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE fa(k INTEGER); CREATE TABLE fb(k INTEGER); CREATE TABLE fc(k INTEGER); CREATE TABLE fd(k INTEGER);".to_string();
         ddl.push_str("INSERT INTO fa VALUES (1)");
         for _ in 2..121u64 {
@@ -3210,6 +3230,288 @@ pub fn int_lookup_contains(lookup: &IntLookup, target: i64) -> bool {
         cur = lookup.next[pos as usize];
     }
     false
+}
+
+#[test]
+fn intlookup_intset_and_scope_plumb_and_hash_with_distinct_sipkeys() -> TestResult {
+    let key_a = SipKey::from_bytes(&[
+        0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+        0x00,
+    ]);
+    let key_b = SipKey::from_bytes(&[
+        0xa5, 0x5a, 0xc3, 0x3c, 0x96, 0x69, 0x0f, 0xf0, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde,
+        0xf1,
+    ]);
+    let zero = default_hash_key();
+    assert_eq!(
+        exec_scratch().hash_key.hash13_le(0x42, 8),
+        zero.hash13_le(0x42, 8)
+    );
+    // Collect 64 integers whose unkeyed mix64(x) falls into bucket 0 (mod 64).
+    let mut colliding: Vec<i64> = Vec::new();
+    let mut cand: u64 = 1;
+    while colliding.len() < 64 {
+        if (mix64(cand) & 63) == 0 {
+            colliding.push(cand as i64);
+        }
+        cand += 1;
+    }
+    let mut rel = Relation {
+        cols: Vec::new(),
+        set_coll: Vec::new(),
+        in_coll: Vec::new(),
+        rows: Vec::new(),
+        pull: None,
+        rowids: Vec::new(),
+        storage: Vec::new(),
+        outer: None,
+        in_explicit: Vec::new(),
+        in_agg_ep: Vec::new(),
+        in_aff: Vec::new(),
+        col_kind: Vec::new(),
+        values_shape: ValuesShape::None,
+        values_merged_rows: Vec::new(),
+        values_later_coll: false,
+        is_multi_values: false,
+        is_compound: false,
+        row_errs: Vec::new(),
+        poison_errs: Vec::new(),
+        ordered: OrderRows {
+            vals: Vec::new(),
+            arena: Vec::new(),
+            slots: Vec::new(),
+            width: 0,
+            pos: 0,
+            end: 0,
+            retained: 0,
+        },
+        order_keys: Vec::new(),
+        order_wrapped_values: false,
+        fts_missing: Vec::new(),
+        retained: 0,
+        skipped: 0,
+    };
+    rel.rows.push(OutRow {
+        vals: vec![OwnedVal::Null],
+        keys: Vec::new(),
+        ord: 0,
+        bytes: 0,
+        col0_json: false,
+    });
+    let mut seen_a: u64 = 0;
+    let mut seen_b: u64 = 0;
+    let mut differ: u64 = 0;
+    for i in 0u64..colliding.len() as u64 {
+        let x = colliding[i as usize];
+        rel.rows.push(OutRow {
+            vals: vec![OwnedVal::Int(x)],
+            keys: Vec::new(),
+            ord: 0,
+            bytes: 0,
+            col0_json: false,
+        });
+        let ba: u64 = key_a.hash13_le(x as u64, 8) & 63;
+        let bb: u64 = key_b.hash13_le(x as u64, 8) & 63;
+        seen_a |= 1 << ba;
+        seen_b |= 1 << bb;
+        if ba != bb {
+            differ += 1;
+        }
+    }
+    assert!(seen_a.count_ones() as u64 >= 16);
+    assert!(seen_b.count_ones() as u64 >= 16);
+    assert!(differ >= 32);
+    let jk = JoinKey {
+        left: 0,
+        right: 0,
+        coll: Collation::Binary,
+        mode: KeyCoercion::Number,
+        matched: expr_id(0),
+        can_strip: true,
+    };
+    let mut ret_a: u64 = 0;
+    let mut ret_b: u64 = 0;
+    let Some(la) = build_int_lookup_rows_with_key(jk, &rel, &[], false, key_a, &mut ret_a) else {
+        return Err(Error::Corrupt.into());
+    };
+    let Some(lb) = build_int_lookup_rows_with_key(jk, &rel, &[], false, key_b, &mut ret_b) else {
+        return Err(Error::Corrupt.into());
+    };
+    assert!(la.mask == 127 && lb.mask == 127);
+    assert_eq!(la.hash_key.hash13_le(7, 8), key_a.hash13_le(7, 8));
+    let mut head_diffs: u64 = 0;
+    for i in 0u64..la.head.len() as u64 {
+        if la.head[i as usize] != lb.head[i as usize] {
+            head_diffs += 1;
+        }
+    }
+    assert!(head_diffs > 0);
+    for i in 0u64..colliding.len() as u64 {
+        let x = colliding[i as usize];
+        assert!(int_lookup_contains(&la, x) && int_lookup_contains(&lb, x));
+    }
+    assert!(!int_lookup_contains(&la, 0) && !int_lookup_contains(&la, -1));
+    // Empty IntLookup preserves hash_key.
+    let empty_rel = Relation {
+        cols: Vec::new(),
+        set_coll: Vec::new(),
+        in_coll: Vec::new(),
+        rows: Vec::new(),
+        pull: None,
+        rowids: Vec::new(),
+        storage: Vec::new(),
+        outer: None,
+        in_explicit: Vec::new(),
+        in_agg_ep: Vec::new(),
+        in_aff: Vec::new(),
+        col_kind: Vec::new(),
+        values_shape: ValuesShape::None,
+        values_merged_rows: Vec::new(),
+        values_later_coll: false,
+        is_multi_values: false,
+        is_compound: false,
+        row_errs: Vec::new(),
+        poison_errs: Vec::new(),
+        ordered: OrderRows {
+            vals: Vec::new(),
+            arena: Vec::new(),
+            slots: Vec::new(),
+            width: 0,
+            pos: 0,
+            end: 0,
+            retained: 0,
+        },
+        order_keys: Vec::new(),
+        order_wrapped_values: false,
+        fts_missing: Vec::new(),
+        retained: 0,
+        skipped: 0,
+    };
+    let mut ret_e: u64 = 0;
+    let Some(le) = build_int_lookup_rows_with_key(jk, &empty_rel, &[], false, key_a, &mut ret_e)
+    else {
+        return Err(Error::Corrupt.into());
+    };
+    assert!(le.head.is_empty() && le.hash_key.hash13_le(7, 8) == key_a.hash13_le(7, 8));
+    // H4: IntSet with span > 65_535 forces the open-addressed hash table path.
+    let mut vals: Vec<Val> = vec![Val::Int(i64::MIN), Val::Int(i64::MAX), Val::Int(0)];
+    for i in 0u64..colliding.len() as u64 {
+        vals.push(Val::Int(colliding[i as usize]));
+    }
+    let mut hn_a = false;
+    let mut hn_b = false;
+    let mut ret_sa: u64 = 0;
+    let mut ret_sb: u64 = 0;
+    let Some(sa) = try_build_int_set_with_key(&vals, key_a, &mut hn_a, &mut ret_sa) else {
+        return Err(Error::Corrupt.into());
+    };
+    let Some(sb) = try_build_int_set_with_key(&vals, key_b, &mut hn_b, &mut ret_sb) else {
+        return Err(Error::Corrupt.into());
+    };
+    assert!(sa.active && sb.active && sa.bits.is_empty() && sb.bits.is_empty());
+    assert!(!hn_a && !hn_b);
+    assert!(int_set_has(&sa, i64::MIN) && int_set_has(&sa, i64::MAX) && int_set_has(&sa, 0));
+    assert!(int_set_has(&sb, i64::MIN) && int_set_has(&sb, i64::MAX) && int_set_has(&sb, 0));
+    for i in 0u64..colliding.len() as u64 {
+        assert!(int_set_has(&sa, colliding[i as usize]) && int_set_has(&sb, colliding[i as usize]));
+    }
+    assert!(
+        !int_set_has(&sa, i64::MIN + 1)
+            && !int_set_has(&sa, i64::MAX - 1)
+            && !int_set_has(&sa, -42)
+    );
+    let mut occ_diffs: u64 = 0;
+    for i in 0u64..sa.occ.len() as u64 {
+        if sa.occ[i as usize] != sb.occ[i as usize] || sa.keys[i as usize] != sb.keys[i as usize] {
+            occ_diffs += 1;
+        }
+    }
+    assert!(occ_diffs > 0);
+    // Bitset and empty IntSet variants preserve hash_key.
+    let dense: Vec<Val> = vec![Val::Int(0), Val::Int(1)];
+    let mut hn_d = false;
+    let mut ret_d: u64 = 0;
+    let Some(sd) = try_build_int_set_with_key(&dense, key_a, &mut hn_d, &mut ret_d) else {
+        return Err(Error::Corrupt.into());
+    };
+    assert!(!sd.bits.is_empty() && sd.hash_key.hash13_le(7, 8) == key_a.hash13_le(7, 8));
+    let empty_vals: Vec<Val> = Vec::new();
+    let Some(se) = try_build_int_set_with_key(&empty_vals, key_a, &mut hn_d, &mut ret_d) else {
+        return Err(Error::Corrupt.into());
+    };
+    assert!(se.active && se.hash_key.hash13_le(7, 8) == key_a.hash13_le(7, 8));
+    // Plumbing: Scope.hash_key stamps q.sets before bind_query/index_set, and Session defaults to zero.
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_memory(&[], Access::Exclusive)?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        assert_eq!(db.session.hash_key.hash13_le(7, 8), zero.hash13_le(7, 8));
+        let _ = db.exec("CREATE TABLE tk(x INTEGER); INSERT INTO tk VALUES (0), (100000);")?;
+        let Some(cat) = &db.session.catalog else {
+            return Err(Error::Corrupt.into());
+        };
+        let mut q = parse_select("SELECT 100000 IN (SELECT x FROM tk)")?;
+        let mut env = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            hash_key: key_a,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            pass: ReadPass::Direct,
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+        };
+        let mut out_rel = relation();
+        let mut out_buf = Output::memory();
+        let _ = run_query(
+            &mut db.session.pager,
+            &mut q,
+            &cat.schema,
+            &mut env,
+            Run {
+                destination: Destination::Tsv,
+                header: false,
+                depth: 0,
+                pull: false,
+                exists_only: false,
+                key_proj: KeyProj::None,
+                trusted_indexes: false,
+            },
+            &mut out_rel,
+            &mut out_buf,
+        )?;
+        assert_eq!(&*bytes_to_str(&out_buf.buf).unwrap_or_default(), "1\n");
+        assert_eq!(q.sets.len() as u64, 1);
+        assert_eq!(q.sets[0].hash_key.hash13_le(7, 8), key_a.hash13_le(7, 8));
+        assert!(q.sets[0].int_set.active && q.sets[0].int_set.bits.is_empty());
+        assert_eq!(
+            q.sets[0].int_set.hash_key.hash13_le(7, 8),
+            key_a.hash13_le(7, 8)
+        );
+        Ok(())
+    }
 }
 
 pub fn b7_lookup_run_idx(lookup: &Lookup, k: JoinKey, v: &OwnedVal) -> Option<u64> {

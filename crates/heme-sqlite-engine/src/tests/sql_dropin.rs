@@ -23,280 +23,49 @@ pub fn drop_sql(sql: &str) -> Result<String, Error> {
     drop_script(sql)
 }
 
+/// Runs each `(name, sql, want)` row against a fresh in-memory database, stopping at the first
+/// failure (output mismatch or engine error) and reporting the failing row name.
+pub fn check_dropin(cases: &[(String, String, String)]) -> Result<(), Error> {
+    for (name, sql, want) in cases.iter() {
+        {
+            let _fs = MemRoot::new();
+
+            let got = match drop_script(sql) {
+                Ok(v) => v,
+                Err(e) => {
+                    panic!("{}", format!("{name}: {}", format!("{:?}", e)));
+                    return Err(e);
+                }
+            };
+            assert_eq!(got.as_str(), want.as_str(), "{}", name);
+        }
+    }
+    Ok(())
+}
+
 /// Scalar function drop-in probes.
-pub const DROPIN_SCALAR: [(&str, &str, &str); 54] = [
-    (
-        "drop probe 0",
-        "SELECT substr('abcdef',2,3), substr('abcdef',-2,2), substr('abcdef',0,3), substr('abcdef',2,-3), substr('abcdef',-1,-3), substr('abcdef',2,-1), substr(12345,2,3), substr(NULL,1,2)",
-        "bcd\tef\tab\ta\tcde\ta\t234\t\n",
-    ),
-    (
-        "drop probe 1",
-        "SELECT substr(X'41424344',2,2), instr('abcdef','cd'), instr('abcdef','zz'), instr('aXbXc','X'), instr('abc',''), instr('abc',NULL)",
-        "BC\t3\t0\t2\t1\t\n",
-    ),
-    (
-        "drop probe 2",
-        "SELECT replace('abcabc','ab','X'), replace('abc','','X'), replace(12321,'2','9'), replace('abc',NULL,'x')",
-        "XcXc\tabc\t19391\t\n",
-    ),
-    (
-        "drop probe 3",
-        "SELECT trim('  hi  '), trim('xxhixx','x'), ltrim('  hi '), rtrim(' hi  '), trim('abc',''), trim('abc',NULL)",
-        "hi\thi\thi \t hi\tabc\t\n",
-    ),
-    (
-        "drop probe 4",
-        "SELECT round(2.675,2), round(123.456,-1), round(2.5), round(-2.5), round(1.2345,3), round(1.2345,100), round(NULL,2)",
-        "2.67\t123.0\t3.0\t-3.0\t1.234\t1.2345\t\n",
-    ),
-    (
-        "drop probe 5",
-        "SELECT sign(-5), sign(0), sign(5.5), sign('abc'), sign('12abc'), sign(''), sign(' 3 '), sign(NULL), sign('+3')",
-        "-1\t0\t1\t\t\t\t1\t\t1\n",
-    ),
-    (
-        "drop probe 6",
-        "SELECT quote(NULL), quote(1), quote(-0.0), quote(1.5), quote('a''b'), quote(X'AB00'), quote(12.0)",
-        "NULL\t1\t0.0\t1.5\t'a''b'\tX'AB00'\t12.0\n",
-    ),
-    (
-        "drop probe 7",
-        "SELECT hex(unhex('4142')), hex(unhex('41-42','-')), quote(unhex('4z12','z')), quote(unhex('41z','z ')), hex(unhex('41','4')), quote(unhex('41')), quote(unhex('41 42')), quote(unhex('','-'))",
-        "4142\t4142\tNULL\tX'41'\t41\tX'41'\tNULL\tX''\n",
-    ),
-    (
-        "drop probe 8",
-        "SELECT quote(zeroblob(3)), quote(zeroblob(-2)), quote(zeroblob(NULL)), quote(zeroblob(1.9)), quote(zeroblob(3.9))",
-        "X'000000'\tX''\tX''\tX'00'\tX'000000'\n",
-    ),
-    (
-        "drop probe 9",
-        "SELECT concat('a',1,NULL,'b'), concat(NULL,NULL), quote(concat(NULL,NULL)), concat_ws('-','a',NULL,2), quote(concat_ws(NULL,'a','b'))",
-        "a1b\t\t''\ta-2\tNULL\n",
-    ),
-    (
-        "drop probe 10",
-        "SELECT unicode('A'), unicode('é'), quote(unicode('')), quote(unicode(NULL)), length('héllo'), octet_length('héllo')",
-        "65\t233\tNULL\tNULL\t5\t6\n",
-    ),
-    (
-        "drop probe 11",
-        "SELECT glob('a*','abc'), glob('a?c','abc'), glob('a[bc]c','abc'), glob('a[^b]c','abc'), glob('A*','abc'), glob(NULL,'a'), glob('*','')",
-        "1\t1\t1\t0\t0\t\t1\n",
-    ),
-    (
-        "drop probe 12",
-        "SELECT like('a%','abc'), like('a_c','abc'), like('A%','abc'), like('a%','abc',NULL), like('a\\%b','a%b','\\')",
-        "1\t1\t1\t\t1\n",
-    ),
-    ("drop probe 13", "SELECT sqlite_version() LIKE '3.%'", "1\n"),
-    (
-        "drop probe 14",
-        "SELECT abs(-5), abs(-5.5), abs('abc'), abs(NULL), sqrt(9), sqrt('4'), quote(sqrt(-1)), ceil(1.2), ceil(-1.2), ceiling(2.0), floor(1.9), floor(-1.1), trunc(2.9), trunc(-2.9)",
-        "5\t5.5\t0.0\t\t3.0\t2.0\tNULL\t2.0\t-1.0\t2.0\t1.0\t-2.0\t2.0\t-2.0\n",
-    ),
-    (
-        "drop probe 15",
-        "SELECT quote(exp(1)), quote(log(100)), quote(log(2,8)), quote(ln(1)), quote(log10(1000)), quote(log2(8)), quote(mod(5,2)), quote(mod(-5,2)), quote(mod(5.5,2)), quote(mod(1,0))",
-        "2.7182818284590451\t2.0\t3.0\t0.0\t3.0\t3.0\t1.0\t-1.0\t1.5\tNULL\n",
-    ),
-    (
-        "drop probe 16",
-        "SELECT quote(pi()), quote(atan2(1,1)), quote(acos(1)), quote(asin(1)), quote(atan(1)), quote(cos(0)), quote(sin(0)), quote(tan(0))",
-        "3.1415926535897931\t0.78539816339744828\t0.0\t1.5707963267948966\t0.78539816339744828\t1.0\t0.0\t0.0\n",
-    ),
-    (
-        "drop probe 17",
-        "SELECT quote(degrees(pi())), quote(radians(180)), quote(pow(2,10)), quote(power(9,0.5)), quote(acos(2)), quote(ln(-1))",
-        "180.0\t3.1415926535897931\t1024.0\t3.0\tNULL\tNULL\n",
-    ),
-    (
-        "drop probe 18",
-        "SELECT printf('%d %i %u %x %X %o', 42, -42, -1, 255, 255, 8)",
-        "42 -42 18446744073709551615 ff FF 10\n",
-    ),
-    (
-        "drop probe 19",
-        "SELECT printf('%08.2f|%-5d|%+d|% d|%05d|%#x|%#o|%10.4s|', -3.14159, 42, 42, 42, 42, 255, 8, 'abcdef')",
-        "-0003.14|42   |+42| 42|00042|0xff|010|      abcd|\n",
-    ),
-    (
-        "drop probe 20",
-        "SELECT printf('%.0f %.0f %.0f %.0e %e %g %G', 2.5, 3.5, -2.5, 1234.5, 1.2345e3, 1234.5, 0.00001234)",
-        "3 4 -3 1e+03 1.234500e+03 1234.5 1.234E-05\n",
-    ),
-    (
-        "drop probe 21",
-        "SELECT printf('%g %g %G %#g', 1234567, 1234.5, 0.00001234, 1.0)",
-        "1.23457e+06 1234.5 1.234E-05 1.00000\n",
-    ),
-    (
-        "drop probe 22",
-        "SELECT printf('%s|%s|%s|%c|%c|%c|', 'hi', NULL, 12.5, 65, 'xyz', NULL)",
-        "hi||12.5|6|x|\n",
-    ),
-    (
-        "drop probe 23",
-        "SELECT quote(printf('')), quote(printf('%.0s','abc')), printf('%%'), printf('%q|%Q|%w', 'a''b', 'x''y', 'a\"b')",
-        "''\t''\t%\ta''b|'x''y'|a\"\"b\n",
-    ),
-    (
-        "drop probe 24",
-        "SELECT printf('%Q %Q %q %q', NULL, 42, NULL, 12.5), printf('%J', 2451545.0)",
-        "NULL '42' (NULL) 12.5\t\n",
-    ),
-    (
-        "drop probe 25",
-        "SELECT format('%s=%d', 'x', 7), printf('%*.*f', 8, 2, 3.14159), printf('%-8s|', 'ab')",
-        "x=7\t    3.14\tab      |\n",
-    ),
-    (
-        "drop probe 26",
-        "SELECT date('2024-02-29'), time('2024-02-29 12:34:56'), datetime('2024-02-29 12:34:56.789'), julianday('2000-01-01'), unixepoch('2000-01-01')",
-        "2024-02-29\t12:34:56\t2024-02-29 12:34:56\t2451544.5\t946684800\n",
-    ),
-    (
-        "drop probe 27",
-        "SELECT date('2024-01-31','+1 month'), date('2024-02-29','+1 year'), date('2024-01-01','start of month'), date('2024-01-15','start of year'), date('2024-01-15','weekday 0'), date('2024-01-15','weekday 6')",
-        "2024-03-02\t2025-03-01\t2024-01-01\t2024-01-01\t2024-01-21\t2024-01-20\n",
-    ),
-    (
-        "drop probe 28",
-        "SELECT date('2024-01-01','+0.5 years'), datetime('2024-01-01','+0.5 years'), date('2024-01-01','+0.5 months'), datetime('2024-01-01','+0.5 months'), datetime('2024-01-01','+1.5 years')",
-        "2024-07-01\t2024-07-01 12:00:00\t2024-01-16\t2024-01-16 00:00:00\t2025-07-02 12:00:00\n",
-    ),
-    (
-        "drop probe 29",
-        "SELECT datetime('2024-01-01 10:00:00','+1 day','-2 hours','+30 minutes','+15 seconds'), date('2024-01-01','+1 day','+1 day'), date('2024-01-01','-40 days')",
-        "2024-01-02 08:30:15\t2024-01-03\t2023-11-22\n",
-    ),
-    (
-        "drop probe 30",
-        "SELECT date('2024-01-01T00:00:00Z'), datetime('2024-01-01T02:00:00+02:00'), datetime('12:00'), date('12:00'), time('24:00'), date('2024-02-30'), date('2024-13-01'), date('2024-01-32'), quote(date('24-01-01'))",
-        "2024-01-01\t2024-01-01 00:00:00\t2000-01-01 12:00:00\t2000-01-01\t00:00:00\t2024-03-01\t\t\tNULL\n",
-    ),
-    (
-        "drop probe 31",
-        "SELECT datetime('2024-01-01 23:59:59.5','+1 second'), time('2024-01-01 12:34:56.789','subsec'), datetime('2024-01-01 12:34:56.789','subsec'), unixepoch('1969-12-31 23:59:59.5'), unixepoch('1969-12-31 23:59:59.5','subsec')",
-        "2024-01-02 00:00:00\t12:34:56.789\t2024-01-01 12:34:56.789\t-1\t-0.5\n",
-    ),
-    (
-        "drop probe 32",
-        "SELECT unixepoch('2000-01-01','subsec'), datetime(2451545), datetime('2451545'), datetime(0), quote(datetime('1700000000')), datetime('1700000000','unixepoch'), quote(datetime(-1,'auto')), datetime(1700000000,'auto')",
-        "946684800.0\t2000-01-01 12:00:00\t2000-01-01 12:00:00\t-4713-11-24 12:00:00\tNULL\t2023-11-14 22:13:20\t'1969-12-31 23:59:59'\t2023-11-14 22:13:20\n",
-    ),
-    (
-        "drop probe 33",
-        "SELECT date('now') LIKE '20__-__-__', length(time('now'))=8, length(datetime('now'))=19, date('2024-01-01',NULL), quote(date(NULL))",
-        "1\t1\t1\t\tNULL\n",
-    ),
-    (
-        "drop probe 34",
-        "SELECT strftime('%Y-%m-%d %H:%M:%S', '2024-02-29 12:34:56'), strftime('%f|%j|%w|%u', '2024-02-29 12:34:56.789'), strftime('%W|%U|%V|%G|%g', '2024-01-01 00:00:00'), strftime('%W|%U|%V|%G|%g', '2023-01-01 00:00:00')",
-        "2024-02-29 12:34:56\t56.789|060|4|4\t01|00|01|2024|24\t00|01|52|2022|22\n",
-    ),
-    (
-        "drop probe 35",
-        "SELECT strftime('%s', '2024-01-01 00:00:00'), strftime('%J', '2000-01-01'), strftime('%e|%I|%k|%l|%p|%P|%R|%T|%F', '2024-02-09 00:05:06'), quote(strftime('%Q','2024-01-01')), quote(strftime(NULL,'2024-01-01'))",
-        "1704067200\t2451544.5\t 9|12| 0|12|AM|am|00:05|00:05:06|2024-02-09\tNULL\tNULL\n",
-    ),
-    (
-        "drop probe 36",
-        "SELECT timediff('2024-01-02 00:00:00','2024-01-01 00:00:00'), timediff('2024-01-01 00:00:00','2024-01-02 00:00:00')",
-        "+0000-00-01 00:00:00.000\t-0000-00-01 00:00:00.000\n",
-    ),
-    (
-        "drop probe 37",
-        "SELECT json(' { \"b\" : 2, \"a\" : [ 1 , true , null ] } '), json('{\"a\":\"\\u00e9\\n\"}'), json('1'), json('\"x\"')",
-        "{\"b\":2,\"a\":[1,true,null]}\t{\"a\":\"\\u00e9\\n\"}\t1\t\"x\"\n",
-    ),
-    (
-        "drop probe 38",
-        "SELECT json_valid('{\"a\":1}'), json_valid('{\"a\":}'), json_valid(NULL), json_valid(x'7b7d'), json_valid(x'00')",
-        "1\t0\t\t1\t0\n",
-    ),
-    (
-        "drop probe 39",
-        "SELECT json_type('{\"a\":1,\"b\":1.5,\"c\":\"x\",\"d\":true,\"e\":false,\"f\":null,\"g\":[],\"h\":{}}'), json_type('{\"a\":1}','$.a'), json_type('{\"a\":1}','$.z'), json_type(NULL)",
-        "object\tinteger\t\t\n",
-    ),
-    (
-        "drop probe 40",
-        "SELECT json_array(1,2.5,'x',NULL), json_array(), json_object('a',1,'b','x','a',2), json_object()",
-        "[1,2.5,\"x\",null]\t[]\t{\"a\":1,\"b\":\"x\",\"a\":2}\t{}\n",
-    ),
-    (
-        "drop probe 41",
-        "SELECT json_quote(NULL), json_quote(42), json_quote(1.0), json_quote(1.5), json_quote('a\"b' || char(92) || 'c'), json_quote(char(1)), json_quote(1e20), json_quote(1e-7)",
-        "null\t42\t1.0\t1.5\t\"a\\\"b\\\\c\"\t\"\\u0001\"\t1.0e+20\t1.0e-07\n",
-    ),
-    (
-        "drop probe 42",
-        "SELECT json_array_length('[1,2,3]'), json_array_length('{\"a\":[1,2]}','$.a'), json_array_length('{\"a\":1}'), json_array_length('{\"a\":1}','$.z'), json_array_length(NULL), json_array_length('123')",
-        "3\t2\t0\t\t\t0\n",
-    ),
-    (
-        "drop probe 43",
-        "SELECT json_extract('{\"a\":1,\"b\":1.0,\"c\":\"hi\",\"d\":true,\"e\":false,\"f\":null,\"g\":{\"x\":[1,2]},\"a.b\":3,\"q\\\"k\":4}','$.a'), json_extract('{\"b\":1.0}','$.b'), json_extract('{\"c\":\"hi\"}','$.c'), json_extract('{\"d\":true}','$.d'), json_extract('{\"e\":false}','$.e'), json_extract('{\"f\":null}','$.f'), json_extract('{\"g\":{\"x\":[1,2]}}','$.g')",
-        "1\t1.0\thi\t1\t0\t\t{\"x\":[1,2]}\n",
-    ),
-    (
-        "drop probe 44",
-        "SELECT json_extract('{\"a\":1,\"b\":\"x\",\"c\":[1,2]}','$.a','$.b','$.c','$.z')",
-        "[1,\"x\",[1,2],null]\n",
-    ),
-    (
-        "drop probe 45",
-        "SELECT json_extract('[10,20,30]','$[#-1]'), json_extract('[10,20,30]','$[#-2]'), json_extract('{\"a.b\":7,\"q\\\"k\":8}','$.\"a.b\"'), json_extract('{\"a.b\":7,\"q\\\"k\":8}','$.\"q\\\"k\"')",
-        "30\t20\t7\t8\n",
-    ),
-    (
-        "drop probe 46",
-        "SELECT json_extract('{\"a\":1,\"a\":2}','$.a'), json_type('{\"a\":1,\"a\":2}','$.a'), json_set('{\"a\":1,\"a\":2}','$.a',9)",
-        "1\tinteger\t{\"a\":9,\"a\":2}\n",
-    ),
-    (
-        "drop probe 47",
-        "SELECT json_set('{\"a\":1}','$.b.c',2,'$.d[0]',3,'$.e[#]',4), json_set('[1,2]','$[#]',3), json_set('[1,2]','$[5]',9), json_set('{\"a\":1}','$.a',5), json_insert('{\"a\":1}','$.a',9,'$.b',2), json_replace('{\"a\":1}','$.a',5,'$.b',2)",
-        "{\"a\":1,\"b\":{\"c\":2},\"d\":[3],\"e\":[4]}\t[1,2,3]\t[1,2]\t{\"a\":5}\t{\"a\":1,\"b\":2}\t{\"a\":5}\n",
-    ),
-    (
-        "drop probe 48",
-        "SELECT json_set('{\"a\":1}','$',json('{\"b\":2}')), json_set('{\"a\":1}','$.a',json('[1,2]'))",
-        "{\"b\":2}\t{\"a\":[1,2]}\n",
-    ),
-    (
-        "drop probe 49",
-        "SELECT json_remove('[1,2,3]','$[1]','$[1]'), json_remove('{\"a\":1,\"b\":2}','$.a','$.z'), quote(json_remove('{\"a\":1}','$'))",
-        "[1]\t{\"b\":2}\tNULL\n",
-    ),
-    (
-        "drop probe 50",
-        "SELECT json_patch('{\"a\":1,\"b\":2}','{\"b\":null,\"c\":3}'), json_patch('{\"a\":1}','{\"a\":{\"b\":null}}'), json_patch('[1,2]','{\"a\":1}'), json_patch('{\"a\":[1,2]}','{\"a\":[3]}'), json_patch('{\"a\":1}','2')",
-        "{\"a\":1,\"c\":3}\t{\"a\":{}}\t{\"a\":1}\t{\"a\":[3]}\t2\n",
-    ),
-    (
-        "drop probe 51",
-        "SELECT '{\"a\":1,\"b\":\"x\",\"c\":null,\"d\":[1,2],\"e\":{\"f\":true}}'->'$.a', '{\"a\":1,\"b\":\"x\",\"c\":null,\"d\":[1,2],\"e\":{\"f\":true}}'->>'$.a', '{\"a\":1,\"b\":\"x\"}'->'$.b', '{\"a\":1,\"b\":\"x\"}'->>'$.b', '{\"a\":1}'->'a', '{\"a\":1}'->>'a', '{\"c\":null}'->>'c', '{\"d\":[1,2]}'->'$.d', '{\"d\":[1,2]}'->>'$.d', '{\"e\":{\"f\":true}}'->'$.e'->>'$.f', quote('{\"a\":1}'->'$.z')",
-        "1\t1\t\"x\"\tx\t1\t1\t\t[1,2]\t[1,2]\t1\tNULL\n",
-    ),
-    (
-        "drop probe 52",
-        "SELECT '[10,20,30]'->1, '[10,20,30]'->-1, '[10,20,30]'->>'1', '[10,20,30]'->>'-1', '[10,20,30]'->99, quote('[10,20,30]'->99), '{\"a\":1}'->'a', '{\"a\":1}'->>'a'",
-        "20\t30\t\t\t\tNULL\t1\t1\n",
-    ),
-    (
-        "drop probe 53",
-        "SELECT '{\"a\":{\"b\":2}}'->'$.a'->>'$.b', '{\"a\":1}'->'$.a' || 'x'",
-        "2\t1x\n",
-    ),
-];
+pub static DROPIN_SCALAR: std::sync::LazyLock<[(String, String, String); 54]> =
+    std::sync::LazyLock::new(|| {
+        [("drop probe 0".to_string(), "SELECT substr('abcdef',2,3), substr('abcdef',-2,2), substr('abcdef',0,3), substr('abcdef',2,-3), substr('abcdef',-1,-3), substr('abcdef',2,-1), substr(12345,2,3), substr(NULL,1,2)".to_string(), "bcd\tef\tab\ta\tcde\ta\t234\t\n".to_string()), ("drop probe 1".to_string(), "SELECT substr(X'41424344',2,2), instr('abcdef','cd'), instr('abcdef','zz'), instr('aXbXc','X'), instr('abc',''), instr('abc',NULL)".to_string(), "BC\t3\t0\t2\t1\t\n".to_string()), ("drop probe 2".to_string(), "SELECT replace('abcabc','ab','X'), replace('abc','','X'), replace(12321,'2','9'), replace('abc',NULL,'x')".to_string(), "XcXc\tabc\t19391\t\n".to_string()), ("drop probe 3".to_string(), "SELECT trim('  hi  '), trim('xxhixx','x'), ltrim('  hi '), rtrim(' hi  '), trim('abc',''), trim('abc',NULL)".to_string(), "hi\thi\thi \t hi\tabc\t\n".to_string()), ("drop probe 4".to_string(), "SELECT round(2.675,2), round(123.456,-1), round(2.5), round(-2.5), round(1.2345,3), round(1.2345,100), round(NULL,2)".to_string(), "2.67\t123.0\t3.0\t-3.0\t1.234\t1.2345\t\n".to_string()), ("drop probe 5".to_string(), "SELECT sign(-5), sign(0), sign(5.5), sign('abc'), sign('12abc'), sign(''), sign(' 3 '), sign(NULL), sign('+3')".to_string(), "-1\t0\t1\t\t\t\t1\t\t1\n".to_string()), ("drop probe 6".to_string(), "SELECT quote(NULL), quote(1), quote(-0.0), quote(1.5), quote('a''b'), quote(X'AB00'), quote(12.0)".to_string(), "NULL\t1\t0.0\t1.5\t'a''b'\tX'AB00'\t12.0\n".to_string()), ("drop probe 7".to_string(), "SELECT hex(unhex('4142')), hex(unhex('41-42','-')), quote(unhex('4z12','z')), quote(unhex('41z','z ')), hex(unhex('41','4')), quote(unhex('41')), quote(unhex('41 42')), quote(unhex('','-'))".to_string(), "4142\t4142\tNULL\tX'41'\t41\tX'41'\tNULL\tX''\n".to_string()), ("drop probe 8".to_string(), "SELECT quote(zeroblob(3)), quote(zeroblob(-2)), quote(zeroblob(NULL)), quote(zeroblob(1.9)), quote(zeroblob(3.9))".to_string(), "X'000000'\tX''\tX''\tX'00'\tX'000000'\n".to_string()), ("drop probe 9".to_string(), "SELECT concat('a',1,NULL,'b'), concat(NULL,NULL), quote(concat(NULL,NULL)), concat_ws('-','a',NULL,2), quote(concat_ws(NULL,'a','b'))".to_string(), "a1b\t\t''\ta-2\tNULL\n".to_string()), ("drop probe 10".to_string(), "SELECT unicode('A'), unicode('é'), quote(unicode('')), quote(unicode(NULL)), length('héllo'), octet_length('héllo')".to_string(), "65\t233\tNULL\tNULL\t5\t6\n".to_string()), ("drop probe 11".to_string(), "SELECT glob('a*','abc'), glob('a?c','abc'), glob('a[bc]c','abc'), glob('a[^b]c','abc'), glob('A*','abc'), glob(NULL,'a'), glob('*','')".to_string(), "1\t1\t1\t0\t0\t\t1\n".to_string()), ("drop probe 12".to_string(), "SELECT like('a%','abc'), like('a_c','abc'), like('A%','abc'), like('a%','abc',NULL), like('a\\%b','a%b','\\')".to_string(), "1\t1\t1\t\t1\n".to_string()), ("drop probe 13".to_string(), "SELECT sqlite_version() LIKE '3.%'".to_string(), "1\n".to_string()), ("drop probe 14".to_string(), "SELECT abs(-5), abs(-5.5), abs('abc'), abs(NULL), sqrt(9), sqrt('4'), quote(sqrt(-1)), ceil(1.2), ceil(-1.2), ceiling(2.0), floor(1.9), floor(-1.1), trunc(2.9), trunc(-2.9)".to_string(), "5\t5.5\t0.0\t\t3.0\t2.0\tNULL\t2.0\t-1.0\t2.0\t1.0\t-2.0\t2.0\t-2.0\n".to_string()), ("drop probe 15".to_string(), "SELECT quote(exp(1)), quote(log(100)), quote(log(2,8)), quote(ln(1)), quote(log10(1000)), quote(log2(8)), quote(mod(5,2)), quote(mod(-5,2)), quote(mod(5.5,2)), quote(mod(1,0))".to_string(), "2.7182818284590451\t2.0\t3.0\t0.0\t3.0\t3.0\t1.0\t-1.0\t1.5\tNULL\n".to_string()), ("drop probe 16".to_string(), "SELECT quote(pi()), quote(atan2(1,1)), quote(acos(1)), quote(asin(1)), quote(atan(1)), quote(cos(0)), quote(sin(0)), quote(tan(0))".to_string(), "3.1415926535897931\t0.78539816339744828\t0.0\t1.5707963267948966\t0.78539816339744828\t1.0\t0.0\t0.0\n".to_string()), ("drop probe 17".to_string(), "SELECT quote(degrees(pi())), quote(radians(180)), quote(pow(2,10)), quote(power(9,0.5)), quote(acos(2)), quote(ln(-1))".to_string(), "180.0\t3.1415926535897931\t1024.0\t3.0\tNULL\tNULL\n".to_string()), ("drop probe 18".to_string(), "SELECT printf('%d %i %u %x %X %o', 42, -42, -1, 255, 255, 8)".to_string(), "42 -42 18446744073709551615 ff FF 10\n".to_string()), ("drop probe 19".to_string(), "SELECT printf('%08.2f|%-5d|%+d|% d|%05d|%#x|%#o|%10.4s|', -3.14159, 42, 42, 42, 42, 255, 8, 'abcdef')".to_string(), "-0003.14|42   |+42| 42|00042|0xff|010|      abcd|\n".to_string()), ("drop probe 20".to_string(), "SELECT printf('%.0f %.0f %.0f %.0e %e %g %G', 2.5, 3.5, -2.5, 1234.5, 1.2345e3, 1234.5, 0.00001234)".to_string(), "3 4 -3 1e+03 1.234500e+03 1234.5 1.234E-05\n".to_string()), ("drop probe 21".to_string(), "SELECT printf('%g %g %G %#g', 1234567, 1234.5, 0.00001234, 1.0)".to_string(), "1.23457e+06 1234.5 1.234E-05 1.00000\n".to_string()), ("drop probe 22".to_string(), "SELECT printf('%s|%s|%s|%c|%c|%c|', 'hi', NULL, 12.5, 65, 'xyz', NULL)".to_string(), "hi||12.5|6|x|\n".to_string()), ("drop probe 23".to_string(), "SELECT quote(printf('')), quote(printf('%.0s','abc')), printf('%%'), printf('%q|%Q|%w', 'a''b', 'x''y', 'a\"b')".to_string(), "''\t''\t%\ta''b|'x''y'|a\"\"b\n".to_string()), ("drop probe 24".to_string(), "SELECT printf('%Q %Q %q %q', NULL, 42, NULL, 12.5), printf('%J', 2451545.0)".to_string(), "NULL '42' (NULL) 12.5\t\n".to_string()), ("drop probe 25".to_string(), "SELECT format('%s=%d', 'x', 7), printf('%*.*f', 8, 2, 3.14159), printf('%-8s|', 'ab')".to_string(), "x=7\t    3.14\tab      |\n".to_string()), ("drop probe 26".to_string(), "SELECT date('2024-02-29'), time('2024-02-29 12:34:56'), datetime('2024-02-29 12:34:56.789'), julianday('2000-01-01'), unixepoch('2000-01-01')".to_string(), "2024-02-29\t12:34:56\t2024-02-29 12:34:56\t2451544.5\t946684800\n".to_string()), ("drop probe 27".to_string(), "SELECT date('2024-01-31','+1 month'), date('2024-02-29','+1 year'), date('2024-01-01','start of month'), date('2024-01-15','start of year'), date('2024-01-15','weekday 0'), date('2024-01-15','weekday 6')".to_string(), "2024-03-02\t2025-03-01\t2024-01-01\t2024-01-01\t2024-01-21\t2024-01-20\n".to_string()), ("drop probe 28".to_string(), "SELECT date('2024-01-01','+0.5 years'), datetime('2024-01-01','+0.5 years'), date('2024-01-01','+0.5 months'), datetime('2024-01-01','+0.5 months'), datetime('2024-01-01','+1.5 years')".to_string(), "2024-07-01\t2024-07-01 12:00:00\t2024-01-16\t2024-01-16 00:00:00\t2025-07-02 12:00:00\n".to_string()), ("drop probe 29".to_string(), "SELECT datetime('2024-01-01 10:00:00','+1 day','-2 hours','+30 minutes','+15 seconds'), date('2024-01-01','+1 day','+1 day'), date('2024-01-01','-40 days')".to_string(), "2024-01-02 08:30:15\t2024-01-03\t2023-11-22\n".to_string()), ("drop probe 30".to_string(), "SELECT date('2024-01-01T00:00:00Z'), datetime('2024-01-01T02:00:00+02:00'), datetime('12:00'), date('12:00'), time('24:00'), date('2024-02-30'), date('2024-13-01'), date('2024-01-32'), quote(date('24-01-01'))".to_string(), "2024-01-01\t2024-01-01 00:00:00\t2000-01-01 12:00:00\t2000-01-01\t00:00:00\t2024-03-01\t\t\tNULL\n".to_string()), ("drop probe 31".to_string(), "SELECT datetime('2024-01-01 23:59:59.5','+1 second'), time('2024-01-01 12:34:56.789','subsec'), datetime('2024-01-01 12:34:56.789','subsec'), unixepoch('1969-12-31 23:59:59.5'), unixepoch('1969-12-31 23:59:59.5','subsec')".to_string(), "2024-01-02 00:00:00\t12:34:56.789\t2024-01-01 12:34:56.789\t-1\t-0.5\n".to_string()), ("drop probe 32".to_string(), "SELECT unixepoch('2000-01-01','subsec'), datetime(2451545), datetime('2451545'), datetime(0), quote(datetime('1700000000')), datetime('1700000000','unixepoch'), quote(datetime(-1,'auto')), datetime(1700000000,'auto')".to_string(), "946684800.0\t2000-01-01 12:00:00\t2000-01-01 12:00:00\t-4713-11-24 12:00:00\tNULL\t2023-11-14 22:13:20\t'1969-12-31 23:59:59'\t2023-11-14 22:13:20\n".to_string()), ("drop probe 33".to_string(), "SELECT date('now') LIKE '20__-__-__', length(time('now'))=8, length(datetime('now'))=19, date('2024-01-01',NULL), quote(date(NULL))".to_string(), "1\t1\t1\t\tNULL\n".to_string()), ("drop probe 34".to_string(), "SELECT strftime('%Y-%m-%d %H:%M:%S', '2024-02-29 12:34:56'), strftime('%f|%j|%w|%u', '2024-02-29 12:34:56.789'), strftime('%W|%U|%V|%G|%g', '2024-01-01 00:00:00'), strftime('%W|%U|%V|%G|%g', '2023-01-01 00:00:00')".to_string(), "2024-02-29 12:34:56\t56.789|060|4|4\t01|00|01|2024|24\t00|01|52|2022|22\n".to_string()), ("drop probe 35".to_string(), "SELECT strftime('%s', '2024-01-01 00:00:00'), strftime('%J', '2000-01-01'), strftime('%e|%I|%k|%l|%p|%P|%R|%T|%F', '2024-02-09 00:05:06'), quote(strftime('%Q','2024-01-01')), quote(strftime(NULL,'2024-01-01'))".to_string(), "1704067200\t2451544.5\t 9|12| 0|12|AM|am|00:05|00:05:06|2024-02-09\tNULL\tNULL\n".to_string()), ("drop probe 36".to_string(), "SELECT timediff('2024-01-02 00:00:00','2024-01-01 00:00:00'), timediff('2024-01-01 00:00:00','2024-01-02 00:00:00')".to_string(), "+0000-00-01 00:00:00.000\t-0000-00-01 00:00:00.000\n".to_string()), ("drop probe 37".to_string(), "SELECT json(' { \"b\" : 2, \"a\" : [ 1 , true , null ] } '), json('{\"a\":\"\\u00e9\\n\"}'), json('1'), json('\"x\"')".to_string(), "{\"b\":2,\"a\":[1,true,null]}\t{\"a\":\"\\u00e9\\n\"}\t1\t\"x\"\n".to_string()), ("drop probe 38".to_string(), "SELECT json_valid('{\"a\":1}'), json_valid('{\"a\":}'), json_valid(NULL), json_valid(x'7b7d'), json_valid(x'00')".to_string(), "1\t0\t\t1\t0\n".to_string()), ("drop probe 39".to_string(), "SELECT json_type('{\"a\":1,\"b\":1.5,\"c\":\"x\",\"d\":true,\"e\":false,\"f\":null,\"g\":[],\"h\":{}}'), json_type('{\"a\":1}','$.a'), json_type('{\"a\":1}','$.z'), json_type(NULL)".to_string(), "object\tinteger\t\t\n".to_string()), ("drop probe 40".to_string(), "SELECT json_array(1,2.5,'x',NULL), json_array(), json_object('a',1,'b','x','a',2), json_object()".to_string(), "[1,2.5,\"x\",null]\t[]\t{\"a\":1,\"b\":\"x\",\"a\":2}\t{}\n".to_string()), ("drop probe 41".to_string(), "SELECT json_quote(NULL), json_quote(42), json_quote(1.0), json_quote(1.5), json_quote('a\"b' || char(92) || 'c'), json_quote(char(1)), json_quote(1e20), json_quote(1e-7)".to_string(), "null\t42\t1.0\t1.5\t\"a\\\"b\\\\c\"\t\"\\u0001\"\t1.0e+20\t1.0e-07\n".to_string()), ("drop probe 42".to_string(), "SELECT json_array_length('[1,2,3]'), json_array_length('{\"a\":[1,2]}','$.a'), json_array_length('{\"a\":1}'), json_array_length('{\"a\":1}','$.z'), json_array_length(NULL), json_array_length('123')".to_string(), "3\t2\t0\t\t\t0\n".to_string()), ("drop probe 43".to_string(), "SELECT json_extract('{\"a\":1,\"b\":1.0,\"c\":\"hi\",\"d\":true,\"e\":false,\"f\":null,\"g\":{\"x\":[1,2]},\"a.b\":3,\"q\\\"k\":4}','$.a'), json_extract('{\"b\":1.0}','$.b'), json_extract('{\"c\":\"hi\"}','$.c'), json_extract('{\"d\":true}','$.d'), json_extract('{\"e\":false}','$.e'), json_extract('{\"f\":null}','$.f'), json_extract('{\"g\":{\"x\":[1,2]}}','$.g')".to_string(), "1\t1.0\thi\t1\t0\t\t{\"x\":[1,2]}\n".to_string()), ("drop probe 44".to_string(), "SELECT json_extract('{\"a\":1,\"b\":\"x\",\"c\":[1,2]}','$.a','$.b','$.c','$.z')".to_string(), "[1,\"x\",[1,2],null]\n".to_string()), ("drop probe 45".to_string(), "SELECT json_extract('[10,20,30]','$[#-1]'), json_extract('[10,20,30]','$[#-2]'), json_extract('{\"a.b\":7,\"q\\\"k\":8}','$.\"a.b\"'), json_extract('{\"a.b\":7,\"q\\\"k\":8}','$.\"q\\\"k\"')".to_string(), "30\t20\t7\t8\n".to_string()), ("drop probe 46".to_string(), "SELECT json_extract('{\"a\":1,\"a\":2}','$.a'), json_type('{\"a\":1,\"a\":2}','$.a'), json_set('{\"a\":1,\"a\":2}','$.a',9)".to_string(), "1\tinteger\t{\"a\":9,\"a\":2}\n".to_string()), ("drop probe 47".to_string(), "SELECT json_set('{\"a\":1}','$.b.c',2,'$.d[0]',3,'$.e[#]',4), json_set('[1,2]','$[#]',3), json_set('[1,2]','$[5]',9), json_set('{\"a\":1}','$.a',5), json_insert('{\"a\":1}','$.a',9,'$.b',2), json_replace('{\"a\":1}','$.a',5,'$.b',2)".to_string(), "{\"a\":1,\"b\":{\"c\":2},\"d\":[3],\"e\":[4]}\t[1,2,3]\t[1,2]\t{\"a\":5}\t{\"a\":1,\"b\":2}\t{\"a\":5}\n".to_string()), ("drop probe 48".to_string(), "SELECT json_set('{\"a\":1}','$',json('{\"b\":2}')), json_set('{\"a\":1}','$.a',json('[1,2]'))".to_string(), "{\"b\":2}\t{\"a\":[1,2]}\n".to_string()), ("drop probe 49".to_string(), "SELECT json_remove('[1,2,3]','$[1]','$[1]'), json_remove('{\"a\":1,\"b\":2}','$.a','$.z'), quote(json_remove('{\"a\":1}','$'))".to_string(), "[1]\t{\"b\":2}\tNULL\n".to_string()), ("drop probe 50".to_string(), "SELECT json_patch('{\"a\":1,\"b\":2}','{\"b\":null,\"c\":3}'), json_patch('{\"a\":1}','{\"a\":{\"b\":null}}'), json_patch('[1,2]','{\"a\":1}'), json_patch('{\"a\":[1,2]}','{\"a\":[3]}'), json_patch('{\"a\":1}','2')".to_string(), "{\"a\":1,\"c\":3}\t{\"a\":{}}\t{\"a\":1}\t{\"a\":[3]}\t2\n".to_string()), ("drop probe 51".to_string(), "SELECT '{\"a\":1,\"b\":\"x\",\"c\":null,\"d\":[1,2],\"e\":{\"f\":true}}'->'$.a', '{\"a\":1,\"b\":\"x\",\"c\":null,\"d\":[1,2],\"e\":{\"f\":true}}'->>'$.a', '{\"a\":1,\"b\":\"x\"}'->'$.b', '{\"a\":1,\"b\":\"x\"}'->>'$.b', '{\"a\":1}'->'a', '{\"a\":1}'->>'a', '{\"c\":null}'->>'c', '{\"d\":[1,2]}'->'$.d', '{\"d\":[1,2]}'->>'$.d', '{\"e\":{\"f\":true}}'->'$.e'->>'$.f', quote('{\"a\":1}'->'$.z')".to_string(), "1\t1\t\"x\"\tx\t1\t1\t\t[1,2]\t[1,2]\t1\tNULL\n".to_string()), ("drop probe 52".to_string(), "SELECT '[10,20,30]'->1, '[10,20,30]'->-1, '[10,20,30]'->>'1', '[10,20,30]'->>'-1', '[10,20,30]'->99, quote('[10,20,30]'->99), '{\"a\":1}'->'a', '{\"a\":1}'->>'a'".to_string(), "20\t30\t\t\t\tNULL\t1\t1\n".to_string()), ("drop probe 53".to_string(), "SELECT '{\"a\":{\"b\":2}}'->'$.a'->>'$.b', '{\"a\":1}'->'$.a' || 'x'".to_string(), "2\t1x\n".to_string())]
+    });
+
+#[test]
+fn dropin_scalar_probes_match_sqlite_output() -> TestResult {
+    check_dropin(&(*DROPIN_SCALAR))?;
+    Ok(())
+}
+
+#[test]
+fn unhex_matches_sqlite_3_55_0_skip_characters_and_nul_handling() -> TestResult {
+    check_dropin(&[("whole characters".to_string(), "SELECT quote(unhex('41é雪😀42','😀é雪')), quote(unhex('41ê42','éª')), quote(unhex('4é1','é'))".to_string(), "X'4142'\tNULL\tNULL\n".to_string()), ("embedded NUL".to_string(), "SELECT quote(unhex('41-42',char(0)||'-')), quote(unhex('41'||char(0)||'42',char(0))), quote(unhex(X'340031',X'00'))".to_string(), "X'4142'\tX'41'\tNULL\n".to_string()), ("blob separators".to_string(), "SELECT quote(unhex(X'3431C3A93432',X'00C3A9')), quote(unhex(X'3431A93432','é')), quote(unhex('41©42',X'A9'))".to_string(), "X'4142'\tNULL\tX'4142'\n".to_string()), ("malformed UTF-8".to_string(), "SELECT quote(unhex(X'3431C33432',X'FF')), quote(unhex(X'3431FF3432','�')), quote(unhex('41é42',X'C3'))".to_string(), "X'4142'\tX'4142'\tNULL\n".to_string()), ("empty and NULL".to_string(), "SELECT quote(unhex('41','')), quote(unhex('41-42','')), quote(unhex('41',NULL)), quote(unhex(NULL,'-'))".to_string(), "X'41'\tNULL\tNULL\tNULL\n".to_string())])?;
+    Ok(())
+}
 
 #[test]
 fn dropin_change_counters_through_dml_statements() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let s = "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT UNIQUE, n INT DEFAULT 1); INSERT INTO t(v) VALUES('a'); SELECT changes(), total_changes(), last_insert_rowid(); INSERT INTO t(v) VALUES('b'),('c'); SELECT changes(), total_changes(), last_insert_rowid(); UPDATE t SET n=n+1 WHERE id<3; SELECT changes(), total_changes(), last_insert_rowid(); DELETE FROM t WHERE v='c'; SELECT changes(), total_changes(), last_insert_rowid(); INSERT OR IGNORE INTO t(id,v) VALUES(1,'zz'); SELECT changes(), total_changes(), last_insert_rowid(); INSERT OR REPLACE INTO t(v) VALUES('a'); SELECT changes(), total_changes(), last_insert_rowid(); SELECT changes(), total_changes(), last_insert_rowid(), count(*) FROM t; SELECT changes(), total_changes(), last_insert_rowid();";
         let got = drop_sql(s)?;
         let want = "1\t1\t1\n2\t3\t3\n2\t5\t3\n1\t6\t3\n0\t6\t3\n1\t7\t3\n1\t7\t3\t2\n1\t7\t3\n";
@@ -306,573 +75,58 @@ fn dropin_change_counters_through_dml_statements() -> TestResult {
 }
 
 /// Date and time scalar SQL drop-in queries.
-pub const DROPIN_DATE: [(&str, &str, &str); 19] = [
-    (
-        "dropin date q0",
-        "SELECT quote(date('2024-02-29')), quote(date('2024-2-9')), quote(date('2024-02-30')), quote(date('2023-02-29')), quote(date(' 2024-01-01 ')), quote(date('2024-01-01T12:34:56Z')), quote(date('2024-01-01t12:34:56.789+05:30'))",
-        "'2024-02-29'\tNULL\t'2024-03-01'\t'2023-03-01'\tNULL\t'2024-01-01'\tNULL\n",
-    ),
-    (
-        "dropin date q1",
-        "SELECT quote(time('12:34')), quote(time('12:34:56.9999')), quote(time('12:34Z')), quote(time('12:34+01:00')), quote(time('2000-01-01 12:34:56.12')), quote(time('2000-01-01 12:34:56.129')), quote(time('2000-01-01 12:34:56.1299'))",
-        "'12:34:00'\t'12:34:56'\t'12:34:00'\t'11:34:00'\t'12:34:56'\t'12:34:56'\t'12:34:56'\n",
-    ),
-    (
-        "dropin date q2",
-        "SELECT quote(datetime('2024-01-01 12:34:56.789')), quote(datetime('2024-01-01T12:34:56')), quote(datetime('2024-01-01 12:34:56+02:15')), quote(datetime('2024-01-01 12:34:56-02:15')), quote(datetime('2024-01-01 12:34:56.9999')), quote(datetime('2024-01-01 12:34:56.0001'))",
-        "'2024-01-01 12:34:56'\t'2024-01-01 12:34:56'\t'2024-01-01 10:19:56'\t'2024-01-01 14:49:56'\t'2024-01-01 12:34:56'\t'2024-01-01 12:34:56'\n",
-    ),
-    (
-        "dropin date q3",
-        "SELECT quote(date(0)), quote(date(2440587.5)), quote(date(2451545.0)), quote(datetime(0)), quote(datetime(2440587.5)), quote(datetime(2451545)), quote(unixepoch(2440587.5)), quote(unixepoch(1704067200)), quote(date(1704067200,'unixepoch')), quote(datetime(1704067200,'unixepoch')), quote(julianday('2000-01-01 12:00:00'))",
-        "'-4713-11-24'\t'1970-01-01'\t'2000-01-01'\t'-4713-11-24 12:00:00'\t'1970-01-01 00:00:00'\t'2000-01-01 12:00:00'\t0\tNULL\t'2024-01-01'\t'2024-01-01 00:00:00'\t2451545.0\n",
-    ),
-    (
-        "dropin date q4",
-        "SELECT quote(date('2024-01-31','+1 month')), quote(date('2024-01-31','+1.5 months')), quote(date('2024-01-31','+0.5 months')), quote(date('2024-01-31','+1 year')), quote(date('2024-02-29','+1 year')), quote(date('2024-01-01','+0.5 years')), quote(date('2024-01-01','-1 day')), quote(datetime('2024-01-01 00:00:00','+25 hours')), quote(datetime('2024-01-01 00:00:00','-90 minutes')), quote(datetime('2024-01-01 00:00:00','+1.0005 seconds'))",
-        "'2024-03-02'\t'2024-03-17'\t'2024-02-15'\t'2025-01-31'\t'2025-03-01'\t'2024-07-01'\t'2023-12-31'\t'2024-01-02 01:00:00'\t'2023-12-31 22:30:00'\t'2024-01-01 00:00:01'\n",
-    ),
-    (
-        "dropin date q5",
-        "SELECT quote(date('2024-05-15','start of month')), quote(date('2024-05-15','start of year')), quote(datetime('2024-05-15 13:45:01.234','start of day')), quote(date('2024-05-15','weekday 0')), quote(date('2024-05-15','weekday 1')), quote(date('2024-05-15','weekday 6')), quote(date('2024-05-15','+1 day','weekday 0')), quote(date('2024-05-15','weekday 7')), quote(datetime('2024-05-15 13:00','weekday 6'))",
-        "'2024-05-01'\t'2024-01-01'\t'2024-05-15 00:00:00'\t'2024-05-19'\t'2024-05-20'\t'2024-05-18'\t'2024-05-19'\tNULL\t'2024-05-18 13:00:00'\n",
-    ),
-    (
-        "dropin date q6",
-        "SELECT quote(datetime('2024-01-01 12:34:56','subsec')), quote(time('12:34:56','subsec')), quote(datetime('2024-01-01 12:34:56.12','subsec')), quote(datetime('2024-01-01 12:34:56','subsec','+1 second')), quote(julianday('2024-01-01 12:34:56','subsec'))",
-        "'2024-01-01 12:34:56.000'\t'12:34:56.000'\t'2024-01-01 12:34:56.120'\t'2024-01-01 12:34:57.000'\t2460311.0242592595\n",
-    ),
-    (
-        "dropin date q7",
-        "SELECT quote(date('2024-01-01','bogus')), quote(date('bogus')), quote(date(NULL)), quote(date('2024-01-01',NULL)), quote(date('2024-01-01','localtime','utc')), quote(unixepoch('2024-01-01')), quote(unixepoch('2024-01-01','subsec')), quote(unixepoch('2024-01-01 00:00:00.5'))",
-        "NULL\tNULL\tNULL\tNULL\t'2024-01-01'\t1704067200\t1704067200.0\t1704067200\n",
-    ),
-    (
-        "dropin date q8",
-        "SELECT quote(timediff('2024-01-02 00:00:00','2024-01-01 00:00:00')), quote(timediff('2024-01-01 00:00:00','2024-01-02 00:00:00')), quote(timediff('2024-03-01','2024-01-01')), quote(timediff('2025-01-01','2024-01-01')), quote(timediff('2024-01-01 01:02:03.004','2024-01-01 00:00:00')), quote(timediff('2024-02-01','2024-01-31')), quote(timediff('2024-01-02 10:00:00','2024-01-01 12:00:00')), quote(timediff('2024-03-31','2024-01-31')), quote(timediff('2024-02-29','2024-01-31')), quote(timediff('2024-01-01','2024-01-01')), quote(timediff(NULL,'2024-01-01'))",
-        "'+0000-00-01 00:00:00.000'\t'-0000-00-01 00:00:00.000'\t'+0000-02-00 00:00:00.000'\t'+0001-00-00 00:00:00.000'\t'+0000-00-00 01:02:03.004'\t'+0000-00-01 00:00:00.000'\t'+0000-00-00 22:00:00.000'\t'+0000-02-00 00:00:00.000'\t'+0000-00-29 00:00:00.000'\t'+0000-00-00 00:00:00.000'\tNULL\n",
-    ),
-    (
-        "dropin date q9",
-        "SELECT quote(strftime('%Y-%m-%d %H:%M:%S', '2024-02-29 23:59:59')), quote(strftime('%f','2024-01-01 12:34:56.789')), quote(strftime('%j','2024-03-01')), quote(strftime('%j','2024-12-31')), quote(strftime('%w %u','2024-01-07')), quote(strftime('%W %U','2024-01-01')), quote(strftime('%W %U','2024-01-07')), quote(strftime('%e %k %l %I %p %P','2024-01-01 00:05:00')), quote(strftime('%e %k %l %I %p %P','2024-01-01 13:05:00')), quote(strftime('%R %T %F','2024-01-01 13:05:06'))",
-        "'2024-02-29 23:59:59'\t'56.789'\t'061'\t'366'\t'0 7'\t'01 00'\t'01 01'\t' 1  0 12 12 AM am'\t' 1 13  1 01 PM pm'\t'13:05 13:05:06 2024-01-01'\n",
-    ),
-    (
-        "dropin date q10",
-        "SELECT quote(strftime('%V %G %g','2021-01-01')), quote(strftime('%V %G %g','2020-12-31')), quote(strftime('%V %G %g','2016-01-01')), quote(strftime('%V %G %g','2015-12-31')), quote(strftime('%J','2000-01-01 12:00:00')), quote(strftime('%J','1970-01-01')), quote(strftime('%s','1969-12-31 23:59:59')), quote(strftime('%s','2024-01-01 00:00:00.999')), quote(strftime('%','2024-01-01')), quote(strftime('%Q','2024-01-01')), quote(strftime(NULL,'2024-01-01')), quote(strftime('%Y',NULL))",
-        "'53 2020 20'\t'53 2020 20'\t'53 2015 15'\t'53 2015 15'\t'2451545'\t'2440587.5'\t'-1'\t'1704067200'\tNULL\tNULL\tNULL\tNULL\n",
-    ),
-    (
-        "dropin date q11",
-        "SELECT quote(datetime('0000-01-01')), quote(date('0000-02-29')), quote(date('9999-12-31')), quote(date('10000-01-01')), quote(datetime('1969-12-31 23:59:59.5')), quote(unixepoch('1969-12-31 23:59:59.5','subsec')), quote(datetime(-0.5)), quote(date(-1e10))",
-        "'0000-01-01 00:00:00'\t'0000-02-29'\t'9999-12-31'\tNULL\t'1969-12-31 23:59:59'\t-0.5\tNULL\tNULL\n",
-    ),
-    (
-        "dropin date q12",
-        "SELECT quote(date('2024-01-01 24:00:30.5')), quote(time('24:00:30.5')), quote(datetime('2024-01-01 24:00','+1 second')), quote(strftime('%Y-%m-%d %H:%M:%S %j','2024-01-01 24:00')), quote(date('2024-01-31 24:00','start of month')), quote(date('2024-12-31 24:00','start of year')), quote(date('2024-01-01 24:00','start of day'))",
-        "NULL\tNULL\t'2024-01-02 00:00:01'\t'2024-01-02 00:00:00 002'\t'2024-02-01'\t'2025-01-01'\t'2024-01-02'\n",
-    ),
-    (
-        "dropin date q13",
-        "SELECT date('2024-01-01','+1 hour'), date('2024-01-01','+1.9 hours'), date('2024-01-01','+1.999 seconds'), quote(datetime('2024-01-01 00:00:00.999','+0.001 seconds')), quote(datetime('2024-01-01 00:00:00.999','-0.001 seconds')), quote(date('2024-01-01','+1e2 days')), quote(date('2024-01-01','+1. day'))",
-        "2024-01-01\t2024-01-01\t2024-01-01\t'2024-01-01 00:00:01'\t'2024-01-01 00:00:00'\t'2024-04-10'\t'2024-01-02'\n",
-    ),
-    (
-        "dropin date p2 0",
-        "SELECT quote(date(' 2024-01-01')), quote(date('2024-01-01 ')), quote(date('2024-01-01  ')), quote(date('2024-01-01T12:34:56z')), quote(date('2024-01-01t12:34:56')), quote(date('2024-01-01T12:34:56Z')), quote(datetime('2024-01-01 12:34:56z')), quote(datetime(' 2024-01-01 12:34:56')), quote(datetime('2024-01-01 12:34:56 '))",
-        "NULL\t'2024-01-01'\t'2024-01-01'\t'2024-01-01'\tNULL\t'2024-01-01'\t'2024-01-01 12:34:56'\tNULL\t'2024-01-01 12:34:56'\n",
-    ),
-    (
-        "dropin date p2 1",
-        "SELECT quote(time('12:34:56.9')), quote(datetime('2024-01-01 12:34:56.9999','subsec')), quote(datetime('2024-01-01 12:34:56.0009','subsec')), quote(datetime('2024-01-01 12:34:56.9995')), quote(datetime('2024-01-01 12:34:59.9999'))",
-        "'12:34:56'\t'2024-01-01 12:34:56.999'\t'2024-01-01 12:34:56.001'\t'2024-01-01 12:34:56'\t'2024-01-01 12:34:59'\n",
-    ),
-    (
-        "dropin date p2 2",
-        "SELECT quote(date(-0.0001)), quote(date(-0.0)), quote(date(0)), quote(date(0.0001)), quote(datetime(-0.5)), quote(datetime(-1)), quote(datetime(5373484.499)), quote(datetime(5373484.5)), quote(datetime(5373484.6)), quote(date(5373484.5)), quote(date(5373484.4999))",
-        "NULL\t'-4713-11-24'\t'-4713-11-24'\t'-4713-11-24'\tNULL\tNULL\t'9999-12-31 23:58:33'\tNULL\tNULL\tNULL\t'9999-12-31'\n",
-    ),
-    (
-        "dropin date p2 3",
-        "SELECT quote(date('2024-01-01','+1e2 days')), quote(date('2024-01-01','+1E2 days')), quote(date('2024-01-01','+.5 days')), quote(date('2024-01-01','+1e-2 days')), quote(date('2024-01-01','+e2 days')), quote(date('2024-01-01','+1e days')), quote(date('2024-01-01','+1e+ days')), quote(date('2024-01-01','+1.5e1 days'))",
-        "'2024-04-10'\t'2024-04-10'\t'2024-01-01'\t'2024-01-01'\tNULL\tNULL\tNULL\t'2024-01-16'\n",
-    ),
-    (
-        "dropin date p2 4",
-        "SELECT quote(datetime('2024-01-01 12:34:56.5','+0.0 seconds','subsec')), quote(time('2024-01-01 12:34:56.5','+0 seconds','subsec'))",
-        "'2024-01-01 12:34:56.500'\t'12:34:56.500'\n",
-    ),
-];
+pub static DROPIN_DATE: std::sync::LazyLock<[(String, String, String); 19]> =
+    std::sync::LazyLock::new(|| {
+        [("dropin date q0".to_string(), "SELECT quote(date('2024-02-29')), quote(date('2024-2-9')), quote(date('2024-02-30')), quote(date('2023-02-29')), quote(date(' 2024-01-01 ')), quote(date('2024-01-01T12:34:56Z')), quote(date('2024-01-01t12:34:56.789+05:30'))".to_string(), "'2024-02-29'\tNULL\t'2024-03-01'\t'2023-03-01'\tNULL\t'2024-01-01'\tNULL\n".to_string()), ("dropin date q1".to_string(), "SELECT quote(time('12:34')), quote(time('12:34:56.9999')), quote(time('12:34Z')), quote(time('12:34+01:00')), quote(time('2000-01-01 12:34:56.12')), quote(time('2000-01-01 12:34:56.129')), quote(time('2000-01-01 12:34:56.1299'))".to_string(), "'12:34:00'\t'12:34:56'\t'12:34:00'\t'11:34:00'\t'12:34:56'\t'12:34:56'\t'12:34:56'\n".to_string()), ("dropin date q2".to_string(), "SELECT quote(datetime('2024-01-01 12:34:56.789')), quote(datetime('2024-01-01T12:34:56')), quote(datetime('2024-01-01 12:34:56+02:15')), quote(datetime('2024-01-01 12:34:56-02:15')), quote(datetime('2024-01-01 12:34:56.9999')), quote(datetime('2024-01-01 12:34:56.0001'))".to_string(), "'2024-01-01 12:34:56'\t'2024-01-01 12:34:56'\t'2024-01-01 10:19:56'\t'2024-01-01 14:49:56'\t'2024-01-01 12:34:56'\t'2024-01-01 12:34:56'\n".to_string()), ("dropin date q3".to_string(), "SELECT quote(date(0)), quote(date(2440587.5)), quote(date(2451545.0)), quote(datetime(0)), quote(datetime(2440587.5)), quote(datetime(2451545)), quote(unixepoch(2440587.5)), quote(unixepoch(1704067200)), quote(date(1704067200,'unixepoch')), quote(datetime(1704067200,'unixepoch')), quote(julianday('2000-01-01 12:00:00'))".to_string(), "'-4713-11-24'\t'1970-01-01'\t'2000-01-01'\t'-4713-11-24 12:00:00'\t'1970-01-01 00:00:00'\t'2000-01-01 12:00:00'\t0\tNULL\t'2024-01-01'\t'2024-01-01 00:00:00'\t2451545.0\n".to_string()), ("dropin date q4".to_string(), "SELECT quote(date('2024-01-31','+1 month')), quote(date('2024-01-31','+1.5 months')), quote(date('2024-01-31','+0.5 months')), quote(date('2024-01-31','+1 year')), quote(date('2024-02-29','+1 year')), quote(date('2024-01-01','+0.5 years')), quote(date('2024-01-01','-1 day')), quote(datetime('2024-01-01 00:00:00','+25 hours')), quote(datetime('2024-01-01 00:00:00','-90 minutes')), quote(datetime('2024-01-01 00:00:00','+1.0005 seconds'))".to_string(), "'2024-03-02'\t'2024-03-17'\t'2024-02-15'\t'2025-01-31'\t'2025-03-01'\t'2024-07-01'\t'2023-12-31'\t'2024-01-02 01:00:00'\t'2023-12-31 22:30:00'\t'2024-01-01 00:00:01'\n".to_string()), ("dropin date q5".to_string(), "SELECT quote(date('2024-05-15','start of month')), quote(date('2024-05-15','start of year')), quote(datetime('2024-05-15 13:45:01.234','start of day')), quote(date('2024-05-15','weekday 0')), quote(date('2024-05-15','weekday 1')), quote(date('2024-05-15','weekday 6')), quote(date('2024-05-15','+1 day','weekday 0')), quote(date('2024-05-15','weekday 7')), quote(datetime('2024-05-15 13:00','weekday 6'))".to_string(), "'2024-05-01'\t'2024-01-01'\t'2024-05-15 00:00:00'\t'2024-05-19'\t'2024-05-20'\t'2024-05-18'\t'2024-05-19'\tNULL\t'2024-05-18 13:00:00'\n".to_string()), ("dropin date q6".to_string(), "SELECT quote(datetime('2024-01-01 12:34:56','subsec')), quote(time('12:34:56','subsec')), quote(datetime('2024-01-01 12:34:56.12','subsec')), quote(datetime('2024-01-01 12:34:56','subsec','+1 second')), quote(julianday('2024-01-01 12:34:56','subsec'))".to_string(), "'2024-01-01 12:34:56.000'\t'12:34:56.000'\t'2024-01-01 12:34:56.120'\t'2024-01-01 12:34:57.000'\t2460311.0242592595\n".to_string()), ("dropin date q7".to_string(), "SELECT quote(date('2024-01-01','bogus')), quote(date('bogus')), quote(date(NULL)), quote(date('2024-01-01',NULL)), quote(date('2024-01-01','localtime','utc')), quote(unixepoch('2024-01-01')), quote(unixepoch('2024-01-01','subsec')), quote(unixepoch('2024-01-01 00:00:00.5'))".to_string(), "NULL\tNULL\tNULL\tNULL\t'2024-01-01'\t1704067200\t1704067200.0\t1704067200\n".to_string()), ("dropin date q8".to_string(), "SELECT quote(timediff('2024-01-02 00:00:00','2024-01-01 00:00:00')), quote(timediff('2024-01-01 00:00:00','2024-01-02 00:00:00')), quote(timediff('2024-03-01','2024-01-01')), quote(timediff('2025-01-01','2024-01-01')), quote(timediff('2024-01-01 01:02:03.004','2024-01-01 00:00:00')), quote(timediff('2024-02-01','2024-01-31')), quote(timediff('2024-01-02 10:00:00','2024-01-01 12:00:00')), quote(timediff('2024-03-31','2024-01-31')), quote(timediff('2024-02-29','2024-01-31')), quote(timediff('2024-01-01','2024-01-01')), quote(timediff(NULL,'2024-01-01'))".to_string(), "'+0000-00-01 00:00:00.000'\t'-0000-00-01 00:00:00.000'\t'+0000-02-00 00:00:00.000'\t'+0001-00-00 00:00:00.000'\t'+0000-00-00 01:02:03.004'\t'+0000-00-01 00:00:00.000'\t'+0000-00-00 22:00:00.000'\t'+0000-02-00 00:00:00.000'\t'+0000-00-29 00:00:00.000'\t'+0000-00-00 00:00:00.000'\tNULL\n".to_string()), ("dropin date q9".to_string(), "SELECT quote(strftime('%Y-%m-%d %H:%M:%S', '2024-02-29 23:59:59')), quote(strftime('%f','2024-01-01 12:34:56.789')), quote(strftime('%j','2024-03-01')), quote(strftime('%j','2024-12-31')), quote(strftime('%w %u','2024-01-07')), quote(strftime('%W %U','2024-01-01')), quote(strftime('%W %U','2024-01-07')), quote(strftime('%e %k %l %I %p %P','2024-01-01 00:05:00')), quote(strftime('%e %k %l %I %p %P','2024-01-01 13:05:00')), quote(strftime('%R %T %F','2024-01-01 13:05:06'))".to_string(), "'2024-02-29 23:59:59'\t'56.789'\t'061'\t'366'\t'0 7'\t'01 00'\t'01 01'\t' 1  0 12 12 AM am'\t' 1 13  1 01 PM pm'\t'13:05 13:05:06 2024-01-01'\n".to_string()), ("dropin date q10".to_string(), "SELECT quote(strftime('%V %G %g','2021-01-01')), quote(strftime('%V %G %g','2020-12-31')), quote(strftime('%V %G %g','2016-01-01')), quote(strftime('%V %G %g','2015-12-31')), quote(strftime('%J','2000-01-01 12:00:00')), quote(strftime('%J','1970-01-01')), quote(strftime('%s','1969-12-31 23:59:59')), quote(strftime('%s','2024-01-01 00:00:00.999')), quote(strftime('%','2024-01-01')), quote(strftime('%Q','2024-01-01')), quote(strftime(NULL,'2024-01-01')), quote(strftime('%Y',NULL))".to_string(), "'53 2020 20'\t'53 2020 20'\t'53 2015 15'\t'53 2015 15'\t'2451545'\t'2440587.5'\t'-1'\t'1704067200'\tNULL\tNULL\tNULL\tNULL\n".to_string()), ("dropin date q11".to_string(), "SELECT quote(datetime('0000-01-01')), quote(date('0000-02-29')), quote(date('9999-12-31')), quote(date('10000-01-01')), quote(datetime('1969-12-31 23:59:59.5')), quote(unixepoch('1969-12-31 23:59:59.5','subsec')), quote(datetime(-0.5)), quote(date(-1e10))".to_string(), "'0000-01-01 00:00:00'\t'0000-02-29'\t'9999-12-31'\tNULL\t'1969-12-31 23:59:59'\t-0.5\tNULL\tNULL\n".to_string()), ("dropin date q12".to_string(), "SELECT quote(date('2024-01-01 24:00:30.5')), quote(time('24:00:30.5')), quote(datetime('2024-01-01 24:00','+1 second')), quote(strftime('%Y-%m-%d %H:%M:%S %j','2024-01-01 24:00')), quote(date('2024-01-31 24:00','start of month')), quote(date('2024-12-31 24:00','start of year')), quote(date('2024-01-01 24:00','start of day'))".to_string(), "NULL\tNULL\t'2024-01-02 00:00:01'\t'2024-01-02 00:00:00 002'\t'2024-02-01'\t'2025-01-01'\t'2024-01-02'\n".to_string()), ("dropin date q13".to_string(), "SELECT date('2024-01-01','+1 hour'), date('2024-01-01','+1.9 hours'), date('2024-01-01','+1.999 seconds'), quote(datetime('2024-01-01 00:00:00.999','+0.001 seconds')), quote(datetime('2024-01-01 00:00:00.999','-0.001 seconds')), quote(date('2024-01-01','+1e2 days')), quote(date('2024-01-01','+1. day'))".to_string(), "2024-01-01\t2024-01-01\t2024-01-01\t'2024-01-01 00:00:01'\t'2024-01-01 00:00:00'\t'2024-04-10'\t'2024-01-02'\n".to_string()), ("dropin date p2 0".to_string(), "SELECT quote(date(' 2024-01-01')), quote(date('2024-01-01 ')), quote(date('2024-01-01  ')), quote(date('2024-01-01T12:34:56z')), quote(date('2024-01-01t12:34:56')), quote(date('2024-01-01T12:34:56Z')), quote(datetime('2024-01-01 12:34:56z')), quote(datetime(' 2024-01-01 12:34:56')), quote(datetime('2024-01-01 12:34:56 '))".to_string(), "NULL\t'2024-01-01'\t'2024-01-01'\t'2024-01-01'\tNULL\t'2024-01-01'\t'2024-01-01 12:34:56'\tNULL\t'2024-01-01 12:34:56'\n".to_string()), ("dropin date p2 1".to_string(), "SELECT quote(time('12:34:56.9')), quote(datetime('2024-01-01 12:34:56.9999','subsec')), quote(datetime('2024-01-01 12:34:56.0009','subsec')), quote(datetime('2024-01-01 12:34:56.9995')), quote(datetime('2024-01-01 12:34:59.9999'))".to_string(), "'12:34:56'\t'2024-01-01 12:34:56.999'\t'2024-01-01 12:34:56.001'\t'2024-01-01 12:34:56'\t'2024-01-01 12:34:59'\n".to_string()), ("dropin date p2 2".to_string(), "SELECT quote(date(-0.0001)), quote(date(-0.0)), quote(date(0)), quote(date(0.0001)), quote(datetime(-0.5)), quote(datetime(-1)), quote(datetime(5373484.499)), quote(datetime(5373484.5)), quote(datetime(5373484.6)), quote(date(5373484.5)), quote(date(5373484.4999))".to_string(), "NULL\t'-4713-11-24'\t'-4713-11-24'\t'-4713-11-24'\tNULL\tNULL\t'9999-12-31 23:58:33'\tNULL\tNULL\tNULL\t'9999-12-31'\n".to_string()), ("dropin date p2 3".to_string(), "SELECT quote(date('2024-01-01','+1e2 days')), quote(date('2024-01-01','+1E2 days')), quote(date('2024-01-01','+.5 days')), quote(date('2024-01-01','+1e-2 days')), quote(date('2024-01-01','+e2 days')), quote(date('2024-01-01','+1e days')), quote(date('2024-01-01','+1e+ days')), quote(date('2024-01-01','+1.5e1 days'))".to_string(), "'2024-04-10'\t'2024-04-10'\t'2024-01-01'\t'2024-01-01'\tNULL\tNULL\tNULL\t'2024-01-16'\n".to_string()), ("dropin date p2 4".to_string(), "SELECT quote(datetime('2024-01-01 12:34:56.5','+0.0 seconds','subsec')), quote(time('2024-01-01 12:34:56.5','+0 seconds','subsec'))".to_string(), "'2024-01-01 12:34:56.500'\t'12:34:56.500'\n".to_string())]
+    });
+
+#[test]
+fn dropin_date_and_time_queries_match_sqlite_output() -> TestResult {
+    check_dropin(&(*DROPIN_DATE))?;
+    Ok(())
+}
 
 /// JSON1 SQL drop-in queries.
-pub const DROPIN_JSON: [(&str, &str, &str); 17] = [
-    (
-        "dropin json q0",
-        "SELECT json('{\"a\":1,\"b\":[true,false,null],\"c\":{\"d\":\"x\"}}'), json(' [ 1 , 2 ] '), json('\"a\\nb\"'), json('1e10'), json('-0'), json('1.2300')",
-        "{\"a\":1,\"b\":[true,false,null],\"c\":{\"d\":\"x\"}}\t[1,2]\t\"a\\nb\"\t1e10\t-0\t1.2300\n",
-    ),
-    ("dropin json q2", "SELECT json('{\"a\":1,}')", "{\"a\":1}\n"),
-    ("dropin json q3", "SELECT json('{a:1}')", "{\"a\":1}\n"),
-    (
-        "dropin json q6",
-        "SELECT json_valid(''), json_valid(' '), json_valid('null'), json_valid('true'), json_valid('1'), json_valid('1.'), json_valid('+1'), json_valid('NaN'), json_valid('Infinity'), json_valid('0x10'), json_valid('\"\\u0000\"')",
-        "0\t0\t1\t1\t1\t0\t0\t0\t0\t0\t1\n",
-    ),
-    (
-        "dropin json q7",
-        "SELECT json_extract('{\"a\":{\"b\":[1,2,{\"c\":3}]}}','$.a.b[2].c'), json_extract('{\"a\":{\"b\":[1,2,{\"c\":3}]}}','$.a.b[2]'), json_extract('[0,1,2]','$[0]'), json_extract('[0,1,2]','$[#]'), json_extract('[0,1,2]','$[#-0]'), json_extract('[0,1,2]','$[#-4]'), json_extract('{\"a\":1}','$.a[0]'), json_extract('{\"a\":1}','$[0]')",
-        "3\t{\"c\":3}\t0\t\t\t\t\t\n",
-    ),
-    (
-        "dropin json q8",
-        "SELECT json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a b\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a.b\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a\\\"b\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a\\\\b\"')",
-        "empty\t2\t3\t4\t5\n",
-    ),
-    (
-        "dropin json q10",
-        "SELECT json_set('{\"a\":1}','$.a.b',2), json_set('[1,2]','$[0]',9,'$[1]',8), json_set('[1,2]','$[2]',3), json_set('[1,2]','$[#]',3), json_set('[1,2]','$[#-1]',7), json_insert('[1,2]','$[0]',9), json_insert('[1,2]','$[2]',3), json_replace('[1,2]','$[0]',9), json_replace('{\"a\":1}','$.a',9), json_replace('{\"a\":1}','$.z',9)",
-        "{\"a\":1}\t[9,8]\t[1,2,3]\t[1,2,3]\t[1,7]\t[1,2]\t[1,2,3]\t[9,2]\t{\"a\":9}\t{\"a\":1}\n",
-    ),
-    (
-        "dropin json q11",
-        "SELECT json_remove('{\"a\":1,\"a\":2}','$.a'), json_set('{\"a\":1,\"a\":2}','$.a',9), json_insert('{\"a\":1,\"a\":2}','$.a',9), json_replace('{\"a\":1,\"a\":2}','$.a',9), json_extract('{\"a\":1,\"a\":2}','$.a')",
-        "{\"a\":2}\t{\"a\":9,\"a\":2}\t{\"a\":1,\"a\":2}\t{\"a\":9,\"a\":2}\t1\n",
-    ),
-    (
-        "dropin json q12",
-        "SELECT json_patch('{\"a\":{\"b\":1,\"c\":2}}','{\"a\":{\"b\":null,\"d\":3}}'), json_patch('{\"a\":1}','{\"a\":{\"b\":2}}'), json_patch('{\"a\":{\"b\":2}}','{\"a\":1}'), json_patch('{\"a\":[1,2]}','{\"a\":{\"b\":3}}'), json_patch('{\"a\":{\"b\":3}}','{\"a\":[1,2]}'), json_patch('[1,2]','[3]'), json_patch('{\"a\":1}','[1]'), json_patch('{\"a\":1}','{\"b\":null}')",
-        "{\"a\":{\"c\":2,\"d\":3}}\t{\"a\":{\"b\":2}}\t{\"a\":1}\t{\"a\":{\"b\":3}}\t{\"a\":[1,2]}\t[3]\t[1]\t{\"a\":1}\n",
-    ),
-    (
-        "dropin json q13",
-        "SELECT json_quote('a\\nb\\t\"c\\\\'), json_quote('null'), json_quote('true'), json_quote(char(0)||'x'), json_quote(0.0), json_quote(-0.0), json_quote(1e300), json_quote(1e-300), json_quote(9223372036854775807)",
-        "\"a\\\\nb\\\\t\\\"c\\\\\\\\\"\t\"null\"\t\"true\"\t\"\\u0000x\"\t0.0\t0.0\t1.0e+300\t1.0e-300\t9223372036854775807\n",
-    ),
-    (
-        "dropin json q14",
-        "SELECT json_array_length('[]'), json_array_length('{}'), json_array_length('{\"a\":[1,2,3]}','$.a'), json_array_length('[1,2,3]','$[1]'), json_array_length('{\"a\":1}','$.a'), json_array_length('{\"a\":1}','$.z'), json_type('{\"a\":[1]}','$.a'), json_type('[1]','$[0]'), json_type('{\"a\":1}','$.z')",
-        "0\t0\t3\t0\t0\t\tarray\tinteger\t\n",
-    ),
-    (
-        "dropin json q16",
-        "SELECT '[1,2]'->'$', '[1,2]'->'$[#]', '[1,2]'->'$[#-1]', '{\"a\":1}'->'$', '{\"a\":1}'->'$.a', '{\"a\":1}'->>'$.a', '1'->'$', '\"x\"'->'$', 'true'->'$', 'null'->'$', quote('null'->'$'), '{\"a\":[10,20]}'->'$.a'->1, '{\"a\":[10,20]}'->>'$.a'->1",
-        "[1,2]\t\t2\t{\"a\":1}\t1\t1\t1\t\"x\"\ttrue\tnull\t'null'\t20\t20\n",
-    ),
-    (
-        "dropin json q17",
-        "SELECT json_error_position('{\"a\":1}'), json_error_position('{\"a\":}'), json_error_position('[1,2'), json_error_position('  x')",
-        "0\t6\t5\t3\n",
-    ),
-    (
-        "dropin json q18",
-        "SELECT json_extract('{\"a\":1}','$', '$'), json_extract('[1,2]','$[0]','$[1]'), json_extract('{\"a\":1}','$.a','$.b'), json_extract('{\"a\":1}','$')",
-        "[{\"a\":1},{\"a\":1}]\t[1,2]\t[1,null]\t{\"a\":1}\n",
-    ),
-    (
-        "dropin json q19",
-        "SELECT json_type('1'), json_type('1.5'), json_type('\"x\"'), json_type('true'), json_type('false'), json_type('null'), json_type('[]'), json_type('{}'), json_array_length('1'), json_array_length('\"x\"'), json_array_length('null')",
-        "integer\treal\ttext\ttrue\tfalse\tnull\tarray\tobject\t0\t0\t0\n",
-    ),
-    (
-        "dropin json q20",
-        "SELECT json_patch('{\"a\":1}','{\"a\":null,\"b\":null}'), json_patch('{\"a\":{\"x\":1}}','{\"a\":{\"x\":null,\"y\":2}}'), json_patch('{\"a\":1}','{}'), json_patch('{}','{\"a\":1}'), json_patch(NULL,'{}'), json_patch('{}',NULL)",
-        "{}\t{\"a\":{\"y\":2}}\t{\"a\":1}\t{\"a\":1}\t\t\n",
-    ),
-    (
-        "dropin json q21",
-        "SELECT json_remove('{\"a\":1,\"b\":2}','$.a','$.b','$.z'), json_remove('[1,2,3]','$[#-1]','$[0]'), json_remove('[1,2,3]','$[5]'), json_remove('{\"a\":1}','$.a','$.a'), json_remove('{\"a\":1}','$','$.a')",
-        "{}\t[2]\t[1,2,3]\t{}\t\n",
-    ),
-];
+pub static DROPIN_JSON: std::sync::LazyLock<[(String, String, String); 17]> =
+    std::sync::LazyLock::new(|| {
+        [("dropin json q0".to_string(), "SELECT json('{\"a\":1,\"b\":[true,false,null],\"c\":{\"d\":\"x\"}}'), json(' [ 1 , 2 ] '), json('\"a\\nb\"'), json('1e10'), json('-0'), json('1.2300')".to_string(), "{\"a\":1,\"b\":[true,false,null],\"c\":{\"d\":\"x\"}}\t[1,2]\t\"a\\nb\"\t1e10\t-0\t1.2300\n".to_string()), ("dropin json q2".to_string(), "SELECT json('{\"a\":1,}')".to_string(), "{\"a\":1}\n".to_string()), ("dropin json q3".to_string(), "SELECT json('{a:1}')".to_string(), "{\"a\":1}\n".to_string()), ("dropin json q6".to_string(), "SELECT json_valid(''), json_valid(' '), json_valid('null'), json_valid('true'), json_valid('1'), json_valid('1.'), json_valid('+1'), json_valid('NaN'), json_valid('Infinity'), json_valid('0x10'), json_valid('\"\\u0000\"')".to_string(), "0\t0\t1\t1\t1\t0\t0\t0\t0\t0\t1\n".to_string()), ("dropin json q7".to_string(), "SELECT json_extract('{\"a\":{\"b\":[1,2,{\"c\":3}]}}','$.a.b[2].c'), json_extract('{\"a\":{\"b\":[1,2,{\"c\":3}]}}','$.a.b[2]'), json_extract('[0,1,2]','$[0]'), json_extract('[0,1,2]','$[#]'), json_extract('[0,1,2]','$[#-0]'), json_extract('[0,1,2]','$[#-4]'), json_extract('{\"a\":1}','$.a[0]'), json_extract('{\"a\":1}','$[0]')".to_string(), "3\t{\"c\":3}\t0\t\t\t\t\t\n".to_string()), ("dropin json q8".to_string(), "SELECT json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a b\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a.b\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a\\\"b\"'), json_extract('{\"\":\"empty\",\"a b\":2,\"a.b\":3,\"a\\\"b\":4,\"a\\\\b\":5}','$.\"a\\\\b\"')".to_string(), "empty\t2\t3\t4\t5\n".to_string()), ("dropin json q10".to_string(), "SELECT json_set('{\"a\":1}','$.a.b',2), json_set('[1,2]','$[0]',9,'$[1]',8), json_set('[1,2]','$[2]',3), json_set('[1,2]','$[#]',3), json_set('[1,2]','$[#-1]',7), json_insert('[1,2]','$[0]',9), json_insert('[1,2]','$[2]',3), json_replace('[1,2]','$[0]',9), json_replace('{\"a\":1}','$.a',9), json_replace('{\"a\":1}','$.z',9)".to_string(), "{\"a\":1}\t[9,8]\t[1,2,3]\t[1,2,3]\t[1,7]\t[1,2]\t[1,2,3]\t[9,2]\t{\"a\":9}\t{\"a\":1}\n".to_string()), ("dropin json q11".to_string(), "SELECT json_remove('{\"a\":1,\"a\":2}','$.a'), json_set('{\"a\":1,\"a\":2}','$.a',9), json_insert('{\"a\":1,\"a\":2}','$.a',9), json_replace('{\"a\":1,\"a\":2}','$.a',9), json_extract('{\"a\":1,\"a\":2}','$.a')".to_string(), "{\"a\":2}\t{\"a\":9,\"a\":2}\t{\"a\":1,\"a\":2}\t{\"a\":9,\"a\":2}\t1\n".to_string()), ("dropin json q12".to_string(), "SELECT json_patch('{\"a\":{\"b\":1,\"c\":2}}','{\"a\":{\"b\":null,\"d\":3}}'), json_patch('{\"a\":1}','{\"a\":{\"b\":2}}'), json_patch('{\"a\":{\"b\":2}}','{\"a\":1}'), json_patch('{\"a\":[1,2]}','{\"a\":{\"b\":3}}'), json_patch('{\"a\":{\"b\":3}}','{\"a\":[1,2]}'), json_patch('[1,2]','[3]'), json_patch('{\"a\":1}','[1]'), json_patch('{\"a\":1}','{\"b\":null}')".to_string(), "{\"a\":{\"c\":2,\"d\":3}}\t{\"a\":{\"b\":2}}\t{\"a\":1}\t{\"a\":{\"b\":3}}\t{\"a\":[1,2]}\t[3]\t[1]\t{\"a\":1}\n".to_string()), ("dropin json q13".to_string(), "SELECT json_quote('a\\nb\\t\"c\\\\'), json_quote('null'), json_quote('true'), json_quote(char(0)||'x'), json_quote(0.0), json_quote(-0.0), json_quote(1e300), json_quote(1e-300), json_quote(9223372036854775807)".to_string(), "\"a\\\\nb\\\\t\\\"c\\\\\\\\\"\t\"null\"\t\"true\"\t\"\\u0000x\"\t0.0\t0.0\t1.0e+300\t1.0e-300\t9223372036854775807\n".to_string()), ("dropin json q14".to_string(), "SELECT json_array_length('[]'), json_array_length('{}'), json_array_length('{\"a\":[1,2,3]}','$.a'), json_array_length('[1,2,3]','$[1]'), json_array_length('{\"a\":1}','$.a'), json_array_length('{\"a\":1}','$.z'), json_type('{\"a\":[1]}','$.a'), json_type('[1]','$[0]'), json_type('{\"a\":1}','$.z')".to_string(), "0\t0\t3\t0\t0\t\tarray\tinteger\t\n".to_string()), ("dropin json q16".to_string(), "SELECT '[1,2]'->'$', '[1,2]'->'$[#]', '[1,2]'->'$[#-1]', '{\"a\":1}'->'$', '{\"a\":1}'->'$.a', '{\"a\":1}'->>'$.a', '1'->'$', '\"x\"'->'$', 'true'->'$', 'null'->'$', quote('null'->'$'), '{\"a\":[10,20]}'->'$.a'->1, '{\"a\":[10,20]}'->>'$.a'->1".to_string(), "[1,2]\t\t2\t{\"a\":1}\t1\t1\t1\t\"x\"\ttrue\tnull\t'null'\t20\t20\n".to_string()), ("dropin json q17".to_string(), "SELECT json_error_position('{\"a\":1}'), json_error_position('{\"a\":}'), json_error_position('[1,2'), json_error_position('  x')".to_string(), "0\t6\t5\t3\n".to_string()), ("dropin json q18".to_string(), "SELECT json_extract('{\"a\":1}','$', '$'), json_extract('[1,2]','$[0]','$[1]'), json_extract('{\"a\":1}','$.a','$.b'), json_extract('{\"a\":1}','$')".to_string(), "[{\"a\":1},{\"a\":1}]\t[1,2]\t[1,null]\t{\"a\":1}\n".to_string()), ("dropin json q19".to_string(), "SELECT json_type('1'), json_type('1.5'), json_type('\"x\"'), json_type('true'), json_type('false'), json_type('null'), json_type('[]'), json_type('{}'), json_array_length('1'), json_array_length('\"x\"'), json_array_length('null')".to_string(), "integer\treal\ttext\ttrue\tfalse\tnull\tarray\tobject\t0\t0\t0\n".to_string()), ("dropin json q20".to_string(), "SELECT json_patch('{\"a\":1}','{\"a\":null,\"b\":null}'), json_patch('{\"a\":{\"x\":1}}','{\"a\":{\"x\":null,\"y\":2}}'), json_patch('{\"a\":1}','{}'), json_patch('{}','{\"a\":1}'), json_patch(NULL,'{}'), json_patch('{}',NULL)".to_string(), "{}\t{\"a\":{\"y\":2}}\t{\"a\":1}\t{\"a\":1}\t\t\n".to_string()), ("dropin json q21".to_string(), "SELECT json_remove('{\"a\":1,\"b\":2}','$.a','$.b','$.z'), json_remove('[1,2,3]','$[#-1]','$[0]'), json_remove('[1,2,3]','$[5]'), json_remove('{\"a\":1}','$.a','$.a'), json_remove('{\"a\":1}','$','$.a')".to_string(), "{}\t[2]\t[1,2,3]\t{}\t\n".to_string())]
+    });
+
+#[test]
+fn dropin_json1_queries_match_sqlite_output() -> TestResult {
+    check_dropin(&(*DROPIN_JSON))?;
+    Ok(())
+}
 
 /// JSON5 SQL drop-in queries.
-pub const DROPIN_JSON5: [(&str, &str, &str); 60] = [
-    ("dropin json5 extra 2", "SELECT json('[1,2,]')", "[1,2]\n"),
-    (
-        "dropin json5 extra 6",
-        "SELECT json('{a:1, b:2}')",
-        "{\"a\":1,\"b\":2}\n",
-    ),
-    (
-        "dropin json5 extra 7",
-        "SELECT json('[+1,-.5,0x10,Infinity,-Infinity,NaN,10]')",
-        "[1,-0.5,16,9e999,-9e999,null,10]\n",
-    ),
-    (
-        "dropin json5 extra 8",
-        "SELECT json('[1., .5, +0, -0.0, 1e2]')",
-        "[1.0,0.5,0,-0.0,1e2]\n",
-    ),
-    (
-        "dropin json5 extra 9",
-        "SELECT json('{a:\"x\", b:true, c:null}')",
-        "{\"a\":\"x\",\"b\":true,\"c\":null}\n",
-    ),
-    (
-        "dropin json5 extra 12",
-        "SELECT json('\"\\\\x41\"')",
-        "\"\\\\x41\"\n",
-    ),
-    (
-        "dropin json5 extra 13",
-        "SELECT json('{/*c*/a:1}')",
-        "{\"a\":1}\n",
-    ),
-    (
-        "dropin json5 extra 14",
-        "SELECT json('{a:1, /*c*/ b:2}')",
-        "{\"a\":1,\"b\":2}\n",
-    ),
-    ("dropin json5 extra 15", "SELECT json_valid('{a:1}')", "0\n"),
-    (
-        "dropin json5 extra 16",
-        "SELECT json_valid('{a:1}',1)",
-        "0\n",
-    ),
-    (
-        "dropin json5 extra 17",
-        "SELECT json_valid('{a:1}',2)",
-        "1\n",
-    ),
-    (
-        "dropin json5 extra 18",
-        "SELECT json_valid('{\"a\":1,}',1)",
-        "0\n",
-    ),
-    (
-        "dropin json5 extra 19",
-        "SELECT json_valid('{\"a\":1,}',2)",
-        "1\n",
-    ),
-    (
-        "dropin json5 extra 21",
-        "SELECT json_valid('[[1]]',4)",
-        "0\n",
-    ),
-    (
-        "dropin json5 extra 22",
-        "SELECT json_valid('{\"a\":1}',4)",
-        "0\n",
-    ),
-    (
-        "dropin json5 extra 23",
-        "SELECT json_valid('{\"a\":1}',8)",
-        "0\n",
-    ),
-    (
-        "dropin json5 extra 24",
-        "SELECT json_valid('{\"a\":1}',9)",
-        "1\n",
-    ),
-    (
-        "dropin json5 extra 25",
-        "SELECT json_valid('{\"a\":1}',10)",
-        "1\n",
-    ),
-    (
-        "dropin json5 extra 26",
-        "SELECT json_valid('{\"a\":1,}',6)",
-        "1\n",
-    ),
-    ("dropin json5 extra 27", "SELECT json_valid(NULL)", "\n"),
-    ("dropin json5 extra 28", "SELECT json_valid(NULL,1)", "\n"),
-    ("dropin json5 extra 29", "SELECT json_valid(123)", "1\n"),
-    ("dropin json5 extra 30", "SELECT json_valid(123,1)", "1\n"),
-    ("dropin json5 extra 31", "SELECT json_valid(x'7b7d')", "1\n"),
-    (
-        "dropin json5 extra 32",
-        "SELECT json('\"\\\\x6a\\\\x4A\"')",
-        "\"\\\\x6a\\\\x4A\"\n",
-    ),
-    (
-        "dropin json5 extra 35",
-        "SELECT json_error_position('{\"a\":1}')",
-        "0\n",
-    ),
-    (
-        "dropin json5 extra 36",
-        "SELECT json_error_position('{\"a\":}')",
-        "6\n",
-    ),
-    (
-        "dropin json5 extra 37",
-        "SELECT json_error_position('[1,2')",
-        "5\n",
-    ),
-    (
-        "dropin json5 extra 38",
-        "SELECT json_error_position('  x')",
-        "3\n",
-    ),
-    (
-        "dropin json5 extra 39",
-        "SELECT json_error_position('')",
-        "1\n",
-    ),
-    (
-        "dropin json5 extra 40",
-        "SELECT json_error_position(NULL)",
-        "\n",
-    ),
-    (
-        "dropin json5 extra 41",
-        "SELECT json_error_position(' [1,] ')",
-        "0\n",
-    ),
-    (
-        "dropin json5 extra 42",
-        "SELECT json_extract('[1,2]','$[#]')",
-        "\n",
-    ),
-    (
-        "dropin json5 extra 43",
-        "SELECT json_extract('[1,2]','$[#-0]')",
-        "\n",
-    ),
-    (
-        "dropin json5 extra 44",
-        "SELECT json_extract('[1,2]','$[#-00]')",
-        "\n",
-    ),
-    (
-        "dropin json5 extra 45",
-        "SELECT json_extract('[1,2]','$[01]')",
-        "2\n",
-    ),
-    (
-        "dropin json5 extra 46",
-        "SELECT json_extract('[1,2]','$[00]')",
-        "1\n",
-    ),
-    (
-        "dropin json5 extra 47",
-        "SELECT json_extract('{\"a\":1}','$[#]')",
-        "\n",
-    ),
-    (
-        "dropin json5 extra 48",
-        "SELECT json_extract('{\"a\":1}','$[#-0]')",
-        "\n",
-    ),
-    (
-        "dropin json5 extra 49",
-        "SELECT json_set('[1,2]','$[#-0]',9)",
-        "[1,2,9]\n",
-    ),
-    (
-        "dropin json5 extra 50",
-        "SELECT json_set('[1,2]','$[#]',9)",
-        "[1,2,9]\n",
-    ),
-    (
-        "dropin json5 extra 51",
-        "SELECT json_extract('{\"a b\":7}','$.a b')",
-        "7\n",
-    ),
-    (
-        "dropin json5 extra 52",
-        "SELECT json_extract('{\"a\":1}','$.\"\\\\u0061\"')",
-        "\n",
-    ),
-    (
-        "dropin json5 extra 53",
-        "SELECT json_extract('{\"a\":1}','$.\"\\\\x61\"')",
-        "\n",
-    ),
-    (
-        "dropin json5 str 0",
-        "SELECT json('{''a'':1}')",
-        "{\"a\":1}\n",
-    ),
-    (
-        "dropin json5 str 1",
-        "SELECT json('{''a'':''x''}')",
-        "{\"a\":\"x\"}\n",
-    ),
-    (
-        "dropin json5 str 2",
-        "SELECT json('{''a'':''it\\''s''}')",
-        "{\"a\":\"it's\"}\n",
-    ),
-    (
-        "dropin json5 str 3",
-        "SELECT json('''line\nbreak''')",
-        "\"line\\nbreak\"\n",
-    ),
-    (
-        "dropin json5 str 4",
-        "SELECT json('''\\u0041''')",
-        "\"\\u0041\"\n",
-    ),
-    (
-        "dropin json5 str 5",
-        "SELECT json('''\\x61''')",
-        "\"\\u0061\"\n",
-    ),
-    ("dropin json5 str 6", "SELECT json('''é''')", "\"é\"\n"),
-    ("dropin json5 str 7", "SELECT json('\"A\"')", "\"A\"\n"),
-    ("dropin json5 str 8", "SELECT json('// c\n[1]')", "[1]\n"),
-    ("dropin json5 str 9", "SELECT json('[1] // end')", "[1]\n"),
-    (
-        "dropin json5 str 10",
-        "SELECT json('{a:1/*x*/, b:2}')",
-        "{\"a\":1,\"b\":2}\n",
-    ),
-    (
-        "dropin json5 str 13",
-        "SELECT json('{unquoted_key:1, key2:2, _y:3}')",
-        "{\"unquoted_key\":1,\"key2\":2,\"_y\":3}\n",
-    ),
-    (
-        "dropin json5 val 14",
-        "SELECT json_valid('{''a'':1}'), json_valid('{''a'':1}',1), json_valid('{''a'':1}',2)",
-        "0\t0\t1\n",
-    ),
-    (
-        "dropin json5 val 15",
-        "SELECT json_valid('{''a'':1,}'), json_valid('{''a'':1,}',1), json_valid('{''a'':1,}',2)",
-        "0\t0\t1\n",
-    ),
-    (
-        "dropin json5 val 16",
-        "SELECT json_valid('{\"a\":1,}'), json_valid('{\"a\":1,}',1), json_valid('{\"a\":1,}',2)",
-        "0\t0\t1\n",
-    ),
-    (
-        "dropin json5 val 17",
-        "SELECT json_valid('''x'''), json_valid('''x''',1), json_valid('''x''',2)",
-        "0\t0\t1\n",
-    ),
-];
+pub static DROPIN_JSON5: std::sync::LazyLock<[(String, String, String); 60]> =
+    std::sync::LazyLock::new(|| {
+        [("dropin json5 extra 2".to_string(), "SELECT json('[1,2,]')".to_string(), "[1,2]\n".to_string()), ("dropin json5 extra 6".to_string(), "SELECT json('{a:1, b:2}')".to_string(), "{\"a\":1,\"b\":2}\n".to_string()), ("dropin json5 extra 7".to_string(), "SELECT json('[+1,-.5,0x10,Infinity,-Infinity,NaN,10]')".to_string(), "[1,-0.5,16,9e999,-9e999,null,10]\n".to_string()), ("dropin json5 extra 8".to_string(), "SELECT json('[1., .5, +0, -0.0, 1e2]')".to_string(), "[1.0,0.5,0,-0.0,1e2]\n".to_string()), ("dropin json5 extra 9".to_string(), "SELECT json('{a:\"x\", b:true, c:null}')".to_string(), "{\"a\":\"x\",\"b\":true,\"c\":null}\n".to_string()), ("dropin json5 extra 12".to_string(), "SELECT json('\"\\\\x41\"')".to_string(), "\"\\\\x41\"\n".to_string()), ("dropin json5 extra 13".to_string(), "SELECT json('{/*c*/a:1}')".to_string(), "{\"a\":1}\n".to_string()), ("dropin json5 extra 14".to_string(), "SELECT json('{a:1, /*c*/ b:2}')".to_string(), "{\"a\":1,\"b\":2}\n".to_string()), ("dropin json5 extra 15".to_string(), "SELECT json_valid('{a:1}')".to_string(), "0\n".to_string()), ("dropin json5 extra 16".to_string(), "SELECT json_valid('{a:1}',1)".to_string(), "0\n".to_string()), ("dropin json5 extra 17".to_string(), "SELECT json_valid('{a:1}',2)".to_string(), "1\n".to_string()), ("dropin json5 extra 18".to_string(), "SELECT json_valid('{\"a\":1,}',1)".to_string(), "0\n".to_string()), ("dropin json5 extra 19".to_string(), "SELECT json_valid('{\"a\":1,}',2)".to_string(), "1\n".to_string()), ("dropin json5 extra 21".to_string(), "SELECT json_valid('[[1]]',4)".to_string(), "0\n".to_string()), ("dropin json5 extra 22".to_string(), "SELECT json_valid('{\"a\":1}',4)".to_string(), "0\n".to_string()), ("dropin json5 extra 23".to_string(), "SELECT json_valid('{\"a\":1}',8)".to_string(), "0\n".to_string()), ("dropin json5 extra 24".to_string(), "SELECT json_valid('{\"a\":1}',9)".to_string(), "1\n".to_string()), ("dropin json5 extra 25".to_string(), "SELECT json_valid('{\"a\":1}',10)".to_string(), "1\n".to_string()), ("dropin json5 extra 26".to_string(), "SELECT json_valid('{\"a\":1,}',6)".to_string(), "1\n".to_string()), ("dropin json5 extra 27".to_string(), "SELECT json_valid(NULL)".to_string(), "\n".to_string()), ("dropin json5 extra 28".to_string(), "SELECT json_valid(NULL,1)".to_string(), "\n".to_string()), ("dropin json5 extra 29".to_string(), "SELECT json_valid(123)".to_string(), "1\n".to_string()), ("dropin json5 extra 30".to_string(), "SELECT json_valid(123,1)".to_string(), "1\n".to_string()), ("dropin json5 extra 31".to_string(), "SELECT json_valid(x'7b7d')".to_string(), "1\n".to_string()), ("dropin json5 extra 32".to_string(), "SELECT json('\"\\\\x6a\\\\x4A\"')".to_string(), "\"\\\\x6a\\\\x4A\"\n".to_string()), ("dropin json5 extra 35".to_string(), "SELECT json_error_position('{\"a\":1}')".to_string(), "0\n".to_string()), ("dropin json5 extra 36".to_string(), "SELECT json_error_position('{\"a\":}')".to_string(), "6\n".to_string()), ("dropin json5 extra 37".to_string(), "SELECT json_error_position('[1,2')".to_string(), "5\n".to_string()), ("dropin json5 extra 38".to_string(), "SELECT json_error_position('  x')".to_string(), "3\n".to_string()), ("dropin json5 extra 39".to_string(), "SELECT json_error_position('')".to_string(), "1\n".to_string()), ("dropin json5 extra 40".to_string(), "SELECT json_error_position(NULL)".to_string(), "\n".to_string()), ("dropin json5 extra 41".to_string(), "SELECT json_error_position(' [1,] ')".to_string(), "0\n".to_string()), ("dropin json5 extra 42".to_string(), "SELECT json_extract('[1,2]','$[#]')".to_string(), "\n".to_string()), ("dropin json5 extra 43".to_string(), "SELECT json_extract('[1,2]','$[#-0]')".to_string(), "\n".to_string()), ("dropin json5 extra 44".to_string(), "SELECT json_extract('[1,2]','$[#-00]')".to_string(), "\n".to_string()), ("dropin json5 extra 45".to_string(), "SELECT json_extract('[1,2]','$[01]')".to_string(), "2\n".to_string()), ("dropin json5 extra 46".to_string(), "SELECT json_extract('[1,2]','$[00]')".to_string(), "1\n".to_string()), ("dropin json5 extra 47".to_string(), "SELECT json_extract('{\"a\":1}','$[#]')".to_string(), "\n".to_string()), ("dropin json5 extra 48".to_string(), "SELECT json_extract('{\"a\":1}','$[#-0]')".to_string(), "\n".to_string()), ("dropin json5 extra 49".to_string(), "SELECT json_set('[1,2]','$[#-0]',9)".to_string(), "[1,2,9]\n".to_string()), ("dropin json5 extra 50".to_string(), "SELECT json_set('[1,2]','$[#]',9)".to_string(), "[1,2,9]\n".to_string()), ("dropin json5 extra 51".to_string(), "SELECT json_extract('{\"a b\":7}','$.a b')".to_string(), "7\n".to_string()), ("dropin json5 extra 52".to_string(), "SELECT json_extract('{\"a\":1}','$.\"\\\\u0061\"')".to_string(), "\n".to_string()), ("dropin json5 extra 53".to_string(), "SELECT json_extract('{\"a\":1}','$.\"\\\\x61\"')".to_string(), "\n".to_string()), ("dropin json5 str 0".to_string(), "SELECT json('{''a'':1}')".to_string(), "{\"a\":1}\n".to_string()), ("dropin json5 str 1".to_string(), "SELECT json('{''a'':''x''}')".to_string(), "{\"a\":\"x\"}\n".to_string()), ("dropin json5 str 2".to_string(), "SELECT json('{''a'':''it\\''s''}')".to_string(), "{\"a\":\"it's\"}\n".to_string()), ("dropin json5 str 3".to_string(), "SELECT json('''line\nbreak''')".to_string(), "\"line\\nbreak\"\n".to_string()), ("dropin json5 str 4".to_string(), "SELECT json('''\\u0041''')".to_string(), "\"\\u0041\"\n".to_string()), ("dropin json5 str 5".to_string(), "SELECT json('''\\x61''')".to_string(), "\"\\u0061\"\n".to_string()), ("dropin json5 str 6".to_string(), "SELECT json('''é''')".to_string(), "\"é\"\n".to_string()), ("dropin json5 str 7".to_string(), "SELECT json('\"A\"')".to_string(), "\"A\"\n".to_string()), ("dropin json5 str 8".to_string(), "SELECT json('// c\n[1]')".to_string(), "[1]\n".to_string()), ("dropin json5 str 9".to_string(), "SELECT json('[1] // end')".to_string(), "[1]\n".to_string()), ("dropin json5 str 10".to_string(), "SELECT json('{a:1/*x*/, b:2}')".to_string(), "{\"a\":1,\"b\":2}\n".to_string()), ("dropin json5 str 13".to_string(), "SELECT json('{unquoted_key:1, key2:2, _y:3}')".to_string(), "{\"unquoted_key\":1,\"key2\":2,\"_y\":3}\n".to_string()), ("dropin json5 val 14".to_string(), "SELECT json_valid('{''a'':1}'), json_valid('{''a'':1}',1), json_valid('{''a'':1}',2)".to_string(), "0\t0\t1\n".to_string()), ("dropin json5 val 15".to_string(), "SELECT json_valid('{''a'':1,}'), json_valid('{''a'':1,}',1), json_valid('{''a'':1,}',2)".to_string(), "0\t0\t1\n".to_string()), ("dropin json5 val 16".to_string(), "SELECT json_valid('{\"a\":1,}'), json_valid('{\"a\":1,}',1), json_valid('{\"a\":1,}',2)".to_string(), "0\t0\t1\n".to_string()), ("dropin json5 val 17".to_string(), "SELECT json_valid('''x'''), json_valid('''x''',1), json_valid('''x''',2)".to_string(), "0\t0\t1\n".to_string())]
+    });
+
+#[test]
+fn dropin_json5_queries_match_sqlite_output() -> TestResult {
+    check_dropin(&(*DROPIN_JSON5))?;
+    Ok(())
+}
 
 /// Trigger, core scalar, blob, glob, printf, and current-time SQL drop-in scripts.
-pub const DROPIN_CORE: [(&str, &str, &str); 24] = [
-    (
-        "dropin trigger trig2",
-        "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);\nCREATE TABLE log(k TEXT, c INT, tc INT, ri INT);\nCREATE TRIGGER tr AFTER INSERT ON t BEGIN\n  INSERT INTO log VALUES('after outer', changes(), total_changes(), last_insert_rowid());\n  INSERT INTO t(id,v) VALUES(100+new.id, 'nested');\n  INSERT INTO log VALUES('after nested ins', changes(), total_changes(), last_insert_rowid());\n  UPDATE t SET v=upper(v) WHERE id=100+new.id;\n  INSERT INTO log VALUES('after nested upd', changes(), total_changes(), last_insert_rowid());\n  DELETE FROM t WHERE id=100+new.id;\n  INSERT INTO log VALUES('after nested del', changes(), total_changes(), last_insert_rowid());\nEND;\nINSERT INTO t(id,v) VALUES(5,'a');\nSELECT 'post1', changes(), total_changes(), last_insert_rowid();\nSELECT k,c,tc,ri FROM log;\nINSERT INTO t(v) VALUES('b'),('c');\nSELECT 'post2', changes(), total_changes(), last_insert_rowid();\nSELECT k,c,tc,ri FROM log WHERE rowid>4;\n",
-        "post1\t1\t8\t5\nafter outer\t0\t0\t5\nafter nested ins\t1\t2\t105\nafter nested upd\t1\t4\t2\nafter nested del\t1\t6\t3\npost2\t2\t24\t7\nafter outer\t1\t8\t6\nafter nested ins\t1\t10\t106\nafter nested upd\t1\t12\t6\nafter nested del\t1\t14\t7\nafter outer\t1\t15\t7\nafter nested ins\t1\t17\t107\nafter nested upd\t1\t19\t10\nafter nested del\t1\t21\t11\n",
-    ),
-    (
-        "dropin trigger trig3",
-        "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);\nCREATE TABLE log(k TEXT, c INT, tc INT, ri INT);\nINSERT INTO t(id,v) VALUES(1,'a'),(2,'b'),(3,'c');\nSELECT 'after multi', changes(), total_changes(), last_insert_rowid();\nCREATE TRIGGER ad AFTER DELETE ON t BEGIN\n  INSERT INTO log VALUES('start del', changes(), total_changes(), last_insert_rowid());\n  INSERT INTO t(id,v) VALUES(50,'x');\n  INSERT INTO log VALUES('after ins', changes(), total_changes(), last_insert_rowid());\nEND;\nDELETE FROM t WHERE id=1;\nSELECT 'post delete', changes(), total_changes(), last_insert_rowid();\nSELECT * FROM log;\nCREATE TRIGGER au AFTER UPDATE ON t BEGIN\n  INSERT INTO t(id,v) VALUES(60,'y');\nEND;\nUPDATE t SET v=v||'!' WHERE id=2;\nSELECT 'post update', changes(), total_changes(), last_insert_rowid();\nCREATE TRIGGER bi BEFORE INSERT ON t BEGIN\n  INSERT INTO log VALUES('before ins', changes(), total_changes(), last_insert_rowid());\nEND;\nINSERT INTO t(id,v) VALUES(70,'z');\nSELECT 'post before+after', changes(), total_changes(), last_insert_rowid();\nSELECT * FROM log WHERE k='before ins';\n",
-        "after multi\t3\t3\t3\npost delete\t1\t7\t3\nstart del\t3\t3\t3\nafter ins\t1\t5\t50\npost update\t1\t9\t3\npost before+after\t1\t11\t70\nbefore ins\t1\t9\t3\n",
-    ),
-    (
-        "dropin core q0",
-        "SELECT substr('abcdef',1,3), substr('abcdef',0,3), substr('abcdef',-3), substr('abcdef',2,-2), substr('abcdef',-2,-2), substr('abcdef',0), substr('abcdef',1,0), substr('abcdef',9,2), substr(x'414243',2,1), substr('abc',1,100)",
-        "abc\tab\tdef\ta\tcd\tabcdef\t\t\tB\tabc\n",
-    ),
-    (
-        "dropin core q1",
-        "SELECT length('abc'), length('éx'), length(123), length(1.0), length(x'00ff'), length(''), octet_length('éx'), octet_length(123), octet_length(x'00ff'), octet_length(NULL), length(NULL)",
-        "3\t2\t3\t3\t2\t0\t3\t3\t2\t\t\n",
-    ),
-    (
-        "dropin core q2",
-        "SELECT instr('abcabc','bc'), instr('abc','x'), instr('abc',''), instr(x'414243',x'4243'), instr(123,2), instr('abc',x'62'), instr(NULL,'a'), instr('abc',NULL)",
-        "2\t0\t1\t2\t2\t2\t\t\n",
-    ),
-    (
-        "dropin core q3",
-        "SELECT replace('abcabc','b','X'), replace('abc','','X'), replace('abc','b',''), replace(NULL,'a','b'), replace('abc','a',NULL), replace(123,2,9)",
-        "aXcaXc\tabc\tac\t\t\t193\n",
-    ),
-    (
-        "dropin core q4",
-        "SELECT quote(trim('  x  ')), quote(trim('xxaxx','x')), quote(trim('abc','cba')), quote(ltrim('  x  ')), quote(rtrim('  x  ')), quote(trim(NULL,'x')), quote(trim('x',NULL)), quote(trim('abc',''))",
-        "'x'\t'a'\t''\t'x  '\t'  x'\tNULL\tNULL\t'abc'\n",
-    ),
-    (
-        "dropin core q5",
-        "SELECT unicode('éx'), unicode(''), unicode(NULL), unicode(x'41'), char(65,66,233), char(0x1f600), char(-1), char(NULL), typeof(char(NULL)), hex(char(0))",
-        "233\t\t\t65\tABé\t😀\t�\t\ttext\t00\n",
-    ),
-    (
-        "dropin core q6",
-        "SELECT hex('abc'), hex(x'00ff'), hex(123), hex(1.5), hex(NULL), quote('a''b'), quote(x'41'), quote(NULL), quote(1.0), quote(1e20), quote(1e-7), quote(-0.0)",
-        "616263\t00FF\t313233\t312E35\t\t'a''b'\tX'41'\tNULL\t1.0\t1.0e+20\t1.0e-07\t0.0\n",
-    ),
-    (
-        "dropin core q8",
-        "SELECT sign(-5), sign(0), sign(5), sign(-1.5), sign('2.5'), sign('x'), sign(NULL), abs(-5), abs(-1.5), abs('-3.0'), abs(NULL)",
-        "-1\t0\t1\t-1\t1\t\t\t5\t1.5\t3.0\t\n",
-    ),
-    (
-        "dropin core q9",
-        "SELECT round(1.5), round(2.5), round(-1.5), round(1.234,2), round(1.235,2), round(1234,-2), round(1.5,0), round(NULL), round('2.675',2), round(1.234,40), round(1.234,-5)",
-        "2.0\t3.0\t-2.0\t1.23\t1.24\t1234.0\t2.0\t\t2.67\t1.234\t1.0\n",
-    ),
-    (
-        "dropin core q11",
-        "SELECT glob('a*','abc'), glob('a?c','abc'), glob('a[bd]c','abc'), glob('a[!b]c','abc'), glob('a*c','ab'), glob('A*','abc'), glob(NULL,'a'), like('a%','abc')",
-        "1\t1\t1\t1\t0\t0\t\t1\n",
-    ),
-    (
-        "dropin core q12",
-        "SELECT 'ABC' LIKE 'a%', 'abc' LIKE 'A%', 'a_c' LIKE 'a\\_c' ESCAPE '\\', 'a%c' LIKE 'a\\%c' ESCAPE '\\', 'a_c' LIKE 'a!_c' ESCAPE '!', 'abc' LIKE 'a%c', 'abc' LIKE 'a_c', 'abc' LIKE NULL, NULL LIKE '%', 'abc' NOT LIKE 'a%'",
-        "1\t1\t1\t1\t1\t1\t1\t\t\t0\n",
-    ),
-    (
-        "dropin core q14",
-        "SELECT printf('%d|%i|%u|%x|%X|%o|%c|%s|%%', -5, 7, 255, 255, 255, 8, 65, 'hi'), printf('%5d|%-5d|%05d|%+d|% d', 42, 42, 42, 42, 42), printf('%.3s|%5.2s|%-5s|', 'abcdef','abcdef','x'), printf('%f|%.2f|%8.2f|%e|%E|%g|%G', 3.14159, 1.235, -3.14, 1234.5, 0.00012, 1234.5, 0.0000123)",
-        "-5|7|255|ff|FF|10|6|hi|%\t   42|42   |00042|+42| 42\tabc|   ab|x    |\t3.141590|1.24|   -3.14|1.234500e+03|1.200000E-04|1234.5|1.23E-05\n",
-    ),
-    (
-        "dropin core q15",
-        "SELECT printf('%08.2f|%+.2f|% .2f|%-8.2f|', -3.14159, 3.14159, 3.14159, 3.14159), printf('%d|%d|%d', 9223372036854775807, -9223372036854775808, '123abc'), printf('%s|%s', NULL, 12.5), printf('%c|%c', 0, 'éx')",
-        "-0003.14|+3.14| 3.14|3.14    |\t9223372036854775807|-9223372036854775808|123\t|12.5\t0|é\n",
-    ),
-    (
-        "dropin core q16",
-        "SELECT printf('%z|%q|%Q|%w', 'a''b', 'a''b', 'a''b', 'a''b'), format('%d-%s', 5, 'x'), printf('')",
-        "a'b|a''b|'a''b'|a'b\t5-x\t\n",
-    ),
-    (
-        "dropin core q19",
-        "SELECT likely(5), unlikely(5), likelihood(5,0.5), likelihood(5,0.0), likelihood(NULL,0.5)",
-        "5\t5\t5\t5\t\n",
-    ),
-    (
-        "dropin core q21",
-        "SELECT min(1,2,3), max(1,2,3), min(1,NULL), max(NULL,1), min('a',1), max('a',1), min(1,'a',NULL), max(3,2,1)",
-        "1\t3\t\t\t1\ta\t\t3\n",
-    ),
-    (
-        "dropin core q22",
-        "SELECT typeof(cast('12abc' as integer)), cast('12abc' as integer), cast('  -4.5x' as real), cast('12.0' as numeric), typeof(cast('12.0' as numeric)), cast(12 as text), cast(12 as blob), cast(x'31' as integer), cast(NULL as integer), cast('99999999999999999999' as integer)",
-        "integer\t12\t-4.5\t12\tinteger\t12\t12\t1\t\t9223372036854775807\n",
-    ),
-    (
-        "dropin core q24",
-        "SELECT unicode(char(0x80)), hex(cast(1.0 as blob)), typeof(cast(1.0 as text)), cast(1.0 as text), cast(1.5 as text), cast(-0.0 as text)",
-        "128\t312E30\ttext\t1.0\t1.5\t0.0\n",
-    ),
-    (
-        "dropin randomblob and zeroblob sizes",
-        "SELECT length(randomblob(0)), length(randomblob(-1)), length(randomblob(NULL)), typeof(randomblob(0)), length(zeroblob(0)), length(zeroblob(-1)), hex(zeroblob(3)), quote(zeroblob(-1)), length(randomblob(4)), typeof(random())",
-        "1\t1\t1\tblob\t0\t0\t000000\tX''\t4\tinteger\n",
-    ),
-    (
-        "dropin glob bracket sets and like function",
-        "SELECT glob('a*','abc'), glob('a*','Abc'), glob('a[^b]c','abc'), glob('a[!b]c','abc'), glob('a[b-d]c','acc'), glob('a[b-d]c','aec'), glob(NULL,'a'), glob('a',NULL), like('a%','abc'), like('a%','Abc'), like(NULL,'a'), like('a',NULL)",
-        "1\t0\t0\t1\t1\t0\t\t\t1\t1\t\t\n",
-    ),
-    (
-        "dropin printf percent z q Q w",
-        "SELECT printf('%z|%q|%Q|%w', 'a''b', 'a''b', 'a''b', 'a''b'), printf('[%5z]|[%-5z]|[%.2z]', 'abc', 'abc', 'abc'), quote(printf('%z', NULL)), quote(printf('X%zY', NULL)), quote(printf('X%qY', NULL)), quote(printf('X%QY', NULL)), quote(printf('X%wY', NULL))",
-        "a'b|a''b|'a''b'|a'b\t[  abc]|[abc  ]|[ab]\t''\t'XY'\t'X(NULL)Y'\t'XNULLY'\t'X(NULL)Y'\n",
-    ),
-    (
-        "dropin current date time timestamp and defaults",
-        "SELECT CURRENT_DATE = date('now'), CURRENT_TIME = time('now'), CURRENT_TIMESTAMP = datetime('now'), CURRENT_DATE = CURRENT_DATE, CURRENT_TIMESTAMP = CURRENT_TIMESTAMP, length(CURRENT_DATE), length(CURRENT_TIME), length(CURRENT_TIMESTAMP), substr(CURRENT_TIMESTAMP, 5, 1), substr(CURRENT_TIMESTAMP, 11, 1); CREATE TABLE d(id INT, a DEFAULT CURRENT_DATE, b DEFAULT CURRENT_TIME, c DEFAULT CURRENT_TIMESTAMP); INSERT INTO d(id) VALUES(1); SELECT a = date('now'), b = time('now'), c = datetime('now'), typeof(a), typeof(b), typeof(c), length(a), length(b), length(c) FROM d;",
-        "1\t1\t1\t1\t1\t10\t8\t19\t-\t \n1\t1\t1\ttext\ttext\ttext\t10\t8\t19\n",
-    ),
-];
+pub static DROPIN_CORE: std::sync::LazyLock<[(String, String, String); 24]> =
+    std::sync::LazyLock::new(|| {
+        [("dropin trigger trig2".to_string(), "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);\nCREATE TABLE log(k TEXT, c INT, tc INT, ri INT);\nCREATE TRIGGER tr AFTER INSERT ON t BEGIN\n  INSERT INTO log VALUES('after outer', changes(), total_changes(), last_insert_rowid());\n  INSERT INTO t(id,v) VALUES(100+new.id, 'nested');\n  INSERT INTO log VALUES('after nested ins', changes(), total_changes(), last_insert_rowid());\n  UPDATE t SET v=upper(v) WHERE id=100+new.id;\n  INSERT INTO log VALUES('after nested upd', changes(), total_changes(), last_insert_rowid());\n  DELETE FROM t WHERE id=100+new.id;\n  INSERT INTO log VALUES('after nested del', changes(), total_changes(), last_insert_rowid());\nEND;\nINSERT INTO t(id,v) VALUES(5,'a');\nSELECT 'post1', changes(), total_changes(), last_insert_rowid();\nSELECT k,c,tc,ri FROM log;\nINSERT INTO t(v) VALUES('b'),('c');\nSELECT 'post2', changes(), total_changes(), last_insert_rowid();\nSELECT k,c,tc,ri FROM log WHERE rowid>4;\n".to_string(), "post1\t1\t8\t5\nafter outer\t0\t0\t5\nafter nested ins\t1\t2\t105\nafter nested upd\t1\t4\t2\nafter nested del\t1\t6\t3\npost2\t2\t24\t7\nafter outer\t1\t8\t6\nafter nested ins\t1\t10\t106\nafter nested upd\t1\t12\t6\nafter nested del\t1\t14\t7\nafter outer\t1\t15\t7\nafter nested ins\t1\t17\t107\nafter nested upd\t1\t19\t10\nafter nested del\t1\t21\t11\n".to_string()), ("dropin trigger trig3".to_string(), "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);\nCREATE TABLE log(k TEXT, c INT, tc INT, ri INT);\nINSERT INTO t(id,v) VALUES(1,'a'),(2,'b'),(3,'c');\nSELECT 'after multi', changes(), total_changes(), last_insert_rowid();\nCREATE TRIGGER ad AFTER DELETE ON t BEGIN\n  INSERT INTO log VALUES('start del', changes(), total_changes(), last_insert_rowid());\n  INSERT INTO t(id,v) VALUES(50,'x');\n  INSERT INTO log VALUES('after ins', changes(), total_changes(), last_insert_rowid());\nEND;\nDELETE FROM t WHERE id=1;\nSELECT 'post delete', changes(), total_changes(), last_insert_rowid();\nSELECT * FROM log;\nCREATE TRIGGER au AFTER UPDATE ON t BEGIN\n  INSERT INTO t(id,v) VALUES(60,'y');\nEND;\nUPDATE t SET v=v||'!' WHERE id=2;\nSELECT 'post update', changes(), total_changes(), last_insert_rowid();\nCREATE TRIGGER bi BEFORE INSERT ON t BEGIN\n  INSERT INTO log VALUES('before ins', changes(), total_changes(), last_insert_rowid());\nEND;\nINSERT INTO t(id,v) VALUES(70,'z');\nSELECT 'post before+after', changes(), total_changes(), last_insert_rowid();\nSELECT * FROM log WHERE k='before ins';\n".to_string(), "after multi\t3\t3\t3\npost delete\t1\t7\t3\nstart del\t3\t3\t3\nafter ins\t1\t5\t50\npost update\t1\t9\t3\npost before+after\t1\t11\t70\nbefore ins\t1\t9\t3\n".to_string()), ("dropin core q0".to_string(), "SELECT substr('abcdef',1,3), substr('abcdef',0,3), substr('abcdef',-3), substr('abcdef',2,-2), substr('abcdef',-2,-2), substr('abcdef',0), substr('abcdef',1,0), substr('abcdef',9,2), substr(x'414243',2,1), substr('abc',1,100)".to_string(), "abc\tab\tdef\ta\tcd\tabcdef\t\t\tB\tabc\n".to_string()), ("dropin core q1".to_string(), "SELECT length('abc'), length('éx'), length(123), length(1.0), length(x'00ff'), length(''), octet_length('éx'), octet_length(123), octet_length(x'00ff'), octet_length(NULL), length(NULL)".to_string(), "3\t2\t3\t3\t2\t0\t3\t3\t2\t\t\n".to_string()), ("dropin core q2".to_string(), "SELECT instr('abcabc','bc'), instr('abc','x'), instr('abc',''), instr(x'414243',x'4243'), instr(123,2), instr('abc',x'62'), instr(NULL,'a'), instr('abc',NULL)".to_string(), "2\t0\t1\t2\t2\t2\t\t\n".to_string()), ("dropin core q3".to_string(), "SELECT replace('abcabc','b','X'), replace('abc','','X'), replace('abc','b',''), replace(NULL,'a','b'), replace('abc','a',NULL), replace(123,2,9)".to_string(), "aXcaXc\tabc\tac\t\t\t193\n".to_string()), ("dropin core q4".to_string(), "SELECT quote(trim('  x  ')), quote(trim('xxaxx','x')), quote(trim('abc','cba')), quote(ltrim('  x  ')), quote(rtrim('  x  ')), quote(trim(NULL,'x')), quote(trim('x',NULL)), quote(trim('abc',''))".to_string(), "'x'\t'a'\t''\t'x  '\t'  x'\tNULL\tNULL\t'abc'\n".to_string()), ("dropin core q5".to_string(), "SELECT unicode('éx'), unicode(''), unicode(NULL), unicode(x'41'), char(65,66,233), char(0x1f600), char(-1), char(NULL), typeof(char(NULL)), hex(char(0))".to_string(), "233\t\t\t65\tABé\t😀\t�\t\ttext\t00\n".to_string()), ("dropin core q6".to_string(), "SELECT hex('abc'), hex(x'00ff'), hex(123), hex(1.5), hex(NULL), quote('a''b'), quote(x'41'), quote(NULL), quote(1.0), quote(1e20), quote(1e-7), quote(-0.0)".to_string(), "616263\t00FF\t313233\t312E35\t\t'a''b'\tX'41'\tNULL\t1.0\t1.0e+20\t1.0e-07\t0.0\n".to_string()), ("dropin core q8".to_string(), "SELECT sign(-5), sign(0), sign(5), sign(-1.5), sign('2.5'), sign('x'), sign(NULL), abs(-5), abs(-1.5), abs('-3.0'), abs(NULL)".to_string(), "-1\t0\t1\t-1\t1\t\t\t5\t1.5\t3.0\t\n".to_string()), ("dropin core q9".to_string(), "SELECT round(1.5), round(2.5), round(-1.5), round(1.234,2), round(1.235,2), round(1234,-2), round(1.5,0), round(NULL), round('2.675',2), round(1.234,40), round(1.234,-5)".to_string(), "2.0\t3.0\t-2.0\t1.23\t1.24\t1234.0\t2.0\t\t2.67\t1.234\t1.0\n".to_string()), ("dropin core q11".to_string(), "SELECT glob('a*','abc'), glob('a?c','abc'), glob('a[bd]c','abc'), glob('a[!b]c','abc'), glob('a*c','ab'), glob('A*','abc'), glob(NULL,'a'), like('a%','abc')".to_string(), "1\t1\t1\t1\t0\t0\t\t1\n".to_string()), ("dropin core q12".to_string(), "SELECT 'ABC' LIKE 'a%', 'abc' LIKE 'A%', 'a_c' LIKE 'a\\_c' ESCAPE '\\', 'a%c' LIKE 'a\\%c' ESCAPE '\\', 'a_c' LIKE 'a!_c' ESCAPE '!', 'abc' LIKE 'a%c', 'abc' LIKE 'a_c', 'abc' LIKE NULL, NULL LIKE '%', 'abc' NOT LIKE 'a%'".to_string(), "1\t1\t1\t1\t1\t1\t1\t\t\t0\n".to_string()), ("dropin core q14".to_string(), "SELECT printf('%d|%i|%u|%x|%X|%o|%c|%s|%%', -5, 7, 255, 255, 255, 8, 65, 'hi'), printf('%5d|%-5d|%05d|%+d|% d', 42, 42, 42, 42, 42), printf('%.3s|%5.2s|%-5s|', 'abcdef','abcdef','x'), printf('%f|%.2f|%8.2f|%e|%E|%g|%G', 3.14159, 1.235, -3.14, 1234.5, 0.00012, 1234.5, 0.0000123)".to_string(), "-5|7|255|ff|FF|10|6|hi|%\t   42|42   |00042|+42| 42\tabc|   ab|x    |\t3.141590|1.24|   -3.14|1.234500e+03|1.200000E-04|1234.5|1.23E-05\n".to_string()), ("dropin core q15".to_string(), "SELECT printf('%08.2f|%+.2f|% .2f|%-8.2f|', -3.14159, 3.14159, 3.14159, 3.14159), printf('%d|%d|%d', 9223372036854775807, -9223372036854775808, '123abc'), printf('%s|%s', NULL, 12.5), printf('%c|%c', 0, 'éx')".to_string(), "-0003.14|+3.14| 3.14|3.14    |\t9223372036854775807|-9223372036854775808|123\t|12.5\t0|é\n".to_string()), ("dropin core q16".to_string(), "SELECT printf('%z|%q|%Q|%w', 'a''b', 'a''b', 'a''b', 'a''b'), format('%d-%s', 5, 'x'), printf('')".to_string(), "a'b|a''b|'a''b'|a'b\t5-x\t\n".to_string()), ("dropin core q19".to_string(), "SELECT likely(5), unlikely(5), likelihood(5,0.5), likelihood(5,0.0), likelihood(NULL,0.5)".to_string(), "5\t5\t5\t5\t\n".to_string()), ("dropin core q21".to_string(), "SELECT min(1,2,3), max(1,2,3), min(1,NULL), max(NULL,1), min('a',1), max('a',1), min(1,'a',NULL), max(3,2,1)".to_string(), "1\t3\t\t\t1\ta\t\t3\n".to_string()), ("dropin core q22".to_string(), "SELECT typeof(cast('12abc' as integer)), cast('12abc' as integer), cast('  -4.5x' as real), cast('12.0' as numeric), typeof(cast('12.0' as numeric)), cast(12 as text), cast(12 as blob), cast(x'31' as integer), cast(NULL as integer), cast('99999999999999999999' as integer)".to_string(), "integer\t12\t-4.5\t12\tinteger\t12\t12\t1\t\t9223372036854775807\n".to_string()), ("dropin core q24".to_string(), "SELECT unicode(char(0x80)), hex(cast(1.0 as blob)), typeof(cast(1.0 as text)), cast(1.0 as text), cast(1.5 as text), cast(-0.0 as text)".to_string(), "128\t312E30\ttext\t1.0\t1.5\t0.0\n".to_string()), ("dropin randomblob and zeroblob sizes".to_string(), "SELECT length(randomblob(0)), length(randomblob(-1)), length(randomblob(NULL)), typeof(randomblob(0)), length(zeroblob(0)), length(zeroblob(-1)), hex(zeroblob(3)), quote(zeroblob(-1)), length(randomblob(4)), typeof(random())".to_string(), "1\t1\t1\tblob\t0\t0\t000000\tX''\t4\tinteger\n".to_string()), ("dropin glob bracket sets and like function".to_string(), "SELECT glob('a*','abc'), glob('a*','Abc'), glob('a[^b]c','abc'), glob('a[!b]c','abc'), glob('a[b-d]c','acc'), glob('a[b-d]c','aec'), glob(NULL,'a'), glob('a',NULL), like('a%','abc'), like('a%','Abc'), like(NULL,'a'), like('a',NULL)".to_string(), "1\t0\t0\t1\t1\t0\t\t\t1\t1\t\t\n".to_string()), ("dropin printf percent z q Q w".to_string(), "SELECT printf('%z|%q|%Q|%w', 'a''b', 'a''b', 'a''b', 'a''b'), printf('[%5z]|[%-5z]|[%.2z]', 'abc', 'abc', 'abc'), quote(printf('%z', NULL)), quote(printf('X%zY', NULL)), quote(printf('X%qY', NULL)), quote(printf('X%QY', NULL)), quote(printf('X%wY', NULL))".to_string(), "a'b|a''b|'a''b'|a'b\t[  abc]|[abc  ]|[ab]\t''\t'XY'\t'X(NULL)Y'\t'XNULLY'\t'X(NULL)Y'\n".to_string()), ("dropin current date time timestamp and defaults".to_string(), "SELECT CURRENT_DATE = date('now'), CURRENT_TIME = time('now'), CURRENT_TIMESTAMP = datetime('now'), CURRENT_DATE = CURRENT_DATE, CURRENT_TIMESTAMP = CURRENT_TIMESTAMP, length(CURRENT_DATE), length(CURRENT_TIME), length(CURRENT_TIMESTAMP), substr(CURRENT_TIMESTAMP, 5, 1), substr(CURRENT_TIMESTAMP, 11, 1); CREATE TABLE d(id INT, a DEFAULT CURRENT_DATE, b DEFAULT CURRENT_TIME, c DEFAULT CURRENT_TIMESTAMP); INSERT INTO d(id) VALUES(1); SELECT a = date('now'), b = time('now'), c = datetime('now'), typeof(a), typeof(b), typeof(c), length(a), length(b), length(c) FROM d;".to_string(), "1\t1\t1\t1\t1\t10\t8\t19\t-\t \n1\t1\t1\ttext\ttext\ttext\t10\t8\t19\n".to_string())]
+    });
+
+#[test]
+fn dropin_core_and_trigger_scripts_match_sqlite_output() -> TestResult {
+    check_dropin(&(*DROPIN_CORE))?;
+    Ok(())
+}
 
 #[test]
 fn dropin_changes_api_outcomes_and_getters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -944,6 +198,7 @@ fn dropin_changes_api_outcomes_and_getters() -> TestResult {
 fn dropin_json_malformed_input_and_flags_fail_as_sql_errors() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert!(matches!(
             drop_script("SELECT json('{')"),
             Err(Error::Sql(..))
@@ -999,63 +254,22 @@ fn dropin_json_malformed_input_and_flags_fail_as_sql_errors() -> TestResult {
 }
 
 /// Additional SQL drop-in regression scripts.
-pub const DROPIN_EXTRA: [(&str, &str, &str); 10] = [
-    (
-        "dropin zeroblob and unhex",
-        "SELECT hex(zeroblob(3)), length(zeroblob(4)), hex(zeroblob(0)), length(zeroblob(-1)), length(zeroblob(NULL)), quote(zeroblob(2)), hex(unhex('4142')), unhex('4'), unhex('4g'), quote(unhex('')), unhex(NULL), unhex('61', '2')",
-        "000000\t4\t\t0\t0\tX'0000'\t4142\t\t\tX''\t\ta\n",
-    ),
-    (
-        "dropin extra2 0",
-        "SELECT concat('a','b',NULL,1,1.5,x'4142'), concat('x'), concat_ws('-','a',NULL,'b',1), concat_ws(NULL,'a','b'), concat_ws('-',NULL), concat_ws('-', 'a'), concat_ws('', 'a','b'), quote(concat_ws('-',NULL,NULL))",
-        "ab11.5AB\tx\ta-b-1\t\t\ta\tab\t''\n",
-    ),
-    (
-        "dropin extra2 1",
-        "SELECT min(1,2,3), max(1,2,3), min(1,NULL), max(NULL,1), min('a',1), max('a',1), min('b','a','c'), max('b','a','c'), min('A','a'), max('A','a'), min(NULL), max(NULL), min(1)",
-        "1\t3\t\t\t1\ta\ta\tc\tA\ta\t\t\t1\n",
-    ),
-    (
-        "dropin extra2 2",
-        "SELECT format('%d %s %f', 3, 'x', 1.5), format('%.0f %.5f', 2.5, 1), format('%08.3d', -7), format('%+08.2f', 3.5), format('%-08d', 7), format('%#x %#o', 15, 9), format('%*.*f', 8, 2, 3.14159), format('%.*s', 2, 'abcdef')",
-        "3 x 1.500000\t3 1.00000\t-0000007\t+0003.50\t00000007\t0xf 011\t    3.14\tab\n",
-    ),
-    (
-        "dropin extra2 3",
-        "SELECT format('%e %E %g %G', 0.0, 0.0, 0.0, 0.0), format('%e %g', 1e-5, 1e-5), format('%g %g %g', 1e-4, 1e6, 1e5), format('%#g %#.3g', 1.0, 1.5), format('%f', 1e20), format('%d', 9223372036854775807), format('%x', -1), format('%o', -1), format('%u', -1)",
-        "0.000000e+00 0.000000E+00 0 0\t1.000000e-05 1e-05\t0.0001 1e+06 100000\t1.00000 1.50\t100000000000000000000.000000\t9223372036854775807\tffffffffffffffff\t1777777777777777777777\t18446744073709551615\n",
-    ),
-    (
-        "dropin extra2 4",
-        "SELECT date('2024-01-01','auto'), datetime(1704067200,'auto'), datetime(2440587.5,'auto'), date(1704067200,'auto'), unixepoch('2024-01-01','auto'), unixepoch(2440587.5,'auto'), date('2024-01-01','unixepoch')",
-        "2024-01-01\t2024-01-01 00:00:00\t1970-01-01 00:00:00\t2024-01-01\t1704067200\t0\t\n",
-    ),
-    (
-        "dropin extra2 5",
-        "SELECT timediff('2024-01-31','2024-02-29'), timediff('2024-02-29','2024-03-31'), timediff('2023-01-31','2023-02-28'), timediff('2023-02-28','2023-03-31'), timediff('2024-01-01 23:59:59.999','2024-01-02 00:00:00.001'), timediff('2000-01-01','1999-01-01')",
-        "-0000-00-29 00:00:00.000\t-0000-01-02 00:00:00.000\t-0000-00-28 00:00:00.000\t-0000-01-03 00:00:00.000\t-0000-00-00 00:00:00.002\t+0001-00-00 00:00:00.000\n",
-    ),
-    (
-        "dropin extra2 6",
-        "CREATE TABLE sd(id INT, ts TEXT DEFAULT (CURRENT_TIMESTAMP), n INT DEFAULT 3); INSERT INTO sd(id) VALUES(1); SELECT typeof(ts), length(ts), n FROM sd;",
-        "text\t19\t3\n",
-    ),
-    (
-        "dropin extra2 7",
-        "SELECT json_type('{\"a\":1}','$'), json_valid('{\"a\":1}',4), json_valid(x'7b7d',1), json_quote(-0.0), json_quote(0.0), json_quote(1e300)",
-        "object\t0\t1\t0.0\t0.0\t1.0e+300\n",
-    ),
-    (
-        "dropin extra2 8",
-        "SELECT json_array_length('[]'), json_extract('{\"a\":1}','$'), json_set('1','$',2), quote(json_set('1','$.a',2)), json_insert('{}','$.a',1), json_replace('{}','$.a',1), quote(json_replace('{}','$.a',1))",
-        "0\t{\"a\":1}\t2\t'1'\t{\"a\":1}\t{}\t'{}'\n",
-    ),
-];
+pub static DROPIN_EXTRA: std::sync::LazyLock<[(String, String, String); 10]> =
+    std::sync::LazyLock::new(|| {
+        [("dropin zeroblob and unhex".to_string(), "SELECT hex(zeroblob(3)), length(zeroblob(4)), hex(zeroblob(0)), length(zeroblob(-1)), length(zeroblob(NULL)), quote(zeroblob(2)), hex(unhex('4142')), unhex('4'), unhex('4g'), quote(unhex('')), unhex(NULL), unhex('61', '2')".to_string(), "000000\t4\t\t0\t0\tX'0000'\t4142\t\t\tX''\t\ta\n".to_string()), ("dropin extra2 0".to_string(), "SELECT concat('a','b',NULL,1,1.5,x'4142'), concat('x'), concat_ws('-','a',NULL,'b',1), concat_ws(NULL,'a','b'), concat_ws('-',NULL), concat_ws('-', 'a'), concat_ws('', 'a','b'), quote(concat_ws('-',NULL,NULL))".to_string(), "ab11.5AB\tx\ta-b-1\t\t\ta\tab\t''\n".to_string()), ("dropin extra2 1".to_string(), "SELECT min(1,2,3), max(1,2,3), min(1,NULL), max(NULL,1), min('a',1), max('a',1), min('b','a','c'), max('b','a','c'), min('A','a'), max('A','a'), min(NULL), max(NULL), min(1)".to_string(), "1\t3\t\t\t1\ta\ta\tc\tA\ta\t\t\t1\n".to_string()), ("dropin extra2 2".to_string(), "SELECT format('%d %s %f', 3, 'x', 1.5), format('%.0f %.5f', 2.5, 1), format('%08.3d', -7), format('%+08.2f', 3.5), format('%-08d', 7), format('%#x %#o', 15, 9), format('%*.*f', 8, 2, 3.14159), format('%.*s', 2, 'abcdef')".to_string(), "3 x 1.500000\t3 1.00000\t-0000007\t+0003.50\t00000007\t0xf 011\t    3.14\tab\n".to_string()), ("dropin extra2 3".to_string(), "SELECT format('%e %E %g %G', 0.0, 0.0, 0.0, 0.0), format('%e %g', 1e-5, 1e-5), format('%g %g %g', 1e-4, 1e6, 1e5), format('%#g %#.3g', 1.0, 1.5), format('%f', 1e20), format('%d', 9223372036854775807), format('%x', -1), format('%o', -1), format('%u', -1)".to_string(), "0.000000e+00 0.000000E+00 0 0\t1.000000e-05 1e-05\t0.0001 1e+06 100000\t1.00000 1.50\t100000000000000000000.000000\t9223372036854775807\tffffffffffffffff\t1777777777777777777777\t18446744073709551615\n".to_string()), ("dropin extra2 4".to_string(), "SELECT date('2024-01-01','auto'), datetime(1704067200,'auto'), datetime(2440587.5,'auto'), date(1704067200,'auto'), unixepoch('2024-01-01','auto'), unixepoch(2440587.5,'auto'), date('2024-01-01','unixepoch')".to_string(), "2024-01-01\t2024-01-01 00:00:00\t1970-01-01 00:00:00\t2024-01-01\t1704067200\t0\t\n".to_string()), ("dropin extra2 5".to_string(), "SELECT timediff('2024-01-31','2024-02-29'), timediff('2024-02-29','2024-03-31'), timediff('2023-01-31','2023-02-28'), timediff('2023-02-28','2023-03-31'), timediff('2024-01-01 23:59:59.999','2024-01-02 00:00:00.001'), timediff('2000-01-01','1999-01-01')".to_string(), "-0000-00-29 00:00:00.000\t-0000-01-02 00:00:00.000\t-0000-00-28 00:00:00.000\t-0000-01-03 00:00:00.000\t-0000-00-00 00:00:00.002\t+0001-00-00 00:00:00.000\n".to_string()), ("dropin extra2 6".to_string(), "CREATE TABLE sd(id INT, ts TEXT DEFAULT (CURRENT_TIMESTAMP), n INT DEFAULT 3); INSERT INTO sd(id) VALUES(1); SELECT typeof(ts), length(ts), n FROM sd;".to_string(), "text\t19\t3\n".to_string()), ("dropin extra2 7".to_string(), "SELECT json_type('{\"a\":1}','$'), json_valid('{\"a\":1}',4), json_valid(x'7b7d',1), json_quote(-0.0), json_quote(0.0), json_quote(1e300)".to_string(), "object\t0\t1\t0.0\t0.0\t1.0e+300\n".to_string()), ("dropin extra2 8".to_string(), "SELECT json_array_length('[]'), json_extract('{\"a\":1}','$'), json_set('1','$',2), quote(json_set('1','$.a',2)), json_insert('{}','$.a',1), json_replace('{}','$.a',1), quote(json_replace('{}','$.a',1))".to_string(), "0\t{\"a\":1}\t2\t'1'\t{\"a\":1}\t{}\t'{}'\n".to_string())]
+    });
+
+#[test]
+fn dropin_extra_scripts_match_sqlite_output() -> TestResult {
+    check_dropin(&(*DROPIN_EXTRA))?;
+    Ok(())
+}
 
 #[test]
 fn dropin_audit_a1_without_rowid_last_rowid() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "CREATE TABLE r(id INTEGER PRIMARY KEY, v); INSERT INTO r(v) VALUES('a'); CREATE TABLE w(k TEXT PRIMARY KEY, v) WITHOUT ROWID; INSERT INTO w VALUES('k','z'); SELECT changes(), total_changes(), last_insert_rowid();",
         )?;
@@ -1098,6 +312,7 @@ pub fn dropin_integer(st: &Statement, col: u32) -> Result<i64, Error> {
 fn dropin_audit_a2_prepared_dml_counters_publish_on_completion() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1157,6 +372,7 @@ fn dropin_audit_a2_prepared_dml_counters_publish_on_completion() -> TestResult {
 fn dropin_audit_a3_or_fail_and_raise_fail_preserve_prefix_counters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1199,6 +415,7 @@ pub fn connection_count(db: &mut Database) -> Result<i64, Error> {
 fn dropin_audit_a4_trigger_statements_local_changes_and_restore() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, v); CREATE TABLE log(k, c, tc, l); CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO log VALUES('a', changes(), total_changes(), last_insert_rowid()); INSERT INTO log VALUES('b', changes(), total_changes(), last_insert_rowid()); END; INSERT INTO t(id, v) VALUES(5,'x'); SELECT 'post', changes(), total_changes(), last_insert_rowid(); SELECT k, c, tc, l FROM log;",
         )?;
@@ -1211,6 +428,7 @@ fn dropin_audit_a4_trigger_statements_local_changes_and_restore() -> TestResult 
 fn dropin_audit_a5_live_counters_in_dml_returning_and_triggers() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, v); INSERT INTO t(v) VALUES('a'); SELECT 'pre', changes(), total_changes(), last_insert_rowid(); INSERT INTO t(v) VALUES('b') RETURNING 'ret', id, changes(), total_changes(), last_insert_rowid(); SELECT 'post', changes(), total_changes(), last_insert_rowid(); INSERT INTO t(v) VALUES('c'),('d') RETURNING 'multi', id, changes(), total_changes(), last_insert_rowid(); SELECT 'post2', changes(), total_changes(), last_insert_rowid(); SELECT 'expr', changes(), total_changes(); INSERT INTO t(v) VALUES('e'||changes()||'-'||total_changes()); SELECT 'insval', changes(), total_changes(), last_insert_rowid(); UPDATE t SET v='u'||changes()||'-'||total_changes() WHERE id=1; SELECT 'updval', changes(), total_changes(), last_insert_rowid(), v FROM t WHERE id=1; CREATE TABLE trig_t(id INTEGER PRIMARY KEY, v); CREATE TABLE trig_log(k, c, tc, l); CREATE TRIGGER tr AFTER INSERT ON trig_t BEGIN INSERT INTO trig_log VALUES('a', changes(), total_changes(), last_insert_rowid()); INSERT INTO trig_log VALUES('b', changes(), total_changes(), last_insert_rowid()); END; INSERT INTO trig_t(id, v) VALUES(5,'x'); SELECT 'trigpost', changes(), total_changes(), last_insert_rowid(); SELECT k, c, tc, l FROM trig_log;",
         )?;
@@ -1224,6 +442,7 @@ fn dropin_audit_a5_live_counters_in_dml_returning_and_triggers() -> TestResult {
 fn dropin_audit_a5_prepared_and_cached_reads_see_live_state() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1347,6 +566,7 @@ pub fn dropin_text_is(b: &Vec<u8>, want: &[u8]) -> bool {
 fn dropin_audit_b7_b8_json_depth_budget_hex_and_arrow_real() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "SELECT quote(json('0xffffffffffffffff')), quote(json('0x10000000000000000')), quote(json('-0x10000000000000000')), quote(json_valid('\"\\''\"',1)), quote(json_valid('\"\\''\"',2)), quote(json_valid('/*x',2)), quote(json_extract('[1,2]','$[99999999999999999999999]')), json_set('[1,2]','$[99999999999999999999999]',9), quote(json_extract('{\"a\":1}','$[#-99999999999999999999]')); SELECT quote('[10,20,30]' -> 1.5), quote('{\"1.5\":\"x\"}' -> 1.5), quote('{\"1.5\":\"x\"}' ->> 1.5), quote('{\"1.5\":\"x\"}' -> '1.5');",
         )?;
@@ -1383,6 +603,7 @@ fn dropin_audit_b7_b8_json_depth_budget_hex_and_arrow_real() -> TestResult {
 fn dropin_audit_c11_alter_current_default_empty_vs_nonempty() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1416,6 +637,7 @@ pub fn connection_count_ne(db: &mut Database) -> Result<i64, Error> {
 fn dropin_audit_c12_date_bounds_and_negative_years() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "SELECT date(0), datetime(0), date('0000-01-01','-1 year'), date('0000-01-01','+1 year'), quote(date('2024-01-01','+1e20 days')), quote(date('2024-01-01','+200000000000 years')), date('2024-01-01','+1000000 days'); SELECT quote(julianday('5373484.5')), quote(julianday('5373484')), quote(julianday('0000-01-01'));",
         )?;
@@ -1431,6 +653,7 @@ fn dropin_audit_c12_date_bounds_and_negative_years() -> TestResult {
 fn dropin_audit_c13_clock_zone_defaults_and_zero_arg_date_funcs() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1474,6 +697,7 @@ fn dropin_audit_c13_clock_zone_defaults_and_zero_arg_date_funcs() -> TestResult 
 fn dropin_audit_d14_printf_bounds_and_specials() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "SELECT printf('%.0e %.1e %.0f', 1.5, 1.5, 2.5), printf('%*.*f', 8, 2, 3.14159), printf('%f %e %g', 1e999, -1e999, 1e999);",
         )?;
@@ -1501,6 +725,7 @@ fn dropin_audit_d14_printf_bounds_and_specials() -> TestResult {
 fn dropin_audit_d15_quote_replace_concat_output_bounds() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1516,6 +741,7 @@ fn dropin_audit_d15_quote_replace_concat_output_bounds() -> TestResult {
 fn dropin_audit_d16_substr_extreme_bounds() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "SELECT substr('abcdef',3,-1), substr('abcdef',6,-2), substr('abcdef',-2,-2), substr('abcdef',-1,-3), quote(substr('abcdef',0,-2)), substr('abcdef',2,-9223372036854775808), quote(substr('abcdef',9223372036854775807,-9223372036854775808));",
         )?;
@@ -1528,6 +754,7 @@ fn dropin_audit_d16_substr_extreme_bounds() -> TestResult {
 fn dropin_audit_d17_arities_and_utf_8_glob_brackets() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1546,6 +773,7 @@ fn dropin_audit_d17_arities_and_utf_8_glob_brackets() -> TestResult {
 fn dropin_audit_b9_d17_json_path_escapes_and_glob_step_budget() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1569,6 +797,7 @@ fn dropin_audit_b9_d17_json_path_escapes_and_glob_step_budget() -> TestResult {
 fn dropin_p2_zero_row_and_multi_row_trigger_changes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, v); CREATE TABLE log(k, c); CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM t WHERE id=999; INSERT INTO log VALUES('after-del', changes()); END; INSERT INTO t VALUES(1,'a'); SELECT * FROM log; CREATE TABLE m(id INTEGER PRIMARY KEY, v); DROP TRIGGER tr; CREATE TRIGGER trm AFTER INSERT ON m BEGIN UPDATE m SET v=v||'x' WHERE id>0; INSERT INTO log VALUES('after-upd', changes()); END; INSERT INTO m VALUES(1,'a'),(2,'b'); SELECT * FROM log; SELECT id, v FROM m ORDER BY id;",
         )?;
@@ -1584,6 +813,7 @@ fn dropin_p2_zero_row_and_multi_row_trigger_changes() -> TestResult {
 fn dropin_p2_multi_tuple_insert_sees_updated_last_rowid() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, v); INSERT INTO t VALUES(1, 'a'), (last_insert_rowid() + 1, 'b'); SELECT id, v, changes(), total_changes(), last_insert_rowid() FROM t ORDER BY id;",
         )?;
@@ -1596,6 +826,7 @@ fn dropin_p2_multi_tuple_insert_sees_updated_last_rowid() -> TestResult {
 fn dropin_p2_execute_one_ddl_outcome_carries_counters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let s = write_session("/db", "")?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
@@ -1621,6 +852,7 @@ fn dropin_p2_execute_one_ddl_outcome_carries_counters() -> TestResult {
 fn dropin_p2_clock_override_epoch_zero() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1649,6 +881,7 @@ fn dropin_p2_clock_override_epoch_zero() -> TestResult {
 fn dropin_p2_per_unit_datetime_modifier_limit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = drop_script(
             "SELECT date('2024-01-01', '+31536000 seconds'), date('2024-01-01', '+8760 hours'), quote(date('2024-01-01', '+1e20 seconds')), quote(date('2024-01-01', '+100000 years'));",
         )?;
@@ -1661,6 +894,7 @@ fn dropin_p2_per_unit_datetime_modifier_limit() -> TestResult {
 fn dropin_p3_cascade_changes_isolation_and_json_arena_budget() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let cascade = drop_script(
             "PRAGMA foreign_keys=ON; CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p(id) ON DELETE CASCADE); CREATE TABLE log(k, ch, tc); INSERT INTO p VALUES(1); INSERT INTO c VALUES(10,1),(11,1),(12,1); CREATE TRIGGER pdel AFTER DELETE ON p BEGIN INSERT INTO log VALUES('after-del', changes(), total_changes()); END; DELETE FROM p WHERE id=1; SELECT k, ch, tc FROM log; SELECT 'post', changes(), total_changes();",
         )?;
@@ -1700,6 +934,7 @@ fn dropin_p3_cascade_changes_isolation_and_json_arena_budget() -> TestResult {
 fn dropin_multi_way_comma_join_pushdown_and_greedy_reordering() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = String::new();
         for t in 1..=10u64 {
             ddl.push_str(&format!(
@@ -1734,6 +969,7 @@ fn dropin_multi_way_comma_join_pushdown_and_greedy_reordering() -> TestResult {
 fn dropin_join_pushdown_preserves_left_join_3vl_self_join_affinity_and_nocase() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl =
             "CREATE TABLE l(id INTEGER, k INTEGER); INSERT INTO l VALUES(1,10),(2,20),(3,NULL);"
                 .to_string();
@@ -1826,6 +1062,7 @@ fn dropin_join_pushdown_preserves_fallible_errors_nondeterminism_rtrim_and_witho
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE ea(k INTEGER, f INTEGER);".to_string();
         ddl.push_str("CREATE TABLE fb(k INTEGER, v INTEGER, j TEXT); INSERT INTO fb VALUES(1,-9223372036854775808,'{bad');");
         ddl.push_str("CREATE TABLE fa(k INTEGER, f INTEGER); INSERT INTO fa VALUES(1,0);");
@@ -2004,6 +1241,7 @@ fn nocase_leading_nul_tie_break_and_concat_embedded_nul_parity() -> TestResult {
     }
     {
         let _fs = MemRoot::new();
+
         let got_cmp = drop_sql(
             "SELECT char(0) COLLATE NOCASE = char(0,65), char(0) COLLATE NOCASE < char(0,65), char(0,65) COLLATE NOCASE = char(0,97), char(0,97) COLLATE NOCASE = char(0,66), char(0,0) COLLATE NOCASE = char(0)",
         )?;
@@ -2039,6 +1277,7 @@ fn nocase_leading_nul_tie_break_and_concat_embedded_nul_parity() -> TestResult {
 fn dropin_json5_line_terminators_null_arg_evaluation_unicode_and_soundex_parity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // JSON5 // comment terminators (\r, U+2028, U+2029) and U+2028/U+2029 whitespace.
         let j5 = drop_sql(
             "SELECT json_valid('{}//c' || char(13) || 'garbage', 2), json_valid('{\"a\":1,//c' || char(13) || '\"b\":2}', 2), json_valid('{}//' || char(0x2028) || 'x', 2), json_valid('{}//' || char(0x2029) || 'x', 2), json_valid('{\"a\":1,//c' || char(0x2028) || '\"b\":2}', 2), json_valid('{\"a\":1,//c' || char(0x2029) || '\"b\":2}', 2), json_valid('{}//c' || char(0x2028), 2), json_valid('{\"a\":' || char(0x2028) || '1}', 2), json_valid('{\"a\":' || char(0x2029) || '1}', 2), json_valid('{\"a\":' || char(0x2028) || '1}', 1)",
@@ -2179,6 +1418,7 @@ fn dropin_json5_line_terminators_null_arg_evaluation_unicode_and_soundex_parity(
 fn table_valued_functions_in_from_fail_unsupported_rather_than_sql_or_corrupt() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tvf_err.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2238,6 +1478,7 @@ fn derived_table_and_cte_keep_written_rowid_names_for_delete_update_select_and_n
         for (sql, want) in [(format!("{p} {table} DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2); SELECT id, n FROM v ORDER BY id"), "1\t1\n2\t2\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid AS rowid, n FROM v) WHERE n > 2); SELECT id, n FROM v ORDER BY id"), "1\t1\n2\t2\n".to_string()), (format!("{p} {table} SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {table} SELECT id FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2) ORDER BY id"), "3\n4\n".to_string()), (format!("{p} {table} UPDATE v SET n = n * 10 WHERE rowid IN (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2); SELECT id, n FROM v ORDER BY id"), "1\t1\n2\t2\n3\t30\n4\t40\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid NOT IN (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2); SELECT id FROM v ORDER BY id"), "3\n4\n".to_string()), (format!("{p} {table} UPDATE v SET n = n + 100 WHERE rowid NOT IN (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2); SELECT id, n FROM v ORDER BY id"), "1\t101\n2\t102\n3\t3\n4\t4\n".to_string()), (format!("{p} {table} SELECT id FROM v WHERE rowid NOT IN (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2) ORDER BY id"), "1\n2\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2) RETURNING id, n"), "3\t3\n4\t4\n".to_string()), (format!("{p} {table} SELECT oid FROM (SELECT oid, n FROM v) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {table} SELECT _rowid_ FROM (SELECT _rowid_, n FROM v) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {table} SELECT oid FROM (SELECT v.oid, n FROM v) WHERE oid < 2"), "1\n".to_string()), (format!("{p} {table} SELECT rowid FROM (SELECT main.v.rowid, n FROM v) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {table} SELECT rowid FROM (SELECT (rowid), n FROM v) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {table} SELECT rowid FROM (SELECT \"rowid\", n FROM v) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {table} SELECT rowid FROM (SELECT rowid COLLATE NOCASE, n FROM v) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE oid IN (SELECT oid FROM (SELECT v.oid, n FROM v) WHERE n > 2); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE _rowid_ IN (SELECT _rowid_ FROM (SELECT _rowid_, n FROM v) WHERE n > 2); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} {no_ipk} SELECT oid FROM (SELECT oid, n FROM u) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {no_ipk} SELECT _rowid_ FROM (SELECT _rowid_, n FROM u) WHERE n > 2"), "3\n4\n".to_string()), (format!("{p} {no_ipk} DELETE FROM u WHERE rowid IN (SELECT oid FROM (SELECT oid, n FROM u) WHERE n > 2); SELECT a FROM u ORDER BY a"), "10\n20\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (SELECT sub.r FROM (SELECT rowid AS r, n FROM v) AS sub WHERE sub.n > 2); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (SELECT sub.rowid FROM (SELECT rowid, n FROM v) AS sub WHERE sub.n > 2); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} CREATE TABLE v(id INTEGER PRIMARY KEY, n INT); INSERT INTO v VALUES(1,3),(2,4),(3,1),(4,2); DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT n AS rowid FROM v WHERE id <= 2)); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} CREATE TABLE v(id INTEGER PRIMARY KEY, n INT); INSERT INTO v VALUES(1,10),(2,20),(3,30),(4,40),(5,50); DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid, n FROM v ORDER BY n DESC LIMIT 2 OFFSET 1)); SELECT id FROM v ORDER BY id"), "1\n2\n5\n".to_string()), (format!("{p} CREATE TABLE v(id INTEGER PRIMARY KEY, grp INT, ts INT); INSERT INTO v VALUES(1,1,10),(2,1,20),(3,1,30),(4,2,10),(5,2,20); DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid, count(*) OVER (PARTITION BY grp ORDER BY ts DESC) AS rk FROM v) WHERE rk > 1); SELECT id FROM v ORDER BY id"), "3\n5\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid FROM (SELECT rowid, n FROM v) WHERE n > 2)); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} CREATE TABLE v(id INTEGER PRIMARY KEY, n INT); INSERT INTO v VALUES(1,1),(2,2),(3,3),(4,4),(5,5); DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid FROM (SELECT rowid, n FROM v WHERE n >= 2) WHERE rowid <= 4) WHERE rowid != 3); SELECT id FROM v ORDER BY id"), "1\n3\n5\n".to_string()), (format!("{p} {table} WITH sub AS (SELECT rowid, n FROM v) SELECT rowid FROM sub WHERE n > 3"), "4\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (WITH sub AS (SELECT rowid, n FROM v) SELECT rowid FROM sub WHERE n > 2); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} {table} UPDATE v SET n = n + 100 WHERE rowid IN (WITH sub AS (SELECT rowid, n FROM v) SELECT rowid FROM sub WHERE n > 2); SELECT id, n FROM v ORDER BY id"), "1\t1\n2\t2\n3\t103\n4\t104\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid NOT IN (WITH sub AS (SELECT rowid, n FROM v) SELECT rowid FROM sub WHERE n > 2); SELECT id FROM v ORDER BY id"), "3\n4\n".to_string()), (format!("{p} {table} SELECT rowid FROM (SELECT rowid FROM v UNION ALL SELECT 9) WHERE rowid > 3"), "4\n9\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (SELECT rowid FROM (SELECT rowid FROM v WHERE n = 3 UNION ALL SELECT rowid FROM v WHERE n = 4)); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} {table} DELETE FROM v WHERE rowid IN (WITH sub AS (SELECT rowid, n FROM v UNION ALL SELECT 9, 9) SELECT rowid FROM sub WHERE n > 2); SELECT id FROM v ORDER BY id"), "1\n2\n".to_string()), (format!("{p} {table} WITH sub(x, y) AS (SELECT rowid, n FROM v) SELECT x FROM sub WHERE y > 2"), "3\n4\n".to_string()), (format!("{p} CREATE TABLE v(id INTEGER PRIMARY KEY, n INT); INSERT INTO v VALUES(1,1),(2,NULL),(3,3),(4,4); SELECT id FROM v WHERE rowid IN (SELECT CASE WHEN n IS NULL THEN NULL ELSE rowid END FROM (SELECT rowid, n FROM v)) ORDER BY id"), "1\n3\n4\n".to_string()), (format!("{p} CREATE TABLE v(id INTEGER PRIMARY KEY, n INT); INSERT INTO v VALUES(1,1),(2,NULL),(3,3),(4,4); SELECT id FROM v WHERE rowid NOT IN (SELECT CASE WHEN n IS NULL THEN NULL ELSE rowid END FROM (SELECT rowid, n FROM v)) ORDER BY id"), String::new()), (format!("{p} {table} CREATE VIEW w AS SELECT rowid FROM v; SELECT id FROM w WHERE id > 3"), "4\n".to_string()), (format!("{p} {table} CREATE VIEW w AS SELECT * FROM (SELECT rowid, n FROM v); SELECT rowid FROM w WHERE n > 2"), "3\n4\n".to_string())].iter() {
 {
 let _fs = MemRoot::new();
+
 assert_eq!(&*drop_script(sql)?, &*format!("{fp}
 {want}"));
 }
@@ -2257,12 +1498,14 @@ fn derived_table_rowid_headers_parameterized_delete_without_rowid_ambiguity_and_
     for (sql, want) in [(format!("{table} SELECT rowid, oid, _rowid_ FROM v LIMIT 1"), "id\tid\tid\n1\t1\t1\n".to_string()), (format!("{table} SELECT * FROM (SELECT rowid, n FROM v) WHERE n > 3"), "rowid\tn\n4\t4\n".to_string()), (format!("{table} SELECT * FROM (SELECT ROWID, OID, _ROWID_ FROM v) LIMIT 1"), "ROWID\tOID\t_ROWID_\n1\t1\t1\n".to_string()), (format!("{table} SELECT * FROM (SELECT id, rowid FROM v) LIMIT 1"), "id\trowid\n1\t1\n".to_string()), (format!("{join_tables} SELECT * FROM (SELECT v.rowid, v.oid, v._rowid_, n FROM v JOIN w ON v.id = w.id) LIMIT 1"), "rowid\toid\t_rowid_\tn\n1\t1\t1\t1\n".to_string())].iter() {
 {
 let _fs = MemRoot::new();
+
 assert_eq!(&*write_test_script_header(sql)?, &*want);
 }
 }
     // Parameterized prepared DELETE exercises the `src.values.len() > 0` derived-table branch.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/param_1489.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2293,6 +1536,7 @@ assert_eq!(&*write_test_script_header(sql)?, &*want);
     // WITHOUT ROWID tables still reject `rowid`.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/err_1489.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2332,6 +1576,7 @@ assert_eq!(&*write_test_script_header(sql)?, &*want);
     for (sql, want) in [("CREATE TABLE mum(id INTEGER PRIMARY KEY); CREATE TABLE kid(parent INTEGER); INSERT INTO mum VALUES(1),(2); INSERT INTO kid VALUES(1); SELECT id FROM mum WHERE EXISTS (SELECT 1 FROM kid WHERE parent = mum.id)".to_string(), "1\n".to_string()), ("CREATE TABLE mum(id INTEGER PRIMARY KEY); CREATE TABLE kid(parent INTEGER); INSERT INTO mum VALUES(1),(2); INSERT INTO kid VALUES(1); SELECT id FROM mum WHERE EXISTS (SELECT 1 FROM kid WHERE kid.parent = mum.id)".to_string(), "1\n".to_string()), (format!("{table} WITH sub AS (SELECT n FROM v) SELECT id FROM v WHERE rowid IN (SELECT rowid FROM sub WHERE n > 2) ORDER BY id"), "1\n2\n3\n4\n".to_string()), (format!("{table} SELECT id FROM v WHERE rowid IN (SELECT v.rowid FROM (SELECT n FROM v) WHERE n > 2) ORDER BY id"), "1\n2\n3\n4\n".to_string()), (format!("{table} CREATE TABLE other(x INT); INSERT INTO other VALUES(1),(2); SELECT id FROM v WHERE EXISTS (SELECT 1 FROM other WHERE other.x = v.rowid) ORDER BY id"), "1\n2\n".to_string()), (format!("{table} CREATE TABLE other(x INT); INSERT INTO other VALUES(10),(20); SELECT id FROM v WHERE rowid IN (SELECT rowid FROM other) ORDER BY id"), "1\n2\n".to_string()), (format!("{table} SELECT v.id, (SELECT rowid FROM (SELECT v.rowid)) FROM v ORDER BY v.id"), "1\t1\n2\t2\n3\t3\n4\t4\n".to_string())].iter() {
 {
 let _fs = MemRoot::new();
+
 assert_eq!(&*drop_script(sql)?, &*want);
 }
 }

@@ -61,6 +61,7 @@ fn fmt_real_literal_spells_infinities_like_quote_while_fmt_real_keeps_inf() -> T
 fn quote_formats_infinities_as_9_0e_999_while_cast_as_text_stays_inf() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let q1 = drop_script(
             "SELECT quote(1e999), quote(-1e999), quote(0.0), quote(-0.0), quote(1.5), quote(9007199254740992.0), quote(1e999 - 1e999)",
         )?;
@@ -103,6 +104,7 @@ fn quote_formats_infinities_as_9_0e_999_while_cast_as_text_stays_inf() -> TestRe
 fn json1_formats_infinities_and_negative_zero_like_sqlite_3_55_0() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let j1 = drop_script(
             "SELECT json(1e999), json(-1e999), json('9e999'), json('-9e999'), json('9.0e+999'), json(0.0), json(-0.0)",
         )?;
@@ -180,6 +182,7 @@ fn json1_formats_infinities_and_negative_zero_like_sqlite_3_55_0() -> TestResult
 fn printf_and_format_drop_sign_on_negative_zero_while_keeping_it_on_tiny_negatives() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let p_neg = drop_script(
             "SELECT printf('%f|%e|%E|%g|%G|%.0f|%.1f|%.3g|%+g|% g|%#g|%#f|%06.1f|%-6.1f|%+06.1f|%+f|% f', -0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0)",
         )?;
@@ -247,6 +250,7 @@ fn find_bytes_handles_empty_needle_bounds_overflow_safe_from_and_long_haystacks(
 fn tanh_saturates_for_large_magnitudes_and_preserves_finite_and_null_edges() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sat = drop_script(
             "SELECT tanh(1000.0), tanh(-1000.0), tanh(20.0), tanh(-20.0), tanh(0.0), tanh(-0.0), tanh(1e308), tanh(-1e308), tanh(1e999), tanh(-1e999)",
         )?;
@@ -294,6 +298,7 @@ fn tanh_saturates_for_large_magnitudes_and_preserves_finite_and_null_edges() -> 
 fn asinh_and_acosh_avoid_cancellation_overflow_and_sign_loss_on_extreme_inputs() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let large = drop_script(
             "SELECT abs(asinh(-1e12) + 28.32416829648849) < 1e-12, abs(asinh(1e200) - 461.2101657793691) < 1e-11, abs(asinh(-1e200) + 461.2101657793691) < 1e-11, abs(asinh(1e308) - 709.889355822726) < 1e-11, abs(asinh(-1e308) + 709.889355822726) < 1e-11, abs(acosh(1e200) - 461.2101657793691) < 1e-11, abs(acosh(1e308) - 709.889355822726) < 1e-11",
         )?;
@@ -353,6 +358,7 @@ fn sinh_cosh_atanh_and_near_boundary_asinh_acosh_tanh_avoid_overflow_and_cancell
 {
     {
         let _fs = MemRoot::new();
+
         // |x| in (ln(f64::MAX), ln(2 * f64::MAX)) stays finite for sinh/cosh (710.0 overflows naive exp).
         let big = drop_script(
             "SELECT abs(cosh(710.0) - 1.1169973830808555e308) / 1.1169973830808555e308 < 1e-14, abs(sinh(710.0) - 1.1169973830808555e308) / 1.1169973830808555e308 < 1e-14, abs(sinh(-710.0) + 1.1169973830808555e308) / 1.1169973830808555e308 < 1e-14, cosh(-710.0) = cosh(710.0), quote(cosh(711.0)), quote(sinh(711.0)), quote(sinh(-711.0))",
@@ -444,6 +450,7 @@ fn sinh_cosh_atanh_and_near_boundary_asinh_acosh_tanh_avoid_overflow_and_cancell
 fn mod_uses_exact_ieee_remainder_without_quotient_overflow_or_precision_loss() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let basic = drop_script(
             "SELECT quote(mod(5, 2)), quote(mod(-5, 2)), quote(mod(5, -2)), quote(mod(-5, -2)), quote(mod(5.5, 2)), quote(mod(1, 0)), quote(mod(1, -0.0)), quote(mod(-0.0, 2.0)), quote(mod(NULL, 2)), quote(mod(2, NULL))",
         )?;
@@ -499,6 +506,7 @@ fn mod_uses_exact_ieee_remainder_without_quotient_overflow_or_precision_loss() -
 fn glob_and_not_glob_match_sqlite_3_55_0_on_precedence_collation_and_null() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*drop_script(
                 "SELECT 'a7' GLOB 'a[0-9]', glob('a[0-9]', 'a7'), 'a7' NOT GLOB 'a?', 'A' COLLATE NOCASE GLOB 'a'"
@@ -527,6 +535,7 @@ fn glob_and_not_glob_match_sqlite_3_55_0_on_precedence_collation_and_null() -> T
 fn glob_decodes_malformed_text_and_blobs_like_sqlite_3_55_0() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*drop_script(
                 "SELECT X'C261' GLOB '?a', X'FF' GLOB char(65533), X'C22E747874' GLOB '*.txt', glob('[Ã-a]', CAST(X'C3' AS TEXT))"
@@ -564,6 +573,7 @@ fn like_and_glob_share_the_50000_byte_pattern_limit_across_entry_points() -> Tes
     assert!(matches!(glob_match(b"a", &over), Err(Error::ResourceLimit)));
     {
         let _fs = MemRoot::new();
+
         let ok = drop_script(
             "SELECT 'a' LIKE printf('%.50000c', 'a'), like(printf('%.50000c', 'a'), 'a'), 'a' LIKE printf('%.50000c', 'a') ESCAPE '!', glob(printf('%.50000c', 'a'), 'a')",
         )?;
@@ -605,6 +615,7 @@ fn json1_simd_string_scanner_handles_plain_escaped_json5_single_quoted_tail_and_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let s32 = "01234567890123456789012345678901".to_string();
         let s33 = "012345678901234567890123456789012".to_string();
         let s40 = "0123456789012345678901234567890123456789".to_string();
@@ -757,6 +768,7 @@ fn glob_match_charges_bracket_scans_against_pattern_step_limit_and_keeps_bracket
     ));
     {
         let _fs = MemRoot::new();
+
         let edges = drop_script(
             "SELECT glob('[abc','a'), glob('[abc','[abc'), glob('[^a]','b'), glob('[^a]','a'), glob('[a-z]','m'), glob('[]a]',']'), glob('[]a]','a'), glob('[]a]','b')",
         )?;
@@ -826,6 +838,7 @@ fn glob_matches_sqlite_patterncompare_on_unclosed_brackets_leading_ranges_and_ut
     assert!(!glob_match(b"a", b"[---]")?);
     {
         let _fs = MemRoot::new();
+
         let repro = drop_script(
             "SELECT glob('[abc', '[abc'), glob('a[', 'a['), glob('a[b', 'a[b'), glob('*[', 'a['), glob('a[^', 'a[^'), glob('[a', '[a'), glob('[', '['), glob('[^', 'a'), glob('[^a', 'b'), glob('[^a', '[^a')",
         )?;
@@ -942,6 +955,7 @@ fn like_match_fast_contains_enforces_pattern_step_limit_and_keeps_case_insensiti
     ));
     {
         let _fs = MemRoot::new();
+
         let ok = drop_script(
             "SELECT printf('%.2024c', 'A') LIKE '%' || printf('%.1000c', 'a') || 'ba%', printf('%.1000c', 'A') || 'BA' LIKE '%' || printf('%.1000c', 'a') || 'ba%'",
         )?;
@@ -1069,6 +1083,7 @@ fn script_insert_values_parses_standalone_expressions_directly_c123_and_rename_k
     assert!(parse_single_expr(b"? + ?", None, SyntaxUse::Direct).is_err());
     {
         let _fs = MemRoot::new();
+
         let _ = drop_script("CREATE TABLE v_c123(x INT);")?;
         for &verb in [
             "INSERT INTO",

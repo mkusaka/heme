@@ -1122,6 +1122,8 @@ pub fn simple_cluster(sql: &[u8], keys: &[IndexKey], format: u32) -> bool {
 #[derive(Clone, Debug)]
 pub struct GenExpr {
     pub col: u32,
+    /// Whether the expression reads a virtual column.
+    pub nested: bool,
     pub query: Query,
 }
 
@@ -1288,7 +1290,9 @@ pub fn assemble_upto(
     upto: u64,
     out: &mut Bytes,
 ) -> Result<(), Error> {
-    if local > total || upto > total || total > reachable_pages(p) * usable(p) {
+    // Lengths come from the file, so nothing is added or multiplied before it is known to fit.
+    let reachable = reachable_pages(p).checked_mul(usable(p));
+    if local > total || upto > total || reachable.is_none_or(|most| total > most) {
         return Err(Error::Corrupt);
     }
     if !span_ok(page, payload_off, local) {
@@ -1386,7 +1390,11 @@ pub fn collect_physical(
             if with_ids {
                 ids.push(cell.rowid);
             }
-            size += cell.total + 128;
+            size = cell
+                .total
+                .checked_add(128)
+                .and_then(|n| size.checked_add(n))
+                .ok_or(Error::Unsupported)?;
             if size > MAX_BUFFERED_RECORD {
                 return Err(Error::Unsupported);
             }

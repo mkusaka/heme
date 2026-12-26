@@ -47,6 +47,7 @@ pub fn pt_read_threads(db: &mut Database, sql: &str) -> Result<(String, i64), Er
 fn pragma_threads_returns_zero_without_reading_or_writing_pages() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/pragma_threads.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -199,6 +200,7 @@ fn pragma_integrity_check_validates_primary_trees_and_distinguishes_table_vs_ind
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. Empty virtual database reports ok and leaves no active claims.
         {
             let empty = Database::open_writer("/ic-empty.db", "/")?;
@@ -550,6 +552,7 @@ fn load_schema_marks_autoindexes_unique_and_view_type_override_handles_star_and_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/pragma-h2b", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -693,6 +696,7 @@ fn pragma_integrity_check_verifies_2049_row_out_of_order_indexes_on_read_only_co
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. 2048, 2049, and 3000 rows: shuffled non-unique, reversed unique, NULLs, partial.
         for &n in [2048i64, 2049, 3000].iter() {
             let path = format!("/ic-large-{n}.db");

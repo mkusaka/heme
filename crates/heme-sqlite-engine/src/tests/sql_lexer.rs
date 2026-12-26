@@ -186,6 +186,7 @@ fn legacy_parse_bound_reads_numbered_parameters() -> TestResult {
 fn prepared_column_names_keep_star_collate_nocase_case_and_rowid_alias_semantics() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE u(id INTEGER PRIMARY KEY, val TEXT); CREATE TABLE v(a INT, b TEXT); INSERT INTO u VALUES(1,'Hi'); INSERT INTO v VALUES(2,'ok')",
         )?;
@@ -320,6 +321,7 @@ fn prepare_sql_preserves_trailing_comments_past_1_mib_and_rejects_32_768_token_s
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

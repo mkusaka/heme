@@ -63,6 +63,7 @@ fn the_leaf_memo_answers_repeats_in_one_request_and_follows_splits_deletes_savep
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -235,6 +236,7 @@ fn the_page_memo_is_sized_to_the_pool_16_slots_for_a_tiny_pool_at_most_1_024() -
     );
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -260,6 +262,7 @@ fn the_page_memo_is_sized_to_the_pool_16_slots_for_a_tiny_pool_at_most_1_024() -
 fn the_seek_memo_follows_wal_commits_checkpoints_and_another_writer_s_snapshot() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/db", "/")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -392,6 +395,7 @@ fn a_named_exclusive_writer_refuses_a_replaced_file_inside_a_transaction_before_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

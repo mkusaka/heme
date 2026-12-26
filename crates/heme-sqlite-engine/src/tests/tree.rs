@@ -1697,6 +1697,7 @@ fn pull_payload_rejects_oversized_overflow_claims_and_overflow_cycles_including_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // usable = 512 - 32 = 480, cap = 476 bytes per overflow page.
         let image = tt_image(512, 32, &[PAGE_LEAF_TABLE], 0)?;
         let p = tt_open("/", "ovf-bound", &image, 16)?;
@@ -1826,6 +1827,7 @@ fn tr_remove_hit_matches_fast_paths_1_0_error_and_poison_phase_on_corrupt_freebl
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let gap_img = tt_corrupt_gap_image()?;
         let mut phases: [u8; 2] = [0, 0];
         for run in 0u64..2 {

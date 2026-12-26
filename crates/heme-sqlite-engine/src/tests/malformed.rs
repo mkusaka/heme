@@ -117,6 +117,7 @@ pub fn h_wal_frame(
 fn a_b_tree_page_that_points_at_itself_fails_corrupt_not_hang() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/loop.db", &h_fixture(&FIXTURE_BASIC))?;
         let mut p = Pager::open("/loop.db")?;
         let s = load_schema(&mut p)?;
@@ -166,6 +167,7 @@ fn a_b_tree_page_that_points_at_itself_fails_corrupt_not_hang() -> TestResult {
 fn a_leaf_cell_claiming_an_8_kib_payload_is_refused_not_allocated() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let probe = h_fixture(&FIXTURE_BASIC);
         let pv = &probe;
         let off = be16(pv, 512 + 8)? as u64;
@@ -212,6 +214,7 @@ fn a_header_with_fewer_than_480_usable_bytes_is_refused() -> TestResult {
 fn a_trusted_size_past_eof_fails_a_stale_page_count_falls_back_to_file_size() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/big.db", &h_fixture(&FIXTURE_BASIC))?;
         // a valid WAL header: the old pager sized its frame map from this page count
         let w = h_wal_header(512, 0x1234_5678, 0x0bad_f00d);
@@ -246,6 +249,7 @@ fn a_trusted_size_past_eof_fails_a_stale_page_count_falls_back_to_file_size() ->
 fn a_wal_whose_page_size_differs_from_the_database_is_refused() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/m.db", &h_fixture(&FIXTURE_WAL_DB))?;
         let page = h_zero_page(512, 0);
         let mut w = h_wal_header(512, 7, 9);
@@ -274,6 +278,7 @@ fn a_wal_whose_page_size_differs_from_the_database_is_refused() -> TestResult {
 fn a_wal_that_grows_the_database_by_two_pages_reads_them_cleanly() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/g.db", &h_fixture(&FIXTURE_WAL_DB))?;
         let ps: u64 = 4096;
         let salt1: u32 = 0x00c0_ffee;
@@ -327,6 +332,7 @@ fn a_wal_that_grows_the_database_by_two_pages_reads_them_cleanly() -> TestResult
 pub fn h_sql(q: &str) -> Result<String, AnyError> {
     {
         let _fs = MemRoot::new();
+
         fs::write("/s.db", &h_fixture(&FIXTURE_SQL))?;
         let got = h_run("/s.db", q)?;
         Ok(got)

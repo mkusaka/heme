@@ -852,6 +852,7 @@ fn schema_propagates_per_connection_sipkey_through_ddl_catalog_alter_rename_fk_a
     assert!(want_a != zero && want_b != zero && want_a != want_b);
     {
         let _fs = MemRoot::new();
+
         {
             let mem = Database::open_memory_with_key(&[], Access::Exclusive, key_a)?;
             let mut mem_scope = Scoped::new(mem, Database::close);

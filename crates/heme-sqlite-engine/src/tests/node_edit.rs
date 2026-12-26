@@ -666,6 +666,52 @@ fn node_edit_removing_the_last_cell_resets_the_header_to_an_empty_page() -> Test
 }
 
 #[test]
+fn node_edit_an_equal_size_replacement_of_an_overflowing_cell_is_planned_as_drop_and_insert()
+-> TestResult {
+    let g = geometry(512, 0)?;
+    let spec = tt_table(2);
+    let mut nb = neighborhood_new();
+    let mut body = Bytes::new();
+    let big = ne_payload(1, 600);
+    cell_body(
+        NodeKind::TableLeaf,
+        Some(1),
+        &big,
+        Some(pg(7)),
+        512,
+        &mut body,
+    )?;
+    nb_push(&mut nb, &body, None, Some(1))?;
+    let small = ne_payload(2, 10);
+    let mut sbody = Bytes::new();
+    cell_body(NodeKind::TableLeaf, Some(2), &small, None, 512, &mut sbody)?;
+    nb_push(&mut nb, &sbody, None, Some(2))?;
+    bl_single(&mut nb);
+    let mut enc = encoded_new();
+    encode_node(
+        &nb,
+        0,
+        NodeKind::TableLeaf,
+        512,
+        NodeSite::Root(pg(2)),
+        &mut enc,
+    )?;
+    let mut page = vec![0; 512];
+    copy_bytes(&mut page, 0, &enc.bytes, 0, enc.bytes.len() as u64);
+    assert!(body.len() == 99 && ne_be16(&page, 8)? == 413);
+    let mut same = Bytes::new();
+    same.extend_from_slice(&body);
+    *same.last_mut().unwrap() = 8;
+    // dropCell frees [413, 512) as the head block; insertCell's first fit takes
+    // it whole, so SQLite lands the new cell at the same address.
+    assert!(ne_edit(&mut page, 2, g, &spec, LocalEdit::Swap(0), &same)?);
+    assert!(ne_be16(&page, 8)? == 413 && ne_be16(&page, 1)? == 0 && page[7] == 0);
+    assert!(&page[413..512] == &same);
+    assert_eq!(ne_node(&page, 2, g, &spec)?.count, 2);
+    Ok(())
+}
+
+#[test]
 fn node_edit_a_freeblock_at_the_content_start_is_corrupt_before_any_plan_like_stock_sqlite()
 -> TestResult {
     let g = geometry(512, 0)?;

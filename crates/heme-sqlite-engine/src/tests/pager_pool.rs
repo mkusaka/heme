@@ -70,6 +70,154 @@ pub fn stale_ticket(p: &Pager, t: Ticket) -> bool {
 }
 
 #[test]
+fn pager_coordinates_reject_invalid_geometry_the_lock_gap_protocol_sentinels_and_wrapping_epochs()
+-> TestResult {
+    let g = geometry(4096, 0)?;
+    let tiny = geometry(512, 32)?;
+    assert_eq!(tiny.usable, 480);
+    assert!(
+        (match 'try_2: {
+            let _ = match geometry(512, 33) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::InvalidHeader),
+        })
+    );
+    assert!(
+        (match 'try_3: {
+            let _ = match geometry(513, 0) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::InvalidHeader),
+        })
+    );
+    assert!(
+        (match 'try_4: {
+            let _ = match geometry(131072, 0) {
+                Ok(v) => v,
+                Err(e) => break 'try_4 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::InvalidHeader),
+        })
+    );
+    assert!(page_id(g, 1, 1)? == pg(1));
+    for &bad in [0u64, 262145, 0xffff_ffff, 0x1_0000_0000].iter() {
+        assert!(
+            (match 'try_5: {
+                let _ = match page_id(g, bad, u64::MAX) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_5 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Corrupt),
+            })
+        );
+    }
+    assert!(
+        (match 'try_6: {
+            let _ = match page_id(g, 2, 1) {
+                Ok(v) => v,
+                Err(e) => break 'try_6 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Corrupt),
+        })
+    );
+    assert_eq!(page_offset(g, pg(262144))?, 1_073_737_728);
+    assert_eq!(page_offset(g, pg(262146))?, 1_073_745_920);
+    assert!(
+        (match 'try_7: {
+            let _ = match page_offset(g, pg(262145)) {
+                Ok(v) => v,
+                Err(e) => break 'try_7 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Corrupt),
+        })
+    );
+    let huge = geometry(65536, 0)?;
+    assert_eq!(
+        page_offset(huge, page_id(huge, MAX_DB_PAGES, MAX_DB_PAGES)?)?,
+        281_474_976_514_048
+    );
+    assert_eq!(frame_offset(g, WalFrame { raw: 2 })?, 4152);
+    for &bad in [0u32, 0xffff_ffff].iter() {
+        assert!(
+            (match 'try_8: {
+                let _ = match frame_offset(g, WalFrame { raw: bad }) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_8 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Corrupt),
+            })
+        );
+    }
+    let invalid = Geometry { size: 0, usable: 0 };
+    assert!(
+        (match 'try_9: {
+            let _ = match page_id(invalid, 1, 1) {
+                Ok(v) => v,
+                Err(e) => break 'try_9 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Corrupt),
+        })
+    );
+    assert!(
+        (match 'try_10: {
+            let _ = match frame_offset(invalid, WalFrame { raw: 1 }) {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Corrupt),
+        })
+    );
+    let ord = ClaimSlotId::of(511);
+    assert_eq!(ord.index(), 511);
+    let mut e = Epoch { raw: u64::MAX - 1 };
+    assert_eq!(tick(&mut e)?.raw, u64::MAX);
+    assert!(
+        (match 'try_11: {
+            let _ = match tick(&mut e) {
+                Ok(v) => v,
+                Err(e) => break 'try_11 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(err) => matches!(err, Error::ResourceLimit),
+        })
+    );
+    assert_eq!(e.raw, u64::MAX);
+    Ok(())
+}
+
+#[test]
 fn pool_tag_hash_discriminates_every_version_coordinate_and_page_id() -> TestResult {
     let a = Epoch { raw: 2 };
     let h0 = tag_hash(Tag {
@@ -110,6 +258,7 @@ fn pager_real_retained_schema_and_seek_callers_use_full_pages_including_the_rese
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &test_bytes(&FIXTURE_BASIC))?;
         let p = test_pager("/db", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -151,6 +300,7 @@ fn pager_virtual_schema_and_header_only_edits_do_not_materialize_or_rewrite_the_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let p = opening_pager("/empty", Access::Exclusive, "")?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
@@ -179,6 +329,7 @@ fn pager_empty_heads_and_zero_frame_frontier_bypass_even_poisoned_directory_coor
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/plain", &numbered_pages(12)?)?;
         let p = test_pager("/plain", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -215,6 +366,7 @@ fn p03_backward_shift_deletion_crosses_bucket_zero_and_a_recycled_slot_never_rev
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/tags", &numbered_pages(200)?)?;
         let p = test_pager("/tags", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -282,6 +434,7 @@ fn pool_clock_favors_a_protected_branch_and_a_twice_touched_point_over_a_single_
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/clock", &numbered_pages(32)?)?;
         let p = test_pager("/clock", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -306,6 +459,7 @@ fn p03_clean_forks_keep_the_old_frame_below_capacity_and_retag_only_at_full_occu
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/fork", &numbered_pages(20)?)?;
         let p = test_pager("/fork", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -364,6 +518,7 @@ fn pool_validates_every_patch_before_the_first_store_including_header_and_reserv
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/patch", &test_bytes(&FIXTURE_BASIC))?;
         let p = test_pager("/patch", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -416,6 +571,7 @@ fn pool_validates_every_patch_before_the_first_store_including_header_and_reserv
 fn pager_adjacent_misses_grow_1_4_16_64_and_clip_at_256_kib_and_at_eof() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/seq", &numbered_pages(1120)?)?;
         let p = test_pager("/seq", 1024)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -457,6 +613,7 @@ fn pager_reverse_and_interleaved_forward_chains_keep_the_requested_end_and_obey_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/chain", &numbered_pages(220)?)?;
         let p = test_pager("/chain", 128)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -493,6 +650,7 @@ fn pager_proof_lends_one_256_kib_run_with_no_leaf_frames_and_invalidates_on_any_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/proof", &numbered_pages(520)?)?;
         let p = test_pager("/proof", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -564,6 +722,7 @@ fn a_watched_proof_validates_its_lease_before_refilling_or_certifying_a_borrowed
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/stream", &numbered_pages(513)?)?;
         let p = test_pager("/stream", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -620,6 +779,7 @@ fn a_watched_proof_validates_its_lease_before_refilling_or_certifying_a_borrowed
 fn pager_lease_checks_run_at_refills_and_statement_edges_never_on_a_resident_hit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/watched", &numbered_pages(4)?)?;
         let p = test_pager("/watched", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -723,6 +883,7 @@ fn pager_failed_read_never_installs_partial_data_and_a_trusted_high_count_cannot
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/short", &numbered_pages(8)?)?;
         let p = test_pager("/short", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -851,6 +1012,7 @@ fn pager_proof_skips_distant_free_ranges_and_grows_a_reverse_window_only_after_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/jumps", &numbered_pages(1200)?)?;
         let p = test_pager("/jumps", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -886,6 +1048,7 @@ fn cursor_copies_fill_spare_pool_slots_without_exceeding_ceiling_or_retaining_st
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/cursor", &numbered_pages(1120)?)?;
         let p = test_pager("/cursor", 1024)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -919,6 +1082,7 @@ fn scan_page_spares_a_full_warm_pool_on_one_shot_scans_and_admits_repeating_smal
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/scan-resist", &numbered_pages(80)?)?;
         let p = test_pager("/scan-resist", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -970,6 +1134,7 @@ fn scan_page_caches_cold_pool_wal_between_scans_preserves_snapshot_isolation_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=4096; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT, pad TEXT);",
         )?;
@@ -1068,6 +1233,7 @@ fn a_single_page_miss_reads_into_its_own_frame_a_point_seek_never_speculates_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/one", &numbered_pages(64)?)?;
         let p = test_pager("/one", 8)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -1124,6 +1290,7 @@ fn resize_pool_evicts_frames_past_a_lower_ceiling_keeps_survivors_current_and_gr
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/size", &numbered_pages(64)?)?;
         let p = test_pager("/size", 16)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -1186,6 +1353,7 @@ fn the_proof_bitmap_tracks_many_pages_without_collisions_and_keeps_overflow_boun
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/grow", &numbered_pages(400)?)?;
         let p = test_pager("/grow", 16)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -1566,6 +1734,7 @@ fn read_proven_seek_layout_rejects_mismatches_and_re_verifies_after_forget_or_ne
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &seek_image()?)?;
         let p = test_pager("/db", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -1672,6 +1841,7 @@ fn read_proven_seek_layout_rejects_mismatches_and_re_verifies_after_forget_or_ne
 fn tiny_cache_size_with_heavy_eviction_savepoint_rollback_and_integrity_check() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut script = "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT); INSERT INTO t VALUES(1, 10, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');".to_string();
         for _ in 0u64..11 {
             script = format!("{script} INSERT INTO t(v, pad) SELECT v + 1, pad FROM t;");
@@ -2133,6 +2303,96 @@ pub fn replacement_untouched() -> Result<bool, IoError> {
 }
 
 #[test]
+fn delete_prepared_inserts_reuse_the_exclusive_lock_but_verify_names_before_commit() -> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let db = Database::open_rw("/db")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ = db.exec(
+                "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); CREATE INDEX ix ON t(v); BEGIN",
+            )?;
+            let mut st = db.prepare("INSERT INTO t VALUES(?, ?)")?;
+            let run = 'try_39: {
+                let _ = match fi_row(&mut st, db, &OwnedVal::Int(1), 7) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_39 Err(e),
+                };
+                assert!(pinned_rollback_edit(&db.session.pager));
+                let stats = {
+                    let got = service(&PL_FS_CTRL).stats();
+                    got
+                };
+                for i in 2u64..101 {
+                    assert!(
+                        (match fi_row(&mut st, db, &OwnedVal::Int(i as i64), 7) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_39 Err(e),
+                        }) == StepResult::Done
+                    );
+                }
+                assert_eq!(
+                    {
+                        let got = service(&PL_FS_CTRL).stats();
+                        got
+                    },
+                    stats
+                );
+                let mut ret = match db.prepare("INSERT INTO t VALUES(101, 7) RETURNING k") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_39 Err(e),
+                };
+                let before = {
+                    let got = service(&PL_FS_CTRL).stats();
+                    got
+                };
+                assert!(matches!(ret.step(db), Ok(StepResult::Row)));
+                assert!(
+                    {
+                        let got = service(&PL_FS_CTRL).stats();
+                        got
+                    } > before
+                );
+                assert!(matches!(ret.step(db), Ok(StepResult::Done)));
+                match checked_finish(ret, db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_39 Err(e),
+                };
+                assert!(matches!(fs::rename("/db", "/original"), Ok(_)));
+                assert!(matches!(fs::write("/db", &[]), Ok(_)));
+                assert!(
+                    (match fi_row(&mut st, db, &OwnedVal::Int(102), 7) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_39 Err(e),
+                    }) == StepResult::Done
+                );
+                Ok(())
+            };
+            checked_finish(st, db)?;
+            if let Err(e) = run {
+                return Err(e.into());
+            }
+            assert!(replacement_untouched()?);
+            assert!(matches!(db.exec("COMMIT"), Err(Error::Busy)));
+            assert!(replacement_untouched()?);
+            fs::remove("/db")?;
+            fs::rename("/original", "/db")?;
+            let _ = db.exec("ROLLBACK")?;
+            assert_eq!(pl_int(db, "SELECT count(*) FROM t")?, 0);
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn delete_mode_detects_replaced_file_while_idle_and_honors_locking_mode_exclusive() -> TestResult {
     if target_os() as u8 == 2 || target_os() as u8 == 3 {
         return Ok(());
@@ -2211,6 +2471,189 @@ fn delete_mode_detects_replaced_file_while_idle_and_honors_locking_mode_exclusiv
     }
 }
 
+#[test]
+fn delete_mode_wal_to_delete_releases_lock_hot_journal_reloads_and_pinned_refill_avoids_stat()
+-> TestResult {
+    if target_os() as u8 == 2 || target_os() as u8 == 3 {
+        return Ok(());
+    }
+    {
+        let tmp = TempDir::with_prefix("bsq-pl-wd")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let path = format!("{dir}/db");
+        let w = Database::open_writer(&path, dir)?;
+        let mut w_scope = Scoped::new(w, Database::close);
+        let w = &mut *w_scope;
+        let _ = w.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); INSERT INTO t VALUES(1, 42);")?;
+        assert!(pl_text_eq(w, "PRAGMA journal_mode=DELETE", "delete")?);
+        assert!(
+            matches!(w.session.pager.main_lock, MainLock::None) && !w.session.pager.read_lock_held
+        );
+        let other = Database::open_writer(&path, dir)?;
+        let mut other_scope = Scoped::new(other, Database::close);
+        let other = &mut *other_scope;
+        let _ = other.exec("INSERT INTO t VALUES(2, 58);")?;
+        assert_eq!(pl_int(w, "SELECT sum(v) FROM t")?, 100);
+        // Unlinked file while idle refuses Busy without poisoning.
+        let p3 = format!("{dir}/unlink_db");
+        let u = Database::open_writer(&p3, dir)?;
+        let mut u_scope = Scoped::new(u, Database::close);
+        let u = &mut *u_scope;
+        let _ = u.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
+        fs::remove(&p3)?;
+        assert!(matches!(u.query("SELECT x FROM t"), Err(Error::Busy)));
+        assert!(!matches!(u.session.pager.phase, Phase::Poisoned));
+        // Parked autocommit reader while same connection commits a write downgrades back to shared.
+        let mut st = w.prepare("SELECT k, v FROM t ORDER BY k")?;
+        let parked = 'try_41: {
+            assert!(
+                (match st.step(w) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_41 Err(e),
+                }) == StepResult::Row
+            );
+            assert!(
+                matches!(w.session.pager.main_lock, MainLock::Shared)
+                    && w.session.pager.read_lock_held
+            );
+            let _ = match w.exec("INSERT INTO t VALUES(3, 5);") {
+                Ok(v) => v,
+                Err(e) => break 'try_41 Err(e),
+            };
+            assert!(
+                matches!(w.session.pager.main_lock, MainLock::Shared)
+                    && w.session.pager.read_lock_held
+            );
+            // While parked, other cannot write.
+            assert!(matches!(
+                other.exec("INSERT INTO t VALUES(4, 1);"),
+                Err(Error::Busy)
+            ));
+            Ok(true)
+        };
+        pl_finish(st, w)?;
+        if let Err(e) = parked {
+            return Err(e.into());
+        }
+        assert!(
+            matches!(w.session.pager.main_lock, MainLock::None) && !w.session.pager.read_lock_held
+        );
+        let _ = other.exec("INSERT INTO t VALUES(4, 1);")?;
+        assert_eq!(pl_int(w, "SELECT count(*) FROM t")?, 4);
+        // Read-only database file (0444) opens, reads and releases cleanly.
+        let ro_path = format!("{dir}/ro.db");
+        {
+            let seed = Database::open_writer(&ro_path, dir)?;
+            let mut seed_scope = Scoped::new(seed, Database::close);
+            let seed = &mut *seed_scope;
+            let _ = seed.exec(
+                "CREATE TABLE r(k INTEGER PRIMARY KEY, v INT); INSERT INTO r VALUES(1, 99);",
+            )?;
+        }
+        let holder = fs::open(&ro_path, OpenHow::ReadWrite)?;
+        let result: Result<_, AnyError> = (|| {
+            set_file_mode(holder, 292)?;
+            let r_only = Database::open(&ro_path)?;
+            let mut r_only_scope = Scoped::new(r_only, Database::close);
+            let r_only = &mut *r_only_scope;
+            assert_eq!(pl_int(r_only, "SELECT v FROM r WHERE k=1")?, 99);
+            assert!(
+                matches!(r_only.session.pager.main_lock, MainLock::None)
+                    && !r_only.session.pager.read_lock_held
+            );
+            // Multi-page cache invalidation across external update on a small cache.
+            let mp = format!("{dir}/multi.db");
+            let m1 = Database::open_writer(&mp, dir)?;
+            let mut m1_scope = Scoped::new(m1, Database::close);
+            let m1 = &mut *m1_scope;
+            let _ = m1.exec("PRAGMA page_size=512; PRAGMA cache_size=8; CREATE TABLE m(k INTEGER PRIMARY KEY, pad TEXT);")?;
+            let mut sql = "BEGIN;".to_string();
+            for i in 1i64..201 {
+                sql.push_str(&format!(
+                    " INSERT INTO m VALUES({i}, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');"
+                ));
+            }
+            sql.push_str(" COMMIT;");
+            let _ = m1.exec(&sql)?;
+            let m2 = Database::open_writer(&mp, dir)?;
+            let mut m2_scope = Scoped::new(m2, Database::close);
+            let m2 = &mut *m2_scope;
+            assert_eq!(pl_int(m1, "SELECT count(*) FROM m WHERE pad='bbb'")?, 0);
+            let _ = m2.exec("UPDATE m SET pad='bbb' WHERE k=150;")?;
+            assert_eq!(pl_int(m1, "SELECT count(*) FROM m WHERE pad='bbb'")?, 1);
+            Ok(())
+        })();
+        {
+            let _ = set_file_mode(holder, 420);
+            close_quiet(holder);
+        }
+        result?;
+    }
+    // Hot rollback journal appearing while idle reloads into .Recovered, and clears once retired.
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let original = numbered_pages(12)?;
+            lp_seed("/db", &original)?;
+            let r = acquire("/db", Access::Reader, "")?;
+            let mut r_scope = Scoped::new(r, Pager::close);
+            let r = &mut *r_scope;
+            enable_rollback_dynamic(r);
+            release_tx_locks(r);
+            assert!(matches!(r.main_lock, MainLock::None) && matches!(r.snap.base, Base::Main));
+            // Create an armed hot journal against the same inode while r is idle.
+            let mut jw = lp_open("/db", "/", 4)?;
+            let touch: Vec<u32> = vec![2, 11];
+            let batch = uj_seal_pages(&mut jw, &touch)?;
+            let armed = arm_undo(&mut jw, &batch, SyncPolicy::Default);
+            abort_sealed(&mut jw, batch);
+            Pager::close(jw);
+            assert!(matches!(armed, Ok(_)));
+            uj_damage("/db", 12 * 512 - 1)?;
+            assert!(fs::exists("/db-journal")?);
+            assert!(refresh_rollback_pager(r, false)?);
+            assert!(matches!(r.snap.base, Base::Recovered(_)));
+            release_tx_locks(r);
+            // Recover and remove the hot journal via an exclusive pager while r is idle.
+            let mut w = acquire("/db", Access::Exclusive, "/")?;
+            restore_hot(&mut w)?;
+            Pager::close(w);
+            assert!(!fs::exists("/db-journal")?);
+            assert!(refresh_rollback_pager(r, false)?);
+            assert!(
+                matches!(r.snap.base, Base::Main)
+                    && matches!(r.lease.guard, Guard::Private)
+                    && pinned_rollback_read(r)
+            );
+            // While holding the shared lock, a cold refill avoids stat calls.
+            let stats_before = {
+                let got = service(&PL_FS_CTRL).stats();
+                got
+            };
+            let bytes_before = r.bytes_read;
+            let t = fetch(r, pg(3), VisibilityAt::Current, ReadHint::Seek)?;
+            assert!(r.bytes_read > bytes_before);
+            assert_eq!(
+                {
+                    let got = service(&PL_FS_CTRL).stats();
+                    got
+                },
+                stats_before
+            );
+            assert_eq!(be32(page_view(r, t)?, 0)?, 3);
+            release_tx_locks(r);
+            assert!(matches!(r.main_lock, MainLock::None));
+            Ok(())
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct PlFsState {
     pub stat_calls: u64,
@@ -2228,6 +2671,346 @@ pub struct PlFsState {
     pub reads_after_unlock: u64,
     pub fail_shm_truncate: bool,
     pub shm_create_race: String,
+}
+
+pub trait PlFsCtrl {
+    fn stats(&self) -> u64;
+    fn reset_fault(&self, fail_at: u64);
+    fn on_stat(&self) -> bool;
+    fn set_lock_faults(
+        &self,
+        shm_create: bool,
+        whole_lock: bool,
+        range_unlock: bool,
+        recover_n: u64,
+    );
+    fn set_shm_swap(&self, shm: &str, target: &str);
+    fn set_dms_link(&self, alias: &str, target: &str);
+    fn take_dms_link(&self) -> Option<(String, String)>;
+    fn set_extra_faults(&self, shm_truncate: bool, shm_race: &str);
+    fn on_shm_create(&self) -> (bool, String);
+    fn on_shm_truncate(&self) -> bool;
+    fn on_whole_lock(&self) -> bool;
+    fn on_range_unlock(&self) -> bool;
+    fn on_recover_lock(&self) -> (bool, String, String);
+    fn recover_hits(&self) -> u64;
+    fn start_read_track(&self);
+    fn note_read(&self);
+    fn reads_unlocked(&self) -> u64;
+}
+pub static PL_FS_CTRL: Service<dyn PlFsCtrl> = Service::new();
+
+pub struct PlFsMem {
+    state: Rc<RefCell<PlFsState>>,
+}
+impl PlFsMem {
+    pub fn provide() -> Rc<Self> {
+        let state = Rc::new(RefCell::new(PlFsState {
+            stat_calls: 0,
+            fail_stat_at: 0,
+            fail_shm_create: false,
+            fail_whole_lock: false,
+            fail_range_unlock: false,
+            fail_recover_lock: 0,
+            recover_attempts: 0,
+            swap_shm: String::new(),
+            swap_target: String::new(),
+            dms_link: None,
+            track_reads: false,
+            unlocked: false,
+            reads_after_unlock: 0,
+            fail_shm_truncate: false,
+            shm_create_race: String::new(),
+        }));
+        Rc::new(Self { state })
+    }
+}
+impl PlFsCtrl for PlFsMem {
+    fn stats(&self) -> u64 {
+        (|s: &mut PlFsState| s.stat_calls)(&mut *self.state.borrow_mut())
+    }
+    fn reset_fault(&self, fail_at: u64) {
+        (|s: &mut PlFsState| -> () {
+            s.stat_calls = 0;
+            s.fail_stat_at = fail_at;
+            s.fail_shm_create = false;
+            s.fail_whole_lock = false;
+            s.fail_range_unlock = false;
+            s.fail_recover_lock = 0;
+            s.recover_attempts = 0;
+            s.swap_shm = String::new();
+            s.swap_target = String::new();
+            s.dms_link = None;
+            s.track_reads = false;
+            s.unlocked = false;
+            s.reads_after_unlock = 0;
+            s.fail_shm_truncate = false;
+            s.shm_create_race = String::new();
+        })(&mut *self.state.borrow_mut());
+    }
+    fn on_stat(&self) -> bool {
+        (|s: &mut PlFsState| -> bool {
+            s.stat_calls += 1;
+            s.fail_stat_at != 0 && s.stat_calls == s.fail_stat_at
+        })(&mut *self.state.borrow_mut())
+    }
+    fn set_lock_faults(
+        &self,
+        shm_create: bool,
+        whole_lock: bool,
+        range_unlock: bool,
+        recover_n: u64,
+    ) {
+        (|s: &mut PlFsState| -> () {
+            s.fail_shm_create = shm_create;
+            s.fail_whole_lock = whole_lock;
+            s.fail_range_unlock = range_unlock;
+            s.fail_recover_lock = recover_n;
+            s.recover_attempts = 0;
+        })(&mut *self.state.borrow_mut());
+    }
+    fn set_shm_swap(&self, shm: &str, target: &str) {
+        (|s: &mut PlFsState| -> () {
+            s.swap_shm = shm.to_string();
+            s.swap_target = target.to_string();
+        })(&mut *self.state.borrow_mut());
+    }
+    fn set_dms_link(&self, alias: &str, target: &str) {
+        (|s: &mut PlFsState| -> () {
+            s.dms_link = Some((alias.to_string(), target.to_string()));
+        })(&mut *self.state.borrow_mut());
+    }
+    fn take_dms_link(&self) -> Option<(String, String)> {
+        (|s: &mut PlFsState| std::mem::replace(&mut s.dms_link, None))(
+            &mut *self.state.borrow_mut(),
+        )
+    }
+    fn set_extra_faults(&self, shm_truncate: bool, shm_race: &str) {
+        (|s: &mut PlFsState| -> () {
+            s.fail_shm_truncate = shm_truncate;
+            s.shm_create_race = shm_race.to_string();
+        })(&mut *self.state.borrow_mut());
+    }
+    fn on_shm_create(&self) -> (bool, String) {
+        (|s: &mut PlFsState| -> (bool, String) {
+            if !s.fail_shm_create {
+                return (false, String::new());
+            }
+            let race = s.shm_create_race.to_string();
+            if !race.is_empty() {
+                s.shm_create_race = String::new();
+                s.fail_shm_create = false;
+            }
+            (true, race)
+        })(&mut *self.state.borrow_mut())
+    }
+    fn on_shm_truncate(&self) -> bool {
+        (|s: &mut PlFsState| s.fail_shm_truncate)(&mut *self.state.borrow_mut())
+    }
+    fn on_whole_lock(&self) -> bool {
+        (|s: &mut PlFsState| s.fail_whole_lock)(&mut *self.state.borrow_mut())
+    }
+    fn on_range_unlock(&self) -> bool {
+        (|s: &mut PlFsState| -> bool {
+            if s.track_reads {
+                s.unlocked = true;
+            }
+            s.fail_range_unlock
+        })(&mut *self.state.borrow_mut())
+    }
+    fn on_recover_lock(&self) -> (bool, String, String) {
+        (|s: &mut PlFsState| -> (bool, String, String) {
+            if s.fail_recover_lock == 0 {
+                return (false, String::new(), String::new());
+            }
+            s.fail_recover_lock -= 1;
+            s.recover_attempts += 1;
+            let from = s.swap_shm.to_string();
+            let to = s.swap_target.to_string();
+            s.swap_shm = String::new();
+            s.swap_target = String::new();
+            (true, from, to)
+        })(&mut *self.state.borrow_mut())
+    }
+    fn recover_hits(&self) -> u64 {
+        (|s: &mut PlFsState| s.recover_attempts)(&mut *self.state.borrow_mut())
+    }
+    fn start_read_track(&self) {
+        (|s: &mut PlFsState| -> () {
+            s.track_reads = true;
+            s.unlocked = false;
+            s.reads_after_unlock = 0;
+        })(&mut *self.state.borrow_mut());
+    }
+    fn note_read(&self) {
+        (|s: &mut PlFsState| {
+            if s.track_reads && s.unlocked {
+                s.reads_after_unlock += 1;
+            }
+        })(&mut *self.state.borrow_mut());
+    }
+    fn reads_unlocked(&self) -> u64 {
+        (|s: &mut PlFsState| s.reads_after_unlock)(&mut *self.state.borrow_mut())
+    }
+}
+
+pub struct PlFs {}
+impl PlFs {
+    pub fn provide() -> Rc<Self> {
+        Rc::new(Self {})
+    }
+}
+impl FsLayer for PlFs {
+    fn native(&self) -> bool {
+        false
+    }
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        fs::read(path)
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write(path, bytes)
+    }
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        if {
+            let got = service(&PL_FS_CTRL).on_stat();
+            got
+        } {
+            return Err(io_of(libc::EIO, ""));
+        }
+        fs::stat(path)
+    }
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        fs::stat_fd(fd)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::rename(from, to)
+    }
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        fs::exists(path)
+    }
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        fs::make_dir_all(path)
+    }
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        if matches!(how, OpenHow::CreateNew) && path.ends_with("-shm") {
+            let (hit, race) = {
+                let got = service(&PL_FS_CTRL).on_shm_create();
+                got
+            };
+            if hit {
+                if !race.is_empty() {
+                    let empty: Vec<u8> = Vec::new();
+                    let _ = fs::write(&race, &empty);
+                }
+                return Err(io_of(libc::EIO, ""));
+            }
+        }
+        fs::open(path, how)
+    }
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write_all(fd, bytes)
+    }
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        fs::sync(fd, how)
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        match how {
+            FlockMode::ExclusiveNonBlocking | FlockMode::SharedNonBlocking => {
+                if {
+                    let got = service(&PL_FS_CTRL).on_whole_lock();
+                    got
+                } {
+                    return Err(io_of(libc::EAGAIN, ""));
+                }
+            }
+            FlockMode::RangeUnlock { start, len } => {
+                if start == GUARD_LOCK_START && len == GUARD_LOCK_LEN && {
+                    let got = service(&PL_FS_CTRL).on_range_unlock();
+                    got
+                } {
+                    return Err(io_of(libc::EIO, ""));
+                }
+            }
+            FlockMode::RangeExclusive { start, len } => {
+                if start == GUARD_WAL_RECOVER_LOCK && len == 1 {
+                    let (hit, shm_path, target_path) = {
+                        let got = service(&PL_FS_CTRL).on_recover_lock();
+                        got
+                    };
+                    if hit {
+                        if !shm_path.is_empty() && !target_path.is_empty() {
+                            let _ = fs::remove(&shm_path);
+                            fs::link_os(&target_path, &shm_path)?;
+                        }
+                        return Err(io_of(libc::EAGAIN, ""));
+                    }
+                }
+            }
+            _ => {}
+        }
+        fs::lock(fd, how)?;
+        if let FlockMode::RangeShared { start, len } = how
+            && start == GUARD_SQLITE_SHM_DMS
+            && len == 1
+        {
+            if let Some((alias, target)) = {
+                let got = service(&PL_FS_CTRL).take_dms_link();
+                got
+            } {
+                fs::link_os(&target, &alias)?;
+            }
+        };
+        Ok(())
+    }
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        {
+            let got = service(&PL_FS_CTRL).note_read();
+            got
+        };
+        fs::read_at(fd, at, len, into)
+    }
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        fs::write_at(fd, at, bytes)
+    }
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        if len == 0 && {
+            let got = service(&PL_FS_CTRL).on_shm_truncate();
+            got
+        } {
+            return Err(io_of(libc::EIO, ""));
+        }
+        fs::truncate(fd, len)
+    }
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        fs::temp_seed(leaf)
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        fs::close(fd)
+    }
+    fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        fs::open_mode_os(path, how, mode)
+    }
+    fn stat_follow_os(&self, path: &str) -> Result<Stat, IoError> {
+        if {
+            let got = service(&PL_FS_CTRL).on_stat();
+            got
+        } {
+            return Err(io_of(libc::EIO, ""));
+        }
+        fs::stat_follow(path)
+    }
+    fn link_os(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::link_os(from, to)
+    }
+    fn sync_dir_os(&self, dir: &str) -> Result<(), IoError> {
+        fs::sync_dir_os(dir)
+    }
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        SharedReadMap::map(fd)
+    }
 }
 
 #[test]
@@ -2436,6 +3219,88 @@ fn delete_mode_orphan_wal_does_not_downgrade_exclusive_range_and_exclusive_open_
 }
 
 #[test]
+fn delete_mode_failed_admission_clears_facts_and_recovers_proof_on_next_call() -> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let a = Database::open_writer("/db", "/")?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            let _ = a.exec(
+                "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); INSERT INTO t VALUES(1, 10);",
+            )?;
+            let b = Database::open_writer("/db", "/")?;
+            let mut b_scope = Scoped::new(b, Database::close);
+            let b = &mut *b_scope;
+            // 1. Fail inside admit_writer during ensure_fresh_session_in, then recover on a write.
+            let _ = b.exec("INSERT INTO t VALUES(2, 20);")?;
+            let mut hit = false;
+            for k in 1u64..24 {
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(k);
+                    got
+                };
+                let res = a.query("SELECT count(*) FROM t");
+                if matches!(res, Err(_)) && matches!(a.session.pager.proof, Proof::Needed) {
+                    hit = true;
+                    break;
+                }
+                if matches!(res, Ok(_)) {
+                    break;
+                }
+            }
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(hit);
+            assert!(!matches!(a.session.pager.phase, Phase::Poisoned));
+            assert!(matches!(a.session.pager.proof, Proof::Needed));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            assert!(a.session.facts.coverage.is_empty() && a.session.facts.committed.is_empty());
+            let _ = a.exec("INSERT INTO t VALUES(3, 30);")?;
+            assert!(!matches!(a.session.pager.proof, Proof::Needed));
+            assert_eq!(pl_int(a, "SELECT count(*) FROM t")?, 3);
+            // 2. Fail inside admit_writer during ensure_rollback_write_in, then recover on a read.
+            let _ = b.exec("INSERT INTO t VALUES(4, 40);")?;
+            let mut hit2 = false;
+            for k in 1u64..24 {
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(k);
+                    got
+                };
+                let res = a.exec("INSERT INTO t VALUES(5, 50);");
+                if matches!(res, Err(_)) && matches!(a.session.pager.proof, Proof::Needed) {
+                    hit2 = true;
+                    break;
+                }
+                if matches!(res, Ok(_)) {
+                    break;
+                }
+            }
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(hit2);
+            assert!(!matches!(a.session.pager.phase, Phase::Poisoned));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            assert!(a.session.facts.coverage.is_empty() && a.session.facts.committed.is_empty());
+            assert_eq!(pl_int(a, "SELECT count(*) FROM t")?, 4);
+            assert!(!matches!(a.session.pager.proof, Proof::Needed));
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn delete_mode_poisoned_locking_mode_exclusive_releases_lock_before_close_and_mutating_pragmas_take_exclusive()
 -> TestResult {
     if !rollback_dynamic_supported() {
@@ -2538,6 +3403,191 @@ fn delete_mode_poisoned_locking_mode_exclusive_releases_lock_before_close_and_mu
 }
 
 #[test]
+fn shm_aliasing_wal_or_journal_during_rollback_to_wal_retry_fails_without_truncating_log()
+-> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-alias")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            let db_path = format!("{dir}/db");
+            let wal_path = format!("{db_path}-wal");
+            let shm_path = format!("{db_path}-shm");
+            let jrn_path = format!("{db_path}-journal");
+            let a = Database::open_writer(&db_path, dir)?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            let _ = a.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            // Switch to WAL with a second handle and commit a frame into -wal, then close it
+            // with an explicit idle -shm so refresh_rollback_pager enters guard_pin_shm.
+            let mut b = Database::open_writer(&db_path, dir)?;
+            let br = b.exec("PRAGMA journal_mode=WAL; INSERT INTO t VALUES(2);");
+            close_database_with(b, WalClose::Keep);
+            if let Err(e) = br {
+                return Err(e.into());
+            }
+            let wal_before = fs::read(&wal_path)?;
+            assert!(wal_before.len() as u64 > WAL_HEADER_LEN);
+            // 1. Swap -shm to a hardlink of -wal on the first recover-lock contention.
+            let blank = vec![0; GUARD_SHM_REGION as usize];
+            let mut blank_v: Vec<u8> = Vec::new();
+            blank_v.extend_from_slice(&blank);
+            fs::write(&shm_path, &blank_v)?;
+            a.set_busy_timeout(Duration {
+                ns: 200 * 1_000_000,
+            });
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, false, false, 1);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_shm_swap(&shm_path, &wal_path);
+                got
+            };
+            let res_wal = refresh_rollback_pager(&mut a.session.pager, false);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(res_wal, Err(Error::Io)));
+            assert!(matches!(a.session.pager.files.shm, None));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            assert!(!matches!(a.session.pager.phase, Phase::Poisoned));
+            assert!(fs::read(&wal_path)? == wal_before);
+            fs::remove(&shm_path)?;
+            // 2. Reject -shm hardlinked to an empty -journal on retry, leaving both intact.
+            fs::write(&jrn_path, &[])?;
+            fs::write(&shm_path, &blank_v)?;
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, false, false, 1);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_shm_swap(&shm_path, &jrn_path);
+                got
+            };
+            let res_jrn = refresh_rollback_pager(&mut a.session.pager, false);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(res_jrn, Err(Error::Io)));
+            assert!(matches!(a.session.pager.files.shm, None));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            assert_eq!(fs::read(&jrn_path)?.len() as u64, 0);
+            assert!(fs::read(&wal_path)? == wal_before);
+            fs::remove(&shm_path)?;
+            fs::remove(&jrn_path)?;
+            // 3. Once the alias is gone, the connection recovers cleanly and sees both rows.
+            assert_eq!(pl_int(a, "SELECT count(*) FROM t")?, 2);
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn live_writer_join_rejects_a_wal_or_journal_linked_during_rollback_refresh_retry() -> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-live-alias")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            let path = format!("{dir}/db");
+            let wal = format!("{path}-wal");
+            let journal = format!("{path}-journal");
+            let shm = format!("{path}-shm");
+            let alias = format!("{dir}/outside");
+            let a = Database::open_writer(&path, dir)?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            let _ = a.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1)")?;
+            let b = Database::open_writer(&path, dir)?;
+            let mut b_scope = Scoped::new(b, Database::close);
+            let b = &mut *b_scope;
+            let _ = b.exec("PRAGMA journal_mode=WAL; INSERT INTO t VALUES(2)")?;
+            assert!(matches!(b.session.pager.lease.guard, Guard::Live(_)));
+            assert!(!b.session.pager.read_lock_held);
+            fs::write(&journal, &[])?;
+            // An admitted join would have to install a new positive read mark.
+            {
+                let fd = fs::open(&shm, OpenHow::ReadWrite)?;
+                let _fd_guard = Scoped::new(fd, close_quiet);
+                for i in 1..GUARD_SHM_READERS {
+                    guard_write_u32(fd, GUARD_SHM_MARKS + i * 4, GUARD_MARK_UNUSED)?;
+                }
+            }
+            let before = fs::read(&shm)?;
+            a.set_busy_timeout(Duration {
+                ns: 200 * 1_000_000,
+            });
+            let targets: [String; 2] = [wal.to_string(), journal.to_string()];
+            for target in targets.iter() {
+                let target_before = fs::read(target)?;
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(0);
+                    got
+                };
+                {
+                    let got = service(&PL_FS_CTRL).set_lock_faults(false, false, false, 1);
+                    got
+                };
+                // The first recovery-lock attempt forces a retry. Add the
+                // alias only after the real shared DMS lock succeeds.
+                {
+                    let got = service(&PL_FS_CTRL).set_dms_link(&alias, target);
+                    got
+                };
+                let result = refresh_rollback_pager(&mut a.session.pager, false);
+                assert_eq!(
+                    {
+                        let got = service(&PL_FS_CTRL).recover_hits();
+                        got
+                    },
+                    1
+                );
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(0);
+                    got
+                };
+                assert_eq!(fs::stat(&alias)?.nlink, 2);
+                assert!(matches!(result, Err(Error::Io)));
+                assert!(fs::read(&shm)? == before);
+                assert!(fs::read(&alias)? == target_before);
+                assert!(
+                    matches!(a.session.pager.files.shm, None)
+                        && matches!(a.session.pager.main_lock, MainLock::None)
+                );
+                assert!(!matches!(a.session.pager.phase, Phase::Poisoned));
+                fs::remove(&alias)?;
+            }
+            assert_eq!(pl_int(a, "SELECT count(*) FROM t")?, 2);
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn orphan_wal_or_shm_rejected_on_shared_rollback_refresh_without_poisoning() -> TestResult {
     if !rollback_dynamic_supported() {
         return Ok(());
@@ -2598,6 +3648,46 @@ fn orphan_wal_or_shm_rejected_on_shared_rollback_refresh_without_poisoning() -> 
 }
 
 #[test]
+fn truncating_a_512_byte_database_to_zero_while_idle_resets_virtual_pool_geometry() -> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let tmp = TempDir::with_prefix("bsq-pl-tr0")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let db_path = format!("{dir}/db");
+        let a = Database::open_writer(&db_path, dir)?;
+        let mut a_scope = Scoped::new(a, Database::close);
+        let a = &mut *a_scope;
+        let _ = a.exec("PRAGMA page_size=512; CREATE TABLE t(x INT); INSERT INTO t VALUES(9);")?;
+        assert_eq!(a.session.pager.pool.geometry.size, 512);
+        assert!(matches!(a.session.pager.main_lock, MainLock::None));
+        let ro = Database::open(&db_path)?;
+        let mut ro_scope = Scoped::new(ro, Database::close);
+        let ro = &mut *ro_scope;
+        assert_eq!(ro.session.pager.pool.geometry.size, 512);
+        // Truncate the same inode to zero bytes while both connections are idle.
+        let fd = fs::open(&db_path, OpenHow::ReadWrite)?;
+        let tr = fs::truncate(fd, 0);
+        close_quiet(fd);
+        if let Err(e) = tr {
+            return Err(e.into());
+        }
+        assert_eq!(pl_int(ro, "SELECT count(*) FROM sqlite_master")?, 0);
+        assert!(matches!(ro.session.pager.snap.base, Base::Virtual));
+        assert_eq!(ro.session.pager.pool.geometry.size, 4096);
+        assert_eq!(pl_int(a, "SELECT count(*) FROM sqlite_master")?, 0);
+        assert!(matches!(a.session.pager.snap.base, Base::Virtual));
+        assert_eq!(a.session.pager.pool.geometry.size, 4096);
+        let _ = a.exec("CREATE TABLE u(y INT); INSERT INTO u VALUES(27);")?;
+        assert_eq!(pl_int(ro, "SELECT y FROM u")?, 27);
+        Ok(())
+    }
+}
+
+#[test]
 fn idle_watch_writer_follows_peer_journal_retirement_and_empty_main_wal_switch() -> TestResult {
     if !rollback_dynamic_supported() {
         return Ok(());
@@ -2644,6 +3734,7 @@ fn idle_watch_writer_follows_peer_journal_retirement_and_empty_main_wal_switch()
     // 3. Idle .Watch writer after loading a hot journal follows peer retirement via check_lease.
     {
         let _fs = MemRoot::new();
+
         let original = numbered_pages(12)?;
         lp_seed("/db", &original)?;
         let w = acquire("/db", Access::Exclusive, "/")?;
@@ -2802,6 +3893,386 @@ fn parked_locking_mode_normal_refreshes_prepare_across_delete_to_wal_transition(
 }
 
 #[test]
+fn missing_shm_contention_retries_without_poisoning_and_closes_new_descriptor() -> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-ms")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            let db_path = format!("{dir}/db");
+            let shm_path = format!("{db_path}-shm");
+            let a = Database::open_writer(&db_path, dir)?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            let _ = a.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
+            let mut b = Database::open_writer(&db_path, dir)?;
+            let br = b.exec("PRAGMA journal_mode=WAL; INSERT INTO t VALUES(2);");
+            Database::close(b);
+            if let Err(e) = br {
+                return Err(e.into());
+            }
+            let _ = fs::remove(&shm_path);
+            assert!(!fs::exists(&shm_path)?);
+            // Contention when -shm is absent must return Busy without poisoning and close shm.
+            a.set_busy_timeout(Duration { ns: 0 * 1_000_000 });
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, false, false, 1);
+                got
+            };
+            let busy = refresh_rollback_pager(&mut a.session.pager, false);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(busy, Err(Error::Busy)));
+            assert!(!matches!(a.session.pager.phase, Phase::Poisoned));
+            assert!(matches!(a.session.pager.files.shm, None));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            // With a deadline, two transient Busy faults retry through attach_index and succeed.
+            let _ = fs::remove(&shm_path);
+            a.set_busy_timeout(Duration {
+                ns: 200 * 1_000_000,
+            });
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, false, false, 2);
+                got
+            };
+            assert_eq!(pl_int(a, "SELECT count(*) FROM t")?, 2);
+            let hits = {
+                let got = service(&PL_FS_CTRL).recover_hits();
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert_eq!(hits, 2);
+            assert!(matches!(a.session.pager.lease.guard, Guard::Live(_)));
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager() -> TestResult {
+    if target_os() as u8 == 1 || target_os() as u8 == 2 || target_os() as u8 == 3 {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-ul")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            // Direct shared acquisition .Lost closes main immediately so a peer writes before close.
+            let db_one = format!("{dir}/one.db");
+            let a = Database::open_writer(&db_one, dir)?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            let _ = a.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
+            let Some(main) = a.session.pager.files.main else {
+                return Err(Error::Io.into());
+            };
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, true, true, 0);
+                got
+            };
+            let tried = guard_try_main_lock(main.raw, false)?;
+            assert!(tried == MainLockTry::Lost);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(guard_unlock_try(main.raw, GUARD_LOCK_START, GUARD_LOCK_LEN));
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, true, true, 0);
+                got
+            };
+            let acq = acquire_rollback_from_idle(&mut a.session.pager, main, false, 0);
+            assert!(matches!(acq, Err(Error::Io)));
+            assert!(matches!(a.session.pager.phase, Phase::Poisoned));
+            assert!(!a.session.pager.lock_exclusive_mode);
+            assert!(matches!(a.session.pager.files.main, None));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            assert!(!a.session.pager.read_lock_held);
+            // Even while range unlock faults remain active, closing main already released the lock.
+            {
+                let probe = fs::open(&db_one, OpenHow::ReadWrite)?;
+                let _probe_guard = Scoped::new(probe, close_quiet);
+                assert!(guard_try_slot(
+                    probe.0,
+                    FlockMode::RangeExclusive {
+                        start: GUARD_LOCK_START,
+                        len: GUARD_LOCK_LEN
+                    }
+                )?);
+            }
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            let b = Database::open_writer(&db_one, dir)?;
+            let mut b_scope = Scoped::new(b, Database::close);
+            let b = &mut *b_scope;
+            let _ = b.exec("INSERT INTO t VALUES(2);")?;
+            assert_eq!(pl_int(b, "SELECT sum(x) FROM t")?, 3);
+            // Exclusive acquisition .Lost clears lock_exclusive_mode and unblocks peers before close.
+            let db_two = format!("{dir}/two.db");
+            let a2 = Database::open_writer(&db_two, dir)?;
+            let mut a2_scope = Scoped::new(a2, Database::close);
+            let a2 = &mut *a2_scope;
+            let _ = a2.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(10);")?;
+            let Some(main2) = a2.session.pager.files.main else {
+                return Err(Error::Io.into());
+            };
+            a2.session.pager.lock_exclusive_mode = true;
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(false, true, true, 0);
+                got
+            };
+            let acq2 = acquire_rollback_from_idle(&mut a2.session.pager, main2, true, 0);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(acq2, Err(Error::Io)));
+            assert!(matches!(a2.session.pager.phase, Phase::Poisoned));
+            assert!(!a2.session.pager.lock_exclusive_mode);
+            assert!(matches!(a2.session.pager.files.main, None));
+            let b2 = Database::open_writer(&db_two, dir)?;
+            let mut b2_scope = Scoped::new(b2, Database::close);
+            let b2 = &mut *b2_scope;
+            let _ = b2.exec("INSERT INTO t VALUES(20);")?;
+            assert_eq!(pl_int(b2, "SELECT sum(x) FROM t")?, 30);
+            // WAL-probe .Lost and guard_unlock_main failure paths both close main and unblock peers.
+            let db_three = format!("{dir}/three.db");
+            let a3 = Database::open_writer(&db_three, dir)?;
+            let mut a3_scope = Scoped::new(a3, Database::close);
+            let a3 = &mut *a3_scope;
+            let _ = a3.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(4);")?;
+            let Some(main3) = a3.session.pager.files.main else {
+                return Err(Error::Io.into());
+            };
+            {
+                let peer = fs::open(&db_three, OpenHow::Read)?;
+                let _peer_guard = Scoped::new(peer, close_quiet);
+                assert!(guard_try_slot(
+                    peer.0,
+                    FlockMode::RangeShared {
+                        start: GUARD_LOCK_START,
+                        len: GUARD_LOCK_LEN
+                    }
+                )?);
+                a3.session.pager.lock_exclusive_mode = true;
+                {
+                    let got = service(&PL_FS_CTRL).set_lock_faults(false, true, true, 0);
+                    got
+                };
+                let acq3 = acquire_rollback_from_idle(&mut a3.session.pager, main3, true, 0);
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(0);
+                    got
+                };
+                assert!(matches!(acq3, Err(Error::Io)));
+                assert!(matches!(a3.session.pager.phase, Phase::Poisoned));
+                assert!(!a3.session.pager.lock_exclusive_mode);
+                assert!(matches!(a3.session.pager.files.main, None));
+            }
+            let b3 = Database::open_writer(&db_three, dir)?;
+            let mut b3_scope = Scoped::new(b3, Database::close);
+            let b3 = &mut *b3_scope;
+            let _ = b3.exec("INSERT INTO t VALUES(5);")?;
+            assert_eq!(pl_int(b3, "SELECT sum(x) FROM t")?, 9);
+            let db_four = format!("{dir}/four.db");
+            let a4 = Database::open_writer(&db_four, dir)?;
+            let mut a4_scope = Scoped::new(a4, Database::close);
+            let a4 = &mut *a4_scope;
+            let _ = a4.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(6);")?;
+            let Some(main4) = a4.session.pager.files.main else {
+                return Err(Error::Io.into());
+            };
+            {
+                let peer = fs::open(&db_four, OpenHow::Read)?;
+                let _peer_guard = Scoped::new(peer, close_quiet);
+                assert!(guard_try_slot(
+                    peer.0,
+                    FlockMode::RangeShared {
+                        start: GUARD_LOCK_START,
+                        len: GUARD_LOCK_LEN
+                    }
+                )?);
+                a4.session.pager.lock_exclusive_mode = true;
+                {
+                    let got = service(&PL_FS_CTRL).set_lock_faults(false, false, true, 0);
+                    got
+                };
+                let acq4 = acquire_rollback_from_idle(&mut a4.session.pager, main4, true, 0);
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(0);
+                    got
+                };
+                assert!(matches!(acq4, Err(Error::Io)));
+                assert!(matches!(a4.session.pager.phase, Phase::Poisoned));
+                assert!(!a4.session.pager.lock_exclusive_mode);
+                assert!(matches!(a4.session.pager.files.main, None));
+            }
+            let b4 = Database::open_writer(&db_four, dir)?;
+            let mut b4_scope = Scoped::new(b4, Database::close);
+            let b4 = &mut *b4_scope;
+            let _ = b4.exec("INSERT INTO t VALUES(7);")?;
+            assert_eq!(pl_int(b4, "SELECT sum(x) FROM t")?, 13);
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn autocommit_reindex_reloads_catalog_before_releasing_lock() -> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-rx")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            let db_path = format!("{dir}/db");
+            let a = Database::open_writer(&db_path, dir)?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            let _ = a.exec("CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); CREATE INDEX idx_v ON t(v); INSERT INTO t VALUES(1, 10), (2, 20), (3, 30);")?;
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).start_read_track();
+                got
+            };
+            let _ = a.exec("REINDEX;")?;
+            let after = {
+                let got = service(&PL_FS_CTRL).reads_unlocked();
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert_eq!(after, 0);
+            assert!(catalog_current(&a.session));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            assert_eq!(pl_int(a, "SELECT k FROM t WHERE v = 20")?, 2);
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn failed_wal_downgrade_releases_exclusive_main_lock_and_poisoned_idle_locked_wal_drops_guard()
+-> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-wd")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            // 1. DELETE -> WAL publishes (2,2) then fails -shm creation; main lock must not strand.
+            let db_one = format!("{dir}/first.db");
+            let a = Database::open_writer(&db_one, dir)?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            let _ = a.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(7);")?;
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(true, false, false, 0);
+                got
+            };
+            let sw = a.exec("PRAGMA journal_mode=WAL;");
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(sw, Err(Error::Io)));
+            assert!(matches!(a.session.pager.phase, Phase::Poisoned));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            assert!(matches!(a.session.pager.files.shm, None));
+            // Peer can open, read and write immediately while `a` is still open.
+            let b = Database::open_writer(&db_one, dir)?;
+            let mut b_scope = Scoped::new(b, Database::close);
+            let b = &mut *b_scope;
+            let _ = b.exec("INSERT INTO t VALUES(8);")?;
+            assert_eq!(pl_int(b, "SELECT sum(x) FROM t")?, 15);
+            // 2. Poisoning an already-exclusive WAL connection (IdleLocked) releases both guards.
+            let db_two = format!("{dir}/second.db");
+            let w = Database::open_writer(&db_two, dir)?;
+            let mut w_scope = Scoped::new(w, Database::close);
+            let w = &mut *w_scope;
+            let _ =
+                w.exec("PRAGMA journal_mode=WAL; CREATE TABLE u(x INT); INSERT INTO u VALUES(3);")?;
+            assert!(pl_text_eq(w, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
+            assert!(matches!(w.session.pager.lease.guard, Guard::IdleLocked));
+            let probe = Database::open_writer(&db_two, dir);
+            let blocked = match probe {
+                Ok(bad) => {
+                    Database::close(bad);
+                    false
+                }
+                Err(Error::Busy) => true,
+                Err(e) => return Err(e.into()),
+            };
+            assert!(blocked);
+            w.session.pager.phase = Phase::Poisoned;
+            release_tx_locks(&mut w.session.pager);
+            assert!(!w.session.pager.lock_exclusive_mode);
+            assert!(!matches!(w.session.pager.lease.guard, Guard::IdleLocked));
+            assert!(matches!(w.session.pager.main_lock, MainLock::None));
+            // Peer can immediately open, read and write while `w` stays open.
+            let c = Database::open_writer(&db_two, dir)?;
+            let mut c_scope = Scoped::new(c, Database::close);
+            let c = &mut *c_scope;
+            let _ = c.exec("INSERT INTO u VALUES(4);")?;
+            assert_eq!(pl_int(c, "SELECT sum(x) FROM u")?, 7);
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn first_owner_sole_main_check_stays_enforced_across_retries_after_empty_shm_creation() -> TestResult
 {
     if !rollback_dynamic_supported() {
@@ -2870,6 +4341,182 @@ fn first_owner_sole_main_check_stays_enforced_across_retries_after_empty_shm_cre
         assert!(matches!(a.session.pager.lease.guard, Guard::Live(_)));
         assert!(matches!(a.session.pager.shm_needs_sole_owner, None));
         Ok(())
+    }
+}
+
+#[test]
+fn reader_unable_to_create_shm_keeps_racing_attachment_and_alone_check_inside_retry_loop()
+-> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-ra")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            let db_path = format!("{dir}/db");
+            let shm_path = format!("{db_path}-shm");
+            let mut w = Database::open_writer(&db_path, dir)?;
+            let s1 = w.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);");
+            if let Err(e) = s1 {
+                Database::close(w);
+                return Err(e.into());
+            }
+            let r1 = match Database::open(&db_path) {
+                Ok(v) => v,
+                Err(e) => {
+                    Database::close(w);
+                    return Err(e.into());
+                }
+            };
+            let mut r1_scope = Scoped::new(r1, Database::close);
+            let r1 = &mut *r1_scope;
+            let wr = w.exec("PRAGMA journal_mode=WAL; INSERT INTO t VALUES(2);");
+            Database::close(w);
+            if let Err(e) = wr {
+                return Err(e.into());
+            }
+            let _ = fs::remove(&shm_path);
+            // When a racing creator creates -shm right as the reader's creation fails, Busy must not poison.
+            r1.set_busy_timeout(Duration { ns: 0 * 1_000_000 });
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(true, false, false, 0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_extra_faults(false, &shm_path);
+                got
+            };
+            let busy = refresh_rollback_pager(&mut r1.session.pager, false);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(busy, Err(Error::Busy)));
+            assert!(!matches!(r1.session.pager.phase, Phase::Poisoned));
+            assert!(matches!(r1.session.pager.files.shm, None));
+            assert!(matches!(r1.session.pager.main_lock, MainLock::None));
+            assert!(fs::exists(&shm_path)?);
+            // With a deadline, the same race retries inside the loop and attaches cleanly.
+            let _ = fs::remove(&shm_path);
+            r1.set_busy_timeout(Duration {
+                ns: 200 * 1_000_000,
+            });
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(true, false, false, 0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_extra_faults(false, &shm_path);
+                got
+            };
+            assert_eq!(pl_int(r1, "SELECT count(*) FROM t")?, 2);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(r1.session.pager.lease.guard, Guard::Live(_)));
+        }
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-rw")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            let db_path = format!("{dir}/db");
+            let shm_path = format!("{db_path}-shm");
+            let mut w = Database::open_writer(&db_path, dir)?;
+            let s1 = w.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);");
+            if let Err(e) = s1 {
+                Database::close(w);
+                return Err(e.into());
+            }
+            let r = match Database::open(&db_path) {
+                Ok(v) => v,
+                Err(e) => {
+                    Database::close(w);
+                    return Err(e.into());
+                }
+            };
+            let mut r_scope = Scoped::new(r, Database::close);
+            let r = &mut *r_scope;
+            let wr = w.exec("PRAGMA journal_mode=WAL; INSERT INTO t VALUES(2);");
+            Database::close(w);
+            if let Err(e) = wr {
+                return Err(e.into());
+            }
+            let _ = fs::remove(&shm_path);
+            // When creation stays denied and a peer holds shared main, return Busy without poisoning.
+            r.set_busy_timeout(Duration { ns: 0 * 1_000_000 });
+            {
+                let peer = fs::open(&db_path, OpenHow::Read)?;
+                let _peer_guard = Scoped::new(peer, close_quiet);
+                assert!(guard_try_slot(
+                    peer.0,
+                    FlockMode::RangeShared {
+                        start: GUARD_LOCK_START,
+                        len: GUARD_LOCK_LEN
+                    }
+                )?);
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(0);
+                    got
+                };
+                {
+                    let got = service(&PL_FS_CTRL).set_lock_faults(true, false, false, 0);
+                    got
+                };
+                let contended = refresh_rollback_pager(&mut r.session.pager, false);
+                {
+                    let got = service(&PL_FS_CTRL).reset_fault(0);
+                    got
+                };
+                assert!(matches!(contended, Err(Error::Busy)));
+                assert!(!matches!(r.session.pager.phase, Phase::Poisoned));
+                assert!(matches!(r.session.pager.main_lock, MainLock::None));
+            }
+            // Once the peer releases main, r reloads in Watch and downgrades main back to shared.
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_lock_faults(true, false, false, 0);
+                got
+            };
+            assert_eq!(pl_int(r, "SELECT count(*) FROM t")?, 2);
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(r.session.pager.lease.guard, Guard::Watch));
+            assert!(matches!(r.session.pager.main_lock, MainLock::None));
+            let probe = fs::open(&db_path, OpenHow::Read)?;
+            let _probe_guard = Scoped::new(probe, close_quiet);
+            assert!(guard_try_slot(
+                probe.0,
+                FlockMode::RangeShared {
+                    start: GUARD_LOCK_START,
+                    len: GUARD_LOCK_LEN
+                }
+            )?);
+            Ok(())
+        }
     }
 }
 
@@ -3022,6 +4669,66 @@ fn directly_opened_wal_refreshes_prepare_while_wal_checkpoint_is_parked() -> Tes
         }
         assert!(a.active_writer == 0 && !a.session.pager.read_lock_held);
         Ok(())
+    }
+}
+
+#[test]
+fn failed_wal_switch_with_pre_existing_orphan_empty_shm_releases_idle_locked_guard() -> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, PlFs::provide());
+
+            let tmp = TempDir::with_prefix("bsq-pl-os")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let dir = tmp.path();
+            let db_path = format!("{dir}/db");
+            let shm_path = format!("{db_path}-shm");
+            let mut init = Database::open_writer(&db_path, dir)?;
+            let ir = init.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(7);");
+            Database::close(init);
+            if let Err(e) = ir {
+                return Err(e.into());
+            }
+            let empty: Vec<u8> = Vec::new();
+            fs::write(&shm_path, &empty)?;
+            let a = Database::open_writer(&db_path, dir)?;
+            let mut a_scope = Scoped::new(a, Database::close);
+            let a = &mut *a_scope;
+            assert!(!a.session.settings.exclusive);
+            assert!(matches!(a.session.pager.lease.guard, Guard::IdleLocked));
+            assert!(matches!(a.session.pager.files.shm, Some(_)));
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            {
+                let got = service(&PL_FS_CTRL).set_extra_faults(true, "");
+                got
+            };
+            let sw = a.exec("PRAGMA journal_mode=WAL;");
+            {
+                let got = service(&PL_FS_CTRL).reset_fault(0);
+                got
+            };
+            assert!(matches!(sw, Err(Error::Io)));
+            assert!(matches!(a.session.pager.snap.base, Base::Wal(_)));
+            assert!(matches!(a.session.pager.phase, Phase::Poisoned));
+            assert!(!matches!(a.session.pager.lease.guard, Guard::IdleLocked));
+            assert!(matches!(a.session.pager.main_lock, MainLock::None));
+            // A second connection must read and write immediately before Database.close.
+            let b = Database::open_writer(&db_path, dir)?;
+            let mut b_scope = Scoped::new(b, Database::close);
+            let b = &mut *b_scope;
+            let _ = b.exec("INSERT INTO t VALUES(9);")?;
+            assert_eq!(pl_int(b, "SELECT sum(x) FROM t")?, 16);
+            Ok(())
+        }
     }
 }
 

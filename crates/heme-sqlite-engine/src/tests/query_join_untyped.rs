@@ -4,6 +4,7 @@ use super::*;
 fn untyped_join_grouped_maxima_stay_below_the_join_step_limit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/groups.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -41,6 +42,7 @@ fn untyped_join_grouped_maxima_stay_below_the_join_step_limit() -> TestResult {
 fn untyped_join_storage_classes_affinity_and_collations_match_sqlite() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/affinity.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -71,6 +73,7 @@ assert_eq!(&*got, &*b8_stock(":memory:", &format!("{setup} {sql}"))?);
 fn untyped_join_derived_text_values_compare_numerically_through_views() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/views.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -101,6 +104,7 @@ fn untyped_join_derived_text_values_compare_numerically_through_views() -> TestR
 fn untyped_join_using_matches_signed_zeros_and_distinguishes_large_integers() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/numbers.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -125,6 +129,7 @@ INSERT INTO b VALUES(0.0),(9007199254740992.0),(9223372036854775806),
 fn untyped_join_index_probes_respect_the_comparison_affinity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/indexed.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

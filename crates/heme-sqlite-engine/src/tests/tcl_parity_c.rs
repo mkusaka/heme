@@ -72,6 +72,7 @@ pub fn tpc_prepare(db: &mut Database, sql: &str) -> String {
 fn tcl_parity_c_substr_2_arg_negative_start_past_beginning_and_3_arg_bounds() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_substr", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -140,6 +141,7 @@ fn tcl_parity_c_substr_2_arg_negative_start_past_beginning_and_3_arg_bounds() ->
 fn tcl_parity_c_instr_mixed_blob_text_utf8_boundaries_and_embedded_nul() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_instr", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -221,6 +223,7 @@ fn tcl_parity_c_instr_mixed_blob_text_utf8_boundaries_and_embedded_nul() -> Test
 fn tcl_parity_c_printf_n_p_and_0_integer_hex_octal() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_printf_np", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -257,6 +260,7 @@ fn tcl_parity_c_printf_n_p_and_0_integer_hex_octal() -> TestResult {
 fn tcl_parity_c_printf_c_repetition_utf8_width_empty_string_and_bounds() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_printf_c", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -308,6 +312,7 @@ fn tcl_parity_c_printf_c_repetition_utf8_width_empty_string_and_bounds() -> Test
 fn tcl_parity_c_printf_comma_grouping_and_bang_utf8_width_precision() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_printf_fmt", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -383,6 +388,7 @@ fn tcl_parity_c_printf_comma_grouping_and_bang_utf8_width_precision() -> TestRes
 fn tcl_parity_c_printf_bang_float_formatting_matches_sqlite_flag_altform2() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_printf_alt2f", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -471,6 +477,7 @@ fn tcl_parity_c_printf_bang_float_formatting_matches_sqlite_flag_altform2() -> T
 fn tcl_parity_c_printf_malformed_utf8_stepping_and_negative_star_precision() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_printf_utf8_neg", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -571,6 +578,7 @@ fn tcl_parity_c_printf_malformed_utf8_stepping_and_negative_star_precision() -> 
 fn tcl_parity_c_multiple_min_max_bare_column_sample_follows_last_min_max() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_minmax", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -669,6 +677,7 @@ fn tcl_parity_c_multiple_min_max_bare_column_sample_follows_last_min_max() -> Te
 fn tcl_parity_c_drop_table_rejects_sqlite_schema_tables_even_with_if_exists() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tpc_drop_schema", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

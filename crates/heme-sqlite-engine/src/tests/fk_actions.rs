@@ -5,6 +5,7 @@ fn deferred_child_debt_survives_nested_release_and_failed_commit_with_no_wal_pub
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE p(id INTEGER PRIMARY KEY);
             CREATE TABLE c(k INTEGER PRIMARY KEY,a INTEGER REFERENCES p(id)
@@ -53,6 +54,7 @@ fn foreign_key_marks_restore_child_and_parent_transitions_including_duplicate_sa
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -85,6 +87,7 @@ fn immediate_fk_failure_precedes_returning_deferred_failure_belongs_to_done_rese
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -169,6 +172,7 @@ fn immediate_fk_failure_precedes_returning_deferred_failure_belongs_to_done_rese
 fn defer_foreign_keys_overrides_restrict_not_set_null_or_normal_constraints() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -200,6 +204,7 @@ fn defer_foreign_keys_overrides_restrict_not_set_null_or_normal_constraints() ->
 fn clustered_actions_use_parent_comparison_not_child_storage_affinity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = write_test_script("CREATE TABLE p(name TEXT COLLATE NOCASE,n INTEGER,PRIMARY KEY(name,n)) WITHOUT ROWID;
             CREATE TABLE c(k INT PRIMARY KEY,a TEXT,b TEXT, FOREIGN KEY(a,b) REFERENCES p ON UPDATE CASCADE) WITHOUT ROWID;
             CREATE INDEX by_name ON c(a); PRAGMA foreign_keys=ON; INSERT INTO p VALUES('A',10);
@@ -222,6 +227,7 @@ fn clustered_actions_use_parent_comparison_not_child_storage_affinity() -> TestR
 fn cascades_run_depth_first_with_re_seek_normal_checks_and_statement_rollback() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -250,6 +256,7 @@ fn mismatched_keys_fail_when_affected_not_on_open_and_alter_migrates_living_rule
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -290,6 +297,7 @@ fn parent_actions_compare_the_declared_collation_even_when_an_implicit_pk_overri
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let got = write_test_script(
             "CREATE TABLE p(x TEXT,PRIMARY KEY(x COLLATE NOCASE));
             CREATE TABLE c(k TEXT REFERENCES p ON UPDATE CASCADE); INSERT INTO p VALUES('AX');
@@ -305,6 +313,7 @@ fn parent_actions_compare_the_declared_collation_even_when_an_implicit_pk_overri
 fn missing_fk_parent_or_child_index_entries_cannot_hide_a_write_or_an_action() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("PRAGMA page_size=512; CREATE TABLE p(k INT UNIQUE); CREATE TABLE c(x REFERENCES p(k) ON DELETE CASCADE);
             CREATE INDEX ic ON c(x); INSERT INTO p VALUES(71),(81); INSERT INTO c VALUES(71),(81)")?;
         let original = fs::read("/db")?;
@@ -377,6 +386,7 @@ fn deferred_fk_backlog_keeps_immediate_live_zero_across_dml_and_failing_immediat
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -467,6 +477,7 @@ fn nested_savepoints_and_failing_dml_rewind_interleaved_open_and_resolve_deltas_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -690,6 +701,7 @@ fn keyed_writer_admission_preserve_classes_and_fk_reset_accept_a_non_zero_sipkey
     ]);
     {
         let _fs = MemRoot::new();
+
         let mut script = Bytes::with_capacity(4096);
         for i in 0u64..20 {
             script.extend_from_slice(format!("CREATE TABLE T_{i}(id INTEGER PRIMARY KEY, u INT UNIQUE, k INT); CREATE INDEX Ix_{i} ON t_{i}(k);").as_bytes());
@@ -740,6 +752,7 @@ fn deferred_fk_reconciliation_indexes_parent_keys_and_skips_unrelated_or_non_key
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -798,6 +811,7 @@ fn deferred_fk_reconciliation_matches_nocase_rtrim_pk_collation_override_and_num
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -859,6 +873,7 @@ fn deferred_fk_reconciliation_handles_composite_keys_savepoints_bulk_promotion_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -973,6 +988,7 @@ fn deferred_fk_reconciliation_preserves_override_state_across_savepoints_and_res
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1051,6 +1067,7 @@ fn deferred_fk_debtrepair_maps_work_past_sm_small_max_with_a_non_zero_sipkey_acr
     ]);
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer_with_key("/db", "", key)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1277,6 +1294,7 @@ fn incoming_fk_checks_and_actions_on_parent_delete_and_update_seek_without_rowid
 fn cascaded_delete_preserves_child_delete_trigger_conflict_policy() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fk_casc_mode.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

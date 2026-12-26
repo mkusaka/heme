@@ -1084,12 +1084,54 @@ pub fn find_bytes(hay: &[u8], needle: &[u8], from: u64) -> Option<u64> {
     if from > hay.len() as u64 || needle.len() as u64 > hay.len() as u64 - from {
         return None;
     }
-    let pos = find_seq(hay, from, hay.len() as u64, needle);
-    if pos == hay.len() as u64 {
-        None
-    } else {
-        Some(pos)
+    let first = needle[0];
+    let rest = &needle[1..];
+    let last_start = hay.len() as u64 - needle.len() as u64;
+    let mut at = from;
+    let mut compared: u64 = 0;
+    loop {
+        at = find_byte(hay, at, last_start + 1, first);
+        if at > last_start {
+            return None;
+        }
+        let same = common_prefix_len(&hay[at as usize + 1..], rest);
+        if same >= rest.len() as u64 {
+            return Some(at);
+        }
+        // Blood compares up to the whole needle at each offset. Long runs of repeated bytes would
+        // take the product of both lengths, so those are searched another way.
+        compared += same;
+        at += 1;
+        if compared > 4096 + 4 * (at - from) {
+            return find_bytes_linear(hay, needle, at);
+        }
     }
+}
+
+/// `find_bytes` in time that only grows with the two lengths (Knuth, Morris and Pratt).
+#[cold]
+fn find_bytes_linear(hay: &[u8], needle: &[u8], from: u64) -> Option<u64> {
+    // `fall[i]` is the longest proper prefix of the needle that also ends its first `i + 1` bytes.
+    let mut fall: Vec<u32> = vec![0; needle.len()];
+    let mut n: usize = 0;
+    for i in 1..needle.len() {
+        while n > 0 && needle[i] != needle[n] {
+            n = fall[n - 1] as usize;
+        }
+        n += usize::from(needle[i] == needle[n]);
+        fall[i] = n as u32;
+    }
+    let mut n: usize = 0;
+    for (i, &b) in hay.iter().enumerate().skip(from as usize) {
+        while n > 0 && b != needle[n] {
+            n = fall[n - 1] as usize;
+        }
+        n += usize::from(b == needle[n]);
+        if n == needle.len() {
+            return Some((i + 1 - n) as u64);
+        }
+    }
+    None
 }
 
 pub fn val_real_whole(v: Val, buf: Buf<'_>) -> Option<f64> {
@@ -1504,8 +1546,9 @@ pub fn eval_round(
     } else {
         mut_places as u64
     };
-    let fixed = fmt_f64_fixed(xf, p);
-    let r = parse_f64_opt(&fixed);
+    let mut fixed = Bytes::new();
+    push_f64_fixed(&mut fixed, xf, p);
+    let r = parse_f64_opt(std::str::from_utf8(&fixed).unwrap_or_default());
     match r {
         Some(v) => Ok(Val::Real(v)),
         None => Ok(Val::Real(xf)),

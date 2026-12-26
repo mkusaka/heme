@@ -146,6 +146,29 @@ pub fn set_compare(set_coll: &[Option<Collation>], a: &OutRow, b: &OutRow) -> Or
     Ordering::Equal
 }
 
+/// A stable sort that moves only indices and then swaps each row into place, as Blood's
+/// `sort_by` does. The one of the standard library needs room for half of the rows.
+pub fn sort_rows_by(rows: &mut [OutRow], cmp: impl Fn(&OutRow, &OutRow) -> Ordering) {
+    if rows.len() > u32::MAX as usize {
+        rows.sort_by(cmp);
+        return;
+    }
+    let mut perm: Vec<u32> = (0..rows.len() as u32).collect();
+    perm.sort_by(|&a, &b| cmp(&rows[a as usize], &rows[b as usize]));
+    for i in 0..perm.len() {
+        let mut cur = i;
+        loop {
+            let next = perm[cur] as usize;
+            perm[cur] = cur as u32;
+            if next == i {
+                break;
+            }
+            rows.swap(cur, next);
+            cur = next;
+        }
+    }
+}
+
 /// SQLite's set operations compare NULLs equal, without applying affinity.
 /// Within each arm the first representative wins. A matching subsequent
 /// UNION arm replaces it (e.g. 1 UNION 1.0). Keep this stable across sorts.
@@ -153,7 +176,7 @@ pub fn unique_rows(set_coll: &[Option<Collation>], rows: &mut Vec<OutRow>, bound
     for i in 0..rows.len() as u64 {
         rows[i as usize].ord = i;
     }
-    rows.sort_by(|a: &OutRow, b: &OutRow| {
+    sort_rows_by(rows, |a: &OutRow, b: &OutRow| {
         let cmp = set_compare(set_coll, a, b);
         if !matches!(cmp, Ordering::Equal) {
             return cmp;
@@ -257,14 +280,20 @@ pub fn combine_rows(
     let set_coll = &left.set_coll;
     if matches!(op, SetOp::UnionAll | SetOp::Union) {
         let boundary = left.rows.len() as u64;
-        left.rows.append(&mut right.rows);
+        // Room for exactly these rows, as Blood's `append_move` makes. An empty `left` takes them.
+        if left.rows.is_empty() {
+            left.rows = std::mem::take(&mut right.rows);
+        } else {
+            left.rows.reserve_exact(right.rows.len());
+            left.rows.append(&mut right.rows);
+        }
         if matches!(op, SetOp::UnionAll) {
             left.skipped += right.skipped;
             if merge_sorted {
                 for i in 0..left.rows.len() as u64 {
                     left.rows[i as usize].ord = i;
                 }
-                left.rows.sort_by(|a: &OutRow, b: &OutRow| {
+                sort_rows_by(&mut left.rows, |a: &OutRow, b: &OutRow| {
                     let cmp = set_compare(set_coll, a, b);
                     if !matches!(cmp, Ordering::Equal) {
                         return cmp;

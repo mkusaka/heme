@@ -54,6 +54,7 @@ pub fn null_cell(value: &OwnedVal) -> bool {
 fn statement_owns_typed_slots_across_cte_and_limit_not_sql_substitutions() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -211,6 +212,7 @@ fn statement_owns_typed_slots_across_cte_and_limit_not_sql_substitutions() -> Te
 fn ctes_keep_source_slots_across_forward_references_repeated_reads_and_rebinding() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -322,6 +324,7 @@ pub fn statement_run(db: &mut Database, sql: &str) -> Result<StepResult, Error> 
 fn statement_preparation_is_single_bound_unexecuted_and_checks_parameter_tokens() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -419,6 +422,7 @@ fn statement_nested_slots_keep_anonymous_occurrences_distinct_typed_and_value_se
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -609,6 +613,7 @@ fn a_live_prepared_reader_keeps_its_pinned_index_when_the_shm_name_is_replaced_o
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(2))?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -672,6 +677,7 @@ fn a_live_prepared_reader_keeps_its_pinned_index_when_the_shm_name_is_replaced_o
 fn a_prepared_reader_rejects_a_new_wal_index_both_before_and_between_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(2))?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -734,6 +740,7 @@ fn a_prepared_reader_rejects_a_new_wal_index_both_before_and_between_rows() -> T
 fn the_completion_after_a_point_hit_or_a_singleton_still_observes_a_new_wal_index() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(2))?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -793,6 +800,7 @@ fn statement_pulls_table_leaves_before_end_of_scan_and_excludes_siblings_while_y
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(1600))?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -899,6 +907,7 @@ fn statement_point_rebinds_after_ddl_rollback_and_vacuum_but_not_an_ordinary_com
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1134,6 +1143,7 @@ pub fn orphan_read(path: &str) -> Result<Statement, Error> {
 fn statement_owner_is_not_an_epoch_or_a_path_close_retires_live_reads() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let orphan = orphan_read("/db")?;
         let same = Database::open_writer("/db", "");
         let replacement = match same {
@@ -1167,6 +1177,7 @@ fn statement_owner_is_not_an_epoch_or_a_path_close_retires_live_reads() -> TestR
 fn statement_sticky_failed_step_reset_once_and_finalize_reporting() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1225,6 +1236,7 @@ fn statement_sticky_failed_step_reset_once_and_finalize_reporting() -> TestResul
 fn statement_controls_and_pragmas_publish_only_on_step_and_return_typed_cells() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1321,6 +1333,7 @@ fn statement_controls_and_pragmas_publish_only_on_step_and_return_typed_cells() 
 fn statement_ordered_primary_and_secondary_cursors_aggregate_and_blocking_sort() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(300))?;
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -1449,6 +1462,7 @@ pub fn real_bits(value: &OwnedVal) -> Result<u64, Error> {
 fn statement_preserves_raw_text_and_non_nan_doubles_on_the_read_only_handle() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ =
             write_test_script("CREATE TABLE t(id INTEGER PRIMARY KEY); INSERT INTO t VALUES(1)")?;
         let db = Database::open("/db")?;
@@ -1586,6 +1600,7 @@ fn rowid_equality_seeks_or_proves_empty_for_every_storage_class_in_both_orders_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(1600))?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -1665,6 +1680,7 @@ fn rowid_classification_stays_out_of_projections_disjunctions_is_joins_and_non_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1796,6 +1812,7 @@ pub fn plan_access(st: &Statement) -> Option<PlanAccess> {
 fn prepared_reads_bind_once_as_a_plan_only_where_the_frame_serves_every_operand() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1859,6 +1876,7 @@ fn a_plan_reset_drops_bounds_and_position_keeps_bindings_and_survives_a_failed_e
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2060,6 +2078,7 @@ fn a_plan_reset_drops_bounds_and_position_keeps_bindings_and_survives_a_failed_e
 fn two_plans_keep_independent_frames_and_see_ordinary_commits() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2266,6 +2285,7 @@ fn a_cached_direct_read_answers_and_reports_exactly_what_its_first_general_execu
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&edit_seed(1600))?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -2307,6 +2327,7 @@ fn a_cached_direct_read_answers_and_reports_exactly_what_its_first_general_execu
 fn repeated_and_nested_rowid_keys_bind_as_one_bound_and_agree_on_the_sought_row() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2386,6 +2407,7 @@ fn repeated_and_nested_rowid_keys_bind_as_one_bound_and_agree_on_the_sought_row(
 fn frameless_a_bound_scalar_lends_the_binding_only_while_the_row_is_active() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2476,6 +2498,7 @@ fn frameless_a_prepared_point_switches_between_local_rows_misses_and_overflow_on
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/db", &test_bytes(&FIXTURE_BASIC))?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -2570,6 +2593,7 @@ fn direct_point_prepare_matches_general_planner_across_shapes_casing_defaults_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE p(id INTEGER PRIMARY KEY, a INT, b INT, c INT); INSERT INTO p VALUES(1,10,20,30),(2,40,50,60); CREATE TABLE nr(x INT, y INT); INSERT INTO nr VALUES(7,8); CREATE TABLE dn(id INTEGER PRIMARY KEY, v INT DEFAULT NULL, w INT); INSERT INTO dn VALUES(1,9,11); CREATE TABLE dd(id INTEGER PRIMARY KEY, v INT DEFAULT 5); INSERT INTO dd VALUES(1,6); CREATE TABLE wr(id INT PRIMARY KEY, v INT) WITHOUT ROWID; INSERT INTO wr VALUES(1,99); CREATE TABLE wide(id INTEGER PRIMARY KEY, c1 INT, c2 INT, c3 INT, c4 INT, c5 INT, c6 INT, c7 INT, c8 INT); INSERT INTO wide VALUES(1,1,2,3,4,5,6,7,8); CREATE VIEW pv AS SELECT id, a FROM p;",
         )?;
@@ -2803,6 +2827,7 @@ fn direct_point_prepare_matches_general_planner_across_shapes_casing_defaults_an
 fn direct_point_prepare_rejects_unquoted_set_operators_as_column_table_or_key() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3022,6 +3047,7 @@ fn pragma_bsqlite_fast_paths_toggles_pager_flag_plan_shapes_and_rebinds_prepared
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3165,6 +3191,7 @@ fn pragma_bsqlite_fast_paths_toggles_pager_flag_plan_shapes_and_rebinds_prepared
 fn pragma_bsqlite_fast_paths_off_matches_on_across_select_agg_topk_and_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3263,6 +3290,7 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/ts_prep.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3474,6 +3502,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/ts_fixes.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3653,6 +3682,7 @@ fn pragma_trusted_schema_ignores_layout_only_changes_and_expires_on_semantic_pra
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/ts_expire.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3728,6 +3758,7 @@ fn pragma_trusted_schema_ignores_layout_only_changes_and_expires_on_semantic_pra
 fn database_prepare_and_namedindex_propagate_per_connection_sipkey() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let key_a = SipKey::from_bytes(&[11; 16]);
         let key_b = SipKey::from_bytes(&[22; 16]);
         let probe: &[u8] = b"probe";

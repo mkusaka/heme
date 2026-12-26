@@ -70,6 +70,17 @@ pub fn wr_seed(path: &str, scratch: &str) -> Result<(), Error> {
     result
 }
 
+/// Whether the writer's pager holds a pinnable handle to its index's writable map.
+pub fn wr_has_rw(p: &Pager) -> bool {
+    let Some(rw) = &p.io.shm_rw else {
+        return false;
+    };
+    let Some(shm) = &p.files.shm else {
+        return false;
+    };
+    rw.id == shm.id && rw.handle.is_open()
+}
+
 /// The published header read through the descriptor only.
 pub fn wr_fd_published(p: &mut Pager) -> Result<Option<Published>, Error> {
     let none = no_shm_maps();
@@ -102,6 +113,68 @@ pub fn wr_stale_after(p: &Pager, end: u64) -> u64 {
             n
         }
         None => 999,
+    }
+}
+
+#[test]
+fn wal_shm_map_commits_publish_through_the_writable_map_keep_a_writer_locked_pin_and_agree_with_the_descriptor_header()
+-> TestResult {
+    if target_os() as u8 != 0 && target_os() as u8 != 1 {
+        return Ok(());
+    }
+    {
+        let tmp = TempDir::with_prefix("bsq-wal-rw")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let path = format!("{dir}/db");
+        wr_seed(&path, dir)?;
+        let w1 = Database::open_writer(&path, dir)?;
+        let mut w1_scope = Scoped::new(w1, Database::close);
+        let w1 = &mut *w1_scope;
+        let w2 = Database::open_writer(&path, dir)?;
+        let mut w2_scope = Scoped::new(w2, Database::close);
+        let w2 = &mut *w2_scope;
+        let r = Database::open(&path)?;
+        let mut r_scope = Scoped::new(r, Database::close);
+        let r = &mut *r_scope;
+        assert!(
+            wr_has_rw(&w1.session.pager)
+                && wr_has_rw(&w2.session.pager)
+                && wr_has_rw(&r.session.pager)
+        );
+        let mut round = 0i64;
+        while round < 40 {
+            round += 1;
+            let w: u8 = if round % 2 == 0 { 1 } else { 2 };
+            if w == 1 {
+                let _ = w1.exec(&format!("INSERT INTO t VALUES({}, {round}, zeroblob(600)); UPDATE t SET v=v+1 WHERE k=1", round + 10))?;
+                assert!(!w1.session.pager.read_lock_held && !w1.session.pager.tx_write_lock);
+                let fd = wr_fd_published(&mut w1.session.pager)?;
+                assert!(matches!(fd, Some(_)) && fd == w1.session.pager.wal_token);
+                assert!(
+                    matches!(w1.session.pager.lease.guard, Guard::Live(pin) if fd == Some(pin.published))
+                );
+            } else {
+                let _ = w2.exec(&format!("BEGIN; INSERT INTO t VALUES({}, {round}, zeroblob(900)); UPDATE t SET v=v+1 WHERE k=1; COMMIT", round + 10))?;
+                let fd = wr_fd_published(&mut w2.session.pager)?;
+                assert!(matches!(fd, Some(_)) && fd == w2.session.pager.wal_token);
+            }
+            assert_eq!(wr_int(r, "SELECT v FROM t WHERE k=1")?, round);
+            assert_eq!(wr_int(r, "SELECT count(*) FROM t")?, round + 2);
+        }
+        assert_eq!(wr_int(w1, "SELECT sum(v) FROM t")?, 40 + 820);
+        assert!(wr_text(w2, "PRAGMA integrity_check", "ok")?);
+        // A fresh reader resolves every page through the published hash tables.
+        let fresh = Database::open(&path)?;
+        let mut fresh_scope = Scoped::new(fresh, Database::close);
+        let fresh = &mut *fresh_scope;
+        assert_eq!(
+            wr_int(fresh, "SELECT sum(length(pad)) FROM t")?,
+            20 * 600 + 20 * 900
+        );
+        assert!(wr_text(fresh, "PRAGMA integrity_check", "ok")?);
+        Ok(())
     }
 }
 
@@ -167,6 +240,67 @@ fn wal_shm_map_an_aborted_writer_s_leftover_slots_are_cleaned_before_the_next_ma
         let r = &mut *r_scope;
         assert_eq!(wr_int(r, "SELECT v FROM t WHERE k=1")?, 2);
         assert!(wr_text(r, "PRAGMA integrity_check", "ok")?);
+        Ok(())
+    }
+}
+
+#[test]
+fn wal_shm_map_commits_past_region_zero_a_truncating_checkpoint_and_a_mode_round_trip_keep_every_reader_exact()
+-> TestResult {
+    if target_os() as u8 != 0 && target_os() as u8 != 1 {
+        return Ok(());
+    }
+    {
+        let tmp = TempDir::with_prefix("bsq-wal-rw-grow")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let path = format!("{dir}/db");
+        wr_seed(&path, dir)?;
+        let w = Database::open_writer(&path, dir)?;
+        let mut w_scope = Scoped::new(w, Database::close);
+        let w = &mut *w_scope;
+        let _ = w.exec("PRAGMA synchronous=OFF; PRAGMA wal_autocheckpoint=0")?;
+        assert_eq!(wr_pragma(w, "PRAGMA synchronous")?, 0);
+        let mut i = 0i64;
+        while i < 2100 {
+            i += 1;
+            let _ = w.exec(&format!(
+                "INSERT INTO t VALUES({}, {i}, zeroblob(3000))",
+                i + 10
+            ))?;
+        }
+        let Some(tok) = w.session.pager.wal_token else {
+            return Err(Error::Corrupt.into());
+        };
+        assert!(tok.end as u64 > SHM_FIRST);
+        {
+            let r = Database::open(&path)?;
+            let mut r_scope = Scoped::new(r, Database::close);
+            let r = &mut *r_scope;
+            assert_eq!(wr_int(r, "SELECT sum(v) FROM t")?, 2100 * 2101 / 2);
+            let _ = w.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
+            let _ = w.exec("UPDATE t SET v=v+1 WHERE k<=20")?;
+            assert!(wr_has_rw(&w.session.pager));
+            assert_eq!(wr_int(r, "SELECT sum(v) FROM t")?, 2100 * 2101 / 2 + 12);
+        }
+        // The retired index's map closes with it; the pager's handle stops pinning.
+        let old = w
+            .session
+            .pager
+            .io
+            .shm_rw
+            .as_ref()
+            .map(|rw| rw.handle.clone());
+        let _ = w.exec("PRAGMA journal_mode=DELETE")?;
+        assert!(matches!(old, Some(handle) if !handle.is_open()));
+        let _ = w.exec("PRAGMA journal_mode=WAL; UPDATE t SET v=v+1 WHERE k<=20")?;
+        assert!(wr_has_rw(&w.session.pager));
+        let r2 = Database::open(&path)?;
+        let mut r2_scope = Scoped::new(r2, Database::close);
+        let r2 = &mut *r2_scope;
+        assert_eq!(wr_int(r2, "SELECT sum(v) FROM t")?, 2100 * 2101 / 2 + 24);
+        assert!(wr_text(r2, "PRAGMA integrity_check", "ok")?);
         Ok(())
     }
 }
@@ -461,6 +595,7 @@ fn wal_shm_map_fullfsync_temp_store_mmap_size_and_synchronous_pragmas_answer_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         wr_seed("/db", "/")?;
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -588,6 +723,7 @@ fn wal_shm_map_a_rollback_mode_exclusive_writer_refuses_a_moved_name_on_reads_wr
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let w = Database::open_writer("/db", "/")?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
@@ -628,6 +764,7 @@ fn wal_shm_map_a_shared_writer_s_prepared_autocommit_insert_commits_through_its_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         wr_seed("/db", "/")?;
         let w = Database::open_writer("/db", "/")?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -999,6 +1136,7 @@ fn wal_shm_map_a_shared_writer_s_prepared_insert_writes_through_its_held_descrip
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         wr_seed("/db", "/")?;
         let w = Database::open_writer("/db", "/")?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -1117,6 +1255,7 @@ fn pragma_journal_mode_delete_refuses_a_moved_live_wal_name_without_poisoning_or
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

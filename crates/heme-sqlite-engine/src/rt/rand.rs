@@ -23,4 +23,15 @@ impl Rng {
         self.state = self.state.wrapping_add(SPLITMIX_GAMMA);
         splitmix_mix(self.state)
     }
+    /// A number in `0..n`, each equally likely.
+    #[cfg(test)]
+    pub fn below(&mut self, n: u64) -> u64 {
+        let skip = (u64::MAX - n + 1) % n;
+        loop {
+            let x = self.next_u64();
+            if x >= skip {
+                return x % n;
+            }
+        }
+    }
 }

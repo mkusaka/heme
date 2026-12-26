@@ -19,6 +19,7 @@ fn vacuum_fragmented_multi_level_table_tiny_cells_empty_table_and_overflow_shrin
     for &mode in ["DELETE", "WAL"].iter() {
         {
             let _fs = MemRoot::new();
+
             let path = format!("/w8-frag-{mode}");
             let db = Database::open_writer(&path, "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -101,10 +102,204 @@ pub fn w8_tail_u64(line: &str) -> u64 {
 }
 
 #[test]
+fn vacuum_deferred_shrink_skips_untouched_tail_in_journal_keeps_sync_order_and_recovers_trailing_bytes()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let mut old_pages = 0i64;
+            let mut new_pages = 0i64;
+            {
+                let db = Database::open_writer("/db", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec("PRAGMA page_size=4096; PRAGMA synchronous=FULL; CREATE TABLE t(id INTEGER PRIMARY KEY, pad TEXT);")?;
+                let _ = db.exec("BEGIN")?;
+                // Grow past several 64 KiB sectors (16 pages/sector) so shrinking leaves untouched tail sectors.
+                for i in 1i64..2001 {
+                    let _ = db.exec(&format!("INSERT INTO t VALUES({i}, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')"))?;
+                }
+                let _ = db.exec("COMMIT; DELETE FROM t WHERE id > 50;")?;
+                old_pages = wr_pragma(db, "PRAGMA page_count")?;
+                assert!(old_pages > 32);
+                let start = trace_lines()?.len() as u64;
+                let _ = db.exec("VACUUM MAIN")?;
+                let ev = lp_events(
+                    start,
+                    &[
+                        "/db".to_string(),
+                        "/db-journal".to_string(),
+                        "/".to_string(),
+                    ],
+                )?;
+                let mut syncs = 0u64;
+                let mut j_bytes = 0u64;
+                let mut rm_at = ev.len() as u64;
+                let mut tr_at = 0u64;
+                for i in 0..ev.len() as u64 {
+                    let line = &ev[i as usize];
+                    if line.starts_with("sync ") {
+                        syncs += 1;
+                    }
+                    if line.starts_with("write /db-journal ") && line != "write /db-journal 0 1" {
+                        j_bytes += w8_tail_u64(line);
+                    }
+                    if line == "remove /db-journal" {
+                        rm_at = i;
+                    }
+                    if line.starts_with("trunc /db ") {
+                        tr_at = i;
+                    }
+                }
+                assert_eq!(syncs, 5);
+                assert!(rm_at < ev.len() as u64 && tr_at > rm_at);
+                // Header (64 KiB) + one 64 KiB sector (16 * 4104 = 65664) << full old_pages * 4104.
+                assert!(j_bytes > 65_536 && j_bytes <= 65_536 + 16 * 4104);
+                new_pages = wr_pragma(db, "PRAGMA page_count")?;
+                assert!(new_pages < 16);
+            }
+            // Simulate power loss between journal unlink and deferred shrink truncate:
+            // extend main back to old_pages * 4096 while header still names new_pages.
+            {
+                let fd = fs::open("/db", OpenHow::ReadWrite).map_err(|_| Error::Io)?;
+                let _fd_guard = Scoped::new(fd, close_quiet);
+                fs::truncate(fd, old_pages as u64 * 4096).map_err(|_| Error::Io)?;
+            }
+            let r = Database::open_writer("/db", "/")?;
+            let mut r_scope = Scoped::new(r, Database::close);
+            let r = &mut *r_scope;
+            assert_eq!(wr_pragma(r, "PRAGMA page_count")?, new_pages);
+            assert_eq!(rs_query_int(r, "SELECT count(*) FROM t")?, 50);
+            assert_eq!(rs_query_int(r, "SELECT sum(id) FROM t")?, 1275);
+            // Next commit cleanly reclaims the leftover trailing bytes.
+            let _ = r.exec("INSERT INTO t VALUES(51, 'tail-reclaim')")?;
+            assert_eq!(rs_query_int(r, "SELECT count(*) FROM t")?, 51);
+            assert_eq!(
+                lp_read("/db")?.len() as u64,
+                wr_pragma(r, "PRAGMA page_count")? as u64 * 4096
+            );
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn vacuum_simfs_eio_at_crash_at_every_write_sync_unlink_truncate_leaves_old_or_new_rows_intact()
+-> TestResult {
+    if target_os() as u8 == 2 {
+        return Ok(());
+    }
+    let seeded = {
+        let _fs = MemRoot::new();
+
+        {
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ = db.exec("PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT, v INT, pad TEXT); CREATE INDEX tv ON t(v);")?;
+            let _ = db.exec("BEGIN")?;
+            for i in 1i64..401 {
+                if i == 120 {
+                    let _ = db.exec(&format!(
+                        "INSERT INTO t(v, pad) VALUES({i}, hex(zeroblob(400)))"
+                    ))?;
+                } else {
+                    let _ = db.exec(&format!(
+                        "INSERT INTO t(v, pad) VALUES({}, 'row-{i}-padding-0123456789')",
+                        i % 23
+                    ))?;
+                }
+            }
+            let _ = db.exec("COMMIT; DELETE FROM t WHERE id > 80;")?;
+        }
+        fs::read("/db")?
+    };
+    let mut finished = false;
+    let mut failed = 0u64;
+    for cut in 2..200u64 {
+        if finished {
+            break;
+        }
+        {
+            let _layer_0 = provide(&DISK, SimDisk::provide());
+
+            let done = {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                lp_seed("/db", &seeded)?;
+                let mut db = Database::open_writer("/db", "/")?;
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: cut,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let ran = db.exec("VACUUM MAIN");
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 0,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                Database::close(db);
+                matches!(ran, Ok(_))
+            };
+            if !done {
+                failed += 1;
+            }
+            finished = done;
+            {
+                let got = service(&DISK).crash(cut);
+                got
+            };
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                let q = Database::open_writer("/db", "/")?;
+                let mut q_scope = Scoped::new(q, Database::close);
+                let q = &mut *q_scope;
+                assert_eq!(rs_query_int(q, "SELECT count(*) FROM t")?, 80);
+                assert_eq!(rs_query_int(q, "SELECT sum(id) FROM t")?, 3240);
+                assert_eq!(
+                    rs_query_int(q, "SELECT seq FROM sqlite_sequence WHERE name='t'")?,
+                    400
+                );
+                let _ = q.exec("INSERT INTO t(v, pad) VALUES(1, 'ok')")?;
+                assert_eq!(rs_query_int(q, "SELECT count(*) FROM t")?, 81);
+                assert_eq!(rs_query_int(q, "SELECT max(id) FROM t")?, 401);
+                assert!(!fs::exists("/db-journal")?);
+            }
+        }
+    }
+    assert!(finished && failed > 5);
+    Ok(())
+}
+
+#[test]
 fn vacuum_is_blocked_by_an_active_reader_and_preserves_sqlite_sequence_user_version_indexes()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/w8-meta", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -172,6 +367,7 @@ fn vacuum_is_blocked_by_an_active_reader_and_preserves_sqlite_sequence_user_vers
 fn in_memory_commit_rollback_and_vacuum_cleanup() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -200,6 +396,7 @@ fn in_memory_commit_rollback_and_vacuum_cleanup() -> TestResult {
 fn uj_record_run_bulk_preimage_read_handles_non_resident_bands_with_partial_pool() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/w8-small", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -220,9 +417,78 @@ fn uj_record_run_bulk_preimage_read_handles_non_resident_bands_with_partial_pool
 }
 
 #[test]
+fn vacuum_normal_shrink_retains_tail_preimages_when_crash_keeps_journal_entry_and_truncated_main()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let mut old_pages = 0i64;
+            let mut new_pages = 0i64;
+            {
+                let db = Database::open_writer("/db", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec("PRAGMA page_size=4096; PRAGMA synchronous=NORMAL; CREATE TABLE t(id INTEGER PRIMARY KEY, pad TEXT);")?;
+                let _ = db.exec("BEGIN")?;
+                for i in 1i64..2001 {
+                    let _ = db.exec(&format!("INSERT INTO t VALUES({i}, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')"))?;
+                }
+                let _ = db.exec("COMMIT; DELETE FROM t WHERE id > 50;")?;
+                old_pages = wr_pragma(db, "PRAGMA page_count")?;
+                assert!(old_pages > 32);
+                let start = trace_lines()?.len() as u64;
+                let _ = db.exec("VACUUM MAIN")?;
+                let ev = lp_events(
+                    start,
+                    &[
+                        "/db".to_string(),
+                        "/db-journal".to_string(),
+                        "/".to_string(),
+                    ],
+                )?;
+                let mut syncs = 0u64;
+                for line in ev.iter() {
+                    if line.starts_with("sync ") {
+                        syncs += 1;
+                    }
+                }
+                assert_eq!(syncs, 3);
+                new_pages = wr_pragma(db, "PRAGMA page_count")?;
+                assert!(new_pages < 16);
+            }
+            // Drop unlanded directory updates for both default roots (0, 0) so
+            // the unlinked journal entry survives, and persist the deferred
+            // truncate of main (1).
+            let mut tape = Tape::replaying_strict(&[0, 0, 1]);
+            {
+                let got = service(&DISK).crash_from(&mut tape);
+                got
+            };
+            assert!(lp_exists("/db-journal")?);
+            assert_eq!(fs::stat("/db")?.len, new_pages as u64 * 4096);
+            let r = Database::open_writer("/db", "/")?;
+            let mut r_scope = Scoped::new(r, Database::close);
+            let r = &mut *r_scope;
+            assert_eq!(wr_pragma(r, "PRAGMA page_count")?, old_pages);
+            assert_eq!(rs_query_int(r, "SELECT count(*) FROM t")?, 50);
+            assert_eq!(rs_query_int(r, "SELECT sum(id) FROM t")?, 1275);
+            assert!(wr_text(r, "PRAGMA integrity_check", "ok")?);
+            let _ = r.exec("INSERT INTO t VALUES(51, 'after-crash')")?;
+            assert_eq!(rs_query_int(r, "SELECT count(*) FROM t")?, 51);
+            assert!(!lp_exists("/db-journal")?);
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn vacuum_bulk_direct_reads_return_resourcelimit_instead_of_overflowing_bytes_read() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let image = lp_pages(4096, 4)?;
         lp_seed("/w8-ovf", &image)?;
         let p = lp_open("/w8-ovf", "/", 32)?;

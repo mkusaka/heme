@@ -64,6 +64,7 @@ fn foreign_key_reports_bind_later_parents_reject_wrong_keys_and_never_invent_a_r
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -230,6 +231,7 @@ fn foreign_key_metadata_and_clustered_null_rowids_survive_a_reader_reset_alter_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE p(name TEXT COLLATE NOCASE,n INTEGER,PRIMARY KEY(name,n)) WITHOUT ROWID;
             CREATE TABLE c(k INT PRIMARY KEY,a TEXT,b TEXT, FOREIGN KEY(a,b) REFERENCES p ON UPDATE CASCADE,
             FOREIGN KEY(b,a) REFERENCES p(n,name) ON DELETE SET DEFAULT) WITHOUT ROWID;
@@ -320,6 +322,7 @@ fn foreign_key_metadata_and_clustered_null_rowids_survive_a_reader_reset_alter_a
 fn a_missing_or_stale_secondary_is_not_a_foreign_key_witness() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; CREATE TABLE p(k INT UNIQUE); CREATE TABLE c(x REFERENCES p(k)); INSERT INTO p VALUES(71),(81);INSERT INTO c VALUES(81)",
         )?;
@@ -360,6 +363,7 @@ fn a_missing_or_stale_secondary_is_not_a_foreign_key_witness() -> TestResult {
 fn repeated_parent_columns_keep_separate_implicit_child_operands() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE p(x TEXT,y,PRIMARY KEY(x,x COLLATE nocase)) WITHOUT ROWID;
             CREATE TABLE c(a,b, FOREIGN KEY(a,b) REFERENCES p); INSERT INTO p VALUES('A',9);
@@ -378,6 +382,7 @@ fn rowid_assignment_and_foreign_key_reporting_distinguish_real_zero_from_a_decim
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE a(i INTEGER PRIMARY KEY); CREATE TABLE c(x REFERENCES a);
             INSERT INTO a VALUES(-0.0),(-9223372036854775808.0);
             INSERT INTO c VALUES('-0.0'),('-0'),(-0.0),('-9223372036854775808.0'),(-9223372036854775808.0),(0.5)")?;
@@ -424,6 +429,7 @@ pub fn fk_check_is_corrupt(db: &mut Database) -> bool {
 fn foreign_key_check_certifies_parent_secondary_index_once_across_multiple_orphans() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Ascending UNIQUE parent (lockstep certification path), 0 / 1 / 100 orphans across two child tables.
         {
             let db = Database::open_writer("/fk-cert-asc.db", "")?;
@@ -567,6 +573,7 @@ fn foreign_key_check_catches_missing_and_stale_secondary_entries_across_multiple
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let cases: Vec<(String, String, Vec<WriteRow>)> = vec![
             (
                 "/fk-c1.db".to_string(),
@@ -659,6 +666,7 @@ fn foreign_key_check_on_read_only_reader_falls_back_when_sort_certification_woul
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/fk-ro-spill.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);

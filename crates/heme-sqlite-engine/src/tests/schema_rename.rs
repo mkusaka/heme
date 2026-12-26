@@ -5,6 +5,7 @@ fn rename_preserves_the_spelling_of_unrelated_references_comments_aliases_and_li
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT COLLATE NOCASE UNIQUE,v INT CHECK(v>=0));
             INSERT INTO t VALUES(1,'a',8),(4,'b',7);
@@ -44,6 +45,7 @@ fn rename_updates_quoted_primary_and_secondary_terms_without_rebuilding_clustere
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE t([a] TEXT,b INT UNIQUE,PRIMARY KEY((a) COLLATE nocase,b),constraint a CHECK(t.a<>'a')) WITHOUT ROWID;
             CREATE INDEX a ON t(/*a*/ `a`, b);INSERT INTO t VALUES('zz',9);
             CREATE VIEW v(a,b) AS SELECT [t].a AS a,t.b FROM t ORDER BY a;
@@ -65,6 +67,7 @@ fn view_rename_binds_nested_tables_cte_shadowing_compound_order_and_outer_refere
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(a INT,b INT); CREATE TABLE u(a INT,b INT);
             INSERT INTO t VALUES(1,3); INSERT INTO u VALUES(1,4);
@@ -91,6 +94,7 @@ fn ambiguous_joined_unresolved_and_colliding_renames_leave_the_entire_catalog_in
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(a INT,b INT);CREATE TABLE u(z);
             CREATE INDEX i ON t(a); CREATE VIEW w AS SELECT b FROM t JOIN u ON t.a=u.z;
@@ -140,6 +144,7 @@ fn prepared_renames_rebind_on_a_new_dependency_and_restore_old_query_bindings_on
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

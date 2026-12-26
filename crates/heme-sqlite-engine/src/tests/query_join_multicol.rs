@@ -124,6 +124,7 @@ fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestRes
     // burn 32,000,000 join_steps (> 25M ResourceLimit); multi-key hashing visits 8,000.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/mc_stress.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -261,6 +262,7 @@ fn multicol_join_composite_index_probe_secondary_unique_desc_without_rowid_colla
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/mc_idx.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -437,6 +439,7 @@ fn multicol_join_sqlite_parity_for_nulls_left_join_using_affinities_collations_d
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/mc_sem.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -700,6 +703,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
     //    enforcement when one 8 KiB BLOB is repeated across 4 join columns.
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/mc_budget.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1328,6 +1332,7 @@ fn multi_column_join_late_nan_pre_scan_skips_key_1_allocation_and_budget() -> Te
     //    8 KiB BLOB in key 1 + NaN in key 2 skips key encoding/copying with only 64 B headroom.
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/mc_nan_prescan.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);

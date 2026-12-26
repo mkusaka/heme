@@ -4,6 +4,7 @@ use super::*;
 fn outer_insert_policy_reaches_the_trigger_and_retains_the_correct_prefix_on_reset() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -114,6 +115,7 @@ fn fail_and_rollback_on_update_distinguish_ordinary_conflicts_from_mandatory_abo
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -157,6 +159,7 @@ fn fail_and_rollback_on_update_distinguish_ordinary_conflicts_from_mandatory_abo
 fn do_nothing_bypasses_fail_but_do_update_keeps_mandatory_abort() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -184,6 +187,7 @@ fn a_malformed_values_tail_cannot_publish_or_roll_back_earlier_work_before_synta
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -214,6 +218,7 @@ fn a_malformed_values_tail_cannot_publish_or_roll_back_earlier_work_before_synta
 fn update_or_replace_follows_the_original_locators_not_the_old_row_images() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -306,6 +311,7 @@ fn update_or_replace_follows_the_original_locators_not_the_old_row_images() -> T
 fn update_or_replace_deletes_every_distinct_victim_including_nested_actions() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -340,6 +346,7 @@ fn a_replace_victim_can_cascade_through_its_own_table_roll_back_and_reuse_the_st
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -448,6 +455,7 @@ fn a_replace_victim_can_cascade_through_its_own_table_roll_back_and_reuse_the_st
 fn a_self_cascade_can_remove_the_proposed_update_row_before_returning() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -482,6 +490,7 @@ fn a_self_cascade_can_remove_the_proposed_update_row_before_returning() -> TestR
 fn a_recursive_delete_program_reserves_the_update_position_even_before_when() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -506,6 +515,7 @@ fn a_recursive_delete_program_reserves_the_update_position_even_before_when() ->
 fn replace_never_chases_a_new_conflict_on_an_already_arbitrated_key() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -575,6 +585,7 @@ fn update_or_replace_cannot_consume_a_missing_or_misdirected_victim() -> TestRes
 fn not_null_decisions_precede_ordinary_strict_checks_regardless_of_column_order() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -614,6 +625,7 @@ fn not_null_decisions_precede_ordinary_strict_checks_regardless_of_column_order(
 fn a_matching_before_program_needs_a_typed_new_row_even_if_its_when_never_fires() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

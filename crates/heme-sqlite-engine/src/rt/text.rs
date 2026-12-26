@@ -1,7 +1,8 @@
 //! Text formatting and byte scanning.
 
-use super::bytes::load_u64_le;
+use super::simd::search;
 use super::{Bytes, Malformed};
+use heme_simd::U8x64;
 
 /// `x` with exactly `decimals` digits after the point, half away from zero.
 /// `decimals` above 18 counts as 18.
@@ -146,43 +147,19 @@ pub fn write_spare(out: &mut Bytes, n: u64, mut f: impl FnMut(&mut SpareWriter<'
 /// The first byte at or above 0x80 in `d[from..to]`, or `to`.
 #[inline]
 pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
-    let d = &d[..to as usize];
-    let mut i = from as usize;
-    while i + 8 <= d.len() {
-        let w = load_u64_le(d, i as u64) & 0x8080_8080_8080_8080;
-        if w != 0 {
-            return i as u64 + u64::from(w.trailing_zeros() >> 3);
-        }
-        i += 8;
-    }
-    while i < d.len() && d[i] < 0x80 {
-        i += 1;
-    }
-    i as u64
+    search!(d, from, to, v => v.high(), c => c >= 0x80)
 }
 
 /// The first `a` or `b` in `d[from..to]`, or `to`.
 #[inline]
 pub fn find_byte2(d: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
-    match d[from as usize..to as usize]
-        .iter()
-        .position(|&c| c == a || c == b)
-    {
-        Some(i) => from + i as u64,
-        None => to,
-    }
+    search!(d, from, to, v => v.eq(a) | v.eq(b), c => c == a || c == b)
 }
 
 /// The first `a`, `b` or `c` in `d[from..to]`, or `to`.
 #[inline]
 pub fn find_byte3(d: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
-    match d[from as usize..to as usize]
-        .iter()
-        .position(|&x| x == a || x == b || x == c)
-    {
-        Some(i) => from + i as u64,
-        None => to,
-    }
+    search!(d, from, to, v => v.eq(a) | v.eq(b) | v.eq(c), x => x == a || x == b || x == c)
 }
 
 /// The first `needle` in `d[from..to]`, or `to`.
@@ -190,28 +167,49 @@ pub fn find_seq(d: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
     let Some((&first, rest)) = needle.split_first() else {
         return from;
     };
+    let Some(&last) = rest.last() else {
+        return super::bytes::find_byte(d, from, to, first);
+    };
     let hay = &d[..to as usize];
-    let mut at = from;
-    loop {
-        at = super::bytes::find_byte(hay, at, to, first);
-        if at == to || (to - at) < needle.len() as u64 {
-            return to;
-        }
-        if hay[at as usize + 1..].starts_with(rest) {
-            return at;
+    let gap = rest.len();
+    let mut at = from as usize;
+    let found = |i: usize| &hay[i + 1..][..gap] == rest;
+    // Finding a near hit costs less than setting up the vectors.
+    let near = hay.len().min(at.saturating_add(8));
+    while at < near && hay.len() - at > gap {
+        if hay[at] == first && found(at) {
+            return at as u64;
         }
         at += 1;
     }
+    // The first and the last byte together rule out nearly every place.
+    while hay.len() - at >= gap + 64 {
+        let hit = U8x64::load(hay, at).eq(first) & U8x64::load(hay, at + gap).eq(last);
+        if hit.any() {
+            let mut places = hit.bitmask();
+            while places != 0 {
+                let i = at + places.trailing_zeros() as usize;
+                if found(i) {
+                    return i as u64;
+                }
+                places &= places - 1;
+            }
+        }
+        at += 64;
+    }
+    while hay.len() - at > gap {
+        if hay[at] == first && hay[at + gap] == last && found(at) {
+            return at as u64;
+        }
+        at += 1;
+    }
+    to
 }
 
 /// Bit `i` set where `d[at + i]` is `c`, for 64 bytes.
 #[inline]
 pub fn mask64(d: &[u8], at: u64, c: u8) -> u64 {
-    use super::simd::U8x32;
-    let c = U8x32::splat(c);
-    let lo = U8x32::load(d, at).eq_lanes(c).bitmask();
-    let hi = U8x32::load(d, at + 32).eq_lanes(c).bitmask();
-    u64::from(lo) | u64::from(hi) << 32
+    U8x64::load(d, at as usize).eq(c).bitmask()
 }
 
 /// The JSON escape of `c`, or `None` when it stands for itself.
@@ -309,5 +307,50 @@ mod tests {
         assert_eq!(find_seq(b"abcabd", 0, 5, b"abd"), 5);
         assert_eq!(find_non_ascii("abcdefghijk\u{e9}".as_bytes(), 0, 13), 11);
         assert_eq!(find_non_ascii(b"abcdefghijk", 2, 11), 11);
+    }
+
+    /// The searches against plain ones: near and far hits, every bound, partial matches.
+    #[test]
+    fn searches_agree_with_plain_loops() {
+        use crate::rt::bytes::find_byte;
+        let mut seed = 7u64;
+        let mut below = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        for _ in 0..20_000 {
+            let letters = 3 * (1 + below(3));
+            let len = below(300);
+            let mut letter = |high: u64| match below(high) {
+                0 => 0x80 + below(3) as u8,
+                _ => b'a' + below(letters) as u8,
+            };
+            let d: Vec<u8> = (0..len).map(|_| letter(9)).collect();
+            let n: Vec<u8> = (0..len % 6).map(|_| letter(u64::MAX)).collect();
+            let to = below(len + 1);
+            let from = below(to + 1);
+            let part = &d[from as usize..to as usize];
+            let first = |f: &dyn Fn(u8) -> bool| {
+                let at = part.iter().position(|c| f(*c));
+                at.map_or(to, |i| from + i as u64)
+            };
+            assert_eq!(find_byte(&d, from, to, b'c'), first(&|c| c == b'c'));
+            let two = first(&|c| c == b'c' || c == b'd');
+            assert_eq!(find_byte2(&d, from, to, b'c', b'd'), two);
+            let three = first(&|c| c == b'c' || c == b'd' || c == 0x81);
+            assert_eq!(find_byte3(&d, from, to, b'c', b'd', 0x81), three);
+            assert_eq!(find_non_ascii(&d, from, to), first(&|c| c >= 0x80));
+            let at = match n.len() {
+                0 => Some(0),
+                k => part.windows(k).position(|w| w == n),
+            };
+            let want = at.map_or(to, |i| from + i as u64);
+            assert_eq!(find_seq(&d, from, to, &n), want, "{d:?} {from} {to} {n:?}");
+        }
+        let line = [b"ab\n".repeat(21), b"\n".to_vec()].concat();
+        let want = (0..64).fold(0, |m, i| m | u64::from(line[i] == b'\n') << i);
+        assert_eq!(mask64(&line, 0, b'\n'), want);
     }
 }

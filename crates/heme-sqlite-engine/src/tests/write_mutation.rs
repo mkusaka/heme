@@ -829,6 +829,7 @@ fn mutation_p07_accepted_integral_real_disables_only_its_column_even_when_numeri
 fn mutation_single_row_inserts_in_rowid_order_keep_table_leaves_packed() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -4273,6 +4274,7 @@ fn mutation_mu_edit_remove_certified_and_mu_require_accept_compact_integral_real
 fn make_attempt_saturates_i64_total_changes_and_clamps_u64_counts() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-make-attempt-sat", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -4766,6 +4768,7 @@ fn mutation_update_as_alias_scoping_prepared_paths_subqueries_returning_and_nega
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -5182,6 +5185,7 @@ fn mu_account_avoids_histogram_cloning_across_autocommit_dml_aborts_transactions
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/mt_1787_delta.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -5378,6 +5382,99 @@ fn mu_account_avoids_histogram_cloning_across_autocommit_dml_aborts_transactions
 }
 
 #[test]
+fn multi_table_dml_keeps_single_row_writes_in_delta_and_matches_full_admitted_histograms()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/mt_1787_multitable.db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        for i in 0u64..16 {
+            let _ = db.exec(&format!(
+                "CREATE TABLE m_{i}(id INTEGER PRIMARY KEY, k1 INTEGER, k2 INTEGER, v TEXT)"
+            ))?;
+        }
+        assert_eq!(db.session.facts.committed.len() as u64, 32);
+        // Run 200 autocommit INSERTs + 50 UPDATEs + 50 DELETEs against m_0 while 30 other
+        // class histograms exist; verify exact parity with fresh admission.
+        for i in 1i64..201 {
+            let _ = db.exec_params(
+                "INSERT INTO m_0(k1, k2, v) VALUES(?1, ?2, ?3)",
+                &[
+                    OwnedVal::Int(i % 17),
+                    OwnedVal::Int(i * 3),
+                    OwnedVal::Text(vec![112, 97, 121]),
+                ],
+            )?;
+        }
+        for i in 1i64..51 {
+            let _ = db.exec_params(
+                "UPDATE m_0 SET k1 = ?1, k2 = ?2 WHERE id = ?3",
+                &[
+                    OwnedVal::Int((i + 5) % 17),
+                    OwnedVal::Int(i * 5),
+                    OwnedVal::Int(i),
+                ],
+            )?;
+        }
+        for i in 1i64..51 {
+            let _ = db.exec_params("DELETE FROM m_0 WHERE id = ?1", &[OwnedVal::Int(i)])?;
+        }
+        // Inside an explicit BEGIN, a single INSERT/UPDATE/DELETE against m_0 stays .Delta (never clones 32 histograms!).
+        let _ = db.exec("BEGIN")?;
+        let _ = db.exec_params(
+            "INSERT INTO m_0(k1, k2, v) VALUES(?1, ?2, ?3)",
+            &[
+                OwnedVal::Int(1000),
+                OwnedVal::Int(2000),
+                OwnedVal::Text(vec![120]),
+            ],
+        )?;
+        assert!(matches!(db.session.facts.current, ClassWork::Delta(_)));
+        let _ = db.exec("ROLLBACK")?;
+        let _ = db.exec("BEGIN")?;
+        let _ = db.exec_params(
+            "UPDATE m_0 SET k1 = ?1, k2 = ?2 WHERE id = ?3",
+            &[OwnedVal::Int(1001), OwnedVal::Int(2001), OwnedVal::Int(60)],
+        )?;
+        assert!(matches!(db.session.facts.current, ClassWork::Delta(_)));
+        let _ = db.exec("ROLLBACK")?;
+        let _ = db.exec("BEGIN")?;
+        let _ = db.exec_params("DELETE FROM m_0 WHERE id = ?1", &[OwnedVal::Int(60)])?;
+        assert!(matches!(db.session.facts.current, ClassWork::Delta(_)));
+        let _ = db.exec("ROLLBACK")?;
+        // Verify bit-for-bit parity across all 32 committed class histograms and all CLASS_BUCKETS buckets.
+        let p = test_pager("/mt_1787_multitable.db", 8)?;
+        let mut p_scope = Scoped::new(p, Pager::close);
+        let p = &mut *p_scope;
+        let mut fresh = empty_evidence();
+        let _ = admit_writer(p, &mut fresh)?;
+        assert_eq!(
+            db.session.facts.committed.len() as u64,
+            fresh.committed.len() as u64
+        );
+        for ci in 0u64..fresh.committed.len() as u64 {
+            let a = &db.session.facts.committed[ci as usize];
+            let b = &fresh.committed[ci as usize];
+            assert!(a.table == b.table && a.column.raw == b.column.raw);
+            match (&a.state, &b.state) {
+                (ClassCounts::Ready(ca), ClassCounts::Ready(cb)) => {
+                    assert!(ca.len() as u64 == CLASS_BUCKETS && cb.len() as u64 == CLASS_BUCKETS);
+                    for slot in 0u64..CLASS_BUCKETS {
+                        assert_eq!(ca[slot as usize], cb[slot as usize]);
+                    }
+                }
+                _ => {
+                    assert!(false);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
 fn expression_defaults_issue_1824_open_rw_reopen_and_unrelated_table_writes() -> TestResult {
     let tmp = TempDir::with_prefix("mt-1824")?;
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -5490,6 +5587,7 @@ fn expression_defaults_evaluate_per_row_with_affinity_strict_upsert_replace_trig
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-expr-dflt-all", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -5735,6 +5833,7 @@ fn multi_column_expression_defaults_enforce_max_buffered_record_across_insert_re
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-expr-dflt-budget", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -5915,6 +6014,7 @@ fn delete_and_update_seek_on_constant_computed_keys_and_keep_volatile_or_non_con
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/computed_key.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -6117,6 +6217,7 @@ fn mutation_main_qualified_alias_and_table_refs_match_sqlite_across_dml_and_retu
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/mut_main_alias.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -6326,6 +6427,7 @@ fn mutation_main_qualified_alias_and_table_refs_match_sqlite_across_dml_and_retu
 fn rollback_keeps_committed_index_coverage_and_drops_uncommitted_coverage() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/rb_cov.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

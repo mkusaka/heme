@@ -76,6 +76,7 @@ fn admit_traverses_the_schema_table_and_secondary_overflow_tails_without_warming
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/basic", &test_bytes(&FIXTURE_BASIC))?;
         let p = test_pager("/basic", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -101,6 +102,7 @@ fn admit_rejects_a_repeated_incoming_overflow_edge_and_a_nonzero_last_link_even_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Page 8 belongs to the index, page 4 to the primary. Redirecting
         // 8 -> 4 splices in a same-length tail, so length checks alone pass.
         for &n in [8u64, 11].iter() {
@@ -136,6 +138,7 @@ fn admit_treats_freelist_entries_as_ownership_edges_and_refuses_an_unclaimed_or_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut b = numbered_pages(3)?;
         store_u32_le(&mut b, 32, 0x02000000);
         store_u32_le(&mut b, 36, 0x02000000);
@@ -183,6 +186,7 @@ fn admit_compiles_clustered_and_secondary_slots_counts_integer_collisions_and_di
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &kind in [ClusterCase::Integers, ClusterCase::SerialSeven].iter() {
             fs::write("/cluster", &cluster_seed(kind))?;
             let p = test_pager("/cluster", 4)?;
@@ -324,6 +328,7 @@ pub fn branch_admission(data: &Vec<u8>) -> Result<(), Error> {
 fn admit_branch_ordering_visits_the_promoted_overflow_record_between_its_children() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         branch_admission(&branch_seed(2)?)?;
         for &at in [3071u64, 3582, 3587, 4099, 1535].iter() {
             let mut b = branch_seed(2)?;
@@ -357,6 +362,7 @@ fn admit_branch_ordering_accepts_an_inclusive_loose_table_fence_but_never_a_cros
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         branch_admission(&branch_seed(3)?)?;
         for &bad in [1u8, 4].iter() {
             let b = branch_seed(bad)?;
@@ -436,6 +442,7 @@ fn admit_counts_promoted_clustered_keys_once_retains_committed_counts_and_reject
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut data = clustered_branches();
         fs::write("/clustered", &data)?;
         let p = test_pager("/clustered", 4)?;
@@ -602,6 +609,7 @@ fn admit_short_records_resolve_default_7_but_do_not_count_an_explicit_null_or_th
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut data = default_rows()?;
         fs::write("/short", &data)?;
         let p = test_pager("/short", 4)?;
@@ -645,6 +653,7 @@ fn admit_matches_read_projection_for_interleaved_indexes_and_distinct_collations
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/ordered", &collated_keys()?)?;
         let p = test_pager("/ordered", 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -703,6 +712,7 @@ fn admit_captures_a_split_integer_and_a_split_serial_header_without_retaining_th
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for which in 0u64..2 {
             let mut b = numbered_pages(3)?;
             let n = if which == 0 { 2u32 } else { 40 };
@@ -845,6 +855,7 @@ fn admit_reads_a_required_nan_real_as_null_in_a_leaf_a_without_rowid_locator_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert!(values_admit(0, b"")?);
         // 1.5 becomes NaN 0x7ff8... with serial 7 unchanged; 2.5 stays a number.
         assert!(!values_admit(1016, b"\x7f")?);
@@ -862,6 +873,7 @@ fn admit_holds_strict_columns_to_their_storage_class_and_lets_a_nullable_real_re
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // INT: text 'a' (serial 15), then the 8-byte integer relabelled REAL 1.5.
         assert!(!values_admit(3582, b"\x0fa")?);
         assert!(!values_admit(3569, b"\x07")?);
@@ -933,6 +945,7 @@ fn admit_decodes_every_integer_width_and_sign_on_the_small_record_path_and_keeps
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let Some(facts) = ints_admit(0, b"")? else {
             assert!(false);
             return Ok(());
@@ -966,6 +979,7 @@ fn packed_table_runs_recheck_each_key_and_serial_count_distinct_values_and_stop_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY,k INT,v TEXT); INSERT INTO t VALUES(20000,300,'aaaaaa'),(20002,301,'bbbbbb'),(20003,300,'cccccc'),(20004,302,'dddddd'),(20005,-5,'eeeee')";
         assert_eq!(&*write_test_script(sql)?, "");
         assert_eq!(
@@ -1007,6 +1021,7 @@ fn packed_table_runs_recheck_each_key_and_serial_count_distinct_values_and_stop_
 fn record_classes_and_preserve_classes_reject_reader_catalogs_and_mismatched_rules() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY,k INT NOT NULL,v TEXT); CREATE TABLE s(id INT PRIMARY KEY,n INT) STRICT; INSERT INTO t VALUES(1,10,'a'); INSERT INTO s VALUES(2,20)";
         assert_eq!(&*write_test_script(sql)?, "");
         let p = test_pager("/db", 4)?;
@@ -1100,6 +1115,7 @@ fn packed_table_runs_cache_alternating_shapes_across_two_integer_plans_and_rowid
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, v INT); INSERT INTO t VALUES(1,0,1,70000),(2,10,300,70000),(127,-5,-129,70000),(128,70000,-70000,70000),(129,NULL,1000000000,70000),(16383,0,1,70000),(16384,10,300,70000),(16385,70000,-70000,70000),(20000,NULL,1000000000,70000),(20001,-5,-129,70000)";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1157,6 +1173,7 @@ fn packed_table_runs_bail_atomically_before_double_counting_plan_0_on_plan_1_tra
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, v INT); INSERT INTO t VALUES(1,10,20,1),(2,10,300,2),(3,300,20,3),(4,300,7,4),(5,20,300,5),(6,20,7,6),(100,4242,'txt',1),(101,4243,1.5,2),(102,4242,7,3)";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1173,6 +1190,7 @@ fn packed_table_runs_bail_atomically_before_double_counting_plan_0_on_plan_1_tra
     }
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, v INT); INSERT INTO t VALUES(1,10,20,1),(2,10,300,2),(3,300,20,3),(4,4242,'txt',4),(5,4243,7,5)";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1189,6 +1207,7 @@ fn packed_table_runs_bail_atomically_before_double_counting_plan_0_on_plan_1_tra
     }
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, v INT); INSERT INTO t VALUES(1,10,20,1),(2,10,300,2),(3,300,20,3),(4,4244,'txt',4)";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1203,6 +1222,7 @@ fn packed_table_runs_bail_atomically_before_double_counting_plan_0_on_plan_1_tra
     }
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, v INT); INSERT INTO t VALUES(1,10,20,1),(2,10,300,2),(3,300,20,3),(4,4242,'txt',4),(5,4244,'txt',5),(6,4244,7,6)";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1308,6 +1328,7 @@ fn packed_table_runs_accept_zero_tracked_integer_plans_with_alternating_text_sha
 {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT, y TEXT); INSERT INTO t VALUES(1,'aaaa','bbbbb'),(2,'ddddd','cccc'),(3,'eeee','fffff'),(4,'bbbbb','aaaa'),(5,'cccc','ddddd'),(6,'fffff','eeee')";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1324,6 +1345,7 @@ fn packed_table_runs_isolate_not_null_corruption_on_alternating_zero_width_integ
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT NOT NULL, v INT); INSERT INTO t VALUES(1,10,1,70000),(2,300,0,70000),(3,10,1,70000),(4,300,0,70000),(5,10,1,70000)";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1353,6 +1375,7 @@ fn packed_table_runs_restore_cached_plan_offsets_when_short_shape_changes_after_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, v INT); INSERT INTO t VALUES(1,10,111,70000),(2,300,222,70000),(3,12,113,70000),(2097152,11,112,70000)";
         assert_eq!(&*write_test_script(sql)?, "");
         let mut p = test_pager("/db", 4)?;
@@ -1378,6 +1401,7 @@ fn packed_table_runs_restore_cached_plan_offsets_when_short_shape_changes_after_
 fn writer_catalog_and_preserve_classes_match_indexed_paths_above_admit_index_min() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut script = Bytes::with_capacity(4096);
         for i in 0u64..20 {
             script.extend_from_slice(format!("CREATE TABLE T_{i}(id INTEGER PRIMARY KEY, u INT UNIQUE, k INT); CREATE INDEX Ix_{i} ON t_{i}(k);").as_bytes());
@@ -1545,6 +1569,7 @@ fn signed_classdelta_records_add_sub_cancels_at_capacity_guards_bounds_and_appli
     // preserve_classes applies signed .Delta directly when carrying histograms across DDL.
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*write_test_script(
                 "CREATE TABLE p(id INTEGER PRIMARY KEY, a INT, b INT); INSERT INTO p VALUES(1, 10, 20), (2, 10, 20)"

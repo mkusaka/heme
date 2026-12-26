@@ -808,8 +808,8 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
     if s.is_empty() || (s[0] != b'+' && s[0] != b'-' && (s[0] < b'0' || s[0] > b'9')) {
         return None;
     }
-    let text = bytes_to_str(s).unwrap_or_default();
-    let Some((num, used)) = dt_parse_number(&text) else {
+    let text = std::str::from_utf8(s).unwrap_or_default();
+    let Some((num, used)) = dt_parse_number(text) else {
         return None;
     };
     if num.is_nan() || num.is_infinite() {
@@ -823,8 +823,8 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
     if rest.is_empty() {
         return None;
     }
-    let unit = bytes_to_str(rest).unwrap_or_default();
-    if dt_eq_ci_str(&unit, "years") || dt_eq_ci_str(&unit, "year") {
+    let unit = std::str::from_utf8(rest).unwrap_or_default();
+    if dt_eq_ci_str(unit, "years") || dt_eq_ci_str(unit, "year") {
         if num.abs() > DT_MOD_YEARS {
             return None;
         }
@@ -833,7 +833,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, nf));
     }
-    if dt_eq_ci_str(&unit, "months") || dt_eq_ci_str(&unit, "month") {
+    if dt_eq_ci_str(unit, "months") || dt_eq_ci_str(unit, "month") {
         if num.abs() > DT_MOD_MONTHS {
             return None;
         }
@@ -842,7 +842,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, nf));
     }
-    if dt_eq_ci_str(&unit, "days") || dt_eq_ci_str(&unit, "day") {
+    if dt_eq_ci_str(unit, "days") || dt_eq_ci_str(unit, "day") {
         if num.abs() > DT_MOD_DAYS {
             return None;
         }
@@ -851,7 +851,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, 0));
     }
-    if dt_eq_ci_str(&unit, "hours") || dt_eq_ci_str(&unit, "hour") {
+    if dt_eq_ci_str(unit, "hours") || dt_eq_ci_str(unit, "hour") {
         if num.abs() > DT_MOD_HOURS {
             return None;
         }
@@ -860,7 +860,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, 0));
     }
-    if dt_eq_ci_str(&unit, "minutes") || dt_eq_ci_str(&unit, "minute") {
+    if dt_eq_ci_str(unit, "minutes") || dt_eq_ci_str(unit, "minute") {
         if num.abs() > DT_MOD_MINUTES {
             return None;
         }
@@ -869,7 +869,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, 0));
     }
-    if dt_eq_ci_str(&unit, "seconds") || dt_eq_ci_str(&unit, "second") {
+    if dt_eq_ci_str(unit, "seconds") || dt_eq_ci_str(unit, "second") {
         if num.abs() > DT_MOD_SECONDS {
             return None;
         }
@@ -1000,7 +1000,7 @@ pub fn dt_is_now_val(v: Val, buf: Buf<'_>) -> bool {
     if matches!(v, Val::Null) || is_num(v) {
         return false;
     }
-    let s = bytes_to_str(until_nul(val_bytes(v, buf))).unwrap_or_default();
+    let s = std::str::from_utf8(until_nul(val_bytes(v, buf))).unwrap_or_default();
     dt_eq_ci_str(s.trim(), "now")
 }
 
@@ -1031,7 +1031,7 @@ pub fn dt_parse_args(
         let mbuf = row.buf(q, tmp);
         let mut mb = Bytes::new();
         let mbytes = until_nul(arg_text(mv, mbuf, &mut mb));
-        let ms = bytes_to_str(mbytes).unwrap_or_default();
+        let ms = std::str::from_utf8(mbytes).unwrap_or_default();
         let mt = ms.trim();
         if row.sql.schema
             && (dt_eq_ci_str(mt, "localtime")
@@ -1062,8 +1062,8 @@ pub fn dt_parse_args(
         return Ok(None);
     };
     for m in mods.iter() {
-        let mstr = bytes_to_str(m).unwrap_or_default();
-        let Some(next) = dt_apply_modifier(st, zone_offset_s, &mstr) else {
+        let mstr = std::str::from_utf8(m).unwrap_or_default();
+        let Some(next) = dt_apply_modifier(st, zone_offset_s, mstr) else {
             return Ok(None);
         };
         st = next;
@@ -1075,26 +1075,24 @@ pub fn dt_parse_args(
 }
 
 pub fn dt_push_uint(out: &mut Bytes, v: i64, width: u64) {
-    let mut digits = String::new();
     if v < 0 {
-        digits.push('-');
+        out.push(b'-');
     }
-    let mag: i64 = if v < 0 { 0 - v } else { v };
-    let mut raw = String::new();
-    raw.push_str(&(mag as u64).to_string());
-    if !digits.is_empty() {
-        out.extend_from_slice(digits.as_bytes());
-        if (raw.len() as u64) < width {
-            for _ in raw.len() as u64..width {
-                out.push(b'0');
-            }
-        }
-    } else if (raw.len() as u64) < width {
-        for _ in raw.len() as u64..width {
-            out.push(b'0');
+    let mut buf = [0u8; 20];
+    let mut at = buf.len();
+    let mut mag = v.unsigned_abs();
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (mag % 10) as u8;
+        mag /= 10;
+        if mag == 0 {
+            break;
         }
     }
-    out.extend_from_slice(raw.as_bytes());
+    for _ in (buf.len() - at) as u64..width {
+        out.push(b'0');
+    }
+    out.extend_from_slice(&buf[at..]);
 }
 
 pub fn dt_push_year(out: &mut Bytes, y: i64) {
@@ -1296,6 +1294,10 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
     let wd_mon0 = dt_weekday_mon(days);
     let mut i: u64 = 0;
     while i < fmt.len() as u64 {
+        if out.len() as u64 > 2 * MAX_BUFFERED_RECORD {
+            // More than `computed` takes in any case. Only the rest of the format matters now.
+            out.truncate(MAX_BUFFERED_RECORD as usize + 1);
+        }
         let c = fmt[i as usize];
         if c != b'%' {
             out.push(c);

@@ -49,6 +49,7 @@ pub fn fi_plan(db: &mut Database, sql: &str) -> Result<bool, Error> {
 fn fast_insert_appends_across_splits_and_agrees_with_reads_commit_and_reopen() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -130,6 +131,7 @@ fn fast_insert_appends_across_splits_and_agrees_with_reads_commit_and_reopen() -
     }
     {
         let _fs = MemRoot::new();
+
         fi_fill("/db")?;
         // A writer reopening the file proves the whole tree before use.
         let again = Database::open_writer("/db", "")?;
@@ -149,6 +151,7 @@ fn fast_insert_appends_across_splits_and_agrees_with_reads_commit_and_reopen() -
 fn ascending_secondary_keys_fill_old_leaves_and_keep_promoted_records_searchable() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_rw("/asc")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -224,6 +227,7 @@ pub fn fi_fill_rows(db: &mut Database) -> Result<(), Error> {
 fn fast_insert_assigns_rowids_defaults_and_affinity_like_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -308,6 +312,7 @@ fn fast_insert_assigns_rowids_defaults_and_affinity_like_ordinary_dml() -> TestR
 fn fast_insert_respects_savepoints_rollback_to_and_rollback() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -463,6 +468,7 @@ fn fast_insert_respects_savepoints_rollback_to_and_rollback() -> TestResult {
 fn fast_insert_interleaves_with_reads_update_delete_ddl_and_another_table() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -581,6 +587,7 @@ fn fast_insert_interleaves_with_reads_update_delete_ddl_and_another_table() -> T
 fn fast_insert_falls_back_to_ordinary_dml_with_exact_errors_and_counters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -672,6 +679,7 @@ fn fast_insert_falls_back_to_ordinary_dml_with_exact_errors_and_counters() -> Te
 fn fast_insert_plans_only_plain_shapes_and_leaves_the_rest_to_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -833,6 +841,7 @@ pub fn fi_wal_seed(path: &str) -> Result<(), Error> {
 fn fast_insert_on_wal_writers_sees_the_other_connection_s_commits() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fi_wal_seed("/db")?;
         let a = Database::open_writer("/db", "/")?;
         let mut a_scope = Scoped::new(a, Database::close);
@@ -956,6 +965,7 @@ fn fast_insert_stays_off_while_the_database_file_is_absent_and_a_racing_creator_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fresh", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -993,6 +1003,7 @@ fn fast_insert_measures_operands_before_copying_and_leaves_outsized_rows_to_ordi
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1078,6 +1089,76 @@ fn fast_insert_measures_operands_before_copying_and_leaves_outsized_rows_to_ordi
     }
 }
 
+#[test]
+fn fast_insert_keeps_the_original_error_and_resets_changes_when_a_spill_poisons_the_pager()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ = db.exec(
+                "CREATE TABLE s(id INTEGER PRIMARY KEY, t TEXT); PRAGMA cache_size = 10; BEGIN",
+            )?;
+            let mut st = db.prepare("INSERT INTO s VALUES(?1, ?2)")?;
+            let run = 'try_15: {
+                let text = vec![97u8; 900];
+                match st.bind(2, &OwnedVal::Text(text.clone())) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_15 Err(e),
+                };
+                match fi_rows_text(&mut st, db, 1, 20) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_15 Err(e),
+                };
+                assert!(matches!(db.session.insert.mark, Some(_)));
+                // Every write is now a private-page spill inside a fast row.
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 1,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let mut failed: Option<Error> = None;
+                let mut k = 21i64;
+                while k < 3000 && matches!(failed, None) {
+                    match st.bind(1, &OwnedVal::Int(k)) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_15 Err(e),
+                    };
+                    let r = st.step(db);
+                    let _ = st.reset(db);
+                    if let Err(e) = r {
+                        failed = Some(e);
+                    }
+                    k += 1;
+                }
+                assert!(matches!(failed, Some(Error::Io)));
+                assert!(matches!(db.session.pager.phase, Phase::Poisoned));
+                assert!(db.changes() == 0 && fi_scratch_clear(db));
+                Ok(())
+            };
+            let _ = checked_finish(st, db);
+            if let Err(e) = run {
+                return Err(e.into());
+            };
+            Ok(())
+        }
+    }
+}
+
 pub fn fi_rows_text(
     st: &mut Statement,
     db: &mut Database,
@@ -1096,10 +1177,153 @@ pub fn fi_rows_text(
     Ok(())
 }
 
+/// A SimDisk whose fault counts reads: eio_at=k fails the k-th ReadAt after
+/// the request once, as a transient media error does. Writes never fail.
+#[derive(Debug)]
+pub struct ReadFaults {
+    pub sim: SimFs,
+    pub left: u64,
+}
+
+pub fn fi_read_run(s: &mut ReadFaults, op: &SimOp) -> Result<SimOut, IoError> {
+    if matches!(op, SimOp::ReadAt { .. }) && s.left != 0 {
+        s.left -= 1;
+        if s.left == 0 {
+            return Err(io_error(IoKind::Other(libc::EIO), ""));
+        }
+    }
+    sim_fs_run(&mut s.sim, op)
+}
+
+pub struct ReadFaultDisk {
+    st: Rc<RefCell<ReadFaults>>,
+}
+impl ReadFaultDisk {
+    pub fn provide() -> Rc<Self> {
+        let st = Rc::new(RefCell::new(ReadFaults {
+            sim: sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            }),
+            left: 0,
+        }));
+        Rc::new(Self { st })
+    }
+}
+impl Disk for ReadFaultDisk {
+    fn run(&self, op: &SimOp) -> Result<SimOut, IoError> {
+        let mut got: Result<SimOut, IoError> = Err(io_error(IoKind::Invalid, ""));
+        (|m: &mut ReadFaults| -> () {
+            got = fi_read_run(m, op);
+        })(&mut *self.st.borrow_mut());
+        match got {
+            Ok(v) => Ok(v),
+            Err(e) => Err(e),
+        }
+    }
+    fn crash(&self, seed: u64) {
+        (|m: &mut ReadFaults| sim_fs_crash(&mut m.sim, seed))(&mut *self.st.borrow_mut());
+    }
+    fn crash_from(&self, t: &mut Tape) {
+        (|m: &mut ReadFaults| sim_fs_crash_from(&mut m.sim, t))(&mut *self.st.borrow_mut());
+    }
+    fn faults(&self, f: SimFsFaults) {
+        (|m: &mut ReadFaults| -> () {
+            m.left = f.eio_at;
+        })(&mut *self.st.borrow_mut());
+    }
+    fn faults_from(&self, t: &mut Tape, max_eio_op: u64, max_space: u64) {
+        let f = sim_fs_faults_from(t, max_eio_op, max_space);
+        (|m: &mut ReadFaults| -> () {
+            m.left = f.eio_at;
+        })(&mut *self.st.borrow_mut());
+    }
+}
+
+#[test]
+fn fast_insert_reports_a_transient_read_error_in_its_descent_and_leaves_the_transaction_live()
+-> TestResult {
+    {
+        let _layer_0 = provide(&DISK, ReadFaultDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            fi_fill_rows(db)?;
+            let _ = db.exec("CREATE TABLE z(id INTEGER PRIMARY KEY, v INT, k INT); INSERT INTO z SELECT id, val, kind FROM w")?;
+            let _ = db.exec("PRAGMA cache_size = 10; BEGIN; UPDATE z SET v = 0 WHERE id = 1")?;
+            assert!(matches!(db.session.pager.lease.guard, Guard::Private));
+            let mut st = db.prepare("INSERT INTO w VALUES(?1, ?2, ?3)")?;
+            let run = 'try_16: {
+                assert!(matches!(st.plan.fast, Some(_)));
+                // Point reads across z evict the committed right edge of w.
+                for k in 1u64..30 {
+                    let _ = match connection_int(
+                        db,
+                        &format!("SELECT v FROM z WHERE id = {}", k * 100),
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_16 Err(e),
+                    };
+                }
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 1,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let total = db.total_changes();
+                assert!(matches!(
+                    fi_row(&mut st, db, &OwnedVal::Int(3001), 1),
+                    Err(Error::Io)
+                ));
+                assert!(!matches!(db.session.pager.phase, Phase::Poisoned));
+                assert!(db.changes() == 0 && db.total_changes() == total && fi_scratch_clear(db));
+                assert!(
+                    (match fi_row(&mut st, db, &OwnedVal::Int(3001), 1) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_16 Err(e),
+                    }) == StepResult::Done
+                );
+                assert!(
+                    matches!(db.session.insert.mark, Some(_)) && db.total_changes() == total + 1
+                );
+                Ok(())
+            };
+            checked_finish(st, db)?;
+            if let Err(e) = run {
+                return Err(e.into());
+            }
+            let _ = db.exec("COMMIT")?;
+            assert_eq!(connection_int(db, "SELECT count(*) FROM w")?, 3001);
+            Ok(())
+        }
+    }
+}
+
 #[test]
 fn fast_insert_leaves_an_idlelocked_index_lease_to_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut seed = Database::open_writer("/db", "")?;
         let made = seed.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, v INT)");
         Database::close(seed);
@@ -1143,6 +1367,7 @@ fn fast_insert_keeps_8_byte_lazy_header_mark_across_wal_autocommits_and_invalida
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fi_wal_seed("/db")?;
         let a = Database::open_writer("/db", "/")?;
         let mut a_scope = Scoped::new(a, Database::close);

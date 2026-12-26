@@ -186,6 +186,7 @@ fn ownedval_extractors_return_typed_options_and_reject_mismatched_variants_or_ba
 fn rowset_len_is_empty_get_and_cell_compose_with_ownedval_extractors() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = erg_open_mem()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -228,6 +229,7 @@ fn database_exec_params_executes_parameterized_dml_safely_and_returns_affected_r
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = erg_open_mem()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -397,6 +399,7 @@ fn ownedval_text_blob_and_bool_construct_expected_variants_and_round_trip_utf_8(
     // Round-trip through SQLite using returning_params.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -427,10 +430,121 @@ fn ownedval_text_blob_and_bool_construct_expected_variants_and_round_trip_utf_8(
 }
 
 #[test]
+fn database_open_rw_creates_missing_parent_directories_handles_invalid_paths_and_spills_past_64_kib()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        // Missing nested parent directory is created; database file remains lazy until commit.
+        assert!(!fs::exists("/nested/sub")?);
+        {
+            let db = Database::open_rw("/nested/sub/app.db")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            assert!(fs::exists("/nested/sub")?);
+            assert!(!fs::exists("/nested/sub/app.db")?);
+            let _ = db.exec("CREATE TABLE blobs(id INTEGER PRIMARY KEY, body TEXT)")?;
+            assert!(fs::exists("/nested/sub/app.db")?);
+            // Spill the RETURNING result past the 64 KiB inline spool budget (20 * 5 KiB = 100 KiB)
+            // using the auto-created parent directory as scratch.
+            let mut chunk = Bytes::with_capacity(5120);
+            for _ in 0..5120u64 {
+                chunk.push(b'x');
+            }
+            let payload = bytes_to_str(&chunk)?;
+            for i in 1..21i64 {
+                let _ = db.exec_params(
+                    "INSERT INTO blobs(id, body) VALUES(?, ?)",
+                    &[OwnedVal::Int(i), OwnedVal::text(&payload)],
+                )?;
+            }
+            let rs = db.returning_params(
+                "UPDATE blobs SET id = id WHERE id >= ? RETURNING id, body",
+                &[OwnedVal::Int(1)],
+            )?;
+            assert_eq!(rs.len(), 20);
+            assert!(rs.outcome.rows == 20 && rs.outcome.changes == 20);
+            assert!(matches!(rs.cell(19, 0), Some(v) if v.as_i64() == Some(20)));
+            assert!(matches!(rs.cell(19, 1), Some(v) if v.as_str() == Some(payload)));
+        }
+        // Reopen existing DB when parent directory already exists (fast path).
+        let db2 = Database::open_rw("/nested/sub/app.db")?;
+        let mut db2_scope = Scoped::new(db2, Database::close);
+        let db2 = &mut *db2_scope;
+        assert_eq!(erg_count(db2, "SELECT count(*) FROM blobs")?, 20);
+        // Invalid paths fail Io without creating directories.
+        assert!(erg_open_rw_err("") == Some(Error::Io));
+        assert!(erg_open_rw_err("/bad\x00/app.db") == Some(Error::Io));
+        assert!(erg_open_rw_err("/trail/sub/") == Some(Error::Io));
+        assert!(!fs::exists("/trail")?);
+        // Dot-leaf and root paths fail Io without creating parent directories.
+        assert!(erg_open_rw_err("/newdir/.") == Some(Error::Io));
+        assert!(erg_open_rw_err("/newdir/..") == Some(Error::Io));
+        assert!(!fs::exists("/newdir")?);
+        assert!(erg_open_rw_err(".") == Some(Error::Io));
+        assert!(erg_open_rw_err("..") == Some(Error::Io));
+        assert!(erg_open_rw_err("/") == Some(Error::Io));
+        // Bare and "./"-prefixed relative filenames open cleanly.
+        {
+            let bare = Database::open_rw("foo.db")?;
+            let mut bare_scope = Scoped::new(bare, Database::close);
+            let bare = &mut *bare_scope;
+            let _ = bare.exec("CREATE TABLE r(x INT); INSERT INTO r VALUES(1)")?;
+            assert_eq!(erg_count(bare, "SELECT count(*) FROM r")?, 1);
+        }
+        {
+            let dot = Database::open_rw("./bar.db")?;
+            let mut dot_scope = Scoped::new(dot, Database::close);
+            let dot = &mut *dot_scope;
+            let _ = dot.exec("CREATE TABLE r(x INT); INSERT INTO r VALUES(2)")?;
+            assert_eq!(erg_count(dot, "SELECT count(*) FROM r")?, 1);
+        }
+        // Regular file in place of parent directory fails Io.
+        fs::write("/blocker", b"not-a-dir")?;
+        assert!(erg_open_rw_err("/blocker/app.db") == Some(Error::Io));
+        assert!(erg_open_rw_err("/blocker/deep/app.db") == Some(Error::Io));
+    }
+    // Symlink-to-directory parent succeeds; symlink-to-file, dangling, and loop fail Io.
+    if target_os() as u8 != 2 {
+        {
+            let tmp = TempDir::with_prefix("erg-open-sym")?;
+            let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+            let tmp = &mut *tmp_scope;
+            let root = tmp.path();
+            let real_dir = format!("{root}/real_dir");
+            let real_file = format!("{root}/real_file");
+            fs::make_dir_all(&real_dir)?;
+            fs::write(&real_file, b"file")?;
+            let dir_link = format!("{root}/dir_link");
+            let file_link = format!("{root}/file_link");
+            let dead_link = format!("{root}/dead_link");
+            let loop_link = format!("{root}/loop_link");
+            fs::symlink(&real_dir, &dir_link)?;
+            fs::symlink(&real_file, &file_link)?;
+            fs::symlink(&format!("{root}/missing_target"), &dead_link)?;
+            fs::symlink(&loop_link, &loop_link)?;
+            {
+                let db = Database::open_rw(&format!("{dir_link}/app.db"))?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec("CREATE TABLE s(x INT); INSERT INTO s VALUES(9)")?;
+                assert_eq!(erg_count(db, "SELECT x FROM s")?, 9);
+            }
+            assert!(fs::exists(&format!("{real_dir}/app.db"))?);
+            assert!(erg_open_rw_err(&format!("{file_link}/app.db")) == Some(Error::Io));
+            assert!(erg_open_rw_err(&format!("{dead_link}/app.db")) == Some(Error::Io));
+            assert!(erg_open_rw_err(&format!("{loop_link}/app.db")) == Some(Error::Io));
+        }
+    };
+    Ok(())
+}
+
+#[test]
 fn database_returning_params_collects_insert_update_delete_returning_empty_sets_and_rolls_back_on_failure()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -539,6 +653,7 @@ fn database_returning_executes_parameterless_returning_statements_and_validates_
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -588,6 +703,7 @@ fn database_returning_executes_parameterless_returning_statements_and_validates_
 fn database_returning_params_rolls_back_active_drain_on_mid_drain_resourcelimit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -651,6 +767,7 @@ fn database_returning_params_describes_columns_after_step_rebind_and_preserves_m
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -719,6 +836,7 @@ fn database_last_constraint_kind_classifies_constraints_and_clears_staleness() -
     assert!(constraint_kind_of_ext(EXT_BUSY_SNAPSHOT) == None);
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1056,6 +1174,7 @@ fn database_last_constraint_kind_classifies_constraints_and_clears_staleness() -
 fn direct_read_stops_frame_when_start_frame_fails() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db-direct-read-stop", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

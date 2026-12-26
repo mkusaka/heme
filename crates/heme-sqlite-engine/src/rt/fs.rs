@@ -39,6 +39,33 @@ pub struct Stat {
 }
 
 impl Stat {
+    #[cfg(test)]
+    pub fn new(kind: FileKind, len: u64, nlink: u64, mode: u32, id: Option<FileId>) -> Self {
+        Self {
+            kind,
+            len,
+            nlink,
+            mode,
+            id,
+        }
+    }
+    #[cfg(test)]
+    pub fn with_nlink(self, nlink: u64) -> Self {
+        Self { nlink, ..self }
+    }
+    /// Zero names no inode.
+    #[cfg(test)]
+    pub fn with_inode(self, ino: u64) -> Self {
+        let id = self.id.filter(|_| ino != 0).map(|id| FileId { ino, ..id });
+        Self { id, ..self }
+    }
+    #[cfg(test)]
+    pub fn with_dev(self, dev: u64) -> Self {
+        Self {
+            id: self.id.map(|id| FileId { dev, ..id }),
+            ..self
+        }
+    }
     #[inline]
     pub fn file_id(&self) -> Option<FileId> {
         self.id
@@ -105,6 +132,23 @@ pub enum SyncMode {
     Stable,
 }
 
+/// In tests, hand the call to the provided file system, if there is one.
+macro_rules! layered {
+    ($call:ident($($arg:expr),*)) => {
+        #[cfg(test)]
+        if let Some(layer) = super::layers::fs_layer() {
+            return layer.$call($($arg),*);
+        }
+    };
+}
+
+/// Whether descriptors belong to the kernel rather than a test's file system.
+#[cfg(test)]
+pub fn native() -> bool {
+    layered!(native());
+    true
+}
+
 fn io_kind(code: i32) -> IoKind {
     match code {
         libc::ENOENT => IoKind::NotFound,
@@ -162,10 +206,12 @@ fn c_path(path: &str) -> Result<CString, IoError> {
 }
 
 pub fn open(path: &str, how: OpenHow) -> Result<Fd, IoError> {
+    layered!(open(path, how));
     open_mode_os(path, how, 0o644)
 }
 
 pub fn open_mode_os(path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+    layered!(open_mode_os(path, how, mode));
     let name = c_path(path)?;
     let flags = match how {
         OpenHow::Read => libc::O_RDONLY,
@@ -183,6 +229,7 @@ pub fn open_mode_os(path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> 
 }
 
 pub fn close(fd: Fd) -> Result<(), IoError> {
+    layered!(close(fd));
     // SAFETY: closing a descriptor number reads no memory of ours.
     if unsafe { libc::close(fd.0) } != 0 {
         let code = errno();
@@ -225,6 +272,7 @@ fn stat_of(st: &libc::stat) -> Stat {
 
 /// `lstat`: a symlink answers for itself.
 pub fn stat(path: &str) -> Result<Stat, IoError> {
+    layered!(stat(path));
     let name = c_path(path)?;
     let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
     retry(path, || {
@@ -237,6 +285,7 @@ pub fn stat(path: &str) -> Result<Stat, IoError> {
 
 /// `stat`: a symlink answers for its target.
 pub fn stat_follow(path: &str) -> Result<Stat, IoError> {
+    layered!(stat_follow_os(path));
     let name = c_path(path)?;
     let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
     retry(path, || {
@@ -249,10 +298,15 @@ pub fn stat_follow(path: &str) -> Result<Stat, IoError> {
 
 /// Write all of `src` to standard output.
 pub fn write_out(src: &[u8]) -> Result<(), IoError> {
+    #[cfg(test)]
+    if let Some(out) = super::layers::active(&super::testing::STDIO) {
+        return out.write_out(src);
+    }
     write_all(Fd(libc::STDOUT_FILENO), src)
 }
 
 pub fn stat_fd(fd: Fd) -> Result<Stat, IoError> {
+    layered!(stat_fd(fd));
     let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
     retry("", || {
         // SAFETY: `st` has room for one `stat`.
@@ -264,6 +318,7 @@ pub fn stat_fd(fd: Fd) -> Result<Stat, IoError> {
 
 /// Append up to `n` bytes from offset `at` to `dst`; zero means end of file.
 pub fn read_at(fd: Fd, at: u64, n: u64, dst: &mut Bytes) -> Result<u64, IoError> {
+    layered!(read_at(fd, at, n, dst));
     if at > MAX_FILE_LEN || n > MAX_FILE_LEN - at {
         return Err(io_of(libc::EINVAL, ""));
     }
@@ -281,6 +336,7 @@ pub fn read_at(fd: Fd, at: u64, n: u64, dst: &mut Bytes) -> Result<u64, IoError>
 
 /// Write all of `src` at offset `at` and answer its length.
 pub fn write_at(fd: Fd, at: u64, src: &[u8]) -> Result<u64, IoError> {
+    layered!(write_at(fd, at, src));
     if at > MAX_FILE_LEN || src.len() as u64 > MAX_FILE_LEN - at {
         return Err(io_of(libc::EINVAL, ""));
     }
@@ -303,6 +359,7 @@ pub fn write_at(fd: Fd, at: u64, src: &[u8]) -> Result<u64, IoError> {
 
 /// Write all of `src` at the descriptor's own position.
 pub fn write_all(fd: Fd, src: &[u8]) -> Result<(), IoError> {
+    layered!(write_all(fd, src));
     let mut rest = src;
     while !rest.is_empty() {
         let want = rest.len().min(MAX_TRANSFER);
@@ -319,6 +376,7 @@ pub fn write_all(fd: Fd, src: &[u8]) -> Result<(), IoError> {
 }
 
 pub fn truncate(fd: Fd, len: u64) -> Result<(), IoError> {
+    layered!(truncate(fd, len));
     if len > MAX_FILE_LEN {
         return Err(io_of(libc::EINVAL, ""));
     }
@@ -346,6 +404,7 @@ fn fcntl_or_fsync(fd: Fd, cmd: i32) -> Result<(), IoError> {
 }
 
 pub fn sync(fd: Fd, how: SyncMode) -> Result<(), IoError> {
+    layered!(sync(fd, how));
     #[cfg(target_os = "macos")]
     {
         fcntl_or_fsync(
@@ -371,6 +430,7 @@ pub fn sync(fd: Fd, how: SyncMode) -> Result<(), IoError> {
 
 /// Flush a directory's entries. A file system that cannot counts as done.
 pub fn sync_dir_os(dir: &str) -> Result<(), IoError> {
+    layered!(sync_dir_os(dir));
     let at = if dir.is_empty() { "." } else { dir };
     let name = c_path(at)?;
     let fd = retry(at, || {
@@ -394,6 +454,7 @@ pub fn sync_dir_os(dir: &str) -> Result<(), IoError> {
 
 /// Take, test or drop a byte-range lock without waiting. Contention is `WouldBlock`.
 pub fn lock(fd: Fd, how: FlockMode) -> Result<(), IoError> {
+    layered!(lock(fd, how));
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         // `fcntl.h` on macOS 10.12 and later; the libc crate does not name them all.
@@ -455,6 +516,7 @@ pub fn lock(fd: Fd, how: FlockMode) -> Result<(), IoError> {
 }
 
 pub fn remove(path: &str) -> Result<(), IoError> {
+    layered!(remove(path));
     let name = c_path(path)?;
     // SAFETY: `name` is a live NUL-terminated string.
     retry(path, || i64::from(unsafe { libc::unlink(name.as_ptr()) }))?;
@@ -462,6 +524,7 @@ pub fn remove(path: &str) -> Result<(), IoError> {
 }
 
 pub fn rename(from: &str, to: &str) -> Result<(), IoError> {
+    layered!(rename(from, to));
     let (a, b) = (c_path(from)?, c_path(to)?);
     retry(from, || {
         // SAFETY: both names are live NUL-terminated strings.
@@ -471,6 +534,7 @@ pub fn rename(from: &str, to: &str) -> Result<(), IoError> {
 }
 
 pub fn exists(path: &str) -> Result<bool, IoError> {
+    layered!(exists(path));
     match stat(path) {
         Ok(_) => Ok(true),
         Err(e) if e.kind == IoKind::NotFound || e.kind == IoKind::NotDir => Ok(false),
@@ -480,6 +544,7 @@ pub fn exists(path: &str) -> Result<bool, IoError> {
 
 /// The whole file.
 pub fn read(path: &str) -> Result<Vec<u8>, IoError> {
+    layered!(read(path));
     let fd = open(path, OpenHow::Read)?;
     let mut out = Vec::new();
     let got = loop {
@@ -495,6 +560,7 @@ pub fn read(path: &str) -> Result<Vec<u8>, IoError> {
 
 /// Create or replace the whole file.
 pub fn write(path: &str, bytes: &[u8]) -> Result<(), IoError> {
+    layered!(write(path, bytes));
     // Blood's in-memory file system gives the name a new file here.
     #[cfg(test)]
     if super::testing::in_memory() && stat(path).is_ok_and(|st| st.kind == FileKind::File) {
@@ -508,6 +574,7 @@ pub fn write(path: &str, bytes: &[u8]) -> Result<(), IoError> {
 
 /// This process and a number unlikely to repeat, for temporary names.
 pub fn temp_seed(leaf: &str) -> (i32, u64) {
+    layered!(temp_seed(leaf));
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let pid = std::process::id() as i32;
     let clock = std::time::SystemTime::now()
@@ -543,6 +610,7 @@ pub fn parent(path: &str) -> Option<&str> {
 
 /// Create `path` and every missing parent.
 pub fn make_dir_all(path: &str) -> Result<(), IoError> {
+    layered!(make_dir_all(path));
     #[cfg(test)]
     let path = &super::testing::real_path(path);
     std::fs::create_dir_all(path).map_err(|e| io_of(e.raw_os_error().unwrap_or(libc::EIO), path))
@@ -550,6 +618,7 @@ pub fn make_dir_all(path: &str) -> Result<(), IoError> {
 
 /// A second name for the file at `from`.
 pub fn link_os(from: &str, to: &str) -> Result<(), IoError> {
+    layered!(link_os(from, to));
     let (a, b) = (c_path(from)?, c_path(to)?);
     retry(from, || {
         // SAFETY: both names are live NUL-terminated strings.
@@ -571,4 +640,30 @@ pub fn symlink(target: &str, at: &str) -> Result<(), IoError> {
         i64::from(unsafe { libc::symlink(a.as_ptr(), b.as_ptr()) })
     })?;
     Ok(())
+}
+
+/// The names in `dir`, sorted.
+#[cfg(test)]
+pub fn list(dir: &str) -> Result<Vec<DirEntry>, IoError> {
+    layered!(list(dir));
+    let io = |e: std::io::Error| io_of(e.raw_os_error().unwrap_or(libc::EIO), dir);
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(super::testing::real_path(dir)).map_err(io)? {
+        let name = entry.map_err(io)?.file_name();
+        out.push(DirEntry {
+            name: name.to_string_lossy().into_owned(),
+        });
+    }
+    // Blood's in-memory root does not list the directory made for it.
+    if super::testing::in_memory() && dir == "/" {
+        out.retain(|e| e.name != "tmp");
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+#[cfg(test)]
+#[derive(Clone, Debug)]
+pub struct DirEntry {
+    pub name: String,
 }

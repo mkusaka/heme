@@ -160,6 +160,7 @@ pub fn fd_word(n: u64) -> Vec<u8> {
 fn fast_update_and_delete_plan_only_plain_rowid_shapes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -285,6 +286,7 @@ pub fn fd_seed(db: &mut Database, n: i64) -> Result<(), Error> {
 fn fast_update_rewrites_equal_larger_and_smaller_records_with_exact_counters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -518,6 +520,7 @@ pub fn fd_seed_splice_rows(db: &mut Database, specs: &[(i64, u64, i64, u64)]) ->
 fn fast_update_single_int_splice_handles_96_byte_stack_and_97_byte_heap_boundary() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 4 columns (id alias + pre + n + suf) => 5-byte record header.
         // Keeping pre and suf <= 57 bytes ensures 1-byte serial types (2*len + 13 <= 127)
         // so fd_update_row takes the single-SET integer fast path.
@@ -692,6 +695,7 @@ fn fast_update_single_int_splice_handles_96_byte_stack_and_97_byte_heap_boundary
 fn fast_update_arithmetic_matches_sqlite_including_null_and_i64_overflow() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -974,6 +978,7 @@ fn fast_update_arithmetic_matches_sqlite_including_null_and_i64_overflow() -> Te
 fn fast_update_leaves_not_null_strict_and_or_ignore_to_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1097,6 +1102,7 @@ fn fast_delete_drops_local_cells_rebalances_underfull_leaves_and_leaves_overflow
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1256,6 +1262,7 @@ fn fast_delete_drops_local_cells_rebalances_underfull_leaves_and_leaves_overflow
 fn fast_update_and_delete_respect_savepoint_rollback_to_and_rollback() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1458,6 +1465,7 @@ fn fast_update_and_delete_respect_savepoint_rollback_to_and_rollback() -> TestRe
 fn triggers_foreign_keys_and_indexes_send_fast_update_and_delete_to_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1672,15 +1680,408 @@ pub fn fd_image(
     Ok(true)
 }
 
+pub fn fd_churn(id: u32, usable: u64, t: &mut Tape) -> Result<(), Error> {
+    let g = Geometry {
+        size: usable,
+        usable,
+    };
+    let pid = PageId { raw: id };
+    let spec = TreeSpec {
+        id: TreeId { raw: 0 },
+        root: PageId { raw: id },
+        kind: if id == 1 {
+            TreeKind::Schema
+        } else {
+            TreeKind::Rowids(TableId { raw: 0 })
+        },
+        slots: Vec::new(),
+        order: Vec::new(),
+        unique: UniquePrefix::None,
+        partial: None,
+    };
+    let low = page_header_off(id);
+    let mut page = fd_leaf(id, usable);
+    let mut img = Bytes::new();
+    let mut out = encoded_new();
+    let mut cell = Bytes::new();
+    let mut payload = Bytes::new();
+    let mut check = layout_new();
+    let mut rowid = 0i64;
+    let mut sketched = 0u64;
+    for step in 0..3000u64 {
+        let n = check_node(&page, pid, g, &spec, &mut check)?;
+        let r1 = t.pick_any();
+        let pick = r1 % 10;
+        let slot = if n.count == 0 {
+            0u32
+        } else {
+            ((r1 >> 8) % n.count as u64) as u32
+        };
+        let r2 = t.pick_any();
+        let size = 1 + r2 % (if r2 % 7 == 0 { 300 } else { 40 });
+        payload.clear();
+        for k in 0..size {
+            payload.push((k * 7 + size) as u8);
+        }
+        rowid += 1;
+        cell_body(
+            NodeKind::TableLeaf,
+            Some(rowid),
+            &payload,
+            None,
+            usable,
+            &mut cell,
+        )?;
+        let edit = if n.count == 0 || pick < 4 {
+            LocalEdit::Insert(if n.count == 0 { 0 } else { slot + 1 })
+        } else if pick < 7 {
+            LocalEdit::Remove(slot)
+        } else {
+            LocalEdit::Swap(slot)
+        };
+        let want = fd_image(&page, low, usable, n, edit, &cell, &mut img)?;
+        let got = plan_node(&page, pid, g, &spec, n, edit, &cell, &mut out)?;
+        if got != want {
+            t.show("step", step);
+            return Err(Error::Corrupt);
+        }
+        if !got {
+            continue;
+        }
+        if !out.ops.is_empty() && (out.bytes.len() as u64) < usable - low {
+            sketched += 1;
+        }
+        run_program(&mut page, low, usable, &out.ops, &out.bytes)?;
+        if cmp_bytes(&(&page)[low as usize..usable as usize], &img) != Ordering::Equal {
+            t.show("step", step);
+            return Err(Error::Corrupt);
+        }
+    }
+    if sketched < 1000 {
+        t.show("sketched", sketched);
+        return Err(Error::Corrupt);
+    };
+    Ok(())
+}
+
+pub fn fd_trial_ok(t: &mut Tape, res: Result<bool, Error>) -> bool {
+    match res {
+        Ok(ok) => ok,
+        Err(err) => {
+            t.show("err", err);
+            false
+        }
+    }
+}
+
+pub fn fd_churn_trial(id: u32, usable: u64, t: &mut Tape) -> bool {
+    let res = match 'try_22: {
+        match fd_churn(id, usable, t) {
+            Ok(v) => v,
+            Err(e) => break 'try_22 Err(e),
+        };
+        Ok(Ok(true))
+    } {
+        Ok(v) => v,
+        Err(e) => Err(e),
+    };
+    fd_trial_ok(t, res)
+}
+
+#[test]
+fn in_place_remove_swap_and_fragmented_insert_match_the_full_image_planner() -> TestResult {
+    for &(id, usable, seed) in [
+        (3u32, 512u64, 0x9e3779b97f4a7c15u64),
+        (1u32, 512u64, 0x2545f4914f6cdd1du64),
+        (7u32, 4096u64, 0x1234567u64),
+        (1u32, 65536u64, 0xdeadbeefu64),
+    ]
+    .iter()
+    {
+        property(
+            &format!("fd_churn_{id}_{usable}"),
+            seed,
+            1,
+            |t: &mut Tape| {
+                t.show("id", id as u64);
+                t.show("usable", usable);
+                fd_churn_trial(id, usable, t)
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Mirror every edit: prepared statements on a (fast when provable) and the
+/// literal script on b (always ordinary DML).
+pub fn fd_mirror(a: &mut Database, b: &mut Database, ops: u64, t: &mut Tape) -> Result<(), Error> {
+    let mut ins = a.prepare("INSERT INTO t VALUES(?1, ?2, ?3, ?4)")?;
+    let mut up = match a.prepare("UPDATE t SET a = a + ?1, b = ?2 WHERE id = ?3") {
+        Ok(st) => st,
+        Err(e) => {
+            checked_finish(ins, a)?;
+            return Err(e);
+        }
+    };
+    let mut del = match a.prepare("DELETE FROM t WHERE id = ?1") {
+        Ok(st) => st,
+        Err(e) => {
+            let _ = checked_finish(ins, a);
+            let _ = checked_finish(up, a);
+            return Err(e);
+        }
+    };
+    let run = 'try_23: {
+        let _ = match a.exec("BEGIN") {
+            Ok(v) => v,
+            Err(e) => break 'try_23 Err(e),
+        };
+        let _ = match b.exec("BEGIN") {
+            Ok(v) => v,
+            Err(e) => break 'try_23 Err(e),
+        };
+        for i in 0..ops {
+            let r1 = t.pick_any();
+            let id = (r1 % 6000 + 1) as i64;
+            let r2 = t.pick_any();
+            let pick = r2 % 10;
+            let len = r2 / 16 % (if r2 % 13 == 0 { 900 } else { 60 });
+            let word = fd_word(len);
+            let text = bytes_to_str(&word).unwrap_or_default();
+            let k = (r2 / 1024 % 100) as i64 - 50;
+            if pick < 4 {
+                match ins.bind(1, &OwnedVal::Int(id)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                match ins.bind(2, &OwnedVal::Int(k)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                match ins.bind(3, &OwnedVal::Text(word.clone())) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                match ins.bind(4, &OwnedVal::Real(k as f64 / 4.0)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                let one = fd_step(&mut ins, a);
+                let two = b.exec(&format!(
+                    "INSERT INTO t VALUES({id}, {k}, '{text}', {k} / 4.0)"
+                ));
+                if one.is_ok() != two.is_ok() {
+                    t.show("i", i);
+                    t.show("id", id);
+                    t.show("kind", pick);
+                    break 'try_23 Err(Error::Corrupt);
+                }
+            } else if pick < 8 {
+                match up.bind(1, &OwnedVal::Int(k)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                match up.bind(2, &OwnedVal::Text(word.clone())) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                match up.bind(3, &OwnedVal::Int(id)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                let _ = match fd_step(&mut up, a) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                let _ = match b.exec(&format!(
+                    "UPDATE t SET a = a + {k}, b = '{text}' WHERE id = {id}"
+                )) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+            } else {
+                match del.bind(1, &OwnedVal::Int(id)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                let _ = match fd_step(&mut del, a) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                let _ = match b.exec(&format!("DELETE FROM t WHERE id = {id}")) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+            }
+            if a.changes() != b.changes()
+                || a.total_changes() != b.total_changes()
+                || a.last_insert_rowid() != b.last_insert_rowid()
+            {
+                t.show("i", i);
+                t.show("id", id);
+                t.show("kind", pick);
+                t.show("changes_a", a.changes());
+                t.show("changes_b", b.changes());
+                t.show("total_a", a.total_changes());
+                t.show("total_b", b.total_changes());
+                break 'try_23 Err(Error::Corrupt);
+            }
+            if i % 3000 == 2999 {
+                let _ = match a.exec("COMMIT; BEGIN") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+                let _ = match b.exec("COMMIT; BEGIN") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_23 Err(e),
+                };
+            }
+        }
+        let _ = match a.exec("COMMIT") {
+            Ok(v) => v,
+            Err(e) => break 'try_23 Err(e),
+        };
+        let _ = match b.exec("COMMIT") {
+            Ok(v) => v,
+            Err(e) => break 'try_23 Err(e),
+        };
+        Ok(())
+    };
+    let f1 = checked_finish(ins, a);
+    let f2 = checked_finish(up, a);
+    let f3 = checked_finish(del, a);
+    if let Err(e) = run {
+        return Err(e);
+    }
+    if let Err(e) = f1 {
+        return Err(e);
+    }
+    if let Err(e) = f2 {
+        return Err(e);
+    }
+    if let Err(e) = f3 {
+        return Err(e);
+    };
+    Ok(())
+}
+
 pub fn fd_digest() -> String {
     "SELECT group_concat(id || ':' || quote(a) || ':' || quote(b) || ':' || quote(c), ',') FROM t"
         .to_string()
+}
+
+pub fn fd_mirror_rollback_run(t: &mut Tape) -> Result<bool, Error> {
+    let a = Database::open_writer("/a", "")?;
+    let mut a_scope = Scoped::new(a, Database::close);
+    let a = &mut *a_scope;
+    let b = Database::open_writer("/b", "")?;
+    let mut b_scope = Scoped::new(b, Database::close);
+    let b = &mut *b_scope;
+    fd_seed(a, 3000)?;
+    fd_seed(b, 3000)?;
+    fd_mirror(a, b, 15000, t)?;
+    if !fd_same(a, b, &fd_digest())? {
+        t.show("phase", "digest");
+        return Ok(false);
+    }
+    let ca = connection_int(a, "SELECT count(*) FROM t")?;
+    let cb = connection_int(b, "SELECT count(*) FROM t")?;
+    if ca != cb {
+        t.show("phase", "count");
+        t.show("a", ca);
+        t.show("b", cb);
+        return Ok(false);
+    }
+    if !(fd_ok(a)? && fd_ok(b)?) {
+        t.show("phase", "integrity");
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+pub fn fd_mirror_rollback_trial(t: &mut Tape) -> bool {
+    {
+        let _fs = MemRoot::new();
+
+        let res = match 'try_24: {
+            Ok(Ok(match fd_mirror_rollback_run(t) {
+                Ok(v) => v,
+                Err(e) => break 'try_24 Err(e),
+            }))
+        } {
+            Ok(v) => v,
+            Err(e) => Err(e),
+        };
+        fd_trial_ok(t, res)
+    }
+}
+
+pub fn fd_mirror_wal_run(t: &mut Tape) -> Result<bool, Error> {
+    fi_wal_seed("/wa")?;
+    fi_wal_seed("/wb")?;
+    let a = Database::open_writer("/wa", "/")?;
+    let mut a_scope = Scoped::new(a, Database::close);
+    let a = &mut *a_scope;
+    let b = Database::open_writer("/wb", "/")?;
+    let mut b_scope = Scoped::new(b, Database::close);
+    let b = &mut *b_scope;
+    let _ = a.exec("DROP TABLE t")?;
+    let _ = b.exec("DROP TABLE t")?;
+    fd_seed(a, 3000)?;
+    fd_seed(b, 3000)?;
+    fd_mirror(a, b, 15000, t)?;
+    if !fd_same(a, b, &fd_digest())? {
+        t.show("phase", "digest");
+        return Ok(false);
+    }
+    if !(fd_ok(a)? && fd_ok(b)?) {
+        t.show("phase", "integrity");
+        return Ok(false);
+    }
+    let again = Database::open_writer("/wa", "/")?;
+    let mut again_scope = Scoped::new(again, Database::close);
+    let again = &mut *again_scope;
+    if !fd_same(a, again, &fd_digest())? {
+        t.show("phase", "reopen");
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+pub fn fd_mirror_wal_trial(t: &mut Tape) -> bool {
+    {
+        let _fs = MemRoot::new();
+
+        let res = match 'try_25: {
+            Ok(Ok(match fd_mirror_wal_run(t) {
+                Ok(v) => v,
+                Err(e) => break 'try_25 Err(e),
+            }))
+        } {
+            Ok(v) => v,
+            Err(e) => Err(e),
+        };
+        fd_trial_ok(t, res)
+    }
+}
+
+#[test]
+fn a_mixed_30k_row_workload_agrees_with_ordinary_dml_in_rollback_and_wal_modes() -> TestResult {
+    // 0 shrink replays: each fixed 30k-row DB mirror run takes seconds, so shrinking would exhaust the 30s test timeout before printing the trace.
+    property("fd_mirror_rollback", 0x51ed27, 1, |t: &mut Tape| {
+        fd_mirror_rollback_trial(t)
+    });
+    property("fd_mirror_wal", 0xfeed5, 1, |t: &mut Tape| {
+        fd_mirror_wal_trial(t)
+    });
+    Ok(())
 }
 
 #[test]
 fn multi_row_autoincrement_inserts_read_sqlite_sequence_once_and_match_sqlite() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1780,10 +2181,161 @@ pub fn fd_need(ok: bool) -> Result<(), Error> {
     Ok(())
 }
 
+pub fn fd_spill_fault(db: &mut Database, sql: &str, two: bool) -> Result<(), Error> {
+    let _ = db.exec("CREATE TABLE s(id INTEGER PRIMARY KEY, t TEXT)")?;
+    let mut ins = db.prepare("INSERT INTO s VALUES(?1, ?2)")?;
+    let seeded = 'try_26: {
+        let _ = match db.exec("BEGIN") {
+            Ok(v) => v,
+            Err(e) => break 'try_26 Err(e),
+        };
+        match ins.bind(2, &OwnedVal::Text(vec![97; 300])) {
+            Ok(v) => v,
+            Err(e) => break 'try_26 Err(e),
+        };
+        match fi_rows_text(&mut ins, db, 1, 8000) {
+            Ok(v) => v,
+            Err(e) => break 'try_26 Err(e),
+        };
+        let _ = match db.exec("COMMIT") {
+            Ok(v) => v,
+            Err(e) => break 'try_26 Err(e),
+        };
+        Ok(())
+    };
+    checked_finish(ins, db)?;
+    if let Err(e) = seeded {
+        return Err(e);
+    }
+    let _ = db.exec("PRAGMA cache_size = 10; BEGIN")?;
+    let mut st = db.prepare(sql)?;
+    let run = 'try_27: {
+        if two {
+            match st.bind(1, &OwnedVal::Text(vec![98; 300])) {
+                Ok(v) => v,
+                Err(e) => break 'try_27 Err(e),
+            };
+        }
+        let slot: u32 = if two { 2 } else { 1 };
+        // A real step takes the deferred write lock the fast path requires.
+        match st.bind(slot, &OwnedVal::Int(2)) {
+            Ok(v) => v,
+            Err(e) => break 'try_27 Err(e),
+        };
+        match fd_need(
+            (match fd_step(&mut st, db) {
+                Ok(v) => v,
+                Err(e) => break 'try_27 Err(e),
+            }) == StepResult::Done,
+        ) {
+            Ok(v) => v,
+            Err(e) => break 'try_27 Err(e),
+        };
+        for k in 0..20i64 {
+            match st.bind(slot, &OwnedVal::Int(k * 16 + 1)) {
+                Ok(v) => v,
+                Err(e) => break 'try_27 Err(e),
+            };
+            match fd_need(match fd_try(&mut st, db) {
+                Ok(v) => v,
+                Err(e) => break 'try_27 Err(e),
+            }) {
+                Ok(v) => v,
+                Err(e) => break 'try_27 Err(e),
+            };
+        }
+        match fd_need(db.changes() == 1) {
+            Ok(v) => v,
+            Err(e) => break 'try_27 Err(e),
+        };
+        {
+            let got = service(&DISK).faults(SimFsFaults {
+                eio_at: 1,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            got
+        };
+        let mut failed: Option<Error> = None;
+        let mut k = 20i64;
+        while k < 500 && matches!(failed, None) {
+            match st.bind(slot, &OwnedVal::Int(k * 16 + 1)) {
+                Ok(v) => v,
+                Err(e) => break 'try_27 Err(e),
+            };
+            match fd_try(&mut st, db) {
+                Ok(fast) => match fd_need(fast && db.changes() == 1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_27 Err(e),
+                },
+                Err(e) => {
+                    failed = Some(e);
+                }
+            }
+            k += 1;
+        }
+        match fd_need(matches!(failed, Some(Error::Io))) {
+            Ok(v) => v,
+            Err(e) => break 'try_27 Err(e),
+        };
+        match fd_need(matches!(db.session.pager.phase, Phase::Poisoned)) {
+            Ok(v) => v,
+            Err(e) => break 'try_27 Err(e),
+        };
+        match fd_need(db.changes() == 0 && fd_scratch_clear(db)) {
+            Ok(v) => v,
+            Err(e) => break 'try_27 Err(e),
+        }
+        Ok(())
+    };
+    let _ = checked_finish(st, db);
+    if let Err(e) = run {
+        return Err(e);
+    };
+    Ok(())
+}
+
+#[test]
+fn fast_update_and_delete_keep_the_spill_error_poison_the_pager_and_report_no_changes() -> TestResult
+{
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            fd_spill_fault(db, "UPDATE s SET t = ?1 WHERE id = ?2", true)?;
+        }
+    }
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            fd_spill_fault(db, "DELETE FROM s WHERE id = ?1", false)?;
+            Ok(())
+        }
+    }
+}
+
 #[test]
 fn ordinary_update_measures_a_repeated_outsized_binding_before_copying_it_twice() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1852,6 +2404,7 @@ fn fast_update_keeps_ordinary_dml_s_literal_arena_limit_on_matched_and_missing_k
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2233,6 +2786,7 @@ pub fn fd_w_check(mode: u64, n: i64, fast: u64) -> Result<(), Error> {
 fn fast_delete_in_order_rebalances_byte_for_byte_like_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fd_w_check(0, 6000, 3000)?;
         Ok(())
     }
@@ -2242,6 +2796,7 @@ fn fast_delete_in_order_rebalances_byte_for_byte_like_ordinary_dml() -> TestResu
 fn fast_delete_scattered_rebalances_byte_for_byte_like_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fd_w_check(1, 6000, 3000)?;
         Ok(())
     }
@@ -2251,6 +2806,7 @@ fn fast_delete_scattered_rebalances_byte_for_byte_like_ordinary_dml() -> TestRes
 fn fast_insert_in_scattered_order_splits_leaves_byte_for_byte_like_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fd_w_check(2, 4000, 4000)?;
         Ok(())
     }
@@ -2260,6 +2816,7 @@ fn fast_insert_in_scattered_order_splits_leaves_byte_for_byte_like_ordinary_dml(
 fn fast_update_of_changing_widths_matches_ordinary_dml_byte_for_byte() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fd_w_check(3, 6000, 3000)?;
         Ok(())
     }
@@ -2270,6 +2827,7 @@ fn fast_update_of_tracked_columns_keeps_class_histograms_and_bytes_like_ordinary
 {
     {
         let _fs = MemRoot::new();
+
         fd_w_check(4, 6000, 3000)?;
         Ok(())
     }
@@ -2334,6 +2892,220 @@ pub fn fd_has(v: &OwnedVal, want: Option<i64>) -> bool {
     }
 }
 
+/// Mixed rows on table: prepared, bound, stepped and reset on a (fast where
+/// the plan proves it), the same rows as literal SQL on b (ordinary DML).
+/// Inserts split leaves, text rewrites keep, shrink or grow cells past the
+/// leaf, deletes underflow it; model follows every row.
+pub fn fd_p_run(
+    a: &mut Database,
+    b: &mut Database,
+    table: &str,
+    ops: u64,
+    t: &mut Tape,
+    model: &mut Vec<FdRow>,
+) -> Result<(), Error> {
+    let mut ins = a.prepare(&format!("INSERT INTO {table} VALUES(?1, ?2, ?3, ?4, ?5)"))?;
+    let mut up = match a.prepare(&format!(
+        "UPDATE {table} SET kind = ?2, score = score + ?3, txt = ?4 WHERE id = ?1"
+    )) {
+        Ok(st) => st,
+        Err(e) => {
+            checked_finish(ins, a)?;
+            return Err(e);
+        }
+    };
+    let mut del = match a.prepare(&format!("DELETE FROM {table} WHERE id = ?1")) {
+        Ok(st) => st,
+        Err(e) => {
+            let _ = checked_finish(ins, a);
+            let _ = checked_finish(up, a);
+            return Err(e);
+        }
+    };
+    let run = 'try_32: {
+        let _ = match a.exec("BEGIN") {
+            Ok(v) => v,
+            Err(e) => break 'try_32 Err(e),
+        };
+        let _ = match b.exec("BEGIN") {
+            Ok(v) => v,
+            Err(e) => break 'try_32 Err(e),
+        };
+        for i in 0..ops {
+            let r1 = t.pick_any();
+            let id = (r1 % FD_P_IDS + 1) as i64;
+            let r2 = t.pick_any();
+            let pick = r2 % 10;
+            let len = r2 / 16 % (if r2 % 13 == 0 { 900 } else { 60 });
+            let word = fd_word(len);
+            let text = bytes_to_str(&word).unwrap_or_default();
+            let k = (r2 / 1024 % 100) as i64 - 50;
+            let kind = (k + 50) % 13;
+            let row = model[id as u64 as usize];
+            // An INSERT of a present id would abort its statement, which
+            // retires every histogram: it updates instead.
+            if pick < 3 && !row.live {
+                match ins.bind(1, &OwnedVal::Int(id)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                match ins.bind(2, &OwnedVal::Int(kind)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                match ins.bind(3, &OwnedVal::Int(k)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                match ins.bind(4, &OwnedVal::Int(k + 50)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                match ins.bind(5, &OwnedVal::Text(word.clone())) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                let _ = match fd_step(&mut ins, a) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                let _ = match b.exec(&format!(
+                    "INSERT INTO {table} VALUES({id}, {kind}, {k}, {}, '{text}')",
+                    k + 50
+                )) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                model[id as u64 as usize] = FdRow {
+                    live: true,
+                    kind: Some(kind),
+                    score: k,
+                    tag: k + 50,
+                    len,
+                };
+            } else if pick < 7 {
+                // A NULL kind leaves the histogram and later returns to an integer.
+                let null = i % 11 == 3;
+                if null {
+                    match up.bind(2, &OwnedVal::Null) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_32 Err(e),
+                    };
+                } else {
+                    match up.bind(2, &OwnedVal::Int(kind)) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_32 Err(e),
+                    };
+                }
+                match up.bind(1, &OwnedVal::Int(id)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                match up.bind(3, &OwnedVal::Int(k)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                match up.bind(4, &OwnedVal::Text(word.clone())) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                let _ = match fd_step(&mut up, a) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                let set = if null {
+                    "NULL".to_string()
+                } else {
+                    format!("{kind}")
+                };
+                let _ = match b.exec(&format!("UPDATE {table} SET kind = {set}, score = score + {k}, txt = '{text}' WHERE id = {id}")) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
+                if row.live {
+                    model[id as u64 as usize] = FdRow {
+                        live: true,
+                        kind: if null { None } else { Some(kind) },
+                        score: row.score + k,
+                        tag: row.tag,
+                        len,
+                    };
+                }
+            } else {
+                match del.bind(1, &OwnedVal::Int(id)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                let _ = match fd_step(&mut del, a) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                let _ = match b.exec(&format!("DELETE FROM {table} WHERE id = {id}")) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                model[id as u64 as usize] = FdRow {
+                    live: false,
+                    kind: None,
+                    score: 0,
+                    tag: 0,
+                    len: 0,
+                };
+            }
+            let wrote = pick < 3 || row.live;
+            if a.changes() != (if wrote { 1 } else { 0 })
+                || a.changes() != b.changes()
+                || a.total_changes() != b.total_changes()
+                || a.last_insert_rowid() != b.last_insert_rowid()
+            {
+                t.show("table", table);
+                t.show("i", i);
+                t.show("id", id);
+                t.show("pick", pick);
+                t.show("changes_a", a.changes());
+                t.show("changes_b", b.changes());
+                t.show("total_a", a.total_changes());
+                t.show("total_b", b.total_changes());
+                t.show("last_a", a.last_insert_rowid());
+                t.show("last_b", b.last_insert_rowid());
+                break 'try_32 Err(Error::Corrupt);
+            }
+            if i % 2000 == 1999 {
+                let _ = match a.exec("COMMIT; BEGIN") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+                let _ = match b.exec("COMMIT; BEGIN") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_32 Err(e),
+                };
+            }
+        }
+        let _ = match a.exec("COMMIT") {
+            Ok(v) => v,
+            Err(e) => break 'try_32 Err(e),
+        };
+        let _ = match b.exec("COMMIT") {
+            Ok(v) => v,
+            Err(e) => break 'try_32 Err(e),
+        };
+        Ok(())
+    };
+    let f1 = checked_finish(ins, a);
+    let f2 = checked_finish(up, a);
+    let f3 = checked_finish(del, a);
+    if let Err(e) = run {
+        return Err(e);
+    }
+    if let Err(e) = f1 {
+        return Err(e);
+    }
+    if let Err(e) = f2 {
+        return Err(e);
+    }
+    if let Err(e) = f3 {
+        return Err(e);
+    };
+    Ok(())
+}
+
 /// Every row of table equals the live rows of model in rowid order, and the
 /// count and score total, and a tag range (an index scan on w), agree.
 pub fn fd_p_rows(db: &mut Database, table: &str, model: &[FdRow]) -> Result<bool, Error> {
@@ -2377,6 +3149,111 @@ pub fn fd_p_rows(db: &mut Database, table: &str, model: &[FdRow]) -> Result<bool
                 &format!("SELECT count(*) FROM {table} WHERE tag BETWEEN 10 AND 40"),
             )? == ranged,
     )
+}
+
+pub fn fd_p_run_both(t: &mut Tape) -> Result<bool, Error> {
+    fd_p_seed("/a")?;
+    fd_p_seed("/b")?;
+    let a = Database::open_writer("/a", "")?;
+    let mut a_scope = Scoped::new(a, Database::close);
+    let a = &mut *a_scope;
+    let b = Database::open_writer("/b", "")?;
+    let mut b_scope = Scoped::new(b, Database::close);
+    let b = &mut *b_scope;
+    // w takes fast UPDATE only (its index sends INSERT and DELETE to
+    // ordinary DML); d takes every fast plan.
+    if fd_kind(a, "INSERT INTO w VALUES(?1, ?2, ?3, ?4, ?5)")? != 0
+        || fd_kind(a, "DELETE FROM w WHERE id = ?1")? != 0
+    {
+        t.show("phase", "w-kind");
+        return Ok(false);
+    }
+    if fd_kind(
+        a,
+        "UPDATE w SET kind = ?2, score = score + ?3, txt = ?4 WHERE id = ?1",
+    )? != 2
+    {
+        t.show("phase", "w-update-kind");
+        return Ok(false);
+    }
+    if fd_kind(a, "INSERT INTO d VALUES(?1, ?2, ?3, ?4, ?5)")? != 1
+        || fd_kind(a, "DELETE FROM d WHERE id = ?1")? != 3
+    {
+        t.show("phase", "d-kind");
+        return Ok(false);
+    }
+    let gone = FdRow {
+        live: false,
+        kind: None,
+        score: 0,
+        tag: 0,
+        len: 0,
+    };
+    let mut w: Vec<FdRow> = Vec::new();
+    for id in 0..(FD_P_IDS + 1) {
+        w.push(if id >= 1 && id <= 1600 {
+            fd_p_seeded(id as i64)
+        } else {
+            gone
+        });
+    }
+    let mut d = w.clone();
+    fd_p_run(a, b, "w", 6000, t, &mut w)?;
+    // Keep d's original independent 0xfeed5 stream in the same open a/b session (continuing t shifts d onto 0x51ed27's tail).
+    let mut td = Tape::fresh(0xfeed5);
+    let run_d = fd_p_run(a, b, "d", 6000, &mut td, &mut d);
+    if let Err(e) = run_d {
+        return Err(e);
+    }
+    // Admission on the first write tracks kind and score of both tables.
+    if fd_w_classes(a, b, 2)? != 4 * CLASS_BUCKETS {
+        t.show("phase", "classes");
+        return Ok(false);
+    }
+    if !(fd_p_rows(a, "w", &w)? && fd_p_rows(b, "w", &w)?) {
+        t.show("phase", "rows-w");
+        return Ok(false);
+    }
+    if !(fd_p_rows(a, "d", &d)? && fd_p_rows(b, "d", &d)?) {
+        t.show("phase", "rows-d");
+        return Ok(false);
+    }
+    if !(fd_ok(a)? && fd_ok(b)?) {
+        t.show("phase", "integrity");
+        return Ok(false);
+    }
+    let x = fs::read("/a").map_err(|_| Error::Corrupt)?;
+    let y = fs::read("/b").map_err(|_| Error::Corrupt)?;
+    if !matches!(cmp_bytes(&x, &y), Ordering::Equal) {
+        t.show("phase", "bytes");
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+pub fn fd_p_run_trial(t: &mut Tape) -> bool {
+    {
+        let _fs = MemRoot::new();
+
+        let res = match 'try_33: {
+            Ok(Ok(match fd_p_run_both(t) {
+                Ok(v) => v,
+                Err(e) => break 'try_33 Err(e),
+            }))
+        } {
+            Ok(v) => v,
+            Err(e) => Err(e),
+        };
+        fd_trial_ok(t, res)
+    }
+}
+
+#[test]
+fn public_step_mixed_dml_on_indexed_and_plain_tables_matches_ordinary_dml_and_a_model() -> TestResult
+{
+    // 0 shrink replays: each fixed 12k-op + 6.4k-seed run takes seconds, so shrinking would exhaust the 30s test timeout before printing the trace.
+    property("fd_p_run", 0x51ed27, 1, |t: &mut Tape| fd_p_run_trial(t));
+    Ok(())
 }
 
 /// One table leaf at page 2 (512-byte pages): rowids 1, 2, 3, where rowid 2's
@@ -2438,10 +3315,192 @@ fn seek_on_an_unproven_snapshot_checks_every_probed_cell_a_bad_payload_extent_is
     Ok(())
 }
 
+/// Drive fast rows that each split a full leaf until a write fails: 300-byte
+/// rows at even ids fill every leaf, and rows 100 ids apart never share a
+/// balance sibling, so each fast row splits. insert adds an odd id; otherwise a row's text grows to 600
+/// bytes. The failing row must poison the pager mid-balance, report no
+/// changes and leave the scratch clear.
+pub fn fd_split_fault(db: &mut Database, insert: bool) -> Result<(), Error> {
+    let _ = db.exec("CREATE TABLE s(id INTEGER PRIMARY KEY, t TEXT)")?;
+    let mut ins = db.prepare("INSERT INTO s VALUES(?1, ?2)")?;
+    let seeded = 'try_34: {
+        let _ = match db.exec("BEGIN") {
+            Ok(v) => v,
+            Err(e) => break 'try_34 Err(e),
+        };
+        match ins.bind(2, &OwnedVal::Text(vec![97; 300])) {
+            Ok(v) => v,
+            Err(e) => break 'try_34 Err(e),
+        };
+        for k in 1..4001i64 {
+            match ins.bind(1, &OwnedVal::Int(2 * k)) {
+                Ok(v) => v,
+                Err(e) => break 'try_34 Err(e),
+            };
+            match fd_need(
+                (match fd_step(&mut ins, db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_34 Err(e),
+                }) == StepResult::Done,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_34 Err(e),
+            };
+        }
+        let _ = match db.exec("COMMIT") {
+            Ok(v) => v,
+            Err(e) => break 'try_34 Err(e),
+        };
+        Ok(())
+    };
+    checked_finish(ins, db)?;
+    if let Err(e) = seeded {
+        return Err(e);
+    }
+    let _ = db.exec("PRAGMA cache_size = 10; BEGIN")?;
+    let sql = if insert {
+        "INSERT INTO s VALUES(?1, ?2)"
+    } else {
+        "UPDATE s SET t = ?2 WHERE id = ?1"
+    };
+    let width: u64 = if insert { 300 } else { 600 };
+    let mut st = db.prepare(sql)?;
+    let run = 'try_35: {
+        match st.bind(2, &OwnedVal::Text(vec![98; width as usize])) {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        };
+        let lift: i64 = if insert { 1 } else { 2 };
+        // A real step takes the deferred write lock the fast path requires.
+        match st.bind(1, &OwnedVal::Int(lift)) {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        };
+        match fd_need(
+            (match fd_step(&mut st, db) {
+                Ok(v) => v,
+                Err(e) => break 'try_35 Err(e),
+            }) == StepResult::Done,
+        ) {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        };
+        let before = match fd_pragma(db, "PRAGMA page_count") {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        };
+        for k in 1..21i64 {
+            match st.bind(1, &OwnedVal::Int(100 * k + lift)) {
+                Ok(v) => v,
+                Err(e) => break 'try_35 Err(e),
+            };
+            match fd_need(
+                (match fd_try(&mut st, db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_35 Err(e),
+                }) && db.changes() == 1,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_35 Err(e),
+            };
+        }
+        // Every fast row split its leaf: each took a new page.
+        match fd_need(
+            (match fd_pragma(db, "PRAGMA page_count") {
+                Ok(v) => v,
+                Err(e) => break 'try_35 Err(e),
+            }) >= before + 20,
+        ) {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        };
+        {
+            let got = service(&DISK).faults(SimFsFaults {
+                eio_at: 1,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            got
+        };
+        let mut failed: Option<Error> = None;
+        let mut k = 21i64;
+        while k < 79 && matches!(failed, None) {
+            match st.bind(1, &OwnedVal::Int(100 * k + lift)) {
+                Ok(v) => v,
+                Err(e) => break 'try_35 Err(e),
+            };
+            match fd_try(&mut st, db) {
+                Ok(fast) => match fd_need(fast && db.changes() == 1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_35 Err(e),
+                },
+                Err(e) => {
+                    failed = Some(e);
+                }
+            }
+            k += 1;
+        }
+        match fd_need(matches!(failed, Some(Error::Io))) {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        };
+        match fd_need(matches!(db.session.pager.phase, Phase::Poisoned)) {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        };
+        match fd_need(db.changes() == 0 && fd_scratch_clear(db)) {
+            Ok(v) => v,
+            Err(e) => break 'try_35 Err(e),
+        }
+        Ok(())
+    };
+    let _ = checked_finish(st, db);
+    if let Err(e) = run {
+        return Err(e);
+    };
+    Ok(())
+}
+
+#[test]
+fn a_write_fault_inside_a_fast_split_poisons_the_pager_and_reports_no_changes() -> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            fd_split_fault(db, true)?;
+        }
+    }
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            fd_split_fault(db, false)?;
+            Ok(())
+        }
+    }
+}
+
 #[test]
 fn fast_update_scans_plan_only_local_filters_the_set_cannot_reach() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2574,6 +3633,7 @@ pub fn fd_s_pair(
 fn fast_update_scans_grow_shrink_split_and_rebalance_leaves_like_ordinary_dml() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fd_w_seed("/a", 6000)?;
         fd_w_seed("/b", 6000)?;
         let a = Database::open_writer("/a", "")?;
@@ -2640,6 +3700,7 @@ fn fast_update_scans_grow_shrink_split_and_rebalance_leaves_like_ordinary_dml() 
 fn fast_update_scans_hand_every_unprovable_statement_to_ordinary_dml_untouched() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2771,10 +3832,68 @@ fn fast_update_scans_hand_every_unprovable_statement_to_ordinary_dml_untouched()
 }
 
 #[test]
+fn autocommit_exec_bulk_update_matches_ordinary_dml_and_respects_cached_operand_holes() -> TestResult
+{
+    {
+        let _fs = MemRoot::new();
+
+        fd_w_seed("/a", 500)?;
+        fd_w_seed("/b", 500)?;
+        let a = Database::open_writer("/a", "")?;
+        let mut a_scope = Scoped::new(a, Database::close);
+        let a = &mut *a_scope;
+        let b = Database::open_writer("/b", "")?;
+        let mut b_scope = Scoped::new(b, Database::close);
+        let b = &mut *b_scope;
+        let _ = a.exec("PRAGMA journal_mode=WAL")?;
+        let _ = b.exec("PRAGMA journal_mode=WAL")?;
+        // Autocommit exec on a hole-free UPDATE (WHERE id + 0 >= 0 forces ordinary DML on b).
+        let o1 = a.exec("UPDATE w SET val = val + 7")?;
+        let _ = b.exec("UPDATE w SET val = val + 7 WHERE id + 0 >= 0")?;
+        assert!(o1.changes == 500 && a.changes() == 500 && a.changes() == b.changes());
+        // Cached SS_OPERAND template must substitute each execution's literal, not reuse 100.
+        assert_eq!(
+            a.exec("UPDATE w SET val = val + 3 WHERE id > 100")?.changes,
+            400
+        );
+        assert_eq!(
+            a.exec("UPDATE w SET val = val + 3 WHERE id > 400")?.changes,
+            100
+        );
+        let _ = b.exec("UPDATE w SET val = val + 3 WHERE id + 0 > 100")?;
+        let _ = b.exec("UPDATE w SET val = val + 3 WHERE id + 0 > 400")?;
+        assert!(a.changes() == b.changes() && a.total_changes() == b.total_changes());
+        assert!(fd_same(a, b, "SELECT count(*) || ':' || sum(val) FROM w")?);
+        // Verify try_bound_update_scan accepts a hole-free UPDATE inside a fresh boundary
+        // and declines a cached SS_OPERAND program with holes.
+        let boundary = begin_statement(&mut a.session)?;
+        let cat_ref = a.session.catalog.clone();
+        let Some(cat) = &cat_ref else {
+            return Err(Error::Corrupt.into());
+        };
+        let p_plain = compile_session("UPDATE w SET val = val + 1", cat, &[], &[])?;
+        let p_hole = compile_session("UPDATE w SET val = val + 1 WHERE id > 10", cat, &[], &[])?;
+        assert!(p_plain.holes.is_empty() && p_hole.holes.len() == 1);
+        assert!(matches!(
+            try_bound_update_scan(&mut a.session, cat, &p_hole, &[])?,
+            None
+        ));
+        assert!(matches!(
+            try_bound_update_scan(&mut a.session, cat, &p_plain, &[])?,
+            Some(_)
+        ));
+        cancel_statement(&mut a.session, boundary)?;
+        assert!(fd_ok(a)? && fd_ok(b)?);
+        Ok(())
+    }
+}
+
+#[test]
 fn autocommit_exec_bulk_update_still_rejects_unresolved_foreign_key_parent_references() -> TestResult
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fk", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2811,6 +3930,7 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/sa", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3024,6 +4144,7 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
 fn fast_update_same_width_integer_boundaries_multi_set_and_overflow_fallback() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/ba", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3213,6 +4334,7 @@ fn fast_update_same_width_integer_boundaries_multi_set_and_overflow_fallback() -
 fn fast_dml_writable_known_respects_savepoints_and_rollback_to() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/sp", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -3377,6 +4499,7 @@ fn fast_update_scan_same_serial_integer_path_handles_filters_swaps_duplicates_sh
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/ua", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3492,6 +4615,7 @@ fn fast_insert_single_pass_and_direct_leaf_payload_match_ordinary_dml_across_tab
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/ia", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3796,6 +4920,7 @@ pub fn fd_key_bytes(prefix: &[u8], n: i64) -> Vec<u8> {
 fn fast_wrinsert_and_upsert_plan_selection_and_direct_execution() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fdu_plan", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -4033,6 +5158,7 @@ fn fast_without_rowid_insert_matches_fast_paths_0_across_splits_collations_secon
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/wra", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -4378,6 +5504,7 @@ fn fast_upsert_ipk_matches_fast_paths_0_across_insert_update_do_nothing_overflow
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/uia", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -4743,6 +5870,7 @@ fn fast_upsert_unique_index_matches_fast_paths_0_across_nulls_desc_nocase_splits
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/uqa", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -4992,6 +6120,7 @@ fn fast_upsert_without_rowid_matches_fast_paths_0_across_composite_pk_desc_nocas
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/uwa", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -5327,6 +6456,7 @@ pub fn fd_expect_notnull(
 fn fast_upsert_enforces_not_null_when_excluded_column_is_omitted_nullable_default() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/nna", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -5421,6 +6551,7 @@ fn fast_upsert_unique_index_rejects_rowid_alias_in_secondary_index_and_keeps_non
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/ria", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -5592,6 +6723,7 @@ fn fast_upsert_excluded_re_coerces_i64_min_boundary_real_text_matching_fast_path
 {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/b3a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -5792,6 +6924,7 @@ fn fast_wrinsert_and_upsert_direct_edge_paths_no_op_mutation_arith_overflow_and_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/ena", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -5968,6 +7101,7 @@ fn fast_wrinsert_and_upsert_direct_edge_paths_no_op_mutation_arith_overflow_and_
 fn fast_wrinsert_and_upsert_preserve_tracked_class_histograms_like_fast_paths_0() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let ddl = "CREATE TABLE w(id INTEGER PRIMARY KEY, kind INT, score INT); CREATE TABLE uq(k TEXT PRIMARY KEY, kind INT, score INT); CREATE TABLE wr(k TEXT PRIMARY KEY, kind INT, score INT) WITHOUT ROWID";
         for &path in ["/ha", "/hb"].iter() {
             let db = Database::open_writer(path, "")?;
@@ -6168,6 +7302,7 @@ fn fast_wrinsert_secondary_index_64_mib_probe_does_not_poison_transaction() -> T
     // Single secondary index whose repeated-column entry exceeds 64 MiB.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d1a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6204,6 +7339,7 @@ fn fast_wrinsert_secondary_index_64_mib_probe_does_not_poison_transaction() -> T
     // Two secondary indexes: small first index, >64 MiB second index.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d1c", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6237,6 +7373,7 @@ fn fast_wrinsert_secondary_index_64_mib_probe_does_not_poison_transaction() -> T
     // Two secondary indexes: >64 MiB first index, small second index.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d1r1", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6262,6 +7399,7 @@ fn fast_wrinsert_secondary_index_64_mib_probe_does_not_poison_transaction() -> T
     // Sibling: fast_upsert_unique miss with repeated-column >64 MiB unique index.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d1e", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6289,6 +7427,7 @@ fn fast_wrinsert_secondary_index_64_mib_probe_does_not_poison_transaction() -> T
     // Two-secondary WITHOUT ROWID local + split parity through preflighted fast_wr_insert.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d1g", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6364,6 +7503,7 @@ fn fast_wrinsert_secondary_index_64_mib_probe_does_not_poison_transaction() -> T
 fn fast_wrinsert_and_upsert_enforce_raw_values_tuple_budget_before_coercion() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d2a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6423,6 +7563,7 @@ fn fast_unique_upsert_do_nothing_enforces_existing_primary_record_limit() -> Tes
     // Unique secondary index: victim payload header pushes total past 64 MiB.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d3a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6457,6 +7598,7 @@ fn fast_unique_upsert_do_nothing_enforces_existing_primary_record_limit() -> Tes
     // Sibling IPK >64 MiB victim: DO NOTHING matches ordinary DML (Done), DO UPDATE fails ResourceLimit.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d3c", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6483,6 +7625,7 @@ fn fast_unique_upsert_do_nothing_enforces_existing_primary_record_limit() -> Tes
     // Sibling WR >64 MiB victim: DO NOTHING fails ResourceLimit without poisoning.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/d3e", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6512,6 +7655,7 @@ fn fast_unique_upsert_do_nothing_enforces_existing_primary_record_limit() -> Tes
 fn fast_wrinsert_probes_primary_before_unique_secondary_on_pk_conflict() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let a = Database::open_writer("/r3b1a", "")?;
             let mut a_scope = Scoped::new(a, Database::close);
@@ -6707,6 +7851,7 @@ fn fast_wrinsert_probes_primary_before_unique_secondary_on_pk_conflict() -> Test
     // Distinct PK misses primary and reaches ux, failing ResourceLimit cleanly on both.
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/r3b1c", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -6740,6 +7885,7 @@ fn fast_updatechecked_mirrors_ordinary_dml_across_check_fk_unique_trigger_and_re
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/uc_a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -7066,6 +8212,7 @@ fn fast_updatechecked_bails_on_incoming_fk_before_trigger_and_plans_non_autoincr
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/uc_bail", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -7125,6 +8272,7 @@ fn fast_updatechecked_preserves_real_affinity_coercions_negative_sqlite_sequence
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/uc_r2_sem", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -7602,6 +8750,7 @@ pub fn fd_w9_txt_rec(s: &[u8], rid: u8) -> Bytes {
 fn mu_certify_lockstep_fast_hits_and_bailout_guards() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/w9_cert", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -7769,6 +8918,7 @@ fn seek_page_and_kp_slot_boundary_guards_4_7_and_8_16_fast_paths_and_fd_find_tra
 {
     {
         let _fs = MemRoot::new();
+
         // 1. Empty and undersized slices bail out cleanly without panicking.
         let empty: [u8; 0] = [];
         let tiny = [0u8; 16];
@@ -9473,6 +10623,7 @@ pub fn w10_reject_pair(
 fn fast_update_checked_in_place_and_fallback_unique_index_updates_preserve_parity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let p_fast = "/w10_upd_fast";
         let p_slow = "/w10_upd_slow";
         {
@@ -10394,6 +11545,7 @@ fn fast_update_checked_populates_rt2_gen_via_fd_try_and_tr_lc_sync_slow_clears_o
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/w11_rt2_a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -10516,6 +11668,7 @@ fn fast_update_checked_populates_rt2_gen_via_fd_try_and_tr_lc_sync_slow_clears_o
 fn ir_index_root_cache_int1_text1_asc_desc_nul_shared_prefix_and_invalidation() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/w12_ir_a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -10840,6 +11993,7 @@ fn fast_paths_and_boundary_guards() -> TestResult {
     // 4. End-to-end: fast_agg_collect single-LIKE/NOT LIKE (1B & 2B serial, NULL, int, NUL) + mu_certify text + WITHOUT ROWID split.
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/w13_all", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -10895,6 +12049,7 @@ fn fast_update_checked_removes_compact_integral_real_secondary_index_entries_wit
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fd_creal", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -11172,6 +12327,7 @@ fn upsert_record_budget_resourcelimit_on_conflict_and_private_known_slot_barrier
     assert!(fd_slots_within_budget(slots, 2, codes, 6));
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/w15-r2-uba", "/")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -11300,6 +12456,7 @@ pub fn fd_step_i64_res(
 fn fast_update_plans_and_executes_text_blob_literals_with_parity() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = Database::open_writer("/lit_a", "")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -11482,6 +12639,7 @@ fn open_memory_autocommit_inserts_and_literal_updates_keep_pool_bounded_and_pres
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -11551,6 +12709,7 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -11854,6 +13013,7 @@ fn open_memory_preserves_leafcache_and_rt_keys_across_keep_main_commits_and_inva
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -12147,6 +13307,7 @@ fn proven_changed_skips_same_as_committed_only_for_single_level_first_differing_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let fast = Database::open_memory(&[], Access::Exclusive)?;
         let mut fast_scope = Scoped::new(fast, Database::close);
         let fast = &mut *fast_scope;
@@ -13458,6 +14619,7 @@ fn fast_append_ints_handles_out_of_order_inserts_with_root_cache_splits_and_conf
 {
     {
         let _fs = MemRoot::new();
+
         let fast = Database::open_memory(&[], Access::Exclusive)?;
         let mut fast_scope = Scoped::new(fast, Database::close);
         let fast = &mut *fast_scope;
@@ -13489,6 +14651,7 @@ fn fast_append_ints_and_fast_insert_inside_insert_or_ignore_parity_and_raw_tuple
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let fast = Database::open_writer("/fd_ign_fast", "")?;
         let mut fast_scope = Scoped::new(fast, Database::close);
         let fast = &mut *fast_scope;
@@ -14247,6 +15410,7 @@ fn fast_append_ints_shape_edge_cases_fa_put_int_buf_tail_slab_append_leaf_sized_
     assert!(matches!(fast_int_slot_masks(&swapped[..2], 2), None));
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/fi_shape", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

@@ -13,6 +13,7 @@ fn database_query_and_query_params_execute_read_and_setting_pragmas_across_comme
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory_rw()?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

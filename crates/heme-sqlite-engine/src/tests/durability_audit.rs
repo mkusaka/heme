@@ -39,6 +39,7 @@ fn durability_audit_p0_1_a_torn_or_zeroed_unpinned_wal_header_recovers_as_zero_f
 {
     {
         let _fs = MemRoot::new();
+
         // Zero-filled 32-byte header.
         fs::write("/wal", &test_bytes(&FIXTURE_WAL_DB))?;
         let zeros = vec![0; 32];
@@ -100,10 +101,88 @@ fn durability_audit_p0_1_a_torn_or_zeroed_unpinned_wal_header_recovers_as_zero_f
 }
 
 #[test]
+fn durability_audit_p1_1_dangling_symlink_and_racing_empty_journal_are_refused_by_o_excl()
+-> TestResult {
+    if target_os() as u8 == 2 {
+        return Ok(());
+    }
+    {
+        let tmp = TempDir::with_prefix("da-journal")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let original = numbered_pages(12)?;
+        let empty = Bytes::new();
+        // A dangling symlink at the journal name must never be followed or created.
+        let db1 = format!("{dir}/db1");
+        lp_seed(&db1, &original)?;
+        let mut p = lp_open(&db1, dir, 4)?;
+        // Seal first: faulting pages rechecks the lease, which would refuse
+        // the planted name before the journal is ever created.
+        let touch1: Vec<u32> = vec![3];
+        let batch1 = uj_seal_pages(&mut p, &touch1)?;
+        let target = format!("{dir}/gone");
+        let linked = da_symlink(&target, &format!("{db1}-journal"));
+        let armed1 = match linked {
+            Ok(_) => arm_undo(&mut p, &batch1, SyncPolicy::Default),
+            Err(e) => {
+                abort_sealed(&mut p, batch1);
+                Pager::close(p);
+                return Err(e.into());
+            }
+        };
+        abort_sealed(&mut p, batch1);
+        Pager::close(p);
+        match armed1 {
+            Ok(_) => return Err(Error::Corrupt.into()),
+            Err(e) => {
+                assert!(matches!(e, Error::Busy));
+            }
+        }
+        assert!(!lp_exists(&target)?);
+        assert!(matches!(
+            fs::stat(&format!("{db1}-journal"))?.kind,
+            FileKind::Symlink
+        ));
+        let main1 = lp_read(&db1)?;
+        assert!(&main1 == &original);
+        // A racing zero-byte foreign journal is never adopted or unlinked.
+        let db2 = format!("{dir}/db2");
+        lp_seed(&db2, &original)?;
+        let mut q = lp_open(&db2, dir, 4)?;
+        let touch2: Vec<u32> = vec![4];
+        let batch2 = uj_seal_pages(&mut q, &touch2)?;
+        let seeded = lp_seed(&format!("{db2}-journal"), &empty);
+        let armed2 = match seeded {
+            Ok(_) => arm_undo(&mut q, &batch2, SyncPolicy::Default),
+            Err(e) => {
+                abort_sealed(&mut q, batch2);
+                Pager::close(q);
+                return Err(e.into());
+            }
+        };
+        abort_sealed(&mut q, batch2);
+        Pager::close(q);
+        match armed2 {
+            Ok(_) => return Err(Error::Corrupt.into()),
+            Err(e) => {
+                assert!(matches!(e, Error::Busy));
+            }
+        }
+        let raced = lp_read(&format!("{db2}-journal"))?;
+        let main2 = lp_read(&db2)?;
+        assert!(lp_exists(&format!("{db2}-journal"))? && raced.is_empty());
+        assert!(&main2 == &original);
+        Ok(())
+    }
+}
+
+#[test]
 fn durability_audit_p1_2_check_lease_refuses_sidecars_appearing_after_an_absent_slot() -> TestResult
 {
     {
         let _fs = MemRoot::new();
+
         let main = numbered_pages(4)?;
         lp_seed("/db", &main)?;
         let p = lp_open("/db", "/", 4)?;
@@ -136,6 +215,7 @@ fn durability_audit_p1_2_check_lease_refuses_sidecars_appearing_after_an_absent_
 fn a_sealed_dynamic_rollback_pager_checks_sidecars_even_without_a_main_lock() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let main = numbered_pages(4)?;
         lp_seed("/db", &main)?;
         let p = lp_open("/db", "/", 4)?;
@@ -162,6 +242,7 @@ fn a_sealed_dynamic_rollback_pager_checks_sidecars_even_without_a_main_lock() ->
 fn durability_audit_p1_2_an_absent_main_refuses_a_new_or_replaced_empty_sidecar() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let empty = Bytes::new();
         lp_seed("/new-journal", &empty)?;
         let p = acquire("/new", Access::Exclusive, "/")?;
@@ -213,6 +294,7 @@ fn durability_audit_p1_3_restore_hot_never_forges_proof_closed_for_an_unadmitted
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = uj_hot_fixture()?;
         let mut p = lp_open("/db", "/", 4)?;
         p.proof = Proof::Needed;
@@ -295,6 +377,63 @@ fn durability_audit_p1_4_change_mode_refuses_an_unadmitted_wal_pager_without_unl
     Ok(())
 }
 
+#[test]
+fn durability_audit_p1_4_a_retire_that_fails_after_unlinking_the_log_poisons_the_pager()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&DA_FAULT_CTRL, DaFaultCtrlMem::provide());
+
+        lp_seed("/db", &FIXTURE_WAL_DB)?;
+        lp_seed("/db-wal", &FIXTURE_WAL)?;
+        let p = lp_open("/db", "/", 4)?;
+        let mut p_scope = Scoped::new(p, Pager::close);
+        let p = &mut *p_scope;
+        // An idle stock index held under the exclusive lock, adopted after open.
+        let index = vec![0; 32768];
+        lp_seed("/db-shm", &index)?;
+        p.files.shm = Some(test_slot("/db-shm")?);
+        p.lease.guard = Guard::IdleLocked;
+        let mut cfg = Settings {
+            sync: SyncPolicy::Default,
+            threshold: 1000,
+            fullfsync: false,
+            exclusive: false,
+            temp_store: 0,
+        };
+        {
+            let got = service(&DA_FAULT_CTRL).arm(DA_FAIL_SHM_REMOVE);
+            got
+        };
+        let mut failed = false;
+        {
+            let _layer_0 = provide(&FS, DaFaultFs::provide());
+
+            failed = match 'try_8: {
+                match change_mode(p, MainMode::Rollback, &mut cfg) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_8 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            };
+        }
+        assert!(
+            failed
+                && matches!(p.phase, Phase::Poisoned)
+                && !{
+                    let got = service(&DA_FAULT_CTRL).take(DA_FAIL_SHM_REMOVE, "/db-shm");
+                    got
+                }
+        );
+        // The log was unlinked; the index whose unlink failed is still named.
+        assert!(!lp_exists("/db-wal")? && lp_exists("/db-shm")?);
+        Ok(())
+    }
+}
+
 /// lp_open with the directory cap set before the hot journal is scanned, so a
 /// journal with more records than flat_keys opens in replay mode.
 pub fn da_open_capped(path: &str, flat_keys: u32) -> Result<Pager, Error> {
@@ -338,6 +477,7 @@ fn durability_audit_p1_5_multi_segment_hot_journal_duplicate_page_restores_its_l
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let original = lp_pages(512, 4)?;
         let mut damaged = original.clone();
         for i in 512u64..1536 {
@@ -500,3 +640,167 @@ pub const DA_FAIL_STAT: u8 = 1;
 
 /// Fail the next unlink of a `-shm` name.
 pub const DA_FAIL_SHM_REMOVE: u8 = 2;
+
+pub trait DaFaultCtrl {
+    fn arm(&self, mode: u8);
+    fn take(&self, mode: u8, path: &str) -> bool;
+}
+pub static DA_FAULT_CTRL: Service<dyn DaFaultCtrl> = Service::new();
+
+pub struct DaFaultCtrlMem {
+    state: Rc<RefCell<u8>>,
+}
+impl DaFaultCtrlMem {
+    pub fn provide() -> Rc<Self> {
+        let state = Rc::new(RefCell::new(0));
+        Rc::new(Self { state })
+    }
+}
+impl DaFaultCtrl for DaFaultCtrlMem {
+    fn arm(&self, mode: u8) {
+        (|s: &mut u8| -> () {
+            *s = mode;
+        })(&mut *self.state.borrow_mut());
+    }
+    fn take(&self, mode: u8, path: &str) -> bool {
+        (|s: &mut u8| {
+            if *s == mode && (mode != DA_FAIL_SHM_REMOVE || path.ends_with("-shm")) {
+                *s = 0;
+                true
+            } else {
+                false
+            }
+        })(&mut *self.state.borrow_mut())
+    }
+}
+
+pub struct DaFaultFs {}
+impl DaFaultFs {
+    pub fn provide() -> Rc<Self> {
+        Rc::new(Self {})
+    }
+}
+impl FsLayer for DaFaultFs {
+    fn native(&self) -> bool {
+        false
+    }
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        fs::read(path)
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write(path, bytes)
+    }
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        if {
+            let got = service(&DA_FAULT_CTRL).take(DA_FAIL_STAT, path);
+            got
+        } {
+            return Err(io_error(IoKind::Other(libc::EIO), path));
+        }
+        fs::stat(path)
+    }
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        fs::stat_fd(fd)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        if {
+            let got = service(&DA_FAULT_CTRL).take(DA_FAIL_SHM_REMOVE, path);
+            got
+        } {
+            return Err(io_error(IoKind::Other(libc::EIO), path));
+        }
+        fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::rename(from, to)
+    }
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        fs::exists(path)
+    }
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        fs::make_dir_all(path)
+    }
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        fs::open(path, how)
+    }
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        fs::write_all(fd, bytes)
+    }
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        fs::sync(fd, how)
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        fs::lock(fd, how)
+    }
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        fs::read_at(fd, at, len, into)
+    }
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        fs::write_at(fd, at, bytes)
+    }
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        fs::truncate(fd, len)
+    }
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        fs::temp_seed(leaf)
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        fs::close(fd)
+    }
+    fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        fs::open_mode_os(path, how, mode)
+    }
+    fn stat_follow_os(&self, path: &str) -> Result<Stat, IoError> {
+        fs::stat_follow(path)
+    }
+    fn link_os(&self, from: &str, to: &str) -> Result<(), IoError> {
+        fs::link_os(from, to)
+    }
+    fn sync_dir_os(&self, dir: &str) -> Result<(), IoError> {
+        fs::sync_dir_os(dir)
+    }
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        SharedReadMap::map(fd)
+    }
+}
+
+#[test]
+fn durability_audit_p2_3_ws_unlinked_leaves_no_orphan_scratch_name_when_verification_fails()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&DA_FAULT_CTRL, DaFaultCtrlMem::provide());
+
+        let w = workspace_new(ScratchPolicy::Directory("/".to_string()));
+        let mut w_scope = Scoped::new(w, close_workspace);
+        let w = &mut *w_scope;
+        {
+            let got = service(&DA_FAULT_CTRL).arm(DA_FAIL_STAT);
+            got
+        };
+        let mut failed = false;
+        {
+            let _layer_0 = provide(&FS, DaFaultFs::provide());
+
+            failed = match 'try_11: {
+                match ensure_private(w, ScratchRole::Bodies) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_11 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(e) => matches!(e, Error::Io),
+            };
+        }
+        assert!(
+            failed
+                && !{
+                    let got = service(&DA_FAULT_CTRL).take(DA_FAIL_STAT, "");
+                    got
+                }
+        );
+        assert_eq!(fs::list("/")?.len() as u64, 0);
+        Ok(())
+    }
+}

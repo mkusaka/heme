@@ -4,6 +4,7 @@ use super::*;
 fn trigger_boundaries_and_schema_names_survive_reload_vacuum_and_drop() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(a INT,b INT); CREATE TABLE log(s TEXT);
             CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END;
@@ -41,6 +42,7 @@ fn trigger_grammar_refuses_unsafe_bodies_and_delays_column_binding_to_matching_e
 {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script("CREATE TABLE t(i INTEGER PRIMARY KEY,x); CREATE TABLE a(x)")?;
         for &sql in ["CREATE TRIGGER z AFTER INSERT ON t BEGIN INSERT INTO a VALUES(1);", "CREATE TRIGGER z AFTER INSERT ON t BEGIN INSERT INTO a VALUES(1); COMMIT; END", "CREATE TRIGGER z AFTER INSERT ON t BEGIN SELECT ?; END", "CREATE TRIGGER z AFTER INSERT ON t BEGIN SELECT CASE WHEN (SELECT ?) THEN RAISE(IGNORE) END; END", "CREATE TRIGGER z AFTER INSERT ON t BEGIN INSERT INTO main.a VALUES(1); END", "CREATE TRIGGER z AFTER INSERT ON t BEGIN INSERT INTO a VALUES(1) RETURNING x; END", "CREATE TRIGGER z AFTER INSERT ON t BEGIN INSERT INTO a DEFAULT VALUES; END", "CREATE TRIGGER z BEFORE INSERT ON t BEGIN WITH x AS (SELECT 1) INSERT INTO a SELECT * FROM x; END", "CREATE TRIGGER z INSTEAD OF INSERT ON t BEGIN SELECT 2; END"].iter() {
 assert!(matches!(write_test_script(sql), Err(_)));
@@ -91,6 +93,7 @@ fn trigger_old_new_are_detached_typed_registers_and_update_of_compares_assigned_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let sql = "CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT COLLATE NOCASE,y INT,z REAL); CREATE TABLE a(b);
             CREATE TRIGGER b BEFORE INSERT ON t BEGIN
                 INSERT INTO a VALUES(NEW.id),(NEW.rowid),(NEW.x='A'),(NEW.y='1'),(typeof(NEW.z)); END;
@@ -108,6 +111,7 @@ fn prepared_upsert_runs_insert_before_arbitration_then_the_correct_update_or_ins
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -209,6 +213,7 @@ fn prepared_upsert_runs_insert_before_arbitration_then_the_correct_update_or_ins
 fn conditional_raise_evaluates_only_the_selected_case_arm_after_where() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -236,6 +241,7 @@ fn conditional_raise_evaluates_only_the_selected_case_arm_after_where() -> TestR
 fn raise_checks_correlated_subqueries_for_each_row_after_reopening_the_database() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE seats(id INTEGER PRIMARY KEY, room INTEGER);
             CREATE TRIGGER capacity BEFORE INSERT ON seats BEGIN
@@ -296,6 +302,7 @@ fn open_rw_enforces_a_case_raise_trigger_stored_by_sqlite() -> TestResult {
 fn raise_from_uses_only_the_first_matching_row_and_respects_trigger_registers() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE seats(room);
             CREATE TRIGGER taken BEFORE INSERT ON seats BEGIN
@@ -338,6 +345,7 @@ fn raise_from_resolves_explicit_local_columns_before_trigger_columns_and_implici
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_rw("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -378,6 +386,7 @@ fn raise_from_resolves_explicit_local_columns_before_trigger_columns_and_implici
 fn raise_from_treats_old_on_insert_and_new_on_delete_as_local_aliases() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_rw("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -402,6 +411,7 @@ fn raise_from_treats_old_on_insert_and_new_on_delete_as_local_aliases() -> TestR
 fn raise_skips_the_upper_between_subquery_when_the_lower_bound_is_false_or_null() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_rw("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -425,6 +435,7 @@ fn raise_skips_the_upper_between_subquery_when_the_lower_bound_is_false_or_null(
 fn raise_reports_a_nested_case_subquery_overflow_only_when_its_arm_is_selected() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_rw("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -446,6 +457,7 @@ fn raise_reports_a_nested_case_subquery_overflow_only_when_its_arm_is_selected()
 fn trigger_delete_preserves_the_error_from_a_failing_between_bound() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_rw("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -467,6 +479,7 @@ fn trigger_delete_preserves_the_error_from_a_failing_between_bound() -> TestResu
 fn raise_checks_where_before_case_and_evaluates_only_the_selected_subquery() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_rw("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -491,6 +504,7 @@ fn raise_checks_where_before_case_and_evaluates_only_the_selected_subquery() -> 
 fn raise_distinguishes_statement_prefix_row_and_root_boundaries() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -603,6 +617,7 @@ fn raise_distinguishes_statement_prefix_row_and_root_boundaries() -> TestResult 
 fn failed_or_ignored_cascade_work_cannot_publish_an_untracked_orphan() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -636,6 +651,7 @@ fn explicit_trigger_stack_unwinds_at_depth_and_rechecks_schema_and_recursion_sta
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -714,6 +730,7 @@ fn explicit_trigger_stack_unwinds_at_depth_and_rechecks_schema_and_recursion_sta
 fn physical_trigger_admission_requires_root_zero_matching_header_and_a_real_owner() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -828,6 +845,7 @@ fn autoincrement_tx_cache_tracks_serial_width_growth_explicit_ids_rollback_and_s
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db-seq-1", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -955,6 +973,7 @@ fn autoincrement_tx_cache_invalidates_on_direct_sqlite_sequence_dml_triggers_noc
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db-seq-2", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1092,6 +1111,7 @@ fn trigger_direct_single_row_insert_preserves_semantics_nesting_recursion_raise_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db-trig-fast", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1288,6 +1308,7 @@ fn trigger_direct_single_row_insert_preserves_semantics_nesting_recursion_raise_
 fn trigger_and_autoincrement_fast_paths_match_fast_paths_disabled() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut out_fast = String::new();
         let mut out_slow = String::new();
         for run in 0u64..2 {
@@ -1332,6 +1353,7 @@ fn trigger_and_autoincrement_fast_paths_match_fast_paths_disabled() -> TestResul
 fn trigger_direct_insert_kind_1_matches_fast_paths_disabled() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut out_fast = String::new();
         let mut out_slow = String::new();
         for run in 0u64..2 {
@@ -1377,6 +1399,7 @@ fn trigger_direct_insert_kind_1_matches_fast_paths_disabled() -> TestResult {
 fn prepared_drop_direct_trigger_insert_refreshes_injected_clock() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut out_fast = String::new();
         let mut out_slow = String::new();
         for run in 0u64..2 {
@@ -1479,6 +1502,7 @@ fn prepared_drop_standalone_kind_2_direct_trigger_insert_refreshes_injected_cloc
 fn trigger_direct_insert_kind_2_enforces_cumulative_row_scratch_limit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for run in 0u64..2 {
             let path = format!("/db-trig-k2-scratch-{run}");
             {
@@ -1508,6 +1532,7 @@ fn trigger_direct_insert_kind_2_enforces_cumulative_row_scratch_limit() -> TestR
 fn trigger_direct_insert_kind_1_preserves_resourcelimit_precedence_over_mismatch() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for run in 0u64..2 {
             let path = format!("/db-trig-k1-prec-{run}");
             {
@@ -1539,6 +1564,7 @@ fn trigger_direct_insert_kind_1_preserves_resourcelimit_precedence_over_mismatch
 fn failed_prepared_drop_does_not_leak_injected_clock_before_operand_resolution() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut out_fast = -1i64;
         let mut out_slow = -1i64;
         for run in 0u64..2 {
@@ -1608,6 +1634,7 @@ fn trigger_direct_insert_preserves_resourcelimit_precedence_near_retained_stack_
 {
     {
         let _fs = MemRoot::new();
+
         for mode in 0u64..2 {
             let expr = if mode == 0 {
                 "NEW.x"
@@ -1646,6 +1673,7 @@ fn failed_prepared_drop_kind_1_does_not_leak_injected_clock_before_operand_resol
 {
     {
         let _fs = MemRoot::new();
+
         let mut out_fast = -1i64;
         let mut out_slow = -1i64;
         for run in 0u64..2 {
@@ -2216,10 +2244,223 @@ pub struct TrigLeaseState {
     pub target: String,
 }
 
+pub trait TrigLeaseCtrl {
+    fn arm(&self, mode: u8, path: &str, on_probe: u64);
+    fn disarm(&self) -> u64;
+    fn on_stat(&self, path: &str) -> u8;
+}
+pub static TRIG_LEASE_CTRL: Service<dyn TrigLeaseCtrl> = Service::new();
+
+pub struct TrigLeaseCtrlMem {
+    state: Rc<RefCell<TrigLeaseState>>,
+}
+impl TrigLeaseCtrlMem {
+    pub fn provide() -> Rc<Self> {
+        let state = Rc::new(RefCell::new(TrigLeaseState {
+            mode: 0,
+            on_probe: 0,
+            probes: 0,
+            target: String::new(),
+        }));
+        Rc::new(Self { state })
+    }
+}
+impl TrigLeaseCtrl for TrigLeaseCtrlMem {
+    fn arm(&self, mode: u8, path: &str, on_probe: u64) {
+        (|s: &mut TrigLeaseState| -> () {
+            s.mode = mode;
+            s.on_probe = on_probe;
+            s.probes = 0;
+            s.target = path.to_string();
+        })(&mut *self.state.borrow_mut());
+    }
+    fn disarm(&self) -> u64 {
+        (|s: &mut TrigLeaseState| -> u64 {
+            let n = s.probes;
+            s.mode = 0;
+            s.on_probe = 0;
+            s.target = String::new();
+            n
+        })(&mut *self.state.borrow_mut())
+    }
+    fn on_stat(&self, path: &str) -> u8 {
+        (|s: &mut TrigLeaseState| -> u8 {
+            if s.target.is_empty() || *path != s.target {
+                return 0;
+            }
+            s.probes += 1;
+            if s.mode == 1 && s.probes >= s.on_probe {
+                return 1;
+            }
+            if s.mode == 2 && s.probes >= s.on_probe {
+                return 2;
+            }
+            0
+        })(&mut *self.state.borrow_mut())
+    }
+}
+
+pub struct TrigLeaseFs {}
+impl TrigLeaseFs {
+    pub fn provide() -> Rc<Self> {
+        Rc::new(Self {})
+    }
+}
+impl FsLayer for TrigLeaseFs {
+    fn native(&self) -> bool {
+        false
+    }
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        let act = {
+            let got = service(&TRIG_LEASE_CTRL).on_stat(path);
+            got
+        };
+        if act == 1 {
+            return fs::stat("/__trig_lease_ref");
+        }
+        if act == 2 {
+            return Err(io_error(IoKind::NotFound, path));
+        }
+        fs::stat(path)
+    }
+}
+
+pub fn trig_lease_absent_probe(
+    path: &str,
+    fast: bool,
+    mode: u8,
+    on_probe: u64,
+) -> Result<(u8, u64), Error> {
+    let db = Database::open_writer(path, "")?;
+    let mut db_scope = Scoped::new(db, Database::close);
+    let db = &mut *db_scope;
+    db.session.pager.fast_paths = fast;
+    let _ = db.exec(
+        "BEGIN;
+        CREATE TABLE s(x);
+        CREATE TABLE d(id INTEGER PRIMARY KEY);
+        CREATE TRIGGER bi BEFORE INSERT ON s BEGIN
+            INSERT INTO d VALUES('bad');
+        END;",
+    )?;
+    if !matches!(db.session.pager.lease.guard, Guard::Absent) {
+        return Err(Error::Corrupt);
+    }
+    let mut st = db.prepare("INSERT INTO s VALUES(1)")?;
+    {
+        let got = service(&TRIG_LEASE_CTRL).arm(mode, path, on_probe);
+        got
+    };
+    let stepped = st.step(db);
+    let probes = {
+        let got = service(&TRIG_LEASE_CTRL).disarm();
+        got
+    };
+    let _ = checked_finish(st, db);
+    let code: u8 = match stepped {
+        Err(Error::Busy) => 1,
+        Err(Error::Mismatch) => 2,
+        _ => 3,
+    };
+    Ok((code, probes))
+}
+
+pub fn trig_lease_watch_probe(
+    path: &str,
+    fast: bool,
+    mode: u8,
+    on_probe: u64,
+) -> Result<(u8, u64), Error> {
+    {
+        let setup = Database::open_writer(path, "")?;
+        let mut setup_scope = Scoped::new(setup, Database::close);
+        let setup = &mut *setup_scope;
+        let _ = setup.exec(
+            "CREATE TABLE s(x);
+            CREATE TABLE d(id INTEGER PRIMARY KEY);
+            CREATE TRIGGER bi BEFORE INSERT ON s BEGIN
+                INSERT INTO d VALUES('bad');
+            END;",
+        )?;
+    }
+    let db = Database::open_writer(path, "")?;
+    let mut db_scope = Scoped::new(db, Database::close);
+    let db = &mut *db_scope;
+    db.session.pager.fast_paths = fast;
+    let _ = db.exec("BEGIN; INSERT INTO d VALUES(99);")?;
+    let mut st = db.prepare("INSERT INTO s VALUES(1)")?;
+    let saved = db.session.pager.lease.guard;
+    db.session.pager.lease.guard = Guard::Watch;
+    {
+        let got = service(&TRIG_LEASE_CTRL).arm(mode, path, on_probe);
+        got
+    };
+    let stepped = st.step(db);
+    let probes = {
+        let got = service(&TRIG_LEASE_CTRL).disarm();
+        got
+    };
+    db.session.pager.lease.guard = saved;
+    let _ = checked_finish(st, db);
+    let code: u8 = match stepped {
+        Err(Error::Busy) => 1,
+        Err(Error::Mismatch) => 2,
+        _ => 3,
+    };
+    Ok((code, probes))
+}
+
+#[test]
+fn trigger_direct_insert_falls_back_on_absent_and_watch_lease_guards() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&TRIG_LEASE_CTRL, TrigLeaseCtrlMem::provide());
+
+        fs::write("/__trig_lease_ref", &[])?;
+        {
+            let _layer_0 = provide(&FS, TrigLeaseFs::provide());
+
+            // Fresh named writer (.Absent): absent at step entry, appears on probe.
+            let (slow_code, slow_n) = trig_lease_absent_probe("/db-tl-abs-cnt-s", false, 0, 0)?;
+            let (fast_code, fast_n) = trig_lease_absent_probe("/db-tl-abs-cnt-f", true, 0, 0)?;
+            assert!(slow_code == 2 && fast_code == 2);
+            assert!(slow_n >= 2 && fast_n == slow_n);
+            for k in 1u64..(slow_n + 2) {
+                let (sc, sp) = trig_lease_absent_probe(&format!("/db-tl-abs-s-{k}"), false, 1, k)?;
+                let (fc, fp) = trig_lease_absent_probe(&format!("/db-tl-abs-f-{k}"), true, 1, k)?;
+                assert!(fc == sc && fp == sp);
+                if k <= slow_n {
+                    assert!(fc == 1 && fp == k);
+                } else {
+                    assert!(fc == 2 && fp == slow_n);
+                }
+            }
+            // Existing named writer with .Watch guard: present at step entry, vanishes on probe.
+            let (ws_code, ws_n) = trig_lease_watch_probe("/db-tl-wat-cnt-s", false, 0, 0)?;
+            let (wf_code, wf_n) = trig_lease_watch_probe("/db-tl-wat-cnt-f", true, 0, 0)?;
+            assert!(ws_code == 2 && wf_code == 2);
+            assert!(ws_n >= 2 && wf_n == ws_n);
+            for k in 1u64..(ws_n + 2) {
+                let (sc, sp) = trig_lease_watch_probe(&format!("/db-tl-wat-s-{k}"), false, 2, k)?;
+                let (fc, fp) = trig_lease_watch_probe(&format!("/db-tl-wat-f-{k}"), true, 2, k)?;
+                assert!(fc == sc && fp == sp);
+                if k <= ws_n {
+                    assert!(fc == 1 && fp == k);
+                } else {
+                    assert!(fc == 2 && fp == ws_n);
+                }
+            }
+        }
+        assert_eq!(&*trig_integrity_ok("/db-tl-wat-cnt-f")?, "ok\n");
+        Ok(())
+    }
+}
+
 #[test]
 fn trigger_when_guard_scans_only_to_matching_depth_0_begin_before_token_cap() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/trig-when-cap", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2260,6 +2501,7 @@ pub fn trig_same_key(a: SipKey, b: SipKey) -> bool {
 fn trigger_alter_and_view_hash_tables_stay_stamped_with_the_session_sipkey() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut outs: Vec<String> = Vec::new();
         for &key in [SipKey::from_bytes(&[11; 16]), SipKey::from_bytes(&[22; 16])].iter() {
             {

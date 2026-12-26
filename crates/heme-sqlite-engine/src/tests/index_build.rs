@@ -532,6 +532,7 @@ fn in_memory_unique_index_build_allows_repeated_nulls_and_keeps_savepoint_live_o
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b INT, w INT);
 INSERT INTO t VALUES
@@ -771,6 +772,7 @@ fn clear_index_cells_rejects_cyclic_duplicate_and_out_of_bounds_links_without_mu
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let bad_links: Vec<(String, u32, u32)> = vec![
             ("self-left".to_string(), 2, 3),
             ("self-right".to_string(), 3, 2),

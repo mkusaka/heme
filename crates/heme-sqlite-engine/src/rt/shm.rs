@@ -23,7 +23,7 @@ impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: `addr` and `len` came from one successful `mmap`, and no
         // reference into the mapping outlives this owner.
-        unsafe { libc::munmap(self.addr.cast(), self.len) };
+        unsafe { libc::munmap(self.addr.cast(), self.len.max(1)) };
     }
 }
 
@@ -44,7 +44,7 @@ impl Mapping {
     fn new(fd: Fd, write: bool) -> Result<Self, IoError> {
         // Blood's in-memory file system never answers a live map.
         #[cfg(test)]
-        if super::testing::in_memory() {
+        if super::testing::in_memory() || !super::fs::native() {
             return Err(io_of(libc::ENOSYS, ""));
         }
         let st = stat_fd(fd)?;
@@ -133,7 +133,35 @@ pub struct SharedReadMap(Mapping);
 
 impl SharedReadMap {
     pub fn map(fd: Fd) -> Result<Self, IoError> {
+        #[cfg(test)]
+        if let Some(layer) = super::layers::fs_layer() {
+            return layer.mmap_shm_ro_fd(fd);
+        }
         Mapping::new(fd, false).map(Self)
+    }
+    /// A private copy of `bytes`, for file systems the kernel cannot map.
+    #[cfg(test)]
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let len = bytes.len();
+        // SAFETY: a fresh anonymous mapping at an address the kernel chooses.
+        let addr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                len.max(1),
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANON,
+                -1,
+                0,
+            )
+        };
+        assert_ne!(addr, libc::MAP_FAILED);
+        // SAFETY: the new mapping holds at least `len` writable bytes.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), addr.cast(), len) };
+        Self(Mapping {
+            addr: addr.cast(),
+            len,
+            open: AtomicBool::new(true),
+        })
     }
     #[inline]
     pub fn len(&self) -> u64 {

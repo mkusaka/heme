@@ -36,6 +36,7 @@ fn connection_retains_earlier_changes_after_failed_values_update_and_create_uniq
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -106,6 +107,7 @@ fn connection_holds_file_rights_between_calls_close_aborts_a_pending_transaction
 fn connection_point_projections_follow_changed_slots_and_schema_rollback() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -130,6 +132,7 @@ fn connection_point_projections_follow_changed_slots_and_schema_rollback() -> Te
 fn connection_refuses_a_substituted_file_before_a_new_edit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -143,10 +146,47 @@ fn connection_refuses_a_substituted_file_before_a_new_edit() -> TestResult {
 }
 
 #[test]
+fn connection_cannot_keep_writing_after_publisher_failure() -> TestResult {
+    {
+        let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+        {
+            let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+            let db = Database::open_writer("/db", "/")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let _ =
+                db.exec("PRAGMA journal_mode=WAL; CREATE TABLE q(k); INSERT INTO q VALUES(0)")?;
+            {
+                let got = service(&DISK).faults(SimFsFaults {
+                    eio_at: 1,
+                    space: 0,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+            assert!(matches!(db.exec("UPDATE q SET k=1"), Err(Error::Io)));
+            assert!(matches!(db.session.pager.phase, Phase::Poisoned));
+            assert!(matches!(db.exec("ROLLBACK"), Err(Error::Io)));
+            assert!(matches!(db.query("SELECT * FROM q"), Err(Error::Io)));
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn connection_carries_closed_physical_ownership_through_wal_successors_not_across_opens()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(k INTEGER PRIMARY KEY,v INT); INSERT INTO t VALUES(1,0); PRAGMA journal_mode=WAL",
         )?;

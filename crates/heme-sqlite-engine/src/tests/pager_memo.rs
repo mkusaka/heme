@@ -117,6 +117,7 @@ fn edit_memo_transitions_cleanly_from_clean_to_dirty_preserves_committed_and_sur
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/w8-dirty", &numbered_pages(32)?)?;
         let p = test_pager("/w8-dirty", 32)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -202,6 +203,7 @@ fn patch_page_small_copies_multi_op_program_shift_fill_writable_known_and_set_ex
 {
     {
         let _fs = MemRoot::new();
+
         fs::write("/w8-patch", &numbered_pages(16)?)?;
         let p = test_pager("/w8-patch", 16)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -327,6 +329,7 @@ fn pager_savepoint_rollback_release_and_retag_slot_preserve_isolation_and_error_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/w8-sp", &numbered_pages(24)?)?;
         let p = test_pager("/w8-sp", 24)?;
         let mut p_scope = Scoped::new(p, Pager::close);
@@ -473,10 +476,273 @@ fn pager_memo_aliasing_cache_size_eviction_shrink_lock_page_and_gen_saturation_s
 }
 
 #[test]
+fn pager_concurrent_parked_reader_wal_commit_vacuum_shrink_and_fast_paths_1_0_parity() -> TestResult
+{
+    let tmp = TempDir::with_prefix("w8-sql")?;
+    let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+    let tmp = &mut *tmp_scope;
+    let dir = tmp.path();
+    let mut results: Vec<String> = Vec::new();
+    for &flag in [1i64, 0].iter() {
+        let path = format!("{dir}/db_{flag}");
+        let mut db = Database::open_writer(&path, dir)?;
+        let ran = 'try_10: {
+            let _ = match db.exec(&format!("PRAGMA page_size=512; PRAGMA journal_mode=WAL; PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT);")) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+            let _ = match db.exec("BEGIN; INSERT INTO t VALUES(1, 10, 'aaaaaaaaaaaaaaaaaaaa');") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            for i in 2i64..401 {
+                let _ = match db.exec(&format!(
+                    "INSERT INTO t VALUES({i}, {}, 'pppppppppppppppppppp');",
+                    i * 10
+                )) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_10 Err(e),
+                };
+            }
+            let _ = match db.exec("COMMIT;") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            // 1) Autocommit parked reader interleaved with autocommit DML on same pages (B10c).
+            let mut st0 = match db.prepare("SELECT k, v FROM t WHERE k <= 5 ORDER BY k") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let r0 = 'try_11: {
+                assert!(
+                    (match st0.step(&mut db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_11 Err(e),
+                    }) == StepResult::Row
+                );
+                assert_eq!(
+                    match test_integer(&st0, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_11 Err(e),
+                    },
+                    1
+                );
+                let _ = match db.exec("UPDATE t SET v = v + 1 WHERE k = 3;") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_11 Err(e),
+                };
+                while (match st0.step(&mut db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_11 Err(e),
+                }) == StepResult::Row
+                {}
+                Ok(true)
+            };
+            match checked_finish(st0, &mut db) {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            if let Err(e) = r0 {
+                break 'try_10 Err(e);
+            }
+            // 2) Parked reader inside an explicit transaction while writer dirties same table pages
+            //    and exercises savepoints + mid-transaction fast_paths toggle (B10c).
+            let _ = match db.exec("BEGIN;") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let mut st = match db.prepare("SELECT k, v FROM t WHERE k <= 5 ORDER BY k") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let mut seen_rows = Bytes::new();
+            let r_res = 'try_12: {
+                assert!(
+                    (match st.step(&mut db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_12 Err(e),
+                    }) == StepResult::Row
+                );
+                let k0 = match test_integer(&st, 0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_12 Err(e),
+                };
+                let v0 = match test_integer(&st, 1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_12 Err(e),
+                };
+                seen_rows.extend_from_slice(format!("{k0}:{v0}").as_bytes());
+                let _ = match db
+                    .exec("UPDATE t SET v = v + 1 WHERE k <= 50; DELETE FROM t WHERE k > 300;")
+                {
+                    Ok(v) => v,
+                    Err(e) => break 'try_12 Err(e),
+                };
+                loop {
+                    match match st.step(&mut db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_12 Err(e),
+                    } {
+                        StepResult::Done => break,
+                        StepResult::Row => {
+                            let ki = match test_integer(&st, 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_12 Err(e),
+                            };
+                            let vi = match test_integer(&st, 1) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_12 Err(e),
+                            };
+                            seen_rows.extend_from_slice(format!(",{ki}:{vi}").as_bytes());
+                        }
+                    }
+                }
+                Ok(true)
+            };
+            match checked_finish(st, &mut db) {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            if let Err(e) = r_res {
+                let _ = db.exec("ROLLBACK;");
+                break 'try_10 Err(e);
+            }
+            let _ = match db.exec("SAVEPOINT sp; UPDATE t SET v = -999 WHERE k <= 50; DELETE FROM t WHERE k > 150; ROLLBACK TO sp; RELEASE sp; DELETE FROM t WHERE k > 200; COMMIT;") { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+            // Shrink cache_size, update inside explicit txn, then rollback and commit.
+            let _ = match db.exec("PRAGMA cache_size=12;") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let _ = match db.exec("BEGIN; UPDATE t SET v = 0 WHERE k % 3 = 0; ROLLBACK;") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let _ = match db.exec("BEGIN; UPDATE t SET v = v + 100 WHERE k % 7 = 0; COMMIT;") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let before_pages = match cache_setting(&mut db, "PRAGMA page_count") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let _ = match db.exec("VACUUM MAIN;") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let after_pages = match cache_setting(&mut db, "PRAGMA page_count") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let free_pages = match cache_setting(&mut db, "PRAGMA freelist_count") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            assert!(after_pages < before_pages && free_pages == 0);
+            let ic = match w8_query_str(&mut db, "PRAGMA integrity_check") {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            assert_eq!(&*ic, "ok");
+            let agg = match w8_query_str(&mut db, "SELECT COUNT(*), SUM(v), MIN(k), MAX(k) FROM t")
+            {
+                Ok(v) => v,
+                Err(e) => break 'try_10 Err(e),
+            };
+            let head = match bytes_to_str(&seen_rows) {
+                Ok(s) => s,
+                Err(_) => break 'try_10 Err(Error::Corrupt),
+            };
+            Ok(format!("{head}|{agg}|{after_pages}"))
+        };
+        Database::close(db);
+        match &ran {
+            Ok(s) => results.push(s.to_string()),
+            Err(e) => return Err((*e).into()),
+        }
+    }
+    assert!(results.len() == 2 && results[0] == results[1]);
+    // Two-connection WAL reader pin: c1 parks on row 1 while c2 commits updates on the same page.
+    let wpath = format!("{dir}/wal_pin");
+    let c2 = Database::open_writer(&wpath, dir)?;
+    let mut c2_scope = Scoped::new(c2, Database::close);
+    let c2 = &mut *c2_scope;
+    let _ = c2.exec("PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE u(k INTEGER PRIMARY KEY, v INT); INSERT INTO u VALUES(1, 100),(2, 200),(3, 300);")?;
+    let c1 = Database::open(&wpath)?;
+    let mut c1_scope = Scoped::new(c1, Database::close);
+    let c1 = &mut *c1_scope;
+    let mut rs = c1.prepare("SELECT k, v FROM u ORDER BY k")?;
+    let pin_res = 'try_13: {
+        assert!(
+            (match rs.step(c1) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            }) == StepResult::Row
+        );
+        assert!(
+            (match test_integer(&rs, 0) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            }) == 1
+                && (match test_integer(&rs, 1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_13 Err(e),
+                }) == 100
+        );
+        let _ = match c2.exec("UPDATE u SET v = v + 50;") {
+            Ok(v) => v,
+            Err(e) => break 'try_13 Err(e),
+        };
+        assert!(
+            (match rs.step(c1) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            }) == StepResult::Row
+        );
+        assert!(
+            (match test_integer(&rs, 0) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            }) == 2
+                && (match test_integer(&rs, 1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_13 Err(e),
+                }) == 200
+        );
+        assert!(
+            (match rs.step(c1) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            }) == StepResult::Row
+        );
+        assert!(
+            (match test_integer(&rs, 0) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            }) == 3
+                && (match test_integer(&rs, 1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_13 Err(e),
+                }) == 300
+        );
+        assert!(
+            (match rs.step(c1) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            }) == StepResult::Done
+        );
+        Ok(true)
+    };
+    checked_finish(rs, c1)?;
+    if let Err(e) = pin_res {
+        return Err(e.into());
+    }
+    assert_eq!(connection_int(c1, "SELECT SUM(v) FROM u")?, 750);
+    Ok(())
+}
+
+#[test]
 fn seekbranchhint_reuses_3_level_interior_page_crosses_dividers_and_guards_request_overflow()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/seek_branch_hint.db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

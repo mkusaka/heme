@@ -269,6 +269,14 @@ pub fn bk_drive(
     }
 }
 
+/// Seal an image's page count and open it as a pager.
+pub fn bk_open(dir: &str, name: &str, image: &mut Bytes, ps: u64) -> Result<Pager, Error> {
+    let pages = ((image.len() as u64 / ps) as u32).swap_bytes();
+    store_u32_le(image, 28, pages);
+    lp_seed(&format!("{dir}/{name}"), image)?;
+    lp_open(&format!("{dir}/{name}"), dir, 4)
+}
+
 pub fn bk_catalog(p: &mut Pager, roots: &[u32]) -> Result<Catalog, Error> {
     let mut cat = read_catalog(p, VisibilityAt::Current)?;
     for &r in roots.iter() {
@@ -531,6 +539,92 @@ fn bulk_pack_keeps_page_1_s_prefix_and_every_page_s_reserved_trailer() -> TestRe
     let mut ids: Vec<i64> = Vec::new();
     bk_walk_ids(&img, ps, 1, 0, &mut ids)?;
     assert_eq!(ids.len() as u64, 400);
+    Ok(())
+}
+
+#[test]
+fn bulk_builder_streams_a_table_tree_through_allocate_and_emit_into_a_fixed_root_that_proves()
+-> TestResult {
+    let tmp = TempDir::with_prefix("w2-build")?;
+    let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+    let tmp = &mut *tmp_scope;
+    let dir = tmp.path();
+    let mut image = tt_image(512, 16, &[PAGE_LEAF_TABLE], 0)?;
+    let mut ids: Vec<i64> = Vec::new();
+    let mut rows: Vec<Bytes> = Vec::new();
+    for i in 0..900u64 {
+        ids.push(i as i64 * 3 - 1000);
+        rows.push(tt_row(
+            i as i64 * 3 - 1000,
+            if i % 50 == 0 { 1500 } else { 10 + i % 60 },
+        )?);
+    }
+    let emitted = bk_drive(&mut image, 512, 2, PayloadKind::Table, &ids, &rows)?;
+    assert_eq!(emitted, image.len() as u64 / 512 - 1);
+    let p = bk_open(dir, "db", &mut image, 512)?;
+    let mut p_scope = Scoped::new(p, Pager::close);
+    let p = &mut *p_scope;
+    let got = tt_scan(p, &tt_table(2), Direction::Asc)?;
+    assert_eq!(got.len() as u64, 900);
+    for i in 0..900u64 {
+        assert_eq!(got[i as usize], ids[i as usize]);
+    }
+    assert!(tt_account(p, &[tt_table(2)], &[1])?);
+    assert!(matches!(
+        tt_node(p, &tt_table(2), 2)?.kind,
+        NodeKind::TableBranch
+    ));
+    let mut unordered = builder(pg(2), PayloadKind::Table, geometry(512, 0)?);
+    let first = tt_row(5, 4)?;
+    assert!(matches!(
+        feed(&mut unordered, Feed::Cell(5, &first))?,
+        Demand::More
+    ));
+    assert!(
+        (match 'try_5: {
+            let _ = match feed(&mut unordered, Feed::Cell(5, &first)) {
+                Ok(v) => v,
+                Err(e) => break 'try_5 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(e) => matches!(e, Error::Corrupt),
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn bulk_builder_promotes_real_index_keys_and_forms_the_fixed_root_last_even_at_page_1() -> TestResult
+{
+    let tmp = TempDir::with_prefix("w2-ibuild")?;
+    let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+    let tmp = &mut *tmp_scope;
+    let dir = tmp.path();
+    let mut image = tt_image(512, 0, &[PAGE_LEAF_TABLE, PAGE_LEAF_INDEX], 0)?;
+    let mut ids: Vec<i64> = Vec::new();
+    let mut keys: Vec<Bytes> = Vec::new();
+    for k in 0..700u64 {
+        ids.push(k as i64);
+        keys.push(tt_key(
+            k,
+            k as i64,
+            if k % 97 == 0 { 300 } else { 20 + k % 40 },
+        )?);
+    }
+    let _ = bk_drive(&mut image, 512, 3, PayloadKind::Index, &ids, &keys)?;
+    let p = bk_open(dir, "db", &mut image, 512)?;
+    let mut p_scope = Scoped::new(p, Pager::close);
+    let p = &mut *p_scope;
+    let got = tt_kscan(p, &tt_index(3), Direction::Asc)?;
+    assert_eq!(got.len() as u64, 700);
+    for k in 0..700u64 {
+        assert_eq!(got[k as usize], k as i64);
+    }
+    assert!(tt_account(p, &[tt_table(2), tt_index(3)], &[1])?);
+    let root = tt_node(p, &tt_index(3), 3)?;
+    assert!(matches!(root.kind, NodeKind::IndexBranch) && root.count >= 1);
     Ok(())
 }
 
@@ -1766,10 +1860,70 @@ fn bulk_compact_main_refuses_a_stale_catalog_and_compacts_a_virtual_empty_databa
 }
 
 #[test]
+fn bulk_vacuum_main_honors_pragma_synchronous_and_keeps_unreserved_pages_header_and_index_intact()
+-> TestResult {
+    let cases: [(String, u64); 3] = [
+        ("FULL".to_string(), 5),
+        ("NORMAL".to_string(), 3),
+        ("OFF".to_string(), 0),
+    ];
+    for pair in cases.iter() {
+        {
+            let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                let db = Database::open_writer("/db", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec("PRAGMA page_size=512; PRAGMA user_version=42; PRAGMA application_id=99; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT); CREATE INDEX iv ON t(v)")?;
+                let _ = db.exec("BEGIN")?;
+                for i in 1i64..201 {
+                    let _ = db.exec(&format!(
+                        "INSERT INTO t VALUES({i}, {}, 'row-padding-bytes-0123456789')",
+                        i % 17
+                    ))?;
+                }
+                let _ = db.exec("COMMIT; DELETE FROM t WHERE k % 2 = 0")?;
+                let _ = db.exec(&format!("PRAGMA synchronous={}", pair.0))?;
+                let start = trace_lines()?.len() as u64;
+                let _ = db.exec("VACUUM MAIN")?;
+                let ev = lp_events(
+                    start,
+                    &[
+                        "/db".to_string(),
+                        "/db-journal".to_string(),
+                        "/".to_string(),
+                    ],
+                )?;
+                let mut syncs = 0u64;
+                for line in ev.iter() {
+                    if line.starts_with("sync ") {
+                        syncs += 1;
+                    }
+                }
+                assert_eq!(syncs, pair.1);
+                assert_eq!(wr_pragma(db, "PRAGMA freelist_count")?, 0);
+                assert_eq!(wr_pragma(db, "PRAGMA user_version")?, 42);
+                assert_eq!(wr_pragma(db, "PRAGMA application_id")?, 99);
+                assert_eq!(rs_query_int(db, "SELECT count(*) FROM t")?, 100);
+                assert_eq!(
+                    rs_query_int(db, "SELECT sum(k) FROM t WHERE v >= 0")?,
+                    10000
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn vacuum_main_preserves_rows_across_borrowed_and_evicted_source_leaves_including_overflow()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &cache in [64i64, 4i64].iter() {
             let path = format!("/vac-{cache}");
             let db = Database::open_writer(&path, "")?;
@@ -1823,6 +1977,7 @@ fn bulk_compact_main_rejects_sharedwriter_without_tx_write_lock_and_succeeds_onc
     }
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(k INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1, 'a')",
         )?;
@@ -1882,6 +2037,7 @@ fn bulk_vacuum_main_forwards_pragma_fullfsync_when_publishing_to_wal() -> TestRe
     }
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(k INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1, 'a'), (2, 'b');",
         )?;

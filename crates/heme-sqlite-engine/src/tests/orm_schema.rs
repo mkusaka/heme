@@ -1166,6 +1166,7 @@ fn orm_update_delete_subqueries_extended() -> TestResult {
 fn orm_prepared_update_delete_subqueries_with_parameters() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1869,6 +1870,7 @@ fn orm_blocker_regressions_update_delete_subquery_semantics() -> TestResult {
 fn orm_blocker_regressions_update_delete_subquery_prepare_and_params() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1962,6 +1964,7 @@ fn orm_subquery_membership_lhs_and_prepare_validation() -> TestResult {
     }
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2032,6 +2035,7 @@ fn orm_exists_skips_projection_and_clamps_limits() -> TestResult {
 fn orm_generated_parent_key_compiles_child_triggers_before_cascade() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2088,6 +2092,7 @@ fn orm_partial_conflict_target_compares_collate_and_derived_params_bind() -> Tes
     }
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2115,6 +2120,7 @@ fn orm_partial_conflict_target_compares_collate_and_derived_params_bind() -> Tes
     }
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2160,6 +2166,7 @@ fn seq_advance_cached_preserves_negative_sqlite_sequence_rows_without_clamping_t
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let out = write_test_script(
             "CREATE TABLE t_neg_seq(id INTEGER PRIMARY KEY AUTOINCREMENT, v); INSERT INTO t_neg_seq VALUES(-5, 'a'); UPDATE sqlite_sequence SET seq = -10 WHERE name = 't_neg_seq'; INSERT INTO t_neg_seq VALUES(-3, 'b'); SELECT seq FROM sqlite_sequence WHERE name = 't_neg_seq'; INSERT INTO t_neg_seq VALUES(-20, 'c'); SELECT seq FROM sqlite_sequence WHERE name = 't_neg_seq'",
         )?;

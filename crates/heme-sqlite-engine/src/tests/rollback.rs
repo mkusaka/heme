@@ -7,6 +7,7 @@ fn delete_leaf_a_fixed_replacement_preserves_every_other_page_and_wraps_the_orig
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(&format!("{}; PRAGMA journal_mode=DELETE", edit_seed(1200)))?;
         let mut old = fs::read("/db")?;
         put_be32(&mut old, 24, 0xffff_ffff);
@@ -42,10 +43,92 @@ fn delete_leaf_a_fixed_replacement_preserves_every_other_page_and_wraps_the_orig
 }
 
 #[test]
+fn delete_leaf_each_i_o_failure_suppresses_returning_and_restart_sees_a_valid_commit_boundary()
+-> TestResult {
+    if target_os() as u8 == 2 {
+        return Ok(());
+    }
+    let db = {
+        let _fs = MemRoot::new();
+
+        let _ = write_test_script(
+            "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1,'old')",
+        )?;
+        fs::read("/db")?
+    };
+    // Seed write, then header and two records, sync, arm, sync, directory,
+    // leaf, page one, main sync, unlink, directory. SimDisk counts writes
+    // and syncs. The final directory failure may lose the unlink on crash.
+    for cut in 2..13u64 {
+        for &land in [0u64, 1, 2].iter() {
+            {
+                let _layer_0 = provide(&DISK, SimDisk::provide());
+
+                {
+                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                    fs::write("/db", &db)?;
+                    {
+                        let got = service(&DISK).faults(SimFsFaults {
+                            eio_at: cut,
+                            space: 0,
+                            eintr_mask: 0,
+                            read_eio_at: 0,
+                            meta_eio_at: 0,
+                            short_write_at: 0,
+                            drop_dirty_on_sync_eio: false,
+                            ordered_volatile: false,
+                            subsector_tear: false,
+                        });
+                        got
+                    };
+                    let refused = match 'try_1: {
+                        let _ = match write_test_script(
+                            "UPDATE t SET v='new' WHERE id=1 RETURNING v",
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_1 Err(e),
+                        };
+                        Ok(false)
+                    } {
+                        Ok(v) => v,
+                        Err(e) => matches!(e, Error::Io),
+                    };
+                    assert!(refused && fs::stat("/out")?.len == 0);
+                }
+                let mut tape = Tape::replaying(&[land % 2, land, 38, land, 5, 0]);
+                {
+                    let got = service(&DISK).crash_from(&mut tape);
+                    got
+                };
+                {
+                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                    let value = write_test_script("SELECT v FROM t")?;
+                    assert!(
+                        value
+                            == *(if cut == 12 && land == 1 {
+                                "new\n".to_string()
+                            } else {
+                                "old\n".to_string()
+                            })
+                    );
+                    let _ = write_test_script("UPDATE t SET v='end' WHERE id=1")?;
+                    assert_eq!(&*write_test_script("SELECT v FROM t")?, "end\n");
+                    assert!(!fs::exists("/db-journal")?);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn delete_leaf_a_later_savepoint_growth_or_indexed_write_promotes_evaluated_values_once()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER UNIQUE, v TEXT); INSERT INTO t VALUES(1,3,'ab'),(2,4,'cd')",
         )?;
@@ -84,6 +167,7 @@ fn delete_leaf_distinct_table_roots_cannot_share_the_page_to_overwrite() -> Test
     }
     {
         let _fs = MemRoot::new();
+
         let mut values = "(1,'old')".to_string();
         for i in 2u64..145 {
             values.push_str(&format!(",({i},'old')"));

@@ -40,6 +40,7 @@ fn guard_missing_database_remains_absent_and_shm_outranks_journal_which_outranks
 {
     {
         let _fs = MemRoot::new();
+
         let p = acquire("/new", Access::Exclusive, "/")?;
         assert!(
             matches!(p.lease.guard, Guard::Absent) && matches!(p.snap.head.extent, Extent::Virtual)
@@ -179,6 +180,7 @@ fn guard_read_only_pin_uses_the_existing_mark_and_cannot_invent_one_on_an_unmark
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut b = published_three();
         fs::write("/marks", &test_bytes(&b))?;
         let fd = fs::open("/marks", OpenHow::Read)?;
@@ -211,6 +213,7 @@ fn guard_read_only_pin_uses_the_existing_mark_and_cannot_invent_one_on_an_unmark
 fn guard_keeps_the_idle_shm_lock_and_invalidates_both_index_headers_together() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/idle", &test_bytes(&FIXTURE_WAL_DB))?;
         fs::write("/idle-wal", &test_bytes(&FIXTURE_WAL))?;
         fs::write("/idle-shm", &published_three())?;
@@ -443,6 +446,67 @@ fn guard_a_later_reader_joins_the_first_reader_s_index_and_only_the_index_s_make
 }
 
 #[test]
+fn guard_a_word_past_a_live_map_s_end_falls_back_to_the_descriptor_instead_of_reading_zero()
+-> TestResult {
+    assert!(word_fits(0, 4) && word_fits(GUARD_SHM_PREFIX - 4, GUARD_SHM_PREFIX));
+    assert!(
+        !word_fits(GUARD_SHM_PREFIX - 3, GUARD_SHM_PREFIX)
+            && !word_fits(5, 4)
+            && !word_fits(u64::MAX, 8)
+    );
+    {
+        let _fs = MemRoot::new();
+
+        let mut index = Bytes::new();
+        for i in 0u64..64 {
+            index.extend_from_slice(&((i + 1) as u32).to_le_bytes());
+        }
+        fs::write("/shm", &test_bytes(&index))?;
+        let mut mapped = Bytes::new();
+        for i in 0u64..8 {
+            mapped.extend_from_slice(&((i + 100) as u32).to_le_bytes());
+        }
+        let fd = fs::open("/shm", OpenHow::Read).map_err(|_| Error::Io)?;
+        let mut maps = no_shm_maps();
+        maps.push(ShmMap::ReadOnly {
+            id: FileId { dev: 0, ino: 0 },
+            map: SharedReadMap::from_bytes(&mapped),
+        });
+        let mut scratch = Bytes::new();
+        let words = 'try_17: {
+            assert_eq!(
+                match guard_word(fd, &maps, 28, &mut scratch) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_17 Err(e),
+                },
+                107
+            );
+            assert_eq!(
+                match guard_word(fd, &maps, 32, &mut scratch) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_17 Err(e),
+                },
+                9
+            );
+            assert_eq!(
+                match guard_word(fd, &maps, 252, &mut scratch) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_17 Err(e),
+                },
+                64
+            );
+            Ok(())
+        };
+        close_quiet(fd);
+        drop_shm_maps(maps);
+        if let Err(e) = words {
+            return Err(e.into());
+        };
+        Ok(())
+    }
+}
+
+#[test]
 fn guard_cold_exclusive_wal_commit_records_idle_append_and_still_rejects_shm_truncation()
 -> TestResult {
     if target_os() as u8 != 0 && target_os() as u8 != 1 {
@@ -504,6 +568,189 @@ pub struct SgLockState {
     pub excl_calls: u64,
     pub shared_calls: u64,
     pub unlock_calls: u64,
+}
+
+pub trait SgLockCtrl {
+    fn reset(&self);
+    fn set(
+        &self,
+        target_slot: u64,
+        fail_shared: u64,
+        shared_code: i32,
+        fail_unlock: u64,
+        unlock_code: i32,
+        short_attempted: u64,
+    );
+    fn counts(&self) -> (u64, u64, u64);
+    fn note_excl(&self, slot: u64);
+    fn take_shared(&self, slot: u64) -> i32;
+    fn take_unlock(&self, slot: u64) -> i32;
+    fn take_short_attempted(&self) -> bool;
+}
+pub static SG_LOCK_CTRL: Service<dyn SgLockCtrl> = Service::new();
+
+pub struct SgLockCtrlMem {
+    st: Rc<RefCell<SgLockState>>,
+}
+impl SgLockCtrlMem {
+    pub fn provide() -> Rc<Self> {
+        let st = Rc::new(RefCell::new(SgLockState {
+            target_slot: 1,
+            fail_shared: 0,
+            shared_code: 0,
+            fail_unlock: 0,
+            unlock_code: 0,
+            short_attempted: 0,
+            excl_calls: 0,
+            shared_calls: 0,
+            unlock_calls: 0,
+        }));
+        Rc::new(Self { st })
+    }
+}
+impl SgLockCtrl for SgLockCtrlMem {
+    fn reset(&self) {
+        (|s: &mut SgLockState| -> () {
+            *s = SgLockState {
+                target_slot: 1,
+                fail_shared: 0,
+                shared_code: 0,
+                fail_unlock: 0,
+                unlock_code: 0,
+                short_attempted: 0,
+                excl_calls: 0,
+                shared_calls: 0,
+                unlock_calls: 0,
+            };
+        })(&mut *self.st.borrow_mut());
+    }
+    fn set(
+        &self,
+        target_slot: u64,
+        fail_shared: u64,
+        shared_code: i32,
+        fail_unlock: u64,
+        unlock_code: i32,
+        short_attempted: u64,
+    ) {
+        (|s: &mut SgLockState| -> () {
+            *s = SgLockState {
+                target_slot,
+                fail_shared,
+                shared_code,
+                fail_unlock,
+                unlock_code,
+                short_attempted,
+                excl_calls: 0,
+                shared_calls: 0,
+                unlock_calls: 0,
+            };
+        })(&mut *self.st.borrow_mut());
+    }
+    fn counts(&self) -> (u64, u64, u64) {
+        (|s: &mut SgLockState| (s.excl_calls, s.shared_calls, s.unlock_calls))(
+            &mut *self.st.borrow_mut(),
+        )
+    }
+    fn note_excl(&self, slot: u64) {
+        (|s: &mut SgLockState| {
+            if slot == s.target_slot {
+                s.excl_calls += 1;
+            }
+        })(&mut *self.st.borrow_mut());
+    }
+    fn take_shared(&self, slot: u64) -> i32 {
+        (|s: &mut SgLockState| -> i32 {
+            if slot != s.target_slot {
+                return 0;
+            }
+            s.shared_calls += 1;
+            if s.fail_shared == 0 {
+                return 0;
+            }
+            s.fail_shared -= 1;
+            s.shared_code
+        })(&mut *self.st.borrow_mut())
+    }
+    fn take_unlock(&self, slot: u64) -> i32 {
+        (|s: &mut SgLockState| -> i32 {
+            if slot != s.target_slot {
+                return 0;
+            }
+            s.unlock_calls += 1;
+            if s.fail_unlock == 0 {
+                return 0;
+            }
+            s.fail_unlock -= 1;
+            s.unlock_code
+        })(&mut *self.st.borrow_mut())
+    }
+    fn take_short_attempted(&self) -> bool {
+        (|s: &mut SgLockState| -> bool {
+            if s.short_attempted == 0 {
+                return false;
+            }
+            s.short_attempted -= 1;
+            true
+        })(&mut *self.st.borrow_mut())
+    }
+}
+
+pub struct SgLockFs {}
+impl SgLockFs {
+    pub fn provide() -> Rc<Self> {
+        Rc::new(Self {})
+    }
+}
+impl FsLayer for SgLockFs {
+    fn native(&self) -> bool {
+        false
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        match how {
+            FlockMode::RangeExclusive { start, len } => {
+                if len == 1 && start >= GUARD_WAL_READ_LOCK && start < GUARD_SQLITE_SHM_DMS {
+                    {
+                        let got = service(&SG_LOCK_CTRL).note_excl(start - GUARD_WAL_READ_LOCK);
+                        got
+                    };
+                }
+            }
+            FlockMode::RangeShared { start, len } => {
+                if len == 1 && start >= GUARD_WAL_READ_LOCK && start < GUARD_SQLITE_SHM_DMS {
+                    let code = {
+                        let got = service(&SG_LOCK_CTRL).take_shared(start - GUARD_WAL_READ_LOCK);
+                        got
+                    };
+                    if code != 0 {
+                        return Err(io_of(code, ""));
+                    }
+                }
+            }
+            FlockMode::RangeUnlock { start, len } => {
+                if len == 1 && start >= GUARD_WAL_READ_LOCK && start < GUARD_SQLITE_SHM_DMS {
+                    let code = {
+                        let got = service(&SG_LOCK_CTRL).take_unlock(start - GUARD_WAL_READ_LOCK);
+                        got
+                    };
+                    if code != 0 {
+                        return Err(io_of(code, ""));
+                    }
+                }
+            }
+            _ => {}
+        }
+        fs::lock(fd, how)
+    }
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        if at == GUARD_SHM_ATTEMPTED && len == 4 && {
+            let got = service(&SG_LOCK_CTRL).take_short_attempted();
+            got
+        } {
+            return Ok(0);
+        }
+        fs::read_at(fd, at, len, into)
+    }
 }
 
 pub fn sg_peer_can_share(path: &str, slot: u64) -> Result<bool, AnyError> {
@@ -569,12 +816,442 @@ pub fn sg_prepare_stale_mark(p: &mut Pager, hold_keep: bool) -> Result<(), AnyEr
 }
 
 #[test]
+fn guard_abandon_slot_surfaces_downgrade_and_unlock_failures_without_retrying() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&SG_LOCK_CTRL, SgLockCtrlMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, SgLockFs::provide());
+
+            let mut b = published_three();
+            fs::write("/marked", &test_bytes(&b))?;
+            store_u32_le(&mut b, GUARD_SHM_MARKS + 4, GUARD_MARK_UNUSED);
+            fs::write("/unmarked", &test_bytes(&b))?;
+            // Newly claimed slot: downgrade Busy plus unlock EIO stops retrying and fails Io, leaving the lock held.
+            let fd = fs::open("/unmarked", OpenHow::ReadWrite)?;
+            let _fd_guard = Scoped::new(fd, close_quiet);
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 1, libc::EAGAIN, 1, libc::EIO, 0);
+                got
+            };
+            let take_res = pin_live(fd, IndexRights::ReadWrite, &None);
+            let (e1, s1, u1) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(take_res, Err(Error::Io)));
+            assert!(e1 == 1 && s1 == 1 && u1 == 1);
+            assert!(!sg_peer_can_share("/unmarked", 1)?);
+            let after_unmarked = fs::read("/unmarked")?;
+            assert_eq!(
+                le32(&after_unmarked, GUARD_SHM_MARKS + 4)?,
+                GUARD_MARK_UNUSED
+            );
+            fs::lock(
+                fd,
+                FlockMode::RangeUnlock {
+                    start: GUARD_WAL_READ_LOCK + 1,
+                    len: 1,
+                },
+            )?;
+            assert!(sg_peer_can_share("/unmarked", 1)?);
+            // Control: when unlocking a newly claimed slot succeeds, downgrade Busy retries and pins cleanly.
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 1, libc::EAGAIN, 0, 0, 0);
+                got
+            };
+            let retry_res = pin_live(fd, IndexRights::ReadWrite, &None);
+            let (er, sr, ur) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(retry_res, Ok(_)));
+            assert!(er == 2 && sr == 2 && ur == 1);
+            assert!(sg_peer_can_share("/unmarked", 1)?);
+            fs::lock(
+                fd,
+                FlockMode::RangeUnlock {
+                    start: GUARD_WAL_READ_LOCK + 1,
+                    len: 1,
+                },
+            )?;
+            // Sample confirm failure: unlock EIO on a provisional slot stops retrying and fails Io.
+            let marked = fs::open("/marked", OpenHow::ReadWrite)?;
+            let _marked_guard = Scoped::new(marked, close_quiet);
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 0, 0, 1, libc::EIO, 1);
+                got
+            };
+            let sample_res = pin_live(marked, IndexRights::ReadWrite, &None);
+            let (e2, s2, u2) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(sample_res, Err(Error::Io)));
+            assert!(e2 == 0 && s2 == 1 && u2 == 1);
+            fs::lock(
+                marked,
+                FlockMode::RangeUnlock {
+                    start: GUARD_WAL_READ_LOCK + 1,
+                    len: 1,
+                },
+            )?;
+            // Sample confirm failure on an already-shared kept slot skips redundant downgrade and retries cleanly.
+            assert!(guard_try_lock(
+                marked,
+                FlockMode::RangeShared {
+                    start: GUARD_WAL_READ_LOCK + 1,
+                    len: 1
+                }
+            )?);
+            let mut before = Bytes::new();
+            let mut after = Bytes::new();
+            let none = no_shm_maps();
+            let mut none_scope = Scoped::new(none, drop_shm_maps);
+            let none = &mut *none_scope;
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 0, 0, 0, 0, 1);
+                got
+            };
+            let kept_res = guard_pin_live_keep(
+                marked,
+                IndexRights::ReadWrite,
+                Some(1),
+                none,
+                &mut before,
+                &mut after,
+                &None,
+            );
+            let (e3, s3, u3) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(kept_res, Ok(_)));
+            assert!(e3 == 0 && s3 == 2 && u3 == 0);
+            fs::lock(
+                marked,
+                FlockMode::RangeUnlock {
+                    start: GUARD_WAL_READ_LOCK + 1,
+                    len: 1,
+                },
+            )?;
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn guard_repin_poisons_pager_only_when_abandoning_a_slot_lock_fails() -> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&SG_LOCK_CTRL, SgLockCtrlMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, SgLockFs::provide());
+
+            let none = no_shm_maps();
+            let mut none_scope = Scoped::new(none, drop_shm_maps);
+            let none = &mut *none_scope;
+            let setup = "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); PRAGMA journal_mode=WAL; INSERT INTO t VALUES(1, 10); INSERT INTO t VALUES(2, 20)";
+            // Control: first downgrade fails EIO, abandon downgrade succeeds -> fails Io without poisoning.
+            let db1 = Database::open_writer("/db1", "/")?;
+            let mut db1_scope = Scoped::new(db1, Database::close);
+            let db1 = &mut *db1_scope;
+            let _ = db1.exec(setup)?;
+            sg_prepare_stale_mark(&mut db1.session.pager, true)?;
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 1, libc::EIO, 0, 0, 0);
+                got
+            };
+            let r1 = repin_live_in(&mut db1.session.pager, 0, none);
+            let (e1, s1, _) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(r1, Err(Error::Io)));
+            assert!(!matches!(db1.session.pager.phase, Phase::Poisoned));
+            assert!(e1 == 1 && s1 == 2);
+            assert!(sg_peer_can_share("/db1-shm", 1)?);
+            // Kept-slot downgrade contention in guard_abandon_slot -> .Lost poisons pager and fails Io without retrying.
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 2, libc::EAGAIN, 0, 0, 0);
+                got
+            };
+            let r2 = repin_live_in(&mut db1.session.pager, 0, none);
+            let (e2, s2, _) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(r2, Err(Error::Io)));
+            assert!(matches!(db1.session.pager.phase, Phase::Poisoned));
+            assert!(e2 == 1 && s2 == 2);
+            assert!(!sg_peer_can_share("/db1-shm", 1)?);
+            let shm1 = fs::read("/db1-shm")?;
+            assert_eq!(le32(&shm1, GUARD_SHM_MARKS + 4)?, 1);
+            // Kept-slot downgrade EIO in guard_abandon_slot -> .Lost poisons pager and fails Io.
+            let db2 = Database::open_writer("/db2", "/")?;
+            let mut db2_scope = Scoped::new(db2, Database::close);
+            let db2 = &mut *db2_scope;
+            let _ = db2.exec(setup)?;
+            sg_prepare_stale_mark(&mut db2.session.pager, true)?;
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 2, libc::EIO, 0, 0, 0);
+                got
+            };
+            let r3 = repin_live_in(&mut db2.session.pager, 0, none);
+            let (e3, s3, _) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(r3, Err(Error::Io)));
+            assert!(matches!(db2.session.pager.phase, Phase::Poisoned));
+            assert!(e3 == 1 && s3 == 2);
+            // Provisional slot unlock EIO during repin (keep = .None) -> .Lost poisons pager and fails Io without retrying.
+            let db3 = Database::open_writer("/db3", "/")?;
+            let mut db3_scope = Scoped::new(db3, Database::close);
+            let db3 = &mut *db3_scope;
+            let _ = db3.exec(setup)?;
+            sg_prepare_stale_mark(&mut db3.session.pager, false)?;
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 1, libc::EAGAIN, 1, libc::EIO, 0);
+                got
+            };
+            let r4 = repin_live_in(&mut db3.session.pager, 0, none);
+            let (e4, s4, u4) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(r4, Err(Error::Io)));
+            assert!(matches!(db3.session.pager.phase, Phase::Poisoned));
+            assert!(e4 == 1 && s4 == 1 && u4 == 1);
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn guard_post_commit_repin_keeps_poisoned_state_on_lost_slot_unlock() -> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    {
+        let _fs = MemRoot::new();
+        let _layer_1 = provide(&SG_LOCK_CTRL, SgLockCtrlMem::provide());
+
+        {
+            let _layer_0 = provide(&FS, SgLockFs::provide());
+
+            let setup = "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO t VALUES(1, 10); INSERT INTO t VALUES(2, 20)";
+            // Failed provisional unlock during post-commit descriptor-based WAL
+            // repin leaves the pager poisoned without installing a successor,
+            // and subsequent operations fail Io until close releases the slot.
+            {
+                let seed = Database::open_writer("/db-post-lost", "/")?;
+                let mut seed_scope = Scoped::new(seed, Database::close);
+                let seed = &mut *seed_scope;
+                let _ = seed.exec(setup)?;
+            }
+            // Keep a sibling connection holding shared DMS (with no read-mark
+            // slot held) so closing `db` leaves the index in place to probe
+            // release of the stranded slot lock and verify the committed row.
+            let keeper = Database::open_writer("/db-post-lost", "/")?;
+            let mut keeper_scope = Scoped::new(keeper, Database::close);
+            let keeper = &mut *keeper_scope;
+            assert!(!keeper.session.pager.read_lock_held && !keeper.session.pager.tx_write_lock);
+            {
+                let db = Database::open_writer("/db-post-lost", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                assert!(
+                    matches!(db.session.pager.lease.access, Access::SharedWriter)
+                        && matches!(db.session.pager.io.shm_rw, None)
+                );
+                let before_succ = db.session.pager.observed.successors;
+                let _ = db.exec("BEGIN IMMEDIATE; INSERT INTO t VALUES(3, 30)")?;
+                assert!(db.session.pager.tx_write_lock && !db.session.pager.read_lock_held);
+                let mut read = db.prepare("SELECT count(*) FROM t")?;
+                {
+                    let got = service(&SG_LOCK_CTRL).set(1, 1, libc::EAGAIN, 1, libc::EIO, 0);
+                    got
+                };
+                let commit_res = db.exec("COMMIT");
+                let (e1, s1, u1) = {
+                    let got = service(&SG_LOCK_CTRL).counts();
+                    got
+                };
+                {
+                    let got = service(&SG_LOCK_CTRL).reset();
+                    got
+                };
+                let step_res = read.step(db);
+                let retired = checked_finish(read, db);
+                assert!(matches!(commit_res, Err(Error::Io)));
+                assert!(e1 == 1 && s1 == 1 && u1 == 1);
+                assert!(db.is_poisoned() && matches!(db.session.pager.phase, Phase::Poisoned));
+                assert_eq!(db.session.pager.observed.successors, before_succ);
+                assert!(!db.session.pager.tx_write_lock);
+                assert!(!sg_peer_can_share("/db-post-lost-shm", 1)?);
+                assert!(matches!(step_res, Err(Error::Io)));
+                assert!(matches!(retired, Err(Error::Io)));
+                assert!(matches!(db.query("SELECT count(*) FROM t"), Err(Error::Io)));
+                assert!(matches!(
+                    db.exec("INSERT INTO t VALUES(4, 40)"),
+                    Err(Error::Io)
+                ));
+                assert!(matches!(db.exec("ROLLBACK"), Err(Error::Io)));
+                assert!(matches!(prepare_error(db, "SELECT 1"), Some(Error::Io)));
+            }
+            assert!(sg_peer_can_share("/db-post-lost-shm", 1)?);
+            assert_eq!(wr_int(keeper, "SELECT count(*) FROM t")?, 3);
+            // Control: a non-poisoning repin Io (provisional unlock succeeds)
+            // still completes the already-published commit and keeps the
+            // connection usable.
+            let ctrl = Database::open_writer("/db-post-io", "/")?;
+            let mut ctrl_scope = Scoped::new(ctrl, Database::close);
+            let ctrl = &mut *ctrl_scope;
+            let _ = ctrl.exec(setup)?;
+            assert!(
+                matches!(ctrl.session.pager.lease.access, Access::SharedWriter)
+                    && matches!(ctrl.session.pager.io.shm_rw, None)
+            );
+            let ctrl_before = ctrl.session.pager.observed.successors;
+            let _ = ctrl.exec("BEGIN IMMEDIATE; INSERT INTO t VALUES(3, 30)")?;
+            {
+                let got = service(&SG_LOCK_CTRL).set(1, 1, libc::EIO, 0, 0, 0);
+                got
+            };
+            let ctrl_res = ctrl.exec("COMMIT");
+            let (e2, s2, u2) = {
+                let got = service(&SG_LOCK_CTRL).counts();
+                got
+            };
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(matches!(ctrl_res, Ok(_)));
+            assert!(e2 == 1 && s2 == 1 && u2 == 1);
+            assert!(!ctrl.is_poisoned() && matches!(ctrl.session.pager.phase, Phase::Snapshot));
+            assert_eq!(ctrl.session.pager.observed.successors, ctrl_before + 1);
+            assert!(sg_peer_can_share("/db-post-io-shm", 1)?);
+            let _ = ctrl.exec("INSERT INTO t VALUES(4, 40)")?;
+            assert_eq!(wr_int(ctrl, "SELECT count(*) FROM t")?, 4);
+            // Sibling phase transitions never clear a poisoned pager back to a live phase.
+            let w1 = Database::open_writer("/db-sticky-rw", "/")?;
+            let mut w1_scope = Scoped::new(w1, Database::close);
+            let w1 = &mut *w1_scope;
+            let _ = w1.exec(setup)?;
+            let w2 = Database::open_writer("/db-sticky-rw", "/")?;
+            let mut w2_scope = Scoped::new(w2, Database::close);
+            let w2 = &mut *w2_scope;
+            repin_live(&mut w1.session.pager)?;
+            let Guard::Live(pin1) = w1.session.pager.lease.guard else {
+                return Err(Error::Corrupt.into());
+            };
+            let slot1 = read_lock_index(pin1.slot);
+            let _ = w2.exec("INSERT INTO t VALUES(3, 30)")?;
+            acquire_wal_write_lock(&mut w1.session.pager)?;
+            let none = no_shm_maps();
+            let mut none_scope = Scoped::new(none, drop_shm_maps);
+            let none = &mut *none_scope;
+            {
+                let got = service(&SG_LOCK_CTRL).set(slot1, 0, 0, 1, libc::EIO, 0);
+                got
+            };
+            let rr = refresh_writer_locked_in(&mut w1.session.pager, none);
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(
+                matches!(rr, Err(Error::Io)) && matches!(w1.session.pager.phase, Phase::Poisoned)
+            );
+            assert!(matches!(
+                reload_snapshot(&mut w1.session.pager, Access::SharedWriter),
+                Err(Error::Io)
+            ));
+            assert!(matches!(w1.session.pager.phase, Phase::Poisoned));
+            let w1_head = w1.session.pager.snap.head;
+            let w1_succ = w1.session.pager.observed.successors;
+            assert!(matches!(
+                install_successor(&mut w1.session.pager, w1_head, MainMode::Wal),
+                Err(Error::Io)
+            ));
+            assert!(
+                matches!(w1.session.pager.phase, Phase::Poisoned)
+                    && w1.session.pager.observed.successors == w1_succ
+            );
+            let wa = Database::open_writer("/db-sticky-ab", "/")?;
+            let mut wa_scope = Scoped::new(wa, Database::close);
+            let wa = &mut *wa_scope;
+            let _ = wa.exec(setup)?;
+            repin_live(&mut wa.session.pager)?;
+            let Guard::Live(pin_a) = wa.session.pager.lease.guard else {
+                return Err(Error::Corrupt.into());
+            };
+            let slot_a = read_lock_index(pin_a.slot);
+            begin(&mut wa.session.pager, Transaction::Explicit)?;
+            {
+                let got = service(&SG_LOCK_CTRL).set(slot_a, 0, 0, 1, libc::EIO, 0);
+                got
+            };
+            let ar = abort(&mut wa.session.pager);
+            {
+                let got = service(&SG_LOCK_CTRL).reset();
+                got
+            };
+            assert!(
+                matches!(ar, Err(Error::Io)) && matches!(wa.session.pager.phase, Phase::Poisoned)
+            );
+            Ok(())
+        }
+    }
+}
+
+#[test]
 fn guard_idle_recovery_of_a_pre_existing_non_empty_shm_still_requires_main_alone() -> TestResult {
     if !shared_wal_supported() {
         return Ok(());
     }
     {
         let _fs = MemRoot::new();
+
         fs::write("/idle.db", &test_bytes(&FIXTURE_WAL_DB))?;
         fs::write("/idle.db-wal", &test_bytes(&FIXTURE_WAL))?;
         let stale = published_three();
@@ -651,6 +1328,94 @@ fn guard_idle_recovery_of_a_pre_existing_non_empty_shm_still_requires_main_alone
     }
 }
 
+#[test]
+fn guard_reset_index_for_generation_poisons_pager_and_clears_wal_token_on_mid_reset_write_failure()
+-> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    for &cut in [1u64, 2u64].iter() {
+        {
+            let _layer_0 = provide(&DISK, TraceDisk::provide());
+
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                let _ = write_test_script(
+                    "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(x); INSERT INTO t VALUES(1)",
+                )?;
+                let db = Database::open_writer("/db", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec("INSERT INTO t VALUES(2)")?;
+                assert!(
+                    matches!(db.session.pager.lease.access, Access::SharedWriter)
+                        && matches!(db.session.pager.lease.guard, Guard::Live(_))
+                );
+                assert!(
+                    matches!(db.session.pager.wal_token, Some(_))
+                        && !matches!(db.session.pager.phase, Phase::Poisoned)
+                );
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: cut,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let res = reset_index_for_generation(&mut db.session.pager);
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: 0,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                assert!(matches!(res, Err(Error::Io)));
+                assert!(matches!(db.session.pager.phase, Phase::Poisoned));
+                assert!(matches!(db.session.pager.wal_token, None));
+            }
+        }
+    }
+    {
+        let _fs = MemRoot::new();
+
+        let _ = write_test_script(
+            "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(x); INSERT INTO t VALUES(1)",
+        )?;
+        let db = Database::open_writer("/db", "/")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("INSERT INTO t VALUES(2)")?;
+        let Some(before) = db.session.pager.wal_token else {
+            return Err(Error::Corrupt.into());
+        };
+        reset_index_for_generation(&mut db.session.pager)?;
+        assert!(
+            matches!(db.session.pager.phase, Phase::Snapshot) && !db.session.pager.read_lock_held
+        );
+        let Some(after) = db.session.pager.wal_token else {
+            return Err(Error::Corrupt.into());
+        };
+        assert!(after.end == 0 && after.change == before.change.wrapping_add(1));
+        Ok(())
+    }
+}
+
 pub fn published_zero() -> Bytes {
     let mut one = Bytes::with_capacity(48);
     write_wal_index_hdr(1, false, 0, EMPTY_FRONTIER, 0, 0, &mut one);
@@ -668,6 +1433,7 @@ fn guard_pin_live_ignores_out_of_range_areadmark_slots_past_mxframe_and_respects
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Unlocked stale marks (> mxFrame) are ignored during matching and overwritten on claim.
         let mut b = published_three();
         store_u32_le(&mut b, GUARD_SHM_MARKS + 4, 4);
@@ -809,6 +1575,7 @@ fn guard_wal_read_write_and_checkpoint_recover_from_areadmark_past_mxframe() -> 
     }
     {
         let _fs = MemRoot::new();
+
         let path = "/stale-wal.db";
         let keeper = Database::open_writer(path, "/")?;
         let mut keeper_scope = Scoped::new(keeper, Database::close);
@@ -1051,6 +1818,190 @@ pub struct SgShmRaceState {
     pub pending_recover: bool,
 }
 
+pub trait SgShmRaceControl {
+    fn arm(&self, mode: SgShmRaceMode, target: &str, main_path: &str);
+    fn mode_for(&self, path: &str) -> SgShmRaceMode;
+    fn target_paths(&self) -> (SgShmRaceMode, String, String);
+    fn record_peer(&self, raw: i32, id: Option<FileId>) -> bool;
+    fn arm_pending_rw(&self);
+    fn take_pending_rw(&self, path: &str) -> SgShmRaceMode;
+    fn arm_pending_recover(&self);
+    fn take_pending_recover(&self) -> Option<String>;
+    fn record_fault(&self, kind: SgFaultKind);
+    fn record_remove(&self, locks: SgRemoveLocks);
+    fn snapshot(&self) -> SgShmRaceReport;
+    fn take_peer_raw(&self) -> i32;
+}
+pub static SG_SHM_RACE_CONTROL: Service<dyn SgShmRaceControl> = Service::new();
+
+pub struct SgShmRaceControlMemory {
+    st: Rc<RefCell<SgShmRaceState>>,
+}
+impl SgShmRaceControlMemory {
+    pub fn provide() -> Rc<Self> {
+        let st = Rc::new(RefCell::new(SgShmRaceState {
+            mode: SgShmRaceMode::Off,
+            target: String::new(),
+            main_path: String::new(),
+            peer_raw: -1,
+            peer_id: None,
+            removed: false,
+            remove_locks: SgRemoveLocks {
+                shm_span: false,
+                main: false,
+            },
+            reopen_faults: 0,
+            truncate_faults: 0,
+            pending_rw: false,
+            pending_recover: false,
+        }));
+        Rc::new(Self { st })
+    }
+}
+impl SgShmRaceControl for SgShmRaceControlMemory {
+    fn arm(&self, mode: SgShmRaceMode, target: &str, main_path: &str) {
+        (|s: &mut SgShmRaceState| -> () {
+            assert!(s.peer_raw < 0);
+            *s = SgShmRaceState {
+                mode,
+                target: target.to_string(),
+                main_path: main_path.to_string(),
+                peer_raw: -1,
+                peer_id: None,
+                removed: false,
+                remove_locks: SgRemoveLocks {
+                    shm_span: false,
+                    main: false,
+                },
+                reopen_faults: 0,
+                truncate_faults: 0,
+                pending_rw: false,
+                pending_recover: false,
+            };
+        })(&mut *self.st.borrow_mut());
+    }
+    fn mode_for(&self, path: &str) -> SgShmRaceMode {
+        (|s: &mut SgShmRaceState| {
+            if s.target == *path {
+                s.mode
+            } else {
+                SgShmRaceMode::Off
+            }
+        })(&mut *self.st.borrow_mut())
+    }
+    fn target_paths(&self) -> (SgShmRaceMode, String, String) {
+        (|s: &mut SgShmRaceState| (s.mode, s.target.to_string(), s.main_path.to_string()))(
+            &mut *self.st.borrow_mut(),
+        )
+    }
+    fn record_peer(&self, raw: i32, id: Option<FileId>) -> bool {
+        (|s: &mut SgShmRaceState| -> bool {
+            if s.peer_raw >= 0 {
+                return false;
+            }
+            s.peer_raw = raw;
+            s.peer_id = id;
+            true
+        })(&mut *self.st.borrow_mut())
+    }
+    fn arm_pending_rw(&self) {
+        (|s: &mut SgShmRaceState| -> () {
+            s.pending_rw = true;
+        })(&mut *self.st.borrow_mut());
+    }
+    fn take_pending_rw(&self, path: &str) -> SgShmRaceMode {
+        (|s: &mut SgShmRaceState| -> SgShmRaceMode {
+            if s.pending_rw && s.target == *path {
+                s.pending_rw = false;
+                return s.mode;
+            }
+            SgShmRaceMode::Off
+        })(&mut *self.st.borrow_mut())
+    }
+    fn arm_pending_recover(&self) {
+        (|s: &mut SgShmRaceState| -> () {
+            s.pending_recover = true;
+        })(&mut *self.st.borrow_mut());
+    }
+    fn take_pending_recover(&self) -> Option<String> {
+        (|s: &mut SgShmRaceState| -> Option<String> {
+            if s.pending_recover && matches!(s.mode, SgShmRaceMode::PopulateBeforeRecoverLock) {
+                s.pending_recover = false;
+                return Some(s.target.to_string());
+            }
+            None
+        })(&mut *self.st.borrow_mut())
+    }
+    fn record_fault(&self, kind: SgFaultKind) {
+        (|s: &mut SgShmRaceState| match kind {
+            SgFaultKind::Reopen => {
+                s.reopen_faults += 1;
+            }
+            SgFaultKind::Truncate => {
+                s.truncate_faults += 1;
+            }
+        })(&mut *self.st.borrow_mut());
+    }
+    fn record_remove(&self, locks: SgRemoveLocks) {
+        (|s: &mut SgShmRaceState| -> () {
+            s.removed = true;
+            s.remove_locks = locks;
+        })(&mut *self.st.borrow_mut());
+    }
+    fn snapshot(&self) -> SgShmRaceReport {
+        (|s: &mut SgShmRaceState| SgShmRaceReport {
+            peer_id: s.peer_id,
+            removed: s.removed,
+            remove_locks: s.remove_locks,
+            reopen_faults: s.reopen_faults,
+            truncate_faults: s.truncate_faults,
+        })(&mut *self.st.borrow_mut())
+    }
+    fn take_peer_raw(&self) -> i32 {
+        (|s: &mut SgShmRaceState| -> i32 {
+            let raw = s.peer_raw;
+            s.peer_raw = -1;
+            raw
+        })(&mut *self.st.borrow_mut())
+    }
+}
+
+/// Register the first peer descriptor for an armed scenario, closing any
+/// unexpected duplicate without overwriting the original peer identity.
+pub fn sg_save_race_peer(peer: Fd, id: Option<FileId>) {
+    let raw = peer.0;
+    if !{
+        let got = service(&SG_SHM_RACE_CONTROL).record_peer(raw, id);
+        got
+    } {
+        close_quiet(Fd(raw));
+    }
+}
+
+/// Open `path` as a racing peer, write a full live index for `FIXTURE_WAL`,
+/// and hold a shared DMS lock on the saved peer descriptor.
+pub fn sg_populate_live_peer(path: &str) -> Result<(), IoError> {
+    let peer = fs::open(path, OpenHow::ReadWrite)?;
+    let result: Result<_, IoError> = (|| {
+        let id = fs::stat_fd(peer)?.file_id();
+        let index = published_three();
+        fs::write_all(peer, &index)?;
+        fs::lock(
+            peer,
+            FlockMode::RangeShared {
+                start: GUARD_SQLITE_SHM_DMS,
+                len: 1,
+            },
+        )?;
+        sg_save_race_peer(peer, id);
+        Ok(())
+    })();
+    if result.is_err() {
+        close_quiet(peer);
+    }
+    result
+}
+
 /// True iff every byte in `[start, start + len)` rejects an independent shared
 /// lock probe specifically due to lock contention (`Error.Busy`).
 pub fn sg_range_is_excl_locked(fd: Fd, start: u64, len: u64) -> bool {
@@ -1073,10 +2024,469 @@ pub fn sg_range_is_excl_locked(fd: Fd, start: u64, len: u64) -> bool {
     true
 }
 
+pub struct SgShmRaceFs {}
+impl SgShmRaceFs {
+    pub fn provide() -> Rc<Self> {
+        Rc::new(Self {})
+    }
+}
+impl FsLayer for SgShmRaceFs {
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        if matches!(how, OpenHow::ReadWrite) {
+            match {
+                let got = service(&SG_SHM_RACE_CONTROL).take_pending_rw(path);
+                got
+            } {
+                SgShmRaceMode::FailReopen => {
+                    {
+                        let got = service(&SG_SHM_RACE_CONTROL).record_fault(SgFaultKind::Reopen);
+                        got
+                    };
+                    return Err(io_of(libc::EIO, path));
+                }
+                SgShmRaceMode::PopulateOnReopen => sg_populate_live_peer(path)?,
+                SgShmRaceMode::Off
+                | SgShmRaceMode::PopulateLive
+                | SgShmRaceMode::PopulateBeforeRecoverLock
+                | SgShmRaceMode::PopulateShortExclusive
+                | SgShmRaceMode::FailTruncateCheckLockedRemove => {}
+            }
+        }
+        let fd = fs::open(path, how)?;
+        if !matches!(how, OpenHow::CreateNew) {
+            return Ok(fd);
+        }
+        let result: Result<_, IoError> = (|| match {
+            let got = service(&SG_SHM_RACE_CONTROL).mode_for(path);
+            got
+        } {
+            SgShmRaceMode::Off | SgShmRaceMode::FailTruncateCheckLockedRemove => Ok(fd),
+            SgShmRaceMode::PopulateLive => {
+                sg_populate_live_peer(path)?;
+                Ok(fd)
+            }
+            SgShmRaceMode::PopulateOnReopen => {
+                {
+                    let got = service(&SG_SHM_RACE_CONTROL).arm_pending_rw();
+                    got
+                };
+                Ok(fd)
+            }
+            SgShmRaceMode::PopulateBeforeRecoverLock => {
+                {
+                    let got = service(&SG_SHM_RACE_CONTROL).arm_pending_recover();
+                    got
+                };
+                Ok(fd)
+            }
+            SgShmRaceMode::PopulateShortExclusive => {
+                let peer = fs::open(path, OpenHow::ReadWrite)?;
+                let result: Result<_, IoError> = (|| {
+                    let id = fs::stat_fd(peer)?.file_id();
+                    fs::lock(
+                        peer,
+                        FlockMode::RangeExclusive {
+                            start: GUARD_SQLITE_SHM_DMS,
+                            len: 1,
+                        },
+                    )?;
+                    fs::write_all(peer, &[1, 2, 3, 4])?;
+                    sg_save_race_peer(peer, id);
+                    Ok(fd)
+                })();
+                if result.is_err() {
+                    close_quiet(peer);
+                }
+                result
+            }
+            SgShmRaceMode::FailReopen => {
+                let peer = fs::open(path, OpenHow::ReadWrite)?;
+                let result: Result<_, IoError> = (|| {
+                    let id = fs::stat_fd(peer)?.file_id();
+                    fs::lock(
+                        peer,
+                        FlockMode::RangeShared {
+                            start: GUARD_SQLITE_SHM_DMS,
+                            len: 1,
+                        },
+                    )?;
+                    sg_save_race_peer(peer, id);
+                    {
+                        let got = service(&SG_SHM_RACE_CONTROL).arm_pending_rw();
+                        got
+                    };
+                    Ok(fd)
+                })();
+                if result.is_err() {
+                    close_quiet(peer);
+                }
+                result
+            }
+        })();
+        if result.is_err() {
+            close_quiet(fd);
+        }
+        result
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        if let FlockMode::RangeExclusive { start, len } = how
+            && start == GUARD_WAL_RECOVER_LOCK
+            && len == 1
+        {
+            if let Some(shm_path) = {
+                let got = service(&SG_SHM_RACE_CONTROL).take_pending_recover();
+                got
+            } {
+                sg_populate_live_peer(&shm_path)?;
+            }
+        }
+        fs::lock(fd, how)
+    }
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        if len == 0 {
+            let (mode, target, _) = {
+                let got = service(&SG_SHM_RACE_CONTROL).target_paths();
+                got
+            };
+            if matches!(mode, SgShmRaceMode::FailTruncateCheckLockedRemove) && fs::exists(&target)?
+            {
+                let got = fs::stat_fd(fd)?;
+                let want = fs::stat(&target)?;
+                if same_regular_file(got, want) {
+                    {
+                        let got = service(&SG_SHM_RACE_CONTROL).record_fault(SgFaultKind::Truncate);
+                        got
+                    };
+                    return Err(io_of(libc::EIO, &target));
+                }
+            }
+        }
+        fs::truncate(fd, len)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        let (mode, target, main_path) = {
+            let got = service(&SG_SHM_RACE_CONTROL).target_paths();
+            got
+        };
+        if matches!(mode, SgShmRaceMode::FailTruncateCheckLockedRemove) && *path == target {
+            let shm_probe = fs::open(path, OpenHow::ReadWrite)?;
+            let _shm_probe_guard = Scoped::new(shm_probe, close_quiet);
+            let shm_len = GUARD_SQLITE_SHM_DMS - GUARD_WAL_WRITE_LOCK + 1;
+            let shm_span = sg_range_is_excl_locked(shm_probe, GUARD_WAL_WRITE_LOCK, shm_len);
+            let main_probe = fs::open(&main_path, OpenHow::Read)?;
+            let _main_probe_guard = Scoped::new(main_probe, close_quiet);
+            let main = sg_range_is_excl_locked(main_probe, GUARD_LOCK_START, GUARD_LOCK_LEN);
+            {
+                let got =
+                    service(&SG_SHM_RACE_CONTROL).record_remove(SgRemoveLocks { shm_span, main });
+                got
+            };
+        }
+        fs::remove(path)
+    }
+}
+
+/// Close any peer descriptor saved by `SgShmRaceFs`.
+pub fn sg_close_race_peer() {
+    let raw = {
+        let got = service(&SG_SHM_RACE_CONTROL).take_peer_raw();
+        got
+    };
+    if raw >= 0 {
+        close_quiet(Fd(raw));
+    }
+}
+
 /// Outcome tag returned by `sg_classify_create_shm` for a `guard_create_shm` call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SgShmOpenKind {
     Created,
     Adopted,
     Unavailable,
+}
+
+/// Call `guard_create_shm` under `mode`, close any opened descriptor, and
+/// return its classification before DMS joining can alter ownership state.
+pub fn sg_classify_create_shm(shm: &str, mode: SgShmRaceMode) -> Result<SgShmOpenKind, Error> {
+    {
+        let got = service(&SG_SHM_RACE_CONTROL).arm(mode, shm, "");
+        got
+    };
+    let result: Result<_, Error> = (|| {
+        let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+
+        match guard_create_shm(shm, ShmCreate::Required)? {
+            ShmOpen::Created(file) => {
+                let mut slot: Option<FileRef> = Some(file);
+                close_slot(&mut slot);
+                Ok(SgShmOpenKind::Created)
+            }
+            ShmOpen::Adopted(file) => {
+                let mut slot: Option<FileRef> = Some(file);
+                close_slot(&mut slot);
+                Ok(SgShmOpenKind::Adopted)
+            }
+            ShmOpen::Unavailable => Ok(SgShmOpenKind::Unavailable),
+        }
+    })();
+    sg_close_race_peer();
+    result
+}
+
+/// Verify a reader joins a racing peer's live index at `mode` without unlinking
+/// or claiming ownership of the `-shm` inode.
+pub fn sg_assert_live_adoption(
+    dir: &str,
+    label: &str,
+    mode: SgShmRaceMode,
+) -> Result<(), AnyError> {
+    let db = format!("{dir}/{label}.db");
+    let shm = format!("{db}-shm");
+    fs::write(&db, &test_bytes(&FIXTURE_WAL_DB))?;
+    fs::write(&format!("{db}-wal"), &test_bytes(&FIXTURE_WAL))?;
+    {
+        let got = service(&SG_SHM_RACE_CONTROL).arm(mode, &shm, &db);
+        got
+    };
+    let result: Result<_, AnyError> = (|| {
+        {
+            let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+
+            let p = acquire(&db, Access::Reader, "")?;
+            let Guard::Live(pin) = p.lease.guard else {
+                Pager::close(p);
+                return Err(Error::Busy.into());
+            };
+            assert_eq!(pin.published.end, 3);
+            assert!(!p.files.made_shm);
+            assert!(!p.files.recovered);
+            assert!(matches!(p.shm_needs_sole_owner, None));
+            Pager::close(p);
+        }
+        let rep = {
+            let got = service(&SG_SHM_RACE_CONTROL).snapshot();
+            got
+        };
+        assert!(matches!(rep.peer_id, Some(_)));
+        assert!(fs::exists(&shm)?);
+        let st = fs::stat(&shm)?;
+        assert!(st.file_id() == rep.peer_id);
+        assert_eq!(st.len, GUARD_SHM_REGION);
+        Ok(())
+    })();
+    sg_close_race_peer();
+    result
+}
+
+#[test]
+fn guard_create_shm_distinguishes_created_from_adopted_inodes() -> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&SG_SHM_RACE_CONTROL, SgShmRaceControlMemory::provide());
+
+        let tmp = TempDir::with_prefix("bsq-shm-kind")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let fresh = format!("{dir}/fresh-shm");
+        assert!(matches!(
+            sg_classify_create_shm(&fresh, SgShmRaceMode::Off)?,
+            SgShmOpenKind::Created
+        ));
+        assert!(matches!(
+            sg_classify_create_shm(&fresh, SgShmRaceMode::Off)?,
+            SgShmOpenKind::Adopted
+        ));
+        let on_create = format!("{dir}/on-create-shm");
+        assert!(matches!(
+            sg_classify_create_shm(&on_create, SgShmRaceMode::PopulateLive)?,
+            SgShmOpenKind::Adopted
+        ));
+        assert!(matches!(
+            {
+                let got = service(&SG_SHM_RACE_CONTROL).snapshot();
+                got
+            }
+            .peer_id,
+            Some(_)
+        ));
+        let on_reopen = format!("{dir}/on-reopen-shm");
+        assert!(matches!(
+            sg_classify_create_shm(&on_reopen, SgShmRaceMode::PopulateOnReopen)?,
+            SgShmOpenKind::Adopted
+        ));
+        assert!(matches!(
+            {
+                let got = service(&SG_SHM_RACE_CONTROL).snapshot();
+                got
+            }
+            .peer_id,
+            Some(_)
+        ));
+        let fail_reopen = format!("{dir}/fail-reopen-shm");
+        assert!(matches!(
+            sg_classify_create_shm(&fail_reopen, SgShmRaceMode::FailReopen),
+            Err(Error::Io)
+        ));
+        let rep = {
+            let got = service(&SG_SHM_RACE_CONTROL).snapshot();
+            got
+        };
+        assert_eq!(rep.reopen_faults, 1);
+        assert!(matches!(rep.peer_id, Some(_)));
+        assert!(fs::stat(&fail_reopen)?.file_id() == rep.peer_id);
+        Ok(())
+    }
+}
+
+#[test]
+fn guard_never_unlinks_a_newly_created_shm_adopted_by_a_racing_peer() -> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&SG_SHM_RACE_CONTROL, SgShmRaceControlMemory::provide());
+
+        let tmp = TempDir::with_prefix("bsq-shm-race")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        // 1. Peer populates the freshly created -shm in each race window:
+        //    before first stat, between first stat and reopen, and after reopen
+        //    right before WAL_RECOVER_LOCK / DMS acquisition.
+        sg_assert_live_adoption(dir, "live-create", SgShmRaceMode::PopulateLive)?;
+        sg_assert_live_adoption(dir, "live-reopen", SgShmRaceMode::PopulateOnReopen)?;
+        sg_assert_live_adoption(dir, "live-lock", SgShmRaceMode::PopulateBeforeRecoverLock)?;
+        // 2. Peer holds exclusive DMS and a partial -shm right after CreateNew:
+        //    acquire fails Busy and preserves the peer's inode and bytes.
+        let short_db = format!("{dir}/short.db");
+        let short_shm = format!("{short_db}-shm");
+        fs::write(&short_db, &test_bytes(&FIXTURE_WAL_DB))?;
+        fs::write(&format!("{short_db}-wal"), &test_bytes(&FIXTURE_WAL))?;
+        {
+            let got = service(&SG_SHM_RACE_CONTROL).arm(
+                SgShmRaceMode::PopulateShortExclusive,
+                &short_shm,
+                &short_db,
+            );
+            got
+        };
+        let result: Result<_, AnyError> = (|| {
+            {
+                let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+
+                let busy = match 'try_20: {
+                    let p = match acquire(&short_db, Access::Reader, "") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_20 Err(e),
+                    };
+                    Pager::close(p);
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(Error::Busy) => true,
+                    Err(e) => return Err(e.into()),
+                };
+                assert!(busy);
+            }
+            let short_rep = {
+                let got = service(&SG_SHM_RACE_CONTROL).snapshot();
+                got
+            };
+            assert!(matches!(short_rep.peer_id, Some(_)));
+            assert!(fs::exists(&short_shm)?);
+            assert!(fs::stat(&short_shm)?.file_id() == short_rep.peer_id);
+            assert!(fs::read(&short_shm)? == vec![1, 2, 3, 4]);
+            sg_close_race_peer();
+            // 3. Reopen fails with EIO after CreateNew while a peer holds the empty -shm:
+            //    acquire fails Io and leaves the peer's inode linked.
+            let io_db = format!("{dir}/io.db");
+            let io_shm = format!("{io_db}-shm");
+            fs::write(&io_db, &test_bytes(&FIXTURE_WAL_DB))?;
+            fs::write(&format!("{io_db}-wal"), &test_bytes(&FIXTURE_WAL))?;
+            {
+                let got =
+                    service(&SG_SHM_RACE_CONTROL).arm(SgShmRaceMode::FailReopen, &io_shm, &io_db);
+                got
+            };
+            {
+                let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+
+                let failed_io = match 'try_21: {
+                    let p = match acquire(&io_db, Access::Reader, "") {
+                        Ok(v) => v,
+                        Err(e) => break 'try_21 Err(e),
+                    };
+                    Pager::close(p);
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(Error::Io) => true,
+                    Err(e) => return Err(e.into()),
+                };
+                assert!(failed_io);
+            }
+            let io_rep = {
+                let got = service(&SG_SHM_RACE_CONTROL).snapshot();
+                got
+            };
+            assert_eq!(io_rep.reopen_faults, 1);
+            assert!(matches!(io_rep.peer_id, Some(_)));
+            assert!(fs::exists(&io_shm)?);
+            assert!(fs::stat(&io_shm)?.file_id() == io_rep.peer_id);
+            sg_close_race_peer();
+            Ok(())
+        })();
+        sg_close_race_peer();
+        result
+    }
+}
+
+#[test]
+fn claim_wal_index_removes_a_failed_fresh_shm_only_while_holding_exclusive_locks() -> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    {
+        let _layer_2 = provide(&SG_SHM_RACE_CONTROL, SgShmRaceControlMemory::provide());
+
+        let tmp = TempDir::with_prefix("bsq-shm-claim")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let db_path = format!("{dir}/c.db");
+        let shm_path = format!("{db_path}-shm");
+        let db = Database::open_writer(&db_path, dir)?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE t(x INT);")?;
+        {
+            let got = service(&SG_SHM_RACE_CONTROL).arm(
+                SgShmRaceMode::FailTruncateCheckLockedRemove,
+                &shm_path,
+                &db_path,
+            );
+            got
+        };
+        {
+            let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+
+            assert!(matches!(
+                db.exec("PRAGMA journal_mode=WAL;"),
+                Err(Error::Io)
+            ));
+        }
+        let rep = {
+            let got = service(&SG_SHM_RACE_CONTROL).snapshot();
+            got
+        };
+        assert_eq!(rep.truncate_faults, 1);
+        assert!(rep.removed);
+        assert!(rep.remove_locks.shm_span);
+        assert!(rep.remove_locks.main);
+        assert!(!fs::exists(&shm_path)?);
+        Ok(())
+    }
 }

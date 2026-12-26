@@ -6,6 +6,7 @@ use super::*;
 fn sparse_writer_unrelated_malformed_rows_still_reject_before_publication() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,v INT); CREATE TABLE bad(v TEXT); INSERT INTO t VALUES(1,25); INSERT INTO bad VALUES('a'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -41,6 +42,7 @@ fn sparse_writer_successive_leaf_commits_and_promotion_preserve_prior_values_exa
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(k INTEGER PRIMARY KEY,v INT CHECK(v>0),label TEXT); CREATE INDEX ix ON t(k); CREATE TABLE u(id INTEGER PRIMARY KEY,x INT); INSERT INTO u VALUES(7,81); INSERT INTO t VALUES(-1,60,'a'),(2,127,'b'),(3,70,'c'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -71,6 +73,7 @@ fn sparse_writer_successive_leaf_commits_and_promotion_preserve_prior_values_exa
 fn sparse_writer_failure_after_commit_discards_output_but_not_the_commit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,v INT UNIQUE,p TEXT); INSERT INTO t VALUES(1,25,'x'),(2,26,'y'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -96,6 +99,7 @@ fn sparse_validation_charges_the_same_logical_bytes_for_inline_overflow_and_prim
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut big = "a".to_string();
         for i in 0..10u64 {
             big = format!("{big}{big}");
@@ -127,6 +131,7 @@ fn sparse_validation_charges_the_same_logical_bytes_for_inline_overflow_and_prim
 fn a_pending_sparse_edit_reaches_a_filtered_aggregate_exactly_once_before_commit() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(k INTEGER PRIMARY KEY, g INTEGER, v INTEGER, s TEXT); INSERT INTO t VALUES(1,1,17,'a'),(2,2,20,'b'),(3,1,21,'c'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -146,6 +151,7 @@ fn a_sparse_checkpoint_writes_adjacent_roots_in_database_order_after_reverse_ord
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE a(k INTEGER PRIMARY KEY,v INT); CREATE TABLE b(k INTEGER PRIMARY KEY,v INT); CREATE TABLE c(k INTEGER PRIMARY KEY,v INT); INSERT INTO a VALUES(1,21); INSERT INTO b VALUES(2,32); INSERT INTO c VALUES(3,43); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -165,6 +171,7 @@ fn a_sparse_checkpoint_writes_adjacent_roots_in_database_order_after_reverse_ord
 fn promotion_reads_the_latest_committed_slots_and_applies_only_live_edits() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,v INT,p TEXT); CREATE INDEX ix ON t(v); INSERT INTO t VALUES(1,5,'a'),(2,5,'b'),(3,6,'c'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
@@ -186,6 +193,7 @@ fn sparse_slot_autocheckpoint_preserves_unpinned_trees_and_post_checkpoint_slot_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE a(k INTEGER PRIMARY KEY,v INT); CREATE TABLE b(k INTEGER PRIMARY KEY,v INT,tag INT); CREATE INDEX bx ON b(tag); CREATE TABLE c(k INTEGER PRIMARY KEY,v INT); INSERT INTO a VALUES(1,10); INSERT INTO b VALUES(1,10,5),(2,20,5),(3,30,6); INSERT INTO c VALUES(1,30); PRAGMA wal_checkpoint(TRUNCATE)";
         let _ = write_test_script(seed)?;
         assert_eq!(fs::read("/db")?.len() as u64, 2560);

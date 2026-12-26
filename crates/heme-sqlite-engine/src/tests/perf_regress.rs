@@ -23,6 +23,7 @@ fn dml_subquery_caches_uncorrelated_subsets_and_correlated_child_templates_acros
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/pr_c013", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -79,6 +80,7 @@ fn dml_subquery_caches_uncorrelated_subsets_and_correlated_child_templates_acros
 fn clustered_page_cache_reuses_leaf_copy_and_invalidates_across_leaves_and_writes() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/pr_c017", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -171,6 +173,7 @@ fn clustered_page_cache_reuses_leaf_copy_and_invalidates_across_leaves_and_write
 fn json1_read_and_modify_paths_preserve_values_and_restore_parent_node_on_error() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/pr_c018", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

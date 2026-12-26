@@ -200,9 +200,41 @@ fn workspace_private_bodies_verify_physical_and_page_ids_reuse_the_spare_and_rej
 }
 
 #[test]
+fn workspace_spool_is_unlinked_independent_and_reused_until_teardown() -> TestResult {
+    let tmp = TempDir::with_prefix("w1-spool")?;
+    let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+    let tmp = &mut *tmp_scope;
+    let dir = tmp.path();
+    let w = workspace_new(ScratchPolicy::Directory(dir.to_string()));
+    let mut w_scope = Scoped::new(w, close_workspace);
+    let w = &mut *w_scope;
+    assert!(
+        matches!(w.spool_file, None) && matches!(w.meta_file, None) && matches!(w.bodies, None)
+    );
+    ensure_private(w, ScratchRole::Spool)?;
+    let Some(first) = w.spool_file else {
+        return Err(Error::Io.into());
+    };
+    let f = first;
+    ensure_private(w, ScratchRole::Bodies)?;
+    ensure_private(w, ScratchRole::Spool)?;
+    let Some(current) = w.spool_file else {
+        return Err(Error::Io.into());
+    };
+    let Some(body) = w.bodies else {
+        return Err(Error::Io.into());
+    };
+    assert!(current.id == f.id && current.read == f.read && current.write == f.write);
+    assert!(current.id != body.id && current.read >= 0 && current.write >= 0);
+    assert_eq!(fs::list(dir)?.len() as u64, 0);
+    Ok(())
+}
+
+#[test]
 fn workspace_pressure_charges_distinct_claim_groups_not_the_largest_page_number() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let w = workspace_new(ScratchPolicy::Directory("/".to_string()));
         let mut w_scope = Scoped::new(w, close_workspace);
         let w = &mut *w_scope;
@@ -303,6 +335,7 @@ fn workspace_pressure_a_read_only_cap_allows_updates_but_refuses_a_new_key_witho
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let w = workspace_new(ScratchPolicy::ReadOnly);
         let mut w_scope = Scoped::new(w, close_workspace);
         let w = &mut *w_scope;

@@ -5,13 +5,19 @@
 
 pub mod bytes;
 pub mod fs;
+#[cfg(test)]
+pub mod layers;
 pub mod num;
 pub mod path;
 pub mod rand;
 pub mod scope;
 pub mod secure_map;
 pub mod shm;
+#[cfg(test)]
+pub mod sim;
 pub mod simd;
+#[cfg(test)]
+pub mod tape;
 #[cfg(test)]
 pub mod testing;
 pub mod text;

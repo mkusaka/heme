@@ -4,6 +4,7 @@ use super::*;
 fn resident_aggregates_read_pending_rows_defer_arguments_and_skip_unused_payload() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, b INTEGER, pad BLOB, amount, label TEXT); INSERT INTO t VALUES(1,4,x'0001',8,'one'),(2,8,x'ff',5,'two'),(3,NULL,NULL,1,'three'),(4,4,NULL,NULL,'four')",
         )?;
@@ -27,6 +28,7 @@ fn resident_aggregates_read_pending_rows_defer_arguments_and_skip_unused_payload
 fn resident_aggregates_remap_primary_key_slots_and_retain_grouped_text_samples() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE w(label TEXT, pad BLOB, n INTEGER, k TEXT COLLATE NOCASE PRIMARY KEY) WITHOUT ROWID; INSERT INTO w VALUES('x',x'ff',2,'A'),('x',NULL,4,'b'),('y',NULL,6,'c')",
         )?;

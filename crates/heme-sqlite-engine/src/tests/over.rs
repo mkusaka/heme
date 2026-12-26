@@ -71,6 +71,7 @@ pub fn ow_stmt_rows(
 fn over_count_pagination_empty_table_from_less_and_aggregates() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow1.db", "/ow1_s")?;
         let result: Result<_, AnyError> = (|| {
             // Q1: paginated COUNT(*) OVER ()
@@ -187,6 +188,7 @@ fn over_count_pagination_empty_table_from_less_and_aggregates() -> TestResult {
 fn over_ranking_ntile_lag_lead_and_first_last_nth_value() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow2.db", "/ow2_s")?;
         let result: Result<_, AnyError> = (|| {
             // Q7: unique order
@@ -300,6 +302,7 @@ fn over_ranking_ntile_lag_lead_and_first_last_nth_value() -> TestResult {
 fn over_rows_groups_range_mixed_types_desc_nulls_i64_bounds_and_exclude() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow3.db", "/ow3_s")?;
         let result: Result<_, AnyError> = (|| {
             // Q13: ROWS frames
@@ -444,6 +447,7 @@ fn over_window_inheritance_group_by_having_distinct_join_cte_view_union_prepared
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow4.db", "/ow4_s")?;
         let result: Result<_, AnyError> = (|| {
             // WINDOW inheritance + quoted/case-insensitive names + bare OVER w with frame
@@ -713,6 +717,7 @@ fn over_window_inheritance_group_by_having_distinct_join_cte_view_union_prepared
 fn over_syntax_validation_inheritance_scope_and_runtime_offset_errors() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow5.db", "/ow5_s")?;
         let result: Result<_, AnyError> = (|| {
             // Runtime bad frame offsets are skipped when 0 rows survive or LIMIT 0
@@ -778,6 +783,7 @@ fn over_groups_0_without_order_by_range_parity_names_aliases_collate_offsets_eag
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow6.db", "/ow6_s")?;
         let result: Result<_, AnyError> = (|| {
             // GROUPS with 0/1 offset and no ORDER BY (must not index empty grp_starts)
@@ -1227,6 +1233,7 @@ assert_eq!(&*tp_rows(&mut db, bad_off), "ERR:Sql");
 fn over_sticky_sum_real_promotion_in_sliding_frames() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow7.db", "/ow7_s")?;
         let result: Result<_, AnyError> = (|| {
             // Sliding ROWS and RANGE frames keep REAL after a real row leaves the frame
@@ -1359,6 +1366,7 @@ fn over_sliding_window_overflow_boundaries_empty_disjoint_frames_peer_reuse_and_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow8.db", "/ow8_s")?;
         let result: Result<_, AnyError> = (|| {
             // Exact i64::MAX / i64::MIN add_i and sub_i boundaries (no overflow)
@@ -1601,6 +1609,7 @@ fn window_monotonic_prefix_cursor_matches_fresh_frames_for_preceding_following_t
 fn over_integer_window_sort_handles_i64_extremes_ties_budget_and_fallbacks() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut db = ow_open("/ow9.db", "/ow9_s")?;
         let result: Result<_, AnyError> = (|| {
             // 1-key i64 extremes in ASC and DESC (unsorted input so already_sorted is false).

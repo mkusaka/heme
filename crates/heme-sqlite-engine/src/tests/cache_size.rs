@@ -46,6 +46,7 @@ fn cache_size_answers_the_default_budget_takes_pages_or_kib_and_shrinks_a_warm_r
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cache_rows()?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -98,6 +99,7 @@ fn cache_size_shrinking_inside_a_write_transaction_spills_private_pages_and_comm
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cache_rows()?;
         // The writer closes before a reader opens the published file.
         {
@@ -128,6 +130,7 @@ fn pragma_page_size_recomputes_negative_kib_cache_size_budgets_and_overflow_lite
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/new_page_size", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -159,6 +162,7 @@ fn pragma_page_size_recomputes_negative_kib_cache_size_budgets_and_overflow_lite
 fn seek_layout_fails_corrupt_instead_of_trapping_on_a_ticket_past_a_shrunken_pool() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         cache_rows()?;
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);

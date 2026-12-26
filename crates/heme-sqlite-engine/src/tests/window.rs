@@ -33,6 +33,7 @@ pub fn descending_tail(n: u64) -> RowTail {
 fn overflow_reader_seeking_beyond_the_link_budget_follows_the_remaining_real_links() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let n = 529u64;
         fs::write("/db", &descending_chain(n))?;
         let p = Pager::open("/db")?;
@@ -60,6 +61,7 @@ fn overflow_reader_seeking_beyond_the_link_budget_follows_the_remaining_real_lin
 fn overflow_reader_hidden_text_still_checks_the_last_link_past_the_jump_budget() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut img = descending_chain(529);
         put_be32(&mut img, 1024, 4);
         fs::write("/db", &img)?;
@@ -98,6 +100,7 @@ fn overflow_reader_hidden_text_still_checks_the_last_link_past_the_jump_budget()
 fn overflow_reader_a_committed_wal_page_wins_inside_a_retained_main_file_band() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut img = descending_chain(12);
         img[18] = 2;
         img[19] = 2;

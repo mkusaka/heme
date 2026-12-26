@@ -205,6 +205,289 @@ fn slab_copy_bytes_slice_put_varint_fd_int_be_and_fd_put_int_at_cover_all_widths
     Ok(())
 }
 
+pub fn w8_page_op_churn(pid_raw: u32, usable: u64, t: &mut Tape) -> Result<(), Error> {
+    let g = geometry(usable, 0)?;
+    let pid = pg(pid_raw);
+    let low = page_header_off(pid_raw);
+    let spec = layout_tree(
+        pid_raw,
+        if pid_raw == 1 {
+            TreeKind::Schema
+        } else {
+            TreeKind::Rowids(TableId { raw: 0 })
+        },
+    );
+    let mut page = fd_leaf(pid_raw, usable);
+    let mut ref_img = Bytes::new();
+    let mut out_img = Bytes::new();
+    let mut cell = Bytes::new();
+    let mut payload = Bytes::new();
+    let mut check = layout_scratch();
+    let (mut packed, mut slide, mut noroom, mut swaps) = (0u64, 0u64, 0u64, 0u64);
+    for step in 0..1200u64 {
+        let n = check_node(&page, pid, g, &spec, &mut check)?;
+        let r1 = t.pick_any();
+        let pick = r1 % 10;
+        let slot = if n.count == 0 {
+            0u32
+        } else {
+            ((r1 >> 8) % n.count as u64) as u32
+        };
+        let r2 = t.pick_any();
+        let size = if step % 23 == 0 {
+            1u64
+        } else if n.count > 8 && pick >= 3 {
+            4 + r2 % 14
+        } else {
+            10 + r2 % 20
+        };
+        payload.clear();
+        for k in 0..size {
+            payload.push((k * 17 + step) as u8);
+        }
+        let rowid = if step % 19 == 0 {
+            -(step as i64 + 1)
+        } else {
+            (step + 1) as i64
+        };
+        cell_body(
+            NodeKind::TableLeaf,
+            Some(rowid),
+            &payload,
+            None,
+            usable,
+            &mut cell,
+        )?;
+        let edit = if n.count == 0 || pick < 3 {
+            let ins_slot = if step % 7 == 0 {
+                0u32
+            } else if step % 7 == 1 {
+                n.count
+            } else {
+                slot
+            };
+            LocalEdit::Insert(ins_slot)
+        } else if pick == 3 {
+            LocalEdit::Remove(slot)
+        } else {
+            LocalEdit::Swap(slot)
+        };
+        let want = fd_image(&page, low, usable, n, edit, &cell, &mut ref_img)?;
+        let sc = if let LocalEdit::Swap(s) = edit {
+            let beg = load_u16_be(&page, n.first as u64 + 2 * s as u64) as u64;
+            let (_, end, whole) =
+                ne_span(&(&page)[low as usize..usable as usize], low, beg, usable)?;
+            if !whole {
+                t.show("step", step);
+                return Err(Error::Corrupt);
+            }
+            slab_check_swap_known(
+                &page,
+                low,
+                usable,
+                8,
+                n.count as u64,
+                n.content as u64,
+                beg,
+                end - beg,
+                CellSrc::Leaf(rowid),
+                &payload,
+                cell.len() as u64,
+            )?
+        } else {
+            slab_check_edit(
+                &page,
+                pid,
+                g,
+                &spec,
+                n,
+                edit,
+                CellSrc::Leaf(rowid),
+                &payload,
+            )?
+        };
+        match sc {
+            SlabCheck::Noop => {
+                let same = matches!(
+                    cmp_bytes(&(&page)[low as usize..usable as usize], &ref_img),
+                    Ordering::Equal
+                );
+                if !(want && same) {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                }
+            }
+            SlabCheck::Reject => {
+                if want {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                }
+            }
+            SlabCheck::DirectGap(pos, clen) => {
+                if !want {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                }
+                let LocalEdit::Insert(s) = edit else {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                };
+                slab_insert_gap(
+                    &mut page,
+                    0,
+                    low,
+                    usable,
+                    pos,
+                    8,
+                    n.count as u64,
+                    s as u64,
+                    clen,
+                    CellSrc::Leaf(rowid),
+                    &payload,
+                )?;
+                let same = matches!(
+                    cmp_bytes(&(&page)[low as usize..usable as usize], &ref_img),
+                    Ordering::Equal
+                );
+                if !same {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                }
+            }
+            SlabCheck::Direct(begin, same_span, fp) => {
+                if !want {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                }
+                match edit {
+                    LocalEdit::Remove(s) => {
+                        slab_remove(&mut page, 0, low, usable, 8, n.count as u64, s as u64, fp)?
+                    }
+                    LocalEdit::Swap(s) => {
+                        w8_apply_swap_known(
+                            &mut page, low, usable, n, s, begin, same_span, fp, rowid, &payload,
+                        )?;
+                        swaps += 1;
+                    }
+                    LocalEdit::Insert(_) => {
+                        let mut io = SlabBytes {
+                            bytes: std::mem::replace(&mut page, Bytes::new()),
+                            base: 0,
+                        };
+                        let r = slab_apply(
+                            &mut io,
+                            low,
+                            usable,
+                            SlabOp::Local(n, edit, begin, same_span, fp, CellSrc::Leaf(rowid)),
+                            &payload,
+                        );
+                        let _ = std::mem::replace(&mut page, io.bytes);
+                        if let Err(e) = r {
+                            return Err(e);
+                        }
+                    }
+                }
+                let same = matches!(
+                    cmp_bytes(&(&page)[low as usize..usable as usize], &ref_img),
+                    Ordering::Equal
+                );
+                if !same {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                }
+            }
+            SlabCheck::Fallback => {
+                let dp = plan_defrag_image(
+                    &page,
+                    pid,
+                    g,
+                    n,
+                    edit,
+                    CellSrc::Leaf(rowid),
+                    &payload,
+                    &mut out_img,
+                )?;
+                match dp {
+                    DefragPlan::NoRoom => {
+                        if want {
+                            t.show("step", step);
+                            return Err(Error::Corrupt);
+                        }
+                        noroom += 1;
+                    }
+                    DefragPlan::Packed => {
+                        if !want {
+                            t.show("step", step);
+                            return Err(Error::Corrupt);
+                        }
+                        let same = matches!(cmp_bytes(&out_img, &ref_img), Ordering::Equal);
+                        if !same {
+                            t.show("step", step);
+                            return Err(Error::Corrupt);
+                        }
+                        copy_bytes(&mut page, low, &out_img, 0, usable - low);
+                        packed += 1;
+                    }
+                    DefragPlan::Slide => {
+                        slide += 1;
+                        if want {
+                            copy_bytes(&mut page, low, &ref_img, 0, usable - low);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !(swaps > 100 && packed > 0) {
+        t.show("swaps", swaps);
+        t.show("packed", packed);
+        return Err(Error::Corrupt);
+    };
+    Ok(())
+}
+
+pub fn w8_trial_ok(t: &mut Tape, res: Result<bool, Error>) -> bool {
+    match res {
+        Ok(ok) => ok,
+        Err(err) => {
+            t.show("err", err);
+            false
+        }
+    }
+}
+
+pub fn w8_page_op_churn_trial(pid_raw: u32, usable: u64, t: &mut Tape) -> bool {
+    let res = match 'try_3: {
+        let _ = match w8_page_op_churn(pid_raw, usable, t) {
+            Ok(v) => v,
+            Err(e) => break 'try_3 Err(e),
+        };
+        Ok(Ok(true))
+    } {
+        Ok(v) => v,
+        Err(e) => Err(e),
+    };
+    w8_trial_ok(t, res)
+}
+
+#[test]
+fn plan_defrag_image_and_slab_check_swap_known_match_fd_image_byte_for_byte() -> TestResult {
+    for &(pid_raw, usable) in [(3u32, 512u64), (1u32, 512u64), (4u32, 1024u64)].iter() {
+        let seed = 0x9e3779b97f4a7c15 ^ pid_raw as u64 ^ usable;
+        property(
+            &format!("w8_page_op_churn_{pid_raw}_{usable}"),
+            seed,
+            1,
+            |t: &mut Tape| {
+                t.show("pid", pid_raw);
+                t.show("usable", usable);
+                w8_page_op_churn_trial(pid_raw, usable, t)
+            },
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn slab_check_swap_known_and_plan_defrag_image_handle_frags_57_first_fit_slack_and_corrupt_chains()
 -> TestResult {
@@ -368,11 +651,349 @@ fn slab_check_swap_known_and_plan_defrag_image_handle_frags_57_first_fit_slack_a
     Ok(())
 }
 
+pub fn w8_remove_counted_walk(t: &mut Tape) -> Result<(), Error> {
+    let g = geometry(512, 0)?;
+    let root_spec = layout_tree(3, TreeKind::Rowids(TableId { raw: 0 }));
+    let child_spec = layout_tree(2, TreeKind::Rowids(TableId { raw: 0 }));
+    let mut page = fd_leaf(3, 512);
+    let mut check = layout_scratch();
+    let mut cell = Bytes::new();
+    let mut payload = Bytes::new();
+    for i in 0..24u64 {
+        payload.clear();
+        for k in 0..10u64 {
+            payload.push((i + k) as u8);
+        }
+        cell_body(
+            NodeKind::TableLeaf,
+            Some((i + 1) as i64),
+            &payload,
+            None,
+            512,
+            &mut cell,
+        )?;
+        let mut img = Bytes::new();
+        let n = check_node(&page, pg(3), g, &root_spec, &mut check)?;
+        if fd_image(
+            &page,
+            0,
+            512,
+            n,
+            LocalEdit::Insert(i as u32),
+            &cell,
+            &mut img,
+        )? {
+            copy_bytes(&mut page, 0, &img, 0, 512);
+        }
+    }
+    let mut cached_free: Option<u32> = None;
+    let mut quiet_hits = 0u64;
+    let mut rebal = false;
+    for step in 0..30u64 {
+        let n = check_node(&page, pg(3), g, &child_spec, &mut check)?;
+        if n.count == 0 {
+            t.show("step", step);
+            return Err(Error::Corrupt);
+        }
+        let slot = (t.pick_any() % n.count as u64) as u32;
+        let begin = load_u16_be(&page, 8 + 2 * slot as u64) as u64;
+        let (_, end, _) = ne_span(&page, 0, begin, 512)?;
+        let stored = end - begin;
+        let mut out_c: Option<u32> = None;
+        let mut out_u: Option<u32> = None;
+        let fp_c = slab_check_remove_counted(
+            &page,
+            pg(3),
+            g,
+            &child_spec,
+            n,
+            slot,
+            begin,
+            stored,
+            cached_free,
+            &mut out_c,
+        )?;
+        let fp_u = slab_check_remove_counted(
+            &page,
+            pg(3),
+            g,
+            &child_spec,
+            n,
+            slot,
+            begin,
+            stored,
+            None,
+            &mut out_u,
+        )?;
+        match (fp_c, fp_u) {
+            (Some(pc), Some(pu)) => {
+                if !(pc.link == pu.link
+                    && pc.first == pu.first
+                    && pc.after == pu.after
+                    && pc.size == pu.size
+                    && pc.frags == pu.frags
+                    && pc.write_frags == pu.write_frags)
+                {
+                    t.show("step", step);
+                    return Err(Error::Corrupt);
+                }
+                slab_remove(&mut page, 0, 0, 512, 8, n.count as u64, slot as u64, pc)?;
+                let n_after = check_node(&page, pg(3), g, &child_spec, &mut check)?;
+                let exact = w8_exact_free(&page, 0, n_after);
+                if !(out_c == Some(exact) && out_u == Some(exact)) {
+                    t.show("step", step);
+                    t.show("exact", exact);
+                    return Err(Error::Corrupt);
+                }
+                cached_free = out_c;
+                quiet_hits += 1;
+            }
+            (None, None) => {
+                rebal = true;
+                break;
+            }
+            _ => {
+                t.show("step", step);
+                return Err(Error::Corrupt);
+            }
+        }
+    }
+    if !(quiet_hits > 5 && rebal) {
+        t.show("quiet_hits", quiet_hits);
+        t.show("rebal", rebal);
+        return Err(Error::Corrupt);
+    };
+    Ok(())
+}
+
+pub fn w8_remove_counted_walk_trial(t: &mut Tape) -> bool {
+    let res = match 'try_4: {
+        let _ = match w8_remove_counted_walk(t) {
+            Ok(v) => v,
+            Err(e) => break 'try_4 Err(e),
+        };
+        Ok(Ok(true))
+    } {
+        Ok(v) => v,
+        Err(e) => Err(e),
+    };
+    w8_trial_ok(t, res)
+}
+
+#[test]
+fn slab_check_remove_counted_maintains_exact_free_bytes_and_matches_uncached_across_coalescing()
+-> TestResult {
+    property(
+        "w8_remove_counted_coalesce",
+        0x123456789abcdef,
+        1,
+        |t: &mut Tape| w8_remove_counted_walk_trial(t),
+    );
+    Ok(())
+}
+
+pub fn w8_leaf_cache_walk(t: &mut Tape) -> Result<(), Error> {
+    let a = w8_open("/w8a", true)?;
+    let mut a_scope = Scoped::new(a, Database::close);
+    let a = &mut *a_scope;
+    let b = w8_open("/w8b", false)?;
+    let mut b_scope = Scoped::new(b, Database::close);
+    let b = &mut *b_scope;
+    // Use 512-byte pages so 400 rows span ~30+ pages and reliably exceed the cache_size floor (10 frames).
+    let _ = a.exec("PRAGMA page_size = 512")?;
+    let _ = b.exec("PRAGMA page_size = 512")?;
+    let ddl =
+        "CREATE TABLE t(id INTEGER PRIMARY KEY, k INT, s INT, v INT NOT NULL, r REAL, tx TEXT)";
+    let _ = a.exec(ddl)?;
+    let _ = b.exec(ddl)?;
+    let _ = a.exec("BEGIN")?;
+    let _ = b.exec("BEGIN")?;
+    for i in 1..400i64 {
+        let v = if i % 7 == 0 {
+            0i64
+        } else if i % 7 == 1 {
+            1
+        } else {
+            (i * 1103515245 + 12345) & 0x7fffffff
+        };
+        let args: &[OwnedVal] = &[
+            OwnedVal::Int(i),
+            OwnedVal::Int(i % 10),
+            OwnedVal::Int(i * 3),
+            OwnedVal::Int(v),
+        ];
+        w8_exec_args(a, "INSERT INTO t VALUES(?1, ?2, ?3, ?4, 1.5, 'hi')", args)?;
+        w8_exec_args(b, "INSERT INTO t VALUES(?1, ?2, ?3, ?4, 1.5, 'hi')", args)?;
+    }
+    let _ = a.exec("COMMIT")?;
+    let _ = b.exec("COMMIT")?;
+    // Shrink cache to force root/leaf eviction while LeafCache is hot.
+    let _ = a.exec("PRAGMA cache_size=4")?;
+    let _ = a.exec("BEGIN")?;
+    let _ = b.exec("BEGIN")?;
+    for step in 0..320u64 {
+        if step == 60 {
+            let _ = a.exec("SAVEPOINT s1")?;
+            let _ = b.exec("SAVEPOINT s1")?;
+        }
+        if step == 140 {
+            let _ = a.exec("SAVEPOINT s2")?;
+            let _ = b.exec("SAVEPOINT s2")?;
+        }
+        if step == 200 {
+            let _ = a.exec("ROLLBACK TO s2")?;
+            let _ = b.exec("ROLLBACK TO s2")?;
+        }
+        if step == 240 {
+            let _ = a.exec("RELEASE s1")?;
+            let _ = b.exec("RELEASE s1")?;
+        }
+        let x = t.pick_any();
+        let id = (1 + (x % 405)) as i64;
+        let op = (x >> 16) % 4;
+        if op == 0 {
+            let nv = if step % 5 == 0 {
+                0i64
+            } else if step % 5 == 1 {
+                1
+            } else if step % 5 == 2 {
+                id * 7 + 3
+            } else {
+                id * 100000 + 9
+            };
+            let args: &[OwnedVal] = &[OwnedVal::Int(id), OwnedVal::Int(nv)];
+            w8_exec_args(a, "UPDATE t SET v = ?2 WHERE id = ?1", args)?;
+            w8_exec_args(b, "UPDATE t SET v = ?2 WHERE id = ?1", args)?;
+        } else if op == 1 {
+            let args: &[OwnedVal] = &[OwnedVal::Int(id)];
+            w8_exec_args(a, "UPDATE t SET v = v + 1 WHERE id = ?1", args)?;
+            w8_exec_args(b, "UPDATE t SET v = v + 1 WHERE id = ?1", args)?;
+        } else if op == 2 {
+            let args: &[OwnedVal] = &[OwnedVal::Int(id)];
+            w8_exec_args(a, "DELETE FROM t WHERE id = ?1", args)?;
+            w8_exec_args(b, "DELETE FROM t WHERE id = ?1", args)?;
+        } else {
+            // NOT NULL refusal must match cleanly without partial mutation.
+            let args: &[OwnedVal] = &[OwnedVal::Int(id), OwnedVal::Null];
+            let oka = w8_try_args(a, "UPDATE t SET v = ?2 WHERE id = ?1", args)?;
+            let okb = w8_try_args(b, "UPDATE t SET v = ?2 WHERE id = ?1", args)?;
+            if oka != okb {
+                t.show("step", step);
+                t.show("id", id);
+                t.show("attempt_a", oka);
+                t.show("attempt_b", okb);
+                return Err(Error::Corrupt);
+            }
+        }
+        let ca = a.changes();
+        let cb = b.changes();
+        let ta = a.total_changes();
+        let tb = b.total_changes();
+        let ia = a.last_insert_rowid();
+        let ib = b.last_insert_rowid();
+        if !(ca == cb && ta == tb && ia == ib) {
+            t.show("step", step);
+            t.show("id", id);
+            t.show("op", op);
+            t.show("changes_a", ca);
+            t.show("changes_b", cb);
+            return Err(Error::Corrupt);
+        }
+    }
+    // REAL affinity, TEXT affinity, NULL key, ADD COLUMN short record, and STRICT table.
+    let _ = a.exec("UPDATE t SET r = 42 WHERE id = 10")?;
+    let _ = b.exec("UPDATE t SET r = 42 WHERE id = 10")?;
+    let _ = a.exec("UPDATE t SET tx = 99 WHERE id = 10")?;
+    let _ = b.exec("UPDATE t SET tx = 99 WHERE id = 10")?;
+    let null_args: &[OwnedVal] = &[OwnedVal::Null, OwnedVal::Int(5)];
+    w8_exec_args(a, "UPDATE t SET v = ?2 WHERE id = ?1", null_args)?;
+    w8_exec_args(b, "UPDATE t SET v = ?2 WHERE id = ?1", null_args)?;
+    if !(a.changes() == 0 && b.changes() == 0) {
+        t.show("phase", "null_key");
+        return Err(Error::Corrupt);
+    }
+    let _ = a.exec("COMMIT")?;
+    let _ = b.exec("COMMIT")?;
+    let _ = a.exec("ALTER TABLE t ADD COLUMN extra INT DEFAULT 77")?;
+    let _ = b.exec("ALTER TABLE t ADD COLUMN extra INT DEFAULT 77")?;
+    let _ = a.exec("BEGIN; UPDATE t SET v = 123 WHERE id = 10; COMMIT")?;
+    let _ = b.exec("BEGIN; UPDATE t SET v = 123 WHERE id = 10; COMMIT")?;
+    if !fd_same(
+        a,
+        b,
+        "SELECT count(*) || ':' || coalesce(sum(v), 0) || ':' || coalesce(sum(extra), 0) || ':' || coalesce(sum(typeof(r)='real'), 0) || ':' || coalesce(sum(typeof(tx)='text'), 0) FROM t",
+    )? {
+        t.show("phase", "alter_affinity");
+        return Err(Error::Corrupt);
+    }
+    // Full ROLLBACK invalidates LeafCache cleanly.
+    let _ = a.exec("BEGIN; UPDATE t SET v = 999999 WHERE id = 10; ROLLBACK")?;
+    let _ = b.exec("BEGIN; UPDATE t SET v = 999999 WHERE id = 10; ROLLBACK")?;
+    if !fd_same(a, b, "SELECT coalesce(sum(v), 0) || '' FROM t")? {
+        t.show("phase", "rollback");
+        return Err(Error::Corrupt);
+    }
+    // STRICT table + overflow blob row parity.
+    let _ = a.exec("CREATE TABLE st(id INTEGER PRIMARY KEY, x INT, p TEXT) STRICT")?;
+    let _ = b.exec("CREATE TABLE st(id INTEGER PRIMARY KEY, x INT, p TEXT) STRICT")?;
+    let big = "z".repeat(6000);
+    let ins_big = format!(
+        "BEGIN; INSERT INTO st VALUES(1, 0, '{big}'), (2, 1, 'ok'); UPDATE st SET x = x + 1 WHERE id = 1; UPDATE st SET x = 1 WHERE id = 2; UPDATE st SET x = 50000 WHERE id = 2; COMMIT"
+    );
+    let _ = a.exec(&ins_big)?;
+    let _ = b.exec(&ins_big)?;
+    if !fd_same(
+        a,
+        b,
+        "SELECT id || ':' || x || ':' || length(p) FROM st ORDER BY id",
+    )? {
+        t.show("phase", "strict");
+        return Err(Error::Corrupt);
+    }
+    if !(fd_ok(a)? && fd_ok(b)?) {
+        t.show("phase", "integrity");
+        return Err(Error::Corrupt);
+    };
+    Ok(())
+}
+
+pub fn w8_leaf_cache_walk_trial(t: &mut Tape) -> bool {
+    let res = match 'try_5: {
+        let _ = match w8_leaf_cache_walk(t) {
+            Ok(v) => v,
+            Err(e) => break 'try_5 Err(e),
+        };
+        Ok(Ok(true))
+    } {
+        Ok(v) => v,
+        Err(e) => Err(e),
+    };
+    w8_trial_ok(t, res)
+}
+
+#[test]
+fn leafcache_and_single_set_update_delete_match_fast_paths_0_across_savepoints_rollbacks_eviction_and_edge_types()
+-> TestResult {
+    // 0 shrink replays: each fixed DB walk takes seconds, so shrinking would exhaust the 30s test timeout before printing the trace.
+    property(
+        "w8_leaf_cache_churn",
+        0xdeadbeef12345678,
+        1,
+        |t: &mut Tape| {
+            let _fs = MemRoot::new();
+
+            w8_leaf_cache_walk_trial(t)
+        },
+    );
+    Ok(())
+}
+
 #[test]
 fn fd_walk_arith1_matches_fast_paths_0_across_width_boundaries_null_text_rows_overflow_and_savepoints()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = w8_open("/w8sa", true)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -465,10 +1086,208 @@ fn fd_walk_arith1_matches_fast_paths_0_across_width_boundaries_null_text_rows_ov
 }
 
 #[test]
+fn total_0_cells_fail_corrupt_in_nb_take_run_tr_rowid_hit_tr_rowid_lookup_and_fd_walk_arith1()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = w8_open("/w8z", true)?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("PRAGMA page_size = 512; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); INSERT INTO t VALUES(10, 100), (20, 200), (30, 300)")?;
+        let _ = db.exec("BEGIN")?;
+        let cat_ref = db.session.catalog.clone();
+        let Some(cat) = &cat_ref else {
+            assert!(false);
+            return Ok(());
+        };
+        let primary = &cat.trees[cat.tables[0].primary.raw as usize];
+        let root = primary.root;
+        let g = db.session.pager.pool.geometry;
+        // Build a corrupt copy of the leaf where cell 1 (rowid 20) has total = 0.
+        let t0 = fetch(
+            &mut db.session.pager,
+            root,
+            VisibilityAt::Current,
+            ReadHint::Seek,
+        )?;
+        let mut bad = Bytes::new();
+        bad.extend_from_slice(&page_view(&db.session.pager, t0)?[..g.usable as usize]);
+        let c1 = load_u16_be(&bad, 10) as u64;
+        bad[c1 as usize] = 0; // total = 0 (invalid SQLite record)
+        let n_bad = tr_table_head(&bad, root, g, primary)?;
+        // nb_take_run must reject total == 0 with Corrupt.
+        let mut nb = neighborhood_new();
+        assert!(matches!(
+            nb_take_run(&bad, root, g, n_bad, 0, n_bad.count, &mut nb, None),
+            Err(Error::Corrupt)
+        ));
+        // Patch the live leaf image directly so tr_rowid_hit / tr_rowid_lookup / fd_walk_arith1 observe total == 0.
+        let permit = permit_page(&db.session.pager, root, WriteCause::Existing)?;
+        let w = writable_known(&mut db.session.pager, permit, t0)?;
+        patch_page(&mut db.session.pager, w, Patch::Replace(c1 as u32, b"\x00"))?;
+        // Both miss (rowid != target) and hit (rowid == target) must fail Corrupt.
+        assert!(matches!(
+            tr_rowid_hit(
+                &mut db.session.pager,
+                primary,
+                15,
+                &mut db.session.tree.path
+            ),
+            Err(Error::Corrupt)
+        ));
+        assert!(matches!(
+            tr_rowid_hit(
+                &mut db.session.pager,
+                primary,
+                20,
+                &mut db.session.tree.path
+            ),
+            Err(Error::Corrupt)
+        ));
+        let mut hit = empty_rowid_hit();
+        assert!(matches!(
+            tr_rowid_lookup(
+                &mut db.session.pager,
+                primary,
+                15,
+                &mut db.session.tree,
+                &mut hit
+            ),
+            Err(Error::Corrupt)
+        ));
+        assert!(matches!(
+            tr_rowid_lookup(
+                &mut db.session.pager,
+                primary,
+                20,
+                &mut db.session.tree,
+                &mut hit
+            ),
+            Err(Error::Corrupt)
+        ));
+        // fd_walk_arith1 must reject out-of-range total == 0 on a boundary leaf (range excludes 20).
+        let r_lo = RowRange { lo: 10, hi: 10 };
+        let r_hi = RowRange { lo: 30, hi: 30 };
+        assert!(matches!(
+            fd_walk_arith1(
+                &mut db.session,
+                primary,
+                r_lo,
+                2,
+                1,
+                OP_ADD,
+                1,
+                FdPass::Prove
+            ),
+            Err(Error::Corrupt)
+        ));
+        assert!(matches!(
+            fd_walk_arith1(
+                &mut db.session,
+                primary,
+                r_hi,
+                2,
+                1,
+                OP_ADD,
+                1,
+                FdPass::Prove
+            ),
+            Err(Error::Corrupt)
+        ));
+        let _ = db.exec("ROLLBACK")?;
+    }
+    // Out-of-range overflow cell with truncated local extent in fd_walk_arith1, plus truncated cell varint.
+    {
+        let _fs = MemRoot::new();
+
+        let db = w8_open("/w8z2", true)?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("PRAGMA page_size = 512; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); INSERT INTO t VALUES(10, 100), (20, 200)")?;
+        let _ = db.exec("BEGIN")?;
+        let cat_ref = db.session.catalog.clone();
+        let Some(cat) = &cat_ref else {
+            assert!(false);
+            return Ok(());
+        };
+        let primary = &cat.trees[cat.tables[0].primary.raw as usize];
+        let root = primary.root;
+        let t0 = fetch(
+            &mut db.session.pager,
+            root,
+            VisibilityAt::Current,
+            ReadHint::Seek,
+        )?;
+        let c0 = load_u16_be(page_view(&db.session.pager, t0)?, 8) as u64;
+        let c1 = load_u16_be(page_view(&db.session.pager, t0)?, 10) as u64;
+        // Corrupt cell 1 (rowid 20, out of range [10, 10]) to declare total = 1000 (> max_local=477) near end of page.
+        // Varint 1000 = 0x87, 0x68; rowid 20 = 0x14.
+        let p = permit_page(&db.session.pager, root, WriteCause::Existing)?;
+        let w = writable_known(&mut db.session.pager, p, t0)?;
+        patch_page(
+            &mut db.session.pager,
+            w,
+            Patch::Replace(c1 as u32, b"\x87\x68\x14"),
+        )?;
+        let r_only10 = RowRange { lo: 10, hi: 10 };
+        assert!(matches!(
+            fd_walk_arith1(
+                &mut db.session,
+                primary,
+                r_only10,
+                2,
+                1,
+                OP_ADD,
+                1,
+                FdPass::Prove
+            ),
+            Err(Error::Corrupt)
+        ));
+        // Corrupt cell 0 pointer to point at byte 511 with 0x80 (unterminated varint) -> Truncated.
+        let t1 = fetch(
+            &mut db.session.pager,
+            root,
+            VisibilityAt::Current,
+            ReadHint::Seek,
+        )?;
+        let p2 = permit_page(&db.session.pager, root, WriteCause::Existing)?;
+        let w2 = writable_known(&mut db.session.pager, p2, t1)?;
+        let _ = c0;
+        patch_page(&mut db.session.pager, w2, Patch::Replace(8, b"\x01\xff"))?;
+        let t2 = fetch(
+            &mut db.session.pager,
+            root,
+            VisibilityAt::Current,
+            ReadHint::Seek,
+        )?;
+        let p3 = permit_page(&db.session.pager, root, WriteCause::Existing)?;
+        let w3 = writable_known(&mut db.session.pager, p3, t2)?;
+        patch_page(&mut db.session.pager, w3, Patch::Replace(511, b"\x80"))?;
+        assert!(matches!(
+            fd_walk_arith1(
+                &mut db.session,
+                primary,
+                r_only10,
+                2,
+                1,
+                OP_ADD,
+                1,
+                FdPass::Prove
+            ),
+            Err(Error::Truncated)
+        ));
+        let _ = db.exec("ROLLBACK")?;
+        Ok(())
+    }
+}
+
+#[test]
 fn fd_walk_arith1_fallback_bypasses_arith1_on_write_no_per_row_bounce_and_handles_long_text_hdr_128_0_1_and_overflow()
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let a = w8_open("/w8fa", true)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -635,12 +1454,14 @@ fn slab_check_swap_known_defensive_bounds_tr_append_now_top_usable_reserved_spac
     // 2. tr_append_now rejects top > usable cleanly without poisoning pager.phase.
     {
         let _fs = MemRoot::new();
+
         let db = w8_open("/w8ta", true)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("PRAGMA page_size = 512; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT)")?;
         let _ = db.exec("BEGIN")?;
-        let Some(cat) = &db.session.catalog else {
+        let cat_ref = db.session.catalog.clone();
+        let Some(cat) = &cat_ref else {
             assert!(false);
             return Ok(());
         };
@@ -891,6 +1712,532 @@ pub fn w8_hints16_all_zero(hints: &[u16]) -> bool {
     true
 }
 
+pub fn w8_class_counts_eq(a: &[Classes], b: &[Classes]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for i in 0u64..a.len() as u64 {
+        if a[i as usize].table != b[i as usize].table
+            || a[i as usize].column.raw != b[i as usize].column.raw
+        {
+            return false;
+        }
+        match (&a[i as usize].state, &b[i as usize].state) {
+            (ClassCounts::Unavailable, ClassCounts::Unavailable) => {}
+            (ClassCounts::Ready(ca), ClassCounts::Ready(cb)) => {
+                if ca.len() != cb.len() {
+                    return false;
+                }
+                for k in 0u64..ca.len() as u64 {
+                    if ca[k as usize] != cb[k as usize] {
+                        return false;
+                    }
+                }
+            }
+            (ClassCounts::Collecting(ca), ClassCounts::Collecting(cb)) => {
+                if ca.len() != cb.len() {
+                    return false;
+                }
+                for k in 0u64..ca.len() as u64 {
+                    if ca[k as usize] != cb[k as usize] {
+                        return false;
+                    }
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+pub fn w8_evidence_eq(a: &Evidence, b: &Evidence) -> bool {
+    if !w8_class_counts_eq(&a.committed, &b.committed) {
+        return false;
+    }
+    match (&a.current, &b.current) {
+        (ClassWork::Same, ClassWork::Same) | (ClassWork::Unavailable, ClassWork::Unavailable) => {
+            true
+        }
+        (ClassWork::Active(ca), ClassWork::Active(cb)) => w8_class_counts_eq(ca, cb),
+        _ => false,
+    }
+}
+
+#[test]
+fn slab_check_remove_known_matches_uncached_and_keeps_every_16_lane_hint_on_a_live_freeblock()
+-> TestResult {
+    for &psize in [512u64, 4096u64].iter() {
+        let g = geometry(psize, 0)?;
+        let root_spec = layout_tree(3, TreeKind::Rowids(TableId { raw: 0 }));
+        let child_spec = layout_tree(2, TreeKind::Rowids(TableId { raw: 0 }));
+        let mut page = fd_leaf(3, psize);
+        let mut check = layout_scratch();
+        let mut cell = Bytes::new();
+        let mut payload = Bytes::new();
+        let target_rows = if psize == 512 { 28u64 } else { 220 };
+        for i in 0u64..target_rows {
+            payload.clear();
+            for k in 0u64..10 {
+                payload.push(((i + k) & 0xff) as u8);
+            }
+            cell_body(
+                NodeKind::TableLeaf,
+                Some((i + 1) as i64),
+                &payload,
+                None,
+                psize,
+                &mut cell,
+            )?;
+            let mut img = Bytes::new();
+            let n = check_node(&page, pg(3), g, &root_spec, &mut check)?;
+            if fd_image(
+                &page,
+                0,
+                psize,
+                n,
+                LocalEdit::Insert(i as u32),
+                &cell,
+                &mut img,
+            )? {
+                copy_bytes(&mut page, 0, &img, 0, psize);
+            } else {
+                break;
+            }
+        }
+        let mut base_img = Bytes::new();
+        base_img.extend_from_slice(&page);
+        for &is_child in [false, true].iter() {
+            let mut p = Bytes::new();
+            p.extend_from_slice(&base_img);
+            let spec = if is_child {
+                child_spec.clone()
+            } else {
+                root_spec.clone()
+            };
+            let mut cached_free: Option<u32> = None;
+            let mut hints = Vec::with_capacity(LC_FB_LANES as usize);
+            for _ in 0u64..LC_FB_LANES {
+                hints.push(0);
+            }
+            let mut has_hints = false;
+            let mut hint_hits = 0u64;
+            let mut rng = if is_child {
+                0x9e3779b97f4a7c15u64
+            } else {
+                0x123456789abcdef1
+            };
+            loop {
+                let n = check_node(&p, pg(3), g, &spec, &mut check)?;
+                if n.count == 0 {
+                    break;
+                }
+                rng = rng
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let slot = ((rng >> 17u64) % n.count as u64) as u32;
+                let begin = load_u16_be(&p, 8 + 2 * slot as u64) as u64;
+                let (_, end, _) = ne_span(&p, 0, begin, psize)?;
+                let stored = end - begin;
+                let mut out_h: Option<u32> = None;
+                let mut out_u: Option<u32> = None;
+                let mut out_link = 0u32;
+                let mut seed = [0; 16];
+                let mut seeded = false;
+                let fp_h = match cached_free {
+                    Some(kf) => {
+                        let hv = if has_hints { &hints } else { &Vec::new() };
+                        if has_hints && fb_hint16_pick(hv, begin, psize) != 0 {
+                            hint_hits += 1;
+                        }
+                        let r = slab_check_remove_known(
+                            &p,
+                            pg(3),
+                            g,
+                            &spec,
+                            n,
+                            slot,
+                            begin,
+                            stored,
+                            kf,
+                            hv,
+                            &mut out_link,
+                        )?;
+                        if matches!(r, Some(_)) {
+                            out_h = Some(
+                                (if n.count == 1 {
+                                    psize - 8
+                                } else {
+                                    kf as u64 + stored + 2
+                                }) as u32,
+                            );
+                        }
+                        r
+                    }
+                    None => slab_check_remove_uncached(
+                        &p,
+                        pg(3),
+                        g,
+                        &spec,
+                        n,
+                        slot,
+                        begin,
+                        stored,
+                        &mut out_h,
+                        &mut seed,
+                        &mut seeded,
+                    )?,
+                };
+                let fp_u = slab_check_remove_counted(
+                    &p,
+                    pg(3),
+                    g,
+                    &spec,
+                    n,
+                    slot,
+                    begin,
+                    stored,
+                    None,
+                    &mut out_u,
+                )?;
+                match (fp_h, fp_u) {
+                    (Some(ph), Some(pu)) => {
+                        assert!(
+                            ph.link == pu.link
+                                && ph.first == pu.first
+                                && ph.after == pu.after
+                                && ph.size == pu.size
+                                && ph.frags == pu.frags
+                                && ph.write_frags == pu.write_frags
+                        );
+                        slab_remove(&mut p, 0, 0, psize, 8, n.count as u64, slot as u64, ph)?;
+                        if n.count <= 1 {
+                            for b in 0u64..LC_FB_LANES {
+                                hints[b as usize] = 0;
+                            }
+                            has_hints = false;
+                        } else if matches!(cached_free, Some(_)) && has_hints {
+                            let hs = &mut hints[..LC_FB_LANES as usize];
+                            if out_link != 0 {
+                                fb_hint16_record(hs, psize, out_link as u64);
+                            }
+                            fb_hint16_after_remove(hs, psize, ph);
+                        } else if matches!(cached_free, None) && seeded {
+                            for b in 0u64..LC_FB_LANES {
+                                hints[b as usize] = seed[b as usize];
+                            }
+                            let hs = &mut hints[..LC_FB_LANES as usize];
+                            fb_hint16_after_remove(hs, psize, ph);
+                            has_hints = true;
+                        } else {
+                            has_hints = false;
+                        }
+                        let n_after = check_node(&p, pg(3), g, &spec, &mut check)?;
+                        let exact = w8_exact_free(&p, 0, n_after);
+                        if is_child || matches!(out_h, Some(_)) {
+                            assert!(out_h == Some(exact));
+                        }
+                        if is_child || matches!(out_u, Some(_)) {
+                            assert!(out_u == Some(exact));
+                        }
+                        if has_hints {
+                            assert!(w8_hints16_on_chain(&p, 0, &hints));
+                        }
+                        cached_free = out_h;
+                    }
+                    (None, None) => break,
+                    _ => {
+                        assert!(false);
+                        break;
+                    }
+                }
+            }
+            if !is_child {
+                assert!(!has_hints && w8_hints16_all_zero(&hints));
+            }
+            if psize == 4096 {
+                assert!(hint_hits > 40);
+            }
+        }
+    }
+    // Corrupt freeblock head <= content fails Corrupt on both known and uncached paths.
+    let g5 = geometry(512, 0)?;
+    let sp = layout_tree(2, TreeKind::Rowids(TableId { raw: 0 }));
+    let mut bad = vec![0; 512];
+    bad[0] = PAGE_LEAF_TABLE;
+    store_u16_be(&mut bad, 1, 200);
+    store_u16_be(&mut bad, 3, 2);
+    store_u16_be(&mut bad, 5, 200);
+    store_u16_be(&mut bad, 8, 200);
+    store_u16_be(&mut bad, 10, 220);
+    let bn = Node {
+        kind: NodeKind::TableLeaf,
+        first: 8,
+        count: 2,
+        content: 200,
+        right: None,
+        free_bytes: 0,
+    };
+    let mut of: Option<u32> = None;
+    let mut sd = [0; 16];
+    let mut ok_s = false;
+    let mut lnk = 0u32;
+    assert!(matches!(
+        slab_check_remove_uncached(
+            &bad,
+            pg(3),
+            g5,
+            &sp,
+            bn,
+            0,
+            200,
+            12,
+            &mut of,
+            &mut sd,
+            &mut ok_s
+        ),
+        Err(Error::Corrupt)
+    ));
+    assert!(matches!(
+        slab_check_remove_known(&bad, pg(3), g5, &sp, bn, 0, 200, 12, 180, &[], &mut lnk),
+        Err(Error::Corrupt)
+    ));
+    Ok(())
+}
+
+#[test]
+fn fast_delete_inline_class_count_decrement_matches_slow_path_across_widths_nulls_and_fallbacks()
+-> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let fast = w8_open("/fd_del_cls_fast.db", true)?;
+        let mut fast_scope = Scoped::new(fast, Database::close);
+        let fast = &mut *fast_scope;
+        let slow = w8_open("/fd_del_cls_slow.db", false)?;
+        let mut slow_scope = Scoped::new(slow, Database::close);
+        let slow = &mut *slow_scope;
+        let ddl = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, note)";
+        let _ = fast.exec(ddl)?;
+        let _ = slow.exec(ddl)?;
+        let _ = fast.exec("BEGIN")?;
+        let _ = slow.exec("BEGIN")?;
+        let vals: &[i64] = &[
+            0,
+            1,
+            -1,
+            -128,
+            127,
+            -129,
+            32767,
+            -32768,
+            8388607,
+            -8388608,
+            2147483647,
+            -2147483648,
+            140737488355327,
+            -140737488355328,
+            9223372036854775807,
+            -9223372036854775807 - 1,
+        ];
+        for i in 0u64..vals.len() as u64 {
+            let id = (i + 1) as i64;
+            let a = if i % 4 == 0 {
+                OwnedVal::Null
+            } else {
+                OwnedVal::Int(vals[i as usize])
+            };
+            let b = OwnedVal::Int(vals[(vals.len() as u64 - 1 - i) as usize]);
+            let note = if i == 10 {
+                OwnedVal::Text(vec![104, 105])
+            } else if i == 11 {
+                OwnedVal::Real(3.5)
+            } else {
+                OwnedVal::Int(id)
+            };
+            w8_exec_args(
+                fast,
+                "INSERT INTO t VALUES(?1, ?2, ?3, ?4)",
+                &[OwnedVal::Int(id), a.clone(), b.clone(), note.clone()],
+            )?;
+            w8_exec_args(
+                slow,
+                "INSERT INTO t VALUES(?1, ?2, ?3, ?4)",
+                &[OwnedVal::Int(id), a, b, note],
+            )?;
+        }
+        // Delete rows covering NULL and all integer serial types (1..=6, 8, 9), including int24
+        // (id = 7, 8, 10), while evidence is live and .Active (before any SAVEPOINT rollback).
+        for &id in [
+            1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64, 10i64, 16i64, 999i64,
+        ]
+        .iter()
+        {
+            w8_exec_args(fast, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(id)])?;
+            w8_exec_args(slow, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(id)])?;
+        }
+        assert!(w8_evidence_eq(&fast.session.facts, &slow.session.facts));
+        let saw_ready = match &fast.session.facts.current {
+            ClassWork::Active(cs) => 'find_6: {
+                for c in cs.iter() {
+                    if matches!(c.state, ClassCounts::Ready(_)) {
+                        break 'find_6 true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        };
+        assert!(saw_ready);
+        // Directly verify fd_delete_class_slots accepts a valid 4-field 1-byte-header record
+        // and falls back (-1) on missing tracked .Ready trailing fields, reserved tags,
+        // >8 fields, and non-integer values in a tracked column.
+        if let Some(cat) = &fast.session.catalog {
+            let tid = TableId { raw: 0 };
+            let tbl = &cat.schema.tables[0];
+            let pri = &cat.trees[cat.tables[0].primary.raw as usize];
+            let mut slots = [0; 8];
+            let ok_rec: [u8; 5] = [5, 0, 9, 8, 0];
+            assert_eq!(
+                fd_delete_class_slots(&fast.session.facts, tbl, pri, tid, 42, &ok_rec, &mut slots),
+                2
+            );
+            assert!((slots[0] & 0xFFFF) == 1 && (slots[1] & 0xFFFF) == 0);
+            let short_rec: [u8; 3] = [3, 0, 9];
+            assert_eq!(
+                fd_delete_class_slots(
+                    &fast.session.facts,
+                    tbl,
+                    pri,
+                    tid,
+                    42,
+                    &short_rec,
+                    &mut slots
+                ),
+                -1
+            );
+            let res_rec: [u8; 5] = [5, 0, 10, 8, 0];
+            assert_eq!(
+                fd_delete_class_slots(&fast.session.facts, tbl, pri, tid, 42, &res_rec, &mut slots),
+                -1
+            );
+            let wide_rec: [u8; 10] = [10, 0, 8, 8, 0, 0, 0, 0, 0, 0];
+            assert_eq!(
+                fd_delete_class_slots(
+                    &fast.session.facts,
+                    tbl,
+                    pri,
+                    tid,
+                    42,
+                    &wide_rec,
+                    &mut slots
+                ),
+                -1
+            );
+            let text_rec: [u8; 7] = [5, 0, 17, 8, 0, 104, 105];
+            assert_eq!(
+                fd_delete_class_slots(
+                    &fast.session.facts,
+                    tbl,
+                    pri,
+                    tid,
+                    42,
+                    &text_rec,
+                    &mut slots
+                ),
+                -1
+            );
+        } else {
+            assert!(false);
+        }
+        // Verify equal-size in-place UPDATE (int32 -> int32) on a live cached leaf retains
+        // known_free while clearing LC_HAS_FB.
+        let mut leaf_idx = LC_SLOTS;
+        let mut before_page = 0u32;
+        let mut before_free = 0u32;
+        for i in 0u64..fast.session.tree.lc_entries.len() as u64 {
+            let e = fast.session.tree.lc_entries[i as usize];
+            if e.gen_ == fast.session.tree.lc_gen
+                && e.free_bytes != LC_NO_FREE
+                && (e.free_bytes & LC_HAS_FB) != 0
+            {
+                leaf_idx = i;
+                before_page = e.page;
+                before_free = e.free_bytes;
+                break;
+            }
+        }
+        assert!(leaf_idx < LC_SLOTS);
+        w8_exec_args(
+            fast,
+            "UPDATE t SET a = ?2 WHERE id = ?1",
+            &[OwnedVal::Int(11), OwnedVal::Int(1_000_000_000)],
+        )?;
+        w8_exec_args(
+            slow,
+            "UPDATE t SET a = ?2 WHERE id = ?1",
+            &[OwnedVal::Int(11), OwnedVal::Int(1_000_000_000)],
+        )?;
+        let after_upd = fast.session.tree.lc_entries[leaf_idx as usize];
+        assert!(after_upd.gen_ == fast.session.tree.lc_gen && after_upd.page == before_page);
+        assert_eq!(after_upd.free_bytes, (before_free & LC_FREE_MASK));
+        assert!(w8_evidence_eq(&fast.session.facts, &slow.session.facts));
+        // Verify SAVEPOINT / ROLLBACK TO parity both before and after rollback (rows 12, 13, 14 survive rollback).
+        let _ = fast.exec("SAVEPOINT sp1")?;
+        let _ = slow.exec("SAVEPOINT sp1")?;
+        for &id in [12i64, 13i64, 14i64].iter() {
+            w8_exec_args(fast, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(id)])?;
+            w8_exec_args(slow, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(id)])?;
+        }
+        assert!(w8_evidence_eq(&fast.session.facts, &slow.session.facts));
+        let _ = fast.exec("ROLLBACK TO sp1; RELEASE sp1")?;
+        let _ = slow.exec("ROLLBACK TO sp1; RELEASE sp1")?;
+        for &id in [9i64, 15i64].iter() {
+            w8_exec_args(fast, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(id)])?;
+            w8_exec_args(slow, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(id)])?;
+        }
+        let _ = fast.exec("COMMIT")?;
+        let _ = slow.exec("COMMIT")?;
+        assert!(w8_evidence_eq(&fast.session.facts, &slow.session.facts));
+        // Verify ALTER TABLE ADD COLUMN + DELETE parity and lc_gen wraparound clearing lc_fb.
+        let _ = fast.exec("INSERT INTO t VALUES(100, 7, 8, 9), (101, 10, 11, 12)")?;
+        let _ = slow.exec("INSERT INTO t VALUES(100, 7, 8, 9), (101, 10, 11, 12)")?;
+        let _ = fast.exec("ALTER TABLE t ADD COLUMN c INT DEFAULT 7")?;
+        let _ = slow.exec("ALTER TABLE t ADD COLUMN c INT DEFAULT 7")?;
+        let _ = fast.exec("BEGIN")?;
+        let _ = slow.exec("BEGIN")?;
+        w8_exec_args(fast, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(100)])?;
+        w8_exec_args(slow, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(100)])?;
+        assert_eq!(fast.session.tree.lc_entries.len() as u64, LC_SLOTS);
+        assert_eq!(fast.session.tree.lc_fb.len() as u64, LC_SLOTS * LC_FB_LANES);
+        fast.session.tree.lc_fb[0] = 0xbeef;
+        fast.session.tree.lc_gen = u32::MAX;
+        fast.session.tree.lc_mutation = Epoch {
+            raw: fast.session.tree.lc_mutation.raw.wrapping_add(1),
+        };
+        w8_exec_args(fast, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(101)])?;
+        w8_exec_args(slow, "DELETE FROM t WHERE id = ?1", &[OwnedVal::Int(101)])?;
+        let _ = fast.exec("COMMIT")?;
+        let _ = slow.exec("COMMIT")?;
+        assert_eq!(fast.session.tree.lc_gen, 1);
+        assert!((fast.session.tree.lc_fb.is_empty() || fast.session.tree.lc_fb[0] == 0));
+        assert!(w8_evidence_eq(&fast.session.facts, &slow.session.facts));
+        // Verify class_counts_dec decrements a nonzero bucket and retires on underflow.
+        let mut buckets = vec![0u16; CLASS_BUCKETS as usize];
+        buckets[3] = 2;
+        let mut cc: ClassCounts = ClassCounts::Ready(buckets);
+        class_counts_dec(&mut cc, 3);
+        assert!(
+            (match &cc {
+                ClassCounts::Ready(v) => v[3] == 1,
+                _ => false,
+            })
+        );
+        class_counts_dec(&mut cc, 0);
+        assert!(matches!(cc, ClassCounts::Unavailable));
+        Ok(())
+    }
+}
+
 #[test]
 fn single_set_in_place_1_to_3_byte_integer_shrink_matches_fast_paths_0_across_boundaries_and_savepoints()
 -> TestResult {
@@ -946,6 +2293,7 @@ fn single_set_in_place_1_to_3_byte_integer_shrink_matches_fast_paths_0_across_bo
     ));
     {
         let _fs = MemRoot::new();
+
         let fast = w8_open("/fd_shrink_fast.db", true)?;
         let mut fast_scope = Scoped::new(fast, Database::close);
         let fast = &mut *fast_scope;
@@ -1237,6 +2585,7 @@ fn fd_ready_memo_caches_rowid_readiness_and_invalidates_on_ddl_savepoint_table_a
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = w8_open("/fd_ready_memo.db", true)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1358,6 +2707,7 @@ fn nb_take_run_matches_nb_take_on_valid_table_leaf_cells_applies_left_overrides_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = w8_open("/w8nb", true)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1367,7 +2717,8 @@ fn nb_take_run_matches_nb_take_on_valid_table_leaf_cells_applies_left_overrides_
         // exact total == 127 (fast path), total == 128 (fallback), and overflow.
         let _ = db.exec("INSERT INTO t VALUES(-5, X'aa'), (7, X'bb'), (300, X'cc'), (20000, X'dd'), (3000000, X'ee'), (4000000, zeroblob(123)), (5000000, zeroblob(124)), (6000000, zeroblob(1100))")?;
         let _ = db.exec("BEGIN")?;
-        let Some(cat) = &db.session.catalog else {
+        let cat_ref = db.session.catalog.clone();
+        let Some(cat) = &cat_ref else {
             return Err(Error::Corrupt.into());
         };
         let primary = &cat.trees[cat.tables[0].primary.raw as usize];

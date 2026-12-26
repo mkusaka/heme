@@ -35,6 +35,7 @@ pub fn gsx_sql(sql: &str) -> Result<String, Error> {
 fn filtered_numeric_count_and_sum_group_like_sqlite() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/gs.db", &gsx_fixture(&FIXTURE_BASIC))?;
         assert_eq!(
             &*gsx_sql(
@@ -66,6 +67,7 @@ fn filtered_numeric_count_and_sum_group_like_sqlite() -> TestResult {
 fn the_exact_scan_equals_the_boxed_aggregate_over_the_same_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/gs.db", &gsx_fixture(&FIXTURE_BASIC))?;
         let a = gsx_sql(
             "SELECT kind, count(*), sum(val) FROM nums WHERE score > 0.5 GROUP BY kind ORDER BY kind",
@@ -108,6 +110,7 @@ fn the_exact_scan_equals_the_boxed_aggregate_over_the_same_rows() -> TestResult 
 fn a_text_or_overflowed_group_key_falls_back_and_still_groups_exactly() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/gs.db", &gsx_fixture(&FIXTURE_BASIC))?;
         // `t.b` holds NULLs, accented text and a 2,000-byte overflow value: one row
         // past the leaf hands the query to the boxed path.
@@ -132,6 +135,7 @@ fn a_text_or_overflowed_group_key_falls_back_and_still_groups_exactly() -> TestR
 fn the_fast_group_scan_retains_only_its_buckets_and_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/gs.db", &gsx_fixture(&FIXTURE_BASIC))?;
         let res = gsx_run(
             "SELECT kind, count(*), sum(val) FROM nums WHERE score > 0.5 GROUP BY kind ORDER BY kind",
@@ -160,6 +164,7 @@ fn the_fast_group_scan_retains_only_its_buckets_and_rows() -> TestResult {
 fn numeric_grouping_respects_forced_index_order_samples_and_rowid_intervals() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE x(id INTEGER PRIMARY KEY,k INT,s TEXT); INSERT INTO x VALUES(1,1,'a'),(2,1,'b'),(3,2,'c'),(4,2,'d'); CREATE INDEX xk ON x(k,id DESC)",
         )?;
@@ -190,6 +195,7 @@ fn arithmetic_grouping_retains_the_sampled_key_through_aliases_ordinals_null_and
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/gs.db", &gsx_fixture(&FIXTURE_BASIC))?;
         assert_eq!(
             &*gsx_sql("SELECT kind%2 AS k, count(*), sum(kind) FROM nums GROUP BY k ORDER BY k")?,
@@ -218,6 +224,7 @@ fn numeric_grouping_keeps_equal_storage_classes_together_after_a_different_key_i
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE x(v); INSERT INTO x VALUES(1),(0.0),(1.0),(NULL),(0),(-0.0),(NULL),(1.5)",
         )?;
@@ -233,6 +240,7 @@ fn numeric_grouping_keeps_equal_storage_classes_together_after_a_different_key_i
 fn direct_aggregate_steps_preserve_overflow_promotion_and_distinct_state() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE x(k,v); INSERT INTO x VALUES(0,NULL),(0,1),(0,1),(0,2),(1,9223372036854775807),(1,2),(2,NULL)",
         )?;
@@ -273,6 +281,7 @@ fn flat_aggregate_pools_and_sample_arenas_preserve_minmax_tie_break_distinct_con
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE ga(g TEXT, v INTEGER, s TEXT, tag TEXT);".to_string();
         ddl.push_str("INSERT INTO ga VALUES('a',10,'x','a10'),('a',2,'y','a2'),('a',2,'x','a2b'),('a',20,'Z','a20'),('a',NULL,NULL,'anull');");
         ddl.push_str("INSERT INTO ga VALUES('b',NULL,'m','b1'),('b',NULL,'n','b2');");
@@ -429,6 +438,7 @@ pub fn gs_order_query(desc: bool, nulls: NullPlacement) -> Query {
 fn radix_text_group_order_handles_shared_prefixes_and_embedded_nul_keys() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE gp(k TEXT, v INTEGER);".to_string();
         ddl.push_str("INSERT INTO gp VALUES('shared_prefix_002',2),('shared_prefix_001',1),('shared_prefix_010',10),('a',1),('a' || char(0) || 'b',2),('ab',3),('shared_prefix_001',4);");
         let _ = write_test_script(&ddl)?;
@@ -577,6 +587,7 @@ fn radix_text_group_order_handles_long_shared_prefixes_past_depth_cap_with_embed
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let pfx = "'0123456789abcdef' || char(0) || '0123456789abcdef' || char(0) || '0123456789abcdef' || char(0) || '0123456789abcdef' || char(0)";
         let mut ddl = "CREATE TABLE gpl(k TEXT, v INTEGER);".to_string();
         ddl.push_str(&format!("INSERT INTO gpl VALUES(NULL, 100),({pfx}, 200);"));
@@ -958,6 +969,7 @@ fn group_by_skips_samples_only_for_exact_binary_text_null_keys_and_preserves_rep
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE gbin(k TEXT, v INTEGER, pad TEXT);".to_string();
         ddl.push_str("CREATE TABLE gnc(k TEXT COLLATE NOCASE, v INTEGER);");
         ddl.push_str("CREATE TABLE grt(k TEXT COLLATE RTRIM, v INTEGER);");
@@ -1095,6 +1107,7 @@ fn group_by_direct_sample_skip_order_by_limit_ties_overflow_error_and_max_retain
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let mut ddl = "CREATE TABLE w(k TEXT, v INTEGER, pad TEXT);".to_string();
         ddl.push_str("CREATE TABLE wn(k TEXT COLLATE NOCASE, v INTEGER, pad TEXT);");
         ddl.push_str("CREATE TABLE wi(k INTEGER, v INTEGER, pad TEXT);");
@@ -1356,6 +1369,7 @@ fn flat_groupindex_sql_covers_1200_rehashed_groups_single_empty_long_keys_multi_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1619,6 +1633,7 @@ fn multi_col_and_text_group_scan_match_fast_paths_0_across_types_numeric_edge_ca
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -2078,6 +2093,7 @@ fn multi_col_key_only_multi_executes_via_group_collect_and_emit_group_skips_samp
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(k1 TEXT, k2 INT, v INT); INSERT INTO t VALUES('alpha',1,10),('alpha',1,20),('beta',2,30),(NULL,-5,40);",
         )?;
@@ -2529,6 +2545,7 @@ fn key_only_multi_8_kib_counterexample_and_add_agg_near_max_retained_match_fast_
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Exact R1b counterexample: 16,385 distinct (zeroblob(5102), integer) groups on 8 KiB pages.
         {
             let db = Database::open_rw("/r2_8k.db")?;
@@ -2608,6 +2625,7 @@ fn key_only_multi_8_kib_counterexample_and_add_agg_near_max_retained_match_fast_
     }
     {
         let _fs = MemRoot::new();
+
         // KEY_ONLY_MULTI + add_agg (GROUP_CONCAT and COUNT DISTINCT) near MAX_RETAINED with
         // abs(-9223372036854775808): 1,025 x 61,440B local keys double key_arena.cap() from
         // 62,914,560 to 125,829,120 B, leaving ~7.56 MiB headroom (vs ~70.8 MiB logical).
@@ -2802,6 +2820,7 @@ fn bytes_cmp_matches_byte_wise_ordering_across_lengths_and_unsigned_bytes() -> T
     // End-to-end UPSERT / ON CONFLICT equality on TEXT & BLOB of equal and differing lengths.
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE u81t(k TEXT PRIMARY KEY, v INT); CREATE TABLE u81b(k BLOB PRIMARY KEY, v INT)",
         )?;
@@ -2836,6 +2855,126 @@ fn bytes_cmp_matches_byte_wise_ordering_across_lengths_and_unsigned_bytes() -> T
         );
         Ok(())
     }
+}
+
+#[test]
+fn groupindex_keys_hashes_with_sipkey_across_distinct_keys_and_rehashes() -> TestResult {
+    let key_a = SipKey::from_bytes(&[
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10,
+    ]);
+    let key_b = SipKey::from_bytes(&[
+        0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87, 0x78, 0x69, 0x5a, 0x4b, 0x3c, 0x2d, 0x1e,
+        0x0f,
+    ]);
+    let zero = default_hash_key();
+    // Collect 32 distinct 24-byte keys whose unkeyed wyhash(k, 0) lands in bucket 0 (mod 64).
+    let mut colliding: Vec<Vec<u8>> = Vec::new();
+    let mut scratch = Bytes::with_capacity(24);
+    let mut cand: u64 = 0;
+    while colliding.len() < 32 {
+        scratch.clear();
+        scratch.extend_from_slice(&cand.to_le_bytes());
+        scratch.extend_from_slice(&0x1122_3344_5566_7788u64.to_le_bytes());
+        scratch.extend_from_slice(&0x99aa_bbcc_ddee_ff00u64.to_le_bytes());
+        if (wyhash(&scratch, 0) & 63) == 0 {
+            let mut owned = Bytes::with_capacity(24);
+            owned.extend_from_slice(&scratch);
+            colliding.push(owned);
+        }
+        cand += 1;
+    }
+    let mut seen_a: u64 = 0;
+    let mut seen_b: u64 = 0;
+    let mut differ_ab: u64 = 0;
+    let mut differ_az: u64 = 0;
+    for i in 0u64..colliding.len() as u64 {
+        let kv = &colliding[i as usize];
+        assert!(kv.len() == 24 && (wyhash(kv, 0) & 63) == 0);
+        let ha = group_key_hash_with(key_a, kv);
+        let hb = group_key_hash_with(key_b, kv);
+        let hz = group_key_hash_with(zero, kv);
+        assert!(ha == group_key_hash_with(key_a, kv) && hz == group_key_hash(kv));
+        seen_a |= 1 << (ha & 63);
+        seen_b |= 1 << (hb & 63);
+        if ha != hb {
+            differ_ab += 1;
+        }
+        if ha != hz {
+            differ_az += 1;
+        }
+    }
+    assert!(seen_a.count_ones() as u64 >= 8);
+    assert!(seen_b.count_ones() as u64 >= 8);
+    assert!(differ_ab >= 30 && differ_az >= 30);
+    // Insert 200 distinct 24-byte keys into a keyed GroupIndex, forcing multiple rehashes.
+    let mut buckets_a = new_buckets_with_key(key_a);
+    let mut buckets_b = new_buckets_with_key(key_b);
+    let mut keys: Vec<Vec<u8>> = Vec::new();
+    for i in 0u64..200 {
+        let mut b = Bytes::with_capacity(24);
+        b.extend_from_slice(&i.to_le_bytes());
+        b.extend_from_slice(&0xdead_beef_cafe_babeu64.to_le_bytes());
+        b.extend_from_slice(&0x0123_4567_89ab_cdefu64.to_le_bytes());
+        let kv = b;
+        let ha = group_key_hash_with(buckets_a.index.hash_key, &kv);
+        let (fa, sa) = group_index_probe(
+            &buckets_a.index.slots,
+            &buckets_a.index.key_arena,
+            &buckets_a.index.key_offs,
+            &kv,
+            ha,
+        );
+        assert!(!fa);
+        assert_eq!(
+            group_index_insert_hashed(&mut buckets_a.index, &kv, ha, sa),
+            i
+        );
+        let hb = group_key_hash_with(buckets_b.index.hash_key, &kv);
+        let (fb, sb) = group_index_probe(
+            &buckets_b.index.slots,
+            &buckets_b.index.key_arena,
+            &buckets_b.index.key_offs,
+            &kv,
+            hb,
+        );
+        assert!(!fb);
+        assert_eq!(
+            group_index_insert_hashed(&mut buckets_b.index, &kv, hb, sb),
+            i
+        );
+        keys.push(kv);
+    }
+    assert!(buckets_a.index.slots.len() == 512 && group_index_len(&buckets_a.index) == 200);
+    let mut slot_diffs: u64 = 0;
+    for s in 0u64..buckets_a.index.slots.len() as u64 {
+        if buckets_a.index.slots[s as usize] != buckets_b.index.slots[s as usize] {
+            slot_diffs += 1;
+        }
+    }
+    assert!(slot_diffs > 0);
+    for i in 0u64..200 {
+        let kv = &keys[i as usize];
+        let ha = group_key_hash_with(key_a, kv);
+        let (fa, ga) = group_index_probe(
+            &buckets_a.index.slots,
+            &buckets_a.index.key_arena,
+            &buckets_a.index.key_offs,
+            kv,
+            ha,
+        );
+        assert!(fa && ga == i);
+    }
+    let miss_h = group_key_hash_with(key_a, b"absent-24-byte-group-key");
+    let (fm, _) = group_index_probe(
+        &buckets_a.index.slots,
+        &buckets_a.index.key_arena,
+        &buckets_a.index.key_offs,
+        b"absent-24-byte-group-key",
+        miss_h,
+    );
+    assert!(!fm);
+    Ok(())
 }
 
 #[test]
@@ -2959,6 +3098,7 @@ fn results_distinct_and_aggaux_seen_accept_distinct_non_zero_sipkeys() -> TestRe
     assert!(ret_a > 0 && ret_a == ret_b);
     {
         let _fs = MemRoot::new();
+
         let db_a = Database::open_memory_rw_with_key(key_a)?;
         let mut db_a_scope = Scoped::new(db_a, Database::close);
         let db_a = &mut *db_a_scope;
@@ -3094,6 +3234,7 @@ pub fn gsx_check_parity_bail(db: &mut Database, sql: &str) -> Result<RowSet, Err
 fn fast_agg_inline_integer_leaf_scan_matches_fast_paths_1_0() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_memory(&[], Access::Exclusive)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

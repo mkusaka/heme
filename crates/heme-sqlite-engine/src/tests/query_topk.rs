@@ -36,6 +36,7 @@ pub fn tk_sql(sql: &str) -> Result<String, Error> {
 fn an_unboxed_numeric_order_by_keeps_the_boxed_row_tie_and_null() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/tk.db", &tk_fixture(&FIXTURE_BASIC))?;
         // NULL sorts first ascending and last descending before any flipping.
         assert_eq!(
@@ -72,6 +73,7 @@ fn an_unboxed_numeric_order_by_keeps_the_boxed_row_tie_and_null() -> TestResult 
 fn aliases_ordinals_and_late_projections_materialize_the_same_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/tk.db", &tk_fixture(&FIXTURE_BASIC))?;
         assert_eq!(
             &*tk_sql("SELECT id AS q FROM nums ORDER BY q LIMIT 2")?,
@@ -94,6 +96,7 @@ fn aliases_ordinals_and_late_projections_materialize_the_same_rows() -> TestResu
 fn a_text_blob_or_overflowed_key_falls_back_to_the_boxed_order() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/tk.db", &tk_fixture(&FIXTURE_BASIC))?;
         // TEXT keys order by storage class, not numerically.
         assert_eq!(&*tk_sql("SELECT a FROM t ORDER BY b LIMIT 3")?, "2\n1\n9\n");
@@ -113,6 +116,7 @@ fn a_text_blob_or_overflowed_key_falls_back_to_the_boxed_order() -> TestResult {
 fn the_unboxed_scan_answers_exactly_the_full_sort_it_replaces() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/tk.db", &tk_fixture(&FIXTURE_BASIC))?;
         // `expr+0` forces the boxed `project` heap: same rows, ties, NULLs and offsets.
         let a = tk_sql("SELECT id FROM nums ORDER BY val LIMIT 3")?;
@@ -135,6 +139,7 @@ fn the_unboxed_scan_answers_exactly_the_full_sort_it_replaces() -> TestResult {
 fn the_fast_heap_holds_limit_plus_offset_rows_never_the_scan() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/tk.db", &tk_fixture(&FIXTURE_BASIC))?;
         let two = tk_run("SELECT id FROM nums ORDER BY kind LIMIT 2 OFFSET 1")?;
         assert_eq!(two.rows, 2);
@@ -158,6 +163,7 @@ fn the_fast_heap_holds_limit_plus_offset_rows_never_the_scan() -> TestResult {
 fn a_typed_top_k_materializes_every_winner_in_order() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/tk.db", &tk_fixture(&FIXTURE_BASIC))?;
         let db = Database::open("/tk.db")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -176,6 +182,7 @@ fn a_typed_top_k_materializes_every_winner_in_order() -> TestResult {
 fn flat_unbounded_order_by_keeps_text_nulls_ties_offset_and_early_reset() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE u(id INTEGER PRIMARY KEY, k INT, s TEXT); CREATE TABLE u2(id INT, k INT, s TEXT); INSERT INTO u VALUES(1, 20, 'beta'),(2, NULL, 'nil-a'),(3, -5, 'neg'),(4, 20, 'alpha'),(5, NULL, NULL),(6, 0, '');",
         )?;
@@ -344,6 +351,7 @@ fn text_and_blob_order_by_routes_to_topk_and_matches_generic_on_collations_and_n
 {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -471,9 +479,118 @@ fn text_and_blob_order_by_routes_to_topk_and_matches_generic_on_collations_and_n
 }
 
 #[test]
+fn mixed_storage_classes_and_exact_2_53_2_63_int_real_ordering_preserve_tags() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        {
+            let db = Database::open_writer("/db", "")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            assert!(
+                statement_run(db, "CREATE TABLE mix(id INTEGER PRIMARY KEY, x)")?
+                    == StepResult::Done
+            );
+            assert!(statement_run(db, "BEGIN")? == StepResult::Done);
+            let ins = "INSERT INTO mix VALUES(?1, ?2)";
+            let vals: Vec<(i64, OwnedVal)> = vec![
+                (1, OwnedVal::Null),
+                (2, OwnedVal::Real(f64::from_bits(0xfff0_0000_0000_0000))),
+                (3, OwnedVal::Int(i64::MIN)),
+                (4, OwnedVal::Real(-9223372036854775808.0)),
+                (5, OwnedVal::Int(-9007199254740993)),
+                (6, OwnedVal::Int(-9007199254740992)),
+                (7, OwnedVal::Real(-9007199254740992.0)),
+                (8, OwnedVal::Real(-0.0)),
+                (9, OwnedVal::Int(0)),
+                (10, OwnedVal::Real(0.0)),
+                (11, OwnedVal::Int(9007199254740992)),
+                (12, OwnedVal::Real(9007199254740992.0)),
+                (13, OwnedVal::Int(9007199254740993)),
+                (14, OwnedVal::Int(i64::MAX - 1)),
+                (15, OwnedVal::Int(i64::MAX)),
+                (16, OwnedVal::Real(9223372036854775808.0)),
+                (17, OwnedVal::Real(f64::from_bits(0x7ff0_0000_0000_0000))),
+                (18, OwnedVal::Text(own_bytes(b""))),
+                (19, OwnedVal::Text(own_bytes(b"0"))),
+                (20, OwnedVal::Text(own_bytes(b"Alpha"))),
+                (21, OwnedVal::Text(own_bytes(b"alpha"))),
+                (22, OwnedVal::Blob(own_bytes(b""))),
+                (23, OwnedVal::Blob(own_bytes(b"0"))),
+                (24, OwnedVal::Blob(own_bytes(b"\xff"))),
+                (25, OwnedVal::Null),
+            ];
+            for (id, v) in vals.iter() {
+                run_done_params(db, ins, &[OwnedVal::Int(*id), v.clone()])?;
+            }
+            // Insert a second scrambled table so rows are not already sorted.
+            assert!(
+                statement_run(db, "CREATE TABLE mix2(id INTEGER PRIMARY KEY, x)")?
+                    == StepResult::Done
+            );
+            assert!(
+                statement_run(
+                    db,
+                    "INSERT INTO mix2 SELECT id, x FROM mix ORDER BY (id * 17) % 25, id"
+                )? == StepResult::Done
+            );
+            assert!(statement_run(db, "COMMIT")? == StepResult::Done);
+            for &tbl in ["mix", "mix2"].iter() {
+                for &clause in [
+                    "ORDER BY x",
+                    "ORDER BY x DESC",
+                    "ORDER BY x NULLS LAST",
+                    "ORDER BY x DESC NULLS FIRST",
+                    "ORDER BY x COLLATE NOCASE",
+                    "ORDER BY x COLLATE RTRIM DESC",
+                    "ORDER BY x LIMIT 10",
+                    "ORDER BY x LIMIT 10 OFFSET 5",
+                    "ORDER BY x DESC LIMIT 12 OFFSET 3",
+                    "ORDER BY x DESC NULLS FIRST LIMIT 8",
+                ]
+                .iter()
+                {
+                    tk_assert_parity(db, &format!("SELECT id, x FROM {tbl} {clause}"))?;
+                }
+            }
+            // Verify exact int vs real ordering around 2^63 and -0.0 preservation.
+            let rs = db.query("SELECT id, x FROM mix ORDER BY x")?;
+            assert_eq!(rs.rows.len() as u64, 25);
+            assert!(
+                matches!(rs.rows[0].vals[1], OwnedVal::Null)
+                    && matches!(rs.rows[1].vals[1], OwnedVal::Null)
+            );
+            assert!(
+                matches!(rs.rows[8].vals[0], OwnedVal::Int(8))
+                    && matches!(&rs.rows[8].vals[1], OwnedVal::Real(nz) if (*nz).to_bits() == 0x8000_0000_0000_0000)
+            );
+            assert!(
+                matches!(rs.rows[14].vals[0], OwnedVal::Int(14))
+                    && matches!(rs.rows[14].vals[1], OwnedVal::Int(_))
+            );
+            assert!(
+                matches!(rs.rows[15].vals[0], OwnedVal::Int(15))
+                    && matches!(rs.rows[15].vals[1], OwnedVal::Int(_))
+            );
+            assert!(
+                matches!(rs.rows[16].vals[0], OwnedVal::Int(16))
+                    && matches!(rs.rows[16].vals[1], OwnedVal::Real(_))
+            );
+        }
+        assert_eq!(&*b7_route("SELECT id, x FROM mix2 ORDER BY x")?, "topk");
+        assert_eq!(
+            &*b7_route("SELECT id, x FROM mix2 ORDER BY x LIMIT 5")?,
+            "topk"
+        );
+        Ok(())
+    }
+}
+
+#[test]
 fn long_shared_prefix_strings_exercise_msd_radix_refinement_and_sibling_run_bounds() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -550,6 +667,7 @@ fn long_shared_prefix_strings_exercise_msd_radix_refinement_and_sibling_run_boun
 fn bounded_top_k_compacts_its_text_arena_under_reverse_sorted_evictions() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -598,6 +716,7 @@ fn empty_single_row_all_null_and_resourcelimit_budget_checks_hold_without_mutati
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/db", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -764,6 +883,7 @@ fn ordered_scan_enforces_shared_max_retained_across_heap_keys_materialization_an
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -854,6 +974,7 @@ fn ordered_scan_enforces_shared_max_retained_across_heap_keys_materialization_an
 fn bounded_top_k_charges_rtrim_stripped_text_keys_at_original_length() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -923,6 +1044,7 @@ fn bounded_top_k_charges_rtrim_stripped_text_keys_at_original_length() -> TestRe
 fn bounded_top_k_accepts_exact_max_retained_and_rejects_one_byte_key_excess() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         {
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1021,6 +1143,40 @@ fn bounded_top_k_accepts_exact_max_retained_and_rejects_one_byte_key_excess() ->
 }
 
 #[test]
+fn sort_results_matches_order_cmp_on_text_blob_real_mixed_and_duplicate_ordinals() -> TestResult {
+    let rows: Vec<OutRow> = vec![
+        b7_row(1, OwnedVal::Text(own_bytes(b"beta")), 10),
+        b7_row(2, OwnedVal::Text(own_bytes(b"Alpha")), 10),
+        b7_row(3, OwnedVal::Text(own_bytes(b"alpha   ")), 5),
+        b7_row(4, OwnedVal::Text(own_bytes(b"a\x00z")), 10),
+        b7_row(5, OwnedVal::Text(own_bytes(b"A\x00a")), 10),
+        b7_row(6, OwnedVal::Blob(own_bytes(b"alpha")), 1),
+        b7_row(7, OwnedVal::Null, 2),
+        b7_row(8, OwnedVal::Int(i64::MAX), 3),
+        b7_row(9, OwnedVal::Real(9223372036854775808.0), 4),
+        b7_row(10, OwnedVal::Real(-0.0), 6),
+        b7_row(11, OwnedVal::Int(0), 6),
+    ];
+    let mut checked = 0u64;
+    for &desc in [false, true].iter() {
+        for &nulls in [
+            NullPlacement::Native,
+            NullPlacement::First,
+            NullPlacement::Last,
+        ]
+        .iter()
+        {
+            for &coll in [Collation::Binary, Collation::NoCase, Collation::RTrim].iter() {
+                b7_check_sort(&b7_order_query(desc, nulls, coll, 1), &rows);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked == 18 && rows.len() == 11);
+    Ok(())
+}
+
+#[test]
 fn compare_text_slice_nocase_parity_with_compare_nocase_from8_across_lengths_and_nuls() -> TestResult
 {
     let samples: Vec<Vec<u8>> = vec![
@@ -1067,9 +1223,126 @@ fn compare_text_slice_nocase_parity_with_compare_nocase_from8_across_lengths_and
 }
 
 #[test]
+fn unified_radix_sort_matches_order_cmp_on_large_msd_runs_all_equal_ties_aliases_and_nocase()
+-> TestResult {
+    // 96 rows (> MSD_RADIX_MIN=64) exercising MSD radix split, all-equal term-0 run,
+    // duplicate/non-monotonic ordinals, embedded NUL, and multi-column tie-breaks.
+    let mut rows: Vec<OutRow> = Vec::new();
+    for i in 0..96u64 {
+        let ord: u64 = ((i * 17) % 19);
+        let mut s = Bytes::new();
+        let grp = i % 6;
+        if grp == 0 {
+            s.extend_from_slice(b"shared_prefix_00000_");
+            s.push(if (i & 1) == 0 { b'A' } else { b'a' });
+            s.push(b'a' + ((i / 6) % 4) as u8);
+        } else if grp == 1 {
+            s.extend_from_slice(b"SHARED_PREFIX_00000_aa");
+        } else if grp == 2 {
+            s.extend_from_slice(b"shared_prefix_00000_a\x00");
+            s.push(b'A' + (i % 10) as u8);
+        } else if grp == 3 {
+            s.extend_from_slice(b"");
+        } else if grp == 4 {
+            s.extend_from_slice(b"shared_prefix_00000_z   ");
+        } else {
+            s.extend_from_slice(b"shared_prefix_00000_z");
+        }
+        rows.push(b7_row2(
+            i as i64 + 1,
+            OwnedVal::Text(s),
+            OwnedVal::Int((i % 7) as i64 - 3),
+            ord,
+        ));
+    }
+    for &desc in [false, true].iter() {
+        for &coll in [Collation::Binary, Collation::NoCase, Collation::RTrim].iter() {
+            b7_check_sort(&b7_order_query(desc, NullPlacement::Native, coll, 1), &rows);
+            b7_check_sort(&b7_order_query(desc, NullPlacement::First, coll, 2), &rows);
+        }
+    }
+    // All-equal term-0 run with > RUN_INSERT_MAX (48) rows and non-monotonic ordinals.
+    let mut eq_rows: Vec<OutRow> = Vec::new();
+    for i in 0..72u64 {
+        let ord: u64 = 100 - (i % 23);
+        let k = if (i & 1) == 0 {
+            *b"SAME_KEY_12345"
+        } else {
+            *b"same_key_12345"
+        };
+        eq_rows.push(b7_row2(
+            i as i64 + 1,
+            OwnedVal::Text(own_bytes(&k)),
+            OwnedVal::Int((i * 13 % 11) as i64),
+            ord,
+        ));
+    }
+    b7_check_sort(
+        &b7_order_query(false, NullPlacement::Native, Collation::NoCase, 1),
+        &eq_rows,
+    );
+    b7_check_sort(
+        &b7_order_query(true, NullPlacement::Native, Collation::NoCase, 1),
+        &eq_rows,
+    );
+    b7_check_sort(
+        &b7_order_query(false, NullPlacement::Native, Collation::NoCase, 2),
+        &eq_rows,
+    );
+    b7_check_sort(
+        &b7_order_query(true, NullPlacement::Native, Collation::NoCase, 2),
+        &eq_rows,
+    );
+    // End-to-end SQLite-parity check for ORDER BY alias, DISTINCT, NOCASE, and TOP-K.
+    {
+        let _fs = MemRoot::new();
+
+        let mut ddl = "CREATE TABLE oa(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);".to_string();
+        ddl.push_str("INSERT INTO oa VALUES(1,50,'Beta'),(2,10,'alpha'),(3,50,'ALPHA'),(4,30,''),(5,20,NULL),(6,40,'a' || char(0) || 'Z'),(7,40,'A' || char(0) || 'a'),(8,10,'long_prefix_12345_B'),(9,10,'LONG_PREFIX_12345_a');");
+        let _ = write_test_script(&ddl)?;
+        assert_eq!(
+            &*write_test_script(
+                "SELECT a, c || '_x' AS cx FROM oa WHERE c IS NOT NULL AND a <= 4 ORDER BY cx LIMIT 3"
+            )?,
+            "3\tALPHA_x\n1\tBeta_x\n4\t_x\n"
+        );
+        assert_eq!(
+            &*write_test_script("SELECT a, c FROM oa ORDER BY c COLLATE NOCASE, a ASC")?,
+            &*write_test_script("SELECT a, c FROM oa ORDER BY c || '' COLLATE NOCASE, a ASC")?
+        );
+        assert_eq!(
+            &*write_test_script("SELECT a, c FROM oa ORDER BY c COLLATE NOCASE DESC LIMIT 5")?,
+            &*write_test_script(
+                "SELECT a, c FROM oa ORDER BY c || '' COLLATE NOCASE DESC LIMIT 5"
+            )?
+        );
+        assert_eq!(
+            &*write_test_script("SELECT DISTINCT b FROM oa ORDER BY b DESC LIMIT 3")?,
+            "50\n40\n30\n"
+        );
+        assert_eq!(
+            &*write_test_script("SELECT a, b FROM oa ORDER BY b DESC, a ASC LIMIT 4 OFFSET 1")?,
+            "3\t50\n6\t40\n7\t40\n4\t30\n"
+        );
+        // Shared projection accounting parity: account_proj_mult enforces stepped MAX_BUFFERED_RECORD.
+        let mut d: u64 = MAX_BUFFERED_RECORD - 5;
+        let mut rb: u64 = 80;
+        assert!(matches!(
+            account_proj_mult(true, 6, 1, &mut d, &mut rb),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(d == MAX_BUFFERED_RECORD - 5 && rb == 80);
+        account_proj_mult(false, 6, 3, &mut d, &mut rb)?;
+        assert_eq!(rb, 80 + 3 * (32 + 6));
+        Ok(())
+    }
+}
+
+#[test]
 fn fast_topk_validates_q_need_on_filtered_rows_and_falls_back_past_local_fields() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE t(score INT, v INT); INSERT INTO t VALUES(3, 9223372036854775807);",
         )?;

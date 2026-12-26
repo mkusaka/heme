@@ -83,6 +83,7 @@ pub fn tp_prep_err(db: &mut Database, sql: &str) -> String {
 fn tcl_parity_empty_scalar_subquery_null_handling_across_fast_paths() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fp in ["1", "0"].iter() {
             let db = Database::open_writer(&format!("/tp_ins_{fp}"), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -137,6 +138,7 @@ fn tcl_parity_empty_scalar_subquery_null_handling_across_fast_paths() -> TestRes
 fn tcl_parity_aggregate_in_order_by_and_having_on_non_aggregate_select() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fp in ["1", "0"].iter() {
             let db = Database::open_writer(&format!("/tp_agg_{fp}"), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -285,6 +287,7 @@ fn tcl_parity_aggregate_in_order_by_and_having_on_non_aggregate_select() -> Test
 fn tcl_parity_compound_order_by_qualified_main_qualified_alias_and_right_arm_names() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fp in ["1", "0"].iter() {
             let db = Database::open_writer(&format!("/tp_comp_{fp}"), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -844,6 +847,7 @@ pub fn tp_rename_view(
 fn tcl_parity_compound_order_by_view_rename_tracking_preserves_semantics() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         assert_eq!(
             &*tp_rename_view(
                 "qc",
@@ -1122,6 +1126,7 @@ fn tcl_parity_compound_order_by_view_rename_tracking_preserves_semantics() -> Te
 fn tcl_parity_parenthesized_subquery_in_in_list_unwraps_to_membership() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &fp in ["1", "0"].iter() {
             let db = Database::open_writer(&format!("/tp_in_paren_{fp}"), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1317,6 +1322,7 @@ fn tcl_parity_parenthesized_subquery_in_in_list_unwraps_to_membership() -> TestR
 fn tcl_parity_join_modifier_bitmask_and_bare_outer_alias_rejection() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tp_join", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1441,6 +1447,7 @@ fn tcl_parity_join_modifier_bitmask_and_bare_outer_alias_rejection() -> TestResu
 fn tcl_parity_string_agg_if_variadic_iif_and_negated_hex_i64_min() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tp_fn", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -1587,6 +1594,7 @@ fn tcl_parity_honest_unsupported_for_with_dml_limit_subquery_and_aggregate_order
 {
     {
         let _fs = MemRoot::new();
+
         let db = Database::open_writer("/tp_unsup", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

@@ -7,6 +7,7 @@ fn wal_restart_repeated_passive_and_full_checkpoints_bound_the_log_across_writer
     }
     {
         let _fs = MemRoot::new();
+
         wc_seed("/db", "/")?;
         let writer = Database::open_writer("/db", "/")?;
         let mut writer_scope = Scoped::new(writer, Database::close);
@@ -54,6 +55,7 @@ fn wal_restart_a_reader_at_the_backfilled_end_still_pins_the_generation() -> Tes
     }
     {
         let _fs = MemRoot::new();
+
         wc_seed("/db", "/")?;
         let writer = Database::open_writer("/db", "/")?;
         let mut writer_scope = Scoped::new(writer, Database::close);
@@ -92,6 +94,7 @@ fn wal_restart_a_busy_checkpoint_lock_allows_an_immediate_append() -> TestResult
     }
     {
         let _fs = MemRoot::new();
+
         wc_seed("/db", "/")?;
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -125,6 +128,7 @@ fn wal_restart_a_slot_zero_reader_permits_restart_but_blocks_truncation() -> Tes
     }
     {
         let _fs = MemRoot::new();
+
         wc_seed("/db", "/")?;
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -164,6 +168,83 @@ pub fn publish_volatile_backfill(p: &mut Pager) -> Result<u32, Error> {
     ww_backfill_safe(p, log, gen_, 0, frames, &mut buf)?;
     write_shm_u32(p, GUARD_SHM_BACKFILL, frames)?;
     Ok(gen_.header.salt1)
+}
+
+#[test]
+fn wal_restart_an_adopted_writer_drains_a_foreign_backfill_before_retiring_the_log() -> TestResult {
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    for &prefix in [
+        "",
+        "PRAGMA wal_checkpoint(RESTART);",
+        "PRAGMA wal_checkpoint(TRUNCATE);",
+    ]
+    .iter()
+    {
+        {
+            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_1 = provide(&FS, SimFsLayer::provide());
+
+            wc_seed("/db", "/")?;
+            {
+                let db = Database::open_writer("/db", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec(
+                    "PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA wal_autocheckpoint=0",
+                )?;
+                let _ = db.exec("CREATE TABLE other(v INT); PRAGMA wal_checkpoint(TRUNCATE); UPDATE t SET v=7 WHERE k=1")?;
+                let salt = publish_volatile_backfill(&mut db.session.pager)?;
+                // Write a different page so the new WAL cannot repair a lost backfill.
+                let _ = db.exec(&format!("{prefix} INSERT INTO other VALUES(9)"))?;
+                let after = parse_wal_header(&wc_read("/db-wal")?)?;
+                assert_eq!(after.salt1, salt.wrapping_add(1));
+            }
+            dr_crash_drop_all();
+            let reopened = Database::open("/db")?;
+            let mut reopened_scope = Scoped::new(reopened, Database::close);
+            let reopened = &mut *reopened_scope;
+            assert_eq!(wc_int(reopened, "SELECT v FROM t WHERE k=1")?, 7);
+            assert_eq!(wc_int(reopened, "SELECT v FROM other")?, 9);
+            assert!(wc_integrity_ok(reopened)?);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn wal_restart_power_loss_after_a_full_commit_preserves_main_and_the_new_generation() -> TestResult
+{
+    for seed in 0u64..6 {
+        {
+            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_1 = provide(&FS, SimFsLayer::provide());
+
+            wc_seed("/db", "/")?;
+            {
+                let db = Database::open_writer("/db", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec("PRAGMA synchronous=FULL; PRAGMA fullfsync=ON")?;
+                let _ = db.exec("UPDATE t SET v=7 WHERE k=1; PRAGMA wal_checkpoint(FULL)")?;
+                let before = wal_pages(&db.session.pager);
+                let _ = db.exec("UPDATE t SET v=9 WHERE k=2")?;
+                let after = wal_pages(&db.session.pager);
+                assert!(after > 0 && after < before);
+            }
+            {
+                let got = service(&DISK).crash(seed);
+                got
+            };
+            let reopened = Database::open("/db")?;
+            let mut reopened_scope = Scoped::new(reopened, Database::close);
+            let reopened = &mut *reopened_scope;
+            assert_eq!(wc_int(reopened, "SELECT sum(v) FROM t")?, 16);
+            assert!(wc_integrity_ok(reopened)?);
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -215,6 +296,7 @@ pub fn wal_close_run_script(path: &str, out_path: &str, sql: &str) -> Result<Str
 fn wal_close_last_writable_close_checkpoints_into_main_and_removes_wal_and_shm() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // Exact #2854 flow via execute_script: WAL commit, close, copy only main.
         assert_eq!(
             &*wal_close_run_script(
@@ -403,6 +485,7 @@ fn wal_close_two_open_connections_keep_wal_until_the_last_writable_connection_cl
     }
     {
         let _fs = MemRoot::new();
+
         {
             let (w2, wal_before) = wal_close_pair_close_first("/db", "/")?;
             let mut w2_scope = Scoped::new(w2, Database::close);
@@ -430,6 +513,7 @@ fn wal_close_read_only_connection_and_external_shm_holder_leave_wal_intact() -> 
     }
     {
         let _fs = MemRoot::new();
+
         // 1. Writer closes while read-only connection is open; then reader closes.
         let mut wal_bytes: Vec<u8> = Vec::new();
         {
@@ -462,6 +546,7 @@ fn wal_close_read_only_connection_and_external_shm_holder_leave_wal_intact() -> 
 fn wal_close_renamed_or_replaced_paths_and_poisoned_pager_leave_wal_intact() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         // 1. Renamed/replaced database before close never unlinks replacement sidecars.
         {
             let w3 = Database::open_writer("/ren.db", "/")?;
@@ -505,12 +590,93 @@ fn wal_close_renamed_or_replaced_paths_and_poisoned_pager_leave_wal_intact() -> 
 }
 
 #[test]
+fn wal_close_failed_checkpoint_on_disk_full_leaves_wal_and_committed_rows_intact() -> TestResult {
+    {
+        let _layer_0 = provide(&DISK, SimDisk::provide());
+        let _layer_1 = provide(&FS, SimFsLayer::provide());
+
+        {
+            let w = Database::open_writer("/full.db", "/")?;
+            let mut w_scope = Scoped::new(w, Database::close);
+            let w = &mut *w_scope;
+            let _ = w.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(x TEXT); INSERT INTO t VALUES(hex(zeroblob(40000)))")?;
+            let used = fs::stat("/full.db")?.len
+                + fs::stat("/full.db-wal")?.len
+                + (if fs::exists("/full.db-shm")? {
+                    fs::stat("/full.db-shm")?.len
+                } else {
+                    0
+                });
+            {
+                let got = service(&DISK).faults(SimFsFaults {
+                    eio_at: 0,
+                    space: used + 4096,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+        }
+        assert!(fs::exists("/full.db-wal")?);
+        assert!(fs::stat("/full.db-wal")?.len > WAL_HEADER_LEN);
+        {
+            let got = service(&DISK).faults(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            got
+        };
+        assert_eq!(
+            &*wal_close_run_script("/full.db", "/out", "SELECT length(x) FROM t")?,
+            "80000\n"
+        );
+    }
+    // synchronous=NORMAL and OFF still drain -wal and main before unlinking on close.
+    for &mode in ["NORMAL", "OFF"].iter() {
+        {
+            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_1 = provide(&FS, SimFsLayer::provide());
+
+            {
+                let w = Database::open_writer("/sync.db", "/")?;
+                let mut w_scope = Scoped::new(w, Database::close);
+                let w = &mut *w_scope;
+                let _ = w.exec(&format!("PRAGMA journal_mode=WAL; PRAGMA synchronous={mode}; CREATE TABLE t(x INT); INSERT INTO t VALUES(17),(25)"))?;
+            }
+            assert!(!fs::exists("/sync.db-wal")?);
+            assert!(!fs::exists("/sync.db-shm")?);
+            dr_crash_drop_all();
+            assert!(!fs::exists("/sync.db-wal")?);
+            assert!(!fs::exists("/sync.db-shm")?);
+            assert_eq!(
+                &*wal_close_run_script("/sync.db", "/out", "SELECT sum(x) FROM t")?,
+                "42\n"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn wal_close_keep_mode_zeroes_idle_shm_headers_and_preserves_rest_of_region() -> TestResult {
     if !shared_wal_supported() {
         return Ok(());
     }
     {
         let _fs = MemRoot::new();
+
         let src = "/persist-src.db";
         let p = "/persist-shm.db";
         {

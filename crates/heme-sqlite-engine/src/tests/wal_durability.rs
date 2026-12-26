@@ -16,6 +16,7 @@ fn a_partial_main_page_needs_committed_coverage_of_every_missing_page_before_pub
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let (mut db, wal) = two_table_wal()?;
         db.truncate(4096 + 512);
         fs::write("/db", &db)?;
@@ -95,6 +96,7 @@ fn a_partial_checkpoint_cannot_retire_a_log_that_contradicts_the_effective_page_
 {
     {
         let _fs = MemRoot::new();
+
         let (mut db, _) = two_table_wal()?;
         let mut wal = h_wal_header(4096, 7, 9);
         let h = parse_wal_header(&wal)?;
@@ -142,6 +144,7 @@ fn a_partial_checkpoint_cannot_retire_a_log_that_contradicts_the_effective_page_
 fn an_aligned_wal_overlay_proves_exact_tail_coverage_and_a_wal_mode_page_one() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let (db, _) = two_table_wal()?;
         for &missing in [true, false].iter() {
             let mut first = db[..4096].to_vec();
@@ -209,6 +212,7 @@ pub fn verify_generations() -> Result<(), AnyError> {
 fn a_wal_generation_advances_on_a_pinned_log_even_with_a_deterministic_seed() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         verify_generations()?;
         assert_eq!(
             &*write_test_script("SELECT x FROM a; SELECT x FROM b")?,
@@ -225,6 +229,7 @@ fn a_regular_file_cannot_stand_in_for_the_parent_directory() -> TestResult {
     }
     {
         let _fs = MemRoot::new();
+
         fs::write("/notdir", &[])?;
         assert!(
             (match 'try_7: {
@@ -243,10 +248,129 @@ fn a_regular_file_cannot_stand_in_for_the_parent_directory() -> TestResult {
 }
 
 #[test]
+fn an_empty_checkpoint_reports_no_success_when_an_inherited_flush_fails() -> TestResult {
+    let (db, w) = {
+        let _fs = MemRoot::new();
+
+        two_table_wal()?
+    };
+    let last: u64 = if target_os() as u8 == 2 { 4 } else { 5 };
+    for cut in 3..(last + 1) {
+        {
+            let _layer_0 = provide(&DISK, SimDisk::provide());
+
+            {
+                let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                fs::write("/db", &db)?;
+                fs::write("/db-wal", &w[..32].to_vec())?;
+                {
+                    let got = service(&DISK).faults(SimFsFaults {
+                        eio_at: cut,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let cp = "PRAGMA wal_checkpoint(FULL)";
+                assert!(
+                    (match 'try_8: {
+                        let _ = match write_test_script(cp) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_8 Err(e),
+                        };
+                        Ok(false)
+                    } {
+                        Ok(v) => v,
+                        Err(e) => matches!(e, Error::Io),
+                    })
+                );
+                assert!(fs::stat("/out")?.len == 0 && fs::stat("/db-wal")?.len == 32);
+                assert_eq!(&*write_test_script(cp)?, "0\t0\t0\n");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_failed_wal_drain_probe_leaves_delete_mode_and_any_existing_sidecar_intact() -> TestResult {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let db = {
+        let _fs = MemRoot::new();
+
+        let _ = write_test_script("CREATE TABLE t(x); INSERT INTO t VALUES(8)")?;
+        fs::read("/db")?
+    };
+    for &pinned in [false, true].iter() {
+        // Main, the exact WAL (including a transient empty probe), parent.
+        for position in 1..4u64 {
+            {
+                let _layer_0 = provide(&DISK, SimDisk::provide());
+
+                {
+                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+
+                    fs::write("/db", &db)?;
+                    if pinned {
+                        fs::write("/db-wal", &[])?;
+                    }
+                    let seeds: u64 = if pinned { 2 } else { 1 };
+                    {
+                        let got = service(&DISK).faults(SimFsFaults {
+                            eio_at: seeds + position,
+                            space: 0,
+                            eintr_mask: 0,
+                            read_eio_at: 0,
+                            meta_eio_at: 0,
+                            short_write_at: 0,
+                            drop_dirty_on_sync_eio: false,
+                            ordered_volatile: false,
+                            subsector_tear: false,
+                        });
+                        got
+                    };
+                    assert!(
+                        (match 'try_9: {
+                            let _ = match write_test_script("PRAGMA journal_mode=WAL") {
+                                Ok(v) => v,
+                                Err(e) => break 'try_9 Err(e),
+                            };
+                            Ok(false)
+                        } {
+                            Ok(v) => v,
+                            Err(e) => matches!(e, Error::Io),
+                        })
+                    );
+                    assert_eq!(fs::stat("/out")?.len, 0);
+                    assert!(fs::read("/db")? == db);
+                    assert!(fs::exists("/db-wal")? == pinned);
+                    assert!(!fs::exists("/db-journal")?);
+                    assert_eq!(
+                        &*write_test_script("UPDATE t SET x=9 RETURNING x; PRAGMA journal_mode")?,
+                        "9\ndelete\n"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn an_inherited_wal_without_a_commit_cannot_coexist_with_a_new_rollback_journal() -> TestResult {
     // One two-page transaction: its first frame is valid but commits nothing.
     let wal = {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE a(x); CREATE TABLE b(x); INSERT INTO a VALUES(10); INSERT INTO b VALUES(20); PRAGMA journal_mode=WAL; BEGIN; UPDATE b SET x=21; UPDATE a SET x=11; COMMIT",
         )?;
@@ -261,6 +385,7 @@ fn an_inherited_wal_without_a_commit_cannot_coexist_with_a_new_rollback_journal(
     {
         {
             let _fs = MemRoot::new();
+
             let _ = write_test_script("CREATE TABLE a(x); INSERT INTO a VALUES(10)")?;
             let before = fs::read("/db")?;
             let prefix = wal[..n as usize].to_vec();

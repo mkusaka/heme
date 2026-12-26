@@ -30,6 +30,7 @@ pub fn cell_is_null(rows: &Vec<Vec<OwnedVal>>, r: u64, c: u64) -> bool {
 fn opens_a_real_512_byte_page_database() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/t.db", &fixture(&FIXTURE_BASIC))?;
         let p = Pager::open("/t.db")?;
         let h = header(&p);
@@ -44,6 +45,7 @@ fn opens_a_real_512_byte_page_database() -> TestResult {
 fn parses_the_schema_of_a_real_database() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/t.db", &fixture(&FIXTURE_BASIC))?;
         let mut p = Pager::open("/t.db")?;
         let s = load_schema(&mut p)?;
@@ -79,6 +81,7 @@ fn parses_the_schema_of_a_real_database() -> TestResult {
 fn reads_every_row_including_an_overflowed_text() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/t.db", &fixture(&FIXTURE_BASIC))?;
         let mut p = Pager::open("/t.db")?;
         let s = load_schema(&mut p)?;
@@ -117,6 +120,7 @@ pub fn run_sql(db: &str, sql: &str) -> Result<String, Error> {
 fn group_by_projects_the_group_column_and_its_count() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/g.db", &fixture(&FIXTURE_BASIC))?;
         let got = run_sql("/g.db", "SELECT b, count(*) FROM t GROUP BY b ORDER BY b")?;
         assert!(got.contains("alpha\t2\n"));
@@ -131,6 +135,7 @@ fn distinct_collapses_repeated_values() -> TestResult {
     assert_eq!(qq.cols.len() as u64, 1);
     {
         let _fs = MemRoot::new();
+
         fs::write("/d.db", &fixture(&FIXTURE_BASIC))?;
         let got = run_sql("/d.db", "SELECT DISTINCT b FROM t ORDER BY b")?;
         assert!(got.contains("\nalpha\n"));
@@ -143,6 +148,7 @@ fn distinct_collapses_repeated_values() -> TestResult {
 fn an_aggregate_over_an_empty_table_still_returns_one_row() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/e.db", &fixture(&FIXTURE_BASIC))?;
         let got = run_sql("/e.db", "SELECT count(*) FROM empty")?;
         assert_eq!(&*got, "0\n");
@@ -154,6 +160,7 @@ fn an_aggregate_over_an_empty_table_still_returns_one_row() -> TestResult {
 fn a_live_uncheckpointed_wal_is_layered_over_the_main_file() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/w.db", &fixture(&FIXTURE_WAL_DB))?;
         fs::write("/w.db-wal", &fixture(&FIXTURE_WAL))?;
         let mut p = Pager::open("/w.db")?;
@@ -178,6 +185,7 @@ fn a_live_uncheckpointed_wal_is_layered_over_the_main_file() -> TestResult {
 fn a_torn_wal_tail_is_ignored_past_the_last_commit_frame() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/w.db", &fixture(&FIXTURE_WAL_DB))?;
         let mut torn = fixture(&FIXTURE_WAL);
         let n = torn.len() as u64;
@@ -200,6 +208,7 @@ fn a_torn_wal_tail_is_ignored_past_the_last_commit_frame() -> TestResult {
 fn a_wal_with_only_a_valid_header_maps_no_frames() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/w.db", &fixture(&FIXTURE_WAL_DB))?;
         let w = fixture(&FIXTURE_WAL);
         let mut head: Vec<u8> = Vec::new();
@@ -219,6 +228,7 @@ fn a_wal_with_only_a_valid_header_maps_no_frames() -> TestResult {
 fn walks_the_index_b_tree_for_an_equality_key() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/ix.db", &fixture(&FIXTURE_BASIC))?;
         let mut p = Pager::open("/ix.db")?;
         let s = load_schema(&mut p)?;
@@ -256,6 +266,7 @@ fn walks_the_index_b_tree_for_an_equality_key() -> TestResult {
 fn an_equality_on_an_indexed_column_takes_the_index_probe() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/iq.db", &fixture(&FIXTURE_BASIC))?;
         let mut p = Pager::open("/iq.db")?;
         let s = load_schema(&mut p)?;
@@ -277,6 +288,7 @@ fn an_equality_on_an_indexed_column_takes_the_index_probe() -> TestResult {
 fn an_index_probe_for_an_absent_key_yields_no_rows() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         fs::write("/in.db", &fixture(&FIXTURE_BASIC))?;
         let mut p = Pager::open("/in.db")?;
         let s = load_schema(&mut p)?;
@@ -294,6 +306,7 @@ fn an_index_probe_for_an_absent_key_yields_no_rows() -> TestResult {
 fn take_chain_rejects_stale_revision_own_page_root_page_and_invalid_overflow_heads() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let image = tt_image(512, 0, &[PAGE_LEAF_TABLE, PAGE_LEAF_TABLE], 0)?;
         let p = tt_open("", "tc.db", &image, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);

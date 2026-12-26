@@ -42,14 +42,42 @@ pub fn read_generated(
     if let Some(gens) = row.table.generated {
         for g in gens.iter() {
             if g.col == ci {
+                if g.nested {
+                    return read_generated_nested(r, g, col.affinity, tmp);
+                }
                 let typed = eval_generated(&g.query, r, col.affinity, tmp)?;
                 return lend_owned(&typed, BytesIn::Computed, tmp);
             }
+            if g.col > ci {
+                break;
+            }
         }
     }
-    let gq = bind_generated_text(row.table, &col.generated_expr)?;
-    let typed = eval_generated(&gq, r, col.affinity, tmp)?;
-    lend_owned(&typed, BytesIn::Computed, tmp)
+    read_generated_unbound(r, ci, col, tmp)
+}
+
+#[inline(never)]
+fn read_generated_nested(
+    row: RowView<'_>,
+    g: &GenExpr,
+    aff: Affinity,
+    tmp: &mut Bytes,
+) -> Result<Val, Error> {
+    read_nested(g.col, tmp, |tmp| eval_generated(&g.query, row, aff, tmp))
+}
+
+/// Before the table is complete its expressions are bound on each read.
+#[cold]
+fn read_generated_unbound(
+    row: RowView<'_>,
+    ci: u32,
+    col: &ColSpec,
+    tmp: &mut Bytes,
+) -> Result<Val, Error> {
+    read_nested(ci, tmp, |tmp| {
+        let gq = bind_generated_text(row.table, &col.generated_expr)?;
+        eval_generated(&gq, row, col.affinity, tmp)
+    })
 }
 
 #[inline]

@@ -4,6 +4,7 @@ use super::*;
 fn parenthesized_integer_table_keys_alias_the_rowid_even_with_desc_and_collate() -> TestResult {
     {
         let _fs = MemRoot::new();
+
         for &part in [
             "(x)",
             "((\"x\")) DESC",
@@ -135,6 +136,7 @@ fn correlated_scalar_limit_and_offset_apply_per_outer_key_after_ordering_and_fol
 -> TestResult {
     {
         let _fs = MemRoot::new();
+
         let _ = write_test_script(
             "CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(pid INTEGER,v INTEGER); INSERT INTO p VALUES(1),(2),(3); INSERT INTO c VALUES(1,10),(2,30),(1,20),(NULL,99),(1,15)",
         )?;

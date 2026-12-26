@@ -533,7 +533,9 @@ pub fn sort_results(q: &Query, rows: &mut Vec<OutRow>) {
     let order_v = &q.order;
     let aliases_v = &aliases;
     let colls_v = &colls;
-    rows.sort_by(|a: &OutRow, b: &OutRow| order_cmp_cached(order_v, aliases_v, colls_v, a, b));
+    sort_rows_by(rows, |a: &OutRow, b: &OutRow| {
+        order_cmp_cached(order_v, aliases_v, colls_v, a, b)
+    });
 }
 
 pub fn topk_cap(q: &Query) -> u64 {
@@ -1010,7 +1012,8 @@ pub fn project(
         return Ok(());
     }
     if !loses {
-        out.vals.reserve(q.cols.len());
+        // Every retained row has this array, and `reserve` would make room for four values.
+        out.vals.reserve_exact(q.cols.len());
     }
     if q.distinct {
         r.key_buf.clear();
