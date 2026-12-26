@@ -42,7 +42,7 @@ pub use raw_walk::{
     build_root_ignore_options, dir_dev, git_exclude_path, join_path_cstr, list_dir_raw, new_cstr,
     open_dir_under, open_dir_under_opt, raw_root_stat, read_ignore_path_bytes, resolve_dirent_kind,
 };
-pub use walk::paths::{join_path_bytes, leaf_of_bytes, normalize_raw_path};
+pub use walk::paths::{join_path_bytes, leaf_of_bytes, normalize_raw_path, resolve_path};
 pub use walk::{
     CaseMode, DirMeta, EntryKind, GitIgnorePolicy, IgnoreOptions, MAX_DEPTH, RawDirItem,
     ToolIgnore, hidden_allowed, resolve_global_ignore, resolve_global_ignore_env,

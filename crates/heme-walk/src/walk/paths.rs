@@ -1,7 +1,10 @@
 //! Joining and normalizing path bytes, finding ancestors, and sorting directory entries.
 
 use super::{RawAncestor, RawDirItem};
+use crate::os::{Errno, FileKind, stat_path};
 use std::cmp::Ordering;
+use std::ffi::OsStr;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
 /// Joins two paths with one separator when it is needed. An absolute `name` replaces `dir`.
 pub fn join_path_bytes(dir: &[u8], name: &[u8]) -> Vec<u8> {
@@ -256,4 +259,93 @@ pub(crate) fn sort_raw_items(slab: &[u8], items: &mut Vec<RawDirItem>) {
         order.heapsort(&mut keys);
     }
     *items = keys.iter().map(|key| items[key.idx as usize]).collect();
+}
+
+fn working_dir() -> Result<Vec<u8>, Errno> {
+    let dir =
+        std::env::current_dir().map_err(|e| Errno(e.raw_os_error().unwrap_or(libc::ENOENT)))?;
+    Ok(dir.into_os_string().into_vec())
+}
+
+/// `path` as an absolute path without links, `.` and `..`. Missing names at the end are kept, and
+/// existing ones keep the case they were written in, which `realpath(3)` changes on macOS.
+pub fn resolve_path(path: &[u8]) -> Result<Vec<u8>, Errno> {
+    if path.is_empty() {
+        return Err(Errno(libc::ENOENT));
+    }
+    if path.contains(&0) {
+        return Err(Errno(libc::EINVAL));
+    }
+    let mut out = if path[0] == b'/' {
+        Vec::new()
+    } else {
+        working_dir()?
+    };
+    let split =
+        |p: &[u8]| -> Vec<Vec<u8>> { p.split(|b| *b == b'/').rev().map(<[u8]>::to_vec).collect() };
+    let mut todo = split(path);
+    let mut need_dir = path.ends_with(b"/") || path.ends_with(b"/.");
+    let mut links = 0;
+    while let Some(segment) = todo.pop() {
+        match &segment[..] {
+            b"" | b"." => continue,
+            b".." => {
+                out.truncate(memchr::memrchr(b'/', &out).unwrap_or(0));
+                continue;
+            }
+            _ => {}
+        }
+        let parent = out.len();
+        out.push(b'/');
+        out.extend_from_slice(&segment);
+        let more = todo.iter().rev().find(|s| !matches!(&s[..], b"" | b"."));
+        let up_next = more.is_some_and(|s| s == b"..");
+        match stat_path(&out, false) {
+            Err(Errno(libc::ENOENT)) if !up_next => {}
+            Err(errno) => return Err(errno),
+            Ok(st) if st.kind() == FileKind::Symlink => {
+                links += 1;
+                if links > 40 {
+                    return Err(Errno(libc::ELOOP));
+                }
+                let target = std::fs::read_link(OsStr::from_bytes(&out))
+                    .map_err(|e| Errno(e.raw_os_error().unwrap_or(libc::EINVAL)))?;
+                let target = target.as_os_str().as_bytes();
+                need_dir |= more.is_none() && target.ends_with(b"/");
+                out.truncate(if target.first() == Some(&b'/') {
+                    0
+                } else {
+                    parent
+                });
+                todo.extend(split(target));
+            }
+            Ok(st) => {
+                let must = up_next || need_dir && more.is_none();
+                if must && st.kind() != FileKind::Dir {
+                    return Err(Errno(libc::ENOTDIR));
+                }
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push(b'/');
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_follows_links_and_keeps_missing_tails_and_the_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = resolve_path(dir.path().as_os_str().as_bytes()).unwrap();
+        std::fs::create_dir(dir.path().join("real")).unwrap();
+        std::os::unix::fs::symlink("real", dir.path().join("link")).unwrap();
+        let at = |s: &str| [&top[..], s.as_bytes()].concat();
+        assert_eq!(resolve_path(&at("/link/x/y")).unwrap(), at("/real/x/y"));
+        assert_eq!(resolve_path(&at("/REAL")).unwrap(), at("/REAL"));
+        assert_eq!(resolve_path(&at("/gone/../x")), Err(Errno(libc::ENOENT)));
+    }
 }

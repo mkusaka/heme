@@ -176,6 +176,7 @@ pub fn bulk_try_first_chunk(
 
 /// The name of a record, whose reference is at `q`: an offset from there, and a length with the
 /// NUL. `None` when it is empty or not inside the record.
+#[inline]
 fn bulk_decode_name(record: &[u8], q: usize) -> Option<(usize, usize)> {
     if q + 8 > record.len() {
         return None;
@@ -272,6 +273,7 @@ pub enum BulkRec {
     },
 }
 
+#[inline]
 fn record_at(raw: &[u8], at: usize) -> Option<&[u8]> {
     let rest = raw.get(at..).filter(|rest| rest.len() >= 24)?;
     let len = load_u32(rest, 0) as usize;
@@ -316,6 +318,7 @@ impl Fields<'_> {
 /// Decodes the record at `at`: its length and five bitmaps of the returned attributes, then the
 /// error if there is one, then the attributes in the order of their bits. `cur_dev` is the device
 /// of an entry whose record does not name one.
+#[inline]
 pub fn bulk_decode_rec(raw: &[u8], at: usize, cur_dev: u64) -> BulkRec {
     let Some(record) = record_at(raw, at) else {
         return BulkRec::Truncated;

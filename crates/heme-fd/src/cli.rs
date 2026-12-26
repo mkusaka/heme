@@ -4,7 +4,7 @@ use crate::exec::Exec;
 use crate::filter::{MetaFilter, SizeRange};
 use crate::glob;
 use crate::pattern::Kind;
-use crate::walk::Kinds;
+use heme_walk::Glob;
 
 #[derive(Debug)]
 pub enum Fault {
@@ -54,8 +54,7 @@ pub struct Options {
     pub roots_given: bool,
     pub exts: Vec<Vec<u8>>,
     pub wants: Vec<Want>,
-    pub kinds: Kinds,
-    pub excludes: Vec<glob::Exclude>,
+    pub excludes: Vec<Glob>,
     pub hidden: bool,
     pub no_ignore: bool,
     pub ignore_vcs: bool,
@@ -66,6 +65,8 @@ pub struct Options {
     pub follow: bool,
     pub threads: u64,
     pub min_depth: u64,
+    /// `--min-depth` or `--exact-depth` was given.
+    pub min_depth_given: bool,
     pub max_depth: Option<u64>,
     pub max_results: u64,
     pub print0: bool,
@@ -91,24 +92,13 @@ pub struct Options {
     pub format: Option<String>,
 }
 
-impl Options {
-    /// Whether results below `.` keep the `./` fd prints for explicit roots, `-0` and commands.
-    pub fn keeps_dot_slash(&self) -> bool {
-        match self.strip {
-            When::Auto => self.roots_given || self.print0 || !self.exec.is_empty(),
-            When::Always => false,
-            When::Never => true,
-        }
-    }
-}
-
 /// One flag the second pass knows: its name, short letter, and value placeholder.
-struct Flag {
-    long: &'static str,
+pub(crate) struct Flag {
+    pub(crate) long: &'static str,
     short: Option<char>,
     /// `None` for a switch, which also accepts `=true` and `=false`.
-    value: Option<&'static str>,
-    aliases: &'static [&'static str],
+    pub(crate) value: Option<&'static str>,
+    pub(crate) aliases: &'static [&'static str],
 }
 
 const fn switch(long: &'static str, short: Option<char>) -> Flag {
@@ -130,7 +120,7 @@ const fn value(long: &'static str, short: Option<char>, name: &'static str) -> F
 }
 
 /// In declaration order, which breaks ties between equally close suggestions.
-const FLAGS: &[Flag] = &[
+pub(crate) const FLAGS: &[Flag] = &[
     value("extension", Some('e'), "EXTENSION"),
     value("type", Some('t'), "TYPE"),
     value("max-depth", Some('d'), "depth"),
@@ -202,7 +192,7 @@ fn by_long(name: &str) -> Option<&'static Flag> {
         .find(|f| f.long == name || f.aliases.contains(&name))
 }
 
-fn by_short(c: char) -> Option<&'static Flag> {
+pub(crate) fn by_short(c: char) -> Option<&'static Flag> {
     FLAGS.iter().find(|f| f.short == Some(c))
 }
 
@@ -381,8 +371,8 @@ fn read_flags(words: &[String]) -> Res<Vec<Hit>> {
 }
 
 /// What the first pass is waiting for.
-#[derive(Clone, Copy, PartialEq)]
-enum Expect {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Expect {
     Nothing,
     Ext,
     Exclude,
@@ -391,10 +381,10 @@ enum Expect {
     Other,
 }
 
-#[derive(Default)]
-struct Line {
+#[derive(Default, Debug)]
+pub(crate) struct Line {
     flags: Vec<String>,
-    pattern: Option<Vec<u8>>,
+    pub(crate) pattern: Option<Vec<u8>>,
     roots: Vec<Vec<u8>>,
     raw_exts: Vec<Vec<u8>>,
     sizes: Vec<SizeRange>,
@@ -426,7 +416,7 @@ fn named_size(v: &[u8]) -> Res<SizeRange> {
 }
 
 /// Whether the long option `v` takes the next word.
-fn long_takes_word(v: &[u8]) -> bool {
+pub(crate) fn long_takes_word(v: &[u8]) -> bool {
     v == b"--completions"
         || std::str::from_utf8(&v[2..])
             .ok()
@@ -435,7 +425,7 @@ fn long_takes_word(v: &[u8]) -> bool {
 }
 
 /// What a short cluster waits for, and where an inline `-e` value starts.
-fn cluster(v: &[u8]) -> (Expect, Option<usize>) {
+pub(crate) fn cluster(v: &[u8]) -> (Expect, Option<usize>) {
     for (j, &c) in v.iter().enumerate().skip(1) {
         let last = j + 1 == v.len();
         let takes = by_short(c as char).is_some_and(|f| f.value.is_some());
@@ -452,7 +442,7 @@ fn cluster(v: &[u8]) -> (Expect, Option<usize>) {
     (Expect::Nothing, None)
 }
 
-fn scan(args: &[Vec<u8>]) -> Res<Line> {
+pub(crate) fn scan(args: &[Vec<u8>]) -> Res<Line> {
     let mut l = Line::default();
     let mut expect = Expect::Nothing;
     let mut operands_only = false;
@@ -638,7 +628,7 @@ fn when(hits: &[Hit], long: &str, expected: &str) -> Res<Option<When>> {
     }))
 }
 
-fn want(s: &str) -> Res<Want> {
+pub(crate) fn want(s: &str) -> Res<Want> {
     Ok(match s {
         "f" | "file" => Want::File,
         "d" | "directory" | "dir" => Want::Dir,
@@ -654,7 +644,7 @@ fn want(s: &str) -> Res<Want> {
 }
 
 /// An extension without its leading dots, folded for comparison.
-fn extension(e: &[u8]) -> Vec<u8> {
+pub(crate) fn extension(e: &[u8]) -> Vec<u8> {
     let dots = e.iter().take_while(|b| **b == b'.').count();
     e[dots..].to_ascii_lowercase()
 }
@@ -730,7 +720,7 @@ pub fn parse(args: &[Vec<u8>]) -> Res<Options> {
         if let Err(why) = glob::check_syntax(&g) {
             return fail(format!("error parsing glob '{g}': {why}"));
         }
-        excludes.push(glob::Exclude::new(g.as_bytes()));
+        excludes.push(Glob::parse(&g));
     }
     let prune = on("prune");
     if exact_depth.is_some() {
@@ -806,6 +796,10 @@ pub fn parse(args: &[Vec<u8>]) -> Res<Options> {
             ("regex", Kind::Regex),
         ],
     );
+    // Without the withdrawn flag, one that is still on decides.
+    let kind = kind
+        .or_else(|| on("glob").then_some(Kind::Glob))
+        .or_else(|| on("fixed-strings").then_some(Kind::Literal));
     let meta_chars = |p: &[u8]| p.iter().any(|b| b"^$.*+?()[]{}|\\".contains(b));
     let plain = if meta_chars(&pattern) {
         Kind::Regex
@@ -818,8 +812,9 @@ pub fn parse(args: &[Vec<u8>]) -> Res<Options> {
     }
     // Smart case: any uppercase ASCII letter makes the search exact.
     let smart = !pattern.iter().any(u8::is_ascii_uppercase);
-    let fold = last_of(&hits, &[("ignore-case", true), ("case-sensitive", false)]);
-    let kinds = Kinds::new(&wants);
+    let fold = last_of(&hits, &[("ignore-case", true), ("case-sensitive", false)])
+        .or_else(|| on("case-sensitive").then_some(false))
+        .or_else(|| on("ignore-case").then_some(true));
     let undo_hidden = undo(false, &["hidden", "unrestricted"], "no-hidden");
     Ok(Options {
         pattern,
@@ -832,7 +827,6 @@ pub fn parse(args: &[Vec<u8>]) -> Res<Options> {
         roots_given,
         exts,
         wants,
-        kinds,
         excludes,
         hidden: undo_hidden,
         no_ignore: toggle(false, &[("no-ignore", true), ("unrestricted", true)]),
@@ -847,6 +841,7 @@ pub fn parse(args: &[Vec<u8>]) -> Res<Options> {
         follow: toggle(false, &[("follow", true), ("no-follow", false)]),
         threads: threads.unwrap_or(0),
         min_depth: exact_depth.or(min_depth).unwrap_or(1),
+        min_depth_given: exact_depth.or(min_depth).is_some(),
         max_depth: exact_depth.or(max_depth),
         max_results,
         print0: on("print0"),

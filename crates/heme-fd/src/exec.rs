@@ -1,8 +1,8 @@
 //! `-x` and `-X`: command templates, and running them over the results in order.
 use crate::out::mapped;
-use crate::sys;
+use crate::sys::{self, complain};
 use std::ffi::OsStr;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::process::{Child, Command, Stdio};
@@ -127,15 +127,15 @@ pub fn expand(tokens: &[Token], path: &[u8], trim: bool, sep: Option<&[u8]>, out
 #[derive(Debug)]
 pub struct Exec {
     pub batch: bool,
-    words: Vec<Vec<Token>>,
+    pub(crate) words: Vec<Vec<Token>>,
 }
 
 fn has_placeholder(word: &[Token]) -> bool {
     word.iter().any(|t| !matches!(t, Token::Text(_)))
 }
 
-const BATCH_BYTES: usize = 128_000;
-const BATCH_RESULTS: usize = 4096;
+pub(crate) const BATCH_BYTES: usize = 128_000;
+pub(crate) const BATCH_RESULTS: usize = 4096;
 /// Commands started per window, in multiples of the worker count.
 const WINDOW_WAVES: usize = 8;
 
@@ -150,7 +150,7 @@ impl Exec {
     }
 
     /// The command line for `paths`, appending them when no word has a placeholder.
-    fn argv(&self, paths: &[&[u8]]) -> Vec<Vec<u8>> {
+    pub(crate) fn argv(&self, paths: &[&[u8]]) -> Vec<Vec<u8>> {
         let mut out = vec![];
         for w in &self.words {
             let render = |p: &[u8]| {
@@ -170,36 +170,45 @@ impl Exec {
         out
     }
 
-    /// Splits results into argument lists the system accepts.
-    fn batches(&self, paths: &[&[u8]], limit: usize) -> Vec<Vec<Vec<u8>>> {
-        let limit = if limit == 0 { BATCH_RESULTS } else { limit };
-        let fixed: usize = self
-            .words
-            .iter()
-            .flat_map(|w| w.iter())
-            .map(|t| if let Token::Text(b) = t { b.len() } else { 0 })
-            .sum::<usize>()
-            + self.words.len();
+    /// Where the argument list that starts with `paths[start]` ends: before it would pass
+    /// `budget` bytes, or at `limit` results. One path that is too long runs alone.
+    pub(crate) fn batch_end(
+        &self,
+        paths: &[&[u8]],
+        start: usize,
+        budget: usize,
+        limit: usize,
+    ) -> usize {
+        let literal = |t: &Token| if let Token::Text(b) = t { b.len() } else { 0 };
+        let fixed = self.words.iter().flatten().map(literal).sum::<usize>() + self.words.len();
         let marked = self.words.iter().find(|w| has_placeholder(w));
-        let cost = |p: &[u8]| match marked {
+        let mut rendered = vec![];
+        let mut cost = |p: &[u8]| match marked {
             Some(w) => {
-                let mut v = vec![];
-                expand(w, p, false, None, &mut v);
-                v.len() + 1
+                rendered.clear();
+                expand(w, p, false, None, &mut rendered);
+                rendered.len() + 1
             }
             None => p.len() + 1,
         };
+        let (mut end, mut bytes) = (start, fixed);
+        while end < paths.len() && end - start < limit {
+            let c = cost(paths[end]);
+            if end > start && bytes + c > budget {
+                break;
+            }
+            bytes += c;
+            end += 1;
+        }
+        end
+    }
+
+    /// Splits results into argument lists the system accepts.
+    fn batches(&self, paths: &[&[u8]], limit: usize) -> Vec<Vec<Vec<u8>>> {
+        let limit = if limit == 0 { BATCH_RESULTS } else { limit };
         let (mut out, mut start) = (vec![], 0);
         while start < paths.len() {
-            let (mut end, mut bytes) = (start, fixed);
-            while end < paths.len() && end - start < limit {
-                let c = cost(paths[end]);
-                if end > start && bytes + c > BATCH_BYTES {
-                    break;
-                }
-                bytes += c;
-                end += 1;
-            }
+            let end = self.batch_end(paths, start, BATCH_BYTES, limit);
             out.push(self.argv(&paths[start..end]));
             start = end;
         }
@@ -207,10 +216,10 @@ impl Exec {
     }
 }
 
-struct Finished {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    ok: bool,
+pub(crate) struct Finished {
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
+    pub(crate) ok: bool,
 }
 
 fn set_nonblocking(fd: RawFd) {
@@ -275,7 +284,7 @@ fn collect(mut child: Child) -> io::Result<Finished> {
     })
 }
 
-type Outcome = Result<Finished, (Vec<u8>, io::Error)>;
+pub(crate) type Outcome = Result<Finished, (Vec<u8>, io::Error)>;
 
 fn run_one(argv: &[Vec<u8>], cwd: Option<&[u8]>) -> Outcome {
     let mut cmd = Command::new(OsStr::from_bytes(&argv[0]));
@@ -291,21 +300,22 @@ fn run_one(argv: &[Vec<u8>], cwd: Option<&[u8]>) -> Outcome {
         .map_err(|e| (argv[0].clone(), e))
 }
 
-enum Stop {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
     /// The reader of standard output went away, which ends the run quietly.
     Closed,
     Failed,
 }
 
 /// Prints one finished command, its stdout before its stderr. `Ok` says whether it succeeded.
-fn forward(o: Outcome) -> Result<bool, Stop> {
+pub(crate) fn forward(o: Outcome) -> Result<bool, Stop> {
     match o {
         Err((program, e)) => {
             let program = match &String::from_utf8_lossy(&program)[..] {
                 "" => "a command".to_string(),
                 p => format!("'{p}'"),
             };
-            eprintln!("hfd: could not run {program}: {}", sys::message(&e));
+            complain!("could not run {program}: {}", sys::message(&e));
             Ok(false)
         }
         Ok(f) => {
@@ -313,11 +323,11 @@ fn forward(o: Outcome) -> Result<bool, Stop> {
                 Ok(true) => {}
                 Ok(false) => return Err(Stop::Closed),
                 Err(_) => {
-                    eprintln!("hfd: could not forward a command's output");
+                    complain!("could not forward a command's output");
                     return Err(Stop::Failed);
                 }
             }
-            let _ = io::stderr().write_all(&f.stderr);
+            sys::write_stderr(&f.stderr);
             Ok(f.ok)
         }
     }

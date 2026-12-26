@@ -753,6 +753,51 @@ args = ["-i", "x("]
 files = { "only.txt" = "x" }
 
 [[case]]
+name = "case-withdrawn-leaves-the-other"
+args = ["-s", "-i", "--ignore-case=false", "FOO"]
+files = { "FOO.rs" = "", "foo.txt" = "", "a*.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "case-withdrawn-twice"
+args = ["-i", "-s", "--case-sensitive=false", "FOO"]
+files = { "FOO.rs" = "", "foo.txt" = "", "a*.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "kind-withdrawn-leaves-the-other"
+args = ["-g", "-F", "--fixed-strings=false", "*.rs"]
+files = { "FOO.rs" = "", "foo.txt" = "", "a*.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "kind-withdrawn-for-and"
+args = ["-F", "-g", "--glob=false", "--and", "*", "a"]
+files = { "FOO.rs" = "", "foo.txt" = "", "a*.rs" = "" }
+sort_lines = true
+
+[[case]]
+name = "regex-refused-state-limit"
+args = ["[ab]*a[ab]{10}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-state-limit-folded"
+args = ["-i", "[ab]*a[ab]{10}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-refused-state-limit-unicode"
+args = ["\\w*\\d\\w{12}"]
+files = { "only.txt" = "x" }
+
+[[case]]
+name = "regex-accepted-below-state-limit"
+args = ["[ab]*a[ab]{8}$"]
+files = { "abbbbbbbb" = "", "abbb" = "", "only.txt" = "x" }
+sort_lines = true
+
+[[case]]
 name = "regex-accepted-00"
 args = ["a++b"]
 files = { "a.txt" = "", "abab" = "", "x y" = "", "B-1" = "" }

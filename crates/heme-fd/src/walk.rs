@@ -1,311 +1,116 @@
-//! The search engine: one directory scan shared by a serial depth-first walk and a pool of
-//! work-sharing threads.
-use crate::cli::{Options, Want};
-use crate::glob;
-use crate::ignore::{self, Dots, Query, RootRules, State};
-use crate::out::{FLUSH_AT, Style};
+//! What both engines share: how `hfd`'s flags become the settings of the walk, which entries they
+//! admit, and how a path is printed.
+
+use crate::cli::{Options, Want, When};
+use crate::pair::{alpha_mask, eq_folded_lower, fold_word_mask, load_u32};
 use crate::paths;
-use crate::pattern::Pattern;
-use crate::sys::{self, Item, Kind, Listing};
-use std::ffi::CStr;
-use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-
-pub const MAX_DEPTH: u64 = 4096;
-const MAX_WORKERS: u64 = 32;
-/// Past eight workers macOS spends more on contention inside APFS than it gains.
-const AUTO_WORKERS: u64 = if cfg!(target_os = "macos") {
-    8
-} else {
-    MAX_WORKERS
+use crate::pattern::{Edge, Pattern, Span};
+use crate::sys;
+use heme_walk::os::{cstr_in, stat_path, with_cstr};
+use heme_walk::{
+    BulkMeta, DirCursor, DirFd, DirMeta, EntryKind, EntryScratch, Errno, FileKind, GitIgnorePolicy,
+    Glob, IgnoreOptions, RootIgnore, ToolIgnore, build_root_ignore_with_tool_options,
+    exclude_verdict_entry,
 };
-/// Directories the first thread scans alone before it wakes the others, unless the frontier is
-/// already wide. Small trees never pay for a thread.
-const SOLO_DIRS: usize = 64;
-const SOLO_FRONTIER: usize = 24;
+use std::ffi::CStr;
+use std::os::fd::AsRawFd;
 
-/// A finished walk.
-pub struct Outcome {
-    pub found: bool,
-    /// Standard output was closed by its reader.
-    pub closed: bool,
-    pub captured: Vec<u8>,
-    pub diags: Vec<String>,
-}
+pub(crate) const WANT_FILE: u16 = 1;
+pub(crate) const WANT_DIR: u16 = 2;
+pub(crate) const WANT_LINK: u16 = 4;
+pub(crate) const WANT_EMPTY: u16 = 8;
+pub(crate) const WANT_EXEC: u16 = 16;
+/// The special files, which only a mode tells apart.
+pub(crate) const WANT_SOCKET: u16 = 32;
+pub(crate) const WANT_PIPE: u16 = 64;
+pub(crate) const WANT_BLOCK: u16 = 128;
+pub(crate) const WANT_CHAR: u16 = 256;
+pub(crate) const WANT_SPECIAL: u16 = WANT_SOCKET | WANT_PIPE | WANT_BLOCK | WANT_CHAR;
 
-/// Everything a scan reads but never changes.
-pub struct Search<'a> {
-    pub opts: &'a Options,
-    pub pat: &'a Pattern,
-    pub style: &'a Style,
-    /// Collects records for `-x` instead of printing them.
-    pub capture: bool,
-    pub cwd: Vec<u8>,
-    pub rules: ignore::Settings,
-}
+const EMPTY_DIR_CHUNK: usize = 4096;
 
-struct Root {
-    /// What records are printed behind.
-    shown: Vec<u8>,
-    /// What `-p` subjects start with.
-    subject: Vec<u8>,
-    rules: RootRules,
-}
-
-/// The directories open above this one, for `-L` loop detection.
-struct Above {
-    id: (u64, u64),
-    up: Option<Arc<Above>>,
-}
-
-fn is_above(mut chain: Option<&Arc<Above>>, id: (u64, u64)) -> bool {
-    while let Some(a) = chain {
-        if a.id == id {
-            return true;
+pub(crate) fn build_want_mask(wants: &[Want]) -> u16 {
+    wants.iter().fold(0, |mask, want| {
+        mask | match want {
+            Want::File => WANT_FILE,
+            Want::Dir => WANT_DIR,
+            Want::Link => WANT_LINK,
+            Want::Empty => WANT_EMPTY,
+            Want::Exec => WANT_EXEC,
+            Want::Socket => WANT_SOCKET,
+            Want::Pipe => WANT_PIPE,
+            Want::Block => WANT_BLOCK,
+            Want::Char => WANT_CHAR,
         }
-        chain = a.up.as_ref();
-    }
-    false
+    })
 }
 
-/// An open directory kept so its children can be opened relative to it.
-struct Pinned<'a> {
-    fd: OwnedFd,
-    budget: &'a AtomicI64,
+/// Everything a search reads and never changes.
+pub(crate) struct Search<'a> {
+    pub(crate) opts: &'a Options,
+    pub(crate) pat: &'a Pattern,
+    pub(crate) style: &'a crate::out::Style,
+    /// Collects the records for `-x` instead of printing them.
+    pub(crate) capture: bool,
+    /// The current directory. Only `-a` and `-p` need it.
+    pub(crate) cwd: Vec<u8>,
+    /// The contents of each `--ignore-file`.
+    pub(crate) custom_ignores: Vec<Vec<u8>>,
+    pub(crate) global_ignore: Option<Vec<u8>>,
+    pub(crate) mask: u16,
+    pub(crate) ext: ExtFilter,
+    pub(crate) excl: ExcludeFilter,
+    /// Whether a filter reads metadata, which one bulk listing of macOS answers for a directory.
+    pub(crate) want_meta: bool,
+    /// Whether the system answers that in the listing.
+    pub(crate) meta_in_listing: bool,
+    pub(crate) keep_cwd_prefix: bool,
 }
 
-impl Drop for Pinned<'_> {
-    fn drop(&mut self) {
-        self.budget.fetch_add(1, Ordering::Relaxed);
-    }
-}
-
-struct Job<'a> {
-    root: Arc<Root>,
-    /// The path as opened, and a trailing NUL.
-    path: Box<[u8]>,
-    /// Where the part below the root starts.
-    rel: usize,
-    /// Where the leaf starts.
-    leaf: usize,
-    depth: u64,
-    parent: Option<Arc<Pinned<'a>>>,
-    state: State,
-    above: Option<Arc<Above>>,
-}
-
-impl Job<'_> {
-    fn path(&self) -> &[u8] {
-        &self.path[..self.path.len() - 1]
-    }
-    fn rel(&self) -> &[u8] {
-        &self.path()[self.rel..]
-    }
-}
-
-struct Writer {
-    captured: Vec<u8>,
-    closed: bool,
-    error: Option<io::Error>,
-}
-
-struct Shared<'a> {
-    search: &'a Search<'a>,
-    stop: AtomicBool,
-    found: AtomicBool,
-    /// Results still allowed under `--max-results`.
-    tickets: AtomicI64,
-    writer: Mutex<Writer>,
-    pins: AtomicI64,
-}
-
-#[derive(Default)]
-struct Worker {
-    out: Vec<u8>,
-    diags: Vec<String>,
-    list: Listing,
-    joined: Vec<u8>,
-    /// The printed directory, and the absolute directory `-p` matches in.
-    shown: Vec<u8>,
-    subject: Vec<u8>,
-}
-
-pub fn ext_matches(exts: &[Vec<u8>], leaf: &[u8]) -> bool {
-    exts.is_empty()
-        || leaf != b".."
-            && exts.iter().any(|e| {
-                leaf.len() > e.len() + 1 && {
-                    let (head, tail) = leaf.split_at(leaf.len() - e.len());
-                    head.ends_with(b".") && tail.eq_ignore_ascii_case(e)
-                }
-            })
-}
-
-/// The `-t` kinds that `st_mode` alone tells apart.
-fn special(mode: u32) -> Option<Want> {
-    match (mode & 0o170_000) as libc::mode_t {
-        libc::S_IFSOCK => Some(Want::Socket),
-        libc::S_IFIFO => Some(Want::Pipe),
-        libc::S_IFBLK => Some(Want::Block),
-        libc::S_IFCHR => Some(Want::Char),
-        _ => None,
-    }
-}
-
-/// The kind half of `-t`, resolved once.
-#[derive(Clone, Copy)]
-pub struct Kinds {
-    any: bool,
-    file: bool,
-    dir: bool,
-    link: bool,
-    special: bool,
-    empty: bool,
-    exec: bool,
-}
-
-impl Kinds {
-    /// `-t x` and `-t e` are conditions on the entries the other types admit; alone they admit
-    /// files, and files and directories.
-    pub fn new(wants: &[Want]) -> Kinds {
-        let has = |w: Want| wants.contains(&w);
-        let (empty, exec) = (has(Want::Empty), has(Want::Exec));
-        let mut k = Kinds {
-            any: wants.is_empty(),
-            file: has(Want::File) || exec,
-            dir: has(Want::Dir),
-            link: has(Want::Link),
-            special: [Want::Socket, Want::Pipe, Want::Block, Want::Char]
-                .into_iter()
-                .any(has),
-            empty,
-            exec,
-        };
-        if empty && !k.file && !k.dir {
-            (k.file, k.dir) = (true, true);
-        }
-        k
-    }
-
-    pub fn admits(self, kind: Kind) -> bool {
-        self.any
-            || match kind {
-                Kind::File => self.file,
-                Kind::Dir => self.dir,
-                Kind::Link => self.link,
-                Kind::Other => self.special,
-            }
-    }
-}
-
-impl Search<'_> {
-    /// Whether a filter reads metadata that a bulk listing can answer.
-    fn wants_meta(&self) -> bool {
-        let (k, m) = (self.opts.kinds, &self.opts.meta);
-        k.empty || k.special || !m.sizes.is_empty() || m.timed()
-    }
-
-    /// The filters that need more than a name and a kind. `Err` is an entry that could not be
-    /// read at all.
-    pub fn probe(
-        &self,
-        at: i32,
-        path: &CStr,
-        kind: Kind,
-        meta: sys::Meta,
-        follow: bool,
-    ) -> io::Result<bool> {
-        let (k, m) = (self.opts.kinds, &self.opts.meta);
-        if k.empty {
-            let empty = match kind {
-                Kind::File if meta.present => meta.size == 0,
-                Kind::File => sys::size_of(&sys::stat_at(at, path, follow)?) == 0,
-                Kind::Dir => {
-                    let mut any = false;
-                    let dir = sys::open_dir_at(at, path, follow)?;
-                    Listing::default().read(&dir, false, |_, _| {
-                        any = true;
-                        false
-                    })?;
-                    !any
-                }
-                _ => false,
-            };
-            if !empty {
-                return Ok(false);
-            }
-        }
-        if k.exec && !sys::can_execute(at, path) {
-            return Ok(false);
-        }
-        let sized = !m.sizes.is_empty();
-        let special_kind = k.special && kind == Kind::Other && !k.any;
-        if !(sized || m.timed() || m.owner.is_some() || special_kind) {
-            return Ok(true);
-        }
-        // fd sizes regular files, but asks through a link first and then measures the link.
-        let link = sized && kind == Kind::Link && !follow;
-        let mode = if meta.present && m.owner.is_none() && !link {
-            if sized && !m.size_ok(meta.size) || !m.time_ok(meta.mtime_ns) {
-                return Ok(false);
-            }
-            meta.mode
-        } else {
-            let Ok(st) = sys::stat_at(at, path, follow) else {
-                return Ok(false);
-            };
-            if !m.stat_ok(&st) {
-                return Ok(false);
-            }
-            if link {
-                let target = sys::stat_at(at, path, true);
-                if !target.is_ok_and(|t| sys::kind_of(&t) == Kind::File) {
-                    return Ok(false);
-                }
-            }
-            sys::mode_of(&st)
-        };
-        Ok(!special_kind || special(mode).is_some_and(|w| self.opts.wants.contains(&w)))
-    }
-
-    /// Whether an entry's kind can be a result at all.
-    pub fn kind_ok(&self, kind: Kind, follow: bool) -> bool {
-        self.opts.kinds.admits(kind)
-            && (self.opts.meta.sizes.is_empty()
-                || kind == Kind::File
-                || kind == Kind::Link && !follow)
-    }
-
-    /// Maps a match in the absolute subject onto the printed record. The two share their tail; a
-    /// match that starts before it highlights nothing.
-    pub fn map_span(span: (usize, usize), subject: usize, body: &[u8]) -> (usize, usize) {
-        let skip = if paths::has_dot_slash(body) { 2 } else { 0 };
-        match subject.checked_sub(body.len() - skip) {
-            Some(before) if span.0 >= before => (
-                span.0 - before + skip,
-                (span.1 - before + skip).min(body.len()),
-            ),
-            _ => (0, 0),
+impl<'a> Search<'a> {
+    pub(crate) fn new(
+        opts: &'a Options,
+        pat: &'a Pattern,
+        style: &'a crate::out::Style,
+        cwd: Vec<u8>,
+        custom_ignores: Vec<Vec<u8>>,
+    ) -> Search<'a> {
+        let mask = build_want_mask(&opts.wants);
+        // `-I` and `--no-ignore-vcs` read no global gitignore.
+        let reads_global = !opts.no_ignore && opts.ignore_vcs;
+        Search {
+            opts,
+            pat,
+            style,
+            capture: !opts.exec.is_empty(),
+            cwd,
+            custom_ignores,
+            global_ignore: reads_global
+                .then(|| heme_walk::resolve_global_ignore_vars(sys::env_var))
+                .flatten(),
+            mask,
+            ext: ExtFilter::new(&opts.exts),
+            excl: ExcludeFilter::new(&opts.excludes),
+            want_meta: wants_bulk_meta(mask, opts),
+            meta_in_listing: cfg!(target_os = "macos"),
+            keep_cwd_prefix: keeps_cwd_prefix(opts),
         }
     }
 
-    pub fn contains_marker(&self, at: i32, prefix: &[u8]) -> bool {
-        self.opts.ignore_contain.iter().any(|n| {
-            !n.is_empty()
-                && sys::cstring(&[prefix, n.as_bytes()].concat())
-                    .is_ok_and(|p| sys::stat_at(at, &p, false).is_ok())
-        })
+    /// Whether no rule of any file can apply, so that entries can be printed while the directory
+    /// is still read.
+    pub(crate) fn no_rules(&self) -> bool {
+        self.opts.no_ignore && self.custom_ignores.is_empty()
     }
 
-    pub fn shown_prefix(&self, root: &[u8]) -> Vec<u8> {
-        let slashed = paths::with_slash(root);
+    /// What the records of `raw_root` start with. With `-C` its base is cut off, and with `-a` the
+    /// path is absolute.
+    pub(crate) fn shown_prefix(&self, raw_root: &[u8]) -> Vec<u8> {
+        let slashed = paths::with_slash(raw_root);
         if self.opts.absolute {
             return paths::with_slash(&paths::absolute(&self.cwd, &slashed));
         }
-        let keep = self.opts.keeps_dot_slash();
-        let shown = if keep {
+        let shown = if self.keep_cwd_prefix {
             slashed
         } else {
             paths::strip_dot_slash(&slashed).to_vec()
@@ -314,629 +119,674 @@ impl Search<'_> {
             return shown;
         };
         match shown.strip_prefix(&paths::with_slash(base)[..]) {
-            Some(b"") if keep => b"./".to_vec(),
+            // `fd -C d '' .` prints `./one.txt`, and `fd -C d ''` prints `one.txt`.
+            Some(b"") if self.keep_cwd_prefix => b"./".to_vec(),
             Some(rest) => rest.to_vec(),
             None => shown,
         }
     }
 
-    fn anchor(&self, root: &[u8]) -> Vec<u8> {
-        let base = self.opts.base.as_deref().unwrap_or(&self.cwd);
-        let mut p = root;
-        while let Some(rest) = p.strip_prefix(b"./") {
-            p = rest;
-            while let [b'/', rest @ ..] = p {
-                p = rest;
-            }
-        }
-        while p.len() > 1 && p.ends_with(b"/") {
-            p = &p[..p.len() - 1];
-        }
-        let rel = if p.first() == Some(&b'/') {
-            paths::relative(base, p)
-        } else {
-            p.to_vec()
-        };
-        let outside = matches!(&rel[..], b"." | b"..") || rel.starts_with(b"../");
-        if outside { vec![] } else { rel }
-    }
-}
-
-impl<'a> Shared<'a> {
-    fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
+    /// Where the rules of `--ignore-file` are anchored for `raw_root`: its path below the base of
+    /// the search, or empty when it is that base or outside it.
+    fn ignore_anchor(&self, raw_root: &[u8]) -> Vec<u8> {
+        ignore_anchor(self.opts.base.as_deref().unwrap_or(&self.cwd), raw_root)
     }
 
-    fn flush(&self, w: &mut Worker) {
-        if w.out.is_empty() {
-            return;
-        }
-        let mut writer = self.writer.lock().unwrap();
-        if self.search.capture {
-            writer.captured.extend_from_slice(&w.out);
-        } else if !writer.closed && writer.error.is_none() {
-            match sys::write_stdout(&w.out) {
-                Ok(true) => {}
-                Ok(false) => writer.closed = true,
-                Err(e) => writer.error = Some(e),
-            }
-            if writer.closed || writer.error.is_some() {
-                self.stop.store(true, Ordering::Relaxed);
-            }
-        }
-        w.out.clear();
-    }
-
-    /// Prints one result, unless `-q` or the result cap says otherwise.
-    fn emit(&self, w: &mut Worker, body: &[u8], prefixed: bool, span: (usize, usize), dir: bool) {
-        let opts = self.search.opts;
-        if opts.quiet {
-            self.found.store(true, Ordering::Relaxed);
-            self.stop.store(true, Ordering::Relaxed);
-            return;
-        }
-        if opts.max_results > 0 {
-            // Runs below zero once spent, so late workers find no ticket either.
-            match self.tickets.fetch_sub(1, Ordering::Relaxed) {
-                1 => self.stop.store(true, Ordering::Relaxed),
-                n if n < 1 => return,
-                _ => {}
-            }
-        }
-        // A bare name starting with a dash keeps `./`, so it never reads as a flag.
-        let prefix: &[u8] = match (prefixed, w.shown.is_empty() && body.starts_with(b"-")) {
-            (false, _) => b"",
-            (true, true) => b"./",
-            (true, false) => &w.shown,
-        };
-        self.search
-            .style
-            .record(&mut w.out, prefix, body, span, dir);
-        if w.out.len() >= FLUSH_AT {
-            self.flush(w);
-        }
-    }
-
-    /// Filters, matches and prints one entry; whether it was a result.
-    fn consider(
+    /// The rules of one root: the files that the flags allow, then those of `--ignore-file`.
+    pub(crate) fn root_ignore(
         &self,
-        w: &mut Worker,
-        dir: &OwnedFd,
-        it: &Item,
-        matched: bool,
-    ) -> io::Result<bool> {
-        let s = self.search;
-        let follow = s.opts.follow;
-        // Borrowed from the listing, which printing does not touch.
-        let list = std::mem::take(&mut w.list);
-        let name = list.name(it);
-        let ok = (|| {
-            if !matched && (!s.kind_ok(it.kind, follow) || !ext_matches(&s.opts.exts, name)) {
-                return Ok(false);
+        raw_root: &[u8],
+        dir: &DirFd,
+        dots: &DirMeta,
+        errors: &mut Vec<String>,
+    ) -> RootIgnore {
+        let mut rules = build_root_ignore_with_tool_options(
+            raw_root,
+            dir,
+            dots,
+            ignore_policy(self.opts),
+            self.global_ignore.as_deref(),
+            ToolIgnore::FdIgnore,
+            &ignore_options(self.opts),
+            errors,
+        );
+        if !self.custom_ignores.is_empty() {
+            let anchor = self.ignore_anchor(raw_root);
+            for data in &self.custom_ignores {
+                rules.add_custom_ignore_bytes(&anchor, data);
             }
-            let is_dir = it.kind == Kind::Dir;
-            let mut span = (0, 0);
-            let mut whole = None;
-            if s.opts.full_path && !s.pat.is_any() {
-                let dir_len = w.subject.len();
-                w.subject.extend_from_slice(name);
-                let hit = if s.style.color {
-                    s.pat.find(&w.subject)
-                } else {
-                    s.pat.is_match(&w.subject).then_some((0, 0))
-                };
-                let len = w.subject.len();
-                w.subject.truncate(dir_len);
-                let Some(hit) = hit else {
-                    return Ok(false);
-                };
-                if hit.1 > hit.0 {
-                    let dash = w.shown.is_empty() && name.starts_with(b"-");
-                    let dot: &[u8] = if dash { b"./" } else { b"" };
-                    let body = [dot, &w.shown, name].concat();
-                    span = Search::map_span(hit, len, &body);
-                    whole = Some(body);
-                }
-            } else if s.style.color {
-                match s.pat.find(name) {
-                    Some(hit) => span = hit,
-                    None => return Ok(false),
-                }
-            } else if !matched && !s.pat.is_match(name) {
-                return Ok(false);
-            }
-            if !s.probe(dir.as_raw_fd(), list.cname(it), it.kind, it.meta, follow)? {
-                return Ok(false);
-            }
-            match whole {
-                Some(body) => self.emit(w, &body, false, span, is_dir),
-                None => self.emit(w, name, true, span, is_dir),
-            }
-            Ok(true)
-        })();
-        w.list = list;
-        ok
+        }
+        rules
     }
 
-    /// Scans one open directory, printing its results and appending its subdirectories.
-    fn scan(
-        &'a self,
-        w: &mut Worker,
-        mut job: Job<'a>,
-        dir: OwnedFd,
-        sorted: bool,
-        out: &mut Vec<Job<'a>>,
-    ) {
-        let s = self.search;
-        let o = s.opts;
-        let depth = job.depth + 1;
-        let below = o.max_depth.is_none_or(|m| depth < m);
-        let emit = depth >= o.min_depth && o.max_depth.is_none_or(|m| depth <= m);
-        let read_error = |w: &mut Worker, path: &[u8]| {
-            let path = String::from_utf8_lossy(path);
-            w.diags.push(format!("{path} could not be read"));
-        };
-        if o.follow && job.depth > 0 {
-            // Checked on the descriptor actually opened, so a swapped link cannot start a loop.
-            match sys::stat_fd(&dir) {
-                Ok(st) if !is_above(job.above.as_ref(), sys::dev_ino(&st)) => {
-                    job.above = Some(Arc::new(Above {
-                        id: sys::dev_ino(&st),
-                        up: job.above.take(),
-                    }));
-                }
-                _ => return,
-            }
-        }
-        // Files the name filters reject are never copied out of the kernel's buffer.
-        let by_name = !o.full_path && !s.pat.is_any();
-        let files = emit && s.kind_ok(Kind::File, o.follow);
-        let mut dots = Dots::default();
-        let read = w
-            .list
-            .read(&dir, s.wants_meta() && !o.follow, |name, kind| {
-                if name[0] == b'.' && !o.no_ignore {
-                    dots.note(name, kind);
-                }
-                kind != Kind::File
-                    || files && ext_matches(&o.exts, name) && (!by_name || s.pat.is_match(name))
-            });
-        if read.is_err() {
-            return read_error(w, job.path());
-        }
-        if o.follow {
-            follow_links(&mut w.list, &dir);
-        }
-        if sorted {
-            w.list.sort();
-        }
-        if !o.no_ignore && job.depth > 0 {
-            let mut bad = vec![];
-            let policy = s.rules.policy;
-            job.state = ignore::enter(
-                &job.state,
-                &dir,
-                job.path(),
-                job.rel(),
-                dots,
-                policy,
-                &mut bad,
-            );
-            bad.iter().for_each(|p| read_error(w, p.as_bytes()));
-        } else if job.depth == 0 {
-            // The root is scanned first, so nothing else holds its rules yet.
-            let mut bad = vec![];
-            let anchor = s.anchor(job.path());
-            let root = Arc::get_mut(&mut job.root).expect("the root job is unique");
-            let path = &job.path[..job.path.len() - 1];
-            root.rules = ignore::load_root(path, &dir, dots, &s.rules, &anchor, &mut bad);
-            job.state = root.rules.state();
-            bad.iter().for_each(|p| read_error(w, p.as_bytes()));
-        }
-        let rel = job.rel();
-        let slash: &[u8] = if rel.is_empty() { b"" } else { b"/" };
-        for (buf, prefix) in [
-            (&mut w.shown, &job.root.shown),
-            (&mut w.subject, &job.root.subject),
-        ] {
-            buf.clear();
-            for part in [&prefix[..], rel, slash] {
-                buf.extend_from_slice(part);
-            }
-        }
-        let any_rules = job.root.rules.any(&job.state);
-        let device = |d: &libc::stat| sys::dev_ino(d).0;
-        let own_device = o
-            .one_file_system
-            .then(|| sys::stat_fd(&dir).ok().map(|d| device(&d)))
-            .flatten();
-        let mut children = vec![];
-        let items = std::mem::take(&mut w.list.items);
-        for it in &items {
-            if self.stopped() {
-                break;
-            }
-            let name = w.list.name(it);
-            let is_dir = it.kind == Kind::Dir;
-            let hidden = name[0] == b'.' && !o.hidden;
-            if hidden && !any_rules {
-                continue;
-            }
-            if is_dir && !o.ignore_contain.is_empty() {
-                let inside = [name, b"/"].concat();
-                if s.contains_marker(dir.as_raw_fd(), &inside) {
-                    continue;
-                }
-            }
-            if any_rules || !o.excludes.is_empty() {
-                let mut q = Query::new(rel, name, is_dir, &mut w.joined);
-                if !o.excludes.is_empty() && glob::excluded(&o.excludes, q.path(), name, is_dir) {
-                    continue;
-                }
-                if any_rules {
-                    let v = job.root.rules.verdict(&job.state, &mut q);
-                    // A `!` rule re-includes even a hidden entry.
-                    if v == Some(true) || hidden && v != Some(false) {
-                        continue;
-                    }
-                }
-            }
-            let child_path = || paths::with_slash(job.path());
-            if o.follow && is_dir {
-                let child_id = sys::stat_at(dir.as_raw_fd(), w.list.cname(it), true)
-                    .ok()
-                    .map(|d| sys::dev_ino(&d));
-                if child_id.is_some_and(|id| is_above(job.above.as_ref(), id)) {
-                    let p = [&child_path()[..], name].concat();
-                    let p = String::from_utf8_lossy(&p);
-                    w.diags
-                        .push(format!("File system loop found: {p} points to an ancestor"));
-                    continue;
-                }
-            }
-            let mut enter = is_dir && below;
-            if enter && depth >= MAX_DEPTH {
-                let p = [&child_path()[..], name].concat();
-                let p = String::from_utf8_lossy(&p);
-                w.diags
-                    .push(format!("{p}: maximum search depth ({MAX_DEPTH}) exceeded"));
-                enter = false;
-            }
-            if emit {
-                let filtered = it.kind == Kind::File && !o.follow;
-                match self.consider(w, &dir, it, filtered && (by_name || s.pat.is_any())) {
-                    Ok(hit) => enter &= !(hit && o.prune),
-                    Err(_) if !enter => {
-                        let p = [&child_path()[..], w.list.name(it)].concat();
-                        read_error(w, &p);
-                    }
-                    Err(_) => {}
-                }
-            }
-            if enter && let Some(own) = own_device {
-                let st = sys::stat_at(dir.as_raw_fd(), w.list.cname(it), o.follow);
-                enter = !st.is_ok_and(|d| device(&d) != own);
-            }
-            if enter {
-                children.push(*it);
-            }
-        }
-        w.list.items = items;
-        if children.is_empty() || self.stopped() {
-            return;
-        }
-        let pinned = (self.pins.fetch_sub(1, Ordering::Relaxed) > 0).then_some(());
-        if pinned.is_none() {
-            self.pins.fetch_add(1, Ordering::Relaxed);
-        }
-        let parent = pinned.map(|()| {
-            Arc::new(Pinned {
-                fd: dir,
-                budget: &self.pins,
-            })
-        });
-        let base = paths::with_slash(job.path());
-        // A root of `/` keeps its own slash, so what follows it is the relative path either way.
-        let rel = if job.depth == 0 { base.len() } else { job.rel };
-        out.extend(children.iter().map(|it| {
-            let name = w.list.name(it);
-            let mut path = Vec::with_capacity(base.len() + name.len() + 1);
-            path.extend_from_slice(&base);
-            path.extend_from_slice(name);
-            path.push(0);
-            Job {
-                root: job.root.clone(),
-                path: path.into_boxed_slice(),
-                rel,
-                leaf: base.len(),
-                depth,
-                parent: parent.clone(),
-                state: job.state.clone(),
-                above: job.above.clone(),
-            }
-        }));
+    /// Decides on an entry from its kind and name alone.
+    #[inline]
+    pub(crate) fn gate(&self, kind: FileKind, leaf: &[u8]) -> EntryGate {
+        filter_entry(self.mask, kind, leaf, self.opts, &self.ext)
     }
 
-    /// Opens a queued directory and scans it.
-    fn visit(&'a self, w: &mut Worker, mut job: Job<'a>, sorted: bool, out: &mut Vec<Job<'a>>) {
-        let follow = self.search.opts.follow;
-        let opened = match job.parent.take() {
-            Some(p) => CStr::from_bytes_with_nul(&job.path[job.leaf..])
-                .map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))
-                .and_then(|leaf| sys::open_dir_at(p.fd.as_raw_fd(), leaf, follow)),
-            None => sys::open_dir_path(job.path(), follow),
-        };
-        match opened {
-            Ok(dir) => self.scan(w, job, dir, sorted, out),
-            Err(_) => {
-                let path = String::from_utf8_lossy(job.path());
-                w.diags.push(format!("{path} could not be read"));
-            }
-        }
+    #[inline]
+    pub(crate) fn excluded(
+        &self,
+        parent_rel: &[u8],
+        leaf: &[u8],
+        is_dir: bool,
+        scratch: &mut EntryScratch,
+    ) -> bool {
+        self.excl
+            .excludes(&self.opts.excludes, parent_rel, leaf, is_dir, scratch)
     }
 
-    fn root_job(&self, path: &[u8], serial: bool) -> Job<'a> {
-        let s = self.search;
-        let shown = s.shown_prefix(path);
-        // The serial engine resolves `-p` subjects from the printed prefix, as Blood's does.
-        let from = if serial { &shown[..] } else { path };
-        let subject = if s.opts.full_path {
-            paths::with_slash(&paths::absolute(&s.cwd, from))
-        } else {
-            vec![]
-        };
-        let mut raw = path.to_vec();
-        raw.push(0);
-        Job {
-            root: Arc::new(Root {
-                shown,
-                subject,
-                rules: RootRules::default(),
-            }),
-            rel: path.len(),
-            leaf: 0,
-            path: raw.into_boxed_slice(),
-            depth: 0,
-            parent: None,
-            state: State::default(),
-            above: None,
-        }
-    }
-
-    /// Opens and scans a search root.
-    fn start(
-        &'a self,
-        w: &mut Worker,
-        path: &[u8],
-        serial: bool,
-        sorted: bool,
-        out: &mut Vec<Job<'a>>,
-    ) {
-        let s = self.search;
-        if s.opts.max_depth == Some(0) {
-            return;
-        }
-        let mut job = self.root_job(path, serial);
-        let dir = match sys::open_root(path) {
-            Ok(d) => d,
-            Err(_) => {
-                let path = String::from_utf8_lossy(path);
-                w.diags.push(format!("{path} could not be read"));
-                return;
-            }
-        };
-        if s.contains_marker(dir.as_raw_fd(), b"") {
-            return;
-        }
-        if s.opts.follow {
-            job.above = sys::stat_fd(&dir).ok().map(|st| {
-                Arc::new(Above {
-                    id: sys::dev_ino(&st),
-                    up: None,
+    /// Whether `dir`, or its child named by `prefix`, holds an `--ignore-contain` entry.
+    pub(crate) fn contains_marker(&self, dir: &DirFd, prefix: &[u8]) -> bool {
+        self.opts.ignore_contain.iter().any(|name| {
+            // A name that cannot be looked up counts as missing.
+            !name.is_empty()
+                && with_cstr(&[prefix, name.as_bytes()].concat(), |path| {
+                    dir.fstatat(path, false)
                 })
-            });
-        }
-        self.scan(w, job, dir, sorted, out);
+                .is_ok()
+        })
     }
 
-    fn depth_first(&'a self, w: &mut Worker, mut stack: Vec<Job<'a>>, sorted: bool) {
-        stack.reverse();
-        let mut children = vec![];
-        while let Some(job) = stack.pop()
-            && !self.stopped()
-        {
-            self.visit(w, job, sorted, &mut children);
-            stack.extend(children.drain(..).rev());
-        }
-    }
-
-    /// Breadth-first on this thread while the tree looks small; what is left goes to the pool.
-    fn solo(&'a self, w: &mut Worker, seeds: Vec<Job<'a>>) -> Vec<Job<'a>> {
-        let (mut front, mut back, mut children) = (seeds, vec![], vec![]);
-        let mut scanned = 0;
-        while !self.stopped() {
-            let left = front.len() + back.len();
-            if left == 0 || left > 1 && (scanned >= SOLO_DIRS || left >= SOLO_FRONTIER) {
-                break;
-            }
-            if front.is_empty() {
-                std::mem::swap(&mut front, &mut back);
-            }
-            let Some(job) = front.pop() else { break };
-            self.visit(w, job, false, &mut children);
-            back.extend(children.drain(..).rev());
-            scanned += usize::from(left > 1);
-        }
-        back.extend(front);
-        back
+    pub(crate) fn child_contains_marker(&self, dir: &DirFd, leaf: &[u8]) -> bool {
+        !self.opts.ignore_contain.is_empty() && self.contains_marker(dir, &[leaf, b"/"].concat())
     }
 }
 
-/// Replaces symlinks by what they point at; a broken one stays a link.
-fn follow_links(list: &mut Listing, dir: &OwnedFd) {
-    let mut items = std::mem::take(&mut list.items);
-    for it in items.iter_mut().filter(|i| i.kind == Kind::Link) {
-        if let Ok(st) = sys::stat_at(dir.as_raw_fd(), list.cname(it), true) {
-            it.kind = sys::kind_of(&st);
-        }
-    }
-    list.items = items;
-}
-
-/// The queue idle workers draw from. Busy workers keep their own stack and share half of it only
-/// when someone is waiting.
-struct Pool<'a> {
-    queue: Mutex<Vec<Job<'a>>>,
-    ready: Condvar,
-    idle: AtomicUsize,
-    /// Jobs queued or being scanned.
-    pending: AtomicUsize,
-}
-
-impl<'a> Pool<'a> {
-    fn next(&self, shared: &Shared) -> Option<Job<'a>> {
-        let mut queue = self.queue.lock().unwrap();
-        self.idle.fetch_add(1, Ordering::Relaxed);
-        let job = loop {
-            if shared.stopped() || self.pending.load(Ordering::Acquire) == 0 {
-                break None;
-            }
-            if let Some(job) = queue.pop() {
-                break Some(job);
-            }
-            queue = self.ready.wait(queue).unwrap();
-        };
-        self.idle.fetch_sub(1, Ordering::Relaxed);
-        job
-    }
-
-    fn wake_all(&self) {
-        // Taking the lock orders this wake after any waiter's last check.
-        drop(self.queue.lock().unwrap());
-        self.ready.notify_all();
-    }
-
-    fn work(&self, shared: &'a Shared<'a>, w: &mut Worker) {
-        let mut local: Vec<Job<'a>> = vec![];
-        let mut children = vec![];
-        while let Some(job) = local.pop().or_else(|| self.next(shared)) {
-            if shared.stopped() {
-                break;
-            }
-            shared.visit(w, job, false, &mut children);
-            self.pending.fetch_add(children.len(), Ordering::Relaxed);
-            local.append(&mut children);
-            if self.pending.fetch_sub(1, Ordering::AcqRel) == 1 {
-                self.wake_all();
-            }
-            if local.len() > 1 && self.idle.load(Ordering::Relaxed) > 0 {
-                // The oldest jobs sit nearest the root and tend to hold the most work.
-                let give = local.len() / 2;
-                self.queue.lock().unwrap().extend(local.drain(..give));
-                self.ready.notify_all();
-            }
-        }
-        if shared.stopped() {
-            self.wake_all();
-        }
-        shared.flush(w);
-    }
-}
-
-/// How many workers `-j` allows, and how many directories may stay open for their children.
-fn plan(requested: u64) -> (u64, i64) {
-    let limit = sys::nofile_limit();
-    let avail = if limit > 4 { limit - 4 } else { 2 };
-    let cpus = || std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
-    let workers = match requested {
-        1 => 1,
-        0 => cpus().min(AUTO_WORKERS),
-        n => n,
-    };
-    let workers = workers.min(MAX_WORKERS).min((avail / 2).max(1));
-    let spare = avail.saturating_sub(workers * 2 + 2).min(1024);
-    (workers, spare as i64)
-}
-
-/// Runs the search over `roots`.
-pub fn run(search: &Search, roots: &[Vec<u8>], threads: u64) -> io::Result<Outcome> {
-    let (workers, pins) = plan(threads);
-    let shared = Shared {
-        search,
-        stop: AtomicBool::new(false),
-        found: AtomicBool::new(false),
-        tickets: AtomicI64::new(i64::try_from(search.opts.max_results).unwrap_or(i64::MAX)),
-        writer: Mutex::new(Writer {
-            captured: vec![],
-            closed: false,
-            error: None,
-        }),
-        pins: AtomicI64::new(pins),
-    };
-    let follow = search.opts.follow;
-    let mut w = Worker::default();
-    let mut diags = vec![];
-    if workers == 1 && !follow {
-        for root in roots {
-            if shared.stopped() {
-                break;
-            }
-            let mut seeds = vec![];
-            shared.start(&mut w, root, true, false, &mut seeds);
-            shared.depth_first(&mut w, seeds, false);
-        }
+/// When git's ignore files apply. `.ignore` and `.fdignore` are not among them.
+pub(crate) fn ignore_policy(opts: &Options) -> GitIgnorePolicy {
+    if opts.no_ignore || !opts.ignore_vcs {
+        GitIgnorePolicy::Never
+    } else if opts.require_git {
+        GitIgnorePolicy::RepoOnly
     } else {
-        let sorted = workers == 1;
-        let mut seeds = vec![];
-        for root in roots {
-            if !shared.stopped() {
-                shared.start(&mut w, root, false, sorted, &mut seeds);
+        GitIgnorePolicy::Always
+    }
+}
+
+pub(crate) fn ignore_options(opts: &Options) -> IgnoreOptions {
+    IgnoreOptions {
+        no_ignore_dot: opts.no_ignore,
+        no_ignore_global: opts.no_ignore,
+        no_ignore_exclude: opts.no_ignore,
+        no_ignore_parent: !opts.ignore_parent,
+        ..IgnoreOptions::default()
+    }
+}
+
+/// `raw_root` relative to `anchor`, without a leading `./` and trailing separators.
+pub(crate) fn ignore_anchor(anchor: &[u8], raw_root: &[u8]) -> Vec<u8> {
+    let mut root = raw_root;
+    while let Some(rest) = root.strip_prefix(b"./") {
+        root = rest;
+        while let Some(rest) = root.strip_prefix(b"/") {
+            root = rest;
+        }
+    }
+    while root.len() > 1 && root.ends_with(b"/") {
+        root = &root[..root.len() - 1];
+    }
+    let rel = if root.starts_with(b"/") {
+        if !anchor.starts_with(b"/") {
+            return Vec::new();
+        }
+        paths::relative(anchor, root)
+    } else {
+        root.to_vec()
+    };
+    if matches!(&rel[..], b"." | b"..") || rel.starts_with(b"../") {
+        Vec::new()
+    } else {
+        rel
+    }
+}
+
+/// Whether a relative result keeps its `./`: `fd` prints it for a root of the command line, with
+/// `-0`, and in the paths it hands to a command.
+pub(crate) fn keeps_cwd_prefix(opts: &Options) -> bool {
+    match opts.strip {
+        When::Auto => opts.roots_given || opts.print0 || !opts.exec.is_empty(),
+        When::Always => false,
+        When::Never => true,
+    }
+}
+
+/// Maps a match in the absolute `subject_len` bytes onto the printed `body`. The two share their
+/// end; a match that starts before it highlights nothing.
+pub(crate) fn span_in_printed(span: Span, subject_len: usize, body: &[u8]) -> Span {
+    let skip = if paths::has_dot_slash(body) { 2 } else { 0 };
+    match subject_len.checked_sub(body.len() - skip) {
+        Some(before) if span.0 >= before => (
+            span.0 - before + skip,
+            (span.1 - before + skip).min(body.len()),
+        ),
+        _ => (0, 0),
+    }
+}
+
+/// Whether a filter reads the metadata of entries. Without one, no entry costs a call.
+pub(crate) fn wants_bulk_meta(mask: u16, opts: &Options) -> bool {
+    let meta = &opts.meta;
+    mask & (WANT_EMPTY | WANT_EXEC | WANT_SPECIAL) != 0
+        || !meta.sizes.is_empty()
+        || meta.timed()
+        || meta.owner.is_some()
+}
+
+/// What an entry still has to satisfy once its kind and name did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct EntryProbe {
+    pub(crate) empty: bool,
+    pub(crate) exec: bool,
+    pub(crate) size: bool,
+    pub(crate) time: bool,
+    pub(crate) owner: bool,
+    /// The special files that its mode may name. 0 when the kind has decided.
+    pub(crate) special: u16,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum EntryGate {
+    Drop,
+    Probe(EntryProbe),
+    Emit,
+}
+
+/// Applies `-t`, `-e` and the need for metadata, as `fd` does. The kinds of `-t` add up, while
+/// `-t x` and `-t e` are conditions on all of them. Alone, `-t x` admits files and `-t e` files and
+/// directories.
+#[inline]
+pub(crate) fn filter_entry(
+    mask: u16,
+    kind: FileKind,
+    leaf: &[u8],
+    opts: &Options,
+    ext: &ExtFilter,
+) -> EntryGate {
+    let mut kinds = mask & !(WANT_EMPTY | WANT_EXEC);
+    let empty = mask & WANT_EMPTY != 0;
+    let exec = mask & WANT_EXEC != 0;
+    if exec {
+        kinds |= WANT_FILE;
+    }
+    if empty && kinds & (WANT_FILE | WANT_DIR) == 0 {
+        kinds |= WANT_FILE | WANT_DIR;
+    }
+    let size = !opts.meta.sizes.is_empty();
+    // `fd` sizes files only, but asks through a link first.
+    let sizable = kind == FileKind::File || (kind == FileKind::Symlink && !opts.follow);
+    if (size && !sizable) || !ext.matches(leaf) {
+        return EntryGate::Drop;
+    }
+    let special = if kind == FileKind::Other {
+        kinds & WANT_SPECIAL
+    } else {
+        0
+    };
+    if kinds != 0 && kinds & kind_bit(kind) == 0 && special == 0 {
+        return EntryGate::Drop;
+    }
+    let probe = EntryProbe {
+        empty,
+        exec,
+        size,
+        time: opts.meta.timed(),
+        owner: opts.meta.owner.is_some(),
+        special,
+    };
+    if probe == EntryProbe::default() {
+        EntryGate::Emit
+    } else {
+        EntryGate::Probe(probe)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ProbeOutcome {
+    Pass,
+    Reject,
+    /// `-t e` could not read the entry.
+    ReadErr,
+}
+
+/// Where a probed entry is: a name in an open directory, or a path.
+#[derive(Clone, Copy)]
+pub(crate) enum Target<'a> {
+    In(&'a DirFd, &'a CStr),
+    Path(&'a [u8]),
+}
+
+impl Target<'_> {
+    fn stat(self, follow: bool) -> Result<heme_walk::Stat, Errno> {
+        match self {
+            Target::In(dir, leaf) => dir.fstatat(leaf, follow),
+            Target::Path(path) => stat_path(path, follow),
+        }
+    }
+
+    fn open_dir(self, follow: bool) -> Result<DirFd, Errno> {
+        match self {
+            Target::In(dir, leaf) => dir.open_dir_at(leaf, follow),
+            Target::Path(path) => DirFd::open_path_bytes(path, follow),
+        }
+    }
+
+    fn can_execute(self) -> bool {
+        match self {
+            Target::In(dir, leaf) => sys::can_execute(dir.as_raw_fd(), leaf),
+            Target::Path(path) => {
+                with_cstr(path, |path| Ok(sys::can_execute(libc::AT_FDCWD, path))) == Ok(true)
             }
         }
-        if sorted {
-            shared.depth_first(&mut w, seeds, true);
-        } else {
-            if !follow && seeds.len() < SOLO_FRONTIER {
-                seeds = shared.solo(&mut w, seeds);
+    }
+
+    fn is_empty(self, kind: FileKind, follow: bool, buf: &mut Vec<u8>) -> Result<bool, Errno> {
+        match kind {
+            FileKind::Dir => {
+                let dir = self.open_dir(follow)?;
+                let first = DirCursor::new().next(&dir, buf, EMPTY_DIR_CHUNK)?;
+                Ok(first.is_none())
             }
-            if !seeds.is_empty() && !shared.stopped() {
-                diags.append(&mut w.diags);
-                let pool = Pool {
-                    pending: AtomicUsize::new(seeds.len()),
-                    queue: Mutex::new(seeds),
-                    ready: Condvar::new(),
-                    idle: AtomicUsize::new(0),
-                };
-                std::thread::scope(|s| {
-                    let helpers: Vec<_> = (1..workers)
-                        .map(|_| {
-                            s.spawn(|| {
-                                let mut w = Worker::default();
-                                pool.work(&shared, &mut w);
-                                w.diags
-                            })
-                        })
-                        .collect();
-                    pool.work(&shared, &mut w);
-                    diags.append(&mut w.diags);
-                    for h in helpers {
-                        diags.append(&mut h.join().expect("a worker panicked"));
-                    }
+            FileKind::File => Ok(self.stat(follow)?.is_empty()),
+            FileKind::Symlink | FileKind::Other => Ok(false),
+        }
+    }
+}
+
+/// Asks the metadata of an entry what `needs` wants to know. `meta` holds what a bulk listing has
+/// already answered.
+pub(crate) fn probe_entry(
+    target: Target<'_>,
+    needs: EntryProbe,
+    kind: FileKind,
+    follow: bool,
+    meta: BulkMeta,
+    opts: &Options,
+    buf: &mut Vec<u8>,
+) -> ProbeOutcome {
+    use ProbeOutcome::{Pass, ReadErr, Reject};
+    if needs.empty {
+        let empty = if meta.present && kind == FileKind::File {
+            Ok(meta.size == 0)
+        } else {
+            target.is_empty(kind, follow, buf)
+        };
+        match empty {
+            Ok(true) => {}
+            Ok(false) => return Reject,
+            Err(_) => return ReadErr,
+        }
+    }
+    // This follows a link, so a broken one is never executable.
+    if needs.exec && !target.can_execute() {
+        return Reject;
+    }
+    if !(needs.size || needs.time || needs.owner || needs.special != 0) {
+        return Pass;
+    }
+    let filter = &opts.meta;
+    // `fd` asks whether the target is a file and then measures the link itself.
+    let link = needs.size && kind == FileKind::Symlink && !follow;
+    let mode = if meta.present && !needs.owner && !link {
+        if !filter.size_ok(meta.size) || !filter.time_ok(meta.mtime_ns) {
+            return Reject;
+        }
+        u32::from(meta.mode)
+    } else {
+        let Ok(st) = target.stat(follow) else {
+            return Reject;
+        };
+        if !filter.stat_ok(&st) {
+            return Reject;
+        }
+        if link
+            && !target
+                .stat(true)
+                .is_ok_and(|st| st.kind() == FileKind::File)
+        {
+            return Reject;
+        }
+        st.mode()
+    };
+    if needs.special == 0 || needs.special & special_bit(mode) != 0 {
+        Pass
+    } else {
+        Reject
+    }
+}
+
+/// The special file that a mode names, as a `WANT_` bit.
+pub(crate) fn special_bit(mode: u32) -> u16 {
+    match mode & 0o170_000 {
+        0o140_000 => WANT_SOCKET,
+        0o010_000 => WANT_PIPE,
+        0o060_000 => WANT_BLOCK,
+        0o020_000 => WANT_CHAR,
+        _ => 0,
+    }
+}
+
+#[inline(always)]
+pub(crate) fn kind_bit(kind: FileKind) -> u16 {
+    match kind {
+        FileKind::File => WANT_FILE,
+        FileKind::Dir => WANT_DIR,
+        FileKind::Symlink => WANT_LINK,
+        FileKind::Other => 0,
+    }
+}
+
+/// The extensions of `-e`, lowercase, with what rejects most names at once. An extension may hold
+/// dots (`tar.gz`), and a name needs something before it.
+#[derive(Default)]
+pub(crate) struct ExtFilter {
+    /// One extension: its last byte and that byte's folding mask are compared first.
+    single: Option<Single>,
+    many: Vec<Box<[u8]>>,
+    /// The length of the shortest matching name, and the last bytes that one can have.
+    many_min_len: usize,
+    many_last: [u64; 4],
+}
+
+struct Single {
+    /// The extension with its dot.
+    dotted: Box<[u8]>,
+    last: u8,
+    last_mask: u8,
+    /// The first four bytes of `dotted` and their masks, when it has four.
+    word: u32,
+    word_mask: u32,
+}
+
+impl ExtFilter {
+    pub(crate) fn new(exts: &[Vec<u8>]) -> ExtFilter {
+        let mut filter = ExtFilter::default();
+        match exts {
+            [] => {}
+            [ext] => {
+                let dotted = [b".", &ext.to_ascii_lowercase()[..]].concat();
+                let last = dotted[dotted.len() - 1];
+                let long = dotted.len() >= 4;
+                filter.single = Some(Single {
+                    last,
+                    last_mask: alpha_mask(last),
+                    word: if long { load_u32(&dotted, 0) } else { 0 },
+                    word_mask: if long { fold_word_mask(&dotted, 0) } else { 0 },
+                    dotted: dotted.into(),
                 });
             }
+            _ => {
+                filter.many_min_len = usize::MAX;
+                for ext in exts {
+                    let ext = ext.to_ascii_lowercase();
+                    filter.many_min_len = filter.many_min_len.min(ext.len() + 2);
+                    let last = ext.last().copied().unwrap_or(b'.');
+                    filter.many_last[usize::from(last >> 6)] |= 1 << (last & 63);
+                    filter.many.push(ext.into());
+                }
+            }
+        }
+        filter
+    }
+
+    #[inline(always)]
+    pub(crate) fn matches(&self, leaf: &[u8]) -> bool {
+        if let Some(single) = &self.single {
+            return single.matches(leaf);
+        }
+        self.many.is_empty() || self.matches_many(leaf)
+    }
+
+    fn matches_many(&self, leaf: &[u8]) -> bool {
+        if leaf.len() < self.many_min_len {
+            return false;
+        }
+        let last = leaf[leaf.len() - 1].to_ascii_lowercase();
+        if self.many_last[usize::from(last >> 6)] >> (last & 63) & 1 == 0 || leaf == b".." {
+            return false;
+        }
+        self.many.iter().any(|ext| {
+            let Some(dot) = leaf.len().checked_sub(ext.len() + 1).filter(|&dot| dot > 0) else {
+                return false;
+            };
+            leaf[dot] == b'.' && eq_folded_lower(&leaf[dot + 1..], ext)
+        })
+    }
+}
+
+impl Single {
+    #[inline(always)]
+    fn matches(&self, leaf: &[u8]) -> bool {
+        let len = self.dotted.len();
+        // The name must have a byte before the dot.
+        if leaf.len() <= len || leaf[leaf.len() - 1] | self.last_mask != self.last {
+            return false;
+        }
+        let tail = &leaf[leaf.len() - len..];
+        if len < 4 {
+            return tail[0] == b'.' && eq_folded_lower(tail, &self.dotted) && leaf != b"..";
+        }
+        load_u32(tail, 0) | self.word_mask == self.word
+            && (len == 4 || eq_folded_lower(&tail[4..len - 1], &self.dotted[4..len - 1]))
+    }
+}
+
+/// An `-E` glob that only looks at one end of a name, or at all of it.
+pub(crate) enum SimpleExcl {
+    Suffix(Edge),
+    Prefix(Edge),
+    Exact(Box<[u8]>),
+    Any,
+}
+
+/// The `-E` globs, compiled when all of them are simple.
+pub(crate) enum ExcludeFilter {
+    None,
+    Simple(Vec<(SimpleExcl, bool)>),
+    /// Matched as written.
+    General,
+}
+
+impl SimpleExcl {
+    /// `None` when `glob` needs the general matcher.
+    fn parse(glob: &Glob) -> Option<SimpleExcl> {
+        let pat = glob.pattern.as_slice();
+        if glob.negated
+            || glob.anchored
+            || glob.case_insensitive
+            || pat.iter().any(|b| b"?[]{}\\/".contains(b))
+        {
+            return None;
+        }
+        let mut lits = pat.split(|&b| b == b'*').filter(|lit| !lit.is_empty());
+        let Some(lit) = lits.next() else {
+            return Some(SimpleExcl::Any);
+        };
+        match (pat[0] == b'*', pat[pat.len() - 1] == b'*') {
+            _ if lits.next().is_some() => None,
+            (true, true) => None,
+            (true, false) => Some(SimpleExcl::Suffix(Edge::suffix(lit, false))),
+            (false, true) => Some(SimpleExcl::Prefix(Edge::prefix(lit, false))),
+            (false, false) => Some(SimpleExcl::Exact(lit.into())),
         }
     }
-    shared.flush(&mut w);
-    diags.append(&mut w.diags);
-    let found = shared.found.load(Ordering::Relaxed);
-    let writer = shared.writer.into_inner().unwrap();
-    match writer.error {
-        Some(e) => Err(e),
-        None => Ok(Outcome {
-            found,
-            closed: writer.closed,
-            captured: writer.captured,
-            diags,
-        }),
+}
+
+impl ExcludeFilter {
+    pub(crate) fn new(globs: &[Glob]) -> ExcludeFilter {
+        let globs = globs.iter().filter(|glob| !glob.pattern.is_empty());
+        let rules: Option<Vec<_>> = globs
+            .map(|glob| SimpleExcl::parse(glob).map(|rule| (rule, glob.dir_only)))
+            .collect();
+        match rules {
+            None => ExcludeFilter::General,
+            Some(rules) if rules.is_empty() => ExcludeFilter::None,
+            Some(rules) => ExcludeFilter::Simple(rules),
+        }
     }
+
+    #[inline(always)]
+    pub(crate) fn is_active(&self) -> bool {
+        !matches!(self, ExcludeFilter::None)
+    }
+
+    #[inline(always)]
+    pub(crate) fn excludes(
+        &self,
+        globs: &[Glob],
+        parent_rel: &[u8],
+        leaf: &[u8],
+        is_dir: bool,
+        scratch: &mut EntryScratch,
+    ) -> bool {
+        match self {
+            ExcludeFilter::None => false,
+            ExcludeFilter::Simple(rules) => rules.iter().any(|(rule, dir_only)| {
+                (is_dir || !dir_only)
+                    && match rule {
+                        SimpleExcl::Suffix(edge) => edge.ends(leaf),
+                        SimpleExcl::Prefix(edge) => edge.starts(leaf),
+                        SimpleExcl::Exact(lit) => leaf == &lit[..],
+                        SimpleExcl::Any => true,
+                    }
+            }),
+            ExcludeFilter::General => {
+                let kind = if is_dir {
+                    EntryKind::Dir
+                } else {
+                    EntryKind::File
+                };
+                scratch.reset();
+                exclude_verdict_entry(globs, parent_rel, leaf, kind, scratch) == Some(true)
+            }
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn depth_le(depth: u64, max_depth: Option<u64>) -> bool {
+    max_depth.is_none_or(|max| depth <= max)
+}
+
+#[inline]
+pub(crate) fn depth_lt(depth: u64, max_depth: Option<u64>) -> bool {
+    max_depth.is_none_or(|max| depth < max)
+}
+
+/// Whether `--one-file-system` stops at the child `name` of `dir`: it is on another device. One
+/// that cannot be read is not stopped here, so that opening it reports the error.
+pub(crate) fn child_crosses_mount(
+    dir: &DirFd,
+    names: &[u8],
+    off: usize,
+    len: usize,
+    follow: bool,
+    parent_dev: u64,
+) -> bool {
+    cstr_in(names, off, len)
+        .and_then(|name| dir.fstatat(name, follow))
+        .is_ok_and(|st| st.dev() != parent_dev)
+}
+
+/// A file or link named as a root, printed when the filters accept it.
+pub(crate) fn consider_file_root(
+    s: &Search<'_>,
+    raw_root: &[u8],
+    kind: FileKind,
+    diags: &mut Vec<Diag>,
+    mut emit: impl FnMut(&[u8], Span, bool),
+) {
+    // An explicit --min-depth above 0 leaves the roots out.
+    if s.opts.min_depth_given && s.opts.min_depth > 0 {
+        return;
+    }
+    let leaf = heme_walk::leaf_of_bytes(raw_root);
+    let gate = s.gate(kind, leaf);
+    if gate == EntryGate::Drop {
+        return;
+    }
+    let body = if s.opts.absolute {
+        paths::absolute(&s.cwd, raw_root)
+    } else if s.keep_cwd_prefix {
+        raw_root.to_vec()
+    } else {
+        paths::strip_dot_slash(raw_root).to_vec()
+    };
+    let span = if s.pat.on_path && !s.pat.is_empty() {
+        let subject = paths::absolute(&s.cwd, raw_root);
+        let span = s.pat.span(&subject);
+        span.map(|span| span_in_printed(span, subject.len(), &body))
+    } else {
+        s.pat.span_in(&body, leaf)
+    };
+    let Some(span) = span else {
+        return;
+    };
+    if let EntryGate::Probe(needs) = gate {
+        let target = Target::Path(raw_root);
+        let none = BulkMeta::none();
+        match probe_entry(target, needs, kind, true, none, s.opts, &mut Vec::new()) {
+            ProbeOutcome::Pass => {}
+            ProbeOutcome::Reject => return,
+            ProbeOutcome::ReadErr => {
+                diags.push(Diag::ReadErr(text(raw_root)));
+                return;
+            }
+        }
+    }
+    emit(&body, span, kind == FileKind::Dir);
+}
+
+/// What `--show-errors` reports, in the order it happened.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Diag {
+    ReadErr(String),
+    DepthCap(String),
+    /// With `-L`, a link to a directory that it is in. It is neither printed nor entered.
+    Loop(String),
+}
+
+impl std::fmt::Display for Diag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Diag::ReadErr(path) => write!(f, "{path} could not be read"),
+            Diag::DepthCap(path) => write!(
+                f,
+                "{path}: maximum search depth ({}) exceeded",
+                heme_walk::MAX_DEPTH
+            ),
+            Diag::Loop(path) => {
+                write!(f, "File system loop found: {path} points to an ancestor")
+            }
+        }
+    }
+}
+
+pub(crate) fn text(path: &[u8]) -> String {
+    String::from_utf8_lossy(path).into_owned()
+}
+
+/// A directory to search, which checking it has already opened.
+pub(crate) struct SearchRoot {
+    pub(crate) path: Vec<u8>,
+    pub(crate) dir: Option<DirFd>,
+}
+
+/// A finished search.
+#[derive(Default)]
+pub(crate) struct Outcome {
+    pub(crate) found: bool,
+    /// The number of records.
+    #[cfg_attr(not(test), expect(dead_code, reason = "checked by the tests"))]
+    pub(crate) count: u64,
+    /// The reader of standard output has gone away.
+    pub(crate) closed: bool,
+    pub(crate) captured: Vec<u8>,
+    pub(crate) diags: Vec<Diag>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "checked by the tests"))]
+    pub(crate) workers: usize,
+    /// Rules of directories that were never given back. 0 unless there is a leak.
+    #[cfg_attr(not(test), expect(dead_code, reason = "checked by the tests"))]
+    pub(crate) dig_live: usize,
 }

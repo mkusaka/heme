@@ -4,19 +4,28 @@
 mod cli;
 mod exec;
 mod filter;
+mod fold;
+mod git;
 mod glob;
-mod ignore;
 mod out;
+mod pair;
+mod par_walk;
 mod paths;
 mod pattern;
-mod regex;
+mod scan;
+mod serial;
 mod sys;
+#[cfg(test)]
+mod tests;
 mod tracked;
 mod walk;
 
 use cli::{Fault, Options, When};
+use heme_walk::{DirFd, FileKind, read_ignore_path_bytes};
 use pattern::{Kind, Pattern};
 use std::io;
+use sys::complain;
+use walk::{Outcome, Search, SearchRoot};
 
 const USAGE: &str = concat!(
     "hfd ",
@@ -46,20 +55,19 @@ impl From<Fault> for Quit {
     }
 }
 
-impl From<regex::Refused> for Quit {
-    fn from(r: regex::Refused) -> Quit {
+impl From<heme_regex::Refused> for Quit {
+    fn from(r: heme_regex::Refused) -> Quit {
         Quit(2, format!("regex: {} (bytes {}..{})", r.why, r.from, r.to))
     }
 }
 
 fn env(key: &str) -> String {
-    std::env::var(key).unwrap_or_default()
+    let value = sys::env_var(key).unwrap_or_default();
+    String::from_utf8(value).unwrap_or_default()
 }
 
 fn wants_color(mode: When) -> bool {
     let force = |k| !matches!(&env(k)[..], "" | "0");
-    // SAFETY: `isatty` only inspects the descriptor.
-    let tty = || unsafe { libc::isatty(1) == 1 };
     match mode {
         When::Always => true,
         When::Never => false,
@@ -67,7 +75,7 @@ fn wants_color(mode: When) -> bool {
             env("NO_COLOR").is_empty()
                 && (force("FORCE_COLOR")
                     || force("CLICOLOR_FORCE")
-                    || env("CLICOLOR") != "0" && env("TERM") != "dumb" && tty())
+                    || env("CLICOLOR") != "0" && env("TERM") != "dumb" && sys::stdout_is_tty())
         }
     }
 }
@@ -77,7 +85,7 @@ fn enter_base(o: &mut Options, dir: &str) -> Result<(), Quit> {
     let base = paths::resolve(dir.as_bytes()).map_err(|e| Quit::io(dir, &e))?;
     let refuse = |why: &str| Quit(1, format!("--base-directory '{dir}': {why}"));
     let st = sys::stat_path(&base, true).map_err(|e| refuse(&sys::message(&e)))?;
-    if sys::kind_of(&st) != sys::Kind::Dir {
+    if st.kind() != FileKind::Dir {
         return Err(refuse("not a directory"));
     }
     sys::open_root(&base).map_err(|e| refuse(&sys::message(&e)))?;
@@ -88,42 +96,56 @@ fn enter_base(o: &mut Options, dir: &str) -> Result<(), Quit> {
     Ok(())
 }
 
-fn resolve_times(o: &mut Options) -> Result<(), Quit> {
-    let now = std::time::SystemTime::now()
+fn wall_clock() -> i64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as i64);
-    let at = |spec: &Option<String>| match spec {
-        None => Ok(None),
-        Some(s) => match filter::cutoff(s, now) {
-            Some(t) => Ok(Some(t)),
-            None => Err(Quit(1, format!("'{s}' is not a valid date or duration"))),
-        },
-    };
-    o.meta.newer = at(&o.newer)?;
-    o.meta.older = at(&o.older)?;
-    Ok(())
+        .map_or(0, |d| d.as_nanos() as i64)
 }
 
-/// Keeps the roots a search can start from and reports the others.
-fn usable_roots(o: &Options) -> Vec<Vec<u8>> {
-    let check = |root: &[u8]| -> Result<(), String> {
-        let st = sys::stat_path(root, true).map_err(|e| sys::message(&e))?;
-        if sys::kind_of(&st) != sys::Kind::Dir {
+/// Turns the values of `--changed-*` into instants. Returns the first one that names none.
+fn resolve_changed(o: &mut Options, now: i64) -> Option<String> {
+    let specs = [(&o.newer, &mut o.meta.newer), (&o.older, &mut o.meta.older)];
+    for (spec, cutoff) in specs {
+        if let Some(spec) = spec {
+            *cutoff = filter::cutoff(spec, now);
+            if cutoff.is_none() {
+                return Some(spec.clone());
+            }
+        }
+    }
+    None
+}
+
+/// Opens the roots that a search can start from and reports the others. Like `fd`, it refuses a
+/// root that is a file.
+fn usable_roots(o: &Options) -> Vec<SearchRoot> {
+    let check = |path: &[u8]| -> Result<Option<DirFd>, String> {
+        // `-d 0` prints nothing, so a root only has to exist.
+        let opened = if o.max_depth == Some(0) {
+            None
+        } else {
+            match sys::open_root(path) {
+                Ok(dir) => return Ok(Some(dir)),
+                Err(error) => Some(error),
+            }
+        };
+        let st = sys::stat_path(path, true).map_err(|e| sys::message(&e))?;
+        if st.kind() != FileKind::Dir {
             return Err("is not a directory".into());
         }
-        if o.max_depth != Some(0) {
-            sys::open_root(root).map_err(|e| sys::message(&e))?;
-        }
-        Ok(())
+        opened.map_or(Ok(None), |error| Err(sys::message(&error)))
     };
-    let ok = |root: &&Vec<u8>| match check(root) {
-        Ok(()) => true,
-        Err(why) => {
-            eprintln!("hfd: {}: {why}", String::from_utf8_lossy(root));
-            false
+    let mut usable = Vec::new();
+    for path in &o.roots {
+        match check(path) {
+            Ok(dir) => usable.push(SearchRoot {
+                path: path.clone(),
+                dir,
+            }),
+            Err(why) => complain!("{}: {why}", String::from_utf8_lossy(path)),
         }
-    };
-    o.roots.iter().filter(ok).cloned().collect()
+    }
+    usable
 }
 
 fn compile(o: &Options) -> Result<Pattern, Quit> {
@@ -141,40 +163,15 @@ fn compile(o: &Options) -> Result<Pattern, Quit> {
             return Err(Quit(1, format!("error parsing glob '{g}': {why}")));
         }
     }
-    let leaf = !o.full_path;
-    let mut pat = Pattern::new(&o.pattern, o.kind, o.fold, leaf)?;
+    let mut pat = Pattern::new(&o.pattern, o.kind, o.fold, o.full_path)?;
     for a in &o.ands {
-        pat.and(a.as_bytes(), o.and_kind, o.fold, leaf)?;
+        pat.and(a.as_bytes(), o.and_kind, o.fold)?;
     }
     Ok(pat)
 }
 
-fn search(args: &[Vec<u8>]) -> Result<u8, Quit> {
-    let mut o = match cli::parse(args) {
-        Err(Fault::Help) => return Ok(print(USAGE)),
-        Err(Fault::Version) => return Ok(print(VERSION)),
-        r => r?,
-    };
-    let mut custom = vec![];
-    for f in &o.ignore_files {
-        match ignore::read_file(libc::AT_FDCWD, f.as_bytes()) {
-            Ok(data) => custom.extend(data),
-            Err(e) => eprintln!("hfd: {f}: {}", sys::message(&e)),
-        }
-    }
-    if let Some(spec) = &o.owner {
-        o.meta.owner = filter::Owner::parse(spec).map_err(|m| Quit(2, m))?;
-    }
-    if let Some(dir) = o.base_dir.take() {
-        enter_base(&mut o, &dir)?;
-    }
-    resolve_times(&mut o)?;
-    if !o.full_path && o.pattern.contains(&b'/') {
-        let why = "the pattern holds a path separator, so it can only match a whole path; add -p/--full-path";
-        return Err(Quit(1, why.into()));
-    }
-    let pat = compile(&o)?;
-    let cwd = paths::cwd().map_err(|e| Quit::io(".", &e));
+/// How results are printed: as arguments of a command, through a template, or as they are.
+fn output_style(o: &Options, pat: &Pattern) -> Result<out::Style, Quit> {
     let runs = !o.exec.is_empty();
     let color = !runs && !o.quiet && wants_color(o.color);
     let linked = match o.hyperlink {
@@ -188,59 +185,72 @@ fn search(args: &[Vec<u8>]) -> Result<u8, Quit> {
         (None, true) => Some(paths::cwd().map_err(|e| Quit::io(".", &e))?),
     };
     let template = o.format.as_ref().filter(|_| !runs);
-    let style = out::Style {
+    Ok(out::Style {
         terminator: if o.print0 || runs { 0 } else { b'\n' },
-        color: color && template.is_none() && !pat.is_any(),
+        color: color && template.is_none() && !pat.is_empty(),
         separator: o.path_separator.clone().map(String::into_bytes),
         dir_slash: !runs && template.is_none(),
         template: template.map(|t| exec::parse_template(t.as_bytes())),
         link_base,
+    })
+}
+
+fn search(args: &[Vec<u8>]) -> Result<u8, Quit> {
+    let mut o = match cli::parse(args) {
+        Err(Fault::Help) => return Ok(print(USAGE)),
+        Err(Fault::Version) => return Ok(print(VERSION)),
+        r => r?,
     };
-    let use_git = !o.no_ignore && o.ignore_vcs;
-    let needs_cwd = o.absolute || o.full_path;
-    let search = walk::Search {
-        opts: &o,
-        pat: &pat,
-        style: &style,
-        capture: runs,
-        cwd: if needs_cwd {
-            cwd?
-        } else {
-            cwd.unwrap_or_default()
-        },
-        rules: ignore::Settings {
-            no_ignore: o.no_ignore,
-            policy: match (use_git, o.require_git) {
-                (false, _) => ignore::GitPolicy::Never,
-                (true, true) => ignore::GitPolicy::InRepository,
-                (true, false) => ignore::GitPolicy::Always,
-            },
-            parents: o.ignore_parent,
-            custom,
-            global: if use_git { ignore::global_path() } else { None },
-        },
+    let mut custom = vec![];
+    for f in &o.ignore_files {
+        match read_ignore_path_bytes(f.as_bytes()) {
+            Ok(data) => custom.extend(data),
+            Err(e) => complain!("{f}: {}", sys::message(&e.into())),
+        }
+    }
+    if let Some(spec) = &o.owner {
+        o.meta.owner = filter::Owner::parse(spec).map_err(|m| Quit(2, m))?;
+    }
+    if let Some(dir) = o.base_dir.take() {
+        enter_base(&mut o, &dir)?;
+    }
+    if let Some(spec) = resolve_changed(&mut o, wall_clock()) {
+        return Err(Quit(1, format!("'{spec}' is not a valid date or duration")));
+    }
+    if !o.full_path && o.pattern.contains(&b'/') {
+        let why = "the pattern holds a path separator, so it can only match a whole path; add -p/--full-path";
+        return Err(Quit(1, why.into()));
+    }
+    let pat = compile(&o)?;
+    let cwd = paths::cwd().map_err(|e| Quit::io(".", &e));
+    let runs = !o.exec.is_empty();
+    let style = output_style(&o, &pat)?;
+    let cwd = if o.absolute || o.full_path {
+        cwd?
+    } else {
+        cwd.unwrap_or_default()
     };
+    let search = Search::new(&o, &pat, &style, cwd, custom);
     let stdout = |e: io::Error| Quit::io("<stdout>", &e);
     let command =
         |blob: &[u8]| exec::run(&o.exec, blob, o.threads, o.base.as_deref(), o.batch_size);
     if o.tracked {
-        let r = tracked::run(&search, &o.roots).map_err(stdout)?;
-        return Ok(match r.searched {
-            false => 1,
-            true if runs => command(&r.captured),
-            true => u8::from(o.quiet && !r.found && !r.closed),
+        return Ok(match tracked::run(&search, &o.roots).map_err(stdout)? {
+            None => 1,
+            Some(r) if runs => command(&r.captured),
+            Some(r) => u8::from(o.quiet && !r.found && !r.closed),
         });
     }
     let roots = usable_roots(&o);
     if roots.is_empty() {
         return Ok(1);
     }
-    let r = walk::run(&search, &roots, o.threads).map_err(stdout)?;
+    let r = run_search(&search, roots).map_err(stdout)?;
     if r.closed {
         return Ok(0);
     }
     if o.show_errors {
-        r.diags.iter().for_each(|d| eprintln!("hfd: {d}"));
+        r.diags.iter().for_each(|d| complain!("{d}"));
     }
     if runs {
         return Ok(command(&r.captured));
@@ -248,11 +258,22 @@ fn search(args: &[Vec<u8>]) -> Result<u8, Quit> {
     Ok(u8::from(o.quiet && !r.found))
 }
 
+/// One thread without `-L` walks depth first on open directories. Everything else takes the
+/// engine that queues directories.
+fn run_search(search: &Search<'_>, roots: Vec<SearchRoot>) -> io::Result<Outcome> {
+    let plan = par_walk::resolve_plan(search.opts.threads);
+    if plan.workers == 1 && !search.opts.follow {
+        serial::run(search, roots)
+    } else {
+        par_walk::run(search, roots, plan)
+    }
+}
+
 fn print(text: &str) -> u8 {
     match sys::write_stdout(text.as_bytes()) {
         Ok(_) => 0,
         Err(e) => {
-            eprintln!("hfd: <stdout>: {}", sys::message(&e));
+            complain!("<stdout>: {}", sys::message(&e));
             2
         }
     }
@@ -262,7 +283,7 @@ fn run(args: &[Vec<u8>]) -> u8 {
     // SAFETY: ignoring a signal installs no handler. Writes then fail with EPIPE instead.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
     search(args).unwrap_or_else(|Quit(code, text)| {
-        eprintln!("hfd: {text}");
+        complain!("{text}");
         code
     })
 }
@@ -285,18 +306,4 @@ pub unsafe extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_cha
         })
         .collect();
     libc::c_int::from(run(&args))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn exit_codes_separate_bad_usage_from_empty_results() {
-        let run = |args: &[&str]| {
-            let args: Vec<_> = args.iter().map(|a| a.as_bytes().to_vec()).collect();
-            super::run(&args)
-        };
-        assert_eq!(run(&["--bogus"]), 2);
-        assert_eq!(run(&["-q", "no such file here"]), 1);
-        assert_eq!(run(&["no such file here"]), 0);
-    }
 }

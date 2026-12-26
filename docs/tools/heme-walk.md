@@ -38,8 +38,10 @@ a `DirMeta`, says which git and ignore files are there. Pass the same buffers ag
 directory. With `cfg.want_meta`, macOS fills `item.meta` while listing; check `meta.present`, and
 call `dir.fstatat` when it is false.
 
-`DirCursor` streams the raw records instead, and `bulk_try_first_chunk`, `bulk_read_dir_chunk` and
-`bulk_decode_rec` do the same for `getattrlistbulk`.
+`DirCursor` streams the raw records instead. A clone of it reads the same chunk again, `rewind_chunk`
+goes back to the start of the chunk, and `is_last_chunk` tells on macOS that no other one follows.
+`DirMeta::record` notes the ignore files among the names. In the same way, `bulk_try_first_chunk`,
+`bulk_read_dir_chunk` and `bulk_decode_rec` read `getattrlistbulk`.
 
 ### Ignore rules in a tool's own loop
 
@@ -55,6 +57,9 @@ A serial walk calls `dig.checkpoint()` before it extends the rules and `dig.roll
 the directory is done. A parallel walk stores a `DirIgnore` in a `DigBank` and puts the id in the
 job, so that all children share one copy: `publish_dig` with the number of jobs, then `resolve_dig`
 once in each job.
+
+`resolve_global_ignore_vars` finds the global gitignore with the variables of a function instead of the
+environment of the process.
 
 `ToolIgnore` selects `.rgignore` (`hgrep`, `hloc`) or `.fdignore` (`hfd`).
 
@@ -110,7 +115,7 @@ list as excludes, `allowed` and `allowed_entry` as includes. `glob_at_bytes` and
 | `walk/paths.blood` | `walk/paths.rs` | same | Includes the sort by eight-byte prefixes. |
 | `raw_walk.blood` | `raw_walk.rs` | same, except below | |
 | `raw_walk.blood`: `list_dir_linux_chunk` | `Lister::add_chunk` | same | One decoder for both systems. The record layout is a constant, so there is no dispatch to skip. |
-| `raw_walk.blood`: `resolve_raw_dir` | `std::fs::canonicalize` | replaced | Blood resolves only the part of a path that is UTF-8. |
+| `std.sys.Fs.resolve` | `resolve_path` in `walk/paths.rs` | same | It keeps the case of the names as they were written. `realpath(3)` changes it on macOS, and then a rule of a parent directory can miss the root. |
 | `par_walk.blood` | `par_walk.rs` | same | `DigBank` holds Blood's `SlotMap`, and `StealShared` its `Channel`, as a `Mutex` and a `Condvar`. |
 | `darwin_bulk.blood` | `darwin_bulk.rs` | same | |
 | `glob.blood` | `glob.rs` | same | |

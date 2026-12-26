@@ -13,16 +13,15 @@ use crate::os::{
     dirent_at, load_u64,
 };
 use crate::walk::paths::{
-    collect_ancestors_bytes, join_path_bytes, normalize_raw_path, sort_raw_items,
+    collect_ancestors_bytes, join_path_bytes, normalize_raw_path, resolve_path, sort_raw_items,
 };
 use crate::walk::{
     CaseMode, DirMeta, EntryKind, GitIgnorePolicy, IgnoreOptions, MAX_IGNORE_FILE_BYTES,
     PendingRawDir, RawDirItem, ReadFileRes, RootAction, RootIgnoreJob, SavedRules, ToolIgnore,
     WalkCfg, WalkCore, classify_root_stat, gitfile_dir, gitfile_exclude_path, plan_root_ignores,
 };
-use std::ffi::{CStr, OsStr};
+use std::ffi::CStr;
 use std::os::fd::AsRawFd;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
 pub(crate) const RAW_DIRENT_CHUNK: usize = 131_072;
 /// The buffer of one bulk read of macOS.
@@ -504,18 +503,32 @@ pub fn git_exclude_path(dir: &[u8], kind: FileKind) -> Option<Vec<u8>> {
 }
 
 /// `dir` as an absolute path without links, or its best approximation when it does not resolve.
+/// Like Blood, it resolves the path only up to the first name that is not UTF-8.
 fn resolve_raw_dir(dir: &[u8]) -> Vec<u8> {
-    let resolve = |path: &[u8]| {
-        std::fs::canonicalize(OsStr::from_bytes(path))
-            .ok()
-            .map(|path| path.into_os_string().into_vec())
-    };
-    if let Some(resolved) = resolve(dir) {
-        return resolved;
+    let mut resolvable = 0;
+    let mut at = 0;
+    for name in dir.split(|&b| b == b'/') {
+        if std::str::from_utf8(name).is_err() {
+            break;
+        }
+        at += name.len();
+        if !name.is_empty() {
+            resolvable = at;
+        }
+        at += 1;
     }
-    match resolve(b".") {
-        Some(cwd) if !dir.starts_with(b"/") => normalize_raw_path(&join_path_bytes(&cwd, dir)),
-        _ => normalize_raw_path(dir),
+    if resolvable > 0
+        && let Ok(resolved) = resolve_path(&dir[..resolvable])
+    {
+        // What follows starts with a separator, or is nothing.
+        return normalize_raw_path(&[&resolved, &dir[resolvable..]].concat());
+    }
+    if dir.starts_with(b"/") {
+        return normalize_raw_path(dir);
+    }
+    match resolve_path(b".") {
+        Ok(cwd) => normalize_raw_path(&join_path_bytes(&cwd, dir)),
+        Err(_) => normalize_raw_path(dir),
     }
 }
 

@@ -139,6 +139,26 @@
       "text": ""
     }
   },
+  "case-withdrawn-leaves-the-other": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "FOO.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "case-withdrawn-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "FOO.rs\nfoo.txt\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
   "cluster-after-help-is-checked": {
     "exit": 2,
     "signal": null,
@@ -1244,6 +1264,26 @@
     "signal": null,
     "stdout": {
       "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "kind-withdrawn-for-and": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a*.rs\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "kind-withdrawn-leaves-the-other": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "FOO.rs\na*.rs\n"
     },
     "stderr": {
       "text": ""
@@ -2429,6 +2469,16 @@
       "text": ""
     }
   },
+  "regex-accepted-below-state-limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abbbbbbbb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
   "regex-refused-00": {
     "exit": 2,
     "signal": null,
@@ -2797,6 +2847,36 @@
     },
     "stderr": {
       "text": "hfd: regex: a group needs `)` (bytes 1..2)\n"
+    }
+  },
+  "regex-refused-state-limit": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: the pattern asks for more compile work than the ConstBounded budget allows; pass CompileOptions { budget: .Runtime } for PikeVM fallback (bytes 0..14)\n"
+    }
+  },
+  "regex-refused-state-limit-folded": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: the pattern asks for more compile work than the ConstBounded budget allows; pass CompileOptions { budget: .Runtime } for PikeVM fallback (bytes 0..14)\n"
+    }
+  },
+  "regex-refused-state-limit-unicode": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hfd: regex: the pattern asks for more compile work than the ConstBounded budget allows; pass CompileOptions { budget: .Runtime } for PikeVM fallback (bytes 0..11)\n"
     }
   },
   "regex-span-0": {

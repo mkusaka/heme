@@ -1,12 +1,13 @@
 //! The metadata filters: `-S`, `--changed-*` and `-o`.
-use crate::sys;
+use crate::sys::zone_offset;
+use heme_walk::Stat;
 use std::process::{Command, Stdio};
 
 /// One `-S` constraint, inclusive on both sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SizeRange {
-    min: u64,
-    max: u64,
+    pub(crate) min: u64,
+    pub(crate) max: u64,
 }
 
 impl SizeRange {
@@ -79,21 +80,10 @@ fn days_in_month(y: i64, m: i64) -> i64 {
     }
 }
 
-/// Seconds east of UTC in the local zone at `utc` seconds.
-fn local_offset(utc: i64) -> i64 {
-    let bound = i64::MAX / NS;
-    let t = utc.clamp(-bound, bound) as libc::time_t;
-    // SAFETY: an all-zero `tm` is a valid value to be overwritten.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers refer to live locals, and `localtime_r` keeps neither.
-    let ok = unsafe { !libc::localtime_r(&t, &mut tm).is_null() };
-    if ok { tm.tm_gmtoff } else { 0 }
-}
-
 /// The offset in force at a local civil time. Around a transition `later` picks the second
 /// reading of a repeated hour; a skipped hour takes the offset from before the jump.
 fn civil_offset(local: i64, later: bool) -> i64 {
-    let (before, after) = (local_offset(local - DAY), local_offset(local + DAY));
+    let (before, after) = (zone_offset(local - DAY), zone_offset(local + DAY));
     let order = if later {
         [after, before]
     } else {
@@ -101,7 +91,7 @@ fn civil_offset(local: i64, later: bool) -> i64 {
     };
     order
         .into_iter()
-        .find(|o| local_offset(local - o) == *o)
+        .find(|o| zone_offset(local - o) == *o)
         .unwrap_or(before)
 }
 
@@ -119,7 +109,7 @@ fn looks_like_date(s: &[u8]) -> bool {
 }
 
 /// A date or time, local unless it names a zone.
-fn parse_date(s: &[u8]) -> Option<i64> {
+pub(crate) fn parse_date(s: &[u8]) -> Option<i64> {
     let num = |at: usize, n: usize| -> Option<i64> {
         let d = s.get(at..at + n)?;
         let all = !d.is_empty() && d.iter().all(u8::is_ascii_digit);
@@ -182,17 +172,17 @@ fn parse_date(s: &[u8]) -> Option<i64> {
 
 /// A duration with its calendar parts kept apart, so `1mo` moves one calendar month.
 #[derive(Default)]
-struct Span {
-    months: i64,
-    days: i64,
-    nanos: i64,
+pub(crate) struct Span {
+    pub(crate) years: i64,
+    pub(crate) months: i64,
+    pub(crate) days: i64,
+    pub(crate) nanos: i64,
 }
 
-fn parse_span(s: &[u8]) -> Option<Span> {
+pub(crate) fn parse_span(s: &[u8]) -> Option<Span> {
     let (mut span, mut at, mut terms, mut fraction_seen) = (Span::default(), 0, 0, false);
     let run = |at: usize, f: fn(&u8) -> bool| s[at..].iter().take_while(|b| f(b)).count();
     let number = |d: &[u8]| std::str::from_utf8(d).ok()?.parse::<i64>().ok();
-    let mut years = 0i64;
     loop {
         at += run(at, |b| *b == b' ');
         if at == s.len() {
@@ -229,7 +219,7 @@ fn parse_span(s: &[u8]) -> Option<Span> {
             b"d" | b"day" | b"days" => (&mut span.days, 1),
             b"w" | b"wk" | b"wks" | b"week" | b"weeks" => (&mut span.days, 7),
             b"mo" | b"mos" | b"month" | b"months" => (&mut span.months, 1),
-            b"y" | b"yr" | b"yrs" | b"year" | b"years" => (&mut years, 1),
+            b"y" | b"yr" | b"yrs" | b"year" | b"years" => (&mut span.years, 1),
             _ => return None,
         };
         let mut add = value.checked_mul(scale)?;
@@ -243,19 +233,19 @@ fn parse_span(s: &[u8]) -> Option<Span> {
         }
         *slot = slot.checked_add(add)?;
     }
-    span.months = years.checked_mul(12)?.checked_add(span.months)?;
     (terms > 0).then_some(span)
 }
 
 /// `now` moved back by `span`: calendar units on the local calendar, the rest exactly.
-fn before_now(span: &Span, now: i64) -> Option<i64> {
-    if span.months == 0 && span.days == 0 {
+pub(crate) fn before_now(span: &Span, now: i64) -> Option<i64> {
+    let months = span.years.checked_mul(12)?.checked_add(span.months)?;
+    if months == 0 && span.days == 0 {
         return Some(now.saturating_sub(span.nanos));
     }
     let (utc, nano) = (now.div_euclid(NS), now.rem_euclid(NS));
-    let local = utc + local_offset(utc);
+    let local = utc + zone_offset(utc);
     let (y, m, d) = year_month_day(local.div_euclid(DAY));
-    let total = (y * 12 + m - 1).checked_sub(span.months)?;
+    let total = (y * 12 + m - 1).checked_sub(months)?;
     let (y, m) = (total.div_euclid(12), total.rem_euclid(12) + 1);
     let named = |y: i64| (-9999..=9999).contains(&y);
     if !named(y) {
@@ -275,7 +265,7 @@ fn before_now(span: &Span, now: i64) -> Option<i64> {
 }
 
 /// The instant a `--changed-*` value names, in nanoseconds since the epoch.
-pub fn cutoff(text: &str, now: i64) -> Option<i64> {
+pub(crate) fn cutoff(text: &str, now: i64) -> Option<i64> {
     let s = text.trim_ascii().as_bytes();
     if let [b'@', rest @ ..] = s {
         let rest = rest.strip_prefix(b"+").unwrap_or(rest);
@@ -313,33 +303,46 @@ pub struct Owner {
     group: Option<Check>,
 }
 
-struct Side {
+pub(crate) struct Side {
     table: &'static str,
     word: &'static str,
     record: &'static str,
     attr: &'static str,
 }
 
-const USER: Side = Side {
+pub(crate) const USER: Side = Side {
     table: "/etc/passwd",
     word: "user",
     record: "/Users",
     attr: "UniqueID",
 };
-const GROUP: Side = Side {
+pub(crate) const GROUP: Side = Side {
     table: "/etc/group",
     word: "group",
     record: "/Groups",
     attr: "PrimaryGroupID",
 };
 
+/// Whether `name` can only name one record below `/Users` or `/Groups`.
+pub(crate) fn is_record_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.bytes().any(|b| b == b'/' || b.is_ascii_control())
+}
+
+/// The number that `dscl -read` printed for the attribute `attr`.
+pub(crate) fn parse_directory_id(answer: &str, attr: &str) -> Option<u32> {
+    answer.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key.trim() == attr).then(|| value.trim().parse().ok())?
+    })
+}
+
 /// Asks Directory Services for an account the flat files do not list.
 fn directory_id(name: &str, side: &Side) -> Option<u32> {
-    let plain = !matches!(name, "" | "." | "..")
-        && !name.bytes().any(|b| b == b'/' || b.is_ascii_control());
-    if !cfg!(target_os = "macos") || !plain {
+    if !cfg!(target_os = "macos") || !is_record_name(name) {
         return None;
     }
+    #[cfg(test)]
+    crate::tests::host::check_process_allowed();
     let out = Command::new("/usr/bin/dscl")
         .args([".", "-read", &format!("{}/{name}", side.record), side.attr])
         .current_dir("/")
@@ -348,13 +351,10 @@ fn directory_id(name: &str, side: &Side) -> Option<u32> {
         .output()
         .ok()
         .filter(|o| o.status.success())?;
-    String::from_utf8(out.stdout).ok()?.lines().find_map(|l| {
-        let (key, value) = l.split_once(':')?;
-        (key.trim() == side.attr).then(|| value.trim().parse().ok())?
-    })
+    parse_directory_id(std::str::from_utf8(&out.stdout).ok()?, side.attr)
 }
 
-fn id_of(name: &str, side: &Side) -> Option<u32> {
+pub(crate) fn id_of(name: &str, side: &Side) -> Option<u32> {
     let table = std::fs::read_to_string(side.table).unwrap_or_default();
     table
         .lines()
@@ -403,9 +403,9 @@ impl Owner {
         Ok((user.is_some() || group.is_some()).then_some(Owner { user, group }))
     }
 
-    pub fn accepts(self, st: &libc::stat) -> bool {
-        self.user.is_none_or(|c| c.accepts(st.st_uid))
-            && self.group.is_none_or(|c| c.accepts(st.st_gid))
+    pub fn accepts(self, st: &Stat) -> bool {
+        self.user.is_none_or(|c| c.accepts(st.uid()))
+            && self.group.is_none_or(|c| c.accepts(st.gid()))
     }
 }
 
@@ -431,9 +431,9 @@ impl MetaFilter {
         self.newer.is_none_or(|c| mtime > c) && self.older.is_none_or(|c| mtime < c)
     }
 
-    pub fn stat_ok(&self, st: &libc::stat) -> bool {
-        self.size_ok(sys::size_of(st))
-            && self.time_ok(sys::mtime_of(st))
+    pub fn stat_ok(&self, st: &Stat) -> bool {
+        self.size_ok(st.len())
+            && self.time_ok(st.mtime_ns())
             && self.owner.is_none_or(|o| o.accepts(st))
     }
 }
