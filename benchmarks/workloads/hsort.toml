@@ -1,0 +1,35 @@
+setup = """
+python3 -I -c "
+import random
+r = random.Random(1)
+with open('log.txt', 'w') as f:
+    for _ in range(400000):
+        f.write(f'2026-12-{r.randrange(1, 29):02} {r.randrange(24):02}:{r.randrange(60):02}:{r.randrange(60):02} host{r.randrange(50)} svc[{r.randrange(9999)}]: request {r.getrandbits(48):x} took {r.randrange(9999)}ms\\\\n')
+with open('nums.txt', 'w') as f:
+    for _ in range(2000000):
+        f.write(f'{r.randrange(-50000000, 50000000)}\\\\n')
+with open('rows.csv', 'w') as f:
+    for i in range(800000):
+        f.write(f'{i},name{r.randrange(100000)},{r.random() * 1000:.3f},{r.choice([\\"red\\", \\"green\\", \\"blue\\"])}\\\\n')
+"
+"""
+
+[[workload]]
+name = "log-lines"
+args = ["log.txt"]
+original = ["env", "LC_ALL=C", "sort", "log.txt"]
+
+[[workload]]
+name = "numeric-one-thread"
+args = ["--parallel=1", "-n", "nums.txt"]
+original = ["env", "LC_ALL=C", "sort", "-n", "nums.txt"]
+
+[[workload]]
+name = "two-csv-keys"
+args = ["-t,", "-k4,4", "-k3,3n", "rows.csv"]
+original = ["env", "LC_ALL=C", "sort", "-t,", "-k4,4", "-k3,3n", "rows.csv"]
+
+[[workload]]
+name = "spill-with-8m-buffer"
+args = ["-S", "8M", "log.txt"]
+original = ["env", "LC_ALL=C", "sort", "-S", "8M", "log.txt"]

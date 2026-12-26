@@ -1,0 +1,26 @@
+[package]
+name = "heme-sort"
+description = "Rust port of Blood's bsort"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hsort"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+memchr = "2.8"
+memmap2 = "0.9"
+num-bigint = "0.4"
+rayon = "1.11"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+tempfile = "3"
+
+[lints]
+workspace = true

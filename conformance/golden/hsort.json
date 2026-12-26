@@ -1,0 +1,3352 @@
+{
+  "already-reversed": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009\n0010\n0011\n0012\n0013\n0014\n0015\n0016\n0017\n0018\n0019\n0020\n0021\n0022\n0023\n0024\n0025\n0026\n0027\n0028\n0029\n0030\n0031\n0032\n0033\n0034\n0035\n0036\n0037\n0038\n0039\n0040\n0041\n0042\n0043\n0044\n0045\n0046\n0047\n0048\n0049\n0050\n0051\n0052\n0053\n0054\n0055\n0056\n0057\n0058\n0059\n0060\n0061\n0062\n0063\n0064\n0065\n0066\n0067\n0068\n0069\n0070\n0071\n0072\n0073\n0074\n0075\n0076\n0077\n0078\n0079\n0080\n0081\n0082\n0083\n0084\n0085\n0086\n0087\n0088\n0089\n0090\n0091\n0092\n0093\n0094\n0095\n0096\n0097\n0098\n0099\n0100\n0101\n0102\n0103\n0104\n0105\n0106\n0107\n0108\n0109\n0110\n0111\n0112\n0113\n0114\n0115\n0116\n0117\n0118\n0119\n0120\n0121\n0122\n0123\n0124\n0125\n0126\n0127\n0128\n0129\n0130\n0131\n0132\n0133\n0134\n0135\n0136\n0137\n0138\n0139\n0140\n0141\n0142\n0143\n0144\n0145\n0146\n0147\n0148\n0149\n0150\n0151\n0152\n0153\n0154\n0155\n0156\n0157\n0158\n0159\n0160\n0161\n0162\n0163\n0164\n0165\n0166\n0167\n0168\n0169\n0170\n0171\n0172\n0173\n0174\n0175\n0176\n0177\n0178\n0179\n0180\n0181\n0182\n0183\n0184\n0185\n0186\n0187\n0188\n0189\n0190\n0191\n0192\n0193\n0194\n0195\n0196\n0197\n0198\n0199\n0200\n0201\n0202\n0203\n0204\n0205\n0206\n0207\n0208\n0209\n0210\n0211\n0212\n0213\n0214\n0215\n0216\n0217\n0218\n0219\n0220\n0221\n0222\n0223\n0224\n0225\n0226\n0227\n0228\n0229\n0230\n0231\n0232\n0233\n0234\n0235\n0236\n0237\n0238\n0239\n0240\n0241\n0242\n0243\n0244\n0245\n0246\n0247\n0248\n0249\n0250\n0251\n0252\n0253\n0254\n0255\n0256\n0257\n0258\n0259\n0260\n0261\n0262\n0263\n0264\n0265\n0266\n0267\n0268\n0269\n0270\n0271\n0272\n0273\n0274\n0275\n0276\n0277\n0278\n0279\n0280\n0281\n0282\n0283\n0284\n0285\n0286\n0287\n0288\n0289\n0290\n0291\n0292\n0293\n0294\n0295\n0296\n0297\n0298\n0299\n0300\n0301\n0302\n0303\n0304\n0305\n0306\n0307\n0308\n0309\n0310\n0311\n0312\n0313\n0314\n0315\n0316\n0317\n0318\n0319\n0320\n0321\n0322\n0323\n0324\n0325\n0326\n0327\n0328\n0329\n0330\n0331\n0332\n0333\n0334\n0335\n0336\n0337\n0338\n0339\n0340\n0341\n0342\n0343\n0344\n0345\n0346\n0347\n0348\n0349\n0350\n0351\n0352\n0353\n0354\n0355\n0356\n0357\n0358\n0359\n0360\n0361\n0362\n0363\n0364\n0365\n0366\n0367\n0368\n0369\n0370\n0371\n0372\n0373\n0374\n0375\n0376\n0377\n0378\n0379\n0380\n0381\n0382\n0383\n0384\n0385\n0386\n0387\n0388\n0389\n0390\n0391\n0392\n0393\n0394\n0395\n0396\n0397\n0398\n0399\n0400\n0401\n0402\n0403\n0404\n0405\n0406\n0407\n0408\n0409\n0410\n0411\n0412\n0413\n0414\n0415\n0416\n0417\n0418\n0419\n0420\n0421\n0422\n0423\n0424\n0425\n0426\n0427\n0428\n0429\n0430\n0431\n0432\n0433\n0434\n0435\n0436\n0437\n0438\n0439\n0440\n0441\n0442\n0443\n0444\n0445\n0446\n0447\n0448\n0449\n0450\n0451\n0452\n0453\n0454\n0455\n0456\n0457\n0458\n0459\n0460\n0461\n0462\n0463\n0464\n0465\n0466\n0467\n0468\n0469\n0470\n0471\n0472\n0473\n0474\n0475\n0476\n0477\n0478\n0479\n0480\n0481\n0482\n0483\n0484\n0485\n0486\n0487\n0488\n0489\n0490\n0491\n0492\n0493\n0494\n0495\n0496\n0497\n0498\n0499\n0500\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "already-sorted": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0000\n0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009\n0010\n0011\n0012\n0013\n0014\n0015\n0016\n0017\n0018\n0019\n0020\n0021\n0022\n0023\n0024\n0025\n0026\n0027\n0028\n0029\n0030\n0031\n0032\n0033\n0034\n0035\n0036\n0037\n0038\n0039\n0040\n0041\n0042\n0043\n0044\n0045\n0046\n0047\n0048\n0049\n0050\n0051\n0052\n0053\n0054\n0055\n0056\n0057\n0058\n0059\n0060\n0061\n0062\n0063\n0064\n0065\n0066\n0067\n0068\n0069\n0070\n0071\n0072\n0073\n0074\n0075\n0076\n0077\n0078\n0079\n0080\n0081\n0082\n0083\n0084\n0085\n0086\n0087\n0088\n0089\n0090\n0091\n0092\n0093\n0094\n0095\n0096\n0097\n0098\n0099\n0100\n0101\n0102\n0103\n0104\n0105\n0106\n0107\n0108\n0109\n0110\n0111\n0112\n0113\n0114\n0115\n0116\n0117\n0118\n0119\n0120\n0121\n0122\n0123\n0124\n0125\n0126\n0127\n0128\n0129\n0130\n0131\n0132\n0133\n0134\n0135\n0136\n0137\n0138\n0139\n0140\n0141\n0142\n0143\n0144\n0145\n0146\n0147\n0148\n0149\n0150\n0151\n0152\n0153\n0154\n0155\n0156\n0157\n0158\n0159\n0160\n0161\n0162\n0163\n0164\n0165\n0166\n0167\n0168\n0169\n0170\n0171\n0172\n0173\n0174\n0175\n0176\n0177\n0178\n0179\n0180\n0181\n0182\n0183\n0184\n0185\n0186\n0187\n0188\n0189\n0190\n0191\n0192\n0193\n0194\n0195\n0196\n0197\n0198\n0199\n0200\n0201\n0202\n0203\n0204\n0205\n0206\n0207\n0208\n0209\n0210\n0211\n0212\n0213\n0214\n0215\n0216\n0217\n0218\n0219\n0220\n0221\n0222\n0223\n0224\n0225\n0226\n0227\n0228\n0229\n0230\n0231\n0232\n0233\n0234\n0235\n0236\n0237\n0238\n0239\n0240\n0241\n0242\n0243\n0244\n0245\n0246\n0247\n0248\n0249\n0250\n0251\n0252\n0253\n0254\n0255\n0256\n0257\n0258\n0259\n0260\n0261\n0262\n0263\n0264\n0265\n0266\n0267\n0268\n0269\n0270\n0271\n0272\n0273\n0274\n0275\n0276\n0277\n0278\n0279\n0280\n0281\n0282\n0283\n0284\n0285\n0286\n0287\n0288\n0289\n0290\n0291\n0292\n0293\n0294\n0295\n0296\n0297\n0298\n0299\n0300\n0301\n0302\n0303\n0304\n0305\n0306\n0307\n0308\n0309\n0310\n0311\n0312\n0313\n0314\n0315\n0316\n0317\n0318\n0319\n0320\n0321\n0322\n0323\n0324\n0325\n0326\n0327\n0328\n0329\n0330\n0331\n0332\n0333\n0334\n0335\n0336\n0337\n0338\n0339\n0340\n0341\n0342\n0343\n0344\n0345\n0346\n0347\n0348\n0349\n0350\n0351\n0352\n0353\n0354\n0355\n0356\n0357\n0358\n0359\n0360\n0361\n0362\n0363\n0364\n0365\n0366\n0367\n0368\n0369\n0370\n0371\n0372\n0373\n0374\n0375\n0376\n0377\n0378\n0379\n0380\n0381\n0382\n0383\n0384\n0385\n0386\n0387\n0388\n0389\n0390\n0391\n0392\n0393\n0394\n0395\n0396\n0397\n0398\n0399\n0400\n0401\n0402\n0403\n0404\n0405\n0406\n0407\n0408\n0409\n0410\n0411\n0412\n0413\n0414\n0415\n0416\n0417\n0418\n0419\n0420\n0421\n0422\n0423\n0424\n0425\n0426\n0427\n0428\n0429\n0430\n0431\n0432\n0433\n0434\n0435\n0436\n0437\n0438\n0439\n0440\n0441\n0442\n0443\n0444\n0445\n0446\n0447\n0448\n0449\n0450\n0451\n0452\n0453\n0454\n0455\n0456\n0457\n0458\n0459\n0460\n0461\n0462\n0463\n0464\n0465\n0466\n0467\n0468\n0469\n0470\n0471\n0472\n0473\n0474\n0475\n0476\n0477\n0478\n0479\n0480\n0481\n0482\n0483\n0484\n0485\n0486\n0487\n0488\n0489\n0490\n0491\n0492\n0493\n0494\n0495\n0496\n0497\n0498\n0499\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ambiguous": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: option '--s' is ambiguous; possibilities: '--sort' '--stable'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "ambiguous-random": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: option '--random' is ambiguous; possibilities: '--random-sort' '--random-source'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "ambiguous-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: option '--reverse' doesn't allow an argument\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "bad-batch-": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid --batch-size argument ''\n"
+    }
+  },
+  "bad-batch-0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid --batch-size argument '0'\nhsort: minimum --batch-size argument is '2'\n"
+    }
+  },
+  "bad-batch-1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid --batch-size argument '1'\nhsort: minimum --batch-size argument is '2'\n"
+    }
+  },
+  "bad-batch-2x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid suffix in --batch-size argument '2x'\n"
+    }
+  },
+  "bad-batch-x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid --batch-size argument 'x'\n"
+    }
+  },
+  "bad-check-word": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid argument 'foo' for '--check'\nValid arguments are:\n  - 'quiet', 'silent'\n  - 'diagnose-first'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "bad-parallel-": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid --parallel argument ''\n"
+    }
+  },
+  "bad-parallel--1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid --parallel argument '-1'\n"
+    }
+  },
+  "bad-parallel-0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: number in parallel must be nonzero\n"
+    }
+  },
+  "bad-parallel-1x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid suffix in --parallel argument '1x'\n"
+    }
+  },
+  "bad-parallel-x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid --parallel argument 'x'\n"
+    }
+  },
+  "bad-size-": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid -S argument ''\n"
+    }
+  },
+  "bad-size-%": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid -S argument '%'\n"
+    }
+  },
+  "bad-size--1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid -S argument '-1'\n"
+    }
+  },
+  "bad-size-1%%": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid suffix in -S argument '1%%'\n"
+    }
+  },
+  "bad-size-16E": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -S argument '16E' too large\n"
+    }
+  },
+  "bad-size-1Kb": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid suffix in -S argument '1Kb'\n"
+    }
+  },
+  "bad-size-1Z": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -S argument '1Z' too large\n"
+    }
+  },
+  "bad-size-1x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid suffix in -S argument '1x'\n"
+    }
+  },
+  "bad-size-99999999999999999999": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -S argument '99999999999999999999' too large\n"
+    }
+  },
+  "bad-size-99999999999999999999b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid suffix in -S argument '99999999999999999999b'\n"
+    }
+  },
+  "bad-size-Q": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -S argument 'Q' too large\n"
+    }
+  },
+  "bad-size-kk": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid suffix in -S argument 'kk'\n"
+    }
+  },
+  "bad-size-x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid -S argument 'x'\n"
+    }
+  },
+  "bad-sort-word": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid argument 'foo' for '--sort'\nValid arguments are:\n  - 'general-numeric'\n  - 'human-numeric'\n  - 'month'\n  - 'numeric'\n  - 'random'\n  - 'version'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "blank-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n\n\na\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bytes-are-unsigned": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "610a800ac3a90aff0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check-bad": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:3: disorder: b\n"
+    }
+  },
+  "check-both": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-cC' are incompatible\n"
+    }
+  },
+  "check-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: read failed\n"
+    }
+  },
+  "check-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check-extra-operand": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: extra operand 'b' not allowed with -c\n"
+    }
+  },
+  "check-extra-raw-operand": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: extra operand 'b\\xff' not allowed with -C\n"
+    }
+  },
+  "check-file": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: f:2: disorder: a\n"
+    }
+  },
+  "check-key": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:3: disorder: c 1\n"
+    }
+  },
+  "check-last-resort": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:2: disorder: a 1\n"
+    }
+  },
+  "check-long": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:2: disorder: a\n"
+    }
+  },
+  "check-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: open failed: nope: No such file or directory\n"
+    }
+  },
+  "check-numeric": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:3: disorder: 8\n"
+    }
+  },
+  "check-ok": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check-output": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-co' are incompatible\n"
+    }
+  },
+  "check-quiet": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check-raw-bytes": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "hex": "68736f72743a202d3a323a206469736f726465723a2061ff0a"
+    }
+  },
+  "check-reverse": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:3: disorder: c\n"
+    }
+  },
+  "check-stable-keys": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check-twice": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:2: disorder: a\n"
+    }
+  },
+  "check-unique": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:2: disorder: a\n"
+    }
+  },
+  "check-word-diagnose": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:2: disorder: a\n"
+    }
+  },
+  "check-word-quiet": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check-word-silent": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "check-zero": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: -:2: disorder: a\u0000"
+    }
+  },
+  "combine-MR": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-MR' are incompatible\n"
+    }
+  },
+  "combine-MV": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-MV' are incompatible\n"
+    }
+  },
+  "combine-RV": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "combine-bn": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "combine-dM": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-dM' are incompatible\n"
+    }
+  },
+  "combine-dV": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "combine-df": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "combine-dn": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-dn' are incompatible\n"
+    }
+  },
+  "combine-fnM": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-fMn' are incompatible\n"
+    }
+  },
+  "combine-gR": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-gR' are incompatible\n"
+    }
+  },
+  "combine-hidden-by-local-key": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "combine-iM": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-iM' are incompatible\n"
+    }
+  },
+  "combine-idn": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-dn' are incompatible\n"
+    }
+  },
+  "combine-in": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-in' are incompatible\n"
+    }
+  },
+  "combine-nM": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-Mn' are incompatible\n"
+    }
+  },
+  "combine-nR": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-nR' are incompatible\n"
+    }
+  },
+  "combine-nV": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-nV' are incompatible\n"
+    }
+  },
+  "combine-ng": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-gn' are incompatible\n"
+    }
+  },
+  "combine-nh": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-hn' are incompatible\n"
+    }
+  },
+  "combine-word": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-Mn' are incompatible\n"
+    }
+  },
+  "cr-is-data": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\r\nb\r\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " apple\n10\n9\nBanana\nCherry\napple\napple\nbanana\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: read failed\n"
+    }
+  },
+  "double-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-check-word": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: ambiguous argument '' for '--check'\nValid arguments are:\n  - 'quiet', 'silent'\n  - 'diagnose-first'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "empty-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: cannot read: : No such file or directory\n"
+    }
+  },
+  "empty-output": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: open failed: : No such file or directory\n"
+    }
+  },
+  "empty-separator": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: empty tab\n"
+    }
+  },
+  "empty-sort-word": {
+    "exit": 1,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: ambiguous argument '' for '--sort'\nValid arguments are:\n  - 'general-numeric'\n  - 'human-numeric'\n  - 'month'\n  - 'numeric'\n  - 'random'\n  - 'version'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "file-and-stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\nc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "flag-with-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: option '--reverse' doesn't allow an argument\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "general": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n- 5\n--5\nabc\n-nan\nNaN\nnan\n-inf\n-123456789012345678901234567890\n-10\n-1\n-.5\n-1e-9\n-0\n0\n0x\n1e-5000\n3.6e-4951\n1e-4950\n0.00001\n0.000011\n0x1p-3\n.5\n0.50\n00.5\n0x.8p1\n1,000\n1.\n1e\n1e+\n\u000b3\n+5\n 7\n9\n10\n0x10\n1E2\n1e3\n99999999999999\n100000000000000\n9007199254740992\n9007199254740993\n18446744073709551616\n18446744073709551617\n123456789012345678901234567890\n123456789012345678901234567891\n1e400\n1e5000\nInfinity\ninf\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "general-hex-rounding": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0x1.0000000000000001p-16446\n0\n0x1p-16445\n0x1.0000000000000001\n0x1.00000000000000018\n0x1.00000000000000011\n0x1ffffffffffffffffp0\n0x1p16384\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "general-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "inf\nInfinity\n1e5000\n1e400\n123456789012345678901234567891\n123456789012345678901234567890\n18446744073709551617\n18446744073709551616\n9007199254740993\n9007199254740992\n100000000000000\n99999999999999\n1e3\n1E2\n0x10\n10\n9\n 7\n+5\n\u000b3\n1e+\n1e\n1.\n1,000\n0x.8p1\n00.5\n0.50\n.5\n0x1p-3\n0.000011\n0.00001\n1e-4950\n3.6e-4951\n1e-5000\n0x\n0\n-0\n-1e-9\n-.5\n-1\n-10\n-123456789012345678901234567890\n-inf\nnan\nNaN\n-nan\nabc\n--5\n- 5\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "general-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abc\n\n--5\n- 5\n-nan\nnan\nNaN\n-inf\n-123456789012345678901234567890\n-10\n-1\n-.5\n-1e-9\n0\n-0\n0x\n1e-5000\n3.6e-4951\n1e-4950\n0.00001\n0.000011\n0x1p-3\n.5\n0.50\n00.5\n1.\n1,000\n0x.8p1\n1e\n1e+\n\u000b3\n+5\n 7\n9\n10\n0x10\n1E2\n1e3\n99999999999999\n100000000000000\n9007199254740992\n9007199254740993\n18446744073709551616\n18446744073709551617\n123456789012345678901234567890\n123456789012345678901234567891\n1e400\ninf\nInfinity\n1e5000\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "general-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "abc\n-nan\nnan\n-inf\n-123456789012345678901234567890\n-10\n-1\n-.5\n-1e-9\n0\n3.6e-4951\n1e-4950\n0.00001\n0.000011\n0x1p-3\n.5\n1.\n\u000b3\n+5\n 7\n9\n10\n0x10\n1E2\n1e3\n99999999999999\n100000000000000\n9007199254740992\n9007199254740993\n18446744073709551616\n123456789012345678901234567890\n1e400\ninf\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsort - sort lines of text files\n\nUsage: hsort [OPTION]... [FILE]...\nWrite sorted concatenation of all FILE(s) to standard output.\n\nWith no FILE, or when FILE is -, read standard input.\n\nOrdering options:\n  -b, --ignore-leading-blanks  ignore leading blanks\n  -d, --dictionary-order       consider only blanks and alphanumeric characters\n  -f, --ignore-case            fold lower case to upper case characters\n  -g, --general-numeric-sort   compare according to general numerical value\n  -h, --human-numeric-sort     compare human readable numbers (e.g., 2K 1G)\n  -i, --ignore-nonprinting     consider only printable characters\n  -M, --month-sort             compare (unknown) < 'JAN' < ... < 'DEC'\n  -n, --numeric-sort           compare according to string numerical value\n  -R, --random-sort            shuffle, but group identical keys together\n      --sort=WORD              sort by WORD: general-numeric, human-numeric,\n                                 month, numeric, random, version\n  -r, --reverse                reverse the result of comparisons\n  -V, --version-sort           natural sort of (version) numbers within text\n\nOther options:\n  -c, --check                  check for sorted input; do not sort\n  -C, --check=quiet            like -c, but do not report the first bad line\n      --check=diagnose-first   like -c, but report the first bad line (default)\n      --check=silent           alias for --check=quiet\n  -k, --key=KEYDEF             sort via a key; KEYDEF gives location and type\n  -m, --merge                  merge already sorted files; do not sort\n  -o, --output=FILE            write result to FILE instead of standard output\n  -s, --stable                 stabilize sort by disabling last-resort comparison\n  -S, --buffer-size=SIZE       use SIZE for main memory buffer\n  -t, --field-separator=SEP    use SEP instead of non-blank to blank transition\n  -T, --temporary-directory=DIR\n                               use DIR for temporaries, not TMPDIR or /tmp\n  -u, --unique                 output only the first of an equal run\n  -z, --zero-terminated        line delimiter is NUL, not newline\n      --parallel=N             set the number of sorts run concurrently to N\n      --batch-size=N           merge at most N inputs at once\n      --help                   display this help and exit\n      --version                output version information and exit\n\nKEYDEF is F[.C][OPTS][,F[.C][OPTS]] for start and stop position, where F is\na field number and C a character position in the field; both are origin 1,\nand the stop position defaults to the line's end.  OPTS is one or more\nsingle-letter ordering options [bdfghiMnrRV], which override global ordering\noptions for that key.  If no key is given, use the entire line as the key.\n\nSIZE may be followed by the following multiplicative suffixes: % 1% of\nmemory, b 1, K 1024 (default), and so on for M, G, T, P, E, Z, Y, R, Q.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-after-bad-option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: unrecognized option '--nope'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "help-prefix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsort - sort lines of text files\n\nUsage: hsort [OPTION]... [FILE]...\nWrite sorted concatenation of all FILE(s) to standard output.\n\nWith no FILE, or when FILE is -, read standard input.\n\nOrdering options:\n  -b, --ignore-leading-blanks  ignore leading blanks\n  -d, --dictionary-order       consider only blanks and alphanumeric characters\n  -f, --ignore-case            fold lower case to upper case characters\n  -g, --general-numeric-sort   compare according to general numerical value\n  -h, --human-numeric-sort     compare human readable numbers (e.g., 2K 1G)\n  -i, --ignore-nonprinting     consider only printable characters\n  -M, --month-sort             compare (unknown) < 'JAN' < ... < 'DEC'\n  -n, --numeric-sort           compare according to string numerical value\n  -R, --random-sort            shuffle, but group identical keys together\n      --sort=WORD              sort by WORD: general-numeric, human-numeric,\n                                 month, numeric, random, version\n  -r, --reverse                reverse the result of comparisons\n  -V, --version-sort           natural sort of (version) numbers within text\n\nOther options:\n  -c, --check                  check for sorted input; do not sort\n  -C, --check=quiet            like -c, but do not report the first bad line\n      --check=diagnose-first   like -c, but report the first bad line (default)\n      --check=silent           alias for --check=quiet\n  -k, --key=KEYDEF             sort via a key; KEYDEF gives location and type\n  -m, --merge                  merge already sorted files; do not sort\n  -o, --output=FILE            write result to FILE instead of standard output\n  -s, --stable                 stabilize sort by disabling last-resort comparison\n  -S, --buffer-size=SIZE       use SIZE for main memory buffer\n  -t, --field-separator=SEP    use SEP instead of non-blank to blank transition\n  -T, --temporary-directory=DIR\n                               use DIR for temporaries, not TMPDIR or /tmp\n  -u, --unique                 output only the first of an equal run\n  -z, --zero-terminated        line delimiter is NUL, not newline\n      --parallel=N             set the number of sorts run concurrently to N\n      --batch-size=N           merge at most N inputs at once\n      --help                   display this help and exit\n      --version                output version information and exit\n\nKEYDEF is F[.C][OPTS][,F[.C][OPTS]] for start and stop position, where F is\na field number and C a character position in the field; both are origin 1,\nand the stop position defaults to the line's end.  OPTS is one or more\nsingle-letter ordering options [bdfghiMnrRV], which override global ordering\noptions for that key.  If no key is given, use the entire line as the key.\n\nSIZE may be followed by the following multiplicative suffixes: % 1% of\nmemory, b 1, K 1024 (default), and so on for M, G, T, P, E, Z, Y, R, Q.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-then-missing-value": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsort <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-wins-over-bad-option": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsort - sort lines of text files\n\nUsage: hsort [OPTION]... [FILE]...\nWrite sorted concatenation of all FILE(s) to standard output.\n\nWith no FILE, or when FILE is -, read standard input.\n\nOrdering options:\n  -b, --ignore-leading-blanks  ignore leading blanks\n  -d, --dictionary-order       consider only blanks and alphanumeric characters\n  -f, --ignore-case            fold lower case to upper case characters\n  -g, --general-numeric-sort   compare according to general numerical value\n  -h, --human-numeric-sort     compare human readable numbers (e.g., 2K 1G)\n  -i, --ignore-nonprinting     consider only printable characters\n  -M, --month-sort             compare (unknown) < 'JAN' < ... < 'DEC'\n  -n, --numeric-sort           compare according to string numerical value\n  -R, --random-sort            shuffle, but group identical keys together\n      --sort=WORD              sort by WORD: general-numeric, human-numeric,\n                                 month, numeric, random, version\n  -r, --reverse                reverse the result of comparisons\n  -V, --version-sort           natural sort of (version) numbers within text\n\nOther options:\n  -c, --check                  check for sorted input; do not sort\n  -C, --check=quiet            like -c, but do not report the first bad line\n      --check=diagnose-first   like -c, but report the first bad line (default)\n      --check=silent           alias for --check=quiet\n  -k, --key=KEYDEF             sort via a key; KEYDEF gives location and type\n  -m, --merge                  merge already sorted files; do not sort\n  -o, --output=FILE            write result to FILE instead of standard output\n  -s, --stable                 stabilize sort by disabling last-resort comparison\n  -S, --buffer-size=SIZE       use SIZE for main memory buffer\n  -t, --field-separator=SEP    use SEP instead of non-blank to blank transition\n  -T, --temporary-directory=DIR\n                               use DIR for temporaries, not TMPDIR or /tmp\n  -u, --unique                 output only the first of an equal run\n  -z, --zero-terminated        line delimiter is NUL, not newline\n      --parallel=N             set the number of sorts run concurrently to N\n      --batch-size=N           merge at most N inputs at once\n      --help                   display this help and exit\n      --version                output version information and exit\n\nKEYDEF is F[.C][OPTS][,F[.C][OPTS]] for start and stop position, where F is\na field number and C a character position in the field; both are origin 1,\nand the stop position defaults to the line's end.  OPTS is one or more\nsingle-letter ordering options [bdfghiMnrRV], which override global ordering\noptions for that key.  If no key is given, use the entire line as the key.\n\nSIZE may be followed by the following multiplicative suffixes: % 1% of\nmemory, b 1, K 1024 (default), and so on for M, G, T, P, E, Z, Y, R, Q.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "human": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-1M\n-1K\n-0G\n0K\nK\n1X\n1m\n5\n1023\n.5K\n1K\n1Ki\n1.5K\n2k\n12345678901234K\n1234567890123456K\n1M\n1G\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "human-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-1M\n-1K\n-0G\n0K\nK\n1X\n5\n1023\n.5K\n1K\n1Ki\n1.5K\n2k\n12345678901234K\n1234567890123456K\n1M\n1m\n1G\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "human-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1Q\n1R\n1Y\n1Z\n1E\n1P\n1T\n1G\n1M\n1234567890123456K\n12345678901234K\n2k\n1.5K\n1Ki\n1K\n.5K\n1023\n5\n1m\n1X\nK\n0K\n-0G\n-1K\n-1M\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "human-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-1M\n-1K\n0K\nK\n-0G\n1m\n1X\n5\n1023\n.5K\n1K\n1Ki\n1.5K\n2k\n12345678901234K\n1234567890123456K\n1M\n1G\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "human-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-1M\n-1K\n0K\n1m\n5\n1023\n.5K\n1K\n1.5K\n2k\n12345678901234K\n1234567890123456K\n1M\n1G\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-1,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 y\na  9 z\na 10 x\nb 3 x\nb\t3 a\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-1,1f": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 y\na  9 z\na 10 x\nb 3 x\nb\t3 a\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-1,1r": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb 3 x\nb\t3 a\na 10 y\na  9 z\na 10 x\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-1.1,1.1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 y\na  9 z\na 10 x\nb 3 x\nb\t3 a\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-1.2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\na 10 x\na 10 y\nc 2\nb 3 x\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-1.3,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b 3 x\na 10 y\nc 2\na  9 z\nb\t3 a\na 10 x\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-1.99": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2,2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 y\na 10 x\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2,2b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 y\na 10 x\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2,2n": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\nc 2\nb 3 x\nb\t3 a\na  9 z\na 10 y\na 10 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2,2nr": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a 10 y\na 10 x\na  9 z\nb 3 x\nb\t3 a\nc 2\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2,9": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2.1,2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 y\na 10 x\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2.2,2.3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a  9 z\n  d 1 q\na 10 y\na 10 x\nc 2\nb 3 x\nb\t3 a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2.2b,2.3b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb\t3 a\n  d 1 q\nb 3 x\na  9 z\na 10 y\na 10 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2b,2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 y\na 10 x\nc 2\nb 3 x\nb\t3 a\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2b,2b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 y\na 10 x\nc 2\nb 3 x\nb\t3 a\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-2n": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\nc 2\nb 3 x\nb\t3 a\na  9 z\na 10 y\na 10 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb\t3 a\n  d 1 q\nb 3 x\na 10 x\na 10 y\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-3,3.1b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb\t3 a\n  d 1 q\nb 3 x\na 10 x\na 10 y\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-9": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-inherits-blanks": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 x\na 10 y\nc 2\nb\t3 a\nb 3 x\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-inherits-globals": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a,10,y\na,9,z\nb,3,x\nb,3,a\nc,2\n,1,\nnosep\n,,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-1,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na  9 z\na 10 x\na 10 y\nb\t3 a\nb 3 x\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-1,1f": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na  9 z\na 10 x\na 10 y\nb\t3 a\nb 3 x\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-1,1r": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb\t3 a\nb 3 x\na  9 z\na 10 x\na 10 y\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-1.1,1.1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na  9 z\na 10 x\na 10 y\nb\t3 a\nb 3 x\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-1.2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\na 10 x\na 10 y\nc 2\nb 3 x\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-1.3,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a  9 z\na 10 x\na 10 y\nb\t3 a\nb 3 x\nc 2\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-1.99": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na  9 z\na 10 x\na 10 y\nb\t3 a\nb 3 x\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na  9 z\na 10 x\na 10 y\nb\t3 a\nb 3 x\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2,2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2,2b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2,2n": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\nc 2\nb\t3 a\nb 3 x\na  9 z\na 10 x\na 10 y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2,2nr": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a 10 x\na 10 y\na  9 z\nb\t3 a\nb 3 x\nc 2\n  d 1 q\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2,9": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2.1,2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\t3 a\na  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2.2,2.3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a  9 z\n  d 1 q\na 10 x\na 10 y\nc 2\nb\t3 a\nb 3 x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2.2b,2.3b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb\t3 a\n  d 1 q\nb 3 x\na  9 z\na 10 x\na 10 y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2b,2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 x\na 10 y\nc 2\nb\t3 a\nb 3 x\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2b,2b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na 10 x\na 10 y\nc 2\nb\t3 a\nb 3 x\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-2n": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\nc 2\nb\t3 a\nb 3 x\na  9 z\na 10 x\na 10 y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb\t3 a\n  d 1 q\na 10 x\nb 3 x\na 10 y\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-3,3.1b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c 2\nb\t3 a\n  d 1 q\na 10 x\nb 3 x\na 10 y\na  9 z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-last-resort-9": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na  9 z\na 10 x\na 10 y\nb\t3 a\nb 3 x\nc 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-local-modifiers-drop-globals": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "nosep\n,,\n,1,\nc,2\nb,3,x\nb,3,a\na,9,z\na,10,y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "key-long": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "nosep\n,,\n,1,\na,10,y\nc,2\nb,3,a\nb,3,x\na,9,z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keydef-": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number at field start: invalid count at start of ''\n"
+    }
+  },
+  "keydef- 1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keydef-+1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keydef--1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number at field start: invalid count at start of '-1'\n"
+    }
+  },
+  "keydef-0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: field number is zero: invalid field specification '0'\n"
+    }
+  },
+  "keydef-1,": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number after ',': invalid count at start of ''\n"
+    }
+  },
+  "keydef-1,0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: field number is zero: invalid field specification '1,0'\n"
+    }
+  },
+  "keydef-1,1x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: stray character in field spec: invalid field specification '1,1x'\n"
+    }
+  },
+  "keydef-1,2,3": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: stray character in field spec: invalid field specification '1,2,3'\n"
+    }
+  },
+  "keydef-1,2.": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number after '.': invalid count at start of ''\n"
+    }
+  },
+  "keydef-1,x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number after ',': invalid count at start of 'x'\n"
+    }
+  },
+  "keydef-1.": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number after '.': invalid count at start of ''\n"
+    }
+  },
+  "keydef-1..2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number after '.': invalid count at start of '.2'\n"
+    }
+  },
+  "keydef-1.0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: character offset is zero: invalid field specification '1.0'\n"
+    }
+  },
+  "keydef-1.18446744073709551616": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keydef-1.x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number after '.': invalid count at start of 'x'\n"
+    }
+  },
+  "keydef-18446744073709551616": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keydef-1dn": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-dn' are incompatible\n"
+    }
+  },
+  "keydef-1n,1g": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-gn' are incompatible\n"
+    }
+  },
+  "keydef-1nM": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: options '-Mn' are incompatible\n"
+    }
+  },
+  "keydef-1x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: stray character in field spec: invalid field specification '1x'\n"
+    }
+  },
+  "keydef-1z": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: stray character in field spec: invalid field specification '1z'\n"
+    }
+  },
+  "keydef-random": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keydef-x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid number at field start: invalid count at start of 'x'\n"
+    }
+  },
+  "keys-reverse-last-resort": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "nosep\nc,2\nb,3,x\nb,3,a\na,9,z\na,10,y\n,1,\n,,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keys-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\na,10,y\nb,3,x\nc,2\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keys-unique-second": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\n,1,\na,9,z\na,10,y\nb,3,x\nc,2\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-separator": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: multi-character tab 'ab'\n"
+    }
+  },
+  "long-shared-prefix": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "shared-prefix-shared-prefix-shared-prefix-\nshared-prefix-shared-prefix-shared-prefix-B\nshared-prefix-shared-prefix-shared-prefix-a\nshared-prefix-shared-prefix-shared-prefix-aa\nshared-prefix-shared-prefix-shared-prefix-ab\nshared-prefix-shared-prefix-shared-prefix-b\nshared-prefix-shared-prefix-shared-prefix-b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "long-shared-prefix-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "shareD-prefix-SHARED-prefix-\nSHARED-prefix-SHARED-prefix-A\nShared-prefix-SHARED-prefix-a\nshared-prefix-SHARED-prefix-b\nshared-prefix-SHARED-prefix-B\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\nc\nc\nd\ne\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge-many-small-batches": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\nb\na\nc\nz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: cannot read: nope: No such file or directory\n"
+    }
+  },
+  "merge-numeric-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "11\n10\n9\n1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge-output-over-input": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "a": {
+        "text": "a\nb\nc\n"
+      }
+    }
+  },
+  "merge-stable-key": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x 1\nx 2\nx 0\ny 0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge-stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge-stdin-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nc\nd\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "merge-unsorted": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\nc\na\nz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "missing-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: cannot read: nope: No such file or directory\n"
+    }
+  },
+  "missing-long-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: option '--key' requires an argument\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "missing-output": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: option requires an argument -- 'o'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "missing-raw-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: cannot read: n\\xffo\\xc3(: No such file or directory\n"
+    }
+  },
+  "missing-second-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: cannot read: nope: No such file or directory\n"
+    }
+  },
+  "missing-short-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: option requires an argument -- 'k'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "month": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\nfoo\nja\nx jan\nJan\n feb\nMARCH\nMar\nApr\nmayday\njun\nJUL\naug\nSep\noct\nNov\ndec\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "month-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "dec\nNov\noct\nSep\naug\nJUL\njun\nmayday\nApr\nMar\nMARCH\n feb\nJan\nx jan\nja\nfoo\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "month-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\n\nja\nx jan\nJan\n feb\nMARCH\nMar\nApr\nmayday\njun\nJUL\naug\nSep\noct\nNov\ndec\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "month-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "foo\nJan\n feb\nMARCH\nApr\nmayday\njun\nJUL\naug\nSep\noct\nNov\ndec\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-final-newline": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-inside-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\u0000a\na\u0000b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "nul-ties": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\na\u0000\na\u0000\u0000\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "numeric": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-123456789012345678901234567890\n-10\n-1\n-.5\n\n+5\n- 5\n--5\n-0\n0\nabc\n0.00001\n0.000011\n.5\n0.50\n00.5\n1,000\n1.\n1e3\n 7\n9\n10\n99999999999999\n100000000000000\n123456789012345678901234567890\n123456789012345678901234567891\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "numeric-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "123456789012345678901234567891\n123456789012345678901234567890\n100000000000000\n99999999999999\n10\n9\n 7\n1e3\n1.\n1,000\n00.5\n0.50\n.5\n0.000011\n0.00001\nabc\n0\n-0\n--5\n- 5\n+5\n\n-.5\n-1\n-10\n-123456789012345678901234567890\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "numeric-reverse-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "123456789012345678901234567891\n123456789012345678901234567890\n100000000000000\n99999999999999\n10\n9\n 7\n1e3\n1.\n1,000\n.5\n0.50\n00.5\n0.000011\n0.00001\n0\n-0\n+5\nabc\n\n--5\n- 5\n-.5\n-1\n-10\n-123456789012345678901234567890\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "numeric-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-123456789012345678901234567890\n-10\n-1\n-.5\n0\n-0\n+5\nabc\n\n--5\n- 5\n0.00001\n0.000011\n.5\n0.50\n00.5\n1e3\n1.\n1,000\n 7\n9\n10\n99999999999999\n100000000000000\n123456789012345678901234567890\n123456789012345678901234567891\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "numeric-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "-123456789012345678901234567890\n-10\n-1\n-.5\n0\n0.00001\n0.000011\n.5\n1e3\n 7\n9\n10\n99999999999999\n100000000000000\n123456789012345678901234567890\n123456789012345678901234567891\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "obsolete-key": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: cannot read: +1: No such file or directory\n"
+    }
+  },
+  "options-after-operands": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\na\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "output": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "a": {
+        "text": "b\na\n"
+      },
+      "out": {
+        "text": "a\nb\n"
+      }
+    }
+  },
+  "output-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": ""
+      }
+    }
+  },
+  "output-is-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: open failed: d: Is a directory\n"
+    }
+  },
+  "output-missing-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: open failed: d/x: No such file or directory\n"
+    }
+  },
+  "output-over-input": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "a": {
+        "text": "a\nb\n"
+      }
+    }
+  },
+  "output-over-second-input": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "a": {
+        "text": "c\n"
+      },
+      "b": {
+        "text": "a\nb\nc\n"
+      }
+    }
+  },
+  "output-same-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "out": {
+        "text": "a\n"
+      }
+    }
+  },
+  "output-two": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: multiple output files specified\n"
+    },
+    "files": {
+      "x": "missing"
+    }
+  },
+  "output-untouched-on-error": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: cannot read: nope: No such file or directory\n"
+    },
+    "files": {
+      "out": {
+        "text": "keep\n"
+      }
+    }
+  },
+  "parallel-1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "parallel-2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "parallel-64": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "parallel-99999999999999999999": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "printable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "61ff7a0a6201610a62610a627f620a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "printable-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "61ff7a0a617a0a6201610a62610a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "random-groups-equal-lines": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "random-with-version-is-random": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-after-help": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 3 is not valid UTF-8 (byte 0: 0xff)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-flag-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 1 is not valid UTF-8 (byte 10: 0xff)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-key": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 2 is not valid UTF-8 (byte 2: 0x28)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-key-inline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 1 is not valid UTF-8 (byte 5: 0x00)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 1 is not valid UTF-8 (byte 2: 0xff)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-long-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 1 is not valid UTF-8 (byte 7: 0x80)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-overlong": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 2 is not valid UTF-8 (byte 1: 0x80)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-separator": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 2 is not valid UTF-8 (byte 1: 0xff)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 1 is not valid UTF-8 (byte 1: 0xff)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-surrogate": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 2 is not valid UTF-8 (byte 1: 0xa0)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-truncated": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 2 is not valid UTF-8 (byte 2: 0x00)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "raw-unknown-after-help": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: argument 3 is not valid UTF-8 (byte 0: 0xff)\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "reserved-compress": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: unrecognized option '--compress-program'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "reserved-debug": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: unrecognized option '--debug'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "reserved-files0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: unrecognized option '--files0-from'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "reserved-source": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: unrecognized option '--random-source'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "reversed-with-ties-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a 1\na 2\nb 1\nb 2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "  d 1 q\na  9 z\na 10 x\na 10 y\nc 2\nb 3 x\nb\t3 a\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-1,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\n,1,\na,10,y\na,9,z\nb,3,x\nb,3,a\nc,2\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-1,2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\n,1,\na,10,y\na,9,z\nb,3,x\nb,3,a\nc,2\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-1.2,2.1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\na,10,y\nc,2\nb,3,x\nb,3,a\na,9,z\n,1,\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "nosep\n,,\n,1,\na,10,y\nc,2\nb,3,a\nb,3,x\na,9,z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-2,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-2,2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\nnosep\n,1,\na,10,y\nc,2\nb,3,x\nb,3,a\na,9,z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-2,2n": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\nnosep\n,1,\nc,2\nb,3,x\nb,3,a\na,9,z\na,10,y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-2.2,2.3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c,2\n,,\nnosep\n,1,\nb,3,a\nb,3,x\na,9,z\na,10,y\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-3,3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "c,2\n,,\n,1,\nnosep\nb,3,a\nb,3,x\na,10,y\na,9,z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-4,4": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-key-9": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-letter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "cabana\nbanana\nxay\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-raw-byte": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "62ff790a61ff7a0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-same-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",,\nnosep\n,1,\na,10,y\nc,2\nb,3,a\nb,3,x\na,9,z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sep-tab": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\ty\na\tz\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size- 4": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-+3": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-007b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-0Z": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-10K": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-15E": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-18446744073709551615b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1G": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1M": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1P": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-1T": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-50%": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-k": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "size-m": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-word-g": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "feb\njan\n1K\n9\n10\n1e1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-word-general-numeric": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "feb\njan\n1K\n9\n10\n1e1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-word-human-numeric": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "feb\njan\n1e1\n9\n10\n1K\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-word-month": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "10\n9\n1K\n1e1\njan\nfeb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-word-num": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "feb\njan\n1K\n1e1\n9\n10\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-word-numeric": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "feb\njan\n1K\n1e1\n9\n10\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "sort-word-version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1K\n1e1\n9\n10\nfeb\njan\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "spill-long-line": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "spill-missing-directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": "missing",
+    "files": {
+      "out": "missing"
+    }
+  },
+  "spill-one-worker": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "00000 line\n00003 line\n00006 line\n00009 line\n00012 line\n00015 line\n00018 line\n00021 line\n00024 line\n00028 line\n00031 line\n00034 line\n00037 line\n00040 line\n00043 line\n00046 line\n00049 line\n00056 line\n00059 line\n00062 line\n00065 line\n00068 line\n00071 line\n00074 line\n00077 line\n00084 line\n00087 line\n00090 line\n00093 line\n00096 line\n00099 line\n00102 line\n00105 line\n00109 line\n00112 line\n00115 line\n00118 line\n00121 line\n00124 line\n00127 line\n00130 line\n00137 line\n00140 line\n00143 line\n00146 line\n00149 line\n00152 line\n00155 line\n00158 line\n00165 line\n00168 line\n00171 line\n00174 line\n00177 line\n00180 line\n00183 line\n00186 line\n00190 line\n00193 line\n00196 line\n00199 line\n00202 line\n00205 line\n00208 line\n00211 line\n00218 line\n00221 line\n00224 line\n00227 line\n00230 line\n00233 line\n00236 line\n00239 line\n00246 line\n00249 line\n00252 line\n00255 line\n00258 line\n00261 line\n00264 line\n00267 line\n00271 line\n00274 line\n00277 line\n00280 line\n00283 line\n00286 line\n00289 line\n00292 line\n00299 line\n00302 line\n00305 line\n00308 line\n00311 line\n00314 line\n00317 line\n00320 line\n00327 line\n00330 line\n00333 line\n00336 line\n00339 line\n00342 line\n00345 line\n00348 line\n00352 line\n00355 line\n00358 line\n00361 line\n00364 line\n00367 line\n00370 line\n00373 line\n00380 line\n00383 line\n00386 line\n00389 line\n00392 line\n00395 line\n00398 line\n00401 line\n00408 line\n00411 line\n00414 line\n00417 line\n00420 line\n00423 line\n00426 line\n00429 line\n00433 line\n00436 line\n00439 line\n00442 line\n00445 line\n00448 line\n00451 line\n00454 line\n00461 line\n00464 line\n00467 line\n00470 line\n00473 line\n00476 line\n00479 line\n00482 line\n00489 line\n00492 line\n00495 line\n00498 line\n00501 line\n00504 line\n00507 line\n00510 line\n00514 line\n00517 line\n00520 line\n00523 line\n00526 line\n00529 line\n00532 line\n00535 line\n00542 line\n00545 line\n00548 line\n00551 line\n00554 line\n00557 line\n00560 line\n00563 line\n00570 line\n00573 line\n00576 line\n00579 line\n00582 line\n00585 line\n00588 line\n00591 line\n00595 line\n00598 line\n00601 line\n00604 line\n00607 line\n00610 line\n00613 line\n00616 line\n00623 line\n00626 line\n00629 line\n00632 line\n00635 line\n00638 line\n00641 line\n00644 line\n00651 line\n00654 line\n00657 line\n00660 line\n00663 line\n00666 line\n00669 line\n00672 line\n00676 line\n00679 line\n00682 line\n00685 line\n00688 line\n00691 line\n00694 line\n00697 line\n00704 line\n00707 line\n00710 line\n00713 line\n00716 line\n00719 line\n00722 line\n00725 line\n00732 line\n00735 line\n00738 line\n00741 line\n00744 line\n00747 line\n00750 line\n00753 line\n00757 line\n00760 line\n00763 line\n00766 line\n00769 line\n00772 line\n00775 line\n00778 line\n00781 line\n00785 line\n00788 line\n00791 line\n00794 line\n00797 line\n00800 line\n00803 line\n00806 line\n00813 line\n00816 line\n00819 line\n00822 line\n00825 line\n00828 line\n00831 line\n00834 line\n00838 line\n00841 line\n00844 line\n00847 line\n00850 line\n00853 line\n00856 line\n00859 line\n00862 line\n00866 line\n00869 line\n00872 line\n00875 line\n00878 line\n00881 line\n00884 line\n00887 line\n00894 line\n00897 line\n00900 line\n00903 line\n00906 line\n00909 line\n00912 line\n00915 line\n00919 line\n00922 line\n00925 line\n00928 line\n00931 line\n00934 line\n00937 line\n00940 line\n00943 line\n00947 line\n00950 line\n00953 line\n00956 line\n00959 line\n00962 line\n00965 line\n00968 line\n00975 line\n00978 line\n00981 line\n00984 line\n00987 line\n00990 line\n00993 line\n00996 line\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "spill-output": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    },
+    "files": {
+      "a": {
+        "text": "00000 line\n00003 line\n00006 line\n00009 line\n00012 line\n00015 line\n00018 line\n00021 line\n00024 line\n00028 line\n00031 line\n00034 line\n00037 line\n00040 line\n00043 line\n00046 line\n00049 line\n00056 line\n00059 line\n00062 line\n00065 line\n00068 line\n00071 line\n00074 line\n00077 line\n00084 line\n00087 line\n00090 line\n00093 line\n00096 line\n00099 line\n00102 line\n00105 line\n00109 line\n00112 line\n00115 line\n00118 line\n00121 line\n00124 line\n00127 line\n00130 line\n00137 line\n00140 line\n00143 line\n00146 line\n00149 line\n00152 line\n00155 line\n00158 line\n00165 line\n00168 line\n00171 line\n00174 line\n00177 line\n00180 line\n00183 line\n00186 line\n00190 line\n00193 line\n00196 line\n00199 line\n00202 line\n00205 line\n00208 line\n00211 line\n00218 line\n00221 line\n00224 line\n00227 line\n00230 line\n00233 line\n00236 line\n00239 line\n00246 line\n00249 line\n00252 line\n00255 line\n00258 line\n00261 line\n00264 line\n00267 line\n00271 line\n00274 line\n00277 line\n00280 line\n00283 line\n00286 line\n00289 line\n00292 line\n00299 line\n00302 line\n00305 line\n00308 line\n00311 line\n00314 line\n00317 line\n00320 line\n00327 line\n00330 line\n00333 line\n00336 line\n00339 line\n00342 line\n00345 line\n00348 line\n00352 line\n00355 line\n00358 line\n00361 line\n00364 line\n00367 line\n00370 line\n00373 line\n00380 line\n00383 line\n00386 line\n00389 line\n00392 line\n00395 line\n00398 line\n00401 line\n00408 line\n00411 line\n00414 line\n00417 line\n00420 line\n00423 line\n00426 line\n00429 line\n00433 line\n00436 line\n00439 line\n00442 line\n00445 line\n00448 line\n00451 line\n00454 line\n00461 line\n00464 line\n00467 line\n00470 line\n00473 line\n00476 line\n00479 line\n00482 line\n00489 line\n00492 line\n00495 line\n00498 line\n00501 line\n00504 line\n00507 line\n00510 line\n00514 line\n00517 line\n00520 line\n00523 line\n00526 line\n00529 line\n00532 line\n00535 line\n00542 line\n00545 line\n00548 line\n00551 line\n00554 line\n00557 line\n00560 line\n00563 line\n00570 line\n00573 line\n00576 line\n00579 line\n00582 line\n00585 line\n00588 line\n00591 line\n00595 line\n00598 line\n00601 line\n00604 line\n00607 line\n00610 line\n00613 line\n00616 line\n00623 line\n00626 line\n00629 line\n00632 line\n00635 line\n00638 line\n00641 line\n00644 line\n00651 line\n00654 line\n00657 line\n00660 line\n00663 line\n00666 line\n00669 line\n00672 line\n00676 line\n00679 line\n00682 line\n00685 line\n00688 line\n00691 line\n00694 line\n00697 line\n00704 line\n00707 line\n00710 line\n00713 line\n00716 line\n00719 line\n00722 line\n00725 line\n00732 line\n00735 line\n00738 line\n00741 line\n00744 line\n00747 line\n00750 line\n00753 line\n00757 line\n00760 line\n00763 line\n00766 line\n00769 line\n00772 line\n00775 line\n00778 line\n00781 line\n00785 line\n00788 line\n00791 line\n00794 line\n00797 line\n00800 line\n00803 line\n00806 line\n00813 line\n00816 line\n00819 line\n00822 line\n00825 line\n00828 line\n00831 line\n00834 line\n00838 line\n00841 line\n00844 line\n00847 line\n00850 line\n00853 line\n00856 line\n00859 line\n00862 line\n00866 line\n00869 line\n00872 line\n00875 line\n00878 line\n00881 line\n00884 line\n00887 line\n00894 line\n00897 line\n00900 line\n00903 line\n00906 line\n00909 line\n00912 line\n00915 line\n00919 line\n00922 line\n00925 line\n00928 line\n00931 line\n00934 line\n00937 line\n00940 line\n00943 line\n00947 line\n00950 line\n00953 line\n00956 line\n00959 line\n00962 line\n00965 line\n00968 line\n00975 line\n00978 line\n00981 line\n00984 line\n00987 line\n00990 line\n00993 line\n00996 line\n"
+      }
+    }
+  },
+  "spill-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "00996 line\n00993 line\n00990 line\n00987 line\n00984 line\n00981 line\n00978 line\n00975 line\n00968 line\n00965 line\n00962 line\n00959 line\n00956 line\n00953 line\n00950 line\n00947 line\n00943 line\n00940 line\n00937 line\n00934 line\n00931 line\n00928 line\n00925 line\n00922 line\n00919 line\n00915 line\n00912 line\n00909 line\n00906 line\n00903 line\n00900 line\n00897 line\n00894 line\n00887 line\n00884 line\n00881 line\n00878 line\n00875 line\n00872 line\n00869 line\n00866 line\n00862 line\n00859 line\n00856 line\n00853 line\n00850 line\n00847 line\n00844 line\n00841 line\n00838 line\n00834 line\n00831 line\n00828 line\n00825 line\n00822 line\n00819 line\n00816 line\n00813 line\n00806 line\n00803 line\n00800 line\n00797 line\n00794 line\n00791 line\n00788 line\n00785 line\n00781 line\n00778 line\n00775 line\n00772 line\n00769 line\n00766 line\n00763 line\n00760 line\n00757 line\n00753 line\n00750 line\n00747 line\n00744 line\n00741 line\n00738 line\n00735 line\n00732 line\n00725 line\n00722 line\n00719 line\n00716 line\n00713 line\n00710 line\n00707 line\n00704 line\n00697 line\n00694 line\n00691 line\n00688 line\n00685 line\n00682 line\n00679 line\n00676 line\n00672 line\n00669 line\n00666 line\n00663 line\n00660 line\n00657 line\n00654 line\n00651 line\n00644 line\n00641 line\n00638 line\n00635 line\n00632 line\n00629 line\n00626 line\n00623 line\n00616 line\n00613 line\n00610 line\n00607 line\n00604 line\n00601 line\n00598 line\n00595 line\n00591 line\n00588 line\n00585 line\n00582 line\n00579 line\n00576 line\n00573 line\n00570 line\n00563 line\n00560 line\n00557 line\n00554 line\n00551 line\n00548 line\n00545 line\n00542 line\n00535 line\n00532 line\n00529 line\n00526 line\n00523 line\n00520 line\n00517 line\n00514 line\n00510 line\n00507 line\n00504 line\n00501 line\n00498 line\n00495 line\n00492 line\n00489 line\n00482 line\n00479 line\n00476 line\n00473 line\n00470 line\n00467 line\n00464 line\n00461 line\n00454 line\n00451 line\n00448 line\n00445 line\n00442 line\n00439 line\n00436 line\n00433 line\n00429 line\n00426 line\n00423 line\n00420 line\n00417 line\n00414 line\n00411 line\n00408 line\n00401 line\n00398 line\n00395 line\n00392 line\n00389 line\n00386 line\n00383 line\n00380 line\n00373 line\n00370 line\n00367 line\n00364 line\n00361 line\n00358 line\n00355 line\n00352 line\n00348 line\n00345 line\n00342 line\n00339 line\n00336 line\n00333 line\n00330 line\n00327 line\n00320 line\n00317 line\n00314 line\n00311 line\n00308 line\n00305 line\n00302 line\n00299 line\n00292 line\n00289 line\n00286 line\n00283 line\n00280 line\n00277 line\n00274 line\n00271 line\n00267 line\n00264 line\n00261 line\n00258 line\n00255 line\n00252 line\n00249 line\n00246 line\n00239 line\n00236 line\n00233 line\n00230 line\n00227 line\n00224 line\n00221 line\n00218 line\n00211 line\n00208 line\n00205 line\n00202 line\n00199 line\n00196 line\n00193 line\n00190 line\n00186 line\n00183 line\n00180 line\n00177 line\n00174 line\n00171 line\n00168 line\n00165 line\n00158 line\n00155 line\n00152 line\n00149 line\n00146 line\n00143 line\n00140 line\n00137 line\n00130 line\n00127 line\n00124 line\n00121 line\n00118 line\n00115 line\n00112 line\n00109 line\n00105 line\n00102 line\n00099 line\n00096 line\n00093 line\n00090 line\n00087 line\n00084 line\n00077 line\n00074 line\n00071 line\n00068 line\n00065 line\n00062 line\n00059 line\n00056 line\n00049 line\n00046 line\n00043 line\n00040 line\n00037 line\n00034 line\n00031 line\n00028 line\n00024 line\n00021 line\n00018 line\n00015 line\n00012 line\n00009 line\n00006 line\n00003 line\n00000 line\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "spill-small-batch": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "00000 line\n00003 line\n00006 line\n00009 line\n00012 line\n00015 line\n00018 line\n00021 line\n00024 line\n00028 line\n00031 line\n00034 line\n00037 line\n00040 line\n00043 line\n00046 line\n00049 line\n00056 line\n00059 line\n00062 line\n00065 line\n00068 line\n00071 line\n00074 line\n00077 line\n00084 line\n00087 line\n00090 line\n00093 line\n00096 line\n00099 line\n00102 line\n00105 line\n00109 line\n00112 line\n00115 line\n00118 line\n00121 line\n00124 line\n00127 line\n00130 line\n00137 line\n00140 line\n00143 line\n00146 line\n00149 line\n00152 line\n00155 line\n00158 line\n00165 line\n00168 line\n00171 line\n00174 line\n00177 line\n00180 line\n00183 line\n00186 line\n00190 line\n00193 line\n00196 line\n00199 line\n00202 line\n00205 line\n00208 line\n00211 line\n00218 line\n00221 line\n00224 line\n00227 line\n00230 line\n00233 line\n00236 line\n00239 line\n00246 line\n00249 line\n00252 line\n00255 line\n00258 line\n00261 line\n00264 line\n00267 line\n00271 line\n00274 line\n00277 line\n00280 line\n00283 line\n00286 line\n00289 line\n00292 line\n00299 line\n00302 line\n00305 line\n00308 line\n00311 line\n00314 line\n00317 line\n00320 line\n00327 line\n00330 line\n00333 line\n00336 line\n00339 line\n00342 line\n00345 line\n00348 line\n00352 line\n00355 line\n00358 line\n00361 line\n00364 line\n00367 line\n00370 line\n00373 line\n00380 line\n00383 line\n00386 line\n00389 line\n00392 line\n00395 line\n00398 line\n00401 line\n00408 line\n00411 line\n00414 line\n00417 line\n00420 line\n00423 line\n00426 line\n00429 line\n00433 line\n00436 line\n00439 line\n00442 line\n00445 line\n00448 line\n00451 line\n00454 line\n00461 line\n00464 line\n00467 line\n00470 line\n00473 line\n00476 line\n00479 line\n00482 line\n00489 line\n00492 line\n00495 line\n00498 line\n00501 line\n00504 line\n00507 line\n00510 line\n00514 line\n00517 line\n00520 line\n00523 line\n00526 line\n00529 line\n00532 line\n00535 line\n00542 line\n00545 line\n00548 line\n00551 line\n00554 line\n00557 line\n00560 line\n00563 line\n00570 line\n00573 line\n00576 line\n00579 line\n00582 line\n00585 line\n00588 line\n00591 line\n00595 line\n00598 line\n00601 line\n00604 line\n00607 line\n00610 line\n00613 line\n00616 line\n00623 line\n00626 line\n00629 line\n00632 line\n00635 line\n00638 line\n00641 line\n00644 line\n00651 line\n00654 line\n00657 line\n00660 line\n00663 line\n00666 line\n00669 line\n00672 line\n00676 line\n00679 line\n00682 line\n00685 line\n00688 line\n00691 line\n00694 line\n00697 line\n00704 line\n00707 line\n00710 line\n00713 line\n00716 line\n00719 line\n00722 line\n00725 line\n00732 line\n00735 line\n00738 line\n00741 line\n00744 line\n00747 line\n00750 line\n00753 line\n00757 line\n00760 line\n00763 line\n00766 line\n00769 line\n00772 line\n00775 line\n00778 line\n00781 line\n00785 line\n00788 line\n00791 line\n00794 line\n00797 line\n00800 line\n00803 line\n00806 line\n00813 line\n00816 line\n00819 line\n00822 line\n00825 line\n00828 line\n00831 line\n00834 line\n00838 line\n00841 line\n00844 line\n00847 line\n00850 line\n00853 line\n00856 line\n00859 line\n00862 line\n00866 line\n00869 line\n00872 line\n00875 line\n00878 line\n00881 line\n00884 line\n00887 line\n00894 line\n00897 line\n00900 line\n00903 line\n00906 line\n00909 line\n00912 line\n00915 line\n00919 line\n00922 line\n00925 line\n00928 line\n00931 line\n00934 line\n00937 line\n00940 line\n00943 line\n00947 line\n00950 line\n00953 line\n00956 line\n00959 line\n00962 line\n00965 line\n00968 line\n00975 line\n00978 line\n00981 line\n00984 line\n00987 line\n00990 line\n00993 line\n00996 line\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "spill-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "00000 line\n00109 line\n00704 line\n00408 line\n00003 line\n00707 line\n00302 line\n00006 line\n00601 line\n00305 line\n00900 line\n00009 line\n00604 line\n00308 line\n00903 line\n00607 line\n00202 line\n00906 line\n00501 line\n00205 line\n00800 line\n00909 line\n00504 line\n00208 line\n00803 line\n00507 line\n00102 line\n00806 line\n00401 line\n00105 line\n00919 line\n00514 line\n00218 line\n00813 line\n00517 line\n00112 line\n00816 line\n00411 line\n00115 line\n00710 line\n00819 line\n00414 line\n00118 line\n00713 line\n00417 line\n00012 line\n00716 line\n00311 line\n00015 line\n00610 line\n00719 line\n00314 line\n00018 line\n00613 line\n00317 line\n00912 line\n00616 line\n00211 line\n00915 line\n00510 line\n00028 line\n00623 line\n00327 line\n00922 line\n00626 line\n00221 line\n00925 line\n00520 line\n00629 line\n00224 line\n00928 line\n00523 line\n00227 line\n00822 line\n00526 line\n00121 line\n00825 line\n00420 line\n00529 line\n00124 line\n00828 line\n00423 line\n00127 line\n00722 line\n00426 line\n00021 line\n00725 line\n00320 line\n00429 line\n00024 line\n00838 line\n00433 line\n00137 line\n00732 line\n00436 line\n00031 line\n00735 line\n00330 line\n00439 line\n00034 line\n00738 line\n00333 line\n00037 line\n00632 line\n00336 line\n00931 line\n00635 line\n00230 line\n00339 line\n00934 line\n00638 line\n00233 line\n00937 line\n00532 line\n00236 line\n00831 line\n00535 line\n00130 line\n00239 line\n00834 line\n00947 line\n00542 line\n00246 line\n00841 line\n00545 line\n00140 line\n00249 line\n00844 line\n00548 line\n00143 line\n00847 line\n00442 line\n00146 line\n00741 line\n00445 line\n00040 line\n00149 line\n00744 line\n00448 line\n00043 line\n00747 line\n00342 line\n00046 line\n00641 line\n00345 line\n00940 line\n00049 line\n00644 line\n00348 line\n00943 line\n00757 line\n00352 line\n00056 line\n00651 line\n00355 line\n00950 line\n00059 line\n00654 line\n00358 line\n00953 line\n00657 line\n00252 line\n00956 line\n00551 line\n00255 line\n00850 line\n00959 line\n00554 line\n00258 line\n00853 line\n00557 line\n00152 line\n00856 line\n00451 line\n00155 line\n00750 line\n00859 line\n00454 line\n00158 line\n00753 line\n00866 line\n00461 line\n00165 line\n00760 line\n00869 line\n00464 line\n00168 line\n00763 line\n00467 line\n00062 line\n00766 line\n00361 line\n00065 line\n00660 line\n00769 line\n00364 line\n00068 line\n00663 line\n00367 line\n00962 line\n00666 line\n00261 line\n00965 line\n00560 line\n00669 line\n00264 line\n00968 line\n00563 line\n00267 line\n00862 line\n00676 line\n00271 line\n00975 line\n00570 line\n00679 line\n00274 line\n00978 line\n00573 line\n00277 line\n00872 line\n00576 line\n00171 line\n00875 line\n00470 line\n00579 line\n00174 line\n00878 line\n00473 line\n00177 line\n00772 line\n00476 line\n00071 line\n00775 line\n00370 line\n00479 line\n00074 line\n00778 line\n00373 line\n00077 line\n00672 line\n00785 line\n00380 line\n00489 line\n00084 line\n00788 line\n00383 line\n00087 line\n00682 line\n00386 line\n00981 line\n00685 line\n00280 line\n00389 line\n00984 line\n00688 line\n00283 line\n00987 line\n00582 line\n00286 line\n00881 line\n00585 line\n00180 line\n00289 line\n00884 line\n00588 line\n00183 line\n00887 line\n00482 line\n00186 line\n00781 line\n00595 line\n00190 line\n00299 line\n00894 line\n00598 line\n00193 line\n00897 line\n00492 line\n00196 line\n00791 line\n00495 line\n00090 line\n00199 line\n00794 line\n00498 line\n00093 line\n00797 line\n00392 line\n00096 line\n00691 line\n00395 line\n00990 line\n00099 line\n00694 line\n00398 line\n00993 line\n00697 line\n00292 line\n00996 line\n00591 line\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "spill-tiny-buffer": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "00000 line\n00003 line\n00006 line\n00009 line\n00012 line\n00015 line\n00018 line\n00021 line\n00024 line\n00028 line\n00031 line\n00034 line\n00037 line\n00040 line\n00043 line\n00046 line\n00049 line\n00056 line\n00059 line\n00062 line\n00065 line\n00068 line\n00071 line\n00074 line\n00077 line\n00084 line\n00087 line\n00090 line\n00093 line\n00096 line\n00099 line\n00102 line\n00105 line\n00109 line\n00112 line\n00115 line\n00118 line\n00121 line\n00124 line\n00127 line\n00130 line\n00137 line\n00140 line\n00143 line\n00146 line\n00149 line\n00152 line\n00155 line\n00158 line\n00165 line\n00168 line\n00171 line\n00174 line\n00177 line\n00180 line\n00183 line\n00186 line\n00190 line\n00193 line\n00196 line\n00199 line\n00202 line\n00205 line\n00208 line\n00211 line\n00218 line\n00221 line\n00224 line\n00227 line\n00230 line\n00233 line\n00236 line\n00239 line\n00246 line\n00249 line\n00252 line\n00255 line\n00258 line\n00261 line\n00264 line\n00267 line\n00271 line\n00274 line\n00277 line\n00280 line\n00283 line\n00286 line\n00289 line\n00292 line\n00299 line\n00302 line\n00305 line\n00308 line\n00311 line\n00314 line\n00317 line\n00320 line\n00327 line\n00330 line\n00333 line\n00336 line\n00339 line\n00342 line\n00345 line\n00348 line\n00352 line\n00355 line\n00358 line\n00361 line\n00364 line\n00367 line\n00370 line\n00373 line\n00380 line\n00383 line\n00386 line\n00389 line\n00392 line\n00395 line\n00398 line\n00401 line\n00408 line\n00411 line\n00414 line\n00417 line\n00420 line\n00423 line\n00426 line\n00429 line\n00433 line\n00436 line\n00439 line\n00442 line\n00445 line\n00448 line\n00451 line\n00454 line\n00461 line\n00464 line\n00467 line\n00470 line\n00473 line\n00476 line\n00479 line\n00482 line\n00489 line\n00492 line\n00495 line\n00498 line\n00501 line\n00504 line\n00507 line\n00510 line\n00514 line\n00517 line\n00520 line\n00523 line\n00526 line\n00529 line\n00532 line\n00535 line\n00542 line\n00545 line\n00548 line\n00551 line\n00554 line\n00557 line\n00560 line\n00563 line\n00570 line\n00573 line\n00576 line\n00579 line\n00582 line\n00585 line\n00588 line\n00591 line\n00595 line\n00598 line\n00601 line\n00604 line\n00607 line\n00610 line\n00613 line\n00616 line\n00623 line\n00626 line\n00629 line\n00632 line\n00635 line\n00638 line\n00641 line\n00644 line\n00651 line\n00654 line\n00657 line\n00660 line\n00663 line\n00666 line\n00669 line\n00672 line\n00676 line\n00679 line\n00682 line\n00685 line\n00688 line\n00691 line\n00694 line\n00697 line\n00704 line\n00707 line\n00710 line\n00713 line\n00716 line\n00719 line\n00722 line\n00725 line\n00732 line\n00735 line\n00738 line\n00741 line\n00744 line\n00747 line\n00750 line\n00753 line\n00757 line\n00760 line\n00763 line\n00766 line\n00769 line\n00772 line\n00775 line\n00778 line\n00781 line\n00785 line\n00788 line\n00791 line\n00794 line\n00797 line\n00800 line\n00803 line\n00806 line\n00813 line\n00816 line\n00819 line\n00822 line\n00825 line\n00828 line\n00831 line\n00834 line\n00838 line\n00841 line\n00844 line\n00847 line\n00850 line\n00853 line\n00856 line\n00859 line\n00862 line\n00866 line\n00869 line\n00872 line\n00875 line\n00878 line\n00881 line\n00884 line\n00887 line\n00894 line\n00897 line\n00900 line\n00903 line\n00906 line\n00909 line\n00912 line\n00915 line\n00919 line\n00922 line\n00925 line\n00928 line\n00931 line\n00934 line\n00937 line\n00940 line\n00943 line\n00947 line\n00950 line\n00953 line\n00956 line\n00959 line\n00962 line\n00965 line\n00968 line\n00975 line\n00978 line\n00981 line\n00984 line\n00987 line\n00990 line\n00993 line\n00996 line\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "spill-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "00000 line\n00271 line\n00352 line\n00433 line\n00514 line\n00595 line\n00676 line\n00757 line\n00838 line\n00919 line\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " apple\n10\n9\nBanana\nCherry\napple\napple\nbanana\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stdin-twice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "three-keys": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ",1,\n,,\nc,2\nnosep\nb,3,a\nb,3,x\na,10,y\na,9,z\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "two-files": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\nb\nc\nd\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "two-keys": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "nosep\nc,2\nb,3,a\nb,3,x\na,9,z\na,10,y\n,,\n,1,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "two-separators": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: incompatible tabs\n"
+    }
+  },
+  "unicode": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "zebra\né\nあいす\nアイス\n日本\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unicode-separator": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: multi-character tab 'é'\n"
+    }
+  },
+  "unknown-in-cluster": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid option -- 'Q'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "unknown-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: unrecognized option '--nope'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "unknown-long-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: unrecognized option '--nope'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "unknown-multibyte": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid option -- 'é'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "unknown-short": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hsort: invalid option -- 'Q'\nTry 'hsort --help' for more information.\n"
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hsort <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-dictionary": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n.\n..\n~\n0\n000\n00a\n#1\n.9\n.10\n1.2.3\n1.02.3\n1.2.10\nA1\na\na1\na-1.9\na-1.9rc1\na-1.9~rc1\na-1.9.tar.gz\na-1.10\na.tar\na.tar.gz\nfile01.txt\nfile1.txt\nfile2.txt\nfile10.txt\nfoo\nfoo~\nfoo.1\nfoo.b\nfoob\nv1-2\nv1.2\n.x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n.\n..\n.9\n.10\n.x\n~\n0\n000\n00a\n1.02.3\n1.2.3\n1.2.10\na\na.tar\na.tar.gz\nA1\na1\na-1.9~rc1\na-1.9\na-1.9.tar.gz\na-1.9rc1\na-1.10\nfile01.txt\nfile1.txt\nfile2.txt\nfile10.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\nv1-2\nv1.2\n#1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "#1\nv1.2\nv1-2\nfoo.1\nfoob\nfoo.b\nfoo\nfoo~\nfile10.txt\nfile2.txt\nfile1.txt\nfile01.txt\na-1.10\na-1.9rc1\na-1.9.tar.gz\na-1.9\na-1.9~rc1\na1\na.tar.gz\na.tar\na\nA1\n1.2.10\n1.2.3\n1.02.3\n00a\n000\n0\n~\n.x\n.10\n.9\n..\n.\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-sort": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n.\n..\n.9\n.10\n.x\n~\n0\n000\n00a\n1.02.3\n1.2.3\n1.2.10\nA1\na\na.tar\na.tar.gz\na1\na-1.9~rc1\na-1.9\na-1.9.tar.gz\na-1.9rc1\na-1.10\nfile01.txt\nfile1.txt\nfile2.txt\nfile10.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\nv1-2\nv1.2\n#1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n.\n..\n.9\n.10\n.x\n~\n000\n0\n00a\n1.2.3\n1.02.3\n1.2.10\nA1\na\na.tar\na.tar.gz\na1\na-1.9~rc1\na-1.9\na-1.9.tar.gz\na-1.9rc1\na-1.10\nfile1.txt\nfile01.txt\nfile2.txt\nfile10.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\nv1-2\nv1.2\n#1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n.\n..\n.9\n.10\n.x\n~\n000\n00a\n1.2.3\n1.2.10\nA1\na\na.tar\na.tar.gz\na1\na-1.9~rc1\na-1.9\na-1.9.tar.gz\na-1.9rc1\na-1.10\nfile1.txt\nfile2.txt\nfile10.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\nv1-2\nv1.2\n#1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-blanks": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "10\n9\nBA\nBanana\nCherry\n\tapple\n apple\napple\napple\nb-a\nb_a\nba\nbanana\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-dictionary": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\tapple\n apple\n10\n9\nBA\nBanana\nCherry\napple\napple\nb-a\nb_a\nba\nbanana\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-dictionary-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\tapple\n apple\n10\n9\napple\napple\nBA\nb-a\nb_a\nba\nBanana\nbanana\nCherry\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-fold": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\tapple\n apple\n10\n9\napple\napple\nb-a\nBA\nba\nBanana\nbanana\nb_a\nCherry\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-fold-stable": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\tapple\n apple\n10\n9\napple\napple\nb-a\nba\nBA\nbanana\nBanana\nb_a\nCherry\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-fold-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\tapple\n apple\n10\n9\napple\nb-a\nba\nbanana\nb_a\nCherry\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-fold-unique-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Cherry\nb_a\nbanana\nba\nb-a\napple\n9\n10\n apple\n\tapple\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-long-names": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "Cherry\nb_a\nbanana\nba\nb-a\napple\n9\n10\n apple\n\tapple\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "banana\nba\nb_a\nb-a\napple\napple\nCherry\nBanana\nBA\n9\n10\n apple\n\tapple\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-stable-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "banana\nba\nb_a\nb-a\napple\napple\nCherry\nBanana\nBA\n9\n10\n apple\n\tapple\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-unique": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\tapple\n apple\n10\n9\nBA\nBanana\nCherry\napple\nb-a\nb_a\nba\nbanana\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "whole-unique-reverse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "banana\nba\nb_a\nb-a\napple\nCherry\nBanana\nBA\n9\n10\n apple\n\tapple\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "zero-newline-is-blank": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b\ny\u0000a\nz\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "zero-terminated": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\u0000a\nz\u0000b\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "zero-terminated-tail": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\u0000b\u0000"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}

@@ -1,0 +1,1674 @@
+# hsort: ordering, key grammar, diagnostics. Signals, limits and temporary files are in
+# crates/heme-sort/tests/.
+
+[[case]]
+name = "help"
+args = ["--help"]
+rename_stdout = true
+
+[[case]]
+name = "version"
+args = ["--version"]
+rename_stdout = true
+
+[[case]]
+name = "help-prefix"
+args = ["--hel"]
+rename_stdout = true
+
+[[case]]
+name = "stdin"
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\n"
+
+[[case]]
+name = "dash"
+args = ["-"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\n"
+
+[[case]]
+name = "empty"
+stdin = ""
+
+[[case]]
+name = "no-final-newline"
+stdin = "b\na"
+
+[[case]]
+name = "blank-lines"
+stdin = "\n\nb\n\na\n"
+
+[[case]]
+name = "two-files"
+args = ["a", "b"]
+files = { "a" = "c\na", "b" = "b\nd" }
+
+[[case]]
+name = "file-and-stdin"
+args = ["a", "-"]
+stdin = "b\n"
+files = { "a" = "c\na\n" }
+
+[[case]]
+name = "stdin-twice"
+args = ["-", "-"]
+stdin = "b\na\n"
+
+[[case]]
+name = "double-dash"
+args = ["--", "-r"]
+files = { "-r" = "b\na\n" }
+
+[[case]]
+name = "options-after-operands"
+args = ["a", "-r"]
+files = { "a" = "a\nb\n" }
+
+[[case]]
+name = "bytes-are-unsigned"
+stdin = '\xff\x0a\x80\x0aa\x0a\xc3\xa9\x0a'
+escape = true
+
+[[case]]
+name = "unicode"
+stdin = "日本\nアイス\nあいす\nzebra\né\n"
+
+[[case]]
+name = "nul-inside-line"
+stdin = 'a\x00b\x0aa\x0aa\x00a\x0a'
+escape = true
+
+[[case]]
+name = "nul-ties"
+args = ["-u"]
+stdin = 'a\x00\x0aa\x0aa\x00\x0aa\x00\x00\x0a'
+escape = true
+
+[[case]]
+name = "cr-is-data"
+stdin = "b\r\na\r\na\n"
+
+[[case]]
+name = "whole-reverse"
+args = ["-r"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-fold"
+args = ["-f"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-fold-stable"
+args = ["-f", "-s"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-fold-unique"
+args = ["-f", "-u"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-fold-unique-reverse"
+args = ["-fur"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-blanks"
+args = ["-b"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-dictionary"
+args = ["-d"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-dictionary-fold"
+args = ["-df"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-unique"
+args = ["-u"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-unique-reverse"
+args = ["-ru"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-stable-reverse"
+args = ["-rs"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "whole-long-names"
+args = ["--ignore-case", "--reverse", "--stable", "--unique"]
+stdin = "banana\napple\nCherry\n apple\napple\nBanana\n10\n9\nb-a\nb_a\nba\nBA\n\tapple\n"
+
+[[case]]
+name = "printable"
+args = ["-i"]
+stdin = 'b\x01a\x0aba\x0ab\x7fb\x0aa\xffz\x0a'
+escape = true
+
+[[case]]
+name = "printable-stable"
+args = ["-is"]
+stdin = 'b\x01a\x0aba\x0aa\xffz\x0aaz\x0a'
+escape = true
+
+[[case]]
+name = "numeric"
+args = ["-n"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\n"
+
+[[case]]
+name = "numeric-stable"
+args = ["-ns"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\n"
+
+[[case]]
+name = "numeric-reverse"
+args = ["-nr"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\n"
+
+[[case]]
+name = "numeric-unique"
+args = ["-nu"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\n"
+
+[[case]]
+name = "numeric-reverse-stable"
+args = ["-nrs"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\n"
+
+[[case]]
+name = "general"
+args = ["-g"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\ninf\n-inf\nnan\n-nan\nNaN\nInfinity\n0x10\n0x1p-3\n0x\n0x.8p1\n1e400\n1e5000\n1e-5000\n-1e-9\n1E2\n1e\n1e+\n9007199254740993\n9007199254740992\n18446744073709551616\n18446744073709551617\n3.6e-4951\n1e-4950\n\u000b3\n"
+
+[[case]]
+name = "general-stable"
+args = ["-gs"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\ninf\n-inf\nnan\n-nan\nNaN\nInfinity\n0x10\n0x1p-3\n0x\n0x.8p1\n1e400\n1e5000\n1e-5000\n-1e-9\n1E2\n1e\n1e+\n9007199254740993\n9007199254740992\n18446744073709551616\n18446744073709551617\n3.6e-4951\n1e-4950\n\u000b3\n"
+
+[[case]]
+name = "general-unique"
+args = ["-gu"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\ninf\n-inf\nnan\n-nan\nNaN\nInfinity\n0x10\n0x1p-3\n0x\n0x.8p1\n1e400\n1e5000\n1e-5000\n-1e-9\n1E2\n1e\n1e+\n9007199254740993\n9007199254740992\n18446744073709551616\n18446744073709551617\n3.6e-4951\n1e-4950\n\u000b3\n"
+
+[[case]]
+name = "general-reverse"
+args = ["-gr"]
+stdin = "10\n9\n-1\n-10\n0\n-0\n+5\n1e3\n.5\n0.50\n00.5\nabc\n\n 7\n-.5\n1.\n1,000\n123456789012345678901234567890\n123456789012345678901234567891\n-123456789012345678901234567890\n0.00001\n0.000011\n99999999999999\n100000000000000\n--5\n- 5\ninf\n-inf\nnan\n-nan\nNaN\nInfinity\n0x10\n0x1p-3\n0x\n0x.8p1\n1e400\n1e5000\n1e-5000\n-1e-9\n1E2\n1e\n1e+\n9007199254740993\n9007199254740992\n18446744073709551616\n18446744073709551617\n3.6e-4951\n1e-4950\n\u000b3\n"
+
+[[case]]
+name = "general-hex-rounding"
+args = ["-gs"]
+stdin = "0x1.00000000000000018\n0x1.0000000000000001\n0x1.00000000000000011\n0x1.0000000000000001p-16446\n0\n0x1p-16445\n0x1p16384\n0x1ffffffffffffffffp0\n"
+
+[[case]]
+name = "human"
+args = ["-h"]
+stdin = "1K\n2k\n1M\n1023\n1G\n-1K\n-1M\n0K\n5\n1.5K\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n1m\n1X\n1Ki\n.5K\nK\n12345678901234K\n1234567890123456K\n-0G\n"
+
+[[case]]
+name = "human-stable"
+args = ["-hs"]
+stdin = "1K\n2k\n1M\n1023\n1G\n-1K\n-1M\n0K\n5\n1.5K\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n1m\n1X\n1Ki\n.5K\nK\n12345678901234K\n1234567890123456K\n-0G\n"
+
+[[case]]
+name = "human-reverse"
+args = ["-hr"]
+stdin = "1K\n2k\n1M\n1023\n1G\n-1K\n-1M\n0K\n5\n1.5K\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n1m\n1X\n1Ki\n.5K\nK\n12345678901234K\n1234567890123456K\n-0G\n"
+
+[[case]]
+name = "human-fold"
+args = ["-hf"]
+stdin = "1K\n2k\n1M\n1023\n1G\n-1K\n-1M\n0K\n5\n1.5K\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n1m\n1X\n1Ki\n.5K\nK\n12345678901234K\n1234567890123456K\n-0G\n"
+
+[[case]]
+name = "human-unique"
+args = ["-hu"]
+stdin = "1K\n2k\n1M\n1023\n1G\n-1K\n-1M\n0K\n5\n1.5K\n1T\n1P\n1E\n1Z\n1Y\n1R\n1Q\n1m\n1X\n1Ki\n.5K\nK\n12345678901234K\n1234567890123456K\n-0G\n"
+
+[[case]]
+name = "version-sort"
+args = ["-V"]
+stdin = "a-1.10\na-1.9\na-1.9.tar.gz\na-1.9~rc1\na-1.9rc1\n.\n..\n.x\n.10\n.9\n\na.tar.gz\na.tar\na\nfile1.txt\nfile01.txt\nfile10.txt\nfile2.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\n1.2.3\n1.2.10\n1.02.3\nA1\na1\n~\n#1\nv1-2\nv1.2\n000\n0\n00a\n"
+
+[[case]]
+name = "version-stable"
+args = ["-Vs"]
+stdin = "a-1.10\na-1.9\na-1.9.tar.gz\na-1.9~rc1\na-1.9rc1\n.\n..\n.x\n.10\n.9\n\na.tar.gz\na.tar\na\nfile1.txt\nfile01.txt\nfile10.txt\nfile2.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\n1.2.3\n1.2.10\n1.02.3\nA1\na1\n~\n#1\nv1-2\nv1.2\n000\n0\n00a\n"
+
+[[case]]
+name = "version-reverse"
+args = ["-Vr"]
+stdin = "a-1.10\na-1.9\na-1.9.tar.gz\na-1.9~rc1\na-1.9rc1\n.\n..\n.x\n.10\n.9\n\na.tar.gz\na.tar\na\nfile1.txt\nfile01.txt\nfile10.txt\nfile2.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\n1.2.3\n1.2.10\n1.02.3\nA1\na1\n~\n#1\nv1-2\nv1.2\n000\n0\n00a\n"
+
+[[case]]
+name = "version-unique"
+args = ["-Vu"]
+stdin = "a-1.10\na-1.9\na-1.9.tar.gz\na-1.9~rc1\na-1.9rc1\n.\n..\n.x\n.10\n.9\n\na.tar.gz\na.tar\na\nfile1.txt\nfile01.txt\nfile10.txt\nfile2.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\n1.2.3\n1.2.10\n1.02.3\nA1\na1\n~\n#1\nv1-2\nv1.2\n000\n0\n00a\n"
+
+[[case]]
+name = "version-fold"
+args = ["-Vf"]
+stdin = "a-1.10\na-1.9\na-1.9.tar.gz\na-1.9~rc1\na-1.9rc1\n.\n..\n.x\n.10\n.9\n\na.tar.gz\na.tar\na\nfile1.txt\nfile01.txt\nfile10.txt\nfile2.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\n1.2.3\n1.2.10\n1.02.3\nA1\na1\n~\n#1\nv1-2\nv1.2\n000\n0\n00a\n"
+
+[[case]]
+name = "version-dictionary"
+args = ["-Vd"]
+stdin = "a-1.10\na-1.9\na-1.9.tar.gz\na-1.9~rc1\na-1.9rc1\n.\n..\n.x\n.10\n.9\n\na.tar.gz\na.tar\na\nfile1.txt\nfile01.txt\nfile10.txt\nfile2.txt\nfoo~\nfoo\nfoo.b\nfoob\nfoo.1\n1.2.3\n1.2.10\n1.02.3\nA1\na1\n~\n#1\nv1-2\nv1.2\n000\n0\n00a\n"
+
+[[case]]
+name = "month"
+args = ["-M"]
+stdin = "dec\nJan\n feb\nMARCH\nfoo\n\nmayday\nja\nJUL\njun\nx jan\nSep\noct\nNov\naug\nApr\nMar\n"
+
+[[case]]
+name = "month-stable"
+args = ["-Ms"]
+stdin = "dec\nJan\n feb\nMARCH\nfoo\n\nmayday\nja\nJUL\njun\nx jan\nSep\noct\nNov\naug\nApr\nMar\n"
+
+[[case]]
+name = "month-unique"
+args = ["-Mu"]
+stdin = "dec\nJan\n feb\nMARCH\nfoo\n\nmayday\nja\nJUL\njun\nx jan\nSep\noct\nNov\naug\nApr\nMar\n"
+
+[[case]]
+name = "month-reverse"
+args = ["-Mr"]
+stdin = "dec\nJan\n feb\nMARCH\nfoo\n\nmayday\nja\nJUL\njun\nx jan\nSep\noct\nNov\naug\nApr\nMar\n"
+
+[[case]]
+name = "random-groups-equal-lines"
+args = ["-R", "-u"]
+stdin = "a\na\na\n"
+
+[[case]]
+name = "random-with-version-is-random"
+args = ["-RVu"]
+stdin = "a\na\n"
+
+[[case]]
+name = "sort-word-general-numeric"
+args = ["--sort=general-numeric", "-s"]
+stdin = "10\n9\nfeb\njan\n1K\n1e1\n"
+
+[[case]]
+name = "sort-word-human-numeric"
+args = ["--sort=human-numeric", "-s"]
+stdin = "10\n9\nfeb\njan\n1K\n1e1\n"
+
+[[case]]
+name = "sort-word-month"
+args = ["--sort=month", "-s"]
+stdin = "10\n9\nfeb\njan\n1K\n1e1\n"
+
+[[case]]
+name = "sort-word-numeric"
+args = ["--sort=numeric", "-s"]
+stdin = "10\n9\nfeb\njan\n1K\n1e1\n"
+
+[[case]]
+name = "sort-word-version"
+args = ["--sort=version", "-s"]
+stdin = "10\n9\nfeb\njan\n1K\n1e1\n"
+
+[[case]]
+name = "sort-word-num"
+args = ["--sort=num", "-s"]
+stdin = "10\n9\nfeb\njan\n1K\n1e1\n"
+
+[[case]]
+name = "sort-word-g"
+args = ["--sort=g", "-s"]
+stdin = "10\n9\nfeb\njan\n1K\n1e1\n"
+
+[[case]]
+name = "key-2"
+args = ["-s", "-k2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2"
+args = ["-k2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2,2"
+args = ["-s", "-k2,2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2,2"
+args = ["-k2,2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2n"
+args = ["-s", "-k2n"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2n"
+args = ["-k2n"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2,2n"
+args = ["-s", "-k2,2n"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2,2n"
+args = ["-k2,2n"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2b,2"
+args = ["-s", "-k2b,2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2b,2"
+args = ["-k2b,2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2,2b"
+args = ["-s", "-k2,2b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2,2b"
+args = ["-k2,2b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2b,2b"
+args = ["-s", "-k2b,2b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2b,2b"
+args = ["-k2b,2b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-1,1"
+args = ["-s", "-k1,1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-1,1"
+args = ["-k1,1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-1,1r"
+args = ["-s", "-k1,1r"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-1,1r"
+args = ["-k1,1r"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-1.1,1.1"
+args = ["-s", "-k1.1,1.1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-1.1,1.1"
+args = ["-k1.1,1.1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-1.2"
+args = ["-s", "-k1.2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-1.2"
+args = ["-k1.2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2.2,2.3"
+args = ["-s", "-k2.2,2.3"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2.2,2.3"
+args = ["-k2.2,2.3"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2.2b,2.3b"
+args = ["-s", "-k2.2b,2.3b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2.2b,2.3b"
+args = ["-k2.2b,2.3b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2,1"
+args = ["-s", "-k2,1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2,1"
+args = ["-k2,1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-3"
+args = ["-s", "-k3"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-3"
+args = ["-k3"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-9"
+args = ["-s", "-k9"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-9"
+args = ["-k9"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2,2nr"
+args = ["-s", "-k2,2nr"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2,2nr"
+args = ["-k2,2nr"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-1,1f"
+args = ["-s", "-k1,1f"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-1,1f"
+args = ["-k1,1f"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2.1,2.0"
+args = ["-s", "-k2.1,2.0"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2.1,2.0"
+args = ["-k2.1,2.0"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-1.3,1"
+args = ["-s", "-k1.3,1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-1.3,1"
+args = ["-k1.3,1"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-3,3.1b"
+args = ["-s", "-k3,3.1b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-3,3.1b"
+args = ["-k3,3.1b"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-2,9"
+args = ["-s", "-k2,9"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-2,9"
+args = ["-k2,9"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-1.99"
+args = ["-s", "-k1.99"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-last-resort-1.99"
+args = ["-k1.99"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "sep-key-2"
+args = ["-t,", "-s", "-k", "2"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-2,2"
+args = ["-t,", "-s", "-k", "2,2"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-2,2n"
+args = ["-t,", "-s", "-k", "2,2n"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-1,1"
+args = ["-t,", "-s", "-k", "1,1"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-2.2,2.3"
+args = ["-t,", "-s", "-k", "2.2,2.3"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-3,3"
+args = ["-t,", "-s", "-k", "3,3"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-1,2"
+args = ["-t,", "-s", "-k", "1,2"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-9"
+args = ["-t,", "-s", "-k", "9"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-2,1"
+args = ["-t,", "-s", "-k", "2,1"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-1.2,2.1"
+args = ["-t,", "-s", "-k", "1.2,2.1"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-key-4,4"
+args = ["-t,", "-s", "-k", "4,4"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "two-keys"
+args = ["-t,", "-k1,1r", "-k2,2n"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "three-keys"
+args = ["-t,", "-k3,3", "-k1,1", "-k2,2nr"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "keys-unique"
+args = ["-t,", "-u", "-k1,1"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "keys-unique-second"
+args = ["-t,", "-u", "-k1,1", "-k2,2n"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "keys-reverse-last-resort"
+args = ["-t,", "-r", "-k1,1"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "key-local-modifiers-drop-globals"
+args = ["-t,", "-r", "-k2,2n"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "key-inherits-globals"
+args = ["-t,", "-rn", "-k2,2"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "key-inherits-blanks"
+args = ["-b", "-k2,2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "key-long"
+args = ["--key=2", "--field-separator=,"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-blank"
+args = ["-t", " ", "-k2,2"]
+stdin = "b 3 x\na 10 y\nc 2\na  9 z\n  d 1 q\nb\t3 a\na 10 x\n"
+
+[[case]]
+name = "sep-tab"
+args = ["-t", "\t", "-k2,2"]
+stdin = "a\tz\nb\ty\n"
+
+[[case]]
+name = "sep-raw-byte"
+args = ['-t\xff', "-k2,2"]
+stdin = 'a\xffz\x0ab\xffy\x0a'
+escape = true
+
+[[case]]
+name = "sep-same-twice"
+args = ["-t,", "-t,", "-k2,2"]
+stdin = "b,3,x\na,10,y\nc,2\n,,\na,9,z\nb,3,a\n,1,\nnosep\n"
+
+[[case]]
+name = "sep-letter"
+args = ["-ta", "-k2,2"]
+stdin = "banana\ncabana\nxay\n"
+
+[[case]]
+name = "long-shared-prefix"
+stdin = "shared-prefix-shared-prefix-shared-prefix-b\nshared-prefix-shared-prefix-shared-prefix-\nshared-prefix-shared-prefix-shared-prefix-a\nshared-prefix-shared-prefix-shared-prefix-ab\nshared-prefix-shared-prefix-shared-prefix-aa\nshared-prefix-shared-prefix-shared-prefix-b\nshared-prefix-shared-prefix-shared-prefix-B\n"
+
+[[case]]
+name = "long-shared-prefix-fold"
+args = ["-fs"]
+stdin = "shared-prefix-SHARED-prefix-b\nSHARED-prefix-SHARED-prefix-A\nShared-prefix-SHARED-prefix-a\nshared-prefix-SHARED-prefix-B\nshareD-prefix-SHARED-prefix-\n"
+
+[[case]]
+name = "zero-terminated"
+args = ["-z"]
+stdin = 'b\x00a\x0az\x00a\x00'
+escape = true
+
+[[case]]
+name = "zero-terminated-tail"
+args = ["-z"]
+stdin = 'b\x00a'
+escape = true
+
+[[case]]
+name = "zero-newline-is-blank"
+args = ["-z", "-k2,2"]
+stdin = 'a\x0az\x00b\x0ay\x00'
+escape = true
+
+[[case]]
+name = "check-ok"
+args = ["-c"]
+stdin = "a\nb\nb\n"
+
+[[case]]
+name = "check-bad"
+args = ["-c"]
+stdin = "a\nc\nb\na\n"
+
+[[case]]
+name = "check-quiet"
+args = ["-C"]
+stdin = "b\na\n"
+
+[[case]]
+name = "check-long"
+args = ["--check"]
+stdin = "b\na\n"
+
+[[case]]
+name = "check-word-quiet"
+args = ["--check=quiet"]
+stdin = "b\na\n"
+
+[[case]]
+name = "check-word-silent"
+args = ["--check=sil"]
+stdin = "b\na\n"
+
+[[case]]
+name = "check-word-diagnose"
+args = ["--check=diagnose-first"]
+stdin = "b\na\n"
+
+[[case]]
+name = "check-unique"
+args = ["-cu"]
+stdin = "a\na\n"
+
+[[case]]
+name = "check-file"
+args = ["-c", "f"]
+files = { "f" = "b\na" }
+
+[[case]]
+name = "check-numeric"
+args = ["-cn"]
+stdin = "9\n10\n8\n"
+
+[[case]]
+name = "check-key"
+args = ["-c", "-k2,2"]
+stdin = "b 1\na 2\nc 1\n"
+
+[[case]]
+name = "check-stable-keys"
+args = ["-cs", "-k1,1"]
+stdin = "a 2\na 1\n"
+
+[[case]]
+name = "check-last-resort"
+args = ["-c", "-k1,1"]
+stdin = "a 2\na 1\n"
+
+[[case]]
+name = "check-reverse"
+args = ["-cr"]
+stdin = "b\na\nc\n"
+
+[[case]]
+name = "check-zero"
+args = ["-cz"]
+stdin = 'b\x00a\x00'
+escape = true
+
+[[case]]
+name = "check-raw-bytes"
+args = ["-c"]
+stdin = 'b\x0aa\xff\x0a'
+escape = true
+
+[[case]]
+name = "check-empty"
+args = ["-c"]
+stdin = ""
+
+[[case]]
+name = "check-missing"
+args = ["-c", "nope"]
+
+[[case]]
+name = "check-directory"
+args = ["-c", "d"]
+files = { "d/" = "" }
+
+[[case]]
+name = "check-extra-operand"
+args = ["-c", "a", "b"]
+
+[[case]]
+name = "check-extra-raw-operand"
+args = ["-C", "a", 'b\xff']
+escape = true
+
+[[case]]
+name = "check-output"
+args = ["-c", "-o", "x"]
+stdin = "a\n"
+
+[[case]]
+name = "check-both"
+args = ["-c", "-C"]
+stdin = "a\n"
+
+[[case]]
+name = "check-twice"
+args = ["-c", "-c"]
+stdin = "b\na\n"
+
+[[case]]
+name = "merge"
+args = ["-m", "a", "b"]
+files = { "a" = "a\nc\ne\n", "b" = "b\nc\nd" }
+
+[[case]]
+name = "merge-unsorted"
+args = ["-m", "a", "b"]
+files = { "a" = "c\na\n", "b" = "b\nz\n" }
+
+[[case]]
+name = "merge-unique"
+args = ["-mu", "a", "b"]
+files = { "a" = "a\nc\nc\n", "b" = "a\nc\nd\n" }
+
+[[case]]
+name = "merge-stable-key"
+args = ["-ms", "-k1,1", "a", "b"]
+files = { "a" = "x 1\nx 2\n", "b" = "x 0\ny 0\n" }
+
+[[case]]
+name = "merge-stdin"
+args = ["-m"]
+stdin = "b\na\n"
+
+[[case]]
+name = "merge-missing"
+args = ["-m", "a", "nope"]
+files = { "a" = "a\n" }
+
+[[case]]
+name = "merge-many-small-batches"
+args = ["-m", "--batch-size=2", "a", "b", "c", "d", "e"]
+files = { "a" = "a\nz\n", "b" = "b\na\n", "c" = "c\n", "d" = "", "e" = "a\n" }
+
+[[case]]
+name = "merge-numeric-reverse"
+args = ["-mnr", "a", "b"]
+files = { "a" = "10\n9\n", "b" = "11\n1\n" }
+
+[[case]]
+name = "merge-stdin-twice"
+args = ["-m", "-", "-"]
+stdin = "a\nb\n"
+
+[[case]]
+name = "output"
+args = ["-o", "out", "a"]
+files = { "a" = "b\na\n" }
+check_files = ["out", "a"]
+
+[[case]]
+name = "output-over-input"
+args = ["-o", "a", "a"]
+files = { "a" = "b\na\n" }
+check_files = ["a"]
+
+[[case]]
+name = "output-over-second-input"
+args = ["a", "b", "-ob"]
+files = { "a" = "c\n", "b" = "b\na\n" }
+check_files = ["a", "b"]
+
+[[case]]
+name = "merge-output-over-input"
+args = ["-m", "-o", "a", "a", "b"]
+files = { "a" = "a\nc\n", "b" = "b\n" }
+check_files = ["a"]
+
+[[case]]
+name = "output-empty"
+args = ["-o", "out"]
+stdin = ""
+check_files = ["out"]
+
+[[case]]
+name = "output-same-twice"
+args = ["-o", "out", "--output=out"]
+stdin = "a\n"
+check_files = ["out"]
+
+[[case]]
+name = "output-two"
+args = ["-o", "x", "-o", "y"]
+stdin = "a\n"
+check_files = ["x"]
+
+[[case]]
+name = "output-missing-directory"
+args = ["-o", "d/x"]
+stdin = "a\n"
+
+[[case]]
+name = "output-is-directory"
+args = ["-o", "d"]
+stdin = "a\n"
+files = { "d/" = "" }
+
+[[case]]
+name = "output-untouched-on-error"
+args = ["-o", "out", "nope"]
+files = { "out" = "keep\n" }
+check_files = ["out"]
+
+[[case]]
+name = "missing-file"
+args = ["nope"]
+
+[[case]]
+name = "missing-second-file"
+args = ["a", "nope"]
+files = { "a" = "a\n" }
+
+[[case]]
+name = "missing-raw-name"
+args = ['n\xffo\xc3(']
+escape = true
+
+[[case]]
+name = "directory"
+args = ["d"]
+files = { "d/" = "" }
+
+[[case]]
+name = "empty-name"
+args = [""]
+
+[[case]]
+name = "spill-tiny-buffer"
+args = ["-S1b", "-T", "."]
+stdin = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n"
+
+[[case]]
+name = "spill-small-batch"
+args = ["-S", "600b", "--batch-size=2", "-T.", "-T", "."]
+stdin = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n"
+
+[[case]]
+name = "spill-unique"
+args = ["-S1b", "-u", "-k1.5,1.5", "-T."]
+stdin = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n"
+
+[[case]]
+name = "spill-stable"
+args = ["-S1b", "-s", "-k1.4,1.4n", "-T."]
+stdin = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n"
+
+[[case]]
+name = "spill-reverse"
+args = ["-r", "-S1b", "-T."]
+stdin = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n"
+
+[[case]]
+name = "spill-long-line"
+args = ["-S1b", "-T."]
+stdin = "b\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\na\n"
+
+[[case]]
+name = "spill-one-worker"
+args = ["-S1b", "--parallel=1", "-T."]
+stdin = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n"
+
+[[case]]
+name = "spill-output"
+args = ["-S1b", "-T.", "-o", "a", "a"]
+files = { "a" = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n" }
+check_files = ["a"]
+
+[[case]]
+name = "spill-missing-directory"
+args = ["-S1b", "-T", "nodir", "-o", "out"]
+stdin = "00000 line\n00919 line\n00838 line\n00757 line\n00676 line\n00595 line\n00514 line\n00433 line\n00352 line\n00271 line\n00190 line\n00109 line\n00028 line\n00947 line\n00866 line\n00785 line\n00704 line\n00623 line\n00542 line\n00461 line\n00380 line\n00299 line\n00218 line\n00137 line\n00056 line\n00975 line\n00894 line\n00813 line\n00732 line\n00651 line\n00570 line\n00489 line\n00408 line\n00327 line\n00246 line\n00165 line\n00084 line\n00003 line\n00922 line\n00841 line\n00760 line\n00679 line\n00598 line\n00517 line\n00436 line\n00355 line\n00274 line\n00193 line\n00112 line\n00031 line\n00950 line\n00869 line\n00788 line\n00707 line\n00626 line\n00545 line\n00464 line\n00383 line\n00302 line\n00221 line\n00140 line\n00059 line\n00978 line\n00897 line\n00816 line\n00735 line\n00654 line\n00573 line\n00492 line\n00411 line\n00330 line\n00249 line\n00168 line\n00087 line\n00006 line\n00925 line\n00844 line\n00763 line\n00682 line\n00601 line\n00520 line\n00439 line\n00358 line\n00277 line\n00196 line\n00115 line\n00034 line\n00953 line\n00872 line\n00791 line\n00710 line\n00629 line\n00548 line\n00467 line\n00386 line\n00305 line\n00224 line\n00143 line\n00062 line\n00981 line\n00900 line\n00819 line\n00738 line\n00657 line\n00576 line\n00495 line\n00414 line\n00333 line\n00252 line\n00171 line\n00090 line\n00009 line\n00928 line\n00847 line\n00766 line\n00685 line\n00604 line\n00523 line\n00442 line\n00361 line\n00280 line\n00199 line\n00118 line\n00037 line\n00956 line\n00875 line\n00794 line\n00713 line\n00632 line\n00551 line\n00470 line\n00389 line\n00308 line\n00227 line\n00146 line\n00065 line\n00984 line\n00903 line\n00822 line\n00741 line\n00660 line\n00579 line\n00498 line\n00417 line\n00336 line\n00255 line\n00174 line\n00093 line\n00012 line\n00931 line\n00850 line\n00769 line\n00688 line\n00607 line\n00526 line\n00445 line\n00364 line\n00283 line\n00202 line\n00121 line\n00040 line\n00959 line\n00878 line\n00797 line\n00716 line\n00635 line\n00554 line\n00473 line\n00392 line\n00311 line\n00230 line\n00149 line\n00068 line\n00987 line\n00906 line\n00825 line\n00744 line\n00663 line\n00582 line\n00501 line\n00420 line\n00339 line\n00258 line\n00177 line\n00096 line\n00015 line\n00934 line\n00853 line\n00772 line\n00691 line\n00610 line\n00529 line\n00448 line\n00367 line\n00286 line\n00205 line\n00124 line\n00043 line\n00962 line\n00881 line\n00800 line\n00719 line\n00638 line\n00557 line\n00476 line\n00395 line\n00314 line\n00233 line\n00152 line\n00071 line\n00990 line\n00909 line\n00828 line\n00747 line\n00666 line\n00585 line\n00504 line\n00423 line\n00342 line\n00261 line\n00180 line\n00099 line\n00018 line\n00937 line\n00856 line\n00775 line\n00694 line\n00613 line\n00532 line\n00451 line\n00370 line\n00289 line\n00208 line\n00127 line\n00046 line\n00965 line\n00884 line\n00803 line\n00722 line\n00641 line\n00560 line\n00479 line\n00398 line\n00317 line\n00236 line\n00155 line\n00074 line\n00993 line\n00912 line\n00831 line\n00750 line\n00669 line\n00588 line\n00507 line\n00426 line\n00345 line\n00264 line\n00183 line\n00102 line\n00021 line\n00940 line\n00859 line\n00778 line\n00697 line\n00616 line\n00535 line\n00454 line\n00373 line\n00292 line\n00211 line\n00130 line\n00049 line\n00968 line\n00887 line\n00806 line\n00725 line\n00644 line\n00563 line\n00482 line\n00401 line\n00320 line\n00239 line\n00158 line\n00077 line\n00996 line\n00915 line\n00834 line\n00753 line\n00672 line\n00591 line\n00510 line\n00429 line\n00348 line\n00267 line\n00186 line\n00105 line\n00024 line\n00943 line\n00862 line\n00781 line\n"
+check_files = ["out"]
+ignore_stderr = "the message ends in a unique temporary file name"
+
+[[case]]
+name = "size-1"
+args = ["-S", "1"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-10K"
+args = ["-S", "10K"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-1M"
+args = ["-S", "1M"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-1G"
+args = ["-S", "1G"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-1T"
+args = ["-S", "1T"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-1P"
+args = ["-S", "1P"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-15E"
+args = ["-S", "15E"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-0"
+args = ["-S", "0"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-50%"
+args = ["-S", "50%"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-+3"
+args = ["-S", "+3"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size- 4"
+args = ["-S", " 4"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-k"
+args = ["-S", "k"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-m"
+args = ["-S", "m"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-0Z"
+args = ["-S", "0Z"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-007b"
+args = ["-S", "007b"]
+stdin = "b\na\n"
+
+[[case]]
+name = "size-18446744073709551615b"
+args = ["-S", "18446744073709551615b"]
+stdin = "b\na\n"
+
+[[case]]
+name = "bad-size-x"
+args = ["-S", "x"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-1x"
+args = ["-S", "1x"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-1Kb"
+args = ["-S", "1Kb"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-"
+args = ["-S", ""]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size--1"
+args = ["-S", "-1"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-99999999999999999999"
+args = ["-S", "99999999999999999999"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-99999999999999999999b"
+args = ["-S", "99999999999999999999b"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-16E"
+args = ["-S", "16E"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-1Z"
+args = ["-S", "1Z"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-Q"
+args = ["-S", "Q"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-1%%"
+args = ["-S", "1%%"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-kk"
+args = ["-S", "kk"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-size-%"
+args = ["-S", "%"]
+stdin = "a\n"
+
+[[case]]
+name = "parallel-1"
+args = ["--parallel=1"]
+stdin = "b\na\n"
+
+[[case]]
+name = "parallel-2"
+args = ["--parallel=2"]
+stdin = "b\na\n"
+
+[[case]]
+name = "parallel-64"
+args = ["--parallel=64"]
+stdin = "b\na\n"
+
+[[case]]
+name = "parallel-99999999999999999999"
+args = ["--parallel=99999999999999999999"]
+stdin = "b\na\n"
+
+[[case]]
+name = "bad-parallel-0"
+args = ["--parallel=0"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-parallel-"
+args = ["--parallel="]
+stdin = "a\n"
+
+[[case]]
+name = "bad-parallel-x"
+args = ["--parallel=x"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-parallel-1x"
+args = ["--parallel=1x"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-parallel--1"
+args = ["--parallel=-1"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-batch-0"
+args = ["--batch-size=0"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-batch-1"
+args = ["--batch-size=1"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-batch-x"
+args = ["--batch-size=x"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-batch-2x"
+args = ["--batch-size=2x"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-batch-"
+args = ["--batch-size="]
+stdin = "a\n"
+
+[[case]]
+name = "keydef-"
+args = ["-k", ""]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-0"
+args = ["-k", "0"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-x"
+args = ["-k", "x"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1.0"
+args = ["-k", "1.0"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1."
+args = ["-k", "1."]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1.x"
+args = ["-k", "1.x"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1,"
+args = ["-k", "1,"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1,0"
+args = ["-k", "1,0"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1,x"
+args = ["-k", "1,x"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1x"
+args = ["-k", "1x"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1,1x"
+args = ["-k", "1,1x"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef--1"
+args = ["-k", "-1"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1,2."
+args = ["-k", "1,2."]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1nM"
+args = ["-k", "1nM"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1dn"
+args = ["-k", "1dn"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1n,1g"
+args = ["-k", "1n,1g"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1..2"
+args = ["-k", "1..2"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1,2,3"
+args = ["-k", "1,2,3"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-+1"
+args = ["-k", "+1"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef- 1"
+args = ["-k", " 1"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-18446744073709551616"
+args = ["-k", "18446744073709551616"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1.18446744073709551616"
+args = ["-k", "1.18446744073709551616"]
+stdin = "b\na\n"
+
+[[case]]
+name = "keydef-1z"
+args = ["-k", "1z"]
+stdin = "b\na\n"
+
+[[case]]
+name = "combine-nM"
+args = ["-nM", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-ng"
+args = ["-ng", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-nh"
+args = ["-nh", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-dn"
+args = ["-dn", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-in"
+args = ["-in", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-idn"
+args = ["-idn", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-fnM"
+args = ["-fnM", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-MR"
+args = ["-MR", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-MV"
+args = ["-MV", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-nR"
+args = ["-nR", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-dV"
+args = ["-dV", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-nV"
+args = ["-nV", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-gR"
+args = ["-gR", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-df"
+args = ["-df", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-iM"
+args = ["-iM", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-dM"
+args = ["-dM", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-bn"
+args = ["-bn", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-RV"
+args = ["-RV", "-u"]
+stdin = "a\na\n"
+
+[[case]]
+name = "keydef-random"
+args = ["-u", "-k1R"]
+stdin = "a\na\n"
+
+[[case]]
+name = "combine-hidden-by-local-key"
+args = ["-nM", "-k1,1r"]
+stdin = "b\na\n"
+
+[[case]]
+name = "combine-word"
+args = ["-n", "--sort=month"]
+stdin = "a\n"
+
+[[case]]
+name = "unknown-short"
+args = ["-Q"]
+stdin = "a\n"
+
+[[case]]
+name = "unknown-in-cluster"
+args = ["-rQ"]
+stdin = "a\n"
+
+[[case]]
+name = "unknown-multibyte"
+args = ["-é"]
+stdin = "a\n"
+
+[[case]]
+name = "unknown-long"
+args = ["--nope"]
+stdin = "a\n"
+
+[[case]]
+name = "unknown-long-value"
+args = ["--nope=1"]
+stdin = "a\n"
+
+[[case]]
+name = "ambiguous"
+args = ["--s"]
+stdin = "a\n"
+
+[[case]]
+name = "ambiguous-value"
+args = ["--re=x"]
+stdin = "a\n"
+
+[[case]]
+name = "ambiguous-random"
+args = ["--random"]
+stdin = "a\n"
+
+[[case]]
+name = "reserved-debug"
+args = ["--debug"]
+stdin = "a\n"
+
+[[case]]
+name = "reserved-files0"
+args = ["--files0-from=x"]
+stdin = "a\n"
+
+[[case]]
+name = "reserved-compress"
+args = ["--compress-program=x"]
+stdin = "a\n"
+
+[[case]]
+name = "reserved-source"
+args = ["--random-source=x"]
+stdin = "a\n"
+
+[[case]]
+name = "flag-with-value"
+args = ["--reverse=1"]
+stdin = "a\n"
+
+[[case]]
+name = "missing-short-value"
+args = ["-k"]
+stdin = "a\n"
+
+[[case]]
+name = "missing-long-value"
+args = ["--key"]
+stdin = "a\n"
+
+[[case]]
+name = "missing-output"
+args = ["-o"]
+stdin = "a\n"
+
+[[case]]
+name = "bad-sort-word"
+args = ["--sort=foo"]
+stdin = "a\n"
+
+[[case]]
+name = "empty-sort-word"
+args = ["--sort="]
+stdin = "a\n"
+
+[[case]]
+name = "bad-check-word"
+args = ["--check=foo"]
+stdin = "a\n"
+
+[[case]]
+name = "empty-check-word"
+args = ["--check="]
+stdin = "a\n"
+
+[[case]]
+name = "empty-separator"
+args = ["-t", ""]
+stdin = "a\n"
+
+[[case]]
+name = "long-separator"
+args = ["-t", "ab"]
+stdin = "a\n"
+
+[[case]]
+name = "unicode-separator"
+args = ["-té"]
+stdin = "a\n"
+
+[[case]]
+name = "two-separators"
+args = ["-t,", "-t;"]
+stdin = "a\n"
+
+[[case]]
+name = "obsolete-key"
+args = ["+1"]
+stdin = "a\n"
+
+[[case]]
+name = "empty-output"
+args = ["-o", ""]
+stdin = "a\n"
+
+[[case]]
+name = "raw-short"
+args = ['-\xff']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-long"
+args = ['--\xff']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-key"
+args = ["-k", '1\xc3(']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-key-inline"
+args = ['-k1\xe3\x81']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-long-value"
+args = ['--sort=\x80']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-separator"
+args = ["-t", 'a\xff']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-flag-value"
+args = ['--reverse=\xff']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-truncated"
+args = ["--parallel", '\xf0\x9f']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-after-help"
+args = ["--help", "-k", '\xff']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-unknown-after-help"
+args = ["--help", "--nope", '\xff']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-surrogate"
+args = ["-S", '\xed\xa0\x80']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "raw-overlong"
+args = ["-S", '\xe0\x80\x80']
+stdin = 'a\x0a'
+escape = true
+
+[[case]]
+name = "help-wins-over-bad-option"
+args = ["--help", "--nope"]
+rename_stdout = true
+
+[[case]]
+name = "help-after-bad-option"
+args = ["--nope", "--help"]
+
+[[case]]
+name = "help-then-missing-value"
+args = ["--version", "-k"]
+rename_stdout = true
+
+[[case]]
+name = "already-sorted"
+args = ["f"]
+files = { "f" = "0000\n0001\n0002\n0003\n0004\n0005\n0006\n0007\n0008\n0009\n0010\n0011\n0012\n0013\n0014\n0015\n0016\n0017\n0018\n0019\n0020\n0021\n0022\n0023\n0024\n0025\n0026\n0027\n0028\n0029\n0030\n0031\n0032\n0033\n0034\n0035\n0036\n0037\n0038\n0039\n0040\n0041\n0042\n0043\n0044\n0045\n0046\n0047\n0048\n0049\n0050\n0051\n0052\n0053\n0054\n0055\n0056\n0057\n0058\n0059\n0060\n0061\n0062\n0063\n0064\n0065\n0066\n0067\n0068\n0069\n0070\n0071\n0072\n0073\n0074\n0075\n0076\n0077\n0078\n0079\n0080\n0081\n0082\n0083\n0084\n0085\n0086\n0087\n0088\n0089\n0090\n0091\n0092\n0093\n0094\n0095\n0096\n0097\n0098\n0099\n0100\n0101\n0102\n0103\n0104\n0105\n0106\n0107\n0108\n0109\n0110\n0111\n0112\n0113\n0114\n0115\n0116\n0117\n0118\n0119\n0120\n0121\n0122\n0123\n0124\n0125\n0126\n0127\n0128\n0129\n0130\n0131\n0132\n0133\n0134\n0135\n0136\n0137\n0138\n0139\n0140\n0141\n0142\n0143\n0144\n0145\n0146\n0147\n0148\n0149\n0150\n0151\n0152\n0153\n0154\n0155\n0156\n0157\n0158\n0159\n0160\n0161\n0162\n0163\n0164\n0165\n0166\n0167\n0168\n0169\n0170\n0171\n0172\n0173\n0174\n0175\n0176\n0177\n0178\n0179\n0180\n0181\n0182\n0183\n0184\n0185\n0186\n0187\n0188\n0189\n0190\n0191\n0192\n0193\n0194\n0195\n0196\n0197\n0198\n0199\n0200\n0201\n0202\n0203\n0204\n0205\n0206\n0207\n0208\n0209\n0210\n0211\n0212\n0213\n0214\n0215\n0216\n0217\n0218\n0219\n0220\n0221\n0222\n0223\n0224\n0225\n0226\n0227\n0228\n0229\n0230\n0231\n0232\n0233\n0234\n0235\n0236\n0237\n0238\n0239\n0240\n0241\n0242\n0243\n0244\n0245\n0246\n0247\n0248\n0249\n0250\n0251\n0252\n0253\n0254\n0255\n0256\n0257\n0258\n0259\n0260\n0261\n0262\n0263\n0264\n0265\n0266\n0267\n0268\n0269\n0270\n0271\n0272\n0273\n0274\n0275\n0276\n0277\n0278\n0279\n0280\n0281\n0282\n0283\n0284\n0285\n0286\n0287\n0288\n0289\n0290\n0291\n0292\n0293\n0294\n0295\n0296\n0297\n0298\n0299\n0300\n0301\n0302\n0303\n0304\n0305\n0306\n0307\n0308\n0309\n0310\n0311\n0312\n0313\n0314\n0315\n0316\n0317\n0318\n0319\n0320\n0321\n0322\n0323\n0324\n0325\n0326\n0327\n0328\n0329\n0330\n0331\n0332\n0333\n0334\n0335\n0336\n0337\n0338\n0339\n0340\n0341\n0342\n0343\n0344\n0345\n0346\n0347\n0348\n0349\n0350\n0351\n0352\n0353\n0354\n0355\n0356\n0357\n0358\n0359\n0360\n0361\n0362\n0363\n0364\n0365\n0366\n0367\n0368\n0369\n0370\n0371\n0372\n0373\n0374\n0375\n0376\n0377\n0378\n0379\n0380\n0381\n0382\n0383\n0384\n0385\n0386\n0387\n0388\n0389\n0390\n0391\n0392\n0393\n0394\n0395\n0396\n0397\n0398\n0399\n0400\n0401\n0402\n0403\n0404\n0405\n0406\n0407\n0408\n0409\n0410\n0411\n0412\n0413\n0414\n0415\n0416\n0417\n0418\n0419\n0420\n0421\n0422\n0423\n0424\n0425\n0426\n0427\n0428\n0429\n0430\n0431\n0432\n0433\n0434\n0435\n0436\n0437\n0438\n0439\n0440\n0441\n0442\n0443\n0444\n0445\n0446\n0447\n0448\n0449\n0450\n0451\n0452\n0453\n0454\n0455\n0456\n0457\n0458\n0459\n0460\n0461\n0462\n0463\n0464\n0465\n0466\n0467\n0468\n0469\n0470\n0471\n0472\n0473\n0474\n0475\n0476\n0477\n0478\n0479\n0480\n0481\n0482\n0483\n0484\n0485\n0486\n0487\n0488\n0489\n0490\n0491\n0492\n0493\n0494\n0495\n0496\n0497\n0498\n0499\n" }
+
+[[case]]
+name = "already-reversed"
+args = ["f"]
+files = { "f" = "0500\n0499\n0498\n0497\n0496\n0495\n0494\n0493\n0492\n0491\n0490\n0489\n0488\n0487\n0486\n0485\n0484\n0483\n0482\n0481\n0480\n0479\n0478\n0477\n0476\n0475\n0474\n0473\n0472\n0471\n0470\n0469\n0468\n0467\n0466\n0465\n0464\n0463\n0462\n0461\n0460\n0459\n0458\n0457\n0456\n0455\n0454\n0453\n0452\n0451\n0450\n0449\n0448\n0447\n0446\n0445\n0444\n0443\n0442\n0441\n0440\n0439\n0438\n0437\n0436\n0435\n0434\n0433\n0432\n0431\n0430\n0429\n0428\n0427\n0426\n0425\n0424\n0423\n0422\n0421\n0420\n0419\n0418\n0417\n0416\n0415\n0414\n0413\n0412\n0411\n0410\n0409\n0408\n0407\n0406\n0405\n0404\n0403\n0402\n0401\n0400\n0399\n0398\n0397\n0396\n0395\n0394\n0393\n0392\n0391\n0390\n0389\n0388\n0387\n0386\n0385\n0384\n0383\n0382\n0381\n0380\n0379\n0378\n0377\n0376\n0375\n0374\n0373\n0372\n0371\n0370\n0369\n0368\n0367\n0366\n0365\n0364\n0363\n0362\n0361\n0360\n0359\n0358\n0357\n0356\n0355\n0354\n0353\n0352\n0351\n0350\n0349\n0348\n0347\n0346\n0345\n0344\n0343\n0342\n0341\n0340\n0339\n0338\n0337\n0336\n0335\n0334\n0333\n0332\n0331\n0330\n0329\n0328\n0327\n0326\n0325\n0324\n0323\n0322\n0321\n0320\n0319\n0318\n0317\n0316\n0315\n0314\n0313\n0312\n0311\n0310\n0309\n0308\n0307\n0306\n0305\n0304\n0303\n0302\n0301\n0300\n0299\n0298\n0297\n0296\n0295\n0294\n0293\n0292\n0291\n0290\n0289\n0288\n0287\n0286\n0285\n0284\n0283\n0282\n0281\n0280\n0279\n0278\n0277\n0276\n0275\n0274\n0273\n0272\n0271\n0270\n0269\n0268\n0267\n0266\n0265\n0264\n0263\n0262\n0261\n0260\n0259\n0258\n0257\n0256\n0255\n0254\n0253\n0252\n0251\n0250\n0249\n0248\n0247\n0246\n0245\n0244\n0243\n0242\n0241\n0240\n0239\n0238\n0237\n0236\n0235\n0234\n0233\n0232\n0231\n0230\n0229\n0228\n0227\n0226\n0225\n0224\n0223\n0222\n0221\n0220\n0219\n0218\n0217\n0216\n0215\n0214\n0213\n0212\n0211\n0210\n0209\n0208\n0207\n0206\n0205\n0204\n0203\n0202\n0201\n0200\n0199\n0198\n0197\n0196\n0195\n0194\n0193\n0192\n0191\n0190\n0189\n0188\n0187\n0186\n0185\n0184\n0183\n0182\n0181\n0180\n0179\n0178\n0177\n0176\n0175\n0174\n0173\n0172\n0171\n0170\n0169\n0168\n0167\n0166\n0165\n0164\n0163\n0162\n0161\n0160\n0159\n0158\n0157\n0156\n0155\n0154\n0153\n0152\n0151\n0150\n0149\n0148\n0147\n0146\n0145\n0144\n0143\n0142\n0141\n0140\n0139\n0138\n0137\n0136\n0135\n0134\n0133\n0132\n0131\n0130\n0129\n0128\n0127\n0126\n0125\n0124\n0123\n0122\n0121\n0120\n0119\n0118\n0117\n0116\n0115\n0114\n0113\n0112\n0111\n0110\n0109\n0108\n0107\n0106\n0105\n0104\n0103\n0102\n0101\n0100\n0099\n0098\n0097\n0096\n0095\n0094\n0093\n0092\n0091\n0090\n0089\n0088\n0087\n0086\n0085\n0084\n0083\n0082\n0081\n0080\n0079\n0078\n0077\n0076\n0075\n0074\n0073\n0072\n0071\n0070\n0069\n0068\n0067\n0066\n0065\n0064\n0063\n0062\n0061\n0060\n0059\n0058\n0057\n0056\n0055\n0054\n0053\n0052\n0051\n0050\n0049\n0048\n0047\n0046\n0045\n0044\n0043\n0042\n0041\n0040\n0039\n0038\n0037\n0036\n0035\n0034\n0033\n0032\n0031\n0030\n0029\n0028\n0027\n0026\n0025\n0024\n0023\n0022\n0021\n0020\n0019\n0018\n0017\n0016\n0015\n0014\n0013\n0012\n0011\n0010\n0009\n0008\n0007\n0006\n0005\n0004\n0003\n0002\n0001\n" }
+
+[[case]]
+name = "reversed-with-ties-stable"
+args = ["-s", "-k1,1"]
+stdin = "b 1\nb 2\na 1\na 2\n"
