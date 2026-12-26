@@ -1,0 +1,122 @@
+namespace tterm
+
+priv fn num(v: Vec<str>, i: u64) -> u64 {
+    if i >= v.len() { return 0u64 }
+    let s: str = v[i]
+    let n: u64 = 0u64
+    for k in 0..s.len() { n = n * 10u64 + (s.byte(k) - 48u8).to_u64() }
+    n
+}
+priv fn hexval(b: u8) -> u8 { if b >= 97u8 { b - 87u8 } else { b - 48u8 } }
+priv fn unhex(s: str) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len() / 2u64 + 1u64)
+    let i: u64 = 0u64
+    while i + 1u64 < s.len() {
+        out.push_byte(hexval(s.byte(i)) * 16u8 + hexval(s.byte(i + 1u64)))
+        i += 2u64
+    }
+    out
+}
+priv fn txt(v: Vec<str>, i: u64) -> str {
+    if i >= v.len() { return "" }
+    std.text.from_utf8_lossy(unhex(v[i]).view_of())
+}
+priv fn color(n: u64) -> terminal.Color { terminal.unpack_color(n.to_u32()) }
+priv fn sty(v: Vec<str>, i: u64) -> terminal.Style {
+    terminal.Style { fg: color(num(v, i)), bg: color(num(v, i + 1u64)), attr: terminal.Attr { bits: num(v, i + 2u64).to_u16() } }
+}
+priv fn hexout(mut out: std.bytes.Bytes, b: [u8]) {
+    for x in b { out.push_hex(x.to_u64(), 2u64, std.enc.Case.Lower) }
+    out.push_byte(10u8)
+}
+priv fn method(n: u64) -> ui.tokens.WidthMethod {
+    if n == 0u64 { ui.tokens.WidthMethod.Wcwidth } else if n == 1u64 { ui.tokens.WidthMethod.Unicode } else if n == 2u64 { ui.tokens.WidthMethod.NoZwj } else { ui.tokens.WidthMethod.UnicodeWide }
+}
+priv fn depth(n: u64) -> terminal.ColorDepth {
+    if n == 0u64 { terminal.ColorDepth.Mono } else if n == 1u64 { terminal.ColorDepth.C16 } else if n == 2u64 { terminal.ColorDepth.C256 } else { terminal.ColorDepth.Truecolor }
+}
+priv fn opt(o: Option<u32>) -> str { match o { .Some(v) => "$v", .None => "-" } }
+priv fn show(ev: terminal.Event) -> str {
+    match ev {
+        terminal.Event.None => "none",
+        terminal.Event.Key { code, mods, kind, key, us_key } => "key $code $mods $kind $key ${opt(us_key)}",
+        terminal.Event.Mouse { kind, button, col, row, mods, sub_x, sub_y } => "mouse $kind $button $col $row $mods $sub_x $sub_y",
+        terminal.Event.Paste { span } => "paste ${span.off} ${span.len}",
+        terminal.Event.Focus { gained } => "focus ${if gained { 1u64 } else { 0u64 }}",
+        terminal.Event.Mode { mode, value } => "mode $mode $value",
+        terminal.Event.KittyFlags { flags } => "kitty $flags",
+        terminal.Event.Background { light, rgb } => "background ${if light { 1u64 } else { 0u64 }} ${opt(rgb)}",
+        terminal.Event.Foreground { rgb } => "foreground $rgb",
+        terminal.Event.Palette { slot, rgb } => "palette $slot $rgb",
+        terminal.Event.Truecolor => "truecolor",
+        terminal.Event.TermVersion { kind, major, minor, patch } => "version $kind $major $minor $patch",
+        terminal.Event.DeviceAttrs => "attrs",
+        terminal.Event.Unknown { span } => "unknown ${span.off} ${span.len}",
+        terminal.Event.Resize { cols, rows, width, height, inband } => "resize $cols $rows $width $height ${if inband { 1u64 } else { 0u64 }}",
+        terminal.Event.Frames { n, mark } => "frames $n $mark",
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let src: str = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+        let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65536u64)
+        let g: terminal.Grid = terminal.new_grid(1u64, 1u64)
+        let e: terminal.Encoder = terminal.new_encoder(true)
+        let frame: std.bytes.Bytes = std.bytes.Bytes.with_capacity(4096u64)
+        let keys: terminal.InputStream = terminal.input_stream()
+        let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(512u64)
+        for line in src.split("\n") {
+            if line.len() == 0u64 { continue }
+            let v: Vec<str> = []
+            for p in line.split(" ") { v.push(p.clone()) }
+            let op: u8 = line.byte(0u64)
+            if op == 'N' {
+                g = terminal.new_grid(num(v, 1u64), num(v, 2u64))
+                e = terminal.new_encoder(num(v, 3u64) == 1u64)
+            } else if op == 'C' {
+                e.depth = depth(num(v, 1u64))
+                e.rep = num(v, 2u64) == 1u64
+                e.bce = num(v, 3u64) == 1u64
+                e.explicit_cursor_pos = num(v, 4u64) == 1u64
+                g.width_method = method(num(v, 5u64))
+                g.glyphs = if num(v, 6u64) == 0u64 { terminal.Glyphs.Octant } else { terminal.Glyphs.Ascii }
+                terminal.redraw(mut g, mut e)
+            } else if op == 'c' { terminal.clear(mut g) }
+            else if op == 's' { let _ = terminal.put_str_clipped(mut g, num(v, 1u64), num(v, 2u64), num(v, 3u64), txt(v, 7u64), sty(v, 4u64)) }
+            else if op == 'S' { let _ = terminal.put_str(mut g, num(v, 1u64), num(v, 2u64), txt(v, 7u64), sty(v, 4u64)) }
+            else if op == 'f' { terminal.clear_rect(mut g, terminal.rect(num(v, 1u64), num(v, 2u64), num(v, 3u64), num(v, 4u64)), sty(v, 5u64)) }
+            else if op == 'b' { terminal.draw_box(mut g, terminal.rect(num(v, 1u64), num(v, 2u64), num(v, 3u64), num(v, 4u64)), terminal.Border.Rounded, sty(v, 5u64)) }
+            else if op == 'p' { terminal.put_char(mut g, num(v, 1u64), num(v, 2u64), std.text.Char(num(v, 3u64).to_u32()), sty(v, 4u64)) }
+            else if op == 'e' { terminal.put_eighth_h(mut g, num(v, 1u64), num(v, 2u64), num(v, 3u64).to_u8(), sty(v, 4u64)) }
+            else if op == 'r' { terminal.resize(mut g, num(v, 1u64), num(v, 2u64)); terminal.redraw(mut g, mut e) }
+            else if op == 'z' { terminal.resize(mut g, num(v, 1u64), num(v, 2u64)); terminal.encoder_forget(mut e) }
+            else if op == 'R' { terminal.redraw(mut g, mut e) }
+            else if op == 'd' {
+                frame.clear()
+                let _ = terminal.diff(mut g, mut e, mut frame)
+                hexout(mut out, frame.view_of())
+            }
+            else if op == 'n' { keys = terminal.input_stream(); rx.clear(); keys.cursor.form.kitty_active = num(v, 1u64) == 1u64 }
+            else if op == 'k' { terminal.compact_input(mut keys, mut rx) }
+            else if op == 'i' {
+                rx.push_bytes(unhex(v[3u64]).view_of())
+                loop {
+                    let ev: terminal.Event = if num(v, 2u64) == 1u64 { terminal.decode_host_report(mut keys, rx.view_of(), num(v, 1u64)) } else { terminal.decode(mut keys, rx.view_of(), num(v, 1u64)) }
+                    if ev is terminal.Event.None { break }
+                    out.push_str(show(ev)); out.push_byte(10u8)
+                }
+                out.push_str("wait ${keys.deadline} at ${keys.cursor.at}"); out.push_byte(10u8)
+            }
+            else if op == 'w' {
+                let s: str = txt(v, 3u64)
+                let m: ui.tokens.WidthMethod = method(num(v, 1u64))
+                let c: ui.tokens.Cut = if num(v, 2u64) >= 1000u64 { ui.tokens.Cut.Middle } else { ui.tokens.Cut.Right }
+                out.push_str("${ui.tokens.str_width_with(s, m)} ${s.str_width()} ")
+                let f: str = ui.tokens.fit_with(s, num(v, 2u64) % 1000u64, c, m)
+                hexout(mut out, f)
+            }
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+    }
+}

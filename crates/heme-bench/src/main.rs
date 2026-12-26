@@ -1,8 +1,6 @@
 //! hbench: a Rust port of Blood's bbench, a statistical benchmark runner for command lines.
 mod binary;
 mod binfmt;
-#[cfg(target_arch = "aarch64")]
-mod blake;
 mod cli;
 mod compare;
 mod exec;

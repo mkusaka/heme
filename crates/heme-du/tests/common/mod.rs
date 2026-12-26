@@ -188,6 +188,12 @@ impl Pty {
         }
     }
 
+    /// The process group that has the terminal.
+    pub fn foreground(&self) -> i32 {
+        // SAFETY: tcgetpgrp takes no pointers.
+        unsafe { libc::tcgetpgrp(self.master.as_raw_fd()) }
+    }
+
     /// Checks that the program left the terminal as it found it.
     pub fn assert_restored(&self) {
         assert!(!self.screen.screen().alternate_screen(), "alternate screen");

@@ -4,16 +4,16 @@
 mod cli;
 mod procs;
 mod sys;
-mod term;
 mod text;
 mod tui;
 mod view;
 
 use cli::{Opt, Stop, flag, value};
-use procs::{Row, Users};
+use procs::{ReadError, Reading, Row, Users};
 use std::ffi::{CStr, c_char, c_int};
 use std::fmt::Write as _;
-use std::io::{ErrorKind, IsTerminal, Write};
+use std::fs::File;
+use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::os::fd::FromRawFd;
 use std::time::Duration;
 use text::{bytes, elapsed, json_string, tenths, visible, width};
@@ -37,7 +37,64 @@ const OPTS: &[Opt] = &[
 
 /// Time between the two readings of a snapshot, over which CPU use is measured.
 const GAP: Duration = Duration::from_millis(200);
+const MIN_INTERVAL: u64 = 100;
 const MAX_INTERVAL: u64 = 86_400_000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Output {
+    /// The list on a terminal, a plain snapshot elsewhere.
+    Auto,
+    Plain,
+    Json,
+    Tui,
+}
+
+/// What a command line asks for.
+struct Plan {
+    view: View,
+    out: Output,
+    /// In milliseconds.
+    interval: u64,
+}
+
+fn plan(args: &[String]) -> Result<Plan, Stop> {
+    let hits = cli::parse(OPTS, args)?;
+    let interval = cli::number(&hits, "interval", "MS")?.unwrap_or(1500);
+    let has = |n: &str| hits.iter().any(|h| h.0 == n);
+    let get = |n: &str| hits.iter().rfind(|h| h.0 == n).map(|h| &h.1[..]);
+    let key = get("sort").unwrap_or("cpu");
+    let sort: Option<Sort> = SORTS.iter().find(|s| s.0 == key).map(|s| s.1);
+    let conflict = (has("tui") && (has("json") || has("once")))
+        || (has("kernel") && has("no-kernel"))
+        || !(1..=MAX_INTERVAL).contains(&interval);
+    let Some(sort) = sort.filter(|_| !conflict) else {
+        return Err(Stop::Error(format!(
+            "hpm: --sort takes cpu, mem, pid, name or start; --json and --once can't go with \
+             --tui; --kernel can't go with --no-kernel; --interval must be 1..={MAX_INTERVAL} ms"
+        )));
+    };
+    Ok(Plan {
+        view: View {
+            sort,
+            reverse: has("reverse"),
+            filter: get("filter").unwrap_or("").into(),
+            tree: has("tree"),
+            kernel: has("kernel"),
+            own: 0,
+        },
+        out: if has("json") {
+            Output::Json
+        } else if has("tui") {
+            Output::Tui
+        } else if has("once") {
+            Output::Plain
+        } else {
+            Output::Auto
+        },
+        // Faster refreshes would mostly measure this program.
+        interval: interval.max(MIN_INTERVAL),
+    })
+}
 
 fn plain(rows: &[Row], lines: &[Line]) -> String {
     let widest = |f: &dyn Fn(&Row) -> usize, min: usize| {
@@ -112,49 +169,66 @@ fn json(rows: &[Row], lines: &[Line]) -> String {
     out
 }
 
-/// Writes to stdout. A reader that went away is not an error.
-fn print(s: &str) -> u8 {
-    // Not `std::io::stdout`, which reports success when the descriptor is closed.
+/// Standard output without a buffer. `std::io::stdout` reports success when the descriptor is
+/// closed.
+fn stdout() -> io::Result<File> {
     // SAFETY: descriptor 1 is duplicated, so the File owns its own copy.
-    let out = unsafe {
+    unsafe {
         match libc::dup(1) {
-            -1 => Err(std::io::Error::last_os_error()),
-            fd => Ok(std::fs::File::from_raw_fd(fd)),
+            -1 => Err(io::Error::last_os_error()),
+            fd => Ok(File::from_raw_fd(fd)),
         }
-    };
-    match out.and_then(|mut f| f.write_all(s.as_bytes())) {
-        Err(e) if e.kind() != ErrorKind::BrokenPipe => {
-            let code = e.raw_os_error().unwrap_or(libc::EIO);
-            eprintln!("hpm: <stdout>: {}", sys::strerror(code));
-            1
-        }
-        _ => 0,
     }
 }
 
-fn read_failed((code, what): procs::ReadError) -> u8 {
+/// Writes all of `s` and returns the exit code and what to say about a failure. A reader that
+/// went away is not an error.
+fn print_to(out: io::Result<impl Write>, s: &str) -> (u8, Option<String>) {
+    match out.and_then(|mut f| f.write_all(s.as_bytes())) {
+        Err(e) if e.kind() != ErrorKind::BrokenPipe => {
+            let code = e.raw_os_error().unwrap_or(libc::EIO);
+            (1, Some(format!("hpm: <stdout>: {}", sys::strerror(code))))
+        }
+        _ => (0, None),
+    }
+}
+
+fn print(s: &str) -> u8 {
+    let (code, message) = print_to(stdout(), s);
+    if let Some(m) = message {
+        eprintln!("{m}");
+    }
+    code
+}
+
+fn read_failed((code, what): ReadError) -> u8 {
     eprintln!("hpm: {what}: {}", sys::strerror(code));
     1
 }
 
-fn snapshot(view: &View, as_json: bool) -> Result<u8, procs::ReadError> {
+/// A snapshot of the second reading, with rates since the first.
+fn snapshot(view: &View, as_json: bool, first: &Reading, second: &Reading, users: Users) -> String {
+    let mut users = users;
+    let rows = procs::rows(first, second, &mut users);
+    let lines = view::arrange(&rows, view);
+    if as_json {
+        json(&rows, &lines)
+    } else {
+        plain(&rows, &lines)
+    }
+}
+
+fn run_snapshot(view: &View, as_json: bool) -> Result<u8, ReadError> {
     // Only the second reading is shown, so only it needs arguments.
     let first = sys::read(false)?;
     std::thread::sleep(GAP);
     let second = sys::read(true)?;
-    let rows = procs::rows(&first, &second, &mut Users::default());
-    let lines = view::arrange(&rows, view);
-    Ok(print(&if as_json {
-        json(&rows, &lines)
-    } else {
-        plain(&rows, &lines)
-    }))
+    let text = snapshot(view, as_json, &first, &second, Users::load());
+    Ok(print(&text))
 }
 
 fn run(args: &[String]) -> u8 {
-    let hits = cli::parse(OPTS, args);
-    let parsed = hits.and_then(|h| Ok((cli::number(&h, "interval", "MS")?.unwrap_or(1500), h)));
-    let (interval, hits) = match parsed {
+    let mut p = match plan(args) {
         Ok(p) => p,
         Err(Stop::Help) => return print(HELP),
         Err(Stop::Version) => return print(VERSION),
@@ -164,38 +238,20 @@ fn run(args: &[String]) -> u8 {
             return 2;
         }
     };
-    let has = |n: &str| hits.iter().any(|h| h.0 == n);
-    let get = |n: &str| hits.iter().rfind(|h| h.0 == n).map(|h| &h.1[..]);
-    let key = get("sort").unwrap_or("cpu");
-    let sort: Option<Sort> = SORTS.iter().find(|s| s.0 == key).map(|s| s.1);
-    let conflict = (has("tui") && (has("json") || has("once")))
-        || (has("kernel") && has("no-kernel"))
-        || !(1..=MAX_INTERVAL).contains(&interval);
-    let Some(sort) = sort.filter(|_| !conflict) else {
-        eprintln!(
-            "hpm: --sort takes cpu, mem, pid, name or start; --json and --once can't go with \
-             --tui; --kernel can't go with --no-kernel; --interval must be 1..={MAX_INTERVAL} ms"
-        );
-        return 2;
-    };
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
         eprintln!("hpm: only Linux and macOS are supported");
         return 2;
     }
-    let view = View {
-        sort,
-        reverse: has("reverse"),
-        filter: get("filter").unwrap_or("").into(),
-        tree: has("tree"),
-        kernel: has("kernel"),
-        own: std::process::id(),
+    p.view.own = std::process::id();
+    let interactive = match p.out {
+        Output::Tui => true,
+        Output::Auto => io::stdout().is_terminal(),
+        _ => false,
     };
-    if has("json") || has("once") || !(has("tui") || std::io::stdout().is_terminal()) {
-        return snapshot(&view, has("json")).unwrap_or_else(read_failed);
+    if !interactive {
+        return run_snapshot(&p.view, p.out == Output::Json).unwrap_or_else(read_failed);
     }
-    // Faster refreshes would mostly measure this program.
-    let interval = Duration::from_millis(interval.max(100));
-    match tui::run(view, interval, GAP) {
+    match tui::run(p.view, p.interval) {
         Ok(()) => 0,
         Err(tui::Fail::Read(e)) => read_failed(e),
         Err(tui::Fail::NoTerminal) => {
@@ -217,3 +273,7 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     };
     std::process::exit(run(&args) as i32)
 }
+
+#[cfg(test)]
+#[path = "main_tests.rs"]
+pub mod blood;

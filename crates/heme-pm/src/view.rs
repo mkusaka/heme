@@ -31,6 +31,7 @@ impl Sort {
     }
 }
 
+#[derive(Clone)]
 pub struct View {
     pub sort: Sort,
     pub reverse: bool,
@@ -48,28 +49,86 @@ pub struct Line {
     pub guide: String,
 }
 
-fn matches(r: &Row, needle: &str) -> bool {
-    // The needle is lowercase already. Only ASCII folds.
-    let has = |s: &str| s.to_ascii_lowercase().contains(needle);
-    needle.is_empty()
-        || r.p.pid.to_string() == needle
-        || has(&r.p.name)
-        || has(&r.command())
-        || has(&r.user)
+/// Whether `needle`, which is lowercase already, occurs in `text`. Only ASCII folds.
+fn contains(text: &str, needle: &str) -> bool {
+    let fits = |w: &[u8]| w.eq_ignore_ascii_case(needle.as_bytes());
+    needle.is_empty() || text.as_bytes().windows(needle.len()).any(fits)
 }
 
-fn compare(rows: &[Row], a: usize, b: usize, v: &View) -> Ordering {
-    let (x, y) = (&rows[a], &rows[b]);
-    let fold = |r: &Row| r.p.name.to_ascii_lowercase();
-    let o = match v.sort {
+/// Whether `needle` occurs in `args` joined by spaces, which are not joined for this.
+fn contains_joined(args: &[String], needle: &str) -> bool {
+    if args.iter().any(|a| contains(a, needle)) {
+        return true;
+    }
+    if !needle.contains(' ') {
+        return false;
+    }
+    let mut text = args
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| (i > 0).then_some(b' ').into_iter().chain(a.bytes()));
+    loop {
+        let mut rest = text.clone();
+        if needle
+            .bytes()
+            .all(|n| rest.next().is_some_and(|b| b.to_ascii_lowercase() == n))
+        {
+            return true;
+        }
+        if text.next().is_none() {
+            return false;
+        }
+    }
+}
+
+/// Whether the row's pid is `needle`, its name, command or user contains it. Runs for every row
+/// and key, so it does not allocate.
+fn matches(r: &Row, needle: &str) -> bool {
+    let named = || {
+        let name = r.p.name.as_bytes();
+        let open = needle.strip_prefix('[');
+        let close = needle.strip_suffix(']');
+        match open.map(|n| n.strip_suffix(']')) {
+            Some(Some(n)) => name.eq_ignore_ascii_case(n.as_bytes()),
+            Some(None) => {
+                let n = open.unwrap_or(needle).as_bytes();
+                name.get(..n.len())
+                    .is_some_and(|b| b.eq_ignore_ascii_case(n))
+            }
+            None => close.is_some_and(|n| {
+                let from = name.len().checked_sub(n.len());
+                from.is_some_and(|i| name[i..].eq_ignore_ascii_case(n.as_bytes()))
+            }),
+        }
+    };
+    let is_pid = !needle.starts_with(['0', '+']) || needle == "0";
+    needle.is_empty()
+        || is_pid && needle.parse() == Ok(r.p.pid)
+        || contains(&r.p.name, needle)
+        || if r.p.args.is_empty() {
+            // Shown as the name in brackets.
+            named()
+        } else {
+            contains_joined(&r.p.args, needle)
+        }
+        || contains(&r.user, needle)
+}
+
+/// The order for a key, with ties broken by pid.
+fn compare(x: &Row, y: &Row, sort: Sort) -> Ordering {
+    let o = match sort {
         Sort::Cpu => y.cpu.cmp(&x.cpu),
         Sort::Mem => y.p.rss.cmp(&x.p.rss),
         Sort::Pid => Ordering::Equal,
-        Sort::Name => fold(x).cmp(&fold(y)),
+        Sort::Name => {
+            fn lower(r: &Row) -> impl Iterator<Item = u8> {
+                r.p.name.bytes().map(|b| b.to_ascii_lowercase())
+            }
+            lower(x).cmp(lower(y))
+        }
         Sort::Start => y.p.start.cmp(&x.p.start),
     };
-    let o = o.then(x.p.pid.cmp(&y.p.pid));
-    if v.reverse { o.reverse() } else { o }
+    o.then(x.p.pid.cmp(&y.p.pid))
 }
 
 pub fn arrange(rows: &[Row], v: &View) -> Vec<Line> {
@@ -80,7 +139,11 @@ pub fn arrange(rows: &[Row], v: &View) -> Vec<Line> {
     let hits: Vec<usize> = (0..rows.len())
         .filter(|i| listed(&rows[*i]) && matches(&rows[*i], &needle))
         .collect();
-    let order = |ids: &mut Vec<usize>| ids.sort_by(|a, b| compare(rows, *a, *b, v));
+    let compare = |a: usize, b: usize| {
+        let o = compare(&rows[a], &rows[b], v.sort);
+        if v.reverse { o.reverse() } else { o }
+    };
+    let order = |ids: &mut Vec<usize>| ids.sort_by(|a, b| compare(*a, *b));
     if !v.tree {
         let mut ids = hits;
         order(&mut ids);
@@ -109,7 +172,7 @@ pub fn arrange(rows: &[Row], v: &View) -> Vec<Line> {
             at = parent[j];
         }
     }
-    break_cycles(&mut parent, &shown, |a, b| compare(rows, a, b, v));
+    break_cycles(&mut parent, &shown, compare);
 
     let mut kids: Vec<Vec<usize>> = vec![vec![]; rows.len()];
     let mut roots = vec![];
@@ -178,6 +241,10 @@ fn break_cycles(
         parent[best] = None;
     }
 }
+
+#[cfg(test)]
+#[path = "view_tests.rs"]
+pub mod blood;
 
 #[cfg(test)]
 mod tests {

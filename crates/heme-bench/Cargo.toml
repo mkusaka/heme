@@ -12,7 +12,7 @@ name = "hbench"
 path = "src/main.rs"
 
 [dependencies]
-blake3 = "1.8"
+heme-blake3 = { path = "../heme-blake3", version = "0.1.0" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 # Saved reports must read back as the numbers that were written.
@@ -21,6 +21,7 @@ sha2 = "0.11"
 unicode-width = "0.2"
 
 [dev-dependencies]
+blake3 = "1.8"
 tempfile = "3"
 
 [lints]

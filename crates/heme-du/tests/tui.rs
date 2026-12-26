@@ -206,9 +206,18 @@ fn signals_restore_the_terminal() {
 #[test]
 fn suspending_gives_the_terminal_back() {
     let t = tree();
-    let mut p = start(t.path(), &["root"]);
+    // The shell keeps the browser in a process group of its own that is not orphaned, because
+    // the system does not stop an orphaned one.
+    let mut c = Command::new("/bin/sh");
+    let script = r#"set -m; "$0" root; echo "ended $?""#;
+    c.arg("-c").arg(script).arg(hdu()).current_dir(t.path());
+    let mut p = Pty::spawn(c, 100, 20);
+    p.see(" Total ");
     p.settled();
-    p.kill(libc::SIGTSTP);
+    let group = p.foreground();
+    // SAFETY: kill takes no pointers. The group holds only the program this test started.
+    let signal = |sig| assert_eq!(unsafe { libc::kill(-group, sig) }, 0);
+    signal(libc::SIGTSTP);
     for _ in 0..200 {
         if p.line_mode() {
             break;
@@ -217,11 +226,12 @@ fn suspending_gives_the_terminal_back() {
     }
     p.settled();
     p.assert_restored();
-    p.kill(libc::SIGCONT);
+    signal(libc::SIGCONT);
     p.wait("the browser to return", |s| s.contains("x.txt"));
     assert!(!p.line_mode() && p.screen.screen().alternate_screen());
     p.send("q");
-    assert_eq!(p.exit().code(), Some(0));
+    p.see("ended 0");
+    p.assert_restored();
 }
 
 #[test]
@@ -334,5 +344,45 @@ fn screens_match_blood() {
             theirs.send(k);
             last = k;
         }
+    }
+}
+
+/// Every byte written to the terminal must be the same as Blood's. An imported tree has no scan
+/// whose progress would vary.
+#[test]
+fn bytes_match_blood() {
+    let Some(dir) = std::env::var_os("HEME_BLOOD_BIN") else {
+        return;
+    };
+    let blood = PathBuf::from(dir).join("bdu");
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let keys = "j,G,\x1b[A,\r,g,g,g,g,a,s,s,A,C,n,t,/,y,\x7f,\x1b[D,z,\x1b,h,d,x,?, ,r,d,\x1b[B,\x1b[6~,\
+                \x1b[H,\x1b[F,\x1b[<0;5;5M,\x1b[<35;5;6M,\x1b[<65;5;5M,k,l,\x7f,\x1b[107;1:1u,\x1b[107;1:3u,\
+                \x1b[?1u,\x1b[?2027;2$y,\x1b[48;18;70;0;0t,j,j,\x1b[48;20;100;0;0t,\x1b[200~qj\x1b[201~,\
+                \x1b]11;rgb:ff/ff/ff\x1b\\,\x1bOA,jjkjj";
+    for size in [(100, 20), (80, 7), (47, 12), (19, 3), (160, 50)] {
+        let run = |bin: &Path| {
+            let mut p = start_with(bin, &here, &["-f", "snapshot.json"], size);
+            p.settled();
+            for k in keys.split(',') {
+                p.send(k);
+                // Two keys in one read are painted once.
+                p.run_for(40);
+            }
+            p.resize(90, 15);
+            p.run_for(60);
+            p.send("q");
+            assert_eq!(p.exit().code(), Some(0));
+            String::from_utf8_lossy(&p.raw).into_owned()
+        };
+        let (ours, theirs) = std::thread::scope(|s| {
+            let theirs = s.spawn(|| run(&blood).replace("bdu", "hdu"));
+            (run(&hdu()), theirs.join().unwrap())
+        });
+        let split = |s: &str| s.replace("\x1b[?2026h", "\n").replace('\x1b', "~");
+        for (i, (a, b)) in split(&ours).lines().zip(split(&theirs).lines()).enumerate() {
+            assert_eq!(a, b, "frame {i} at {size:?}");
+        }
+        assert_eq!(ours.len(), theirs.len());
     }
 }

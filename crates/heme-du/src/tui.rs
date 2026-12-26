@@ -2,8 +2,13 @@
 use crate::fmt::*;
 use crate::scan::{self, Opts, Progress, RootError};
 use crate::sys::{self, Kind};
-use crate::term::{self, *};
 use crate::tree::*;
+use heme_terminal::cell::{BOLD, Color, Style};
+use heme_terminal::encode::Encoder;
+use heme_terminal::grid::Grid;
+use heme_terminal::host::{Host, Input};
+use heme_terminal::input::{self, CTRL, Event, InputStream, MouseKind, SHIFT};
+use heme_terminal::text;
 use std::os::fd::AsRawFd;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, mpsc};
@@ -217,22 +222,22 @@ impl Browser {
         self.refresh(t);
     }
 
-    fn filter_key(&mut self, t: &Tree, key: Key, plain: bool) {
+    fn filter_key(&mut self, t: &Tree, key: char, mods: u8) {
         match key {
-            Key::Esc => {
+            input::ESCAPE => {
                 self.filter.clear();
                 self.modal = Modal::None;
             }
-            Key::Enter => {
+            input::ENTER => {
                 self.modal = Modal::None;
                 return;
             }
-            Key::Backspace => {
+            input::BACKSPACE => {
                 self.filter.pop();
                 self.cursor = 0;
             }
-            Key::Char(c) if plain && !c.is_control() => {
-                self.filter.push(c);
+            ' '.. if mods & !SHIFT == 0 => {
+                self.filter.push(key);
                 self.cursor = 0;
             }
             _ => return,
@@ -240,30 +245,40 @@ impl Browser {
         self.refresh(t);
     }
 
-    fn event(&mut self, t: &Tree, e: Event) -> Action {
-        let (key, ctrl, alt) = match e {
-            Event::Key { key, ctrl, alt } => (key, ctrl, alt),
-            _ if self.modal != Modal::None => return Action::None,
-            Event::ScrollUp => {
-                self.step(-3);
-                return Action::None;
-            }
-            Event::ScrollDown => {
-                self.step(3);
-                return Action::None;
-            }
-            Event::Click { row } if row >= 2 && self.scroll + row - 2 < self.total() => {
-                let at = self.scroll + row - 2;
-                if self.cursor == at {
-                    return self.open(t);
-                }
-                self.cursor = at;
-                self.clamp();
-                return Action::None;
-            }
-            _ => return Action::None,
+    fn click(&mut self, t: &Tree, row: usize) -> Action {
+        let Some(at) = row.checked_sub(2).map(|r| r + self.scroll) else {
+            return Action::None;
         };
-        if ctrl && matches!(key, Key::Char('c' | 'C' | 'd' | 'D' | ' ')) {
+        if at >= self.total() {
+            return Action::None;
+        }
+        if self.cursor == at {
+            return self.open(t);
+        }
+        self.cursor = at;
+        self.clamp();
+        Action::None
+    }
+
+    fn event(&mut self, t: &Tree, e: Event) -> Action {
+        if let Event::Mouse {
+            kind, button, row, ..
+        } = e
+        {
+            match kind {
+                _ if self.modal != Modal::None => {}
+                MouseKind::ScrollUp => self.step(-3),
+                MouseKind::ScrollDown => self.step(3),
+                MouseKind::Press if button == 0 => return self.click(t, row as usize),
+                _ => {}
+            }
+            return Action::None;
+        }
+        let Some((key, mods)) = e.typed() else {
+            return Action::None;
+        };
+        let ctrl = mods & CTRL != 0;
+        if ctrl && matches!(key, 'c' | 'C' | 'd' | 'D' | ' ') {
             return Action::Quit;
         }
         match self.modal {
@@ -273,7 +288,7 @@ impl Browser {
             }
             Modal::Confirm(id) => {
                 self.modal = Modal::None;
-                if !matches!(key, Key::Char('y' | 'Y')) {
+                if !matches!(key, 'y' | 'Y') {
                     self.status = "delete cancelled".into();
                 } else if !self.can_confirm() {
                     // A resize may have hidden the question between the two keys.
@@ -285,7 +300,7 @@ impl Browser {
                 return Action::None;
             }
             Modal::Filter => {
-                self.filter_key(t, key, !ctrl && !alt);
+                self.filter_key(t, key, mods);
                 return Action::None;
             }
             Modal::None => {}
@@ -293,21 +308,21 @@ impl Browser {
         self.status.clear();
         let page = (self.page() as isize - 1).max(1);
         match key {
-            Key::Char('q') => return Action::Quit,
-            Key::PageUp => self.step(-page),
-            Key::Char('u') if ctrl => self.step(-page),
-            Key::Char('j') | Key::Down => self.step(1),
-            Key::Char('k') | Key::Up => self.step(-1),
-            Key::PageDown => self.step(page),
-            Key::Home => self.step(isize::MIN),
-            Key::End | Key::Char('G') => self.step(isize::MAX),
-            Key::Enter | Key::Char('l') | Key::Right => return self.open(t),
-            Key::Backspace | Key::Char('h') | Key::Left => return self.up(t),
-            Key::Char('s') => self.sort_by(t, Sort::Size, true),
-            Key::Char('A') => self.sort_by(t, Sort::Apparent, true),
-            Key::Char('n') => self.sort_by(t, Sort::Name, false),
-            Key::Char('C') => self.sort_by(t, Sort::Count, true),
-            Key::Char('a') => {
+            'q' => return Action::Quit,
+            input::PAGE_UP => self.step(-page),
+            'u' if ctrl => self.step(-page),
+            'j' | input::DOWN => self.step(1),
+            'k' | input::UP => self.step(-1),
+            input::PAGE_DOWN => self.step(page),
+            input::HOME => self.step(isize::MIN),
+            input::END | 'G' => self.step(isize::MAX),
+            input::ENTER | 'l' | input::RIGHT => return self.open(t),
+            input::BACKSPACE | 'h' | input::LEFT => return self.up(t),
+            's' => self.sort_by(t, Sort::Size, true),
+            'A' => self.sort_by(t, Sort::Apparent, true),
+            'n' => self.sort_by(t, Sort::Name, false),
+            'C' => self.sort_by(t, Sort::Count, true),
+            'a' => {
                 self.cfg.apparent = !self.cfg.apparent;
                 self.sort = if self.cfg.apparent {
                     Sort::Apparent
@@ -316,7 +331,7 @@ impl Browser {
                 };
                 self.refresh(t);
             }
-            Key::Char('g') => {
+            'g' => {
                 self.bars = match self.bars {
                     Bars::Both => Bars::Bar,
                     Bars::Bar => Bars::Percent,
@@ -324,33 +339,33 @@ impl Browser {
                     Bars::Off => Bars::Both,
                 }
             }
-            Key::Char('t') => {
+            't' => {
                 self.dirs_first = !self.dirs_first;
                 self.refresh(t);
             }
-            Key::Char('/') => self.modal = Modal::Filter,
-            Key::Char('?') => self.modal = Modal::Help,
-            Key::Char('r') if self.cfg.imported => {
+            '/' => self.modal = Modal::Filter,
+            '?' => self.modal = Modal::Help,
+            'r' if self.cfg.imported => {
                 self.status = "imported snapshot: rescan disabled".into();
             }
-            Key::Char('r') => return Action::Rescan,
-            Key::Char('d') if self.cfg.read_only => {
+            'r' => return Action::Rescan,
+            'd' if self.cfg.read_only => {
                 self.status = "read-only mode: delete disabled".into();
             }
-            Key::Char('d') if !self.can_confirm() => {
+            'd' if !self.can_confirm() => {
                 self.status = format!(
                     "delete refused: the terminal is too small to show the confirmation \
                      (need {}x{})",
                     CONFIRM.0, CONFIRM.1
                 );
             }
-            Key::Char('d') => {
+            'd' => {
                 if let Some(id) = self.selected() {
                     self.modal = Modal::Confirm(id);
                 }
             }
-            Key::Esc if self.filter.is_empty() => return Action::Quit,
-            Key::Esc => {
+            input::ESCAPE if self.filter.is_empty() => return Action::Quit,
+            input::ESCAPE => {
                 self.filter.clear();
                 self.refresh(t);
             }
@@ -359,31 +374,30 @@ impl Browser {
         Action::None
     }
 
-    fn paint(&self, t: &Tree, scan: Option<&Running>, ms: u64) -> Grid {
-        let mut g = Grid::new(self.cols, self.lines);
+    fn paint(&self, g: &mut Grid, t: &Tree, scan: Option<&Running>, ms: u64) {
+        g.clear();
         if self.lines < 4 || self.cols < 20 {
-            return g;
+            return;
         }
-        self.paint_header(&mut g, t, scan.is_some());
+        self.paint_header(g, t, scan.is_some());
         match scan {
-            Some(s) => self.paint_scan(&mut g, s),
-            None => self.paint_totals(&mut g, t, ms),
+            Some(s) => self.paint_scan(g, s),
+            None => self.paint_totals(g, t, ms),
         }
         for line in 0..self.lines - 3 {
             if self.scroll + line < self.total() {
-                self.paint_row(&mut g, t, self.scroll + line, line + 2);
+                self.paint_row(g, t, self.scroll + line, line + 2);
             }
         }
-        self.paint_footer(&mut g, t);
+        self.paint_footer(g, t);
         if let Some(s) = scan.filter(|_| self.modal != Modal::Filter) {
-            self.paint_slow(&mut g, s);
+            self.paint_slow(g, s);
         }
         match self.modal {
-            Modal::Help if self.lines >= 14 && self.cols >= 50 => paint_help(&mut g),
-            Modal::Confirm(id) if self.can_confirm() => self.paint_confirm(&mut g, t, id),
+            Modal::Help if self.lines >= 14 && self.cols >= 50 => paint_help(g),
+            Modal::Confirm(id) if self.can_confirm() => self.paint_confirm(g, t, id),
             _ => {}
         }
-        g
     }
 
     fn paint_header(&self, g: &mut Grid, t: &Tree, scanning: bool) {
@@ -412,7 +426,7 @@ impl Browser {
         };
         let tag = format!(" {unit} · {key}{} ", if self.desc { "↓" } else { "↑" });
         // The sort tag and the badge keep their places and the path is cut to what is left.
-        let (tw, bw) = (term::width(&tag), term::width(&badge));
+        let (tw, bw) = (text::width(&tag), text::width(&badge));
         let tag_x = if self.cols > tw + 2 {
             self.cols - tw - 1
         } else {
@@ -424,9 +438,9 @@ impl Browser {
             self.cols
         };
         let path = human(&t.path(self.dir));
-        g.put(0, 0, badge_x.min(tag_x), &format!(" hdu  {path}"), bar);
-        g.put(badge_x, 0, bw, &badge, pill);
-        g.put(tag_x, 0, tw, &tag, pill);
+        g.put_str(0, 0, badge_x.min(tag_x), &format!(" hdu  {path}"), bar);
+        g.put_str(badge_x, 0, bw, &badge, pill);
+        g.put_str(tag_x, 0, tw, &tag, pill);
     }
 
     fn paint_totals(&self, g: &mut Grid, t: &Tree, ms: u64) {
@@ -448,7 +462,9 @@ impl Browser {
         if !self.filter.is_empty() {
             s += &format!("  ·  /{}/", self.filter);
         }
-        g.put(0, 1, self.cols, &s, ink(MUTED, None, 0));
+        let style = ink(MUTED, None, 0);
+        g.fill(0, 1, self.cols, 1, style);
+        g.put_str(0, 1, self.cols, &s, style);
     }
 
     fn paint_scan(&self, g: &mut Grid, s: &Running) {
@@ -461,7 +477,9 @@ impl Browser {
             p.dirs.load(Relaxed),
             s.start.elapsed().as_secs()
         );
-        g.put(0, 1, self.cols, &text, ink(PILL, None, 0));
+        let style = ink(PILL, None, 0);
+        g.fill(0, 1, self.cols, 1, style);
+        g.put_str(0, 1, self.cols, &text, style);
     }
 
     fn paint_slow(&self, g: &mut Grid, s: &Running) {
@@ -482,7 +500,7 @@ impl Browser {
         }
         let style = ink(AMBER, Some(CHROME), BOLD);
         g.fill(0, self.lines - 1, self.cols, 1, style);
-        g.put(0, self.lines - 1, self.cols, &text, style);
+        g.put_str(0, self.lines - 1, self.cols, &text, style);
     }
 
     fn paint_row(&self, g: &mut Grid, t: &Tree, index: usize, y: usize) {
@@ -491,10 +509,10 @@ impl Browser {
         let bg = sel.then_some(SELECTED);
         if sel {
             g.fill(0, y, cols, 1, ink(MAIN, bg, 0));
-            g.put(0, y, 1, "▍", ink(BLUE, bg, BOLD));
+            g.put_str(0, y, 1, "▍", ink(BLUE, bg, BOLD));
         }
         if self.has_parent && index == 0 {
-            g.put(2, y, cols - 2, "           /..", ink(BLUE, bg, BOLD));
+            g.put_str(2, y, cols - 2, "           /..", ink(BLUE, bg, BOLD));
             return;
         }
         let id = self.rows[index - self.has_parent as usize];
@@ -517,12 +535,12 @@ impl Browser {
             " "
         };
         let hue = if f.has(READ_ERR) { RED } else { AMBER };
-        g.put(1, y, 1, badge, ink(hue, bg, 0));
+        g.put_str(1, y, 1, badge, ink(hue, bg, 0));
         let size = t.size(id, self.cfg.apparent);
         let all = t.size(self.dir, self.cfg.apparent);
         let figures = ink(if sel { MAIN } else { MUTED }, bg, 0);
         let text = format!("{:>10}", size_string(size, self.cfg.si));
-        let mut x = g.put(2, y, 10, &text, figures) + 2;
+        let mut x = g.put_str(2, y, 10, &text, figures) + 2;
         let milli = scale_ratio(size, all, 1000, false).min(1000);
         let bar = |g: &mut Grid, x| {
             let color = match milli {
@@ -534,7 +552,7 @@ impl Browser {
             let track = if sel { 0x2A3648 } else { 0x1B202C };
             let mut b = vec![];
             put_bar(&mut b, milli, 10);
-            g.put(
+            g.put_str(
                 x,
                 y,
                 10,
@@ -545,7 +563,7 @@ impl Browser {
         let percent = |g: &mut Grid, x| {
             let mut b = vec![];
             put_pct(&mut b, size, all);
-            g.put(x, y, 6, &String::from_utf8_lossy(&b), figures) + 2
+            g.put_str(x, y, 6, &String::from_utf8_lossy(&b), figures) + 2
         };
         match self.bars {
             Bars::Both if x + 19 < cols => {
@@ -573,7 +591,7 @@ impl Browser {
         };
         let attr = if is_dir || f.has(READ_ERR) { BOLD } else { 0 };
         let name = format!("{}{}", if is_dir { "/" } else { "" }, human(t.name(id)));
-        g.put(x, y, cols.saturating_sub(x), &name, ink(color, bg, attr));
+        g.put_str(x, y, cols.saturating_sub(x), &name, ink(color, bg, attr));
     }
 
     fn paint_footer(&self, g: &mut Grid, t: &Tree) {
@@ -600,7 +618,7 @@ impl Browser {
         };
         let style = ink(color, Some(CHROME), 0);
         g.fill(0, self.lines - 1, self.cols, 1, style);
-        g.put(0, self.lines - 1, self.cols, &text, style);
+        g.put_str(0, self.lines - 1, self.cols, &text, style);
     }
 
     fn paint_confirm(&self, g: &mut Grid, t: &Tree, id: Id) {
@@ -610,13 +628,13 @@ impl Browser {
         let what = if t.is_dir(id) { "directory" } else { "entry" };
         let size = size_string(t.size(id, self.cfg.apparent), self.cfg.si);
         let ask = format!("Delete {what} '{}' ({size})?", human(t.name(id)));
-        g.put(x, y + 2, w - 4, &ask, ink(MAIN, Some(CHROME), 0));
+        g.put_str(x, y + 2, w - 4, &ask, ink(MAIN, Some(CHROME), 0));
         let keys = "[y] Permanently delete    [n / Esc] Cancel";
-        g.put(x, y + 4, w - 4, keys, edge);
+        g.put_str(x, y + 4, w - 4, keys, edge);
     }
 }
 
-fn ink(fg: u32, bg: Color, attr: u8) -> Style {
+fn ink(fg: u32, bg: Color, attr: u16) -> Style {
     Style {
         fg: Some(fg),
         bg,
@@ -629,7 +647,7 @@ fn paint_box(g: &mut Grid, w: usize, h: usize, title: &str, edge: Style) -> (usi
     let (x, y) = ((g.cols - w) / 2, (g.rows - h) / 2);
     g.fill(x, y, w, h, ink(MAIN, Some(CHROME), 0));
     g.frame(x, y, w, h, edge);
-    g.put(x + 2, y, w - 4, title, edge);
+    g.put_str(x + 2, y, w - 4, title, edge);
     (x + 2, y)
 }
 
@@ -648,7 +666,7 @@ fn paint_help(g: &mut Grid) {
     let edge = ink(BLUE, Some(CHROME), BOLD);
     let (x, y) = paint_box(g, 48, 12, " hdu keys ", edge);
     for (i, l) in LINES.iter().enumerate() {
-        g.put(x, y + 1 + i, 44, l, ink(MAIN, Some(CHROME), 0));
+        g.put_str(x, y + 1 + i, 44, l, ink(MAIN, Some(CHROME), 0));
     }
 }
 
@@ -729,10 +747,11 @@ impl Running {
         }
     }
 
-    fn next_paint(&self) -> Instant {
+    /// Nanoseconds until the next frame.
+    fn paint_gap(&self) -> u64 {
         // Frequent at first, so that a fast scan appears to finish at once.
         let early = self.start.elapsed() < Duration::from_millis(200);
-        Instant::now() + Duration::from_millis(if early { 8 } else { 40 })
+        if early { 8_000_000 } else { 40_000_000 }
     }
 }
 
@@ -765,10 +784,11 @@ pub fn run(
     opts: Opts,
     typed: Option<u8>,
 ) -> Result<(), i32> {
-    let opts = Arc::new(opts);
-    let Some(mut term) = Term::open(typed) else {
-        return Err(sys::errno());
-    };
+    let opts = Arc::new(Opts {
+        reserve: scan::TUI_RESERVE,
+        ..opts
+    });
+    let mut host = Host::open()?;
     let mut b = Browser::new(cfg);
     let mut root = (absolute(raw), raw.to_vec());
     let mut ms = 0;
@@ -777,13 +797,22 @@ pub fn run(
     let mut tree = imported.unwrap_or_else(|| Tree::new(&root.0, 0, 0, 0, 0, 0));
     // A rescan or climb asked for while another scan was still running.
     let mut pending = Action::None;
-    (b.cols, b.lines) = term.size();
+    let size = host.size();
+    (b.cols, b.lines) = (size.0 as usize, size.1 as usize);
+    let mut g = Grid::new(b.cols, b.lines);
+    let mut encoder = Encoder::new(true);
+    let mut frame = vec![];
+    let mut keys = InputStream::new();
+    let mut received = vec![];
+    let mut typed = typed;
+    let (mut dirty, mut next_paint) = (true, 0);
     b.at_top = root.0 == b"/";
     b.refresh(&tree);
     loop {
         if let Some(s) = &scan
             && let Ok(done) = s.done.try_recv()
         {
+            dirty = true;
             let Some(s) = scan.take() else { continue };
             match done.error {
                 _ if s.progress.cancel.load(Relaxed) => {}
@@ -807,14 +836,17 @@ pub fn run(
                         b.filter.clear();
                         b.want = s.leaf;
                     }
+                    if b.status.starts_with("restarting") || b.status.starts_with("climbing") {
+                        b.status.clear();
+                    }
                     b.rows.clear();
                     b.refresh(&tree);
                 }
             }
         }
         if scan.is_none() && pending != Action::None {
+            dirty = true;
             let (path, raw) = root.clone();
-            b.status.clear();
             scan = if pending == Action::Climb {
                 let cut = path.iter().rposition(|c| *c == b'/').unwrap_or(0);
                 let parent = path[..cut.max(1)].to_vec();
@@ -825,46 +857,74 @@ pub fn run(
             };
             pending = Action::None;
         }
-        if !term.draw(b.paint(&tree, scan.as_ref(), ms)) {
-            return Ok(());
-        }
-        let deadline = scan.as_ref().map(Running::next_paint);
-        let Ok(event) = term.next(deadline) else {
-            return Ok(());
-        };
-        let Some(event) = event else { continue };
-        if event == Event::Resize {
-            (b.cols, b.lines) = term.size();
-            b.refresh(&tree);
-            continue;
-        }
-        match b.event(&tree, event) {
-            Action::None => {}
-            Action::Quit => {
-                if let Some(s) = scan {
-                    s.progress.cancel.store(true, Relaxed);
-                    let _ = s.done.recv_timeout(QUIT_GRACE);
-                }
-                // The process exits next, which also ends a scan stuck in the kernel.
+        let now = host.now();
+        if dirty || scan.is_some() && now >= next_paint {
+            b.paint(&mut g, &tree, scan.as_ref(), ms);
+            frame.clear();
+            encoder.diff(&mut g, &mut frame);
+            if !host.write(&frame) {
                 return Ok(());
             }
-            Action::Delete(_) if scan.is_some() => {
-                b.status = "delete waits for the scan to finish".into();
+            dirty = false;
+            next_paint = now + scan.as_ref().map_or(0, Running::paint_gap);
+        }
+        keys.compact(&mut received);
+        let ends = [keys.deadline, if scan.is_some() { next_paint } else { 0 }];
+        let deadline = ends.into_iter().filter(|d| *d != 0).min().unwrap_or(0);
+        host.sync_deadline(keys.deadline);
+        let mut bytes = [0; 128];
+        let (n, report) = match typed.take() {
+            Some(b) => {
+                bytes[0] = b;
+                (1, false)
             }
-            Action::Delete(id) => {
-                let name = human(tree.name(id));
-                match delete(&tree, id) {
-                    Ok(()) => {
-                        tree.delete(id);
-                        b.refresh(&tree);
-                        b.status = format!("deleted {name}");
+            None => match host.read(deadline, &mut bytes) {
+                Input::Bytes(n) => (n, false),
+                Input::Report(n) => (n, true),
+                Input::Timeout => (0, false),
+                Input::Closed => return Ok(()),
+            },
+        };
+        received.extend_from_slice(&bytes[..n]);
+        while let Some(event) = keys.decode(&received, host.now(), report) {
+            dirty = true;
+            if let Event::Resize { cols, rows, .. } = event {
+                (b.cols, b.lines) = (
+                    if cols > 0 { cols } else { 80 },
+                    if rows > 0 { rows } else { 24 },
+                );
+                g.resize(b.cols, b.lines);
+                encoder.redraw(&mut g);
+                b.refresh(&tree);
+                continue;
+            }
+            match b.event(&tree, event) {
+                Action::None => {}
+                Action::Quit => {
+                    if let Some(s) = scan {
+                        s.progress.cancel.store(true, Relaxed);
+                        let _ = s.done.recv_timeout(QUIT_GRACE);
                     }
-                    Err(e) => b.status = format!("delete failed: {e}"),
+                    // The process exits next, which also ends a scan stuck in the kernel.
+                    return Ok(());
                 }
-            }
-            a @ (Action::Rescan | Action::Climb) => {
-                pending = a;
-                if let Some(s) = &scan {
+                Action::Delete(_) if scan.is_some() => {
+                    b.status = "delete waits for the scan to finish".into();
+                }
+                Action::Delete(id) => {
+                    let name = human(tree.name(id));
+                    match delete(&tree, id) {
+                        Ok(()) => {
+                            tree.delete(id);
+                            b.refresh(&tree);
+                            b.status = format!("deleted {name}");
+                        }
+                        Err(e) => b.status = format!("delete failed: {e}"),
+                    }
+                }
+                a @ (Action::Rescan | Action::Climb) => {
+                    pending = a;
+                    let Some(s) = &scan else { break };
                     s.progress.cancel.store(true, Relaxed);
                     b.status = if a == Action::Climb {
                         "climbing once the scan stops...".into()

@@ -1,30 +1,7 @@
 //! Escaping for names that processes choose themselves, number formats, and width-aware cuts.
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
-
-/// Characters a terminal could act on or a reader could miss: controls, line separators, and
-/// bidirectional overrides.
-pub fn is_hazard(c: char) -> bool {
-    matches!(c as u32,
-        0..=0x1F | 0x7F..=0x9F | 0x61C | 0x200E..=0x200F | 0x2028..=0x202E | 0x2066..=0x2069)
-}
-
-/// `s` with every hazard and backslash written as an escape.
-pub fn visible(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '\u{1b}' => out.push_str("\\e"),
-            c if is_hazard(c) && c.is_ascii() => out += &format!("\\x{:02x}", c as u32),
-            c if is_hazard(c) => out += &format!("\\u{{{:04x}}}", c as u32),
-            c => out.push(c),
-        }
-    }
-    out
-}
+pub use heme_terminal::sanitize::{is_hazard, visible};
+pub use heme_terminal::text::width;
+use heme_terminal::text::{self, Cut, char_width};
 
 pub fn json_string(out: &mut String, s: &str) {
     out.push('"');
@@ -42,15 +19,11 @@ pub fn json_string(out: &mut String, s: &str) {
     out.push('"');
 }
 
-pub fn width(s: &str) -> usize {
-    s.width()
-}
-
-/// Length in bytes of the longest prefix within `w` columns.
+/// Length in bytes of the longest prefix within `w` columns, counting each character alone.
 pub fn prefix(s: &str, w: usize) -> usize {
     let mut used = 0;
     for (i, c) in s.char_indices() {
-        used += c.width().unwrap_or(0);
+        used += char_width(c);
         if used > w {
             return i;
         }
@@ -58,41 +31,14 @@ pub fn prefix(s: &str, w: usize) -> usize {
     s.len()
 }
 
-/// Length in bytes of what remains before the longest suffix within `w` columns.
-fn suffix(s: &str, w: usize) -> usize {
-    let (mut used, mut at) = (0, s.len());
-    for (i, c) in s.char_indices().rev() {
-        used += c.width().unwrap_or(0);
-        if used > w {
-            break;
-        }
-        at = i;
-    }
-    at
-}
-
 /// `s` in at most `w` columns, ending in `…` when it was cut.
 pub fn fit(s: &str, w: usize) -> String {
-    if width(s) <= w {
-        return s.into();
-    }
-    match w {
-        0 => String::new(),
-        _ => format!("{}…", s[..prefix(s, w - 1)].trim_end_matches(' ')),
-    }
+    text::fit(s, w, Cut::Right)
 }
 
 /// `s` in at most `w` columns, losing its middle.
 pub fn fit_middle(s: &str, w: usize) -> String {
-    if width(s) <= w || w == 0 {
-        return if w == 0 { String::new() } else { s.into() };
-    }
-    let back = (w - 1) / 2;
-    format!(
-        "{}…{}",
-        s[..prefix(s, w - 1 - back)].trim_end_matches(' '),
-        s[suffix(s, back)..].trim_start_matches(' ')
-    )
+    text::fit(s, w, Cut::Middle)
 }
 
 /// Tenths as a decimal: 998 is `99.8`.
@@ -136,6 +82,10 @@ pub fn age(s: u64) -> String {
         _ => format!("{}d", s / 86400),
     }
 }
+
+#[cfg(test)]
+#[path = "text_tests.rs"]
+mod blood;
 
 #[cfg(test)]
 mod tests {

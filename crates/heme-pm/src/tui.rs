@@ -1,12 +1,17 @@
 //! The interactive list: a header line, the rows, an optional detail pane, and a footer.
 use crate::procs::*;
 use crate::sys;
-use crate::term::{self, *};
 use crate::text::*;
 use crate::view::*;
-use std::time::{Duration, Instant};
+use heme_terminal::caps::{Caps, Depth};
+use heme_terminal::cell::{BOLD, Color, DIM, REVERSE, Style};
+use heme_terminal::grid::Grid;
+use heme_terminal::host::{Host, Input};
+use heme_terminal::input::{self, CTRL, Event, MouseKind};
+use heme_terminal::runtime::Runtime;
 
 const LIST_TOP: usize = 1;
+const F9: char = '\u{E01C}';
 const DETAIL_ROWS: usize = 9;
 const DETAIL_MIN: usize = 20;
 const MIN_SIZE: (usize, usize) = (40, 8);
@@ -153,11 +158,11 @@ impl Columns {
         };
         let when = |min: usize, width: usize| if w >= min { width } else { 0 };
         Columns {
-            pid: place(7),
+            pid: place(7.min(w.saturating_sub(1))),
             user: place(if w >= 100 { 10 } else { when(54, 8) }),
-            cpu: place(5),
+            cpu: place(when(20, 5)),
             mem: place(when(65, 5)),
-            rss: place(5),
+            rss: place(when(30, 5)),
             threads: place(when(100, 4)),
             state: place(when(74, 1)),
             age: place(when(90, 6)),
@@ -253,33 +258,40 @@ impl Ui {
             .find(|r| r.p.pid == pid && r.p.start == start)
     }
 
+    fn click(&mut self, row: usize) {
+        let shown = LIST_TOP..LIST_TOP + self.page();
+        if shown.contains(&row) && self.scroll + row - LIST_TOP < self.lines.len() {
+            self.pin(self.scroll + row - LIST_TOP);
+        }
+    }
+
     fn event(&mut self, e: Event) -> Action {
-        let (key, ctrl) = match e {
-            Event::Key { key, ctrl, .. } => (key, ctrl),
-            Event::ScrollUp => {
-                self.step(-3);
-                return Action::None;
-            }
-            Event::ScrollDown => {
-                self.step(3);
-                return Action::None;
-            }
-            Event::Click { row } if self.modal == Modal::None => {
-                if row >= LIST_TOP && row < LIST_TOP + self.page() {
-                    let at = self.scroll + row - LIST_TOP;
-                    if at < self.lines.len() {
-                        self.pin(at);
+        match e {
+            Event::Mouse {
+                kind, button, row, ..
+            } => {
+                match kind {
+                    MouseKind::ScrollUp => self.step(-3),
+                    MouseKind::ScrollDown => self.step(3),
+                    MouseKind::Press if button == 0 && self.modal == Modal::None => {
+                        self.click(row as usize);
                     }
+                    _ => {}
                 }
                 return Action::None;
             }
-            Event::Background { light } if !self.pal.mono => {
-                self.pal = if light { LIGHT } else { DARK };
+            Event::Background { light, .. } => {
+                if !self.pal.mono {
+                    self.pal = if light { LIGHT } else { DARK };
+                }
                 return Action::None;
             }
-            _ => return Action::None,
+            _ => {}
+        }
+        let Some((key, mods)) = e.typed() else {
+            return Action::None;
         };
-        if ctrl && key == Key::Char('c') {
+        if mods & CTRL != 0 && matches!(key, 'c' | '\u{3}') {
             return Action::Quit;
         }
         match self.modal {
@@ -292,15 +304,15 @@ impl Ui {
         }
     }
 
-    fn filter_key(&mut self, key: Key) {
+    fn filter_key(&mut self, key: char) {
         match key {
-            Key::Esc => {
+            input::ESCAPE => {
                 self.view.filter.clear();
                 self.modal = Modal::None;
             }
-            Key::Enter => self.modal = Modal::None,
-            Key::Backspace => drop(self.view.filter.pop()),
-            Key::Char(c) if !is_hazard(c) && !('\u{e000}'..='\u{f8ff}').contains(&c) => {
+            input::ENTER => self.modal = Modal::None,
+            input::BACKSPACE => drop(self.view.filter.pop()),
+            c @ ' '.. if !is_hazard(c) && !('\u{e000}'..='\u{f8ff}').contains(&c) => {
                 self.view.filter.push(c);
             }
             _ => {}
@@ -308,17 +320,17 @@ impl Ui {
         self.rearrange();
     }
 
-    fn signal_key(&mut self, key: Key, pid: u32, start: Start, choice: usize) -> Action {
+    fn signal_key(&mut self, key: char, pid: u32, start: Start, choice: usize) -> Action {
         let n = SIGNALS.len();
         let pick = |choice| Modal::Signal { pid, start, choice };
         match key {
-            Key::Esc | Key::Char('q' | 'n') => self.modal = Modal::None,
-            Key::Left | Key::Up | Key::Char('h' | 'k') => self.modal = pick((choice + n - 1) % n),
-            Key::Right | Key::Down | Key::Tab | Key::Char('l' | 'j') => {
+            input::ESCAPE | 'q' | 'n' => self.modal = Modal::None,
+            input::LEFT | input::UP | 'h' | 'k' => self.modal = pick((choice + n - 1) % n),
+            input::RIGHT | input::DOWN | input::TAB | 'l' | 'j' => {
                 self.modal = pick((choice + 1) % n);
             }
-            Key::Char(c @ '1'..='6') => self.modal = pick(c as usize - '1' as usize),
-            Key::Enter | Key::Char('y') => {
+            c @ '1'..='6' => self.modal = pick(c as usize - '1' as usize),
+            input::ENTER | 'y' => {
                 self.modal = Modal::None;
                 // Nothing is sent that the footer could not show.
                 let fits = self.cols >= MIN_SIZE.0
@@ -337,11 +349,11 @@ impl Ui {
         Action::None
     }
 
-    fn list_key(&mut self, key: Key) -> Action {
+    fn list_key(&mut self, key: char) -> Action {
         let page = self.page() as isize;
         match key {
-            Key::Char('q') => return Action::Quit,
-            Key::Esc => {
+            'q' => return Action::Quit,
+            input::ESCAPE => {
                 if !self.view.filter.is_empty() {
                     self.view.filter.clear();
                     self.rearrange();
@@ -353,39 +365,39 @@ impl Ui {
             _ => self.status = None,
         }
         match key {
-            Key::Up | Key::Char('k') => self.step(-1),
-            Key::Down | Key::Char('j') => self.step(1),
-            Key::PageUp => self.step(-page),
-            Key::PageDown | Key::Char(' ') => self.step(page),
-            Key::Home | Key::Char('g') => {
+            input::UP | 'k' => self.step(-1),
+            input::DOWN | 'j' => self.step(1),
+            input::PAGE_UP => self.step(-page),
+            input::PAGE_DOWN | ' ' => self.step(page),
+            input::HOME | 'g' => {
                 self.cursor = 0;
                 self.pinned = None;
                 self.follow();
             }
-            Key::End | Key::Char('G') => self.step(isize::MAX),
-            Key::Char('s') => {
+            input::END | 'G' => self.step(isize::MAX),
+            's' => {
                 self.view.sort = self.view.sort.next();
                 self.view.reverse = false;
                 self.rearrange();
             }
-            Key::Char('r') => {
+            'r' => {
                 self.view.reverse = !self.view.reverse;
                 self.rearrange();
             }
-            Key::Char('t') => {
+            't' => {
                 self.view.tree = !self.view.tree;
                 self.rearrange();
             }
-            Key::Char('K') => {
+            'K' => {
                 self.view.kernel = !self.view.kernel;
                 self.rearrange();
             }
-            Key::Char('/' | 'f') => self.modal = Modal::Filter,
-            Key::Enter | Key::Char('d') => {
+            '/' | 'f' => self.modal = Modal::Filter,
+            input::ENTER | 'd' => {
                 self.show_detail = !self.show_detail;
                 self.pin(self.cursor);
             }
-            Key::Char('x') | Key::Delete | Key::F(9) => {
+            'x' | input::DELETE | F9 => {
                 // Pinned first, so that a re-sort cannot move another process under the picker.
                 self.pin(self.cursor);
                 if let Some(p) = self.cursor_row().map(|r| &r.p) {
@@ -401,23 +413,21 @@ impl Ui {
         Action::None
     }
 
-    fn paint(&self) -> Grid {
-        let mut g = Grid::new(self.cols, self.height);
-        if self.cols < MIN_SIZE.0 || self.height < MIN_SIZE.1 {
+    fn paint(&self, g: &mut Grid) {
+        if g.cols < MIN_SIZE.0 || g.rows < MIN_SIZE.1 {
             let style = self.pal.ink(self.pal.muted, false);
-            g.put(1, 0, self.cols, "hpm needs a bigger window", style);
-            return g;
+            g.put_str(1, 0, g.cols, "hpm needs a bigger window", style);
+            return;
         }
-        self.paint_list(&mut g);
-        if self.detail_visible() {
-            self.paint_detail(&mut g);
+        self.paint_list(g);
+        if self.detail_visible() && g.rows >= DETAIL_MIN {
+            self.paint_detail(g);
         }
-        self.paint_footer(&mut g);
-        g
+        self.paint_footer(g);
     }
 
     fn paint_list(&self, g: &mut Grid) {
-        let (p, c) = (&self.pal, Columns::new(self.cols));
+        let (p, c) = (&self.pal, Columns::new(g.cols));
         let v = &self.view;
         let arrow = if v.sort.descending() != v.reverse {
             "↓"
@@ -462,7 +472,7 @@ impl Ui {
             } else {
                 format!("nothing matches \"{}\"", fit(&visible(&v.filter), 40))
             };
-            g.put(1, LIST_TOP + 1, self.cols, &msg, p.ink(p.muted, false));
+            g.put_str(1, LIST_TOP + 1, g.cols, &msg, p.ink(p.muted, false));
         }
     }
 
@@ -472,9 +482,9 @@ impl Ui {
         let r = &self.rows[line.row];
         let sel = index == self.cursor;
         if sel {
-            g.fill(0, y, self.cols, 1, p.ink(p.text, true));
+            g.fill(0, y, g.cols, 1, p.ink(p.text, true));
             if !p.mono {
-                g.put(0, y, 1, "▍", p.bold(p.accent, true));
+                g.put_str(0, y, 1, "▍", p.bold(p.accent, true));
             }
         }
         let muted = p.ink(p.muted, sel);
@@ -520,20 +530,20 @@ impl Ui {
         cell(c.age, &age(r.elapsed), faint, true);
 
         let end = c.cmd.0 + c.cmd.1;
-        let mut x = g.put(c.cmd.0, y, c.cmd.1, &line.guide, faint);
+        let mut x = g.put_str(c.cmd.0, y, c.cmd.1, &line.guide, faint);
         if r.p.args.is_empty() || r.p.kernel {
-            g.put(x, y, end - x, &visible(&r.command()), faint);
+            g.put_str(x, y, end - x, &visible(&r.command()), faint);
             return;
         }
         let (program, rest) = split_command(&r.p.args);
         let (dir, base) = split_program(&program);
-        let room = if self.cols >= 74 {
+        let room = if g.cols >= 74 {
             24
         } else {
             (end - x).saturating_sub(width(&base)).min(24)
         };
         if room >= 4 {
-            x = g.put(
+            x = g.put_str(
                 x,
                 y,
                 end - x,
@@ -543,28 +553,28 @@ impl Ui {
         }
         let mut strong = p.ink(p.strong, sel);
         strong.attr |= if sel { BOLD } else { 0 };
-        x = g.put(x, y, end - x, &base, strong);
+        x = g.put_str(x, y, end - x, &base, strong);
         if x + 1 < end {
-            g.put(x + 1, y, end - x - 1, &rest, muted);
+            g.put_str(x + 1, y, end - x - 1, &rest, muted);
         }
     }
 
     fn paint_detail(&self, g: &mut Grid) {
         let p = &self.pal;
-        let top = self.height - DETAIL_ROWS;
-        let room = self.cols - 13;
-        for x in 1..self.cols - 1 {
-            g.put(x, top, 1, "─", p.faded(false));
+        let top = g.rows - DETAIL_ROWS;
+        let room = g.cols - 13;
+        for x in 1..g.cols - 1 {
+            g.put_str(x, top, 1, "─", p.faded(false));
         }
         let Some(r) = self.cursor_row() else { return };
         let title = format!(" {} ", visible(&r.p.name));
-        let x = g.put(3, top, self.cols, &title, p.bold(p.strong, false));
+        let x = g.put_str(3, top, g.cols, &title, p.bold(p.strong, false));
         let muted = p.ink(p.muted, false);
-        g.put(x, top, self.cols, &format!("{} ", r.p.pid), muted);
+        g.put_str(x, top, g.cols, &format!("{} ", r.p.pid), muted);
         let text = p.ink(p.text, false);
         let mut line = |row: usize, label: &str, s: &str, style: Style| {
-            g.put(1, top + row, self.cols, label, p.faded(false));
-            g.put(12, top + row, room, s, style);
+            g.put_str(1, top + row, g.cols, label, p.faded(false));
+            g.put_str(12, top + row, room, s, style);
         };
         let mut who = visible(&r.user);
         if r.p.uid != r.p.ruid {
@@ -616,7 +626,7 @@ impl Ui {
     }
 
     fn paint_footer(&self, g: &mut Grid) {
-        let (p, w, y) = (&self.pal, self.cols, self.height - 1);
+        let (p, w, y) = (&self.pal, g.cols, g.rows - 1);
         let muted = p.ink(p.muted, false);
         let (key, word) = (p.bold(p.text, false), p.faded(false));
         let pos = match self.lines.len() {
@@ -626,26 +636,26 @@ impl Ui {
         let pos_x = (w - 1).saturating_sub(pos.len());
         let limit = pos_x.saturating_sub(2);
         let hint = |g: &mut Grid, x: usize, k: &str, s: &str| {
-            let x = g.put(x, y, w, k, key) + 1;
-            g.put(x, y, w, s, word) + 2
+            let x = g.put_str(x, y, w, k, key) + 1;
+            g.put_str(x, y, w, s, word) + 2
         };
         if let Modal::Signal { pid, start, choice } = self.modal {
             let Some(lay) = signal_layout(w, limit, pid, choice) else {
                 return;
             };
             if lay.position {
-                g.put(pos_x, y, w, &pos, muted);
+                g.put_str(pos_x, y, w, &pos, muted);
             }
             let name = self.find(pid, start).map(|r| visible(&r.p.name));
             let name = fit(name.as_deref().unwrap_or("gone"), lay.name);
             self.paint_picker(g, &lay, &name, pid, choice, limit);
             return;
         }
-        g.put(pos_x, y, w, &pos, muted);
+        g.put_str(pos_x, y, w, &pos, muted);
         if self.modal == Modal::Filter {
-            let mut x = g.put(0, y, w, "/", p.bold(p.accent, false)) + 1;
+            let mut x = g.put_str(0, y, w, "/", p.bold(p.accent, false)) + 1;
             let strong = p.bold(p.strong, false);
-            x = g.put(
+            x = g.put_str(
                 x,
                 y,
                 limit.saturating_sub(x),
@@ -653,7 +663,7 @@ impl Ui {
                 strong,
             );
             if x < limit {
-                x = g.put(x, y, 1, "▏", p.ink(p.accent, false)) + 2;
+                x = g.put_str(x, y, 1, "▏", p.ink(p.accent, false)) + 2;
             }
             if x + 26 < limit {
                 x = hint(g, x, "↵", "keep");
@@ -667,15 +677,15 @@ impl Ui {
             } else {
                 ("✓", p.heat(0))
             };
-            let x = g.put(0, y, w, mark, p.bold(color, false)) + 1;
-            g.put(x, y, limit.saturating_sub(x), text, p.ink(p.text, false));
+            let x = g.put_str(0, y, w, mark, p.bold(color, false)) + 1;
+            g.put_str(x, y, limit.saturating_sub(x), text, p.ink(p.text, false));
             return;
         }
         let mut x = 0;
         if !self.view.filter.is_empty() {
-            x = g.put(x, y, w, "/", p.bold(p.accent, false)) + 1;
+            x = g.put_str(x, y, w, "/", p.bold(p.accent, false)) + 1;
             let kept = fit(&visible(&self.view.filter), 24);
-            x = g.put(x, y, 24, &kept, p.bold(p.heat(600), false)) + 3;
+            x = g.put_str(x, y, 24, &kept, p.bold(p.heat(600), false)) + 3;
         }
         let hidden = self.rows.iter().filter(|r| r.p.kernel).count();
         for (k, s) in HINTS {
@@ -708,9 +718,9 @@ impl Ui {
         }
         let mut x = limit + 2 - w;
         for (k, v) in parts {
-            x = g.put(x, self.height - 1, self.cols, k, self.pal.faded(false)) + 1;
+            x = g.put_str(x, g.rows - 1, g.cols, k, self.pal.faded(false)) + 1;
             let muted = self.pal.ink(self.pal.muted, false);
-            x = g.put(x, self.height - 1, self.cols, &v, muted) + 3;
+            x = g.put_str(x, g.rows - 1, g.cols, &v, muted) + 3;
         }
     }
 
@@ -723,7 +733,7 @@ impl Ui {
         choice: usize,
         limit: usize,
     ) {
-        let (p, w, y) = (&self.pal, self.cols, self.height - 1);
+        let (p, w, y) = (&self.pal, g.cols, g.rows - 1);
         let muted = p.ink(p.muted, false);
         let strong = p.bold(p.strong, false);
         let (key, word) = (p.bold(p.text, false), p.faded(false));
@@ -734,26 +744,26 @@ impl Ui {
         };
         let chip = |i: usize| format!(" {} ", SIGNALS[i].0);
         if !lay.all {
-            let mut x = g.put(0, y, w, &chip(choice), chosen) + 1;
-            x = g.put(x, y, w, &pid.to_string(), muted) + 1;
+            let mut x = g.put_str(0, y, w, &chip(choice), chosen) + 1;
+            x = g.put_str(x, y, w, &pid.to_string(), muted) + 1;
             if lay.name > 0 {
-                x = g.put(x, y, w, name, strong) + 1;
+                x = g.put_str(x, y, w, name, strong) + 1;
             }
-            g.put(x, y, w, "y/n", key);
+            g.put_str(x, y, w, "y/n", key);
             return;
         }
-        let mut x = g.put(0, y, w, "signal", word) + 1;
-        x = g.put(x, y, w, name, strong) + 1;
-        x = g.put(x, y, w, &pid.to_string(), muted) + 3;
+        let mut x = g.put_str(0, y, w, "signal", word) + 1;
+        x = g.put_str(x, y, w, name, strong) + 1;
+        x = g.put_str(x, y, w, &pid.to_string(), muted) + 3;
         for i in 0..SIGNALS.len() {
             let style = if i == choice { chosen } else { muted };
-            x = g.put(x, y, w, &chip(i), style) + 1;
+            x = g.put_str(x, y, w, &chip(i), style) + 1;
         }
         x += 2;
         if x + 30 < limit {
             for (k, s) in [("←→", "pick"), ("↵", "send"), ("esc", "cancel")] {
-                x = g.put(x, y, w, k, key) + 1;
-                x = g.put(x, y, w, s, word) + 2;
+                x = g.put_str(x, y, w, k, key) + 1;
+                x = g.put_str(x, y, w, s, word) + 2;
             }
         }
     }
@@ -763,7 +773,7 @@ const GONE: &str = "process exited, nothing sent";
 
 fn put_cell(g: &mut Grid, Col(x, w): Col, y: usize, s: &str, style: Style, right: bool) {
     let pad = if right { w.saturating_sub(width(s)) } else { 0 };
-    g.put(x + pad, y, w - pad, s, style);
+    g.put_str(x + pad, y, w - pad, s, style);
 }
 
 struct SignalLayout {
@@ -852,101 +862,214 @@ fn short_dir(dir: &str, w: usize) -> String {
     fit_middle(dir, w)
 }
 
-fn report(pid: u32, name: &str, choice: usize, sent: Result<bool, i32>) -> (String, bool) {
-    let sig = SIGNALS[choice].0;
-    let why = match sent {
-        Ok(true) => return (format!("sent {sig} to {pid} {}", visible(name)), false),
-        Ok(false) => return (GONE.into(), true),
-        Err(libc::EPERM) => "not permitted (EPERM)".into(),
-        Err(libc::ESRCH) => "no such process (ESRCH)".into(),
-        Err(e) => format!("errno {e} ({})", sys::strerror(e)),
-    };
-    (format!("{sig} {pid}: {why}"), true)
+/// The C name of the errors that `kill` has.
+fn errno_name(code: i32) -> &'static str {
+    match code {
+        libc::EPERM => "EPERM",
+        libc::ESRCH => "ESRCH",
+        libc::EINVAL => "EINVAL",
+        _ => "unknown errno",
+    }
 }
 
-/// Runs the list until the user quits.
-pub fn run(view: View, interval: Duration, gap: Duration) -> Result<(), Fail> {
-    let mut users = Users::default();
-    let mut prev = sys::read(true).map_err(Fail::Read)?;
-    let depth = depth_from_env(|k| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned()));
-    let mut term = Term::open(depth).ok_or(Fail::NoTerminal)?;
-    let (cols, height) = term.size();
-    let mut ui = Ui {
-        view,
-        rows: vec![],
-        lines: vec![],
-        totals: Totals::default(),
-        load: prev.load,
-        cursor: 0,
-        scroll: 0,
-        pinned: None,
-        modal: Modal::None,
-        status: None,
-        cols,
-        height,
-        show_detail: false,
-        detail: None,
-        pal: if depth == Depth::Mono { MONO } else { DARK },
-        home: std::env::var("HOME").unwrap_or_default(),
+/// What to say about a signal, and whether it is an error.
+fn report_signal(pid: u32, name: &str, choice: usize, sent: Result<(), i32>) -> (String, bool) {
+    let sig = SIGNALS[choice].0;
+    let why = match sent {
+        Ok(()) => return (format!("sent {sig} to {pid} {}", visible(name)), false),
+        Err(libc::EPERM) => "not permitted".into(),
+        Err(libc::ESRCH) => "no such process".into(),
+        Err(e) => format!("errno {e}"),
     };
-    ui.rows = rows(&prev, &prev, &mut users);
-    ui.totals = totals(&prev, &ui.rows);
-    ui.rearrange();
-    // Rates need two readings, so the second one comes early.
-    let mut due = Instant::now() + gap;
-    loop {
-        if ui.detail_visible()
-            && let Some(pid) = ui.cursor_row().map(|r| r.p.pid)
-            && ui.detail.as_ref().is_none_or(|d| d.0 != pid)
-        {
-            ui.detail = Some((pid, sys::detail(pid)));
+    let code = sent.err().unwrap_or(0);
+    (format!("{sig} {pid}: {why} ({})", errno_name(code)), true)
+}
+
+/// The parts of the system that a session changes or asks about one process.
+struct Ops {
+    start_time: fn(u32) -> Option<Start>,
+    signal: fn(u32, libc::c_int) -> Result<(), i32>,
+}
+
+const LIVE: Ops = Ops {
+    start_time: sys::start_time,
+    signal: sys::signal,
+};
+
+/// Sends a signal, but only while the process that started at `start` still has that pid.
+fn send_checked(ops: &Ops, pid: u32, start: Start, choice: usize, name: &str) -> (String, bool) {
+    if (ops.start_time)(pid) != Some(start) {
+        return (GONE.into(), true);
+    }
+    report_signal(pid, name, choice, (ops.signal)(pid, SIGNALS[choice].1))
+}
+
+/// Time between the two readings of the first rates, and after a signal.
+const GAP: u64 = 200_000_000;
+
+fn next_read(now: u64, interval: u64) -> u64 {
+    now.saturating_add(interval.saturating_mul(1_000_000))
+}
+
+/// The list and what it knows about the terminal, without the terminal itself.
+struct Session {
+    rt: Runtime,
+    ui: Ui,
+    dirty: bool,
+}
+
+impl Session {
+    /// `size` holds columns, rows, and both in pixels. `var` reads the environment.
+    fn new(
+        view: View,
+        size: (u16, u16, u16, u16),
+        var: impl Fn(&str) -> Option<String>,
+    ) -> Session {
+        let home = var("HOME").unwrap_or_default();
+        let caps = Caps::from_env(var);
+        let rt = Runtime::new(size, caps);
+        let ui = Ui {
+            view,
+            rows: vec![],
+            lines: vec![],
+            totals: Totals::default(),
+            load: None,
+            cursor: 0,
+            scroll: 0,
+            pinned: None,
+            modal: Modal::None,
+            status: None,
+            cols: rt.grid.cols,
+            height: rt.grid.rows,
+            show_detail: false,
+            detail: None,
+            pal: if caps.depth == Depth::Mono {
+                MONO
+            } else {
+                DARK
+            },
+            home,
+        };
+        Session {
+            rt,
+            ui,
+            dirty: true,
         }
-        if !term.draw(ui.paint()) {
+    }
+
+    fn paint(&mut self) {
+        self.rt.grid.clear();
+        self.ui.paint(&mut self.rt.grid);
+        self.dirty = false;
+    }
+
+    /// Handles one event at `now`. A signal moves the next reading to `due`. Returns true to quit.
+    fn step(&mut self, event: Event, now: u64, due: &mut u64, ops: &Ops) -> bool {
+        self.rt.route(event);
+        self.dirty |= self.rt.dirty;
+        if let Event::Resize { .. } = event {
+            (self.ui.cols, self.ui.height) = (self.rt.grid.cols, self.rt.grid.rows);
+            self.ui.follow();
+            self.dirty = true;
+            return false;
+        }
+        self.dirty |= matches!(
+            event,
+            Event::Key { .. } | Event::Mouse { .. } | Event::Background { .. }
+        );
+        match self.ui.event(event) {
+            Action::None => false,
+            Action::Quit => true,
+            Action::Send(pid, start, choice) => {
+                let row = self.ui.find(pid, start);
+                let name = row.map_or(String::new(), |r| r.p.name.clone());
+                self.ui.status = Some(send_checked(ops, pid, start, choice, &name));
+                // Show the effect soon.
+                *due = now.saturating_add(GAP);
+                false
+            }
+        }
+    }
+}
+
+impl Ui {
+    fn set_rows(&mut self, rows: Vec<Row>, totals: Totals, load: Option<[u64; 3]>) {
+        (self.rows, self.totals, self.load) = (rows, totals, load);
+        self.rearrange();
+    }
+
+    /// The process whose details are shown but not read yet.
+    fn detail_wanted(&self) -> Option<u32> {
+        let pid = self.cursor_row()?.p.pid;
+        let have = self.detail.as_ref().is_some_and(|d| d.0 == pid);
+        (self.detail_visible() && !have).then_some(pid)
+    }
+
+    fn fill_detail(&mut self, read: fn(u32) -> Detail) {
+        if let Some(pid) = self.detail_wanted() {
+            self.detail = Some((pid, read(pid)));
+        }
+    }
+
+    /// Replaces the rows with a new reading. The details are read again, since sockets come and
+    /// go.
+    fn refresh(&mut self, prev: &mut Reading, cur: Result<Reading, ReadError>, users: &mut Users) {
+        match cur {
+            Ok(cur) => {
+                let rows = rows(prev, &cur, users);
+                let totals = totals(&cur, &rows);
+                self.set_rows(rows, totals, cur.load);
+                self.detail = None;
+                *prev = cur;
+            }
+            Err(e) => self.status = Some((format!("read failed: {}", e.1), true)),
+        }
+    }
+}
+
+/// Runs the list until the user quits, with a new reading every `interval` milliseconds.
+pub fn run(view: View, interval: u64) -> Result<(), Fail> {
+    let mut users = Users::load();
+    let mut prev = sys::read(true).map_err(Fail::Read)?;
+    let mut host = Host::open().map_err(|_| Fail::NoTerminal)?;
+    let var = |k: &str| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned());
+    let mut s = Session::new(view, host.size(), var);
+    let first = rows(&prev, &prev, &mut users);
+    let sums = totals(&prev, &first);
+    s.ui.set_rows(first, sums, prev.load);
+    // Rates need two readings, so the second one comes early.
+    let mut due = host.now().saturating_add(GAP);
+    loop {
+        s.ui.fill_detail(sys::detail);
+        if !s.rt.modes.apply(&mut host) {
             return Ok(());
         }
-        if Instant::now() >= due {
-            match sys::read(true) {
-                Ok(cur) => {
-                    ui.rows = rows(&prev, &cur, &mut users);
-                    ui.totals = totals(&cur, &ui.rows);
-                    ui.load = cur.load;
-                    ui.detail = None;
-                    prev = cur;
-                    ui.rearrange();
-                }
-                Err(e) => ui.status = Some((format!("read failed: {}", e.1), true)),
+        if s.dirty {
+            s.paint();
+            if !s.rt.flush(&mut host) {
+                return Ok(());
             }
-            due = Instant::now() + interval;
+        }
+        if host.now() >= due {
+            s.ui.refresh(&mut prev, sys::read(true), &mut users);
+            due = next_read(host.now(), interval);
+            s.dirty = true;
             continue;
         }
-        let event = match term.next(Some(due)) {
-            Ok(Some(e)) => e,
-            Ok(None) => continue,
-            Err(()) => return Ok(()),
+        let keys = s.rt.deadline();
+        let until = if keys != 0 { keys.min(due) } else { due };
+        host.sync_deadline(keys);
+        let mut buf = [0; 256];
+        let (n, report) = match host.read(until, &mut buf) {
+            Input::Bytes(n) => (n, false),
+            Input::Report(n) => (n, true),
+            Input::Timeout => (0, false),
+            Input::Closed => return Ok(()),
         };
-        match event {
-            term::Event::Resize => {
-                (ui.cols, ui.height) = term.size();
-                ui.follow();
-                continue;
-            }
-            term::Event::TrueColor if term.depth != Depth::Mono => {
-                term.set_depth(Depth::True);
-                continue;
-            }
-            _ => {}
-        }
-        match ui.event(event) {
-            Action::None => {}
-            Action::Quit => return Ok(()),
-            Action::Send(pid, start, choice) => {
-                let name = ui
-                    .find(pid, start)
-                    .map_or(String::new(), |r| r.p.name.clone());
-                let sent = sys::signal(pid, start, SIGNALS[choice].1);
-                ui.status = Some(report(pid, &name, choice, sent));
-                // Show the effect soon.
-                due = Instant::now() + gap;
+        let now = host.now();
+        for event in s.rt.decode(&buf[..n], report, now) {
+            if s.step(event, now, &mut due, &LIVE) {
+                return Ok(());
             }
         }
     }
@@ -958,8 +1081,13 @@ pub enum Fail {
 }
 
 #[cfg(test)]
+#[path = "tui_tests.rs"]
+mod blood;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use heme_terminal::input::KeyKind;
 
     fn ui(rows: Vec<Row>, cols: usize, height: usize) -> Ui {
         let mut u = Ui {
@@ -994,11 +1122,12 @@ mod tests {
     fn press(u: &mut Ui, keys: &str) -> Action {
         let mut last = Action::None;
         for c in keys.chars() {
-            let key = if c == '\r' { Key::Enter } else { Key::Char(c) };
             last = u.event(Event::Key {
-                key,
-                ctrl: false,
-                alt: false,
+                code: c as u32,
+                mods: 0,
+                kind: KeyKind::Press,
+                key: c as u32,
+                us_key: None,
             });
         }
         last
@@ -1054,7 +1183,7 @@ mod tests {
                 },
             ] {
                 u.modal = modal;
-                u.paint();
+                u.paint(&mut Grid::new(cols, height));
             }
         }
     }

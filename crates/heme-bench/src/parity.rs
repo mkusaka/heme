@@ -1,8 +1,5 @@
 //! Digest of a command's stdout, optionally with its lines sorted first.
-#[cfg(target_arch = "aarch64")]
-use crate::blake::Hasher as Blake3;
-#[cfg(not(target_arch = "aarch64"))]
-use blake3::Hasher as Blake3;
+use heme_blake3::Hasher as Blake3;
 use sha2::{Digest as _, Sha256};
 
 pub type Digest = [u8; 32];
@@ -60,7 +57,7 @@ impl Hasher {
         }
         match self.sha.take() {
             Some(s) => s.finalize().into(),
-            None => *self.b3.finalize().as_bytes(),
+            None => self.b3.finish(),
         }
     }
 }

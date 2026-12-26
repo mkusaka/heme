@@ -328,12 +328,20 @@ name = "heme-bench"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "heme-blake3",
  "libc",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "unicode-width",
+]
+
+[[package]]
+name = "heme-blake3"
+version = "0.1.0"
+dependencies = [
+ "blake3",
 ]
 
 [[package]]
@@ -372,9 +380,10 @@ dependencies = [
 name = "heme-du"
 version = "0.1.0"
 dependencies = [
+ "heme-terminal",
+ "heme-walk",
  "libc",
  "tempfile",
- "unicode-width",
  "vt100",
 ]
 
@@ -462,11 +471,16 @@ dependencies = [
 name = "heme-pm"
 version = "0.1.0"
 dependencies = [
+ "heme-terminal",
  "libc",
  "serde_json",
- "unicode-width",
+ "tempfile",
  "vt100",
 ]
+
+[[package]]
+name = "heme-regex"
+version = "0.1.0"
 
 [[package]]
 name = "heme-sd"
@@ -513,7 +527,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "heme-terminal"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "heme-toml"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "memchr",
+ "tempfile",
+]
+
+[[package]]
+name = "heme-walk"
 version = "0.1.0"
 dependencies = [
  "libc",

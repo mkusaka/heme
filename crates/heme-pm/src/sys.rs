@@ -1,7 +1,11 @@
 //! The operating system's process table, user names, and signals.
-#[cfg(target_os = "linux")]
+// Its parsers and its walk over a directory like `/proc` are tested on every system.
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 #[path = "linux.rs"]
-mod imp;
+pub mod linux;
+#[cfg(target_os = "linux")]
+use linux as imp;
 #[cfg(target_os = "macos")]
 #[path = "darwin.rs"]
 mod imp;
@@ -36,6 +40,22 @@ pub fn unix_time() -> i64 {
     t.map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Every user name that is known before it is asked for.
+#[cfg(target_os = "linux")]
+pub use linux::users;
+
+#[cfg(not(target_os = "linux"))]
+pub fn users() -> std::collections::HashMap<u32, String> {
+    Default::default()
+}
+
+/// Blood reads `/etc/passwd` on Linux, so other sources of names do not count there.
+#[cfg(target_os = "linux")]
+pub fn user_name(_: u32) -> Option<String> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn user_name(uid: u32) -> Option<String> {
     // Blood reads macOS's `nobody` (-2) as a number that has no name.
     if cfg!(target_os = "macos") && i32::try_from(uid).is_err() {
@@ -56,41 +76,22 @@ pub fn user_name(uid: u32) -> Option<String> {
     }
 }
 
-/// Sends `sig` to `pid`, but only while the process that started at `start` still has that pid.
-/// `Ok(false)` means that it is gone and nothing was sent.
-pub fn signal(pid: u32, start: crate::procs::Start, sig: libc::c_int) -> Result<bool, i32> {
+/// Sends `sig` to one process. Returns an errno.
+pub fn signal(pid: u32, sig: libc::c_int) -> Result<(), i32> {
     // 0 and negative values would address whole process groups.
     let Some(target) = i32::try_from(pid).ok().filter(|p| *p > 0) else {
         return Err(if pid == 0 { libc::EPERM } else { libc::ESRCH });
     };
-    if start_time(pid) != Some(start) {
-        return Ok(false);
-    }
     // SAFETY: kill has no memory effects, and `target` is one positive pid.
-    if unsafe { libc::kill(target, sig) } == 0 {
-        Ok(true)
-    } else {
-        Err(errno())
+    match unsafe { libc::kill(target, sig) } {
+        0 => Ok(()),
+        _ => Err(errno()),
     }
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn this_process_is_listed_and_described() {
-        let pid = std::process::id();
-        let r = read(true).unwrap();
-        let me = r.procs.iter().find(|p| p.pid == pid).unwrap();
-        assert_eq!(Some(me.start), start_time(pid));
-        assert!(me.rss > 0 && me.threads > 0 && !me.args.is_empty());
-        assert!(r.mem_total > me.rss && r.ncpu > 0);
-        let d = detail(pid);
-        let cwd = std::env::current_dir().unwrap();
-        assert_eq!(d.cwd.as_deref(), cwd.to_str());
-        assert!(d.fds.unwrap() > 0 && d.exe.is_some());
-    }
 
     #[test]
     fn a_listening_socket_is_found() {
@@ -105,19 +106,8 @@ mod tests {
     }
 
     #[test]
-    fn signals_need_the_right_start_time() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
-        let start = start_time(child.id()).unwrap();
-        assert_eq!(
-            signal(child.id(), (start.0 - 1, start.1), libc::SIGKILL),
-            Ok(false)
-        );
-        assert!(child.try_wait().unwrap().is_none());
-        assert_eq!(signal(child.id(), start, libc::SIGKILL), Ok(true));
-        child.wait().unwrap();
-        assert_eq!(signal(0, start, libc::SIGTERM), Err(libc::EPERM));
+    fn process_groups_cannot_be_signalled() {
+        assert_eq!(signal(0, libc::SIGTERM), Err(libc::EPERM));
+        assert_eq!(signal(u32::MAX, libc::SIGTERM), Err(libc::ESRCH));
     }
 }

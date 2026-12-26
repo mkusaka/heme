@@ -71,6 +71,7 @@ pub struct Proc {
     pub args: Vec<String>,
 }
 
+#[derive(Clone)]
 pub struct Reading {
     pub procs: Vec<Proc>,
     pub taken: std::time::Instant,
@@ -85,6 +86,7 @@ pub struct Reading {
 /// A failed reading: errno and what was being read.
 pub type ReadError = (i32, &'static str);
 
+#[derive(Clone)]
 pub struct Row {
     pub p: Proc,
     pub user: String,
@@ -157,10 +159,18 @@ pub fn totals(cur: &Reading, rows: &[Row]) -> Totals {
 }
 
 /// User names, looked up once per uid.
-#[derive(Default)]
 pub struct Users(HashMap<u32, String>);
 
 impl Users {
+    pub fn load() -> Users {
+        Users(crate::sys::users())
+    }
+
+    #[cfg(test)]
+    pub fn of(names: &[(u32, &str)]) -> Users {
+        Users(names.iter().map(|(u, n)| (*u, (*n).into())).collect())
+    }
+
     fn name(&mut self, uid: u32) -> String {
         let find = || crate::sys::user_name(uid).unwrap_or_else(|| uid.to_string());
         self.0.entry(uid).or_insert_with(find).clone()
@@ -168,13 +178,14 @@ impl Users {
 }
 
 /// An open socket that others can reach.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Socket {
     pub proto: &'static str,
     pub addr: String,
 }
 
 /// More about one process, as far as this user may see it.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Detail {
     pub cwd: Option<String>,
     pub exe: Option<String>,
@@ -235,6 +246,10 @@ pub fn sample(pid: u32, ppid: u32, name: &str) -> Row {
 }
 
 #[cfg(test)]
+#[path = "procs_tests.rs"]
+pub mod blood;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
@@ -258,7 +273,7 @@ mod tests {
         let t = Instant::now();
         let later = t + Duration::from_secs(1);
         let a = reading(t, (100, 5), 0);
-        let mut users = Users::default();
+        let mut users = Users::of(&[]);
         let b = reading(later, (100, 5), 1_500_000_000);
         let r = rows(&a, &b, &mut users);
         assert_eq!((r[0].cpu, r[0].mem, r[0].elapsed), (1500, 50, 60));

@@ -1,7 +1,6 @@
 //! macOS: one `sysctl(KERN_PROC_ALL)` for the table, then libproc for what each process uses.
 //! The kernel refuses the latter for other users' processes unless this runs as root.
 use crate::procs::*;
-use std::ffi::CStr;
 use std::time::Instant;
 
 // Layouts from the macOS SDK (<sys/sysctl.h>, <sys/proc_info.h>), the same on arm64 and x86_64.
@@ -16,6 +15,8 @@ const SOCKET_PROTOCOL: usize = 180;
 const SOCKET_FAMILY: usize = 184;
 const SOCKET_KIND: usize = 256;
 const SOCKET_PORT: usize = 268;
+/// Which IP versions the socket uses, as bits.
+const SOCKET_VERSION: usize = 288;
 const SOCKET_V6: usize = 312;
 const SOCKET_V4: usize = 324;
 const SOCKET_TCP_STATE: usize = 344;
@@ -26,6 +27,8 @@ const PIDVNODEPATHINFO: i32 = 9;
 const PIDFDVNODEPATHINFO: i32 = 2;
 const PIDFDSOCKETINFO: i32 = 3;
 
+/// Descriptors that fit in the first attempt.
+const FD_START: usize = 256;
 /// Arguments beyond this many bytes are cut.
 const ARGS_CAP: usize = 16 * 1024;
 
@@ -103,7 +106,10 @@ fn from_kinfo(k: &[u8]) -> Proc {
         threads: 0,
         cpu_ns: 0,
         rss: 0,
-        start: (u64_at(k, 0) as i64, u32_at(k, 8)),
+        start: (
+            u64_at(k, 0) as i64,
+            Some(u32_at(k, 8)).filter(|u| *u < 1_000_000).unwrap_or(0),
+        ),
         name: text(&k[243..260]),
         args: vec![],
     }
@@ -117,22 +123,28 @@ fn pidinfo(pid: i32, flavor: i32, buf: &mut [u8]) -> usize {
     n.max(0) as usize
 }
 
-fn add_usage(p: &mut Proc, tick: (u64, u64)) {
-    let mut t = [0u8; 96];
-    if pidinfo(p.pid as i32, PIDTASKINFO, &mut t) != t.len() {
-        if p.state == State::Running {
-            p.state = State::Unknown;
-        }
-        return;
-    }
-    p.rss = u64_at(&t, 8);
-    p.threads = u32_at(&t, 84);
+const TASK_SIZE: usize = 96;
+
+/// Adds what proc_pidinfo says about a process that it may describe.
+fn apply_usage(p: &mut Proc, t: &[u8; TASK_SIZE], tick: (u32, u32)) {
+    p.rss = u64_at(t, 8);
+    p.threads = u32_at(t, 84);
     // The table says "running" for nearly every process, so ask for running threads instead.
-    if p.state == State::Running && u32_at(&t, 88) == 0 {
+    if p.state == State::Running && u32_at(t, 88) == 0 {
         p.state = State::Sleeping;
     }
-    let ticks = u64_at(&t, 16).saturating_add(u64_at(&t, 24)) as u128;
-    p.cpu_ns = (ticks * tick.0 as u128 / tick.1.max(1) as u128) as u64;
+    let ticks = u64_at(t, 16).saturating_add(u64_at(t, 24)) as u128;
+    let ns = ticks * tick.0 as u128 / tick.1.max(1) as u128;
+    p.cpu_ns = ns.min(u64::MAX as u128) as u64;
+}
+
+fn add_usage(p: &mut Proc, tick: (u32, u32)) {
+    let mut t = [0u8; TASK_SIZE];
+    if pidinfo(p.pid as i32, PIDTASKINFO, &mut t) == t.len() {
+        apply_usage(p, &t, tick);
+    } else if p.state == State::Running {
+        p.state = State::Unknown;
+    }
 }
 
 /// KERN_PROCARGS2: the argument count, the executable path, padding, then the arguments.
@@ -159,15 +171,14 @@ fn small(a: i32, b: i32) -> Vec<u8> {
     buf
 }
 
-fn load() -> Option<[u64; 3]> {
-    let b = small(libc::CTL_VM, libc::VM_LOADAVG);
-    let scale = u64_at(&b, 16);
-    let one = |i| u32_at(&b, i) as u64 * 100 / scale;
+fn parse_load(b: &[u8]) -> Option<[u64; 3]> {
+    let scale = u64_at(b, 16);
+    let one = |i| u32_at(b, i) as u64 * 100 / scale;
     (scale > 0).then(|| [one(0), one(4), one(8)])
 }
 
 /// Nanoseconds per mach tick, as a fraction.
-fn timebase() -> (u64, u64) {
+fn timebase() -> (u32, u32) {
     #[repr(C)]
     struct Timebase {
         numer: u32,
@@ -179,7 +190,7 @@ fn timebase() -> (u64, u64) {
     let mut t = Timebase { numer: 1, denom: 1 };
     // SAFETY: `t` has the C layout of mach_timebase_info_data_t and is only filled.
     unsafe { mach_timebase_info(&mut t) };
-    (t.numer as u64, t.denom as u64)
+    (t.numer, t.denom)
 }
 
 /// Reads every process. Arguments cost one call each, so they are optional.
@@ -207,7 +218,7 @@ pub fn read(with_args: bool) -> Result<Reading, ReadError> {
         ncpu: u32_at(&small(libc::CTL_HW, libc::HW_NCPU), 0),
         mem_total: u64_at(&small(libc::CTL_HW, libc::HW_MEMSIZE), 0),
         mem_available: None,
-        load: load(),
+        load: parse_load(&small(libc::CTL_VM, libc::VM_LOADAVG)),
     })
 }
 
@@ -226,57 +237,86 @@ fn path_at(b: &[u8], at: usize) -> Option<String> {
     Some(text(b.get(at..at + 1024)?)).filter(|s| !s.is_empty())
 }
 
+/// The path of a descriptor when it is a regular file.
+fn file_path(b: &[u8]) -> Option<String> {
+    let whole = b.get(..VNODE_FD_SIZE)?;
+    if u32_at(whole, VNODE_FD_TYPE) != 1 {
+        return None;
+    }
+    path_at(whole, VNODE_FD_PATH).filter(|p| p.starts_with('/'))
+}
+
+/// The calls that describe one process. Each fills a buffer and returns how many bytes it wrote.
+struct Ops {
+    pidinfo: fn(i32, i32, &mut [u8]) -> usize,
+    pidpath: fn(i32, &mut [u8]) -> usize,
+    fdinfo: fn(i32, i32, i32, &mut [u8]) -> usize,
+}
+
+const LIVE: Ops = Ops {
+    pidinfo,
+    pidpath: |pid, buf| {
+        // SAFETY: `buf` is live and passed with its length.
+        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        n.max(0) as usize
+    },
+    fdinfo: |pid, fd, flavor, buf| {
+        let (ptr, len) = (buf.as_mut_ptr().cast(), buf.len() as i32);
+        // SAFETY: `buf` is live and passed with its length.
+        let n = unsafe { libc::proc_pidfdinfo(pid, fd, flavor, ptr, len) };
+        n.max(0) as usize
+    },
+};
+
 pub fn detail(pid: u32) -> Detail {
+    detail_with(&LIVE, i32::try_from(pid).unwrap_or(-1))
+}
+
+fn detail_with(ops: &Ops, pid: i32) -> Detail {
     let mut d = Detail::default();
-    let Ok(pid) = i32::try_from(pid) else {
+    if pid < 0 {
         return d;
-    };
+    }
     let mut cdir = vec![0; CDIR_SIZE];
-    if pidinfo(pid, PIDVNODEPATHINFO, &mut cdir) == CDIR_SIZE {
+    if (ops.pidinfo)(pid, PIDVNODEPATHINFO, &mut cdir) == CDIR_SIZE {
         d.cwd = path_at(&cdir, CDIR_PATH);
     }
     let mut exe = vec![0u8; 4096];
-    // SAFETY: `exe` is live and passed with its length.
-    let n = unsafe { libc::proc_pidpath(pid, exe.as_mut_ptr().cast(), exe.len() as u32) };
-    if n > 0 {
-        d.exe = CStr::from_bytes_until_nul(&exe)
-            .ok()
-            .map(|s| s.to_string_lossy().into_owned());
-    }
-    let mut fds = vec![0; DETAIL_FDS * 8];
-    let n = pidinfo(pid, PIDLISTFDS, &mut fds);
+    let n = (ops.pidpath)(pid, &mut exe).min(exe.len());
+    d.exe = Some(text(&exe[..n])).filter(|s| !s.is_empty());
+    // The list grows until it fits.
+    let mut fds = vec![0; FD_START * 8];
+    let n = loop {
+        let n = (ops.pidinfo)(pid, PIDLISTFDS, &mut fds);
+        if n < fds.len() || fds.len() >= DETAIL_FDS * 8 {
+            break n;
+        }
+        fds.resize(fds.len() * 2, 0);
+    };
     if n == 0 {
         return d;
     }
     d.fds = Some(n / 8);
     let mut buf = vec![0; VNODE_FD_SIZE];
     for f in fds[..n].as_chunks::<8>().0 {
-        let (flavor, size) = match u32_at(f, 4) {
-            1 if d.files.len() < DETAIL_FILES => (PIDFDVNODEPATHINFO, VNODE_FD_SIZE),
-            2 => (PIDFDSOCKETINFO, SOCKET_FD_SIZE),
-            _ => continue,
-        };
-        // SAFETY: `buf` holds at least `size` bytes.
-        let got = unsafe {
-            libc::proc_pidfdinfo(
-                pid,
-                u32_at(f, 0) as i32,
-                flavor,
-                buf.as_mut_ptr().cast(),
-                size as i32,
-            )
-        };
-        if got != size as i32 {
-            continue;
-        }
-        if flavor == PIDFDSOCKETINFO {
-            d.listening.extend(socket(&buf[..size]));
-        } else if u32_at(&buf, VNODE_FD_TYPE) == 1
-            && let Some(p) = path_at(&buf, VNODE_FD_PATH)
-            && p.starts_with('/')
-            && !d.files.contains(&p)
-        {
-            d.files.push(p);
+        let fd = u32_at(f, 0) as i32;
+        match u32_at(f, 4) {
+            1 if d.files.len() < DETAIL_FILES => {
+                let b = &mut buf[..VNODE_FD_SIZE];
+                if (ops.fdinfo)(pid, fd, PIDFDVNODEPATHINFO, b) == b.len()
+                    && let Some(p) = file_path(b)
+                    && !d.files.contains(&p)
+                {
+                    d.files.push(p);
+                }
+            }
+            2 => {
+                let b = &mut buf[..SOCKET_FD_SIZE];
+                if (ops.fdinfo)(pid, fd, PIDFDSOCKETINFO, b) == b.len() {
+                    d.listening.extend(socket(b));
+                }
+            }
+            _ => {}
         }
     }
     d
@@ -284,22 +324,32 @@ pub fn detail(pid: u32) -> Detail {
 
 /// A listening TCP socket or a bound UDP socket.
 fn socket(b: &[u8]) -> Option<Socket> {
+    let b = b.get(..SOCKET_FD_SIZE)?;
     let tcp = u32_at(b, SOCKET_KIND) == 2 && u32_at(b, SOCKET_TCP_STATE) == 1;
     let udp = u32_at(b, SOCKET_KIND) == 1 && u32_at(b, SOCKET_PROTOCOL) == libc::IPPROTO_UDP as u32;
     let port = u16::from_be_bytes([b[SOCKET_PORT], b[SOCKET_PORT + 1]]);
     if !(tcp || udp) || port == 0 {
         return None;
     }
-    let (proto, ip) = match (u32_at(b, SOCKET_FAMILY) as i32, tcp) {
-        (libc::AF_INET, true) => ("tcp", &b[SOCKET_V4..SOCKET_V4 + 4]),
-        (libc::AF_INET, false) => ("udp", &b[SOCKET_V4..SOCKET_V4 + 4]),
-        (libc::AF_INET6, true) => ("tcp6", &b[SOCKET_V6..SOCKET_V6 + 16]),
-        (libc::AF_INET6, false) => ("udp6", &b[SOCKET_V6..SOCKET_V6 + 16]),
+    let version = b[SOCKET_VERSION];
+    let (v4, ip) = match u32_at(b, SOCKET_FAMILY) as i32 {
+        libc::AF_INET if version & 1 != 0 => (true, &b[SOCKET_V4..SOCKET_V4 + 4]),
+        libc::AF_INET6 if version & 2 != 0 => (false, &b[SOCKET_V6..SOCKET_V6 + 16]),
         _ => return None,
+    };
+    let proto = match (tcp, v4) {
+        (true, true) => "tcp",
+        (true, false) => "tcp6",
+        (false, true) => "udp",
+        (false, false) => "udp6",
     };
     let addr = address(ip, port)?;
     Some(Socket { proto, addr })
 }
+
+#[cfg(test)]
+#[path = "darwin_tests.rs"]
+mod blood;
 
 #[cfg(test)]
 mod tests {

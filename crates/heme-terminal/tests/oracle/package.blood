@@ -1,0 +1,9 @@
+Package {
+    name: "tterm"
+    src: "."
+    entry: "tterm.main"
+    deps: [
+        Dep { name: "terminal", caps: [.Env], allow_ffi: true }
+        Dep { name: "ui.tokens" }
+    ]
+}

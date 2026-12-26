@@ -197,7 +197,7 @@ fn colours_follow_the_terminal() {
     assert!(light.contains("48;2;229;231;235"));
     let c256 = run(&[("COLORTERM", "")], "");
     assert!(c256.contains("48;5;") && !c256.contains("48;2;"));
-    let upgraded = run(&[("COLORTERM", "")], "\x1bP1+r524742=8/8/8\x1b\\");
+    let upgraded = run(&[("COLORTERM", "")], "\x1bP1+r524742=382f382f38\x1b\\");
     assert!(upgraded.contains("48;2;"));
     let mono = run(&[("NO_COLOR", "1")], "");
     assert!(mono.contains(";7m") && !mono.contains("38;"));
@@ -306,4 +306,54 @@ fn screens_match_blood() {
         }
     }
     drop(kids);
+}
+
+/// Every byte written to the terminal must be the same as Blood's. The filter matches nothing, so
+/// that no figure changes between two moments.
+#[test]
+fn bytes_match_blood() {
+    let Some(dir) = std::env::var_os("HEME_BLOOD_BIN") else {
+        return;
+    };
+    let blood = PathBuf::from(dir).join("bpm");
+    let answers = "\x1b[?1u,\x1b[?2026;2$y,\x1b[?2027;2$y,\x1b[?2031;1$y,\x1b[?1016;2$y,\x1b[?62c";
+    let keys = "j,s,s,r,t,/,x,\x7f,\x1b[13u,x,\x1b[107;1:3u,\x1b[I,\x1b[48;18;70;180;700t,\
+                \x1b[48;18;70;180;700t,\x1b]11;rgb:ff/ff/ff\x1b\\,/,\u{65e5}\u{672c},\r,\x1b[O,\
+                \x1bP1+r524742=382f382f38\x1b\\,\x1bP>|ghostty 1.3.0\x1b\\,s,K,\x1b[<0;5;5M,x,s,\
+                \x1bP>|kitty(0.40.1)\x1b\\,\x1bP>|tmux 3.6\x1b\\,/,abc";
+    let kinds: [&[(&str, &str)]; 4] = [
+        &[],
+        &[("COLORTERM", ""), ("TERM", "xterm")],
+        &[("TERM_PROGRAM", "ghostty"), ("COLORTERM", "")],
+        &[("NO_COLOR", "1")],
+    ];
+    for (i, set) in kinds.into_iter().enumerate() {
+        let size = [(70, 18), (60, 10), (75, 40), (45, 8)][i];
+        let run = |bin: &Path| {
+            let mut c = Command::new("/usr/bin/env");
+            c.args(set.iter().map(|(k, v)| format!("{k}={v}")));
+            c.arg(bin)
+                .args(["--filter", "\u{1}none", "--interval", "600000"]);
+            let mut p = Pty::spawn(c, size.0, size.1);
+            // The first figures come after 200 ms.
+            p.run_for(600);
+            for k in answers.split(',').chain(keys.split(',')) {
+                p.send(k);
+                p.run_for(40);
+            }
+            p.resize(74, 15);
+            p.run_for(60);
+            p.send("\x03");
+            assert_eq!(p.exit().code(), Some(0));
+            String::from_utf8_lossy(&p.raw).into_owned()
+        };
+        // One after the other, because the filter would match the other tool's arguments.
+        let theirs = run(&blood).replace("bpm", "hpm");
+        let ours = run(env!("CARGO_BIN_EXE_hpm").as_ref());
+        let split = |s: &str| s.replace("\x1b[?2026h", "\n").replace('\x1b', "~");
+        for (n, (a, b)) in split(&ours).lines().zip(split(&theirs).lines()).enumerate() {
+            assert_eq!(a, b, "frame {n} with {set:?}");
+        }
+        assert_eq!(ours.len(), theirs.len());
+    }
 }

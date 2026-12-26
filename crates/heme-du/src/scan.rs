@@ -1,21 +1,24 @@
-//! Parallel directory scanner. Workers keep a private stack of directories and hand the
-//! shallowest half to idle workers. Each directory's entries become one span, and the spans are
-//! assembled into a [`Tree`] in ticket order once the walk is over.
-use crate::glob::{self, Glob};
+//! Parallel directory scanner. Workers share directories through `heme_walk`'s work stealing.
+//! Each directory's entries become one span, and the spans are assembled into a [`Tree`] in
+//! ticket order once the walk is over.
+mod farm;
+mod worker;
+
 use crate::report::{Exts, Filter};
 use crate::sys::{self, Kind, Stat};
 use crate::tree::*;
+use heme_walk::{DirFd, DirJob, FdPlan, Glob, MAX_WORKERS, StealConfig, StealShared};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-use std::ffi::CStr;
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use worker::{Worker, is_cache_dir, is_kernfs};
 
-const MAX_WORKERS: usize = 32;
-/// Directories scanned on the calling thread before other workers are started.
-const INLINE_DIRS: usize = 16;
+/// Descriptors that the walk must leave to the rest of the process.
+pub const CLI_RESERVE: u64 = 4;
+pub const TUI_RESERVE: u64 = 7;
 
 #[derive(Default)]
 pub struct Opts {
@@ -29,6 +32,8 @@ pub struct Opts {
     pub deref_args: bool,
     /// Keep every file's identity so that later operands can be deduplicated.
     pub track: bool,
+    /// Descriptors that the walk leaves alone.
+    pub reserve: u64,
     /// Keep only the files that can appear in the report, and count the others in place.
     pub lean: Option<Lean>,
 }
@@ -47,63 +52,53 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Live counters and the path each worker is on, read by the progress line and the TUI.
-#[derive(Default)]
+/// Live counters and the path each worker is on, read by the progress line and the browser.
 pub struct Progress {
     pub files: AtomicU64,
     pub dirs: AtomicU64,
     pub bytes: AtomicU64,
     pub cancel: AtomicBool,
-    active: Mutex<Vec<Option<Busy>>>,
+    /// One slot for each worker, so that workers do not wait for each other.
+    active: Vec<Mutex<Slot>>,
 }
 
-/// Since when a worker has been on which path.
-type Busy = (Instant, Vec<u8>);
+#[derive(Default)]
+#[repr(align(64))]
+struct Slot {
+    since: Option<Instant>,
+    path: Vec<u8>,
+}
+
+impl Default for Progress {
+    fn default() -> Progress {
+        Progress {
+            files: AtomicU64::new(0),
+            dirs: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+            cancel: AtomicBool::new(false),
+            active: (0..MAX_WORKERS).map(|_| Mutex::default()).collect(),
+        }
+    }
+}
 
 impl Progress {
-    /// The path that a worker has been on for longest.
-    pub fn oldest(&self) -> Option<Busy> {
-        lock(&self.active)
-            .iter()
-            .flatten()
-            .min_by_key(|a| a.0)
-            .cloned()
+    /// The path that a worker has been on for longest, and since when.
+    pub fn oldest(&self) -> Option<(Instant, Vec<u8>)> {
+        let slots = self.active.iter().map(lock);
+        slots
+            .filter_map(|s| Some((s.since?, s.path.clone())))
+            .min_by_key(|s| s.0)
     }
 
-    fn set(&self, worker: usize, path: Option<&[u8]>) {
-        let mut a = lock(&self.active);
-        if a.len() <= worker {
-            a.resize(worker + 1, None);
-        }
-        a[worker] = path.map(|p| (Instant::now(), p.to_vec()));
+    fn enter(&self, worker: usize, path: &[u8]) {
+        let mut slot = lock(&self.active[worker]);
+        slot.path.clear();
+        slot.path.extend_from_slice(path);
+        slot.since = Some(Instant::now());
     }
-}
 
-struct Ancestor {
-    id: (u64, u64),
-    up: Option<Arc<Ancestor>>,
-}
-
-/// A directory waiting to be read.
-struct Job {
-    /// Open parent, unless too many descriptors are already held.
-    parent: Option<Arc<Pinned>>,
-    /// Full path with a trailing NUL.
-    path: Vec<u8>,
-    leaf: usize,
-    ticket: u32,
-    depth: u32,
-    follow: bool,
-    id: (u64, u64),
-    up: Option<Arc<Ancestor>>,
-}
-
-/// An open directory counted against the descriptor budget.
-struct Pinned(OwnedFd, Arc<AtomicUsize>);
-
-impl Drop for Pinned {
-    fn drop(&mut self) {
-        self.1.fetch_sub(1, Relaxed);
+    fn leave(&self, worker: usize) {
+        lock(&self.active[worker]).since = None;
     }
 }
 
@@ -136,6 +131,16 @@ struct Hidden {
     items: u32,
 }
 
+/// What all workers need to know.
+struct Shared<'a> {
+    opts: &'a Opts,
+    progress: Option<&'a Progress>,
+    root_dev: u64,
+    /// Device of /dev, for `--exclude-kernfs`.
+    kern_dev: Option<u64>,
+    fast: Option<Vec<worker::FastExclude>>,
+}
+
 struct Span {
     ticket: u32,
     errno: i32,
@@ -161,45 +166,6 @@ struct Out {
 /// Size, then name in reverse order.
 type Rank = (u64, Reverse<Box<[u8]>>);
 
-struct Shared<'a> {
-    opts: &'a Opts,
-    progress: Option<&'a Progress>,
-    root_dev: u64,
-    /// Device of /dev, for `--exclude-kernfs`.
-    kern_dev: Option<u64>,
-    /// Bytes of the job path before the part relative to the root.
-    rel: usize,
-    queue: Mutex<Vec<Job>>,
-    wake: Condvar,
-    idle: AtomicUsize,
-    /// Directories found but not finished.
-    pending: AtomicUsize,
-    tickets: AtomicU32,
-    pinned: Arc<AtomicUsize>,
-    pin_limit: usize,
-    /// Targets already visited under `-L`. That walk uses one worker.
-    seen: Mutex<IdSet>,
-}
-
-/// Which optional descriptor-relative checks an entry still needs.
-struct Found<'a> {
-    name: &'a CStr,
-    /// The type from the listing, if the filesystem gave one.
-    kind: Option<Kind>,
-    stat: Option<Stat>,
-    /// Listing flags, which can carry the firmlink bit that a stat hides.
-    flags: u32,
-}
-
-struct Worker<'a> {
-    sh: &'a Shared<'a>,
-    index: usize,
-    local: Vec<Job>,
-    out: Out,
-    buf: Vec<u8>,
-    scratch: Vec<u8>,
-}
-
 fn darwin_flags(flags: u32) -> u16 {
     (if flags & sys::DATALESS != 0 {
         DATALESS
@@ -212,38 +178,6 @@ fn darwin_flags(flags: u32) -> u16 {
     })
 }
 
-/// Whether `dir` carries a valid `CACHEDIR.TAG`.
-fn is_cache_dir(dir: RawFd) -> bool {
-    const SIG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
-    let tag = c"CACHEDIR.TAG";
-    // Reading a dataless placeholder would make macOS download it.
-    match sys::stat_at(dir, tag, false) {
-        Ok(s) if s.kind == Kind::File && s.flags & sys::DATALESS == 0 => {}
-        _ => return false,
-    }
-    let Ok(fd) = sys::open_at(dir, tag, libc::O_RDONLY | libc::O_NOFOLLOW) else {
-        return false;
-    };
-    let mut got = [0u8; SIG.len()];
-    std::io::Read::read_exact(&mut std::fs::File::from(fd), &mut got).is_ok() && got == SIG
-}
-
-#[cfg(target_os = "linux")]
-fn is_kernfs(fd: RawFd) -> bool {
-    const PROC: i64 = 0x9fa0;
-    const SYSFS: i64 = 0x6265_6572;
-    // SAFETY: `s` is plain data for which all-zero is valid, and fstatfs only fills it.
-    unsafe {
-        let mut s: libc::statfs = std::mem::zeroed();
-        libc::fstatfs(fd, &mut s) == 0 && [PROC, SYSFS].contains(&(s.f_type as i64))
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn is_kernfs(_: RawFd) -> bool {
-    false
-}
-
 /// The device of /dev, when it is a filesystem of its own.
 fn kern_dev() -> Option<u64> {
     let dev = |p: &[u8]| sys::stat(p, false).ok().map(|s| s.dev);
@@ -253,394 +187,6 @@ fn kern_dev() -> Option<u64> {
 
 fn all_slashes(p: &[u8]) -> bool {
     !p.is_empty() && p.iter().all(|b| *b == b'/')
-}
-
-impl Worker<'_> {
-    fn run(&mut self) {
-        while let Some(job) = self.next() {
-            self.dir(job);
-            self.share();
-            self.finish_one();
-        }
-        if let Some(p) = self.sh.progress {
-            p.set(self.index, None);
-        }
-    }
-
-    fn cancelled(&self) -> bool {
-        self.sh.progress.is_some_and(|p| p.cancel.load(Relaxed))
-    }
-
-    fn next(&mut self) -> Option<Job> {
-        if self.cancelled() {
-            let _q = lock(&self.sh.queue);
-            self.sh.wake.notify_all();
-            return None;
-        }
-        if let Some(j) = self.local.pop() {
-            return Some(j);
-        }
-        if let Some(p) = self.sh.progress {
-            p.set(self.index, None);
-        }
-        let mut q = lock(&self.sh.queue);
-        loop {
-            if self.cancelled() || self.sh.pending.load(Relaxed) == 0 {
-                return None;
-            }
-            if let Some(j) = q.pop() {
-                // Take a fair part of the queue to avoid coming back for every directory.
-                let extra = q.len() / (self.sh.idle.load(Relaxed) + 2);
-                let at = q.len() - extra;
-                self.local.extend(q.drain(at..));
-                return Some(j);
-            }
-            self.sh.idle.fetch_add(1, Relaxed);
-            q = self.sh.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
-            self.sh.idle.fetch_sub(1, Relaxed);
-        }
-    }
-
-    fn finish_one(&self) {
-        if self.sh.pending.fetch_sub(1, Relaxed) == 1 {
-            let _q = lock(&self.sh.queue);
-            self.sh.wake.notify_all();
-        }
-    }
-
-    /// Gives the shallowest half of the local stack to idle workers.
-    fn share(&mut self) {
-        let idle = self.sh.idle.load(Relaxed);
-        if idle == 0 || self.local.len() < 2 {
-            return;
-        }
-        let half = self.local.len() / 2;
-        let mut q = lock(&self.sh.queue);
-        if q.is_empty() {
-            q.extend(self.local.drain(..half));
-            for _ in 0..idle.min(half) {
-                self.sh.wake.notify_one();
-            }
-        }
-    }
-
-    fn open(&self, job: &Job) -> Result<OwnedFd, i32> {
-        let full = &job.path[..job.path.len() - 1];
-        let leaf = CStr::from_bytes_with_nul(&job.path[job.leaf..]).map_err(|_| libc::ENOENT)?;
-        match &job.parent {
-            Some(p) => match sys::open_dir_at(p.0.as_raw_fd(), leaf, job.follow) {
-                Err(libc::EMFILE | libc::ENFILE) => sys::open_dir(full, job.follow),
-                r => r,
-            },
-            None => sys::open_dir(full, job.follow),
-        }
-    }
-
-    fn dir(&mut self, mut job: Job) {
-        let sh = self.sh;
-        if let Some(p) = sh.progress {
-            p.set(self.index, Some(&job.path[..job.path.len() - 1]));
-        }
-        let start = self.out.entries.len();
-        let mut span = Span {
-            ticket: job.ticket,
-            errno: 0,
-            entries: (start, start),
-            hidden: Hidden::default(),
-        };
-        let fd = match self.open(&job) {
-            Ok(fd) => fd,
-            Err(e) => {
-                span.errno = e;
-                self.out.spans.push(span);
-                return;
-            }
-        };
-        job.parent = None;
-        if sh.opts.deref && !sh.opts.count_links && job.ticket == 0 {
-            lock(&sh.seen).insert(job.id);
-        }
-        let up = Some(Arc::new(Ancestor {
-            id: job.id,
-            up: job.up.take(),
-        }));
-        let first_child = self.local.len();
-        let files = self.out.files;
-        let mut bytes = 0;
-        let mut buf = std::mem::take(&mut self.buf);
-        let mut visit = |f: Found| {
-            bytes += self.entry(&job, fd.as_raw_fd(), &up, f, &mut span.hidden);
-        };
-        let res = list(&fd, &mut buf, sh.opts.deref, &mut visit);
-        self.buf = buf;
-        if let Err(e) = res {
-            span.errno = e;
-        }
-        span.entries.1 = self.out.entries.len();
-        if let Some(p) = sh.progress {
-            // Kept files are counted here, dropped ones already were.
-            let kept = &self.out.entries[start..];
-            let kept = kept
-                .iter()
-                .filter(|e| Flags(e.flags).live() && Flags(e.flags).kind() == Kind::File);
-            p.files
-                .fetch_add(kept.count() as u64 + self.out.files - files, Relaxed);
-            p.dirs.fetch_add(1, Relaxed);
-            p.bytes.fetch_add(bytes, Relaxed);
-        }
-        self.out.spans.push(span);
-
-        let kids = &mut self.local[first_child..];
-        if kids.is_empty() {
-            return;
-        }
-        sh.pending.fetch_add(kids.len(), Relaxed);
-        if sh.pinned.fetch_add(1, Relaxed) < sh.pin_limit {
-            let pin = Arc::new(Pinned(fd, sh.pinned.clone()));
-            for k in kids.iter_mut() {
-                k.parent = Some(pin.clone());
-            }
-        } else {
-            sh.pinned.fetch_sub(1, Relaxed);
-        }
-        // The stack is popped from the end, so this visits children in listing order.
-        kids.reverse();
-    }
-
-    /// Classifies one entry and stores it or counts it. Returns its counted disk bytes.
-    fn entry(
-        &mut self,
-        job: &Job,
-        dir: RawFd,
-        up: &Option<Arc<Ancestor>>,
-        f: Found,
-        hidden: &mut Hidden,
-    ) -> u64 {
-        let sh = self.sh;
-        let opts = sh.opts;
-        let name = f.name.to_bytes();
-        let path = &job.path[..job.path.len() - 1];
-        let rel = &path[sh.rel.min(path.len())..];
-        let banned = |scratch: &mut Vec<u8>, is_dir| {
-            !opts.excludes.is_empty() && glob::excluded(&opts.excludes, rel, name, is_dir, scratch)
-        };
-        let mut kind = f.kind.unwrap_or(Kind::Other);
-        if f.kind.is_some() && banned(&mut self.scratch, kind == Kind::Dir) {
-            self.keep(name, kind, Excl::Pattern, None, 0);
-            return 0;
-        }
-        let st = match f.stat {
-            Some(s) => s,
-            None => match sys::stat_at(dir, f.name, opts.deref) {
-                Ok(s) => s,
-                Err(e) => {
-                    self.keep(name, kind, Excl::None, None, e);
-                    return 0;
-                }
-            },
-        };
-        kind = st.kind;
-        let is_dir = kind == Kind::Dir;
-        let id = (st.dev, st.ino);
-        let is_ancestor = || {
-            let mut a = up.as_ref();
-            while let Some(x) = a {
-                if x.id == id {
-                    return true;
-                }
-                a = x.up.as_ref();
-            }
-            false
-        };
-        let child = |check: &dyn Fn(RawFd) -> bool| {
-            sys::open_dir_at(dir, f.name, false).is_ok_and(|d| check(d.as_raw_fd()))
-        };
-        let excl = if f.kind.is_none() && banned(&mut self.scratch, is_dir) {
-            Excl::Pattern
-        } else if opts.one_fs && (st.flags | f.flags) & sys::FIRMLINK != 0 {
-            Excl::Firmlink
-        } else if opts.one_fs && st.dev != sh.root_dev {
-            Excl::OtherFs
-        } else if opts.kernfs
-            && is_dir
-            && ((all_slashes(path) && name == b"dev")
-                || sh.kern_dev == Some(st.dev)
-                || (st.dev != job.id.0 && child(&is_kernfs)))
-        {
-            Excl::KernFs
-        } else if opts.caches && is_dir && child(&is_cache_dir) {
-            Excl::Cache
-        } else if is_dir && st.ino != 0 && is_ancestor() {
-            Excl::Cycle
-        } else if opts.deref && is_dir && !opts.count_links && !lock(&sh.seen).insert(id) {
-            Excl::Pattern
-        } else {
-            Excl::None
-        };
-        if excl != Excl::None {
-            self.keep(name, kind, excl, None, 0);
-            return 0;
-        }
-        if is_dir {
-            let ticket = sh.tickets.fetch_add(1, Relaxed);
-            let mut p = Vec::with_capacity(path.len() + name.len() + 2);
-            p.extend_from_slice(path);
-            if p.last() != Some(&b'/') {
-                p.push(b'/');
-            }
-            let leaf = p.len();
-            p.extend_from_slice(f.name.to_bytes_with_nul());
-            self.local.push(Job {
-                parent: None,
-                path: p,
-                leaf,
-                ticket,
-                depth: job.depth + 1,
-                // A symlink's target must be opened through the link.
-                follow: opts.deref && f.kind != Some(Kind::Dir),
-                id,
-                up: up.clone(),
-            });
-            self.keep(name, kind, Excl::None, Some((&st, ticket)), 0);
-        } else {
-            let shared = st.ino != 0 && !opts.count_links && (st.nlink > 1 || opts.deref);
-            if shared || !self.hide(name, &st, job.depth as u64 + 1, hidden) {
-                self.keep(name, kind, Excl::None, Some((&st, 0)), 0);
-            }
-        }
-        st.disk
-    }
-
-    /// Counts a file in place when the report cannot show it.
-    fn hide(&mut self, name: &[u8], st: &Stat, depth: u64, hidden: &mut Hidden) -> bool {
-        let Some(lean) = &self.sh.opts.lean else {
-            return false;
-        };
-        let size = if lean.filter.apparent {
-            st.size
-        } else {
-            st.disk
-        };
-        let row = lean.filter.accepts(size, depth);
-        if row && lean.top > 0 {
-            if !lean.by_size {
-                return false;
-            }
-            let full = self.out.best.len() == lean.top;
-            let loses = full
-                && self
-                    .out
-                    .best
-                    .peek()
-                    .is_some_and(|Reverse((s, Reverse(n)))| {
-                        size < *s || (size == *s && name > &n[..])
-                    });
-            if !loses {
-                if full {
-                    self.out.best.pop();
-                }
-                self.out.best.push(Reverse((size, Reverse(name.into()))));
-                return false;
-            }
-        }
-        let out = &mut self.out;
-        out.rows += row as u64;
-        out.files += (st.kind == Kind::File) as u64;
-        out.symlinks += (st.kind == Kind::Symlink) as u64;
-        if lean.by_ext {
-            out.exts.add(name, size);
-        }
-        hidden.items += 1;
-        hidden.dsize = hidden.dsize.saturating_add(st.disk);
-        hidden.asize = hidden.asize.saturating_add(st.size);
-        true
-    }
-
-    fn keep(&mut self, name: &[u8], kind: Kind, excl: Excl, st: Option<(&Stat, u32)>, errno: i32) {
-        let opts = self.sh.opts;
-        let out = &mut self.out;
-        if excl != Excl::None && opts.lean.is_some() {
-            return;
-        }
-        let mut flags = Flags::new(kind, excl, 0).0;
-        let mut e = Entry {
-            dsize: 0,
-            asize: 0,
-            name_off: out.names.len() as u32,
-            name_len: name.len() as u16,
-            flags,
-            aux: 0,
-            extra: false,
-        };
-        let mut x = Extra {
-            id: (0, 0),
-            mtime: 0,
-            nlink: 1,
-            ticket: u32::MAX,
-            errno,
-        };
-        if let Some((s, ticket)) = st {
-            flags |= darwin_flags(s.flags);
-            e.dsize = s.disk;
-            e.asize = if kind == Kind::Dir { 0 } else { s.size };
-            e.aux = clamp_mtime(s.mtime);
-            x = Extra {
-                id: (s.dev, s.ino),
-                mtime: s.mtime,
-                nlink: s.nlink,
-                ticket,
-                errno: 0,
-            };
-            let linked = !opts.count_links && (s.nlink > 1 || opts.deref);
-            e.extra = kind == Kind::Dir || (s.ino != 0 && (linked || opts.track));
-        } else {
-            e.extra = kind == Kind::Dir || errno != 0;
-        }
-        if errno != 0 {
-            flags |= READ_ERR | STAT_ERR;
-        }
-        e.flags = flags;
-        if e.extra {
-            e.aux = out.extras.len() as u32;
-            out.extras.push(x);
-        }
-        out.names.extend_from_slice(name);
-        out.entries.push(e);
-    }
-}
-
-fn list(
-    fd: &OwnedFd,
-    buf: &mut Vec<u8>,
-    follow: bool,
-    f: &mut dyn FnMut(Found),
-) -> Result<(), i32> {
-    // Following links needs a stat per entry anyway.
-    #[cfg(target_os = "macos")]
-    if !follow {
-        let mut bad = 0;
-        let end = sys::read_bulk(fd, buf, |r| match r {
-            Ok(b) => f(Found {
-                name: b.name,
-                kind: b.kind,
-                stat: b.stat,
-                flags: b.flags,
-            }),
-            Err(e) => bad = e,
-        })?;
-        if matches!(end, sys::BulkEnd::Done) {
-            return if bad == 0 { Ok(()) } else { Err(bad) };
-        }
-    }
-    let _ = follow;
-    sys::read_names(fd, buf, |name, kind| {
-        f(Found {
-            name,
-            kind,
-            stat: None,
-            flags: 0,
-        })
-    })
 }
 
 /// Why a scan has no usable root.
@@ -668,24 +214,10 @@ pub fn root_identity(raw: &[u8], follow: bool) -> Option<Stat> {
     sys::stat(clean_root(raw), follow).ok()
 }
 
-fn workers(opts: &Opts) -> (usize, usize) {
-    if opts.deref {
-        return (1, 16);
-    }
-    let limit = sys::raise_nofile(4096) as usize;
-    let n = match opts.threads {
-        0 => std::thread::available_parallelism().map_or(1, |n| n.get()),
-        n => n as usize,
-    };
-    // Each worker needs one descriptor to read and one to probe a child.
-    let n = n.min(MAX_WORKERS).min(limit.saturating_sub(8) / 2).max(1);
-    (n, limit.saturating_sub(16 + n * 2).min(1024))
-}
-
 pub fn scan(raw: &[u8], opts: &Opts, progress: Option<&Progress>) -> Scan {
     let start = Instant::now();
     if let Some(p) = progress {
-        p.set(0, Some(raw));
+        p.enter(0, raw);
     }
     let (tree, error) = scan_root(raw, opts, progress);
     Scan {
@@ -756,42 +288,20 @@ fn scan_root(raw: &[u8], opts: &Opts, progress: Option<&Progress>) -> (Tree, Opt
         return (t, Some(RootError::Unreadable(e)));
     };
     drop(fd);
-    let mut p = path.to_vec();
-    if p.last() != Some(&b'/') {
-        p.push(b'/');
-    }
-    let rel = p.len();
-    p.truncate(path.len());
-    p.push(0);
-    let root = Job {
-        parent: None,
-        leaf: 0,
-        path: p,
-        ticket: 0,
-        depth: 0,
-        follow,
-        id: (st.dev, st.ino),
-        up: None,
-    };
-    let (threads, pin_limit) = workers(opts);
+    let mut root = DirJob::root(path, st.dev, st.disk, follow);
+    root.known_ino = st.ino;
+    let threads = if opts.deref { 1 } else { opts.threads };
+    let plan = heme_walk::compute_fd_plan_reserved(threads as usize, opts.reserve);
     let sh = Shared {
         opts,
         progress,
         root_dev: st.dev,
         kern_dev,
-        rel,
-        queue: Mutex::new(vec![]),
-        wake: Condvar::new(),
-        idle: AtomicUsize::new(0),
-        pending: AtomicUsize::new(1),
-        tickets: AtomicU32::new(1),
-        pinned: Arc::new(AtomicUsize::new(0)),
-        pin_limit,
-        seen: Mutex::new(IdSet::default()),
+        fast: worker::FastExclude::compile(&opts.excludes),
     };
-    let outs = run(&sh, root, threads);
+    let (outs, tickets) = run(&sh, root, plan);
     if progress.is_none_or(|p| !p.cancel.load(Relaxed)) {
-        assemble(&mut t, outs, sh.tickets.into_inner() as usize, opts);
+        assemble(&mut t, outs, tickets as usize, opts);
         if opts.lean.is_some() {
             // Blood's summary names unreadable entries below the operand as it was typed.
             for (p, _) in &mut t.errors {
@@ -805,45 +315,32 @@ fn scan_root(raw: &[u8], opts: &Opts, progress: Option<&Progress>) -> (Tree, Opt
     (t, None)
 }
 
-fn run(sh: &Shared, root: Job, threads: usize) -> Vec<Out> {
-    let worker = |index| Worker {
-        sh,
-        index,
-        local: vec![],
-        out: Out::default(),
-        buf: vec![],
-        scratch: vec![],
-    };
-    let mut first = worker(0);
-    first.local.push(root);
-    // Small trees finish before another thread would have started.
-    let mut done = 0;
-    while threads > 1 && done < INLINE_DIRS && !first.cancelled() {
-        let Some(job) = first.local.pop() else { break };
-        first.dir(job);
-        first.finish_one();
-        done += 1;
+/// Reads the tree below `root` and returns what each worker found and the number of tickets.
+fn run(sh: &Shared, root: DirJob, plan: FdPlan) -> (Vec<Out>, u32) {
+    let mut first = Worker::new(sh, 0);
+    let mut tickets = 1;
+    // A chain of single directories gives the other workers nothing to do, so they start when
+    // it ends.
+    let seeds = first.peel(root, &mut tickets, plan.workers);
+    if seeds.is_empty() {
+        return (vec![first.out], tickets);
     }
-    let extra = threads.min(first.local.len().max(1)) - 1;
-    std::thread::scope(|s| {
-        let half = first.local.len() / 2;
-        if extra > 0 {
-            lock(&sh.queue).extend(first.local.drain(..half));
-        }
-        let hs: Vec<_> = (1..=extra)
-            .map(|i| {
-                s.spawn(move || {
-                    let mut w = worker(i);
-                    w.run();
-                    w.out
-                })
-            })
-            .collect();
-        first.run();
-        let mut outs = vec![first.out];
-        outs.extend(hs.into_iter().filter_map(|h| h.join().ok()));
+    let config = StealConfig {
+        workers: plan.workers,
+        deadline: None,
+    };
+    let shared = StealShared::new(seeds, tickets, config);
+    let outs = std::thread::scope(|s| {
+        let spawn = |i| {
+            let shared = &shared;
+            s.spawn(move || Worker::new(sh, i).run(shared, plan.pin_budget))
+        };
+        let others: Vec<_> = (1..plan.workers).map(spawn).collect();
+        let mut outs = vec![first.run(&shared, plan.pin_budget)];
+        outs.extend(others.into_iter().filter_map(|h| h.join().ok()));
         outs
-    })
+    });
+    (outs, shared.finish().0)
 }
 
 /// Joins the workers' spans into one tree. A parent's ticket is always below its children's.

@@ -3,12 +3,10 @@
 
 mod cli;
 mod fmt;
-mod glob;
 mod ncdu;
 mod report;
 mod scan;
 mod sys;
-mod term;
 mod tree;
 mod tui;
 
@@ -250,11 +248,12 @@ fn plan(args: &[Vec<u8>]) -> Result<Plan, Fail> {
         kernfs: p.has("exclude-kernfs"),
         threads: threads.unwrap_or(0),
         excludes: excludes
-            .map(|g| glob::Glob::parse(&String::from_utf8_lossy(g)))
+            .map(|g| heme_walk::Glob::parse(&*String::from_utf8_lossy(g)))
             .collect(),
         count_links: p.has("count-links"),
         deref: links == "dereference",
         deref_args: links == "dereference-args",
+        reserve: scan::CLI_RESERVE,
         ..Opts::default()
     };
     let view = View {

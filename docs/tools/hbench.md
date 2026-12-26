@@ -49,7 +49,7 @@ Blood files are under `apps/bbench` unless noted, Heme files under `crates/heme-
 | `exec_unix.blood`: host facts, pinning, ptrace probe | `host.rs` | same | |
 | `exec_win.blood` | none | missing | Windows only |
 | `parity.blood` | `parity.rs` | same | Lines are sorted with `sort_unstable` instead of a heap sort of spans: 0.3 s instead of 1.8 s CPU for 3 million lines |
-| `std/hash.blood` (BLAKE3) | `blake.rs`, `blake3` crate | same / replaced | On ARM64 the 16-chunk, 8-lane kernel is ported, because the crate's four lanes were 10% slower. The crate does the upper tree levels, the tail, and everything on x86-64 |
+| `std/hash.blood` (BLAKE3) | `heme-blake3` | same | Shared with hhash. See [heme-blake3](heme-blake3.md) |
 | `std/crypto` (SHA-256) | `sha2` crate | replaced | Same digest, 1% less CPU than Blood. Version 0.10 has no ARM64 instructions and was five times slower |
 | `schedule.blood` | `schedule.rs`, `rng.rs` | same | |
 | `stats.blood` | `stats.rs` | same | |
@@ -98,7 +98,7 @@ Two test seams replace Blood's effect handlers: `resolve_exec_with` takes the pa
 - 204 unit and integration tests, see the test map.
 - The Linux code passes `cargo clippy` for `x86_64-unknown-linux-gnu` but was not run while porting it. The end-to-end tests cover the `ptrace` probe and `--pin` when they run on Linux; `--hw` counters need a machine that allows them.
 
-Building needs a C compiler, for the `blake3` crate.
+Only the tests need a C compiler, for the `blake3` crate they compare against.
 
 ## Benchmark
 
