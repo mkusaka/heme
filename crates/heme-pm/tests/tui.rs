@@ -166,9 +166,10 @@ fn small_windows_and_resizes() {
     p.see("bigger window");
     p.resize(80, 24);
     p.see("command");
+    // The rest of the wide frame may still be on its way.
     p.resize(50, 10);
     p.settled();
-    assert_eq!(p.text().lines().count(), 10);
+    assert_eq!(p.text().lines().count(), 10, "{}", p.text());
     quit(p);
 }
 

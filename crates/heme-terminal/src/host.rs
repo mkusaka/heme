@@ -1,5 +1,6 @@
 //! The terminal on standard input and output, in raw mode on its alternate screen.
-use crate::exit::{self, now};
+use crate::exit;
+pub use crate::exit::now;
 use crate::input::{Event, Form, InputStream, resize_report};
 use std::io::Write as _;
 

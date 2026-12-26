@@ -27,8 +27,70 @@ fn winsize(cols: u16, rows: u16) -> libc::winsize {
     }
 }
 
+/// Forks. The parent leads the session until the child ends, and the child takes the terminal in a
+/// group of its own and returns.
+///
+/// # Safety
+///
+/// Only for a process that has forked from a threaded one: it makes async-signal-safe calls only.
+unsafe fn become_job() -> std::io::Result<()> {
+    // SAFETY: every call takes plain numbers or a pointer to a live local.
+    unsafe {
+        match libc::fork() {
+            -1 => Err(std::io::Error::last_os_error()),
+            0 => {
+                // A background group that takes the terminal is stopped unless it ignores this.
+                libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+                libc::setpgid(0, 0);
+                let taken = libc::tcsetpgrp(0, libc::getpid());
+                libc::signal(libc::SIGTTOU, libc::SIG_DFL);
+                if taken == 0 {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::last_os_error())
+                }
+            }
+            job => {
+                // `Command::spawn` waits until its pipe is closed here too.
+                for fd in 3..1024 {
+                    libc::close(fd);
+                }
+                let mut status = 0;
+                while libc::waitpid(job, &mut status, 0) == -1 && *errno_location() == libc::EINTR {
+                }
+                libc::_exit(if libc::WIFEXITED(status) {
+                    libc::WEXITSTATUS(status)
+                } else {
+                    128 + libc::WTERMSIG(status)
+                });
+            }
+        }
+    }
+}
+
+fn errno_location() -> *mut i32 {
+    // SAFETY: the function only returns the address of this thread's errno.
+    unsafe {
+        #[cfg(target_os = "macos")]
+        return libc::__error();
+        #[cfg(not(target_os = "macos"))]
+        return libc::__errno_location();
+    }
+}
+
 impl Pty {
-    pub fn spawn(mut cmd: Command, cols: u16, rows: u16) -> Pty {
+    pub fn spawn(cmd: Command, cols: u16, rows: u16) -> Pty {
+        Pty::start(cmd, cols, rows, false)
+    }
+
+    /// Like `spawn`, but runs the program as a shell with job control would: in a process group
+    /// of its own, below a session leader that stays. The system does not stop an orphaned group.
+    /// `child` is the leader, which ends with the status of the program.
+    pub fn spawn_job(cmd: Command, cols: u16, rows: u16) -> Pty {
+        Pty::start(cmd, cols, rows, true)
+    }
+
+    fn start(mut cmd: Command, cols: u16, rows: u16, as_job: bool) -> Pty {
         let (mut master, mut slave) = (0, 0);
         let mut ws = winsize(cols, rows);
         // SAFETY: every pointer is valid or null as openpty allows, and both descriptors are
@@ -48,11 +110,14 @@ impl Pty {
             .env_remove("NO_COLOR")
             .env_remove("TMUX")
             .env_remove("STY");
-        // SAFETY: setsid and ioctl are async-signal-safe and touch only the new process.
+        // SAFETY: these calls are async-signal-safe and touch only the new processes.
         unsafe {
-            cmd.pre_exec(|| {
+            cmd.pre_exec(move || {
                 libc::setsid();
                 libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+                if as_job {
+                    become_job()?;
+                }
                 Ok(())
             });
         }
@@ -97,9 +162,12 @@ impl Pty {
 
     /// The screen without trailing blanks.
     pub fn text(&self) -> String {
-        let all = self.screen.screen().contents();
-        let lines: Vec<&str> = all.lines().map(str::trim_end).collect();
-        lines.join("\n")
+        // Not `contents()`: it joins a row with the next where text once wrapped, and a wide frame
+        // cut off by a resize wraps rows that the next frame then overwrites.
+        let screen = self.screen.screen();
+        let rows = screen.rows(0, screen.size().1);
+        let all: Vec<String> = rows.map(|row| row.trim_end().to_string()).collect();
+        all.join("\n").trim_end_matches('\n').to_string()
     }
 
     /// Waits until the screen satisfies `ok`.
@@ -128,7 +196,8 @@ impl Pty {
             let before = self.raw.len();
             let pause = Instant::now() + Duration::from_millis(250);
             while Instant::now() < pause && self.pump(pause) {}
-            if self.raw.len() == before || Instant::now() > end {
+            // A program that has not written anything yet is still starting.
+            if before > 0 && self.raw.len() == before || Instant::now() > end {
                 return self.text();
             }
         }

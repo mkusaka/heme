@@ -206,17 +206,20 @@ fn signals_restore_the_terminal() {
 #[test]
 fn suspending_gives_the_terminal_back() {
     let t = tree();
-    // The shell keeps the browser in a process group of its own that is not orphaned, because
-    // the system does not stop an orphaned one.
-    let mut c = Command::new("/bin/sh");
-    let script = r#"set -m; "$0" root; echo "ended $?""#;
-    c.arg("-c").arg(script).arg(hdu()).current_dir(t.path());
-    let mut p = Pty::spawn(c, 100, 20);
+    // Not under `sh -c 'set -m; ..'`: dash goes on when its job stops, ends, and takes it along.
+    let mut c = Command::new(hdu());
+    c.arg("root").current_dir(t.path());
+    let mut p = Pty::spawn_job(c, 100, 20);
     p.see(" Total ");
     p.settled();
     let group = p.foreground();
-    // SAFETY: kill takes no pointers. The group holds only the program this test started.
-    let signal = |sig| assert_eq!(unsafe { libc::kill(-group, sig) }, 0);
+    assert!(group > 1 && group != p.child.id() as i32, "group {group}");
+    let signal = |sig| {
+        // SAFETY: kill takes no pointers. The group holds only the program this test started.
+        let sent = unsafe { libc::kill(-group, sig) };
+        let e = std::io::Error::last_os_error();
+        assert_eq!(sent, 0, "signal {sig} to group {group}: {e}");
+    };
     signal(libc::SIGTSTP);
     for _ in 0..200 {
         if p.line_mode() {
@@ -230,7 +233,7 @@ fn suspending_gives_the_terminal_back() {
     p.wait("the browser to return", |s| s.contains("x.txt"));
     assert!(!p.line_mode() && p.screen.screen().alternate_screen());
     p.send("q");
-    p.see("ended 0");
+    assert_eq!(p.exit().code(), Some(0));
     p.assert_restored();
 }
 
