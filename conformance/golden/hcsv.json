@@ -1,0 +1,6052 @@
+{
+  "bad-utf8/after-multiline-field/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 3, field byte 2\n"
+    }
+  },
+  "bad-utf8/after-multiline-field/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 3, field byte 2\n"
+    }
+  },
+  "bad-utf8/before-unclosed/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 1\n"
+    }
+  },
+  "bad-utf8/before-unclosed/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 1\n"
+    }
+  },
+  "bad-utf8/escaped-field/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 3\n"
+    }
+  },
+  "bad-utf8/escaped-field/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 3\n"
+    }
+  },
+  "bad-utf8/field/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 2\n"
+    }
+  },
+  "bad-utf8/field/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 2\n"
+    }
+  },
+  "bad-utf8/header-blank-row/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 1, field byte 2\n"
+    }
+  },
+  "bad-utf8/header-blank-row/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 1, field byte 2\n"
+    }
+  },
+  "bad-utf8/header-only/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 1, field byte 2\n"
+    }
+  },
+  "bad-utf8/header-only/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bad-utf8/header/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 1, field byte 2\n"
+    }
+  },
+  "bad-utf8/header/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 1, field byte 2\n"
+    }
+  },
+  "bad-utf8/overlong/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 1\n"
+    }
+  },
+  "bad-utf8/overlong/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 1\n"
+    }
+  },
+  "bad-utf8/quoted-multiline/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 3, field byte 6\n"
+    }
+  },
+  "bad-utf8/quoted-multiline/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 3, field byte 6\n"
+    }
+  },
+  "bad-utf8/surrogate/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 2\n"
+    }
+  },
+  "bad-utf8/surrogate/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 2\n"
+    }
+  },
+  "bad-utf8/truncated/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 4\n"
+    }
+  },
+  "bad-utf8/truncated/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 2, field byte 4\n"
+    }
+  },
+  "basic/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\nline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,10.5\n2,-3\n3,x\n4,1e2\n5,7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\nann,ann,1\n\"bob, jr\",\"bob, jr\",2\n\"say \"\"hi\"\"\",\"say \"\"hi\"\"\",3\n,,4\n\"multi\nline\",\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,114.5,-3.0,100.0,28.625,41.50508252009626\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"ann\",\"amount\":\"10.5\"}\n{\"id\":\"2\",\"name\":\"bob, jr\",\"amount\":\"-3\"}\n{\"id\":\"3\",\"name\":\"say \\\"hi\\\"\",\"amount\":\"x\"}\n{\"id\":\"4\",\"name\":\"\",\"amount\":\"1e2\"}\n{\"id\":\"5\",\"name\":\"multi\\nline\",\"amount\":\"7\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "basic/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\tann\t10.5\n2\tbob, jr\t-3\n3\t\"say \"\"hi\"\"\"\tx\n4\t\t1e2\n5\t\"multi\nline\"\t7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "blank-first/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\t0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "blank-first/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[]\n[\"id\",\"name\",\"amount\"]\n[\"1\",\"2\",\"3\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "blank-first/filter": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'amount'\n"
+    }
+  },
+  "blank-first/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "blank-first/select": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'name'\n"
+    }
+  },
+  "blank-first/select-one": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'name'\n"
+    }
+  },
+  "blank-first/select-ordered": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 1 out of range (0 columns)\n"
+    }
+  },
+  "blank-first/select-repeat": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 2 out of range (0 columns)\n"
+    }
+  },
+  "blank-first/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\n1,2,3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "blank-first/stats": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'amount'\n"
+    }
+  },
+  "blank-first/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"_extra_1\":\"id\",\"_extra_2\":\"name\",\"_extra_3\":\"amount\"}\n{\"_extra_1\":\"1\",\"_extra_2\":\"2\",\"_extra_3\":\"3\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "blank-first/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\nid\tname\tamount\n1\t2\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom-error-offset": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 1, byte 5\n"
+    }
+  },
+  "bom-then-quote": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"a\",\"b\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\nline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,10.5\n2,-3\n3,x\n4,1e2\n5,7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\nann,ann,1\n\"bob, jr\",\"bob, jr\",2\n\"say \"\"hi\"\"\",\"say \"\"hi\"\"\",3\n,,4\n\"multi\nline\",\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,114.5,-3.0,100.0,28.625,41.50508252009626\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"ann\",\"amount\":\"10.5\"}\n{\"id\":\"2\",\"name\":\"bob, jr\",\"amount\":\"-3\"}\n{\"id\":\"3\",\"name\":\"say \\\"hi\\\"\",\"amount\":\"x\"}\n{\"id\":\"4\",\"name\":\"\",\"amount\":\"1e2\"}\n{\"id\":\"5\",\"name\":\"multi\\nline\",\"amount\":\"7\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "bom/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\tann\t10.5\n2\tbob, jr\t-3\n3\t\"say \"\"hi\"\"\"\tx\n4\t\t1e2\n5\t\"multi\nline\"\t7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/cr": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"x\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/crlf": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"x\",\"y\"]\n[\"1\",\"2\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"#a\",\"2\"]\n[\"#q\",\"b\",\"3\"]\n[\"multi\\n#in\",\"c\",\"4\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/error-line": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 4, byte 10\n"
+    }
+  },
+  "comment/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,#a,2\n\"#q\",b,3\n\"multi\n#in\",c,4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/filter-guard": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x,y\n\"#a\",b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/moved-column": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "b,a\n\"#x\",1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/not-at-start": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\" #a\"]\n[\"1\",\"#b\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/only": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/quoted-marker-kept": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\"#x\"\ny\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\n\"#a\",1\nb,#q\nc,\"multi\n#in\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n\"#a\"\nb\nc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,2\n\"#q\",3\n\"multi\n#in\",4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\n\"#a\",#a,1\nb,b,#q\nc,c,\"multi\n#in\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n\"#q\",b,3\n\"multi\n#in\",c,4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/slice-guard": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x,y\n\"#a\",b\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n3,9.0,2.0,4.0,3.0,0.816496580927726\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"#a\",\"amount\":\"2\"}\n{\"id\":\"#q\",\"name\":\"b\",\"amount\":\"3\"}\n{\"id\":\"multi\\n#in\",\"name\":\"c\",\"amount\":\"4\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\t#a\t2\n\"#q\"\tb\t3\n\"multi\n#in\"\tc\t4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "comment/tsv-guard": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"#a\"\tb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\rline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n4,,1e2\n5,\"multi\rline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\rline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\rline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,10.5\n2,-3\n3,x\n4,1e2\n5,7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\nann,ann,1\n\"bob, jr\",\"bob, jr\",2\n\"say \"\"hi\"\"\",\"say \"\"hi\"\"\",3\n,,4\n\"multi\rline\",\"multi\rline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,114.5,-3.0,100.0,28.625,41.50508252009626\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"ann\",\"amount\":\"10.5\"}\n{\"id\":\"2\",\"name\":\"bob, jr\",\"amount\":\"-3\"}\n{\"id\":\"3\",\"name\":\"say \\\"hi\\\"\",\"amount\":\"x\"}\n{\"id\":\"4\",\"name\":\"\",\"amount\":\"1e2\"}\n{\"id\":\"5\",\"name\":\"multi\\rline\",\"amount\":\"7\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "cr/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\tann\t10.5\n2\tbob, jr\t-3\n3\t\"say \"\"hi\"\"\"\tx\n4\t\t1e2\n5\t\"multi\rline\"\t7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\r\\nline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n4,,1e2\n5,\"multi\r\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\r\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\r\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,10.5\n2,-3\n3,x\n4,1e2\n5,7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\nann,ann,1\n\"bob, jr\",\"bob, jr\",2\n\"say \"\"hi\"\"\",\"say \"\"hi\"\"\",3\n,,4\n\"multi\r\nline\",\"multi\r\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,114.5,-3.0,100.0,28.625,41.50508252009626\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"ann\",\"amount\":\"10.5\"}\n{\"id\":\"2\",\"name\":\"bob, jr\",\"amount\":\"-3\"}\n{\"id\":\"3\",\"name\":\"say \\\"hi\\\"\",\"amount\":\"x\"}\n{\"id\":\"4\",\"name\":\"\",\"amount\":\"1e2\"}\n{\"id\":\"5\",\"name\":\"multi\\r\\nline\",\"amount\":\"7\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "crlf/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\tann\t10.5\n2\tbob, jr\t-3\n3\t\"say \"\"hi\"\"\"\tx\n4\t\t1e2\n5\t\"multi\r\nline\"\t7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "directory": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: d: Is a directory\n"
+    }
+  },
+  "double-bom": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"﻿a\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty-file-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: <stdout>: No such file or directory\n"
+    }
+  },
+  "empty/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty/filter": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'amount'\n"
+    }
+  },
+  "empty/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty/select": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'name'\n"
+    }
+  },
+  "empty/select-one": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'name'\n"
+    }
+  },
+  "empty/select-ordered": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 1 out of range (0 columns)\n"
+    }
+  },
+  "empty/select-repeat": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 2 out of range (0 columns)\n"
+    }
+  },
+  "empty/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty/stats": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'amount'\n"
+    }
+  },
+  "empty/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "empty/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "explicit-bom": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fields-at-limit": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t65536\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "fields-over-limit": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: too many fields in a row at line 2, byte 65539\n"
+    }
+  },
+  "file": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "file-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "file-named-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-bad-op": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unknown operator '=' (expected ==, !=, contains, >, <, >=, or <=)\n"
+    }
+  },
+  "filter-dash-dash": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "v\n-x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-extra": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unexpected argument 'g' for 'filter'\n"
+    }
+  },
+  "filter-flaglike": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '-x' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "filter-literal/-.5": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\ng,9007199254740993\nh,1e3\ni,2\nk,+2\no,002\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-literal/-5": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nk,+2\no,002\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-literal/-d": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ng,9007199254740993\nh,1e3\ni,2\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-literal/-h": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ng,9007199254740993\nh,1e3\ni,2\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'filter' requires COL OP VAL (e.g. hcsv filter col '==' val [FILE])\n"
+    }
+  },
+  "filter-multiline-value": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "v\n\"a\nb\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-normalizes-quotes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a,b\nx,1\n\"y,z\",1\n,1\n\"q\"\"q\",1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/!=/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/!=/1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nb,2.0\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/!=/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/!=/2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/!=/9007199254740992": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/!=/a\"b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/!=/abc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/</": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/</1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nf,-5\nq,.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/</2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nf,-5\nq,.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/</2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nf,-5\nq,.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/</9007199254740992": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nf,-5\nh,1e3\ni,2\nk,+2\no,002\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/</a\"b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/</abc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/<=/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\ne,\nl\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/<=/1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nf,-5\nq,.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/<=/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nf,-5\ni,2\nk,+2\no,002\nq,.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/<=/2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nf,-5\ni,2\nk,+2\no,002\nq,.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/<=/9007199254740992": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nf,-5\nh,1e3\ni,2\nk,+2\no,002\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/<=/a\"b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/<=/abc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/==/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\ne,\nl\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/==/1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/==/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\ni,2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/==/2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nb,2.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/==/9007199254740992": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/==/a\"b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nm,\"a\"\"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/==/abc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nd,abc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>/1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nb,2.0\nc,10\ng,9007199254740993\nh,1e3\ni,2\nk,+2\no,002\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nc,10\ng,9007199254740993\nh,1e3\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>/2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nc,10\ng,9007199254740993\nh,1e3\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>/9007199254740992": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\ng,9007199254740993\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>/a\"b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nd,abc\nn,nan\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>/abc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nn,nan\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>=/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>=/1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\ng,9007199254740993\nh,1e3\ni,2\nk,+2\no,002\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>=/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nb,2.0\nc,10\ng,9007199254740993\nh,1e3\ni,2\nk,+2\no,002\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>=/2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nb,2.0\nc,10\ng,9007199254740993\nh,1e3\ni,2\nk,+2\no,002\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>=/9007199254740992": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\ng,9007199254740993\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>=/a\"b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nd,abc\nm,\"a\"\"b\"\nn,nan\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/>=/abc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nd,abc\nn,nan\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/contains/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nb,2.0\nc,10\nd,abc\ne,\nf,-5\ng,9007199254740993\nh,1e3\ni,2\nj, 2\nk,+2\nl\nm,\"a\"\"b\"\nn,nan\no,002\np,1e999\nq,.5\nr,5.\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/contains/1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\na,1\nc,10\ng,9007199254740993\nh,1e3\np,1e999\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/contains/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nb,2.0\ng,9007199254740993\ni,2\nj, 2\nk,+2\no,002\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/contains/2.0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nb,2.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/contains/9007199254740992": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/contains/a\"b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nm,\"a\"\"b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-op/contains/abc": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "k,v\nd,abc\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-single-empty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a\n\"\"\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-sparse": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a,b\n0,needle\n97,needle\n194,needle\n291,needle\n388,needle\nx,needle\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-sparse-contains": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "a,b\n0,needle\n97,needle\n194,needle\n291,needle\n388,needle\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "filter-unknown-column": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'zz'\n"
+    }
+  },
+  "filter-value-with-delimiter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "v\n\"a,b\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names-one/ pad ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n1,5.0,5.0,5.0,5.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names-one/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n1,2.0,2.0,2.0,2.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names-one/a,b": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n1,2.0,2.0,2.0,2.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names-one/n\nl": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n1,8.0,8.0,8.0,8.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names-one/say \"hi\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n1,3.0,3.0,3.0,3.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names-one/zz\t": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'zz\\t'\n"
+    }
+  },
+  "header-names/ pad ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " pad \n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/\" pad \"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": " pad \n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/\"2\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\n4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/\"a,b\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"a,b\"\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/\"n\nl\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"n\nl\"\n8\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/\"say \"\"hi\"\"\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"say \"\"hi\"\"\"\n3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "\"a,b\"\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/id": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\n1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"a,b\":\"2\",\"say \\\"hi\\\"\":\"3\",\"2\":\"4\",\" pad \":\"5\",\"id_2\":\"6\",\"x\\ty\":\"7\",\"n\\nl\":\"8\",\"back\\\\slash\":\"9\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/list": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\ta,b\n3\tsay \"hi\"\n4\t2\n5\t pad \n6\tid\n7\tx\\ty\n8\tn\\nl\n9\tback\\\\slash\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-names/n\nz": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unquoted line break in column selector 'n\\nz' (wrap multiline names in '\"')\n"
+    }
+  },
+  "header-names/no-headers": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: cannot reference column 'id' by name with --no-headers\n"
+    }
+  },
+  "header-names/pad": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'pad'\n"
+    }
+  },
+  "header-names/x\ty": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "x\ty\n7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n0,0,,,,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only-unterminated/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n0,0,,,,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "header-only/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version> - RFC 4180 CSV/TSV count, select, filter and rewrite\n\nUsage: hcsv [OPTIONS] COMMAND [ARGS] [FILE]\n\nCommands:\n  count                              data rows and first-row columns, separated by a tab\n  index [-o PATH] [--stride N] FILE  build a row-offset sidecar index (default FILE.idx)\n  stats COL                          count, sum, min, max, mean and population stddev of finite numbers\n  headers                            numbered decoded header names (\\t, \\n, \\r and \\\\ escaped)\n  select COLS                        1-based indices or names (1,3 or a,\"b,c\"; double \" inside quotes)\n  filter COL OP VAL                  OP is ==, !=, contains, >, <, >=, or <=\n  slice [--start N] [--len M]        zero-based data window; keeps the header\n  to-tsv                             rewrite as tab-separated\n  to-json                            one JSON object a row, keyed by the header\n  dump                               canonical JSON arrays, for checking a parser\n\nOptions:\n  -d, --delimiter <CHAR>     field delimiter (default ,)\n      --tsv                  tab delimiter\n  -q, --quote <CHAR>         quote byte (default \"); double it to escape\n      --comment <CHAR>       skip lines beginning with CHAR between records\n      --max-field-bytes <N>  raw field size limit (default 16777216)\n      --jobs <N>             parallel count, stats or index on a file (1..32, default 1)\n      --start <N>            first zero-based data row for 'slice'\n      --len <M>              maximum data rows for 'slice'\n  -o, --output <PATH>        index output path for 'index' (default FILE.idx)\n      --stride <N>           rows per checkpoint for 'index' (default 256)\n      --no-headers           the first row is data, not names\n      --strict               refuse unescaped quotes and text after a closing quote\n      --bom                  strip a leading UTF-8 BOM (default)\n      --keep-bom             preserve a leading UTF-8 BOM\n  -V, --version              the version\n  -h, --help                 Print help\n\nRead stdin with - or omit FILE. Use -- before a literal --value or FILE.\nCOL is a 1-based index or one decoded header name; quote select items containing , \" or newline.\nCSV output keeps the input dialect. to-tsv uses tab and double quote.\nexit: 0 ok or closed pipe, 2 usage, parse or I/O error\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-all": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version> - RFC 4180 CSV/TSV count, select, filter and rewrite\n\nUsage: hcsv [OPTIONS] COMMAND [ARGS] [FILE]\n\nCommands:\n  count                              data rows and first-row columns, separated by a tab\n  index [-o PATH] [--stride N] FILE  build a row-offset sidecar index (default FILE.idx)\n  stats COL                          count, sum, min, max, mean and population stddev of finite numbers\n  headers                            numbered decoded header names (\\t, \\n, \\r and \\\\ escaped)\n  select COLS                        1-based indices or names (1,3 or a,\"b,c\"; double \" inside quotes)\n  filter COL OP VAL                  OP is ==, !=, contains, >, <, >=, or <=\n  slice [--start N] [--len M]        zero-based data window; keeps the header\n  to-tsv                             rewrite as tab-separated\n  to-json                            one JSON object a row, keyed by the header\n  dump                               canonical JSON arrays, for checking a parser\n\nOptions:\n  -d, --delimiter <CHAR>     field delimiter (default ,)\n      --tsv                  tab delimiter\n  -q, --quote <CHAR>         quote byte (default \"); double it to escape\n      --comment <CHAR>       skip lines beginning with CHAR between records\n      --max-field-bytes <N>  raw field size limit (default 16777216)\n      --jobs <N>             parallel count, stats or index on a file (1..32, default 1)\n      --start <N>            first zero-based data row for 'slice'\n      --len <M>              maximum data rows for 'slice'\n  -o, --output <PATH>        index output path for 'index' (default FILE.idx)\n      --stride <N>           rows per checkpoint for 'index' (default 256)\n      --no-headers           the first row is data, not names\n      --strict               refuse unescaped quotes and text after a closing quote\n      --bom                  strip a leading UTF-8 BOM (default)\n      --keep-bom             preserve a leading UTF-8 BOM\n  -V, --version              the version\n  -h, --help                 Print help\n\nRead stdin with - or omit FILE. Use -- before a literal --value or FILE.\nCOL is a 1-based index or one decoded header name; quote select items containing , \" or newline.\nCSV output keeps the input dialect. to-tsv uses tab and double quote.\nexit: 0 ok or closed pipe, 2 usage, parse or I/O error\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version> - RFC 4180 CSV/TSV count, select, filter and rewrite\n\nUsage: hcsv [OPTIONS] COMMAND [ARGS] [FILE]\n\nCommands:\n  count                              data rows and first-row columns, separated by a tab\n  index [-o PATH] [--stride N] FILE  build a row-offset sidecar index (default FILE.idx)\n  stats COL                          count, sum, min, max, mean and population stddev of finite numbers\n  headers                            numbered decoded header names (\\t, \\n, \\r and \\\\ escaped)\n  select COLS                        1-based indices or names (1,3 or a,\"b,c\"; double \" inside quotes)\n  filter COL OP VAL                  OP is ==, !=, contains, >, <, >=, or <=\n  slice [--start N] [--len M]        zero-based data window; keeps the header\n  to-tsv                             rewrite as tab-separated\n  to-json                            one JSON object a row, keyed by the header\n  dump                               canonical JSON arrays, for checking a parser\n\nOptions:\n  -d, --delimiter <CHAR>     field delimiter (default ,)\n      --tsv                  tab delimiter\n  -q, --quote <CHAR>         quote byte (default \"); double it to escape\n      --comment <CHAR>       skip lines beginning with CHAR between records\n      --max-field-bytes <N>  raw field size limit (default 16777216)\n      --jobs <N>             parallel count, stats or index on a file (1..32, default 1)\n      --start <N>            first zero-based data row for 'slice'\n      --len <M>              maximum data rows for 'slice'\n  -o, --output <PATH>        index output path for 'index' (default FILE.idx)\n      --stride <N>           rows per checkpoint for 'index' (default 256)\n      --no-headers           the first row is data, not names\n      --strict               refuse unescaped quotes and text after a closing quote\n      --bom                  strip a leading UTF-8 BOM (default)\n      --keep-bom             preserve a leading UTF-8 BOM\n  -V, --version              the version\n  -h, --help                 Print help\n\nRead stdin with - or omit FILE. Use -- before a literal --value or FILE.\nCOL is a 1-based index or one decoded header name; quote select items containing , \" or newline.\nCSV output keeps the input dialect. to-tsv uses tab and double quote.\nexit: 0 ok or closed pipe, 2 usage, parse or I/O error\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "help-with-command": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version> - RFC 4180 CSV/TSV count, select, filter and rewrite\n\nUsage: hcsv [OPTIONS] COMMAND [ARGS] [FILE]\n\nCommands:\n  count                              data rows and first-row columns, separated by a tab\n  index [-o PATH] [--stride N] FILE  build a row-offset sidecar index (default FILE.idx)\n  stats COL                          count, sum, min, max, mean and population stddev of finite numbers\n  headers                            numbered decoded header names (\\t, \\n, \\r and \\\\ escaped)\n  select COLS                        1-based indices or names (1,3 or a,\"b,c\"; double \" inside quotes)\n  filter COL OP VAL                  OP is ==, !=, contains, >, <, >=, or <=\n  slice [--start N] [--len M]        zero-based data window; keeps the header\n  to-tsv                             rewrite as tab-separated\n  to-json                            one JSON object a row, keyed by the header\n  dump                               canonical JSON arrays, for checking a parser\n\nOptions:\n  -d, --delimiter <CHAR>     field delimiter (default ,)\n      --tsv                  tab delimiter\n  -q, --quote <CHAR>         quote byte (default \"); double it to escape\n      --comment <CHAR>       skip lines beginning with CHAR between records\n      --max-field-bytes <N>  raw field size limit (default 16777216)\n      --jobs <N>             parallel count, stats or index on a file (1..32, default 1)\n      --start <N>            first zero-based data row for 'slice'\n      --len <M>              maximum data rows for 'slice'\n  -o, --output <PATH>        index output path for 'index' (default FILE.idx)\n      --stride <N>           rows per checkpoint for 'index' (default 256)\n      --no-headers           the first row is data, not names\n      --strict               refuse unescaped quotes and text after a closing quote\n      --bom                  strip a leading UTF-8 BOM (default)\n      --keep-bom             preserve a leading UTF-8 BOM\n  -V, --version              the version\n  -h, --help                 Print help\n\nRead stdin with - or omit FILE. Use -- before a literal --value or FILE.\nCOL is a 1-based index or one decoded header name; quote select items containing , \" or newline.\nCSV output keeps the input dialect. to-tsv uses tab and double quote.\nexit: 0 ok or closed pipe, 2 usage, parse or I/O error\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "json/blank-header": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"_extra_1\":\"1\",\"_extra_2\":\"2\"}\n{\"_extra_1\":\"3\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "json/duplicates": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":\"1\",\"a_3\":\"2\",\"a_2\":\"3\",\"a_4\":\"4\",\"b\":\"5\",\"b_2\":\"6\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "json/escapes": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\\\"b\":\"\\u0001\\b\\f\",\"c\\\\d\":\"\\t\\r\\u001f\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "json/extras": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"a\":\"1\",\"_extra_1\":\"2\",\"_extra_2\":\"3\",\"_extra_4\":\"4\",\"_extra_05\":\"5\",\"_extra_3\":\"6\",\"_extra_5\":\"7\",\"_extra_6\":\"8\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "json/unicode": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"名前\":\"日本\",\"é\":\"😀\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "keep-bom": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\t﻿a\n2\tb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"5\\\" pipe\",\"2\"]\n[\"2\",\"\\\"a\\\"b\",\"3\"]\n[\"3\",\"\\\"x\\\" \",\"4\"]\n[\"4\",\"\\\"q\\\"\\\"r\\\"s\\\"t\",\"5\"]\n[\"5\",\"\\\"m\\nn\\\"z\",\"6\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,\"5\"\" pipe\",2\n2,\"\"\"a\"\"b\",3\n3,\"\"\"x\"\" \",4\n4,\"\"\"q\"\"\"\"r\"\"s\"\"t\",5\n5,\"\"\"m\nn\"\"z\",6\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\n\"5\"\" pipe\",1\n\"\"\"a\"\"b\",2\n\"\"\"x\"\" \",3\n\"\"\"q\"\"\"\"r\"\"s\"\"t\",4\n\"\"\"m\nn\"\"z\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n\"5\"\" pipe\"\n\"\"\"a\"\"b\"\n\"\"\"x\"\" \"\n\"\"\"q\"\"\"\"r\"\"s\"\"t\"\n\"\"\"m\nn\"\"z\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,2\n2,3\n3,4\n4,5\n5,6\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\n\"5\"\" pipe\",\"5\"\" pipe\",1\n\"\"\"a\"\"b\",\"\"\"a\"\"b\",2\n\"\"\"x\"\" \",\"\"\"x\"\" \",3\n\"\"\"q\"\"\"\"r\"\"s\"\"t\",\"\"\"q\"\"\"\"r\"\"s\"\"t\",4\n\"\"\"m\nn\"\"z\",\"\"\"m\nn\"\"z\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"\"\"a\"\"b\",3\n3,\"\"\"x\"\" \",4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n5,20.0,2.0,6.0,4.0,1.4142135623730951\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"5\\\" pipe\",\"amount\":\"2\"}\n{\"id\":\"2\",\"name\":\"\\\"a\\\"b\",\"amount\":\"3\"}\n{\"id\":\"3\",\"name\":\"\\\"x\\\" \",\"amount\":\"4\"}\n{\"id\":\"4\",\"name\":\"\\\"q\\\"\\\"r\\\"s\\\"t\",\"amount\":\"5\"}\n{\"id\":\"5\",\"name\":\"\\\"m\\nn\\\"z\",\"amount\":\"6\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "lenient/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\t\"5\"\" pipe\"\t2\n2\t\"\"\"a\"\"b\"\t3\n3\t\"\"\"x\"\" \"\t4\n4\t\"\"\"q\"\"\"\"r\"\"s\"\"t\"\t5\n5\t\"\"\"m\nn\"\"z\"\t6\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-field-count/0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 1, byte 1\n"
+    }
+  },
+  "max-field-count/1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 1, byte 3\n"
+    }
+  },
+  "max-field-count/2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 2, byte 11\n"
+    }
+  },
+  "max-field-count/3": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 3, byte 15\n"
+    }
+  },
+  "max-field-count/5": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-field/0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 1, byte 1\n"
+    }
+  },
+  "max-field/1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 1, byte 3\n"
+    }
+  },
+  "max-field/2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 2, byte 11\n"
+    }
+  },
+  "max-field/3": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 3, byte 15\n"
+    }
+  },
+  "max-field/5": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"a\",\"bb\"]\n[\"cc\",\"ddd\"]\n[\"e\\\"e\",\"x\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "max-field/lenient-tail": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 1, byte 1\n"
+    }
+  },
+  "max-field/strict-order": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 2, byte 3\n"
+    }
+  },
+  "max-field/unclosed-long": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field over its cap at line 2, byte 3\n"
+    }
+  },
+  "missing-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: nope.csv: No such file or directory\n"
+    }
+  },
+  "no-command": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: missing command (try 'hcsv --help')\n"
+    }
+  },
+  "no-headers/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\nline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1,ann,10.5\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/headers": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'headers' cannot be used with --no-headers\n"
+    }
+  },
+  "no-headers/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,10.5\n2,-3\n3,x\n4,1e2\n5,7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\nann,ann,1\n\"bob, jr\",\"bob, jr\",2\n\"say \"\"hi\"\"\",\"say \"\"hi\"\"\",3\n,,4\n\"multi\nline\",\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1,ann,10.5\n2,\"bob, jr\",-3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,114.5,-3.0,100.0,28.625,41.50508252009626\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\nline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "no-headers/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\tann\t10.5\n2\tbob, jr\t-3\n3\t\"say \"\"hi\"\"\"\tx\n4\t\t1e2\n5\t\"multi\nline\"\t7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "only-bom": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "0\t0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/--": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/--bom --keep-bom": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: choose either --bom or --keep-bom\n"
+    }
+  },
+  "option/--comment \"": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: comment must differ from quote and delimiter\n"
+    }
+  },
+  "option/--comment ,": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: comment must differ from quote and delimiter\n"
+    }
+  },
+  "option/--comment ab": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: comment must be one byte other than CR or LF (or \\t / tab), got 'ab'\n"
+    }
+  },
+  "option/--comments #": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--comments' found\n\n  tip: a similar argument exists: '--comment'\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--dlimiter ,": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--dlimiter' found\n\n  tip: a similar argument exists: '--delimiter'\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--help=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected value '1' for '--help' found; no more were expected\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--helpp": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--helpp' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--jbs": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--jbs' found\n\n  tip: a similar argument exists: '--jobs'\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--jobs": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: a value is required for '--jobs <N>' but none was supplied\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--jobs ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value '' for '--jobs <N>': expected a number\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--jobs +1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/--jobs 0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: --jobs must be in 1..32\n"
+    }
+  },
+  "option/--jobs 2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: parallel jobs require count, stats or index on a file without --comment\n"
+    }
+  },
+  "option/--jobs 33": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: --jobs must be in 1..32\n"
+    }
+  },
+  "option/--jobs 99999999999999999999": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value '99999999999999999999' for '--jobs <N>': expected a number at most 18446744073709551615\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--jobs x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value 'x' for '--jobs <N>': expected a number\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--jobs=-1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value '-1' for '--jobs <N>': expected a number\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--len -x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: invalid value '-x' for '--len': must be a non-negative integer\n"
+    }
+  },
+  "option/--len=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: '--start' and '--len' only apply to 'slice'\n"
+    }
+  },
+  "option/--max-field-bytes -1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value '-1' for '--max-field-bytes <N>': expected a number\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--max-field-bytes=1.5": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value '1.5' for '--max-field-bytes <N>': expected a number\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--no-header": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--no-header' found\n\n  tip: a similar argument exists: '--no-headers'\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--no-headers=yes": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected value 'yes' for '--no-headers' found; no more were expected\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--nope": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--nope' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--nope=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--nope' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--out": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--out' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--output=": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: invalid empty --output path\n"
+    }
+  },
+  "option/--quote": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: a value is required for '--quote <CHAR>' but none was supplied\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--start -1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: invalid value '-1' for '--start': must be a non-negative integer\n"
+    }
+  },
+  "option/--start 1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: '--start' and '--len' only apply to 'slice'\n"
+    }
+  },
+  "option/--start=-1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: invalid value '-1' for '--start': must be a non-negative integer\n"
+    }
+  },
+  "option/--strct": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--strct' found\n\n  tip: a similar argument exists: '--strict'\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--strict --strict": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/--strict=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected value '1' for '--strict' found; no more were expected\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--stride 3": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: '--output' and '--stride' only apply to 'index'\n"
+    }
+  },
+  "option/--stride=-2": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: invalid value '-2' for '--stride': must be a non-negative integer\n"
+    }
+  },
+  "option/--tsv -d,": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: choose either --delimiter or --tsv\n"
+    }
+  },
+  "option/--ver": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '--ver' found\n\n  tip: a similar argument exists: '--len'\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/--version": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: use --version on its own\n"
+    }
+  },
+  "option/--version=1": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected value '1' for '--version' found; no more were expected\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/-V": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: use --version on its own\n"
+    }
+  },
+  "option/-Vx": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '-x' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/-d": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: a value is required for '--delimiter <CHAR>' but none was supplied\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/-d ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: delimiter must be one byte other than CR or LF (or \\t / tab), got ''\n"
+    }
+  },
+  "option/-d LF": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: delimiter must be one byte other than CR or LF (or \\t / tab), got '\n'\n"
+    }
+  },
+  "option/-d \\t": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\t1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/-d tab": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\t1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/-d é": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: delimiter must be one byte other than CR or LF (or \\t / tab), got 'é'\n"
+    }
+  },
+  "option/-d, --delimiter=;": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: the argument '--delimiter <CHAR>' cannot be used multiple times\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/-d, -d,": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: the argument '--delimiter <CHAR>' cannot be used multiple times\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/-dab": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: delimiter must be one byte other than CR or LF (or \\t / tab), got 'ab'\n"
+    }
+  },
+  "option/-o ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: invalid empty --output path\n"
+    }
+  },
+  "option/-o x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: '--output' and '--stride' only apply to 'index'\n"
+    }
+  },
+  "option/-q ,": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: delimiter and quote must differ\n"
+    }
+  },
+  "option/-q CR": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote must be one byte other than CR or LF (or \\t / tab), got '\r'\n"
+    }
+  },
+  "option/-x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '-x' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/-é": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '-é' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/completions": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version> - RFC 4180 CSV/TSV count, select, filter and rewrite\n\nUsage: hcsv [OPTIONS] COMMAND [ARGS] [FILE]\n\nCommands:\n  count                              data rows and first-row columns, separated by a tab\n  index [-o PATH] [--stride N] FILE  build a row-offset sidecar index (default FILE.idx)\n  stats COL                          count, sum, min, max, mean and population stddev of finite numbers\n  headers                            numbered decoded header names (\\t, \\n, \\r and \\\\ escaped)\n  select COLS                        1-based indices or names (1,3 or a,\"b,c\"; double \" inside quotes)\n  filter COL OP VAL                  OP is ==, !=, contains, >, <, >=, or <=\n  slice [--start N] [--len M]        zero-based data window; keeps the header\n  to-tsv                             rewrite as tab-separated\n  to-json                            one JSON object a row, keyed by the header\n  dump                               canonical JSON arrays, for checking a parser\n\nOptions:\n  -d, --delimiter <CHAR>     field delimiter (default ,)\n      --tsv                  tab delimiter\n  -q, --quote <CHAR>         quote byte (default \"); double it to escape\n      --comment <CHAR>       skip lines beginning with CHAR between records\n      --max-field-bytes <N>  raw field size limit (default 16777216)\n      --jobs <N>             parallel count, stats or index on a file (1..32, default 1)\n      --start <N>            first zero-based data row for 'slice'\n      --len <M>              maximum data rows for 'slice'\n  -o, --output <PATH>        index output path for 'index' (default FILE.idx)\n      --stride <N>           rows per checkpoint for 'index' (default 256)\n      --no-headers           the first row is data, not names\n      --strict               refuse unescaped quotes and text after a closing quote\n      --bom                  strip a leading UTF-8 BOM (default)\n      --keep-bom             preserve a leading UTF-8 BOM\n  -V, --version              the version\n  -h, --help                 Print help\n\nRead stdin with - or omit FILE. Use -- before a literal --value or FILE.\nCOL is a 1-based index or one decoded header name; quote select items containing , \" or newline.\nCSV output keeps the input dialect. to-tsv uses tab and double quote.\nexit: 0 ok or closed pipe, 2 usage, parse or I/O error\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/completions-bad": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value 'tcsh' for '--completions': expected bash, zsh or fish\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/completions-missing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: a value is required for '--completions' but none was supplied\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/help-cluster": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: unexpected argument '-x' found\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "option/help-hides-unknown": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version> - RFC 4180 CSV/TSV count, select, filter and rewrite\n\nUsage: hcsv [OPTIONS] COMMAND [ARGS] [FILE]\n\nCommands:\n  count                              data rows and first-row columns, separated by a tab\n  index [-o PATH] [--stride N] FILE  build a row-offset sidecar index (default FILE.idx)\n  stats COL                          count, sum, min, max, mean and population stddev of finite numbers\n  headers                            numbered decoded header names (\\t, \\n, \\r and \\\\ escaped)\n  select COLS                        1-based indices or names (1,3 or a,\"b,c\"; double \" inside quotes)\n  filter COL OP VAL                  OP is ==, !=, contains, >, <, >=, or <=\n  slice [--start N] [--len M]        zero-based data window; keeps the header\n  to-tsv                             rewrite as tab-separated\n  to-json                            one JSON object a row, keyed by the header\n  dump                               canonical JSON arrays, for checking a parser\n\nOptions:\n  -d, --delimiter <CHAR>     field delimiter (default ,)\n      --tsv                  tab delimiter\n  -q, --quote <CHAR>         quote byte (default \"); double it to escape\n      --comment <CHAR>       skip lines beginning with CHAR between records\n      --max-field-bytes <N>  raw field size limit (default 16777216)\n      --jobs <N>             parallel count, stats or index on a file (1..32, default 1)\n      --start <N>            first zero-based data row for 'slice'\n      --len <M>              maximum data rows for 'slice'\n  -o, --output <PATH>        index output path for 'index' (default FILE.idx)\n      --stride <N>           rows per checkpoint for 'index' (default 256)\n      --no-headers           the first row is data, not names\n      --strict               refuse unescaped quotes and text after a closing quote\n      --bom                  strip a leading UTF-8 BOM (default)\n      --keep-bom             preserve a leading UTF-8 BOM\n  -V, --version              the version\n  -h, --help                 Print help\n\nRead stdin with - or omit FILE. Use -- before a literal --value or FILE.\nCOL is a 1-based index or one decoded header name; quote select items containing , \" or newline.\nCSV output keeps the input dialect. to-tsv uses tab and double quote.\nexit: 0 ok or closed pipe, 2 usage, parse or I/O error\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "option/help-then-bad-number": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: error: invalid value 'x' for '--jobs <N>': expected a number\n\nUsage: hcsv [OPTIONS]\n\nFor more information, try '--help'.\n\n"
+    }
+  },
+  "partial-bom": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: field is not valid UTF-8 at line 1, field byte 3\n"
+    }
+  },
+  "ragged/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "6\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\"]\n[\"1\",\"2\"]\n[\"1\",\"2\",\"3\",\"4\",\"5\"]\n[]\n[\"\",\"\"]\n[\"\",\"\",\"\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,2,3,4,5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\n,1\n2,1\n2,1\n,\n,\n,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n\"\"\n2\n2\n\"\"\n\"\"\n\"\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,\n1,\n1,3\n,\n,\n,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\n,,1\n2,2,1\n2,2,1\n,,\n,,\n,,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,2\n1,2,3,4,5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n1,3.0,3.0,3.0,3.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"\",\"amount\":\"\"}\n{\"id\":\"1\",\"name\":\"2\",\"amount\":\"\"}\n{\"id\":\"1\",\"name\":\"2\",\"amount\":\"3\",\"_extra_1\":\"4\",\"_extra_2\":\"5\"}\n{\"id\":\"\",\"name\":\"\",\"amount\":\"\"}\n{\"id\":\"\",\"name\":\"\",\"amount\":\"\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "ragged/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\n1\t2\n1\t2\t3\t4\t5\n\n\t\n\t\t\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-argument/argument": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: argument 2 is not valid UTF-8 (byte 0: 0xff)\n"
+    }
+  },
+  "raw-argument/command": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: argument 1 is not valid UTF-8 (byte 1: 0xff)\n"
+    }
+  },
+  "raw-argument/extra": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: argument 3 is not valid UTF-8 (byte 2: 0x28)\n"
+    }
+  },
+  "raw-argument/operator": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: argument 3 is not valid UTF-8 (byte 0: 0x80)\n"
+    }
+  },
+  "raw-argument/option": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: argument 1 is not valid UTF-8 (byte 4: 0x00)\n"
+    }
+  },
+  "raw-argument/option-value": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: argument 2 is not valid UTF-8 (byte 0: 0xff)\n"
+    }
+  },
+  "raw-argument/with-help": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: argument 3 is not valid UTF-8 (byte 1: 0xfe)\n"
+    }
+  },
+  "raw-bytes/after-multiline-field/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "6109620a22700a712209c30a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/before-unclosed/tsv": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 7\n"
+    }
+  },
+  "raw-bytes/escaped-field/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "610a22782222ff220a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/field/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "6109620a310978ff790a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/header-blank-row/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "61ff0a0a310a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/header-only/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "610962ff0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/header/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "610962ff0a3109320a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/overlong/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "610ac0af0a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/quoted-multiline/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "6109620a310922780a79e381220a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/surrogate/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "610aeda0800a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-bytes/truncated/tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "610af09f980a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "310961ff0a3209620a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "raw-missing-file": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: n\\xffo: No such file or directory\n"
+    }
+  },
+  "raw-select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "hex": "62ff0a78ff790a"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "select-empty-file-index": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 1 out of range (0 columns)\n"
+    }
+  },
+  "select-empty-file-name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'id'\n"
+    }
+  },
+  "select-empty-file-no-headers": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 1 out of range (0 columns)\n"
+    }
+  },
+  "selector/": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: empty column name in selector ''\n"
+    }
+  },
+  "selector/ id ": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\n1\n2\n3\n4\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/\"1\"": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named '1'\n"
+    }
+  },
+  "selector/\"id": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote in column selector '\"id'\n"
+    }
+  },
+  "selector/\"id\"x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: text after closing quote in column selector '\"id\"x'\n"
+    }
+  },
+  "selector/\"name\"": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/-- ": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named '--'\n"
+    }
+  },
+  "selector/0": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column indices are 1-based (got 0)\n"
+    }
+  },
+  "selector/01": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\n1\n2\n3\n4\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\n1\n2\n3\n4\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/2,id,2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id,name\nann,1,ann\n\"bob, jr\",2,\"bob, jr\"\n\"say \"\"hi\"\"\",3,\"say \"\"hi\"\"\"\n,4,\n\"multi\nline\",5,\"multi\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/3,1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "amount,id\n10.5,1\n-3,2\nx,3\n1e2,4\n7,5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/9": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 9 out of range (1..=3)\n"
+    }
+  },
+  "selector/99999999999999999999": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index '99999999999999999999' is too large\n"
+    }
+  },
+  "selector/NAME": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'NAME'\n"
+    }
+  },
+  "selector/i\"d": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unescaped quote in column selector 'i\"d' (wrap in '\"' and double inner '\"')\n"
+    }
+  },
+  "selector/id": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\n1\n2\n3\n4\n5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/id\n": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unquoted line break in column selector 'id\\n' (wrap multiline names in '\"')\n"
+    }
+  },
+  "selector/id,": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: empty column name in selector 'id,'\n"
+    }
+  },
+  "selector/id,,name": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: empty column name in selector 'id,,name'\n"
+    }
+  },
+  "selector/id,9": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 9 out of range (1..=3)\n"
+    }
+  },
+  "selector/id,name,amount,id": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount,id\n1,ann,10.5,1\n2,\"bob, jr\",-3,2\n3,\"say \"\"hi\"\"\",x,3\n4,,1e2,4\n5,\"multi\nline\",7,5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/name,id": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "selector/x": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'x'\n"
+    }
+  },
+  "semicolon/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"a;b\",\"2\"]\n[\"2\",\"c,d\",\"3\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id;name;amount\n1;\"a;b\";2\n2;c,d;3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name;id\n\"a;b\";1\nc,d;2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n\"a;b\"\nc,d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id;amount\n1;2\n2;3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name;name;id\n\"a;b\";\"a;b\";1\nc,d;c,d;2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id;name;amount\n2;c,d;3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,5.0,2.0,3.0,2.5,0.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"a;b\",\"amount\":\"2\"}\n{\"id\":\"2\",\"name\":\"c,d\",\"amount\":\"3\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "semicolon/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\ta;b\t2\n2\tc,d\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "3\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"it's, \\\"ok\\\"\",\"2\"]\n[\"2\",\"\\\"x\\\"\",\"3\"]\n[\"3\",\"t\\tb\",\"4\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,'it''s, \"ok\"',2\n2,\"x\",3\n3,t\tb,4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\n'it''s, \"ok\"',1\n\"x\",2\nt\tb,3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n'it''s, \"ok\"'\n\"x\"\nt\tb\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,2\n2,3\n3,4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\n'it''s, \"ok\"','it''s, \"ok\"',1\n\"x\",\"x\",2\nt\tb,t\tb,3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"x\",3\n3,t\tb,4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n3,9.0,2.0,4.0,3.0,0.816496580927726\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"it's, \\\"ok\\\"\",\"amount\":\"2\"}\n{\"id\":\"2\",\"name\":\"\\\"x\\\"\",\"amount\":\"3\"}\n{\"id\":\"3\",\"name\":\"t\\tb\",\"amount\":\"4\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single-quote/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\t\"it's, \"\"ok\"\"\"\t2\n2\t\"\"\"x\"\"\"\t3\n3\t\"t\tb\"\t4\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "4\t1\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"amount\"]\n[\"1\"]\n[\"\"]\n[]\n[\"2\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "amount\n1\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/select": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'name'\n"
+    }
+  },
+  "single/select-one": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: no column named 'name'\n"
+    }
+  },
+  "single/select-ordered": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 3 out of range (1..=1)\n"
+    }
+  },
+  "single/select-repeat": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: column index 2 out of range (1..=1)\n"
+    }
+  },
+  "single/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "amount\n\"\"\n\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,3.0,1.0,2.0,1.5,0.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"amount\":\"1\"}\n{\"amount\":\"\"}\n{\"amount\":\"2\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "single/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "amount\n1\n\"\"\n\n2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-error-line": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 4, byte 15\n"
+    }
+  },
+  "slice-no-headers/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-no-headers/--len_0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-no-headers/--len_2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-no-headers/--start_0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-no-headers/--start_18446744073709551615_--len_18446744073709551615": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-no-headers/--start_1_--len_1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1,ann,10.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-no-headers/--start_2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-no-headers/--start_99": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice-validates-rest": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 8, byte 85\n"
+    }
+  },
+  "slice-validates-skipped": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 3, byte 6\n"
+    }
+  },
+  "slice/": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n4,,1e2\n5,\"multi\nline\",7\n6,z,8\n7,z,9\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice/--len_0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice/--len_2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n2,\"bob, jr\",-3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice/--start_0": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n4,,1e2\n5,\"multi\nline\",7\n6,z,8\n7,z,9\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice/--start_18446744073709551615_--len_18446744073709551615": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice/--start_1_--len_1": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"bob, jr\",-3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice/--start_2": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n3,\"say \"\"hi\"\"\",x\n4,,1e2\n5,\"multi\nline\",7\n6,z,8\n7,z,9\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "slice/--start_99": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/big-int": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,1.8446744073709552e19,9.223372036854776e18,9.223372036854776e18,9.223372036854776e18,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/cancel": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n3,1.0,-4000000000000000.0,4000000000000000.0,0.3333333333333333,3265986323710904.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/clustered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n3,3000000000000000.5,1000000000000000.1,1000000000000000.2,1000000000000000.2,0.05892556509887896\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/exponents": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,1.1e17,1e16,1e17,5.5e16,4.5e16\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/fractions": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n3,0.6,0.1,0.3,0.2,0.0816496580927726\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/huge": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n3,1e308,-1e308,1e308,3.3333333333333337e307,9.428090415820633e307\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/ints": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,10.0,1.0,4.0,2.5,1.118033988749895\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/millions": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n200,13120.714285714286,0.0,138.57142857142858,65.60357142857143,41.32724168889383\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/mixed": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,11.0,1.0,5.0,2.75,1.479019945774904\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/negative": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,-3.5,-2.5,-1.0,-1.75,0.75\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/none": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n0,0,,,,\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n1,42.0,42.0,42.0,42.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/sixteen": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,2469135780246913.0,1234567890123456.0,1234567890123457.0,1234567890123456.5,0.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/small": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,0.00011,1e-5,0.0001,5.5e-5,4.5e-5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/tiny": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,1.5e-323,5e-324,1e-323,1e-323,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/wide": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,0.0,-1.7976931348623157e308,1.7976931348623157e308,0.0,1.7976931348623157e308\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "stats/zeros": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,0.0,0.0,0.0,0.0,0.0\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict-bare/count": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/filter": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict-bare/select": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/select-one": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/select-ordered": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/select-repeat": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/slice": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/stats": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-bare/to-tsv": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 19\n"
+    }
+  },
+  "strict-error-dump/bare": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 6\n"
+    }
+  },
+  "strict-error-dump/bare-first": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 8\n"
+    }
+  },
+  "strict-error-dump/bare-in-header": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 1, byte 4\n"
+    }
+  },
+  "strict-error-dump/bare-unterminated": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 8\n"
+    }
+  },
+  "strict-error-dump/crlf-lines": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 4, byte 19\n"
+    }
+  },
+  "strict-error-dump/trailing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: text after a closing quote at line 2, byte 8\n"
+    }
+  },
+  "strict-error-dump/trailing-after-multiline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: text after a closing quote at line 4, byte 11\n"
+    }
+  },
+  "strict-error/bare": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 6\n"
+    }
+  },
+  "strict-error/bare-first": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 8\n"
+    }
+  },
+  "strict-error/bare-in-header": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 1, byte 4\n"
+    }
+  },
+  "strict-error/bare-unterminated": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 2, byte 8\n"
+    }
+  },
+  "strict-error/crlf-lines": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: quote inside an unquoted field at line 4, byte 19\n"
+    }
+  },
+  "strict-error/trailing": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: text after a closing quote at line 2, byte 8\n"
+    }
+  },
+  "strict-error/trailing-after-multiline": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: text after a closing quote at line 4, byte 11\n"
+    }
+  },
+  "strict/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\nline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,10.5\n2,-3\n3,x\n4,1e2\n5,7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\nann,ann,1\n\"bob, jr\",\"bob, jr\",2\n\"say \"\"hi\"\"\",\"say \"\"hi\"\"\",3\n,,4\n\"multi\nline\",\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,114.5,-3.0,100.0,28.625,41.50508252009626\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"ann\",\"amount\":\"10.5\"}\n{\"id\":\"2\",\"name\":\"bob, jr\",\"amount\":\"-3\"}\n{\"id\":\"3\",\"name\":\"say \\\"hi\\\"\",\"amount\":\"x\"}\n{\"id\":\"4\",\"name\":\"\",\"amount\":\"1e2\"}\n{\"id\":\"5\",\"name\":\"multi\\nline\",\"amount\":\"7\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "strict/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\tann\t10.5\n2\tbob, jr\t-3\n3\t\"say \"\"hi\"\"\"\tx\n4\t\t1e2\n5\t\"multi\nline\"\t7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"a\\tb\",\"2\"]\n[\"2\",\"c\\td\",\"3\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,a\tb,2\n2,c\td,3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\na\tb,1\nc\td,2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\na\tb\nc\td\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,2\n2,3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\na\tb,a\tb,1\nc\td,c\td,2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,c\td,3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,5.0,2.0,3.0,2.5,0.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"a\\tb\",\"amount\":\"2\"}\n{\"id\":\"2\",\"name\":\"c\\td\",\"amount\":\"3\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tabs-in-csv/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\t\"a\tb\"\t2\n2\t\"c\td\"\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "2\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"a\\tb\",\"2\"]\n[\"2\",\"c,d\",\"3\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\t\"a\tb\"\t2\n2\tc,d\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\tid\n\"a\tb\"\t1\nc,d\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n\"a\tb\"\nc,d\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tamount\n1\t2\n2\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\tname\tid\n\"a\tb\"\t\"a\tb\"\t1\nc,d\tc,d\t2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n2\tc,d\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n2,5.0,2.0,3.0,2.5,0.5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"a\\tb\",\"amount\":\"2\"}\n{\"id\":\"2\",\"name\":\"c,d\",\"amount\":\"3\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "tsv/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\t\"a\tb\"\t2\n2\tc,d\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unclosed-error/after-escape": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 3\n"
+    }
+  },
+  "unclosed-error/end": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 7\n"
+    }
+  },
+  "unclosed-error/first": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 1, byte 1\n"
+    }
+  },
+  "unclosed-error/late-line": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 4, byte 15\n"
+    }
+  },
+  "unclosed-error/only-quote": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 1, byte 1\n"
+    }
+  },
+  "unclosed/count": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/dump": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/filter": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unclosed/select": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/select-one": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/select-ordered": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/select-repeat": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/slice": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/stats": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/to-json": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unclosed/to-tsv": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unclosed quote at line 2, byte 18\n"
+    }
+  },
+  "unknown-command": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unknown command 'wat' (try 'hcsv --help')\n"
+    }
+  },
+  "unterminated/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "5\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"1\",\"ann\",\"10.5\"]\n[\"2\",\"bob, jr\",\"-3\"]\n[\"3\",\"say \\\"hi\\\"\",\"x\"]\n[\"4\",\"\",\"1e2\"]\n[\"5\",\"multi\\nline\",\"7\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,ann,10.5\n4,,1e2\n5,\"multi\nline\",7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\nann,1\n\"bob, jr\",2\n\"say \"\"hi\"\"\",3\n,4\n\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\nann\n\"bob, jr\"\n\"say \"\"hi\"\"\"\n\"\"\n\"multi\nline\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n1,10.5\n2,-3\n3,x\n4,1e2\n5,7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\nann,ann,1\n\"bob, jr\",\"bob, jr\",2\n\"say \"\"hi\"\"\",\"say \"\"hi\"\"\",3\n,,4\n\"multi\nline\",\"multi\nline\",5\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n2,\"bob, jr\",-3\n3,\"say \"\"hi\"\"\",x\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n4,114.5,-3.0,100.0,28.625,41.50508252009626\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"1\",\"name\":\"ann\",\"amount\":\"10.5\"}\n{\"id\":\"2\",\"name\":\"bob, jr\",\"amount\":\"-3\"}\n{\"id\":\"3\",\"name\":\"say \\\"hi\\\"\",\"amount\":\"x\"}\n{\"id\":\"4\",\"name\":\"\",\"amount\":\"1e2\"}\n{\"id\":\"5\",\"name\":\"multi\\nline\",\"amount\":\"7\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "unterminated/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n1\tann\t10.5\n2\tbob, jr\t-3\n3\t\"say \"\"hi\"\"\"\tx\n4\t\t1e2\n5\t\"multi\nline\"\t7\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "usage/count a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unexpected argument 'b' for 'count'\n"
+    }
+  },
+  "usage/filter": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'filter' requires COL OP VAL (e.g. hcsv filter col '==' val [FILE])\n"
+    }
+  },
+  "usage/filter a ==": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'filter' requires COL OP VAL (e.g. hcsv filter col '==' val [FILE])\n"
+    }
+  },
+  "usage/headers --no-headers": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'headers' cannot be used with --no-headers\n"
+    }
+  },
+  "usage/index": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'index' requires a regular input file (cannot index stdin)\n"
+    }
+  },
+  "usage/index -": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'index' requires a regular input file (cannot index stdin)\n"
+    }
+  },
+  "usage/index --jobs 40 f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: --jobs must be in 1..32\n"
+    }
+  },
+  "usage/index --stride 0 f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: --stride must be in 1..1000000\n"
+    }
+  },
+  "usage/index --stride=1000001 f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: --stride must be in 1..1000000\n"
+    }
+  },
+  "usage/index -o nodir/x f": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: nodir/x: No such file or directory\n"
+    }
+  },
+  "usage/index d": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'index' requires a regular file: d\n"
+    }
+  },
+  "usage/index nope": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: nope: No such file or directory\n"
+    }
+  },
+  "usage/select": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'select' requires a column list (e.g. hcsv select 1,3 [FILE])\n"
+    }
+  },
+  "usage/select 1 a b": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: unexpected argument 'b' for 'select'\n"
+    }
+  },
+  "usage/stats": {
+    "exit": 2,
+    "signal": null,
+    "stdout": {
+      "text": ""
+    },
+    "stderr": {
+      "text": "hcsv: 'stats' requires COL (e.g. hcsv stats amount [FILE])\n"
+    }
+  },
+  "version": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "version-short": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "hcsv <version>\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/count": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "60\t3\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/dump": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "[\"id\",\"name\",\"amount\"]\n[\"0\",\"\\\"\",\"0\"]\n[\"1\",\"y,\",\"1\"]\n[\"2\",\"yy,\",\"2\"]\n[\"3\",\"yyy\\\"\",\"3\"]\n[\"4\",\"yyyy,\",\"4\"]\n[\"5\",\"yyyyy,\",\"5\"]\n[\"6\",\"yyyyyy\\\"\",\"6\"]\n[\"7\",\"yyyyyyy,\",\"7\"]\n[\"8\",\"yyyyyyyy,\",\"8\"]\n[\"9\",\"yyyyyyyyy\\\"\",\"9\"]\n[\"10\",\"yyyyyyyyyy,\",\"10\"]\n[\"11\",\"yyyyyyyyyyy,\",\"11\"]\n[\"12\",\"yyyyyyyyyyyy\\\"\",\"12\"]\n[\"13\",\"yyyyyyyyyyyyy,\",\"13\"]\n[\"14\",\"yyyyyyyyyyyyyy,\",\"14\"]\n[\"15\",\"yyyyyyyyyyyyyyy\\\"\",\"15\"]\n[\"16\",\"yyyyyyyyyyyyyyyy,\",\"16\"]\n[\"17\",\"yyyyyyyyyyyyyyyyy,\",\"17\"]\n[\"18\",\"yyyyyyyyyyyyyyyyyy\\\"\",\"18\"]\n[\"19\",\"yyyyyyyyyyyyyyyyyyy,\",\"19\"]\n[\"20\",\"yyyyyyyyyyyyyyyyyyyy,\",\"20\"]\n[\"21\",\"yyyyyyyyyyyyyyyyyyyyy\\\"\",\"21\"]\n[\"22\",\"yyyyyyyyyyyyyyyyyyyyyy,\",\"22\"]\n[\"23\",\"yyyyyyyyyyyyyyyyyyyyyyy,\",\"23\"]\n[\"24\",\"yyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"24\"]\n[\"25\",\"yyyyyyyyyyyyyyyyyyyyyyyyy,\",\"25\"]\n[\"26\",\"yyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"26\"]\n[\"27\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"27\"]\n[\"28\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"28\"]\n[\"29\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"29\"]\n[\"30\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"30\"]\n[\"31\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"31\"]\n[\"32\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"32\"]\n[\"33\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"33\"]\n[\"34\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"34\"]\n[\"35\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"35\"]\n[\"36\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"36\"]\n[\"37\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"37\"]\n[\"38\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"38\"]\n[\"39\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"39\"]\n[\"40\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"40\"]\n[\"41\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"41\"]\n[\"42\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"42\"]\n[\"43\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"43\"]\n[\"44\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"44\"]\n[\"45\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"45\"]\n[\"46\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"46\"]\n[\"47\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"47\"]\n[\"48\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"48\"]\n[\"49\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"49\"]\n[\"50\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"50\"]\n[\"51\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"51\"]\n[\"52\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"52\"]\n[\"53\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"53\"]\n[\"54\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"54\"]\n[\"55\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"55\"]\n[\"56\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"56\"]\n[\"57\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"57\"]\n[\"58\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"58\"]\n[\"59\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"59\"]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/filter": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,\"y,\",1\n2,\"yy,\",2\n3,\"yyy\"\"\",3\n4,\"yyyy,\",4\n5,\"yyyyy,\",5\n6,\"yyyyyy\"\"\",6\n7,\"yyyyyyy,\",7\n8,\"yyyyyyyy,\",8\n9,\"yyyyyyyyy\"\"\",9\n10,\"yyyyyyyyyy,\",10\n11,\"yyyyyyyyyyy,\",11\n12,\"yyyyyyyyyyyy\"\"\",12\n13,\"yyyyyyyyyyyyy,\",13\n14,\"yyyyyyyyyyyyyy,\",14\n15,\"yyyyyyyyyyyyyyy\"\"\",15\n16,\"yyyyyyyyyyyyyyyy,\",16\n17,\"yyyyyyyyyyyyyyyyy,\",17\n18,\"yyyyyyyyyyyyyyyyyy\"\"\",18\n19,\"yyyyyyyyyyyyyyyyyyy,\",19\n20,\"yyyyyyyyyyyyyyyyyyyy,\",20\n21,\"yyyyyyyyyyyyyyyyyyyyy\"\"\",21\n22,\"yyyyyyyyyyyyyyyyyyyyyy,\",22\n23,\"yyyyyyyyyyyyyyyyyyyyyyy,\",23\n24,\"yyyyyyyyyyyyyyyyyyyyyyyy\"\"\",24\n25,\"yyyyyyyyyyyyyyyyyyyyyyyyy,\",25\n26,\"yyyyyyyyyyyyyyyyyyyyyyyyyy,\",26\n27,\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",27\n28,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",28\n29,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",29\n30,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",30\n31,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",31\n32,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",32\n33,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",33\n34,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",34\n35,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",35\n36,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",36\n37,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",37\n38,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",38\n39,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",39\n40,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",40\n41,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",41\n42,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",42\n43,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",43\n44,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",44\n45,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",45\n46,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",46\n47,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",47\n48,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",48\n49,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",49\n50,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",50\n51,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",51\n52,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",52\n53,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",53\n54,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",54\n55,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",55\n56,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",56\n57,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",57\n58,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",58\n59,\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",59\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/headers": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "1\tid\n2\tname\n3\tamount\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/select": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,id\n\"\"\"\",0\n\"y,\",1\n\"yy,\",2\n\"yyy\"\"\",3\n\"yyyy,\",4\n\"yyyyy,\",5\n\"yyyyyy\"\"\",6\n\"yyyyyyy,\",7\n\"yyyyyyyy,\",8\n\"yyyyyyyyy\"\"\",9\n\"yyyyyyyyyy,\",10\n\"yyyyyyyyyyy,\",11\n\"yyyyyyyyyyyy\"\"\",12\n\"yyyyyyyyyyyyy,\",13\n\"yyyyyyyyyyyyyy,\",14\n\"yyyyyyyyyyyyyyy\"\"\",15\n\"yyyyyyyyyyyyyyyy,\",16\n\"yyyyyyyyyyyyyyyyy,\",17\n\"yyyyyyyyyyyyyyyyyy\"\"\",18\n\"yyyyyyyyyyyyyyyyyyy,\",19\n\"yyyyyyyyyyyyyyyyyyyy,\",20\n\"yyyyyyyyyyyyyyyyyyyyy\"\"\",21\n\"yyyyyyyyyyyyyyyyyyyyyy,\",22\n\"yyyyyyyyyyyyyyyyyyyyyyy,\",23\n\"yyyyyyyyyyyyyyyyyyyyyyyy\"\"\",24\n\"yyyyyyyyyyyyyyyyyyyyyyyyy,\",25\n\"yyyyyyyyyyyyyyyyyyyyyyyyyy,\",26\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",27\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",28\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",29\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",30\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",31\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",32\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",33\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",34\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",35\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",36\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",37\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",38\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",39\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",40\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",41\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",42\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",43\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",44\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",45\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",46\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",47\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",48\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",49\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",50\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",51\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",52\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",53\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",54\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",55\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",56\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",57\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",58\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",59\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/select-one": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name\n\"\"\"\"\n\"y,\"\n\"yy,\"\n\"yyy\"\"\"\n\"yyyy,\"\n\"yyyyy,\"\n\"yyyyyy\"\"\"\n\"yyyyyyy,\"\n\"yyyyyyyy,\"\n\"yyyyyyyyy\"\"\"\n\"yyyyyyyyyy,\"\n\"yyyyyyyyyyy,\"\n\"yyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\"\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/select-ordered": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,amount\n0,0\n1,1\n2,2\n3,3\n4,4\n5,5\n6,6\n7,7\n8,8\n9,9\n10,10\n11,11\n12,12\n13,13\n14,14\n15,15\n16,16\n17,17\n18,18\n19,19\n20,20\n21,21\n22,22\n23,23\n24,24\n25,25\n26,26\n27,27\n28,28\n29,29\n30,30\n31,31\n32,32\n33,33\n34,34\n35,35\n36,36\n37,37\n38,38\n39,39\n40,40\n41,41\n42,42\n43,43\n44,44\n45,45\n46,46\n47,47\n48,48\n49,49\n50,50\n51,51\n52,52\n53,53\n54,54\n55,55\n56,56\n57,57\n58,58\n59,59\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/select-repeat": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "name,name,id\n\"\"\"\",\"\"\"\",0\n\"y,\",\"y,\",1\n\"yy,\",\"yy,\",2\n\"yyy\"\"\",\"yyy\"\"\",3\n\"yyyy,\",\"yyyy,\",4\n\"yyyyy,\",\"yyyyy,\",5\n\"yyyyyy\"\"\",\"yyyyyy\"\"\",6\n\"yyyyyyy,\",\"yyyyyyy,\",7\n\"yyyyyyyy,\",\"yyyyyyyy,\",8\n\"yyyyyyyyy\"\"\",\"yyyyyyyyy\"\"\",9\n\"yyyyyyyyyy,\",\"yyyyyyyyyy,\",10\n\"yyyyyyyyyyy,\",\"yyyyyyyyyyy,\",11\n\"yyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyy\"\"\",12\n\"yyyyyyyyyyyyy,\",\"yyyyyyyyyyyyy,\",13\n\"yyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyy,\",14\n\"yyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyy\"\"\",15\n\"yyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyy,\",16\n\"yyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyy,\",17\n\"yyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyy\"\"\",18\n\"yyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyy,\",19\n\"yyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyy,\",20\n\"yyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyy\"\"\",21\n\"yyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyy,\",22\n\"yyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyy,\",23\n\"yyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyy\"\"\",24\n\"yyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyy,\",25\n\"yyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyy,\",26\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",27\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",28\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",29\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",30\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",31\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",32\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",33\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",34\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",35\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",36\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",37\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",38\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",39\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",40\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",41\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",42\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",43\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",44\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",45\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",46\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",47\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",48\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",49\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",50\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",51\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",52\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",53\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",54\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",55\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",56\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\",57\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",58\n\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",59\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/slice": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id,name,amount\n1,\"y,\",1\n2,\"yy,\",2\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/stats": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "count,sum,min,max,mean,stddev\n60,1770.0,0.0,59.0,29.5,17.318102282486574\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/to-json": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "{\"id\":\"0\",\"name\":\"\\\"\",\"amount\":\"0\"}\n{\"id\":\"1\",\"name\":\"y,\",\"amount\":\"1\"}\n{\"id\":\"2\",\"name\":\"yy,\",\"amount\":\"2\"}\n{\"id\":\"3\",\"name\":\"yyy\\\"\",\"amount\":\"3\"}\n{\"id\":\"4\",\"name\":\"yyyy,\",\"amount\":\"4\"}\n{\"id\":\"5\",\"name\":\"yyyyy,\",\"amount\":\"5\"}\n{\"id\":\"6\",\"name\":\"yyyyyy\\\"\",\"amount\":\"6\"}\n{\"id\":\"7\",\"name\":\"yyyyyyy,\",\"amount\":\"7\"}\n{\"id\":\"8\",\"name\":\"yyyyyyyy,\",\"amount\":\"8\"}\n{\"id\":\"9\",\"name\":\"yyyyyyyyy\\\"\",\"amount\":\"9\"}\n{\"id\":\"10\",\"name\":\"yyyyyyyyyy,\",\"amount\":\"10\"}\n{\"id\":\"11\",\"name\":\"yyyyyyyyyyy,\",\"amount\":\"11\"}\n{\"id\":\"12\",\"name\":\"yyyyyyyyyyyy\\\"\",\"amount\":\"12\"}\n{\"id\":\"13\",\"name\":\"yyyyyyyyyyyyy,\",\"amount\":\"13\"}\n{\"id\":\"14\",\"name\":\"yyyyyyyyyyyyyy,\",\"amount\":\"14\"}\n{\"id\":\"15\",\"name\":\"yyyyyyyyyyyyyyy\\\"\",\"amount\":\"15\"}\n{\"id\":\"16\",\"name\":\"yyyyyyyyyyyyyyyy,\",\"amount\":\"16\"}\n{\"id\":\"17\",\"name\":\"yyyyyyyyyyyyyyyyy,\",\"amount\":\"17\"}\n{\"id\":\"18\",\"name\":\"yyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"18\"}\n{\"id\":\"19\",\"name\":\"yyyyyyyyyyyyyyyyyyy,\",\"amount\":\"19\"}\n{\"id\":\"20\",\"name\":\"yyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"20\"}\n{\"id\":\"21\",\"name\":\"yyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"21\"}\n{\"id\":\"22\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"22\"}\n{\"id\":\"23\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"23\"}\n{\"id\":\"24\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"24\"}\n{\"id\":\"25\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"25\"}\n{\"id\":\"26\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"26\"}\n{\"id\":\"27\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"27\"}\n{\"id\":\"28\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"28\"}\n{\"id\":\"29\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"29\"}\n{\"id\":\"30\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"30\"}\n{\"id\":\"31\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"31\"}\n{\"id\":\"32\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"32\"}\n{\"id\":\"33\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"33\"}\n{\"id\":\"34\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"34\"}\n{\"id\":\"35\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"35\"}\n{\"id\":\"36\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"36\"}\n{\"id\":\"37\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"37\"}\n{\"id\":\"38\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"38\"}\n{\"id\":\"39\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"39\"}\n{\"id\":\"40\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"40\"}\n{\"id\":\"41\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"41\"}\n{\"id\":\"42\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"42\"}\n{\"id\":\"43\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"43\"}\n{\"id\":\"44\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"44\"}\n{\"id\":\"45\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"45\"}\n{\"id\":\"46\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"46\"}\n{\"id\":\"47\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"47\"}\n{\"id\":\"48\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"48\"}\n{\"id\":\"49\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"49\"}\n{\"id\":\"50\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"50\"}\n{\"id\":\"51\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"51\"}\n{\"id\":\"52\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"52\"}\n{\"id\":\"53\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"53\"}\n{\"id\":\"54\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"54\"}\n{\"id\":\"55\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"55\"}\n{\"id\":\"56\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"56\"}\n{\"id\":\"57\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\\"\",\"amount\":\"57\"}\n{\"id\":\"58\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"58\"}\n{\"id\":\"59\",\"name\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\",\"amount\":\"59\"}\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "wide-text/to-tsv": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "id\tname\tamount\n0\t\"\"\"\"\t0\n1\ty,\t1\n2\tyy,\t2\n3\t\"yyy\"\"\"\t3\n4\tyyyy,\t4\n5\tyyyyy,\t5\n6\t\"yyyyyy\"\"\"\t6\n7\tyyyyyyy,\t7\n8\tyyyyyyyy,\t8\n9\t\"yyyyyyyyy\"\"\"\t9\n10\tyyyyyyyyyy,\t10\n11\tyyyyyyyyyyy,\t11\n12\t\"yyyyyyyyyyyy\"\"\"\t12\n13\tyyyyyyyyyyyyy,\t13\n14\tyyyyyyyyyyyyyy,\t14\n15\t\"yyyyyyyyyyyyyyy\"\"\"\t15\n16\tyyyyyyyyyyyyyyyy,\t16\n17\tyyyyyyyyyyyyyyyyy,\t17\n18\t\"yyyyyyyyyyyyyyyyyy\"\"\"\t18\n19\tyyyyyyyyyyyyyyyyyyy,\t19\n20\tyyyyyyyyyyyyyyyyyyyy,\t20\n21\t\"yyyyyyyyyyyyyyyyyyyyy\"\"\"\t21\n22\tyyyyyyyyyyyyyyyyyyyyyy,\t22\n23\tyyyyyyyyyyyyyyyyyyyyyyy,\t23\n24\t\"yyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t24\n25\tyyyyyyyyyyyyyyyyyyyyyyyyy,\t25\n26\tyyyyyyyyyyyyyyyyyyyyyyyyyy,\t26\n27\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t27\n28\tyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t28\n29\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t29\n30\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t30\n31\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t31\n32\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t32\n33\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t33\n34\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t34\n35\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t35\n36\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t36\n37\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t37\n38\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t38\n39\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t39\n40\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t40\n41\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t41\n42\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t42\n43\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t43\n44\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t44\n45\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t45\n46\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t46\n47\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t47\n48\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t48\n49\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t49\n50\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t50\n51\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t51\n52\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t52\n53\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t53\n54\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t54\n55\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t55\n56\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t56\n57\t\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"\"\"\t57\n58\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t58\n59\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,\t59\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  }
+}

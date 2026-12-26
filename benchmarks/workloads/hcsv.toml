@@ -1,0 +1,34 @@
+# There is no counterpart with the same command line, so only upstream is compared.
+setup = """
+python3 -I -c "
+import random
+r = random.Random(1)
+w = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel']
+with open('plain.csv', 'w') as f, open('quoted.csv', 'w') as g:
+    for out in (f, g):
+        out.write('id,name,city,amount,note,status\\\\n')
+    for i in range(900000):
+        name, city, amount = r.choice(w) + str(r.randrange(1000)), r.choice(w), f'{r.random() * 10000:.2f}'
+        note, status = ' '.join(r.choices(w, k=3)), r.choice(['active', 'closed', 'pending'])
+        f.write(f'{i},{name},{city},{amount},{note},{status}\\\\n')
+        q = chr(34)
+        tail = f', {q}{q}x{q}{q}' if i % 5 == 0 else ''
+        g.write(f'{i},{q}{name}{q},{city},{amount},{q}{note}{tail}{q},{status}\\\\n')
+"
+"""
+
+[[workload]]
+name = "filter-plain"
+args = ["filter", "status", "==", "active", "plain.csv"]
+
+[[workload]]
+name = "stats-quoted"
+args = ["stats", "amount", "quoted.csv"]
+
+[[workload]]
+name = "select-quoted"
+args = ["select", "name,amount", "quoted.csv"]
+
+[[workload]]
+name = "to-json-plain"
+args = ["to-json", "plain.csv"]

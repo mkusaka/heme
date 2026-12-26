@@ -1,0 +1,25 @@
+[package]
+name = "heme-csv"
+description = "Rust port of Blood's bcsv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hcsv"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+memchr = "2.8"
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
+zmij = "1"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+tempfile = "3"
+
+[lints]
+workspace = true
