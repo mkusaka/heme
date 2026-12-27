@@ -39,10 +39,17 @@ filter = "package(heme-fd) and test(=tests::output::x_runs_results_across_j_work
 threads-required = "num-cpus"
 retries = 2
 
-# A wait of 0.15 ms must take less than 0.9 ms, a wake must arrive within 5 ms, and a child that
-# sleeps 10 ms must be done within 35 ms. A program that runs out of time must be reaped within 50 ms. Longer limits would prove nothing, so on a busy shared
-# machine run these alone and try again.
+# A wait of 0.15 ms must take less than 0.9 ms, a wake must arrive within 5 ms, a child that sleeps
+# 10 ms must be done within 35 ms, and a program that runs out of time must be reaped within 50 ms.
+# Longer limits would prove nothing, so on a busy shared machine run these alone and try again.
 [[profile.ci.overrides]]
 filter = "package(heme-rt) and (test(=made::tests_sys_poll::system_poll_supports_sub_millisecond_timeouts_without_spinning_and_preserves_waitms_fallback) or test(=made::tests_sys_poll::system_poll_cross_thread_waker_wake_unblocks_5s_poll_wait_in_under_5ms) or test(=made::tests_sys_process::process_run_with_timeout_ns_wakes_promptly_on_fast_exit_zero_timeout_and_expiry) or test(=made::tests_sys_process::a_batch_child_that_closes_both_streams_is_waited_out_asleep_not_spinning_at_100_cpu))"
+threads-required = "num-cpus"
+retries = 2
+
+# A scan stalls for 220 ms and must report within that time, 120 ms after the start. The times are
+# those of the upstream test.
+[[profile.ci.overrides]]
+filter = "package(heme-du) and test(=tests::du_scan::phase_1_probe_root_bytes_stall_emits_root_path_heartbeat_in_both_streaming_summary_and_tree_modes)"
 threads-required = "num-cpus"
 retries = 2
