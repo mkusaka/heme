@@ -116,6 +116,9 @@ language:
 - `requires` clauses are assertions in every build, and release builds of this crate and `heme-regex` check for
   overflow (`Cargo.toml` in the root), as Blood does. In functions that Blood marks `@overflow(wrap)`, `+`, `-`,
   `*` and shifts by a variable are `wrapping_*`, so they never stop there either.
+- `huge_search_serial_from_core` in `file/huge.rs` is changed by hand. When a line outgrows the read buffer, the
+  buffer moves once to a block for the rest of the file, whose unread part takes no memory. Blood copies the line
+  at every doubling. The sizes of the reads and the bytes they return are the same.
 - `sys.rs` records before `main` whether `SIGPIPE` was ignored and whether stdout was closed, since Rust's
   runtime changes both. A closed pipe then ends the process by signal, and a closed stdout stays an error.
 
