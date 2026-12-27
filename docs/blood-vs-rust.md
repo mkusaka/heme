@@ -213,6 +213,10 @@ On average the converted tools need fewer instructions than Blood: `hsort` 0.96 
 | `unsafe` marks exactly the lines a reviewer must read | Comparable code is spread over intrinsics of the trusted library |
 | Crates for nearly everything | A large library in one repository |
 
+### How much `unsafe` it took
+
+About 440 blocks with 1,000 lines inside, 0.25 % of the code **[main]**. In the converted version the translated logic has next to none: the regex engine, 50,000 lines, has 0. It gathers in the parts that Blood keeps in its trusted library: system calls, vector loads, the text type, the allocator, and shared memory.
+
 ### How easy it was to write
 
 - **Reading Blood as a Rust programmer is easy.** Structs, enums, `match`, generics, traits and ownership carry over almost word for word.
@@ -326,6 +330,7 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 ## Measuring
 
 - **Repeat before believing.** Many "regressions" of 10 to 30 % were noise and vanished with 9 to 25 alternating runs. For directory walks even instructions vary by 30 %, because the kernel's work is counted.
+- **Small counts need the smallest of several runs.** On a busy Mac about one measurement in 300 of a function of 2,000 instructions has 3,000 to 29,000 instructions of an interrupt in it. No other counter shows them. They only ever add.
 - **Measure with a normal environment too.** The slow start of children was hidden for a long time because the test environment had almost no variables.
 - **Make sure that the new program is measured.** A build that fails and leaves the old file in place gives convincing numbers.
 - **A check that compared nothing reports no differences.** Print how many items were compared.
@@ -355,6 +360,7 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-27 | First version, collected from the pages in `docs/tools/`, the history of the repository, and the notes of the conversion | `docs/tools/*.md` |
 | 2026-12-27 | System calls are equal on one thread; Heme's hand-written pool makes fewer with several | `strace -f -c`, table above |
 | 2026-12-27 | Page faults explain "too many steps" on macOS: the function runs 2,322 instructions, the counter says about 14,300 | Single steps in a Linux VM against the counter of macOS |
+| 2026-12-27 | Safe Rust can be unsound without a compiler message: a lock guard that was `Sync` for every `T`, and system calls with addresses as plain public functions. Both came from hand-written parts, and a small crate without `unsafe` could misuse them | Review of all 247 `unsafe` blocks of the first converted version **[converted, being fixed]** |
 | 2026-12-26 to 27 | The ten reasons why a plain translation is slower | Reports of the conversion; the numbers are in the section |
 | 2026-12-27 | Repeated UTF-8 checks and depth checks are the main cause of what is left in hjq (18 of 714 cases above 1.10, at most 1.30) **[converted]** | Profiles; the changes are not measured yet |
 | 2026-12-27 | Blood's allocator for small blocks helps one tool of five | Sweeps of hjq and htoml, 6 to 9 inputs for the others |
