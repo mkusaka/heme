@@ -1,6 +1,19 @@
 [profile.default]
 slow-timeout = { period = "30s", terminate-after = 4 }
 
+# These take 10 to 40 s. Started last, they leave the other processors idle at the end.
+[[profile.default.overrides]]
+filter = '''
+test(=tests::rules::many_values_set_at_once_come_out_as_if_set_one_at_a_time)
+| test(=parallel_and_streamed_counts_agree)
+| test(=count::tests::every_scalar_has_the_width_of_the_table)
+| test(=count::tests::agrees_with_the_scalar_reference_across_chunk_sizes)
+| test(=tests::rules::every_reader_gives_the_value_toml_s_rules_give_or_refuses_at_the_statement_that_breaks_one)
+| test(=tests::rules::a_damaged_document_is_refused_at_one_real_place_or_read_alike_by_every_reader)
+| test(=threads_and_spilling_do_not_change_the_result)
+'''
+priority = 100
+
 [profile.ci]
 fail-fast = false
 

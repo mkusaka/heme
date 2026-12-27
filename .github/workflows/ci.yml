@@ -2,7 +2,11 @@ name: CI
 on:
   push:
     branches: [main]
+    # No program or test reads these files.
+    paths-ignore: ["**.md"]
   pull_request:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -12,6 +16,8 @@ env:
   # Pinned so that new lints do not break unrelated changes. Update it deliberately.
   RUST: 1.100.1
   CARGO_TERM_COLOR: always
+  # Nobody debugs here. A panic names its file and line without it, and building and linking take less time.
+  CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
   lint:
     strategy:
@@ -30,11 +36,17 @@ jobs:
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with: { tool: cargo-shear }
       - run: cargo shear
+  # The SQL engine is about as much work as all other crates together, so each half has its own machine.
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        part: [sql, rest]
+        include:
+          - { part: sql, packages: -p heme-sqlite-engine -p heme-sqlite }
+          # By exclusion, so that a new crate is tested without a change here.
+          - { part: rest, packages: --workspace --exclude heme-sqlite-engine --exclude heme-sqlite }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -42,19 +54,33 @@ jobs:
         with: { persist-credentials: false }
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { key: "${{ matrix.part }}" }
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with: { tool: nextest }
-      - run: cargo nextest run --workspace --locked --profile ci
+      - run: cargo nextest run ${{ matrix.packages }} --locked --profile ci
         env:
           # On the shared macOS machines a bare 12 ms wait takes 28 to 106 ms, so limits of 20 ms cannot hold.
           HEME_TEST_TIME_SCALE: ${{ runner.os == 'macOS' && '8' || '1' }}
       # Releases for x86-64 are also built for x86-64-v3, which selects other SIMD code.
       - name: SIMD tests with AVX2
-        if: runner.arch == 'X64'
+        if: runner.arch == 'X64' && matrix.part == 'rest'
         env:
           RUSTFLAGS: -C target-cpu=x86-64-v3
           CARGO_TARGET_DIR: target/v3
         run: cargo nextest run -p heme-simd -p heme-wc --locked --profile ci
+  # The release build shares nothing with the tests.
+  conformance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --release --workspace --locked
       - name: Conformance against recorded Blood output
         run: target/release/heme-conformance

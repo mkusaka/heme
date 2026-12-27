@@ -45,6 +45,12 @@ opt-level = 1
 [profile.dev.package.heme-regex]
 opt-level = 1
 
+[profile.dev.package.heme-toml]
+opt-level = 1
+
+[profile.dev.package.heme-wc]
+opt-level = 1
+
 # For quick iteration. Always use release for published measurements.
 [profile.fast]
 inherits = "release"
