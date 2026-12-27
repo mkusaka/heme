@@ -55,7 +55,9 @@ impl Rng {
     }
     pub(super) fn next(&mut self) -> usize {
         self.state = self.state.wrapping_add(11400714819323198485);
-        let z = self.state;
+        Rng::mix(self.state)
+    }
+    fn mix(z: usize) -> usize {
         let z = (z ^ (z >> 30)).wrapping_mul(13787848793156543929);
         let z = (z ^ (z >> 27)).wrapping_mul(10723151780598845931);
         z ^ (z >> 31)
@@ -101,7 +103,8 @@ pub(super) fn property(
     trials: usize,
     mut trial: impl FnMut(&mut Tape) -> bool,
 ) {
-    let mut seeds = Rng::seeded(seed);
+    // Blood mixes the seed first (`derive_trial_seed`), so that near seeds share no trials.
+    let mut seeds = Rng::seeded(Rng::mix(seed));
     for k in 0..trials {
         let rng = Rng::seeded(seeds.next());
         let mut t = Tape { rng, shown: vec![] };
