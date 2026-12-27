@@ -72,6 +72,16 @@ macro_rules! plain_error {
 }
 plain_error!(NotFound => "not found", Malformed => "malformed input", Overflow => "integer overflow");
 
+impl From<heme_rt::OneOf2<heme_rt::Malformed, heme_rt::Overflow>> for ParseError {
+    #[inline(always)]
+    fn from(e: heme_rt::OneOf2<heme_rt::Malformed, heme_rt::Overflow>) -> Self {
+        match e {
+            heme_rt::OneOf2::A(_) => Self::Malformed,
+            heme_rt::OneOf2::B(_) => Self::Overflow,
+        }
+    }
+}
+
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{self:?}")

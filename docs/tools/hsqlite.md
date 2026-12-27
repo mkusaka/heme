@@ -202,6 +202,9 @@ Later builds search and compare text as Blood does. The row for long text and th
 A comparison on macOS has 261 cases: reads, writes, WAL, FTS5, window functions, JSON, long text, errors, and 134 of them with text that is not ASCII (median of 5 runs). The answers, the errors and the bytes of the files are the same. The geometric means relative to Blood are 0.82 for instructions, 0.83 for CPU time and 0.86 for peak RSS.
 
 - **No case needs over 1.03 times the instructions.** The highest is `GLOB` on long text.
+- **Two kinds of expressions** need up to 4% more instructions since the functions of `std` come from `heme-rt`. Their source did not change:
+  - A sum of 59 columns needs about 12 instructions more for each operator. The compiler now calls a function that frees values, where it used to expand it in place. It still needs 0.79 times the instructions of Blood.
+  - `a || b` needs about 3% more, and 0.75 to 0.84 times those of Blood. Appending to a new buffer takes 0.64 times the instructions of Blood by itself, before 0.57. That is *likely* the reason.
 - **Memory:** up to 17% more than Blood for subqueries that look up many rows, `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and upserts.
 
 A script that repeats a statement does not grow without end. Peak memory footprint in MB, for one statement and for 64, the lower of two runs. The last column is the engine with `heme_alloc::Heap`, which does not keep small blocks:

@@ -1,6 +1,5 @@
 //! Text formatting and byte scanning.
 
-use super::bytes::BytesExt;
 pub use super::decimal::write_i64;
 pub use super::find::find as find_seq;
 pub use super::find::{find_byte2, find_byte3, find_non_ascii, mask64};
@@ -8,14 +7,7 @@ pub use super::fixed::fmt_f64_fixed;
 pub use super::json::{bytes_encoded_len as json_encoded_len, push_str_bytes as push_json_str};
 use super::{Bytes, Malformed};
 
-/// Append the UTF-8 form of `c`, or U+FFFD when it is no scalar value.
-pub fn push_scalar(out: &mut Bytes, c: u32) -> u64 {
-    let c = char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER);
-    let mut buf = [0; 4];
-    let s = c.encode_utf8(&mut buf);
-    out.extend_from_slice(s.as_bytes());
-    s.len() as u64
-}
+pub use heme_rt::bytes_::push_scalar;
 
 #[inline]
 pub fn hex_nibble(b: u8) -> Option<u8> {
@@ -29,70 +21,15 @@ pub fn hex_nibble(b: u8) -> Option<u8> {
 
 /// Append `x` in lowercase hex, zero-filled to at least `width` digits.
 pub fn push_hex_lower(out: &mut Bytes, x: u64, width: u64) {
-    let need = if x == 0 {
-        1
-    } else {
-        (67 - u64::from(x.leading_zeros())) / 4
-    };
-    let n = width.max(need);
-    out.make_room(n);
-    for i in 0..n {
-        let shift = (n - 1 - i) * 4;
-        out.push(if shift >= 64 {
-            b'0'
-        } else {
-            b"0123456789abcdef"[(x >> shift) as usize & 15]
-        });
-    }
+    heme_rt::bytes_::push_hex(out, x, width, heme_rt::Case::Lower);
 }
 
 /// Append the bytes `s` spells in hex. Nothing is appended on failure.
 pub fn push_hex_decoded(out: &mut Bytes, s: &str) -> Result<u64, Malformed> {
-    let (pairs, odd) = s.as_bytes().as_chunks::<2>();
-    if !odd.is_empty() {
-        return Err(Malformed);
-    }
-    let at = out.len();
-    for &[hi, lo] in pairs {
-        match (hex_nibble(hi), hex_nibble(lo)) {
-            (Some(hi), Some(lo)) => out.push(hi << 4 | lo),
-            _ => {
-                out.truncate(at);
-                return Err(Malformed);
-            }
-        }
-    }
-    Ok(pairs.len() as u64)
+    heme_rt::bytes_::push_hex_decoded(out, s).map_err(|_| Malformed)
 }
 
-/// Appends into capacity reserved up front (`std.bytes.SpareWriter`).
-#[derive(Debug)]
-pub struct SpareWriter<'a>(&'a mut Bytes);
-
-impl SpareWriter<'_> {
-    #[inline(always)]
-    pub fn push(&mut self, b: u8) {
-        self.0.push(b);
-    }
-    #[inline]
-    pub fn push_bytes(&mut self, b: &[u8]) {
-        self.0.extend_from_slice(b);
-    }
-    #[inline]
-    pub fn fill(&mut self, b: u8, n: u64) {
-        let len = self.0.len() + n as usize;
-        self.0.resize(len, b);
-    }
-}
-
-/// Reserve `n` bytes, let `f` append into them, and answer how many it wrote.
-#[inline]
-pub fn write_spare(out: &mut Bytes, n: u64, mut f: impl FnMut(&mut SpareWriter<'_>)) -> u64 {
-    out.make_room(n);
-    let at = out.len();
-    f(&mut SpareWriter(out));
-    (out.len() - at) as u64
-}
+pub use heme_rt::spare::{SpareWriter, write_spare};
 
 #[cfg(test)]
 mod tests {

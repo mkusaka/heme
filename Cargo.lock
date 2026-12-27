@@ -554,6 +554,7 @@ version = "0.1.0"
 dependencies = [
  "compact_str",
  "heme-math",
+ "heme-rt",
  "heme-simd",
  "libc",
 ]

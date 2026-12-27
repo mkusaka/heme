@@ -94,13 +94,7 @@ pub fn copy_within<T: Copy>(b: &mut [T], dst: u64, src: u64, n: u64) {
 
 #[inline]
 pub fn cmp_bytes(a: &[u8], b: &[u8]) -> Ordering {
-    // `std.bytes.cmp` of Blood.
-    let i = common_prefix_len(a, b);
-    if i == a.len() as u64 || i == b.len() as u64 {
-        (a.len() as u64).cmp(&(b.len() as u64))
-    } else {
-        a[i as usize].cmp(&b[i as usize])
-    }
+    heme_rt::bytes::cmp(a, b)
 }
 
 /// Appends to a `Bytes` with the growth of Blood's: 64 bytes at first, then twice as much. A `Vec`
@@ -118,29 +112,15 @@ pub trait BytesExt {
 impl BytesExt for Vec<u8> {
     #[inline(always)]
     fn push_byte(&mut self, x: u8) {
-        if self.len() == self.capacity() {
-            self.make_room(1);
-        }
-        self.push(x);
+        heme_rt::push_byte(self, x);
     }
     #[inline(always)]
     fn push_bytes(&mut self, xs: &[u8]) {
-        if xs.len() > self.capacity() - self.len() {
-            self.make_room(xs.len() as u64);
-        }
-        self.extend_from_slice(xs);
+        heme_rt::push_bytes(self, xs);
     }
-    #[inline]
+    #[inline(always)]
     fn make_room(&mut self, spare: u64) {
-        let want = self.len() + spare as usize;
-        let cap = self.capacity();
-        if want > cap {
-            let mut next = if cap == 0 { want.max(64) } else { cap * 2 };
-            while next < want {
-                next *= 2;
-            }
-            self.reserve_exact(next - self.len());
-        }
+        heme_rt::bytes_reserve(self, spare);
     }
 }
 

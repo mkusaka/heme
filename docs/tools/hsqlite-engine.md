@@ -103,12 +103,10 @@ Replacements in `rt`:
 
 | Blood `std` | Rust |
 |---|---|
-| Reading integers and decimals (`std.num`) | translated from Blood, in `src/rt/int.rs` and `src/rt/float.rs` |
-| Check of UTF-8, equality of bytes with and without case, JSON strings, radix sorts, `copy_bytes` | translated from Blood, in `src/rt/utf8.rs`, `eq.rs`, `json.rs`, `sort.rs` and `copy.rs` |
-| Growth of `Bytes` | the trait `BytesExt`: 64 bytes at first, then twice as much |
-| Searches and comparison of bytes (`find`, `find_byte` to `find_byte3`, `find_non_ascii`, `mask64`, `common_prefix_len`, `cmp`) | translated from Blood, in `src/rt/find.rs` |
-| `fmt_f64_fixed`, `write_i64`, `write_decimal`, `decimal_len` | translated from Blood, in `src/rt/fixed.rs` and `src/rt/decimal.rs` |
-| `Bytes.push_u64`, `Bytes.push_i64` | the digits go to their place in the buffer, as in Blood. The place is first filled with zeros, which avoids `unsafe` |
+| `std.slice.copy_bytes` | translated from Blood, in `src/rt/copy.rs`. `heme-rt` copies with Rust's function, which needs 1.11 to 1.42 times the instructions for 7 to 31 bytes |
+| `text.eq_ignore_ascii_case` | the function of Rust with this name. Reading a schema of 600 tables needs 3 to 5% fewer instructions with it than with the translation |
+| Searches, comparison and equality of bytes, checks of UTF-8, integers and decimals from and to text, JSON strings, `sort_u64`, `sort_i64`, `sort_unstable` of `u64`, growth of `Bytes`, dates, paths, SplitMix64 | [`heme-rt`](heme-rt.md), translated from Blood. `src/rt` only passes them on |
+| `fmt_f64_fixed` | translated from Blood, in `src/rt/fixed.rs`. It returns the text type of the engine |
 | Mathematical functions | the shared crate `heme-math` |
 | `str` for column labels and short spellings | `compact_str::CompactString`. It has the size of `String` and keeps 24 bytes inside; Blood keeps 23. Chosen over `smol_str` because the code edits these strings. |
 | Sorts with a comparison, and the rest of what is not translated | functions of Rust's library, with measurements in [hsqlite](hsqlite.md#functions-of-bloods-std-and-what-stands-for-them) |

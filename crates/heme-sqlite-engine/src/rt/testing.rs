@@ -242,31 +242,7 @@ impl FsLayer for EmptyFs {
     }
 }
 
-/// wyhash v4, which one test uses to pick colliding keys.
-pub fn wyhash(b: &[u8], seed: u64) -> u64 {
-    const P: [u64; 4] = [
-        0xa076_1d64_78bd_642f,
-        0xe703_7ed1_a0b4_28db,
-        0x8ebc_6af0_9c88_c6e3,
-        0x5899_65cc_7537_4cc3,
-    ];
-    let mix = |a: u64, b: u64| {
-        let wide = u128::from(a) * u128::from(b);
-        wide as u64 ^ (wide >> 64) as u64
-    };
-    let (words, tail) = b.as_chunks::<8>();
-    let mut acc = seed ^ mix(seed ^ P[0], P[1]);
-    for w in words {
-        acc = mix(u64::from_le_bytes(*w) ^ P[1], acc);
-    }
-    let mut last = acc ^ (b.len() as u64).wrapping_mul(P[3]);
-    if !tail.is_empty() {
-        let mut word = [0; 8];
-        word[..tail.len()].copy_from_slice(tail);
-        last = mix(u64::from_le_bytes(word) ^ P[2], last);
-    }
-    mix(last ^ P[0], P[1])
-}
+pub use heme_rt::hash::wyhash;
 
 pub fn parse_u64_text(s: &str) -> Result<u64, super::ParseError> {
     s.parse().map_err(|_| super::ParseError::Malformed)
@@ -294,82 +270,15 @@ pub fn real_name(path: &str) -> Result<String, IoError> {
     Ok(real.to_string_lossy().into_owned())
 }
 
-/// Counts this thread's heap allocations for the budget tests.
-struct Counting;
-
-thread_local! {
-    static ALLOCS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-fn count() {
-    // The allocator outlives thread locals; late calls go uncounted.
-    let _ = ALLOCS.try_with(|n| n.set(n.get() + 1));
-}
-
-// SAFETY: every call goes to the system allocator unchanged.
-unsafe impl std::alloc::GlobalAlloc for Counting {
-    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller upholds the contract.
-        unsafe { std::alloc::System.alloc(l) }
-    }
-    unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller upholds the contract.
-        unsafe { std::alloc::System.alloc_zeroed(l) }
-    }
-    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
-        count();
-        // SAFETY: the caller upholds the contract.
-        unsafe { std::alloc::System.realloc(p, l, n) }
-    }
-    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
-        // SAFETY: the caller upholds the contract.
-        unsafe { std::alloc::System.dealloc(p, l) }
-    }
-}
+pub use heme_rt::testing::{AllocBudget, Counting, heap_allocs};
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
-
-pub fn heap_allocs() -> u64 {
-    ALLOCS.get()
-}
 
 /// A file identity from Blood's parts. Unix file numbers have no upper word.
 pub fn file_number(dev: u64, inode: u64, inode_hi: u64) -> Option<super::fs::FileId> {
     assert_eq!(inode_hi, 0, "128-bit file numbers exist only on Windows");
     (inode != 0).then_some(super::fs::FileId { dev, ino: inode })
-}
-
-/// Blood's `@budget(max_heap_allocs: n)`: fails when the function it guards
-/// allocates more.
-#[derive(Debug)]
-pub struct AllocBudget {
-    start: u64,
-    max: u64,
-}
-
-impl AllocBudget {
-    pub fn new(max: u64) -> Self {
-        Self {
-            start: heap_allocs(),
-            max,
-        }
-    }
-}
-
-impl Drop for AllocBudget {
-    fn drop(&mut self) {
-        let used = heap_allocs() - self.start;
-        if !std::thread::panicking() {
-            assert!(
-                used <= self.max,
-                "{used} allocations, the budget is {}",
-                self.max
-            );
-        }
-    }
 }
 
 /// The wall clock as the tests replace it (`std.sys.Clock`).
