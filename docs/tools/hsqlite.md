@@ -166,6 +166,8 @@ Before that change, over 75 workloads (reads, writes, WAL, FTS5, window function
 - Up to 6% more instructions: `printf`, `group_concat`, `GLOB` and sorting of long text.
 - Up to 13% more memory: `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and subqueries that look up many rows.
 
+A later comparison on macOS has 127 cases. The geometric mean relative to Blood is 0.86 for instructions and 0.77 for peak RSS, and the answers are the same. Three cases need over 10% more instructions: `json_object` with `json_extract` (1.13) and `printf` (1.12), which make many small allocations, and a 4 MB script that holds only comments (1.24).
+
 A script that repeats a statement does not grow. Peak memory footprint in MB, for one statement and for 64:
 
 | Statement | Blood | Heme | Heme without `heme-alloc` |

@@ -1359,23 +1359,9 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
             let h12: i64 = if p.hour % 12 == 0 { 12 } else { p.hour % 12 };
             dt_push_uint(out, h12, 2);
         } else if s == b'p' {
-            out.extend_from_slice(
-                (if p.hour < 12 {
-                    "AM".to_string()
-                } else {
-                    "PM".to_string()
-                })
-                .as_bytes(),
-            );
+            out.extend_from_slice((if p.hour < 12 { "AM" } else { "PM" }).as_bytes());
         } else if s == b'P' {
-            out.extend_from_slice(
-                (if p.hour < 12 {
-                    "am".to_string()
-                } else {
-                    "pm".to_string()
-                })
-                .as_bytes(),
-            );
+            out.extend_from_slice((if p.hour < 12 { "am" } else { "pm" }).as_bytes());
         } else if s == b'R' {
             dt_push_uint(out, p.hour, 2);
             out.push(b':');

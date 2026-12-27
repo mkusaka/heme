@@ -26,14 +26,7 @@ pub fn j_value_node(
         }
         let mut out = Bytes::new();
         if f.is_infinite() && matches!(inf_spell, JInfSpell::Short) {
-            out.extend_from_slice(
-                (if f < 0.0 {
-                    "-9e999".to_string()
-                } else {
-                    "9e999".to_string()
-                })
-                .as_bytes(),
-            );
+            out.extend_from_slice((if f < 0.0 { "-9e999" } else { "9e999" }).as_bytes());
         } else {
             fmt_real_literal(f, &mut out);
         }

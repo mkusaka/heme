@@ -685,9 +685,9 @@ pub fn local_pragma(
     let value = match op {
         PragmaOp::JournalMode => OwnedVal::Text(
             (if journal_mode(h) == MainMode::Wal {
-                "wal".to_string()
+                "wal"
             } else {
-                "delete".to_string()
+                "delete"
             })
             .as_bytes()
             .to_vec(),
@@ -715,13 +715,9 @@ pub fn local_pragma(
             return Ok(());
         }
         PragmaOp::LockingMode => OwnedVal::Text(
-            (if cfg.exclusive {
-                "exclusive".to_string()
-            } else {
-                "normal".to_string()
-            })
-            .as_bytes()
-            .to_vec(),
+            (if cfg.exclusive { "exclusive" } else { "normal" })
+                .as_bytes()
+                .to_vec(),
         ),
         PragmaOp::MmapSize => OwnedVal::Int(0),
         PragmaOp::Threads => OwnedVal::Int(0),

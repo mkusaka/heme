@@ -1,4 +1,5 @@
 use crate::*;
+use std::fmt::Write as _;
 
 // SQLite 3.54's %!.17g is neither 15-digit printf nor shortest-roundtrip.
 // First round a binary binade to an 18/19-digit decimal, *then* round to 17
@@ -134,7 +135,9 @@ pub fn reads_as(m: u64, e: i64, x: f64) -> bool {
         let scale = FIVE[k as usize] as f64 * (1u64 << k) as f64;
         return m as f64 / scale == x;
     }
-    parse_f64_opt(&format!("{m}e{e}")) == Some(x)
+    let mut text = CompactString::const_new("");
+    let _ = write!(text, "{m}e{e}");
+    parse_f64_opt(&text) == Some(x)
 }
 
 pub fn decimal_parts(x: f64) -> (u64, i64) {
@@ -220,14 +223,7 @@ pub fn fmt_real(x: f64, out: &mut Bytes) {
         } else {
             power as u64
         };
-        out.extend_from_slice(
-            (if power < 0 {
-                "e-".to_string()
-            } else {
-                "e+".to_string()
-            })
-            .as_bytes(),
-        );
+        out.extend_from_slice((if power < 0 { "e-" } else { "e+" }).as_bytes());
         if abs < 10 {
             out.push(b'0');
         }
@@ -250,14 +246,7 @@ pub fn fmt_real(x: f64, out: &mut Bytes) {
 /// `9.0e+999` / `-9.0e+999` to match SQLite's `quote()` and `jsonAppendValue`.
 pub fn fmt_real_literal(x: f64, out: &mut Bytes) {
     if x.is_infinite() {
-        out.extend_from_slice(
-            (if x < 0.0 {
-                "-9.0e+999".to_string()
-            } else {
-                "9.0e+999".to_string()
-            })
-            .as_bytes(),
-        );
+        out.extend_from_slice((if x < 0.0 { "-9.0e+999" } else { "9.0e+999" }).as_bytes());
         return;
     }
     fmt_real(x, out);
