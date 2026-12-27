@@ -91,6 +91,24 @@ let (prev, cur) = if use_ab {
 
 1.13 times became 1.06 **[converted]**. The pattern to remember: **a comparison helps rustc only when it is part of the slice.** Cut the slice, then index.
 
+A comparison in front of the access is not enough even when it says the same. `hsd` asks for 64 free bytes and then stores 32:
+
+```rust
+// before: the condition proves both stores, and each is checked again
+if gap <= 32 && wp <= dst.len() && dst.len() - wp >= 64 {
+    v.store(dst, wp);
+    rv.store(dst, wp + gap);
+// after: the part is cut out first, and no check is left
+    let to = &mut dst[wp..][..64];
+    v.store(to, 0);
+    rv.store(to, gap);
+```
+
+The condition is `len - at >= 64`, the check of the store is `at <= len - 32`. rustc does not derive one from the other. That was about 6
+instructions for each of 750,000 replacements: 1.12 to 1.16 times became 1.01 to 1.02 **[converted]**. A check that joins both ways of
+writing it (`(len < n || at > len - n) && (at > len || len - at < n)`) lost the first check but not the second, and changed the mean of
+128 cases by less than 0.1 %, so we did not keep it.
+
 ### 4. A hint is not an order: inlining
 
 `hgrep -U` needed 305 M instructions, Blood 237 M. The vector loops of both were nearly the same machine code. The function that checks a candidate was marked `@inline` in Blood, where it is inlined, and `#[inline]` in Rust, where it was not. Every candidate cost a call and a dozen saved registers, 2.2 million times.
@@ -129,6 +147,7 @@ A converter wants to write idiomatic Rust. Each of these has the same result and
 | Blood | First translation | Cost | Now |
 |---|---|---|---|
 | Text with `$name` in it | `format!` | 3.2 times the instructions | The length is worked out first, one allocation: 1.2 times |
+| A choice between two constant texts, and a short text with values in it | `"e+".to_string()` and `format!`, each with an allocation | Numbers such as `1.5e+200` in SQL: 1.38 | `&str`, and an inline string: 1.01 |
 | `std.bytes.eq` | `==`, which calls `memcmp` | `hdiff` on equal files: 1.14 to 1.24 | Blood's function, translated |
 | A short append after the room was checked | `Vec::extend_from_slice`: checks again and calls `memcpy` | `hdiff -Z`: 1.10 to 1.13 | One check; up to 32 bytes are two overlapping loads and stores |
 | `find_byte` over 256 bytes a round | Our stand-in, which looked at single bytes | Printing long text in SQL: 1.38 | Blood's search, or `memchr` |
@@ -201,6 +220,7 @@ On average the converted tools need fewer instructions than Blood: `hsort` 0.96 
 | **Overflow stops the program in release builds too** | Off in release by default | `overflow-checks = true` for every converted package. Without it a program that stops in Blood would go on with a wrong number |
 | **Contracts:** `requires`, `ensures`, `where` on a type. Blood's compiler also uses them to remove checks | `assert!`, which the optimizer may use | See [reason 3](#3-the-limit-that-blood-proves-is-lost) |
 | **Limits in tests:** `@budget(max_heap_allocs, max_steps)` | A counting allocator; no counter of steps | Steps are measured as instructions. That needs care: the count of macOS includes the kernel's work for a page fault, about 6,000 instructions each |
+| **A `str` may hold bytes that are not UTF-8.** `std` puts the words of a command line and of the environment into a `str` without a check (`os_word`) and hands the same bytes to `posix_spawn` | A `str` must be UTF-8, and code may rely on it | The converted runtime carries such words in an escaped form with a mark that is random for each process, and turns them back at the system call. In 46 commands with such arguments and file names, `hsed` and `hfd` gave the same output, errors and exit codes as Blood **[converted]** |
 | **Property tests and a deterministic scheduler are built in** | Crates, or code of our own | Ported, with the same seeds and the same inputs |
 
 ### What Rust says directly and Blood does not (v0.0.23)
@@ -287,7 +307,7 @@ Choices that mattered more than the language:
 | When | Example | Why |
 |---|---|---|
 | Very short runs | `htoml` doing nothing: 16.4 M against 14.9 M instructions. hjq: 17.7 M against 16.0 M **[converted]** | [Startup](#startup) |
-| Tight loops over several slices with computed indices | hfzf scoring 1.13 before it was changed (now 1.06), hsd replacing one byte 1.13 to 1.17 **[converted]** | [Bounds checks](#2-each-vector-load-keeps-its-own-bounds-check) |
+| Tight loops over several slices with computed indices | hfzf scoring 1.13 before it was changed (now 1.06), hsd replacing one byte 1.12 to 1.16 before it was changed (now 1.01 to 1.02) **[converted]** | [Bounds checks](#2-each-vector-load-keeps-its-own-bounds-check) |
 | Many tiny allocations | hjq with the system's allocator: 1.04 on average, 261 of 714 cases above 1.10 **[converted]** | Blood's allocator for small blocks |
 | Code that edits a value in place while it lends out parts of it | `add` over strings in hjq 1.14 | The Rust version copies where the borrow checker or the converter cannot see that a move is enough |
 
@@ -333,6 +353,7 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 - **Repeat before believing.** Many "regressions" of 10 to 30 % were noise and vanished with 9 to 25 alternating runs. For directory walks even instructions vary by 30 %, because the kernel's work is counted.
 - **Small counts need the smallest of several runs.** On a busy Mac about one measurement in 300 of a function of 2,000 instructions has 3,000 to 29,000 instructions of an interrupt in it. No other counter shows them. They only ever add.
 - **Measure with a normal environment too.** The slow start of children was hidden for a long time because the test environment had almost no variables.
+- **Keep `PATH` short when the start of a child is timed.** `posix_spawnp` tries every directory in turn. With 39 entries on a busy Mac, finding `true` took about 45 ms, against 8 ms with its full path. Blood calls the same function.
 - **Make sure that the new program is measured.** A build that fails and leaves the old file in place gives convincing numbers.
 - **A check that compared nothing reports no differences.** Print how many items were compared.
 
@@ -367,3 +388,6 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-26 to 27 | The ten reasons why a plain translation is slower | Reports of the conversion; the numbers are in the section |
 | 2026-12-27 | Repeated UTF-8 checks and depth checks are the main cause of what is left in hjq (18 of 714 cases above 1.10, at most 1.30) **[converted]** | Profiles; the changes are not measured yet |
 | 2026-12-27 | Blood's allocator for small blocks helps one tool of five | Sweeps of hjq and htoml, 6 to 9 inputs for the others |
+| 2026-12-27 | Words that are not UTF-8 need another form in Rust | `hsed` and `hfd` against Blood, 46 commands, macOS **[converted]** |
+| 2026-12-27 | A long `PATH` decides how long the start of a child takes | One test of `std/sys/process_tests.blood`: 20 of 20 runs pass with `PATH=/usr/bin:/bin`, 14 of 20 with 39 entries, at a load of about 300 |
+| 2026-12-27 | A condition that proves an access does not remove its check; cutting the slice first does | hsd, one byte replaced by five: median of 9 runs, output to `/dev/null`, disassembly **[converted]** |
