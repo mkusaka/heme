@@ -100,6 +100,11 @@ fn agree<A: Raw, B: Raw>(mut t: Tape) {
                 load::<B>(&a).shr16_by(B::splat_u16(k)),
             );
             assert_eq!(bytes(of.0), bytes(of.1), "shr16 {k}");
+            let of = (
+                load::<A>(&a).shl16_by(A::splat_u16(k)),
+                load::<B>(&a).shl16_by(B::splat_u16(k)),
+            );
+            assert_eq!(bytes(of.0), bytes(of.1), "shl16 {k}");
         }
         if A::N <= 32 {
             for k in 0..=A::N as i32 {

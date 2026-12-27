@@ -83,6 +83,8 @@ fn byte_simd_ops_masks_prefix_xor_swizzle_alignr_and_mask64_match_scalar_loops()
                 assert_eq!(bits(!v.eq(limit)), bits_of(a.map(|b| b != limit)));
                 assert!((v.gt(limit) | v.eq(limit) | below).all());
                 assert_eq!(bits(v.ge(limit)), bits_of(a.map(|b| b >= limit)));
+                let on = a.map(|b| b >= limit);
+                assert_eq!(bits(M::from_array(on)), bits_of(on));
                 assert_eq!(bits(v.le(limit)), bits_of(a.map(|b| b <= limit)));
                 assert!((!!v).eq(v).all());
 

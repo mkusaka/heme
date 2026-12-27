@@ -134,12 +134,27 @@ types! {
     M32: M32x4 M32x8 M32x16 4 8 16;
 }
 
+/// Panics unless `n` items start at `at` in a slice of `len`. `len - n` stays the same in a loop, so this is one comparison
+/// for each round. A slice `d[at..at + n]` also has to check that the sum does not wrap.
+#[inline(always)]
+fn check(len: usize, at: usize, n: usize) {
+    if len < n || at > len - n {
+        outside(len, at, n);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn outside(len: usize, at: usize, n: usize) -> ! {
+    panic!("{n} lanes at {at} run past the end of a slice of length {len}")
+}
+
 /// Loads from `d[at..]`. Panics unless all bytes are there.
 #[inline(always)]
 fn load<R: Raw>(d: &[u8], at: usize) -> R {
-    let part = &d[at..at + R::N];
-    // SAFETY: `part` has `N` bytes.
-    unsafe { R::load(part.as_ptr()) }
+    check(d.len(), at, R::N);
+    // SAFETY: `N` bytes start at `at`.
+    unsafe { R::load(d.as_ptr().add(at)) }
 }
 
 macro_rules! bytes {
@@ -160,9 +175,9 @@ macro_rules! bytes {
             /// Overwrites the bytes at `at`. Panics if they run past the end of `d`.
             #[inline(always)]
             pub fn store(self, d: &mut [u8], at: usize) {
-                let part = &mut d[at..at + R::N];
-                // SAFETY: `part` has `N` bytes.
-                unsafe { self.0.store(part.as_mut_ptr()) }
+                check(d.len(), at, R::N);
+                // SAFETY: `N` bytes start at `at`.
+                unsafe { self.0.store(d.as_mut_ptr().add(at)) }
             }
         }
         bytes!(@array $name $x16 16 $lane);
@@ -552,8 +567,13 @@ impl<R: Raw> M8<R> {
 }
 
 macro_rules! bitmasks {
-    ($($t:ident $bits:ty;)*) => {$(
+    ($($t:ident $n:literal $bits:ty;)*) => {$(
         impl $t {
+            /// Sets the lanes that are `true`.
+            #[inline(always)]
+            pub fn from_array(lanes: [bool; $n]) -> Self {
+                M8(load(&lanes.map(|set| u8::from(set).wrapping_neg()), 0))
+            }
             /// Bit `i` is set if lane `i` is.
             #[inline(always)]
             pub fn bitmask(self) -> $bits {
@@ -563,9 +583,9 @@ macro_rules! bitmasks {
     )*};
 }
 bitmasks! {
-    M8x16 u32;
-    M8x32 u32;
-    M8x64 u64;
+    M8x16 16 u32;
+    M8x32 32 u32;
+    M8x64 64 u64;
 }
 
 macro_rules! words {
@@ -581,16 +601,16 @@ macro_rules! words {
             /// The lanes at `at`. Panics if they run past the end of `d`.
             #[inline(always)]
             pub fn load(d: &[$lane], at: usize) -> Self {
-                let part = &d[at..at + Self::LANES];
-                // SAFETY: `part` has as many bytes as the vector.
-                $name(unsafe { R::load(part.as_ptr().cast()) })
+                check(d.len(), at, Self::LANES);
+                // SAFETY: as many lanes as the vector has start at `at`.
+                $name(unsafe { R::load(d.as_ptr().add(at).cast()) })
             }
             /// Overwrites the lanes at `at`. Panics if they run past the end of `d`.
             #[inline(always)]
             pub fn store(self, d: &mut [$lane], at: usize) {
-                let part = &mut d[at..at + Self::LANES];
-                // SAFETY: `part` has as many bytes as the vector.
-                unsafe { self.0.store(part.as_mut_ptr().cast()) }
+                check(d.len(), at, Self::LANES);
+                // SAFETY: as many lanes as the vector has start at `at`.
+                unsafe { self.0.store(d.as_mut_ptr().add(at).cast()) }
             }
             #[inline(always)]
             pub fn eq(self, o: Self) -> $mask<R> {
@@ -723,6 +743,14 @@ impl<R: Raw> Shr for U16<R> {
     #[inline(always)]
     fn shr(self, by: Self) -> Self {
         U16(self.0.shr16_by(by.0))
+    }
+}
+/// As for `>>`.
+impl<R: Raw> Shl for U16<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn shl(self, by: Self) -> Self {
+        U16(self.0.shl16_by(by.0))
     }
 }
 

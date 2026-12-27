@@ -68,6 +68,8 @@ pub trait Raw: Copy {
     fn mul16(self, o: Self) -> Self;
     /// Shifts every 16-bit lane right by the amount in `by`, which is the same below 16 in every lane.
     fn shr16_by(self, by: Self) -> Self;
+    /// The same to the left.
+    fn shl16_by(self, by: Self) -> Self;
     /// Products of signed 16-bit lanes, added in pairs to 32-bit lanes.
     fn madd16(self, o: Self) -> Self;
     /// Signed.
@@ -219,6 +221,7 @@ impl<R: Double> Raw for Two<R> {
         sub16(o);
         mul16(o);
         shr16_by(by);
+        shl16_by(by);
         madd16(o);
         min16(o);
         max16(o);
