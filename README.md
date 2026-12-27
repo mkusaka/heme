@@ -8,11 +8,30 @@ Heme ports 20 command-line tools written in [Blood](https://github.com/anomalyco
 - Compatibility checks: [conformance/](conformance/README.md)
 - Performance measurements: [benchmarks/](benchmarks/README.md)
 
-Each tool is a separate crate and can be installed on its own, for example with `cargo install --path crates/heme-wc`.
-On x86-64, the default build runs on every CPU. To use AVX2, build for your own machine:
+## Install
+
+Each tool is a separate crate and can be installed on its own. The tool `hNAME` is in the crate `heme-NAME`, for example `hwc` in `heme-wc`.
+
+This repository uses the SHA-256 object format of Git, which `cargo install --git` [does not support yet](https://github.com/rust-lang/cargo/issues/14942).
+Install [cargo-install-git](https://github.com/mkusaka/cargo-install-git) once, and use `cargo install-git` instead. It needs Git 2.29 or newer.
 
 ```sh
-RUSTFLAGS="-C target-cpu=native" cargo install --path crates/heme-wc
+cargo install --git https://github.com/mkusaka/cargo-install-git --locked
+cargo install-git https://github.com/mkusaka/heme heme-wc --locked
 ```
+
+Run the second command again with `--force` to update a tool. From a clone of this repository, use Cargo alone:
+
+```sh
+cargo install --path crates/heme-wc --locked
+```
+
+On x86-64, the default build runs on every CPU. To use AVX2, build for your own machine by setting `RUSTFLAGS` for either command:
+
+```sh
+RUSTFLAGS="-C target-cpu=native" cargo install-git https://github.com/mkusaka/heme heme-wc --locked
+```
+
+## License
 
 Released under the MIT License. Upstream copyright notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
