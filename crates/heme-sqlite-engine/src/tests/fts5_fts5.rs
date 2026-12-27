@@ -1898,7 +1898,7 @@ fn seeded_fts5_varint_boundaries_and_poslist_decoding_match_reference() -> TestR
         }
         Ok(())
     }
-    (0..4).try_for_each(run)
+    (0..8).try_for_each(run)
 }
 
 #[test]
@@ -1959,7 +1959,7 @@ fn seeded_fts5_tombstone_page_insert_lookup_and_load_limit_match_reference() -> 
         }
         Ok(())
     }
-    (0..4).try_for_each(run)
+    (0..8).try_for_each(run)
 }
 
 #[test]
@@ -2034,7 +2034,7 @@ fn seeded_fts5_unicode61_tokenizer_and_diacritic_modes_match_reference() -> Test
         }
         Ok(())
     }
-    (0..4).try_for_each(run)
+    (0..8).try_for_each(run)
 }
 
 #[test]
@@ -2122,7 +2122,7 @@ fn seeded_fts5_porter_stemmer_preserves_prefix_bounds_and_measure_invariants() -
         }
         Ok(())
     }
-    (0..4).try_for_each(run)
+    (0..8).try_for_each(run)
 }
 
 #[test]
@@ -2260,7 +2260,7 @@ fn seeded_fts5_match_query_parser_matches_reference_grammar() -> TestResult {
         }
         Ok(())
     }
-    (0..4).try_for_each(run)
+    (0..8).try_for_each(run)
 }
 
 // Seeded property tests (MemFs SQL oracles)
@@ -2406,7 +2406,7 @@ fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestR
             Ok(())
         }
     }
-    (0..4).try_for_each(run)
+    (0..8).try_for_each(run)
 }
 
 #[test]
@@ -2519,7 +2519,7 @@ fn seeded_fts5_contentless_delete_tombstones_and_savepoints_match_oracle() -> Te
             Ok(())
         }
     }
-    (0..4).try_for_each(run)
+    (0..8).try_for_each(run)
 }
 
 // Deterministic MemFs SQL tests
