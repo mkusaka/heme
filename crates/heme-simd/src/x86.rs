@@ -102,6 +102,8 @@ impl Raw for R16 {
         eq32(a, b) = _mm_cmpeq_epi32(a, b);
         add32(a, b) = _mm_add_epi32(a, b);
         sub32(a, b) = _mm_sub_epi32(a, b);
+        shl32_by(a, by) = _mm_sll_epi32(a, _mm_cvtsi32_si128(_mm_cvtsi128_si32(by) & 31));
+        shr32_by(a, by) = _mm_srl_epi32(a, _mm_cvtsi32_si128(_mm_cvtsi128_si32(by) & 31));
     }
     #[inline(always)]
     fn swizzle(self, index: R16) -> R16 {
@@ -285,6 +287,14 @@ impl Raw for R32 {
         eq32(a, b) = _mm256_cmpeq_epi32(a, b);
         add32(a, b) = _mm256_add_epi32(a, b);
         sub32(a, b) = _mm256_sub_epi32(a, b);
+        shl32_by(a, by) = {
+            let n = _mm_cvtsi128_si32(_mm256_castsi256_si128(by)) & 31;
+            _mm256_sll_epi32(a, _mm_cvtsi32_si128(n))
+        };
+        shr32_by(a, by) = {
+            let n = _mm_cvtsi128_si32(_mm256_castsi256_si128(by)) & 31;
+            _mm256_srl_epi32(a, _mm_cvtsi32_si128(n))
+        };
         mul32(a, b) = _mm256_mullo_epi32(a, b);
         swizzle(t, i) = _mm256_shuffle_epi8(t, _mm256_adds_epu8(i, _mm256_set1_epi8(0x70)));
         swizzle_low(t, i) = _mm256_shuffle_epi8(t, i);

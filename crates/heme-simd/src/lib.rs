@@ -28,7 +28,8 @@ use arch::{R16, R32};
 pub use raw::Raw;
 use raw::{Double, Two};
 use std::ops::{
-    Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, Mul, Not, Shr, Sub, SubAssign,
+    Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, Mul, Not, Shl, Shr, Sub,
+    SubAssign,
 };
 
 /// Whether [`U8x32`] is one register. Where it is two, a search that mostly ends early is better off
@@ -749,6 +750,30 @@ impl<R: Raw> Sub for U32<R> {
     #[inline(always)]
     fn sub(self, o: Self) -> Self {
         U32(self.0.sub32(o.0))
+    }
+}
+impl<R: Raw> U32<R> {
+    /// Rotates every lane left by `n`, from 1 to 31.
+    #[inline(always)]
+    pub fn rotate_left(self, n: u32) -> Self {
+        (self << U32::splat(n)) | (self >> U32::splat(32 - n))
+    }
+}
+/// Every lane by the amount in the first lane of the right side, below 32. The other lanes hold the
+/// same amount.
+impl<R: Raw> Shl for U32<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn shl(self, by: Self) -> Self {
+        U32(self.0.shl32_by(by.0))
+    }
+}
+/// As for [`Shl`](#impl-Shl-for-U32<R>).
+impl<R: Raw> Shr for U32<R> {
+    type Output = Self;
+    #[inline(always)]
+    fn shr(self, by: Self) -> Self {
+        U32(self.0.shr32_by(by.0))
     }
 }
 impl<R: Raw> Mul for U32<R> {

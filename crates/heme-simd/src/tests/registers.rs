@@ -87,6 +87,13 @@ fn agree<A: Raw, B: Raw>(mut t: Tape) {
             )*};
         }
         shifts!(0 1 2 3 4 5 6 7);
+        for k in 0..32 {
+            let (x, y) = (load::<A>(&a), load::<B>(&a));
+            let (l, r) = (x.shl32_by(A::splat32(k)), y.shl32_by(B::splat32(k)));
+            assert_eq!(bytes(l), bytes(r), "shl32 {k}");
+            let (l, r) = (x.shr32_by(A::splat32(k)), y.shr32_by(B::splat32(k)));
+            assert_eq!(bytes(l), bytes(r), "shr32 {k}");
+        }
         for k in 0..16 {
             let of = (
                 load::<A>(&a).shr16_by(A::splat_u16(k)),
@@ -232,6 +239,10 @@ fn unsigned_16_bit_lanes_wrap_and_shift_in_zeros() {
             v.lane(i) ^ (i as u32 & 1)
         })));
         assert_eq!(same.bitmask(), 0b0101_0101);
+        for n in 1..32 {
+            let want = v.to_array().map(|x| x.rotate_left(n));
+            assert_eq!(v.rotate_left(n).to_array(), want);
+        }
         assert_eq!(both.reduce_add(), (v + w).reduce_add().cast_signed());
     });
 }

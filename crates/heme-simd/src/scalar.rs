@@ -117,6 +117,12 @@ impl Raw for R16 {
     fn sub32(self, o: R16) -> R16 {
         self.pair32(o, u32::wrapping_sub)
     }
+    fn shl32_by(self, by: R16) -> R16 {
+        self.pair32(by, |a, n| a << n)
+    }
+    fn shr32_by(self, by: R16) -> R16 {
+        self.pair32(by, |a, n| a >> n)
+    }
     fn mul32(self, o: R16) -> R16 {
         self.pair32(o, u32::wrapping_mul)
     }

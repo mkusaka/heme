@@ -84,6 +84,11 @@ pub trait Raw: Copy {
     /// The lower 32 bits of every product.
     fn mul32(self, o: Self) -> Self;
 
+    /// Shifts every 32-bit lane left by the amount in `by`, which is the same below 32 in every lane.
+    fn shl32_by(self, by: Self) -> Self;
+    /// Shifts every 32-bit lane right by the amount in `by`, which is the same below 32 in every lane.
+    fn shr32_by(self, by: Self) -> Self;
+
     /// Looks every byte of `index` up in the 16 bytes of `self` in the same block of 16. An index
     /// above 15 gives 0.
     fn swizzle(self, index: Self) -> Self;
@@ -223,6 +228,8 @@ impl<R: Double> Raw for Two<R> {
         add32(o);
         sub32(o);
         mul32(o);
+        shl32_by(by);
+        shr32_by(by);
         swizzle(index);
         swizzle_low(index);
     }

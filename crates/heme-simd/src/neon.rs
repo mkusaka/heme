@@ -112,6 +112,14 @@ impl Raw for R16 {
         add32(a, b) = words!(vaddq_u32, a, b);
         sub32(a, b) = words!(vsubq_u32, a, b);
         mul32(a, b) = words!(vmulq_u32, a, b);
+        shl32_by(a, by) = vreinterpretq_u8_u32(vshlq_u32(
+            vreinterpretq_u32_u8(a),
+            vreinterpretq_s32_u8(by),
+        ));
+        shr32_by(a, by) = vreinterpretq_u8_u32(vshlq_u32(
+            vreinterpretq_u32_u8(a),
+            vnegq_s32(vreinterpretq_s32_u8(by)),
+        ));
         swizzle(t, i) = vqtbl1q_u8(t, i);
     }
     #[inline(always)]
