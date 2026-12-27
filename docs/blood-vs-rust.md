@@ -132,6 +132,7 @@ A converter wants to write idiomatic Rust. Each of these has the same result and
 | `std.bytes.eq` | `==`, which calls `memcmp` | `hdiff` on equal files: 1.14 to 1.24 | Blood's function, translated |
 | A short append after the room was checked | `Vec::extend_from_slice`: checks again and calls `memcpy` | `hdiff -Z`: 1.10 to 1.13 | One check; up to 32 bytes are two overlapping loads and stores |
 | `find_byte` over 256 bytes a round | Our stand-in, which looked at single bytes | Printing long text in SQL: 1.38 | Blood's search, or `memchr` |
+| Bytes that become text | `std::str::from_utf8`, sometimes for bytes that were just checked | Text that is not ASCII in `hjq`: `-R` 1.60, `-Rs` 1.96, `--rawfile` 2.06 | Blood's check with vectors, and none where the line before proves it: 1.02, 1.05, 1.06 **[converted, under review]** |
 | Lane selection | Code that rustc did not turn into vector instructions | `upper()` on long text in SQL: 2.64 | NEON and SSE2 instructions: 0.97 |
 
 ### 8. Memory is asked for more often, and in other sizes
@@ -143,7 +144,7 @@ Nothing in the source shows this, because it is what `push` and `str` mean in ea
 | `Vec` doubles from what it has; Blood goes to the next power of two and fills its size class | `htoml`: 29 of 410 cases above 1.20 in memory | `push` with Blood's growth: 0 cases |
 | `reserve(1)` gives a new list room for 4 items; Blood gives 1 | SQL rows, one list each: the main part of the difference in memory | `reserve_exact` |
 | A block that grows is copied whole, with the part that was never used | `htoml` on lock files: 1.92 times the memory | Copy only the items |
-| Small blocks go to `malloc` and `free` each time | `hjq`: worst cases 1.38 to 1.46 | Blood's allocator for small blocks: 0.98 to 1.19 |
+| Small blocks go to `malloc` and `free` each time. Blood's code asks for many, since they are cheap there; a faithful port of that code is slower than a careless one | `hjq`: worst cases 1.38 to 1.46. SQL engine: `printf` 1.13, scanning JSON 1.13 | Blood's allocator for small blocks: 0.98 to 1.19; 0.83 and 0.84 **[not adopted yet]** |
 | Every short string is a block | `hsed`: 47 of 476 cases above 1.10 | Text of up to 23 bytes inside the value: 40 cases |
 | Zeroed lists are written at once | `hsort -nu`: 1.27 times the memory | Ask for zeroed pages; no case is above 1.14 since |
 
@@ -174,7 +175,7 @@ The largest gaps that remained were in places we had called "the same".
 
 ### How we found the causes
 
-1. **Run every option, not the famous ones.** The first measurements covered a few typical commands and looked fine. Sweeps of 100 to 700 commands for each tool found the rest.
+1. **Run every option, not the famous ones, and with every kind of input.** The first measurements covered a few typical commands and looked fine. Sweeps of 100 to 700 commands for each tool found the rest. Even they missed cases of twice the instructions, because their input was ASCII.
 2. **Compare instructions, and repeat** what looks slow 9 to 25 times, alternating with Blood.
 3. **Find the function** with a profile of a build that has symbols.
 4. **Read both disassemblies side by side.** Several of our first explanations were wrong (sorting, `hgrep -U`, the start of `hsort`).
@@ -338,9 +339,8 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 ## Open questions
 
 - Why startup needs so many functions, and which can be avoided.
-- **Text is checked for UTF-8 again.** Where Blood takes bytes as text without a look, the safe Rust function checks them. In hjq that is about 10 to 20 % of the samples when it reads JSON strings, changes case, or writes numbers. The check can go only where the bytes are proven to be UTF-8, with `unsafe` and the proof beside it. The effect is not measured yet.
 - **A check of how deep a value is nested** calls a function for each value, about 60 % of the samples of `splits` on large text in hjq. A test of the kind of the value in front of the call may be enough. Not measured yet.
-- `printf` in the SQL engine (1.12), `^` on long lines in hsd (just above 1.10).
+- Comments in SQL scripts (1.24): about 80 instructions too many for each.
 - How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
 - Everything about time: no measurement on an idle machine yet.
 - System calls on macOS, and page faults on both systems.
@@ -361,6 +361,9 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-27 | System calls are equal on one thread; Heme's hand-written pool makes fewer with several | `strace -f -c`, table above |
 | 2026-12-27 | Page faults explain "too many steps" on macOS: the function runs 2,322 instructions, the counter says about 14,300 | Single steps in a Linux VM against the counter of macOS |
 | 2026-12-27 | Safe Rust can be unsound without a compiler message: a lock guard that was `Sync` for every `T`, and system calls with addresses as plain public functions. Both came from hand-written parts, and a small crate without `unsafe` could misuse them | Review of all 247 `unsafe` blocks of the first converted version **[converted, being fixed]** |
+| 2026-12-27 | Checking UTF-8 with `from_utf8` costs up to 2.06 times on text that is not ASCII | hjq, median of 7 runs |
+| 2026-12-27 | What looked slow in long lines of hsd was the start of the program: `^` 1.09 as a whole, 1.01 without the start; `-n` 1.09 and 0.96 | Same command with empty input subtracted |
+| 2026-12-27 | Removing unused functions by hand can change behavior without an error: a method of an `impl` goes, and the trait's default takes its place | Found by a test of the first converted version |
 | 2026-12-26 to 27 | The ten reasons why a plain translation is slower | Reports of the conversion; the numbers are in the section |
 | 2026-12-27 | Repeated UTF-8 checks and depth checks are the main cause of what is left in hjq (18 of 714 cases above 1.10, at most 1.30) **[converted]** | Profiles; the changes are not measured yet |
 | 2026-12-27 | Blood's allocator for small blocks helps one tool of five | Sweeps of hjq and htoml, 6 to 9 inputs for the others |
