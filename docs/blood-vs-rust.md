@@ -333,7 +333,9 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 ## Open questions
 
 - Why startup needs so many functions, and which can be avoided.
-- `printf` in the SQL engine (1.12), `unique` on integers in hjq (1.13), `^` on long lines in hsd (just above 1.10).
+- **Text is checked for UTF-8 again.** Where Blood takes bytes as text without a look, the safe Rust function checks them. In hjq that is about 10 to 20 % of the samples when it reads JSON strings, changes case, or writes numbers. The check can go only where the bytes are proven to be UTF-8, with `unsafe` and the proof beside it. The effect is not measured yet.
+- **A check of how deep a value is nested** calls a function for each value, about 60 % of the samples of `splits` on large text in hjq. A test of the kind of the value in front of the call may be enough. Not measured yet.
+- `printf` in the SQL engine (1.12), `^` on long lines in hsd (just above 1.10).
 - How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
 - Everything about time: no measurement on an idle machine yet.
 - System calls on macOS, and page faults on both systems.
@@ -354,4 +356,5 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-27 | System calls are equal on one thread; Heme's hand-written pool makes fewer with several | `strace -f -c`, table above |
 | 2026-12-27 | Page faults explain "too many steps" on macOS: the function runs 2,322 instructions, the counter says about 14,300 | Single steps in a Linux VM against the counter of macOS |
 | 2026-12-26 to 27 | The ten reasons why a plain translation is slower | Reports of the conversion; the numbers are in the section |
+| 2026-12-27 | Repeated UTF-8 checks and depth checks are the main cause of what is left in hjq (18 of 714 cases above 1.10, at most 1.30) **[converted]** | Profiles; the changes are not measured yet |
 | 2026-12-27 | Blood's allocator for small blocks helps one tool of five | Sweeps of hjq and htoml, 6 to 9 inputs for the others |
