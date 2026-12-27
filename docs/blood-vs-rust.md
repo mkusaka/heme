@@ -119,6 +119,8 @@ The same again in the search for text that is not ASCII: the function that finds
 stayed a call in Rust, once for each character. `hsd` with `語.` on 3 MB of such text: 1.21 times became 1.09 **[converted]**. The input
 showed where to look: without a single match the search was just as slow, and on ASCII text it was faster than Blood.
 
+The compiler can also undo the repair. In hjq a check of how deep a value is nested calls itself for each value. Looking at the kind of the value first avoids most calls, but as plain code it changed nothing: rustc had turned it back into the old recursion. With `#[inline(always)]` on the first look, 9 of 27 cases above 1.10 became 2 **[converted]**. Check in the machine code that a repair is there before calling it useless.
+
 ### 5. Too much is inlined
 
 The opposite happened in the virtual machine of `hawk`. Blood keeps the functions behind the instructions (`vm_op_*`) apart. rustc put most of them into the main loop, which became one huge function that kept working out the same values again.
@@ -376,8 +378,6 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 - **A check that compared nothing reports no differences.** Print how many items were compared.
 
 ## Open questions
-
-- **A check of how deep a value is nested** calls a function for each value, about 60 % of the samples of `splits` on large text in hjq. A test of the kind of the value in front of the call may be enough. Not measured yet.
 - Comments in SQL scripts (1.24): about 80 instructions too many for each.
 - How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
 - Everything about time: no measurement on an idle machine yet.
@@ -412,3 +412,4 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-27 | Half of the functions that a small Rust program looks up at the start serve backtraces. Ten stubs remove them, and two tools start with fewer instructions than Blood | Counts of symbols and instructions, macOS and Linux ARM64; 681 conformance cases and 1,600 random cases of htoml and hwc without a difference **[converted]** |
 | 2026-12-28 | Math functions are a trap without a compiler message. Blood computes `sin`, `exp`, `log` and `pow` itself; the translation called those of the system. The last digit differed, and the sign of `log(-1)` on x86-64. Thousands of random comparisons on macOS had missed it, because none aimed at math; the first run on Linux x86-64 found it. The first port does not have the mistake, since it uses `heme-math` | `hawk`: 40 of 40 runs differ with 17 digits on macOS; `hjq`: 30 of 32 **[converted, repaired]** |
 | 2026-12-28 | Short single functions can be 1.5 to 4.5 times as slow while the whole query is faster than Blood. Measure the functions alone | SQL engine: integer parsing 1.58 to 2.37 alone, 0.82 in a query **[being repaired]** |
+| 2026-12-28 | A repair without effect may not be in the program at all | hjq, check of depth: 27 cases, 9 runs each, geometric mean 0.911 to 0.882 once it was really compiled **[converted]** |
