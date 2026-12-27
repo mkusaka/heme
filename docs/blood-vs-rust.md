@@ -115,6 +115,10 @@ writing it (`(len < n || at > len - n) && (at > len || len - at < n)`) lost the 
 
 `#[inline(always)]` on this one function, and a small struct passed by reference instead of by copy: **217 M**, below Blood **[main]**.
 
+The same again in the search for text that is not ASCII: the function that finds the length of a UTF-8 character is `@inline` in Blood and
+stayed a call in Rust, once for each character. `hsd` with `語.` on 3 MB of such text: 1.21 times became 1.09 **[converted]**. The input
+showed where to look: without a single match the search was just as slow, and on ASCII text it was faster than Blood.
+
 ### 5. Too much is inlined
 
 The opposite happened in the virtual machine of `hawk`. Blood keeps the functions behind the instructions (`vm_op_*`) apart. rustc put most of them into the main loop, which became one huge function that kept working out the same values again.
@@ -391,3 +395,4 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-27 | Words that are not UTF-8 need another form in Rust | `hsed` and `hfd` against Blood, 46 commands, macOS **[converted]** |
 | 2026-12-27 | A long `PATH` decides how long the start of a child takes | One test of `std/sys/process_tests.blood`: 20 of 20 runs pass with `PATH=/usr/bin:/bin`, 14 of 20 with 39 entries, at a load of about 300 |
 | 2026-12-27 | A condition that proves an access does not remove its check; cutting the slice first does | hsd, one byte replaced by five: median of 9 runs, output to `/dev/null`, disassembly **[converted]** |
+| 2026-12-27 | Text that is not ASCII is slow in a regex search because of one call for each character, not because of repeated UTF-8 checks | hsd, ten pairs of input and pattern, median of 5 runs, start-up taken off; disassembly **[converted]** |
