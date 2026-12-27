@@ -332,7 +332,7 @@ pub(crate) fn is_record_name(name: &str) -> bool {
 pub(crate) fn parse_directory_id(answer: &str, attr: &str) -> Option<u32> {
     answer.lines().find_map(|line| {
         let (key, value) = line.split_once(':')?;
-        (key.trim() == attr).then(|| value.trim().parse().ok())?
+        (key.trim_ascii() == attr).then(|| value.trim_ascii().parse().ok())?
     })
 }
 

@@ -34,14 +34,14 @@ fn push_unique(v: &mut Vec<String>, s: &str) {
 
 /// Removes the trailing ` (0x...)` load address.
 fn strip_addr(raw: &str) -> &str {
-    let t = raw.trim();
+    let t = raw.trim_ascii();
     if !t.ends_with(')') {
         return t;
     }
     if t.starts_with("(0x") {
         return "";
     }
-    t.rfind(" (0x").map_or(t, |i| t[..i].trim())
+    t.rfind(" (0x").map_or(t, |i| t[..i].trim_ascii())
 }
 
 /// The kernel's virtual library and the loader itself are not dependencies to scan.
@@ -73,7 +73,7 @@ pub fn parse(text: &str) -> Parsed {
             continue;
         }
         if let Some((l, r)) = t.split_once(" => ") {
-            let (name, path) = (l.trim(), strip_addr(r));
+            let (name, path) = (l.trim_ascii(), strip_addr(r));
             if name.is_empty() || is_virtual(name) {
             } else if path == "not found" || path.starts_with("not found ") || !path.contains('/') {
                 push_unique(&mut o.unresolved, name);
@@ -216,7 +216,7 @@ pub fn parse_readelf(text: &str) -> Vec<String> {
         let name = l
             .split_once('[')
             .and_then(|(_, r)| Some(r.split_once(']')?.0));
-        push_unique(&mut out, name.unwrap_or("").trim());
+        push_unique(&mut out, name.unwrap_or("").trim_ascii());
     }
     out
 }

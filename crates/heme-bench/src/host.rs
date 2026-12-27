@@ -28,23 +28,23 @@ fn uname() -> [String; 3] {
 pub fn cpu_model(cpuinfo: &str) -> Option<String> {
     cpuinfo.lines().map(str::trim).find_map(|l| {
         let known = ["model name", "Model", "Processor"];
-        let v = l.split_once(':')?.1.trim();
+        let v = l.split_once(':')?.1.trim_ascii();
         (known.iter().any(|k| l.starts_with(k)) && !v.is_empty()).then(|| v.into())
     })
 }
 
 /// The bracketed choice of `always [madvise] never`, or the whole text.
 pub fn active_thp(text: &str) -> Option<String> {
-    let t = text.trim();
+    let t = text.trim_ascii();
     let inner = t
         .split_once('[')
-        .and_then(|(_, r)| Some(r.split_once(']')?.0.trim()))
+        .and_then(|(_, r)| Some(r.split_once(']')?.0.trim_ascii()))
         .filter(|s| !s.is_empty());
     (!t.is_empty()).then(|| inner.unwrap_or(t).into())
 }
 
 pub fn smt_active(text: &str) -> Option<bool> {
-    match text.trim() {
+    match text.trim_ascii() {
         "1" => Some(true),
         "0" => Some(false),
         _ => None,
@@ -71,7 +71,7 @@ pub fn detect() -> HostInfo {
         let sys = "/sys/devices/system/cpu";
         h.cpu = cpu_model(&read("/proc/cpuinfo")).unwrap_or_else(|| format!("Linux {arch}"));
         let gov = read(&format!("{sys}/cpu0/cpufreq/scaling_governor"));
-        h.cpu_governor = Some(gov.trim().to_string()).filter(|s| !s.is_empty());
+        h.cpu_governor = Some(gov.trim_ascii().to_string()).filter(|s| !s.is_empty());
         h.smt_active = smt_active(&read(&format!("{sys}/smt/active")));
         h.thp = active_thp(&read("/sys/kernel/mm/transparent_hugepage/enabled"));
     }
@@ -186,7 +186,12 @@ pub fn rss_floor() -> u64 {
 
 pub fn parse_hwm(status: &str) -> Option<u64> {
     let v = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
-    let kib: u64 = v.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    let kib: u64 = v
+        .trim_ascii()
+        .strip_suffix("kB")?
+        .trim_ascii()
+        .parse()
+        .ok()?;
     kib.checked_mul(1024).filter(|b| *b > 0)
 }
 

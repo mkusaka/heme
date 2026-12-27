@@ -368,7 +368,7 @@ pub fn parse_config_bytes(raw: &[u8]) -> Vec<String> {
     };
     while lo < raw.len() {
         let nl = find_byte(raw, lo, raw.len(), b'\n');
-        let line = from_utf8_lossy(&raw[lo..nl]).trim().to_string();
+        let line = from_utf8_lossy(&raw[lo..nl]).trim_ascii().to_string();
         if !line.is_empty() && line.as_bytes()[0] != b'#' {
             out.push(line.to_string());
         }

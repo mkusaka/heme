@@ -3280,6 +3280,18 @@ fn s_tier_wave_1_regressions_new_bug_1_6_cliff_1_a14_p1_3_4_sortmode_none_defaul
     };
 }
 
+/// Blood's `trim` takes away the five spaces of ASCII. Rust's also takes these.
+#[test]
+fn a_config_line_keeps_spaces_that_are_not_ascii() {
+    for space in ["\u{a0}", "\u{3000}", "\u{85}", "\u{2028}", "\u{b}"] {
+        let line = format!("{space}-i{space}");
+        assert_eq!(
+            parse_config_bytes(format!(" \t{line}\u{c} \n").as_bytes()),
+            [line]
+        );
+    }
+}
+
 #[test]
 fn bgrep_config_path_and_ripgrep_config_path_prepend_config_args_unless_no_config_is_passed() {
     // Pure config parser: BOM, comments, indented comments, blank lines, CRLF, and whitespace trimming.

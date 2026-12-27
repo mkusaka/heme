@@ -349,7 +349,7 @@ fn shebang(path: &str, b: &[u8]) -> BinaryMeta {
     let line = b[2..].split(|c| *c == b'\n' || *c == b'\r').next();
     let interp = String::from_utf8_lossy(line.unwrap_or_default());
     let mut libs = vec![];
-    push_unique(&mut libs, interp.trim().into());
+    push_unique(&mut libs, interp.trim_ascii().into());
     BinaryMeta {
         text_bytes: len,
         needed_libs: libs,

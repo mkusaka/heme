@@ -148,7 +148,7 @@ fn argv(raw: &str, shell: Option<&str>) -> Result<Vec<String>, String> {
     }
     match shell {
         None => split(raw),
-        Some(_) if raw.trim().is_empty() => Err("command cannot be empty".into()),
+        Some(_) if raw.trim_ascii().is_empty() => Err("command cannot be empty".into()),
         Some(p) => Ok(vec![p.into(), "-c".into(), raw.into()]),
     }
 }
@@ -195,7 +195,7 @@ fn shell(m: &Matches) -> Result<Option<String>, Stop> {
         return Ok(None);
     }
     let text = m.str("shell").unwrap_or_default();
-    match text.trim() {
+    match text.trim_ascii() {
         "" => bad("--shell cannot be empty (use 'none' or 'sh')"),
         "none" => Ok(None),
         "default" => Ok(Some("sh".into())),
@@ -258,7 +258,7 @@ pub fn parse(words: &[String]) -> Result<Options, Stop> {
             "invalid --tier '{t}': expected strict-1to1, idiomatic-safe, or unchecked"
         ));
     }
-    let blank = |s: &String| s.trim().is_empty() || s.contains('\0');
+    let blank = |s: &String| s.trim_ascii().is_empty() || s.contains('\0');
     let cpu_target = m.str("cpu-target");
     if cpu_target.as_ref().is_some_and(blank) {
         return bad("--cpu-target must be a non-empty string");

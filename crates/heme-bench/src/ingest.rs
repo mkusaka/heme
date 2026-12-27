@@ -185,7 +185,7 @@ pub fn parse(
     let mut seq = 0;
     for (i, line) in text.split('\n').enumerate() {
         let no = i + 1;
-        let line = line.trim();
+        let line = line.trim_ascii();
         if line.is_empty() {
             continue;
         }

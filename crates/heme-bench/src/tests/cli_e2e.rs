@@ -693,6 +693,7 @@ fn parse_cli_accepts_fairness_upgrade_flags_and_rejects_invalid_combinations() {
         &["--tier", "unknown-tier", "/bin/true"],
         &["--cpu-target", "   ", "/bin/true"],
         &["--caveat", "", "/bin/true"],
+        &["--caveat", " \t\u{c}", "/bin/true"],
         &["--bytes", "0", "/bin/true"],
         &["--coded-bytes", "10", "--coded-bytes", "20", "/bin/true"],
         &["--ingest-jsonl", "samples.jsonl", "/bin/true"],
@@ -700,6 +701,8 @@ fn parse_cli_accepts_fairness_upgrade_flags_and_rejects_invalid_combinations() {
     ] {
         assert!(rejected(bad), "{bad:?}");
     }
+    // Blood's `trim` takes away the five spaces of ASCII. Rust's also takes this one.
+    assert!(!rejected(&["--caveat", "\u{3000}", "/bin/true"]));
 }
 
 #[test]
