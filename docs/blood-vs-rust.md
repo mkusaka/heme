@@ -125,7 +125,7 @@ The compiler can also undo the repair. In hjq a check of how deep a value is nes
 
 The opposite happened in the virtual machine of `hawk`. Blood keeps the functions behind the instructions (`vm_op_*`) apart. rustc put most of them into the main loop, which became one huge function that kept working out the same values again.
 
-`#[inline(never)]` on 39 functions: calls 1.22 → 1.03, `while` 1.19 → 0.99, `for` 1.14 → 1.04 **[converted]**. Look at how Blood's binary is divided before guessing.
+`#[inline(never)]` on 33 functions: calls 1.22 → 1.03, `while` 1.19 → 0.99, `for` 1.14 → 1.04 **[converted]**. Look at how Blood's binary is divided before guessing.
 
 A related case: a function with a postcondition (`ensures`) was first translated as a closure plus a check. As a plain block, reading records by blank lines went from 1.13 to 1.02.
 
