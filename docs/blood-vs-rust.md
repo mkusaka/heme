@@ -346,7 +346,21 @@ The changes to loops, inlining, strings, lists and copies are in [the section ab
 
 ### Startup
 
-A Rust program resolves more functions of the system when it starts: 88 against 62 for htoml, 97 to 99 against 59 for hjq, at about 60,000 instructions each. That explains nearly all of the gap of 1.4 to 1.9 million instructions. They come from the standard library: threads, unwinding, backtraces. `panic = "abort"` removes only a few. It is invisible in long runs and about 10 % of the shortest ones. **Open.**
+A Rust program asks the system for more functions when it starts: 88 against 62 for htoml, 97 to 99 against 59 for hjq. On macOS each costs about 55,000 instructions, measured with programs in C. That explains nearly all of the gap of 1.4 to 1.9 million instructions. It is invisible in long runs and about 10 % of the shortest ones.
+
+`panic = "abort"` does not help much: the standard library still brings the code that makes a backtrace. In an empty program it needs 24 of the 54 functions. Defining the ten `_Unwind_*` functions in the program itself, as functions that do nothing or stop, removes them:
+
+| `--version`, macOS ARM64, smallest of 15 runs | Before | After | Blood |
+|---|---|---|---|
+| htoml | 17.33 M | 15.62 M | 15.81 M |
+| hwc | 16.54 M | 14.78 M | 16.49 M |
+
+- The price is the backtrace of Rust, which these programs never print. Exit codes and messages are the same in 14 ways to stop, among them a panic in a thread, an abort, a stack overflow and signals.
+- It works only with `panic = "abort"`, and not in a program that contains C++ code with exceptions.
+- On Linux ARM64 the gap is smaller: `hbat --version` runs 239,098 instructions outside the kernel, Blood 228,444. The stubs save about 36,000 in an empty program, and `libgcc_s` is not loaded any more. No tool was measured with them there.
+- Of no use: other linker flags, an older deployment target, another panic hook.
+
+**[converted, goes into the next version]**
 
 ### Build settings
 
@@ -363,7 +377,6 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 
 ## Open questions
 
-- Why startup needs so many functions, and which can be avoided.
 - **A check of how deep a value is nested** calls a function for each value, about 60 % of the samples of `splits` on large text in hjq. A test of the kind of the value in front of the call may be enough. Not measured yet.
 - Comments in SQL scripts (1.24): about 80 instructions too many for each.
 - How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
@@ -396,3 +409,4 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-27 | A long `PATH` decides how long the start of a child takes | One test of `std/sys/process_tests.blood`: 20 of 20 runs pass with `PATH=/usr/bin:/bin`, 14 of 20 with 39 entries, at a load of about 300 |
 | 2026-12-27 | A condition that proves an access does not remove its check; cutting the slice first does | hsd, one byte replaced by five: median of 9 runs, output to `/dev/null`, disassembly **[converted]** |
 | 2026-12-27 | Text that is not ASCII is slow in a regex search because of one call for each character, not because of repeated UTF-8 checks | hsd, ten pairs of input and pattern, median of 5 runs, start-up taken off; disassembly **[converted]** |
+| 2026-12-27 | Half of the functions that a small Rust program looks up at the start serve backtraces. Ten stubs remove them, and two tools start with fewer instructions than Blood | Counts of symbols and instructions, macOS and Linux ARM64; 681 conformance cases and 1,600 random cases of htoml and hwc without a difference **[converted]** |
