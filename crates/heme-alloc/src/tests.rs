@@ -246,7 +246,8 @@ fn a_block_that_is_too_large_is_refused_and_the_old_one_stays() {
     p.set(3 * MIB - 1, 9);
     let size = isize::MAX as usize - 4096;
     // SAFETY: the block is `Heap`'s and the size fits a layout.
-    assert!(unsafe { Heap.realloc(p.at, p.layout, size) }.is_null());
+    // Without `black_box` the optimizer leaves the call out in a release build and takes it for a good one.
+    assert!(std::hint::black_box(unsafe { Heap.realloc(p.at, p.layout, size) }).is_null());
     assert_eq!(p.get(3 * MIB - 1), 9);
     p.free();
 }

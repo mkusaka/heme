@@ -14,12 +14,18 @@
 //!   heap, where they grow in place and are used again.
 //!
 //! Everything else goes to the system unchanged.
+//!
+//! [`SmallHeap`] also keeps freed blocks of up to 4104 bytes for the next use, as Blood does. It is for programs that
+//! were measured to gain from it.
 use std::alloc::{GlobalAlloc, Layout, System};
 
 #[cfg(all(target_os = "linux", target_env = "gnu", not(miri)))]
 mod glibc;
+mod small;
 #[cfg(test)]
 mod tests;
+
+pub use small::SmallHeap;
 
 /// The allocator. See the crate for its rules.
 #[derive(Clone, Copy, Debug, Default)]

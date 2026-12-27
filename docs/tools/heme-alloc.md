@@ -1,6 +1,9 @@
 # heme-alloc
 
-The system's memory allocator as a library, with the rules that Blood's runtime (`std/rt/buf.blood`) has for large blocks.
+Two memory allocators as a library:
+
+- `Heap` is the system's allocator with the rules that Blood's runtime (`std/rt/buf.blood`) has for large blocks.
+- `SmallHeap` adds Blood's allocator for small blocks (`std/rt/slab.blood` and the lists of free blocks in `buf.blood`). It is for programs in which `malloc` and `free` take much of the time.
 
 ## Usage
 
@@ -12,8 +15,10 @@ One line in the program, not in a library:
 
 ```rust
 #[global_allocator]
-static HEAP: heme_alloc::Heap = heme_alloc::Heap;
+static HEAP: heme_alloc::Heap = heme_alloc::Heap; // or SmallHeap
 ```
+
+## `Heap`
 
 | System | Rule | Why |
 |---|---|---|
@@ -21,14 +26,48 @@ static HEAP: heme_alloc::Heap = heme_alloc::Heap;
 | Linux with glibc | The first block of 128 KiB or more calls `mallopt`: blocks of up to 32 MiB stay on the heap (`M_MMAP_THRESHOLD`), and up to 64 MiB of free heap is kept (`M_TRIM_THRESHOLD`) | A growing vector stays in place and its pages are used again, without new page faults |
 | Others, musl included | None | |
 
-Everything else goes to the system unchanged.
+Everything else goes to the system unchanged. `SmallHeap` has the same rules for its large blocks.
 
 - **It is worth it for programs that build several large vectors.** While a block is copied, both exist, so a program that builds a single vector has a higher peak: a vector that doubles needs one and a half times its new size for a moment.
 - `mallopt` is not called if another thread runs, if glibc cannot tell (before 2.32), or if the user set `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_` or `GLIBC_TUNABLES`. A program that starts its threads first is therefore not tuned.
   The programs that use the crate are: `htoml` has no other threads, `hsqlite` starts one only for very deep expressions, and `hgrep` makes a block of 128 KiB before its first worker in every mode that was looked at (search, count, sorted, a list of patterns, `--files`).
 - Musl is left out when the crate is compiled, so nothing there refers to `mallopt`.
 
-## Effect
+## `SmallHeap`
+
+| Blocks | Where they come from |
+|---|---|
+| Up to 16, 32, and 64 bytes | Slabs of 16 KiB, which come in chunks of 1 MiB from `mmap`. A slab belongs to the thread that carves it |
+| 65 to 4,104 bytes, in 13 classes | The system, with the size of the class |
+| Larger ones, and those with an alignment of more than 16 | `Heap` |
+
+A thread keeps the blocks that it frees in one list for each class, at most 202 KiB in all, and next to it up to 4,096 blocks of 16 bytes with a few lists that are set aside. A list that is full gives half of its blocks back. A block that another thread carved is never kept: it is counted in its slab, and the slab is used again or given back once all of its blocks are free. When a thread ends, it gives back all that it keeps.
+
+It exists for 64-bit Unix. On other systems it is `Heap`.
+
+The feature `scrub` is Blood's `BLOOD_RT_SCRUB`. It fills free blocks with a pattern and stops the program when a block is freed twice or was written to after its `free`.
+
+### Which programs use it
+
+Only those for which a measurement shows a gain. Multiples of Blood on macOS 27 (ARM64), geometric means over all cases of the sweep of each program:
+
+| Program | Cases | Instructions, `Heap` | Instructions, `SmallHeap` | Peak memory, `Heap` | Peak memory, `SmallHeap` | Uses |
+|---|---|---|---|---|---|---|
+| `hjq` | 714 | 1.043 | 0.946 | 0.859 | 0.877 | `SmallHeap` |
+| `hsqlite` | 127 | 0.86 | 0.83 | 0.77 | 0.86 | `SmallHeap` |
+| `htoml` | 410 | 0.905 | 0.910 | 0.934 | 0.982 | `Heap` |
+
+No program of this repository uses `SmallHeap` yet. `hsqlite` gets it together with the next changes of its engine, and `hjq` when its translated version replaces the present one.
+
+In `hsqlite`, `json_object` with `json_extract` went from 1.13 to 0.84 and `printf` from 1.12 to 0.83. The largest increase of memory is 12 MiB, from 131 to 143.
+
+With `Heap`, 261 of the 714 cases of `hjq` need more than 1.10 times the instructions of Blood. With `SmallHeap` 20 do. The figures of `hjq` for `SmallHeap` are of a build that uses `PushGrown` (see below), those for `Heap` of one without it.
+
+`hsed`, `hawk`, and `hsort` were compared on 6 to 9 inputs each. The instructions are about the same and the peak memory is slightly higher, so they stay on `Heap`. They allocate a few large blocks or use the same ones again.
+
+`SmallHeap` can take more memory than `Heap` where a `Vec` grows: the size of a block is rounded up to its class, and a `Vec` that doubles does not know about the rest of it. Blood asks for the capacity of the whole class. Converted programs do the same with `PushGrown` of `heme-rt`.
+
+## Effect of the rules for large blocks
 
 The SQL engine on macOS 27 (ARM64), one statement repeated 64 times, peak memory footprint:
 
@@ -51,11 +90,17 @@ The effect on Linux has not been measured.
 | `buf.blood`: copying arm of `buf_resize_aligned` | `lib.rs`: `copy` | same | A failure is reported to the caller, as Rust requires. Blood stops the program |
 | `buf.blood`: `tune_glibc_mmap` | `glibc.rs` | same | Blood also starts it once 128 KiB were allocated in all. That would need a counter in every allocation, and smaller blocks are never mapped |
 | `buf.blood`: `linux_sym_multi_threaded`, `env_has_malloc_override`, `rt_env_secure` | `glibc.rs` | same | |
-| `slab.blood`: slabs for blocks of 32 and 64 bytes | none | missing | See below |
-| `buf.blood`: lists of free blocks of up to 4 KiB for every thread | none | missing | See below |
-| Over-aligned blocks, `BLOOD_RT_*` switches | none | not needed | `std::alloc::System` handles the alignment. The switches find errors that Rust rules out |
+| `slab.blood` | `small/slab.rs` | same | Function by function. The comment of each function names the one in Blood. `slab_trim_pool` and `SLAB_KEEP_WORKER` are missing: Rust programs have no pool of the runtime, and every thread has the limit of an ordinary one |
+| `buf.blood`: `class_of`, `alloc_size`, `cache_*`, `block_new`, `block_release`, `buf_free_bytes`, `buf_flush` | `small/cache.rs` | same | Without the 8 guard bytes behind every buffer |
+| `buf.blood`: `box_alloc_16`, `box_free_16`, `box_*_16` | `small/cache.rs` | same | `box_free_16_batch` and `box_drop_bin_tree_16` are missing: they serve `drop` in generated code, and `GlobalAlloc` frees one block at a time |
+| `buf.blood`: `buf_resize_aligned`, `buf_resize_take_warm`, `buf_resize_realloc` | `small/cache.rs`: `resize` | same | |
+| `buf.blood`: `rt_latch_slow_free` | `small/cache.rs`: `share` | same | As in Blood, a free asks for the owner of a slab only after a second thread has kept a block |
+| `buf.blood`: `BLOOD_RT_SCRUB` | feature `scrub` | same checks | Chosen when the program is built, so that the test of the switch costs nothing |
+| `buf.blood`: `buf_cap`, `buf_class_span` | `heme-rt`: `PushGrown` | elsewhere | The capacity is up to the `Vec`, not to its allocator |
+| Over-aligned blocks | none | not needed | `std::alloc::System` handles the alignment |
+| `BLOOD_RT_NOCACHE`, `BLOOD_RT_GUARD`, profiler | none | missing | `Heap` is the allocator without the lists. Tools for native programs do the rest |
 
-The small blocks are left to the system because another allocator for them gained little. The same sources of `hmd` and `htoml` with the system's allocator and with `mimalloc` 0.1.52, medians of 21 runs on a busy ARM64 Mac:
+Most programs leave the small blocks to the system because another allocator for them gained little. The same sources of `hmd` and `htoml` with the system's allocator and with `mimalloc` 0.1.52, medians of 21 runs on a busy ARM64 Mac:
 
 | Input | System | mimalloc |
 |---|---|---|
@@ -67,7 +112,25 @@ The small blocks are left to the system because another allocator for them gaine
 
 ## Test map
 
-Only the tests about large blocks apply. The rest of these files is about the parts that are missing.
+### `slab_tests.blood`, `slab_torture_tests.blood`
+
+29 of the 36 tests of the slabs and all 5 torture tests are ported under their names, in `src/small/slab_upstream_tests.rs`, `src/small/cache_upstream_tests.rs`, and `src/small/torture_tests.rs`. The others are:
+
+| Blood test | Why it is not ported |
+|---|---|
+| slab_retire caps pool workers at SLAB_KEEP_WORKER and slab_trim_pool abandons SLAB_FULL and excess kept slabs | There is no pool of the runtime |
+| the runtime root keeps each subsystem on its own 64-byte line, ... | The layout of the memory of Blood's runtime. The variables are ordinary `static`s here |
+| RtRoot slots are aligned, in bounds, and pairwise disjoint | the same |
+| RtTls is 512 bytes aligned 16 with distinct 8-byte-aligned slots and reserved tail | the same, for `thread_local!` |
+| TLS_FLAG_EXT_512 is a single high bit disjoint from CACHE_ALLOC_FAST_MASK and low-32 flags | the same |
+| RtTls TLS_FLAG_EXT_512 survives resets and spawn with zeroed tail | the same |
+| box_free_16_batch frees over 64 blocks plus null sentinels and preserves depth | The function is missing, see above |
+
+The parts of ported tests that are about pool workers are left out as well. The torture tests run in the test's own process and not in a child.
+
+### `buf_tests.blood`, `buf_realloc_tests.blood`
+
+The tests about blocks are in `src/small/slab_block_tests.rs` and `src/small/cache_upstream_tests.rs`, under their names. The tests about `Vec`, `str`, `Bytes`, and `Box`, about `BLOOD_THREADS`, and about the profiler have no counterpart here. Those about large blocks are:
 
 | Blood test | Rust |
 |---|---|
@@ -94,3 +157,5 @@ cargo +nightly miri test -p heme-alloc --lib --target x86_64-unknown-linux-gnu
 ```
 
 It cannot run `src/glibc.rs`, which only calls C functions.
+
+It checks `SmallHeap` in the same way, one test after the other because each takes minutes, with and without `--features scrub`. Under Miri the threads and rounds of the torture tests are fewer, and the tests that start the program again are left out.

@@ -1,11 +1,15 @@
 [package]
 name = "heme-alloc"
-description = "The system allocator with the rules of Blood's runtime for large blocks"
+description = "The system allocator with the rules of Blood's runtime for large blocks, and Blood's allocator for small ones"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+
+[features]
+# Finds blocks that are freed twice or changed after they were freed.
+scrub = []
 
 # Run by the tests only.
 [[bin]]
@@ -13,10 +17,7 @@ name = "heme-alloc-probe"
 test = false
 doc = false
 
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-libc = "0.2"
-
-[dev-dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [lints]
