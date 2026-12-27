@@ -49,6 +49,7 @@ values by path, and edits and formats documents without losing comments.
 | `toml/parse/*.blood`: `value/fast`, `core/flat`, `core/document` | `parse/fast.rs`, `flat.rs`, `document.rs` | same | |
 | `toml/parse/*.blood`: tree | `parse/tree.rs` | same | |
 | `toml/json.blood` | `json.rs` | same, except below | |
+| `toml/json.blood`: digits of floats | `json.rs`, the `zmij` crate | replaced | Of two shortest numbers that are equally near both take the even one; `{:?}` of Rust takes the other. 45,000 numbers, 857 of them such ties, give the same text |
 | `toml/json.blood`: `JsonCursor` | one buffer | replaced | The output is written when it is complete |
 | `toml/cst.blood` | `cst.rs` | same | |
 | `toml/fmt.blood` | `fmt.rs`, `fmt/stream.rs` | same | |

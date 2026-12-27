@@ -573,6 +573,7 @@ dependencies = [
  "libc",
  "memchr",
  "tempfile",
+ "zmij",
 ]
 
 [[package]]
