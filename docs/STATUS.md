@@ -29,6 +29,7 @@ A finished implementation alone does not make Parity or Conformance `x`.
 Every `~` and `-` is explained here:
 
 - Benchmark: every workload is compared with Blood, but so far only on a busy machine. No numbers are publishable yet.
+- 275 upstream tests of the standard library are missing for code that `heme-rt` holds; see [its test map](tools/heme-rt.md#test-map).
 - Release: the workflows exist but have never run, and nothing has been published.
 
 How the code came from Blood:

@@ -48,6 +48,10 @@ Blood's `std` has tests for all of it. In range are the 676 that test what `heme
 translated and pass, each with the eight seeds that Blood's runner uses. 86 are left out; the table gives the reason for each. Tests of other parts of `std` come
 with the first tool that uses the part. With the tests of what is written by hand there are 673 tests.
 
+**Not covered yet:** 275 more tests of Blood belong to parts of which this crate holds code, but not the tests: the simulated file system (71), signals (47), the file
+system in memory (44), polling (43), temporary directories (22), pipes of child processes (19), and others (29). They were translated for an
+earlier version and come back with the next one.
+
 A test that has a limit in time can fail on a busy machine. Before this version was finished,
 `process_run_with_timeout_ns_wakes_promptly_on_fast_exit_zero_timeout_and_expiry` (a wait must end within 50 ms) failed once with a load of about 280 and
 passed 40 of 40 times alone.
