@@ -391,7 +391,7 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 ## Open questions
 - How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
 - Time on an idle machine with many cores. On shared machines with 3 or 4 cores, see the log of 2026-12-28.
-- Why Heme built for x86-64-v3 is behind Blood on x86-64 in `hwc`, `hhash` and `hfzf`, while the same source is ahead on ARM64.
+- Why the first port built for x86-64-v3 is far behind Blood in `hwc` and `hhash` on an EPYC 7763, but not on an EPYC 9V45, and whether the translated tools are, too.
 - System calls on macOS, and page faults on both systems.
 
 ## Adding to this file
@@ -433,3 +433,4 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-28 | Keep a sort of Rust's library only if every comparison passed to it is a total order. Rust's may stop the program where one contradicts itself, Blood's does not. They need 0.09 to 0.40 times the instructions of Blood's, but plain integers are mostly faster with Blood's radix sort | SQL engine: all comparisons read, the laws checked on every three of over 100 values, 340 sorts and indexes over NaN and other hard values equal to Blood **[main]** |
 | 2026-12-28 | Two programs that measure in one directory give wild numbers and false differences | 18 of 261 cases of hsqlite "differed", Blood's own counts changed up to 100 times; none in a directory of its own |
 | 2026-12-28 | Instructions counted on ARM64 say nothing about x86-64. On ARM64 no workload took over 1.10 times Blood's time on Linux, on x86-64 21 of 93 did although both programs were built for x86-64-v3. The default Rust build, without AVX2, is up to 7.3 times as slow as Blood (`hwc`, words of mixed text). Measure on every architecture | All 93 workloads, best of 30 runs in 3 rounds with the order reversed in one, on shared CI machines. Median of the tools for wall time: Linux ARM64 0.93, macOS 0.92, x86-64-v3 0.95, x86-64 by default 0.97 **[main]** |
+| 2026-12-28 | Write down the processor with every time. CI gives a different one from run to run, and the same two programs compare differently on each | The first port against Blood, both for x86-64-v3: `hwc` and `hhash` up to 2.30 on an EPYC 7763 (Zen 3), 0.93 to 1.08 on an EPYC 9V45 (Zen 5). The cause is not known. The numbers for x86-64-v3 in the row above are from the EPYC 7763; the processor of the default build was not recorded, so the two builds must not be compared with each other **[main]** |
