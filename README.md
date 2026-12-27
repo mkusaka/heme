@@ -7,6 +7,7 @@ Heme ports 20 command-line tools written in [Blood](https://github.com/anomalyco
 - Progress: [docs/STATUS.md](docs/STATUS.md)
 - Compatibility checks: [conformance/](conformance/README.md)
 - Performance measurements: [benchmarks/](benchmarks/README.md)
+- What the port taught us about both languages: [docs/blood-vs-rust.md](docs/blood-vs-rust.md)
 
 ## Install
 

@@ -33,4 +33,5 @@ See `conformance/README.md` for adding cases and `benchmarks/README.md` for meas
 ## Records
 
 Keep each tool's analysis, limitations, differences, and verification results in `docs/tools/<binary>.md`, and progress in `docs/STATUS.md`.
+Add what a port shows about Blood and Rust in general (speed, memory, system calls, expressiveness) to `docs/blood-vs-rust.md`, with the evidence.
 A finished implementation alone does not make a port complete. Do not state performance that has not been measured.

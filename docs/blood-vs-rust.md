@@ -1,0 +1,357 @@
+# Blood and Rust, as seen from this port
+
+What porting 20 programs from [Blood](https://github.com/anomalyco/blood) v0.0.23 to Rust has shown about the two languages: what each can express, how each uses memory and the system, which one tends to be faster at what, and what the Rust side needed to catch up.
+
+This is a log. It grows with the port; see [Adding to this file](#adding-to-this-file).
+
+- Ratios are Heme divided by Blood, so below 1 is better for Heme. "Instructions" and "memory" are retired instructions and peak resident memory of the whole process, on macOS ARM64 unless a line says otherwise.
+- The machine was busy during nearly all measurements. Instructions and memory are fairly stable then, times are not. Nothing here is a published benchmark.
+- **[main]** marks what the code in this repository does. **[converted]** marks results of the versions that are translated from Blood's source by a program and are not all in this repository yet.
+- *Likely* marks an explanation that fits the numbers but was not proven by an experiment.
+
+## In short
+
+1. **The languages are close.** Both compile ahead of time through LLVM, check ownership at compile time, have no garbage collector, and check bounds. With the same algorithm, most programs land within 10 % of each other in instructions.
+2. **A line-by-line translation soon gives the right output, but not the same speed.** The same source gave up to 7.7 times the instructions, for [ten reasons](#why-a-plain-translation-is-not-as-fast): what each compiler proves and inlines, what `push` and `str` mean, copies that the converter adds, and parts that had not been translated.
+3. **Almost all of it can be removed, with little `unsafe`.** What remains is small and specific: bounds checks in a few loops, and the fixed cost of starting a program that uses Rust's standard library.
+4. **System calls are the same**, once the same steps are ported. See the counts [below](#system-calls).
+
+## Why a plain translation is not as fast
+
+This is the question that took most of the work. The converter writes Rust that does the same steps in the same order as the Blood source, and the output of the programs was right almost at once. The speed was not: the first converted `hsd` needed up to **7.7 times** the instructions of Blood, and 55 of its 128 measured cases were more than 10 % above it. The same source text gives different machine code, for the reasons below.
+
+| Reason | Largest effect seen | Whose fault |
+|---|---|---|
+| [1. A loop is not recognized as a block copy](#1-a-loop-is-not-recognized-as-a-block-copy) | 7.7 times | Compiler |
+| [2. Each vector load keeps its own bounds check](#2-each-vector-load-keeps-its-own-bounds-check) | 57 instructions a round instead of 39 | Compiler |
+| [3. The limit that Blood proves is lost](#3-the-limit-that-blood-proves-is-lost) | 1.13 times | Compiler |
+| [4. A hint is not an order: inlining](#4-a-hint-is-not-an-order-inlining) | 2.2 million calls in one search | Compiler |
+| [5. Too much is inlined](#5-too-much-is-inlined) | 1.22 times | Compiler |
+| [6. A value is built only to be taken apart](#6-a-value-is-built-only-to-be-taken-apart) | 1.66 times | Compiler and our wording |
+| [7. The obvious library function is another function](#7-the-obvious-library-function-is-another-function) | 3.2 times | Library |
+| [8. Memory is asked for more often, and in other sizes](#8-memory-is-asked-for-more-often-and-in-other-sizes) | 1.46 times; 1.9 times the memory | Library |
+| [9. The converter copies where Blood hands on](#9-the-converter-copies-where-blood-hands-on) | 1.6 times | Converter |
+| [10. A part was not translated at all](#10-a-part-was-not-translated-at-all) | 5.3 times | Us |
+
+### 1. A loop is not recognized as a block copy
+
+`std.slice.copy_from` in Blood is a plain loop, four items a round. Blood's compiler turns it into one bulk copy. The translation, word for word:
+
+```rust
+while i <= end4 {
+    dst[i as usize] = src[i as usize];
+    dst[i.wrapping_add(1) as usize] = src[i.wrapping_add(1) as usize];
+    // ... two more
+    i = i.wrapping_add(4);
+}
+```
+
+Rust does the same **when the function stands alone**. Inside a caller that passes parts of slices, the bounds checks stay, and the loop copies single bytes. We saw it only in the disassembly of the real `hsd`; the test function was fast.
+
+```rust
+let n = dst.len().min(src.len());
+dst[..n].copy_from_slice(&src[..n]);
+```
+
+Effect on `hsd`: cases above 1.10 from 55 to 13, the largest from 7.72 to 1.24 (another version of the runtime came with it). `copy_within` had the same shape: 12.8 instructions for each byte became 0.19. **[converted]**
+
+### 2. Each vector load keeps its own bounds check
+
+A search loads four vectors of 32 bytes in each round. Blood's compiler proves that all of them lie inside the slice. Rust checks each one, although the arithmetic of the round is identical: 57 instructions against 39, or 1.29 times for a short search in `hawk`.
+
+```rust
+// before: a check for each load
+let a = U8x32::load(d, at);
+let b = U8x32::load(d, at + 32);
+// after: one check for the round
+let w: &[_; 128] = rt::window(d, at);
+let a = U8x32::load(w, 0);
+let b = U8x32::load(w, 32);
+```
+
+- The converter does this by a rule (`window.py`), and only where nothing between the loads writes or can stop. So the program still stops at the same point, with the same work done.
+- We did not remove checks with `unsafe`.
+- The check itself was made cheaper, too: `&d[at..at + n]` also has to test that `at + n` does not wrap. `len < n || at > len - n` is one comparison for each round, because `len - n` does not change **[main]**.
+- Effect on `hsd`: cases above 1.10 from 11 to 6; look-ahead patterns from 1.11–1.22 to 1.08–1.09 **[converted]**.
+
+### 3. The limit that Blood proves is lost
+
+The scorer of `hfzf` works on two rows that swap roles. Blood compares the limit `wlim` with the lengths once and drops the checks in the loop. In the translation the row is chosen again for every column, and Rust cannot connect that choice with the comparison.
+
+```rust
+// before, for every column
+let pk = if use_ab { ra_s[k as usize] } else { rb_s[k as usize] };
+// after: once for the row, cut to the limit
+let (prev, cur) = if use_ab {
+    (&ra_s[..wlim as usize], &mut rb_s[..wlim as usize])
+} else {
+    (&rb_s[..wlim as usize], &mut ra_s[..wlim as usize])
+};
+```
+
+1.13 times became 1.06 **[converted]**. The pattern to remember: **a comparison helps rustc only when it is part of the slice.** Cut the slice, then index.
+
+### 4. A hint is not an order: inlining
+
+`hgrep -U` needed 305 M instructions, Blood 237 M. The vector loops of both were nearly the same machine code. The function that checks a candidate was marked `@inline` in Blood, where it is inlined, and `#[inline]` in Rust, where it was not. Every candidate cost a call and a dozen saved registers, 2.2 million times.
+
+`#[inline(always)]` on this one function, and a small struct passed by reference instead of by copy: **217 M**, below Blood **[main]**.
+
+### 5. Too much is inlined
+
+The opposite happened in the virtual machine of `hawk`. Blood keeps the functions behind the instructions (`vm_op_*`) apart. rustc put most of them into the main loop, which became one huge function that kept working out the same values again.
+
+`#[inline(never)]` on 39 functions: calls 1.22 → 1.03, `while` 1.19 → 0.99, `for` 1.14 → 1.04 **[converted]**. Look at how Blood's binary is divided before guessing.
+
+A related case: a function with a postcondition (`ensures`) was first translated as a closure plus a check. As a plain block, reading records by blank lines went from 1.13 to 1.02.
+
+### 6. A value is built only to be taken apart
+
+Sorting reversed numbers took 1.66 times the instructions. We first blamed bounds checks and "fixed" them, with no effect. The disassembly showed that the result of a comparison was turned into an `Ordering` and then tested again.
+
+```rust
+// before
+for i in 1..xs.len() as u64 {
+    let o = cmp(&xs[i.wrapping_sub(1) as usize], &xs[i as usize]);
+    if matches!(o, Ordering::Greater) { /* ... */ }
+// after
+for [a, b] in xs.array_windows() {
+    let o = cmp(a, b);
+    if o.is_gt() { /* ... */ }
+```
+
+Together with `xs.reverse()` for a loop that swaps from both ends: reversed 1.66 → 0.98, sorted 1.31 → 1.09 **[converted]**. The same kind of leftover costs `\w+` in the regex engine two instructions for each byte (15 against 13).
+
+### 7. The obvious library function is another function
+
+A converter wants to write idiomatic Rust. Each of these has the same result and another cost:
+
+| Blood | First translation | Cost | Now |
+|---|---|---|---|
+| Text with `$name` in it | `format!` | 3.2 times the instructions | The length is worked out first, one allocation: 1.2 times |
+| `std.bytes.eq` | `==`, which calls `memcmp` | `hdiff` on equal files: 1.14 to 1.24 | Blood's function, translated |
+| A short append after the room was checked | `Vec::extend_from_slice`: checks again and calls `memcpy` | `hdiff -Z`: 1.10 to 1.13 | One check; up to 32 bytes are two overlapping loads and stores |
+| `find_byte` over 256 bytes a round | Our stand-in, which looked at single bytes | Printing long text in SQL: 1.38 | Blood's search, or `memchr` |
+| Lane selection | Code that rustc did not turn into vector instructions | `upper()` on long text in SQL: 2.64 | NEON and SSE2 instructions: 0.97 |
+
+### 8. Memory is asked for more often, and in other sizes
+
+Nothing in the source shows this, because it is what `push` and `str` mean in each language. See [Memory](#memory) for the rules.
+
+| Difference | Effect | Fix |
+|---|---|---|
+| `Vec` doubles from what it has; Blood goes to the next power of two and fills its size class | `htoml`: 29 of 410 cases above 1.20 in memory | `push` with Blood's growth: 0 cases |
+| `reserve(1)` gives a new list room for 4 items; Blood gives 1 | SQL rows, one list each: the main part of the difference in memory | `reserve_exact` |
+| A block that grows is copied whole, with the part that was never used | `htoml` on lock files: 1.92 times the memory | Copy only the items |
+| Small blocks go to `malloc` and `free` each time | `hjq`: worst cases 1.38 to 1.46 | Blood's allocator for small blocks: 0.98 to 1.19 |
+| Every short string is a block | `hsed`: 47 of 476 cases above 1.10 | Text of up to 23 bytes inside the value: 40 cases |
+| Zeroed lists are written at once | `hsort -nu`: 1.27 times the memory | Ask for zeroed pages; no case is above 1.14 since |
+
+### 9. The converter copies where Blood hands on
+
+Both languages move values. The converter has to decide whether a value is still needed, and when it is not sure, it writes `.clone()`. If it is wrong in that direction, everything works and is slow.
+
+- `hbat --hyperlink`: a fixed text was cloned for every byte of output. 1.6 → 0.97.
+- `hjq`, `add` over strings: the text so far was copied for each item, because a later variable had the same name.
+- `hdu`: the whole tree was copied when the interactive screen opened and closed.
+
+No test and no type check can see this. We wrote a program that lists every copy in the Rust that has no `.clone()` in the Blood source.
+
+### 10. A part was not translated at all
+
+The largest gaps that remained were in places we had called "the same".
+
+| What we had | Effect | After translating it |
+|---|---|---|
+| `ruzstd` and `flate2` for `hgrep -z` | zstd 3.11, gzip 1.69 on 240 MB | 1.06 and 1.08 **[converted]** |
+| `rayon` in `hsort` | 77 ms on a busy machine, Blood 44 ms | 46 ms with a pool like Blood's **[main]** |
+| New threads for every batch in `hgrep` | 15.7 billion instructions, Blood 12.7 | 12.5 with threads that stay |
+| Rows of `hdiff -y` written one at a time | 1.4 times the CPU time | Whole blocks of 256 KiB, as Blood |
+| Our own code to read an environment variable | Starting children: 5.31 | 1.09 **[converted]** |
+| `HashMap` for heading ids in `hmd` | 22 MiB, Blood 16 MiB | 15 MiB with the layout of `std.Map` **[main]** |
+
+"It has the same output" and "it is the same algorithm" are different claims. Tests check only the first.
+
+### How we found the causes
+
+1. **Run every option, not the famous ones.** The first measurements covered a few typical commands and looked fine. Sweeps of 100 to 700 commands for each tool found the rest.
+2. **Compare instructions, and repeat** what looks slow 9 to 25 times, alternating with Blood.
+3. **Find the function** with a profile of a build that has symbols.
+4. **Read both disassemblies side by side.** Several of our first explanations were wrong (sorting, `hgrep -U`, the start of `hsort`).
+5. **Change one thing and measure the real program.** The slow copy loop was fast in a test of its own.
+6. **Turn the fix into a rule of the converter** where possible. The same loop is in many tools.
+
+### What is left when all of this is done
+
+On average the converted tools need fewer instructions than Blood: `hsort` 0.96 and `hcsv` 0.94 (medians), `hmd` 0.89 (median), `hsed` 0.92, `hjq` 0.94, `htoml` 0.91, `hsqlite` 0.87 (means). What stays above 1.10 is mostly the [start of the program](#startup) in runs of a few milliseconds, and single loops of the kinds 2, 3 and 6.
+
+## Expressiveness
+
+### What Blood says directly and Rust needs more for
+
+| Blood | In Rust | What it meant for the port |
+|---|---|---|
+| **No lifetimes to write.** The checker works out what a result may point into, for each function | Lifetimes in signatures and types | Mechanical translation has to invent them, or copy, or hold a borrow with a small `unsafe` |
+| **A `mut` call conflicts only with the fields it can change.** A view of `g.name` survives `advance(mut g)` if that changes only `g.score` | `&mut g` borrows all of `g` | Split borrows, pass fields one by one, look a place up again, or share with `Arc`. The SQL engine keeps its catalog in an `Arc` because Blood lends it while the session is edited |
+| **A place may be empty for a while:** move `p.a` out, put a value back | `mem::take`, `mem::replace`, `Option` | Small, but frequent |
+| **Services:** a function names what it needs (`needs { std.sys.Fs }`), and a test replaces it with `provide` | Traits as parameters, or a layer that is looked up at run time | The largest structural difference. The converted runtime keeps the set of functions in scope for each thread and restores it on drop |
+| **Failures in the signature** (`fails { A, B }`), joined automatically by `?` | An `enum` for each combination, or a boxed error | The converter writes `OneOf2` to `OneOf7`, with the errors sorted by name |
+| **`defer` and `errdefer`** | Guards with `Drop`, or a labelled block | A closure is not enough: `return`, `break` and `?` must be able to leave it |
+| **Overflow stops the program in release builds too** | Off in release by default | `overflow-checks = true` for every converted package. Without it a program that stops in Blood would go on with a wrong number |
+| **Contracts:** `requires`, `ensures`, `where` on a type. Blood's compiler also uses them to remove checks | `assert!`, which the optimizer may use | See [reason 3](#3-the-limit-that-blood-proves-is-lost) |
+| **Limits in tests:** `@budget(max_heap_allocs, max_steps)` | A counting allocator; no counter of steps | Steps are measured as instructions. That needs care: the count of macOS includes the kernel's work for a page fault, about 6,000 instructions each |
+| **Property tests and a deterministic scheduler are built in** | Crates, or code of our own | Ported, with the same seeds and the same inputs |
+
+### What Rust says directly and Blood does not (v0.0.23)
+
+| Rust | Blood |
+|---|---|
+| Closures with captures can be stored and returned | They can only be passed straight to a call |
+| Trait objects (`dyn`) | Refused; use an `enum`, a generic, or a service |
+| Operators can be defined for own types | Only `==`, `!=` and the order comparisons, by traits |
+| Reference counting for ordinary values (`Rc`) is common and cheap | One owner is the normal case; a second one is a deep `clone` |
+| `unsafe` marks exactly the lines a reviewer must read | Comparable code is spread over intrinsics of the trusted library |
+| Crates for nearly everything | A large library in one repository |
+
+### How easy it was to write
+
+- **Reading Blood as a Rust programmer is easy.** Structs, enums, `match`, generics, traits and ownership carry over almost word for word.
+- **Easier in Blood:** code that keeps views into a buffer while it changes something else, replacing the file system or the clock in a test, passing on failures.
+- **Easier in Rust:** sharing data instead of copying it, storing callbacks, and checking the result. Miri, ThreadSanitizer, clippy and nextest found things that tests did not. A rule of the converter that made a function call itself for ever was found by a test, and rustc had been warning about it.
+- **A translation that compiles is not yet right.** Mistakes that no compiler reports were the main danger: a dropped type argument that turns a number into `i32`, an ignored failure of a callback, a condition that was folded away. We compare conditions, constants, arguments and the compilers' intermediate code of both sides, function by function.
+- **An extra copy is invisible.** The result is right and every test passes. It takes a tool that lists what Rust clones and Blood does not.
+
+## Memory
+
+| | Blood | Rust | Consequence |
+|---|---|---|---|
+| Short strings | `str` is 24 bytes and holds up to 23 bytes itself | `String` is 24 bytes and always allocates | Many small allocations. Fixed with an inline type |
+| Growth of a list | Asks for the whole size class and uses the rest of the block. For 80-byte values the observed capacities are 4, 9, 19, 38 | `Vec` doubles: 4, 8, 16, 32 | 9 values take room for 16 in Rust |
+| Small blocks | An allocator of its own: slabs for up to 64 bytes, lists of free blocks for each thread | `malloc` and `free` of the system | Matters only for programs that allocate all the time, such as a JSON tree |
+| Large blocks on macOS | Above 2 MiB a changed size is copied to a new block | `realloc` in place; after `free` the pages are not used again by blocks of another size | One SQL join, repeated 64 times: 456 MB with Rust's default, 31 MB in Blood, 26 MB with `heme-alloc` **[main]** |
+| Large blocks on Linux | `mallopt` keeps blocks of up to 32 MiB on the heap | glibc's defaults | Ported in `heme-alloc`; its effect has not been measured |
+| Sharing | Copies | `Rc`, `Arc` | Rust can be far smaller. Grouping JSON rows: 183 MiB against 389 MiB, because rows are shared (hjq **[main]**, written by hand) |
+
+Peak memory is lower in Heme in most cases: 0.80 to 0.97 on average for hsqlite, hcsv, hjq, htoml and hsort **[converted]**.
+
+## System calls
+
+Counted with `strace -f -c` in a Linux ARM64 VM (kernel 6.12), one run each, on 2026-12-27. Heme is the **[converted]** version. Child processes and the dynamic loader are included. The Blood programs were built from the compiler's own intermediate code and linked in the VM.
+
+| Command | Blood | Heme |
+|---|---:|---:|
+| `sort --version` | 57 | 54 |
+| `sort`, 5 lines | 107 | 107 |
+| `sort --parallel=1`, 400,000 lines | 144 | 139 |
+| `sort`, 400,000 lines, several threads | 567 | 310 |
+| `sed s/ERROR/E/`, 5 lines | 56 | 53 |
+| `sed s/ERROR/E/`, 400,000 lines | 137 | 135 |
+| `bat`, 3 lines | 67 | 68 |
+| `bat`, 20,000 lines | 150 | 153 |
+| `csv count`, 4 rows | 56 | 59 |
+| `sd -p`, 400,000 lines | 72 | 69 |
+| `fd -j1`, 201 directories | 876 | 876 |
+| `fd`, 201 directories, several threads | 1,176 | 991 |
+| `fd -x true`, 20 files | 2,965 | 2,939 |
+
+- **On one thread the calls are the same** to within a handful. `write` and `getdents64` match exactly, `read` and `openat` differ by one to three.
+- **The difference at the start is a few calls:** Rust maps `libgcc_s` and asks for the state of descriptors 0 to 2; Blood sets more signal handlers.
+- **With threads Heme makes fewer calls here**, mostly `futex` and reads. This is the part that is not translated: Heme's pool of threads is written by hand. The number changes from run to run, so take the direction, not the size.
+- The count was not taken on macOS.
+
+Choices that mattered more than the language:
+
+- **`getattrlistbulk` on macOS** returns names and metadata in one call. It saves about a fifth of the system time when a search needs metadata, and costs more when it does not. hfd uses it exactly there, as Blood does.
+- **The end-of-directory flag** that macOS leaves in the buffer saves the last, empty read of every directory.
+- **`mmap` or `read`:** hhash reads 256 KiB at a time where Blood maps the file: 2 MB of memory instead of 258 MB at the same CPU time (within 3 %).
+- **Closed standard streams:** Rust's standard library fills closed descriptors 0 to 2 at the start; Blood leaves them free, and the next file that is opened gets the number. In Blood `sed 'w out' >&-` therefore writes its output into `out`, and `bsqlite` can damage its database.
+
+## Who tends to win
+
+### Rust tends to be ahead
+
+| When | Example | Why |
+|---|---|---|
+| Values can be shared instead of copied | hjq grouping rows: 0.61 instructions, half the memory **[main]** | Reference counts |
+| A mature crate has a better algorithm | `regex-automata` against Blood's DFA design: 530 M instead of 1,271 M instructions for one search. We gave this up to follow Blood's behavior | The engine, not the language |
+| General compute loops with the same algorithm | SQL engine: 0.85 instructions and 0.78 memory over 75 workloads **[main]**. hmd: 0.89 (median) **[converted]** | Not analysed. *Likely* code generation and layout |
+| Older processors | The default build runs on every x86-64 | Blood builds for x86-64-v3. The price: without AVX2 Heme is slower than Blood on newer machines |
+
+### Blood tends to be ahead
+
+| When | Example | Why |
+|---|---|---|
+| Very short runs | `htoml` doing nothing: 16.4 M against 14.9 M instructions. hjq: 17.7 M against 16.0 M **[converted]** | [Startup](#startup) |
+| Tight loops over several slices with computed indices | hfzf scoring 1.13 before it was changed (now 1.06), hsd replacing one byte 1.13 to 1.17 **[converted]** | [Bounds checks](#2-each-vector-load-keeps-its-own-bounds-check) |
+| Many tiny allocations | hjq with the system's allocator: 1.04 on average, 261 of 714 cases above 1.10 **[converted]** | Blood's allocator for small blocks |
+| Code that edits a value in place while it lends out parts of it | `add` over strings in hjq 1.14 | The Rust version copies where the borrow checker or the converter cannot see that a move is enough |
+
+### No difference once the algorithm is the same
+
+Reading and writing files, walking directories, starting processes, hashing with the processor's instructions, SIMD searches.
+
+## What the Rust side needed
+
+The changes to loops, inlining, strings, lists and copies are in [the section above](#why-a-plain-translation-is-not-as-fast). As a list of what to reach for:
+
+| Kind | Changes |
+|---|---|
+| Data structures | Text that keeps 23 bytes inside. Lists that grow by size classes. The layout of `std.Map`, not two tables at once |
+| Memory | `heme-alloc`: copies above 2 MiB on macOS, `mallopt` on glibc **[main]**. A slab allocator for blocks of up to 64 bytes and free lists above that, only where it helps: `hjq` goes from 261 to 23 cases above 1.10 of 714; `htoml`, `hsed`, `hawk` and `hsort` gain nothing and keep the system's **[converted, not adopted yet]** |
+| Loops | `copy_from_slice`, `copy_within`, `array_windows`, `reverse` in place of index loops. Slices cut to the limit before the loop. One window for all loads of a round |
+| Functions | `#[inline(always)]` for what runs once for each candidate, `#[inline(never)]` for the arms of an interpreter |
+| Threads | A pool that stays and sleeps at once when it has nothing to do |
+| Build | `lto = "fat"`, one codegen unit, `panic = "abort"`, `overflow-checks = true` |
+
+### Crates
+
+| Crate | Verdict |
+|---|---|
+| `memchr` | Kept. As fast as Blood's searches and picks AVX2 at run time |
+| `sha2`, `crc32fast` | Kept. `sha2` 0.10 was five times slower on ARM64, because it had no instructions for it there. Check the version |
+| `compact_str` | Kept in the SQL engine: the size of `String`, 24 bytes inside, and it can be edited. `smol_str` was not chosen because it is for text that does not change |
+| `rayon` | Removed from hsort. Idle threads yield 33 times before they sleep, which took up to 1.7 times the wall time on a busy machine at equal CPU time. A pool like Blood's gives 0.8 to 1.1 |
+| `regex-automata` | Removed, although faster in places, because messages, limits and corner cases have to be Blood's |
+| `mimalloc` | Tried for hmd and htoml: within 5 % either way, so not used |
+| `std::collections::HashMap` | Fine for small maps. Replaced where memory or iteration order matters |
+
+### Startup
+
+A Rust program resolves more functions of the system when it starts: 88 against 62 for htoml, 97 to 99 against 59 for hjq, at about 60,000 instructions each. That explains nearly all of the gap of 1.4 to 1.9 million instructions. They come from the standard library: threads, unwinding, backtraces. `panic = "abort"` removes only a few. It is invisible in long runs and about 10 % of the shortest ones. **Open.**
+
+### Build settings
+
+Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, and overflow checks as in Blood. With other settings hjq seemed to have 40 cases above the limit; with these it has 23.
+
+## Measuring
+
+- **Repeat before believing.** Many "regressions" of 10 to 30 % were noise and vanished with 9 to 25 alternating runs. For directory walks even instructions vary by 30 %, because the kernel's work is counted.
+- **Measure with a normal environment too.** The slow start of children was hidden for a long time because the test environment had almost no variables.
+- **Make sure that the new program is measured.** A build that fails and leaves the old file in place gives convincing numbers.
+- **A check that compared nothing reports no differences.** Print how many items were compared.
+
+## Open questions
+
+- Why startup needs so many functions, and which can be avoided.
+- `printf` in the SQL engine (1.12), `unique` on integers in hjq (1.13), `^` on long lines in hsd (just above 1.10).
+- How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
+- Everything about time: no measurement on an idle machine yet.
+- System calls on macOS, and page faults on both systems.
+
+## Adding to this file
+
+Add a finding when it says something about the languages, their libraries or the system that will help the next port. Results of a single tool belong in `docs/tools/<binary>.md`.
+
+1. Correct or extend the section it belongs to. If it proves an earlier statement wrong, change that statement.
+2. Add a line to the log below with the date, the evidence, and the state (**[main]** or **[converted]**).
+3. Write *likely* when the cause was not tested.
+
+### Log
+
+| Date | Finding | Evidence |
+|---|---|---|
+| 2026-12-27 | First version, collected from the pages in `docs/tools/`, the history of the repository, and the notes of the conversion | `docs/tools/*.md` |
+| 2026-12-27 | System calls are equal on one thread; Heme's hand-written pool makes fewer with several | `strace -f -c`, table above |
+| 2026-12-27 | Page faults explain "too many steps" on macOS: the function runs 2,322 instructions, the counter says about 14,300 | Single steps in a Linux VM against the counter of macOS |
+| 2026-12-26 to 27 | The ten reasons why a plain translation is slower | Reports of the conversion; the numbers are in the section |
+| 2026-12-27 | Blood's allocator for small blocks helps one tool of five | Sweeps of hjq and htoml, 6 to 9 inputs for the others |
