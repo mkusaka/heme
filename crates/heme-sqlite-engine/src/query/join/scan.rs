@@ -27,7 +27,7 @@ pub fn append_probe_val_capped(
             if data.len() as u64 > cap || off > cap - data.len() as u64 {
                 return Err(Error::ResourceLimit);
             }
-            key_buf.extend_from_slice(data);
+            key_buf.push_bytes(data);
             Ok(Some(byte_value(
                 is_text(v),
                 off as u32,
@@ -52,7 +52,7 @@ pub fn load_rowid_state(
 
 pub fn step_probe_index(
     p: &mut Pager,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     table: &Table,
     sscan: &SourceScan,
     start: u64,
@@ -562,7 +562,7 @@ pub fn join_probe_index(
         while !acc.stopped
             && step_probe_index(
                 p,
-                plan,
+                &plan,
                 table,
                 &scans[sp.source as usize],
                 sp.start,
@@ -1029,7 +1029,7 @@ pub fn join_next_step(
                         let mut avals = Vec::with_capacity(args.len());
                         for &ae in args.iter() {
                             acc.tmp.clear();
-                            let v = eval_expr(q, rv, ae, &mut acc.tmp)?;
+                            let v = eval_expr(q, &rv, ae, &mut acc.tmp)?;
                             let buf = rv.buf(q, &acc.tmp);
                             avals.push(owned_of(v, buf));
                         }
@@ -1169,7 +1169,7 @@ pub fn scan_rowid_outer(
     walk.range = range;
     walk.last = init_last;
     b.page.clear();
-    b.page.reserve(page_size(p) as usize);
+    b.page.make_room(page_size(p));
     let src = table_ref_of(table);
     let u = usable(p);
     let bounded = range.lo != i64::MIN || range.hi != i64::MAX || emit_lo != i64::MIN;
@@ -1438,7 +1438,7 @@ pub fn join_outer(
     schema: &Schema,
     table: &Table,
     sscan: &SourceScan,
-    access: SourceAccess,
+    access: &SourceAccess,
     env: &Scope<'_>,
     ids: &[u64],
     scans: &[SourceScan],
@@ -1449,7 +1449,7 @@ pub fn join_outer(
     acc: &mut Acc,
     out: &mut Output,
 ) -> Result<(), Error> {
-    let mut cur_access = access;
+    let mut cur_access = *access;
     if matches!(cur_access, SourceAccess::Empty) {
         return Ok(());
     }
@@ -1660,7 +1660,7 @@ pub fn join_outer(
                 if !step_index_to_tuple(
                     p,
                     &mut ps0.ic,
-                    plan,
+                    &plan,
                     &q.lits,
                     table,
                     sscan,
@@ -1811,7 +1811,7 @@ pub fn ensure_materialized(
     s: u64,
     start: u64,
     sscan: &SourceScan,
-    access: SourceAccess,
+    access: &SourceAccess,
     filters: &[ExprId],
     retained: &mut u64,
     tuple: &mut Tuple,
@@ -1840,7 +1840,7 @@ pub fn materialize_src(
     s: u64,
     start: u64,
     sscan: &SourceScan,
-    access: SourceAccess,
+    access: &SourceAccess,
     filters: &[ExprId],
     retained: &mut u64,
     tuple: &mut Tuple,
@@ -2007,7 +2007,7 @@ pub fn plan_fixed(
                             i,
                             starts[i as usize],
                             &scans[i as usize],
-                            ests[i as usize].access,
+                            &ests[i as usize].access,
                             &single_exprs,
                             retained,
                             tuple,
@@ -2048,7 +2048,7 @@ pub fn plan_fixed(
                         i,
                         starts[i as usize],
                         &scans[i as usize],
-                        ests[i as usize].access,
+                        &ests[i as usize].access,
                         &single_exprs,
                         retained,
                         tuple,
@@ -2362,7 +2362,7 @@ pub fn plan_inner_with(
                 s,
                 starts[s as usize],
                 &scans[s as usize],
-                ests[s as usize].access,
+                &ests[s as usize].access,
                 &single_exprs_by_src[s as usize],
                 retained,
                 tuple,
@@ -2458,7 +2458,7 @@ pub fn plan_inner_with(
                     s,
                     starts[s as usize],
                     &scans[s as usize],
-                    ests[s as usize].access,
+                    &ests[s as usize].access,
                     &[],
                     retained,
                     tuple,

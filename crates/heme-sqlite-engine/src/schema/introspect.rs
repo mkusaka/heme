@@ -28,7 +28,7 @@ pub fn index_where_sql(sql: &str) -> bool {
 }
 
 pub fn strip_outer_parens(s: &str) -> String {
-    let t = s.trim();
+    let t = s.trim_ascii();
     let b = t.as_bytes();
     if b.len() < 2 || b[0] != b'(' || b[b.len() - 1] != b')' {
         return t.to_string();
@@ -37,14 +37,14 @@ pub fn strip_outer_parens(s: &str) -> String {
         return t.to_string();
     }
     let inner = &t[1..(t.len() as u64 - 1) as usize];
-    inner.trim().to_string()
+    inner.trim_ascii().to_string()
 }
 
 pub fn fallback_default(c: &ColSpec) -> OwnedVal {
     match &c.dflt {
         Dflt::None => OwnedVal::Null,
         Dflt::Null => ss_text("NULL"),
-        Dflt::Text(s) => ss_text(&format!("'{}'", s.replace("'", "''"))),
+        Dflt::Text(s) => ss_text(&format!("'{}'", double_byte(s, b'\''))),
         Dflt::Blob(hex) => ss_text(&format!("x'{hex}'")),
         Dflt::CurrentDate => ss_text("CURRENT_DATE"),
         Dflt::CurrentTime => ss_text("CURRENT_TIME"),

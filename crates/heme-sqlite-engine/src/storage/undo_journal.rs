@@ -1318,9 +1318,9 @@ pub const UJ_READ_BYTES: u64 = 262_144;
 
 /// Append one journal record (BE page number, S preimage bytes, BE checksum).
 pub fn uj_push_record(buf: &mut Bytes, n: u32, nonce: u32, view: &[u8]) {
-    buf.extend_from_slice(&n.to_be_bytes());
-    buf.extend_from_slice(view);
-    buf.extend_from_slice(&journal_sum(nonce, view).to_be_bytes());
+    buf.push_bytes(&n.to_be_bytes());
+    buf.push_bytes(view);
+    buf.push_bytes(&journal_sum(nonce, view).to_be_bytes());
 }
 
 /// Write or verify one run of consecutive records at at. Readback derives the
@@ -1343,7 +1343,7 @@ pub fn uj_record_run(
     let count = run.last as u64 + 1 - run.first as u64;
     if matches!(pass, UjPass::Write) {
         buf.clear();
-        buf.reserve((count * stride) as usize);
+        buf.make_room(count * stride);
         let bulk_main = matches!(p.snap.base, Base::Main)
             && matches!(p.lease.scope, LeaseScope::Named)
             && p.files.main.is_some()
@@ -1545,7 +1545,7 @@ pub fn arm_undo(p: &mut Pager, batch: &Sealed, sync: SyncPolicy) -> Result<(), E
             count * stride
         };
         buf.clear();
-        buf.reserve(need as usize);
+        buf.make_room(need);
     }
     // Records per band page: BE page number, the old S bytes, the checksum.
     let idx = uj_record_pass(p, batch, journal, UjPass::Write, with_tail, &mut buf)?;
@@ -1595,7 +1595,7 @@ pub fn uj_install_run(
     }
     let bytes = (run.last as u64 + 1 - run.first as u64) * g.size;
     buf.clear();
-    buf.reserve(bytes as usize);
+    buf.make_room(bytes);
     for n in run.first as u64..run.last as u64 + 1 {
         let t = fetch(
             p,
@@ -1603,7 +1603,7 @@ pub fn uj_install_run(
             VisibilityAt::Current,
             ReadHint::Seek,
         )?;
-        buf.extend_from_slice(page_view(p, t)?);
+        buf.push_bytes(page_view(p, t)?);
     }
     if buf.len() as u64 != bytes {
         return Err(Error::Corrupt);

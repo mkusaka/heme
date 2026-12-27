@@ -2240,18 +2240,18 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
             }),
             root,
         };
-        assert!(matches!(index_cursor_keys(&s, ix_spec), Some(_)));
+        assert!(matches!(index_cursor_keys(&s, &ix_spec), Some(_)));
         // Expression index: arity > 0, keys empty.
         let mut expr_s = s.clone();
         expr_s.indexes[0].layout = IndexLayout {
             arity: 2,
             keys: Vec::new(),
         };
-        assert!(matches!(index_cursor_keys(&expr_s, ix_spec), None));
+        assert!(matches!(index_cursor_keys(&expr_s, &ix_spec), None));
         // Unknown collation on an index key.
         let mut unk_s = s.clone();
         unk_s.indexes[0].layout.keys[0].coll = Collation::Unknown;
-        assert!(matches!(index_cursor_keys(&unk_s, ix_spec), None));
+        assert!(matches!(index_cursor_keys(&unk_s, &ix_spec), None));
         // Non-ordered and empty WITHOUT ROWID cluster keys.
         let wr_spec = ScanSpec {
             table: Some(0),
@@ -2268,14 +2268,14 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
             number: None,
             ordered: false,
         });
-        assert!(matches!(index_cursor_keys(&unord_s, wr_spec), None));
+        assert!(matches!(index_cursor_keys(&unord_s, &wr_spec), None));
         let mut empty_s = s.clone();
         empty_s.tables[0].cluster = Some(ClusterKey {
             terms: Vec::new(),
             number: None,
             ordered: true,
         });
-        assert!(matches!(index_cursor_keys(&empty_s, wr_spec), None));
+        assert!(matches!(index_cursor_keys(&empty_s, &wr_spec), None));
         Ok(())
     }
 }

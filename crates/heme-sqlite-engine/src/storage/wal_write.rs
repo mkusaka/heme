@@ -703,13 +703,13 @@ pub fn append_frame(
     if id.raw as u64 == (lock_page(Geometry { size, usable: size })) {
         return Err(Error::Corrupt);
     }
-    dst.reserve((WAL_FRAME_HEADER_LEN + size) as usize);
+    dst.make_room(WAL_FRAME_HEADER_LEN + size);
     let id_be = id.raw.swap_bytes();
     let pages_be = pages.swap_bytes();
-    dst.extend_from_slice(&id_be.to_le_bytes());
-    dst.extend_from_slice(&pages_be.to_le_bytes());
-    dst.extend_from_slice(&h.salt1.swap_bytes().to_le_bytes());
-    dst.extend_from_slice(&h.salt2.swap_bytes().to_le_bytes());
+    dst.push_bytes(&id_be.to_le_bytes());
+    dst.push_bytes(&pages_be.to_le_bytes());
+    dst.push_bytes(&h.salt1.swap_bytes().to_le_bytes());
+    dst.push_bytes(&h.salt2.swap_bytes().to_le_bytes());
     // Header words [0..8) then the whole page, in the generation's word order;
     // the stored pair is big-endian either way.
     let w0 = if h.big_endian { id.raw } else { id_be };
@@ -718,9 +718,9 @@ pub fn append_frame(
     let h2 = prior.b.wrapping_add(w1).wrapping_add(h1);
     let all = wal_cksum(data, h1, h2, h.big_endian);
     let sum = Pair { a: all.0, b: all.1 };
-    dst.extend_from_slice(&sum.a.swap_bytes().to_le_bytes());
-    dst.extend_from_slice(&sum.b.swap_bytes().to_le_bytes());
-    dst.extend_from_slice(data);
+    dst.push_bytes(&sum.a.swap_bytes().to_le_bytes());
+    dst.push_bytes(&sum.b.swap_bytes().to_le_bytes());
+    dst.push_bytes(data);
     Ok(sum)
 }
 
@@ -872,7 +872,7 @@ pub fn append_log(p: &mut Pager, batch: &Sealed, config: Settings) -> Result<Fro
         // allocation per commit once they have grown. A failure simply drops them.
         let mut buf = std::mem::take(&mut p.io.wal_buf);
         buf.clear();
-        buf.reserve((changed.min(WW_BATCH_FRAMES) * stride) as usize);
+        buf.make_room(changed.min(WW_BATCH_FRAMES) * stride);
         let mut frame_pages = if shared {
             let mut fp = std::mem::take(&mut p.io.frame_pages);
             fp.clear();

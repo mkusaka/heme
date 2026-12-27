@@ -166,7 +166,7 @@ pub fn init_key_only(q: &Query, t: TableRef<'_>, buckets: &mut Buckets) {
 #[inline]
 pub fn emit_single_text_key(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     buckets: &mut Buckets,
 ) -> Result<Option<u64>, Error> {
     if row.missing || !row.values.is_empty() {
@@ -225,7 +225,7 @@ pub fn emit_single_text_key(
 #[inline]
 pub fn emit_agg_fast(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     spec: AggArg,
     raw_row: bool,
     tmp: &mut Bytes,
@@ -307,7 +307,7 @@ pub fn emit_agg_fast(
 
 pub fn emit_group_aggs(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     gi: u64,
     grouped: bool,
     raw_row: bool,
@@ -399,7 +399,7 @@ pub fn emit_group_aggs(
 
 pub fn emit_group(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     tmp: &mut Bytes,
     buckets: &mut Buckets,
 ) -> Result<(), Error> {
@@ -601,7 +601,7 @@ pub fn radix_sort_text_run(
             (pack_key5(group_key_body(arena, offs, idx), lcp) << GROUP_PACK_BITS) | idx;
     }
     let sub = &mut packed[lo as usize..hi as usize];
-    sub.sort_unstable();
+    sort_u64(sub);
     let mut i = lo;
     while i < hi {
         let tag: u64 = packed[i as usize] >> GROUP_PACK_BITS;
@@ -1123,7 +1123,7 @@ pub fn finish_groups(
                             sql: q.sql,
                             wins: None,
                         };
-                        let kv = eval_expr(q, krow, q.group_by[0], &mut tmp)?;
+                        let kv = eval_expr(q, &krow, q.group_by[0], &mut tmp)?;
                         if !val_is_null(kv) {
                             let ko = owned_of(kv, krow.buf(q, &tmp));
                             record_poison_err(
@@ -1179,7 +1179,7 @@ pub fn finish_groups(
                     sql: q.sql,
                     wins: None,
                 };
-                if !matches!(predicate(q, hrow, he, &mut tmp)?, Tri::True) {
+                if !matches!(predicate(q, &hrow, he, &mut tmp)?, Tri::True) {
                     continue;
                 }
             }
@@ -1282,14 +1282,14 @@ pub fn finish_groups(
             }
         };
         if let Some(e) = q.having
-            && !matches!(predicate(q, row, e, &mut tmp)?, Tri::True)
+            && !matches!(predicate(q, &row, e, &mut tmp)?, Tri::True)
         {
             continue;
         }
         if has_win(q) {
-            win_push_row(row, row.buf(q, &tmp), i, &mut results.win)?;
+            win_push_row(&row, row.buf(q, &tmp), i, &mut results.win)?;
         } else {
-            project(q, row, i, &mut tmp, results)?;
+            project(q, &row, i, &mut tmp, results)?;
         }
     }
     // Release aggregate and sample arenas before `sort_results` and `deliver` run;

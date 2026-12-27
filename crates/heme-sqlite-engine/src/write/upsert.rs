@@ -196,11 +196,11 @@ pub fn owned_same(a: &OwnedVal, b: &OwnedVal) -> bool {
             _ => false,
         },
         OwnedVal::Text(x) => match b {
-            OwnedVal::Text(y) => x == y,
+            OwnedVal::Text(y) => bytes_eq(x, y),
             _ => false,
         },
         OwnedVal::Blob(x) => match b {
-            OwnedVal::Blob(y) => x == y,
+            OwnedVal::Blob(y) => bytes_eq(x, y),
             _ => false,
         },
     }
@@ -938,7 +938,7 @@ pub fn fast_lend(v: &OwnedVal, scratch: &mut Bytes) -> Option<Val> {
             if b.len() as u64 > MAX_BUFFERED_RECORD - at {
                 return None;
             }
-            scratch.extend_from_slice(b);
+            scratch.push_bytes(b);
             Some(Val::Text {
                 off: at as u32,
                 len: b.len() as u64 as u32,
@@ -949,7 +949,7 @@ pub fn fast_lend(v: &OwnedVal, scratch: &mut Bytes) -> Option<Val> {
             if b.len() as u64 > MAX_BUFFERED_RECORD - at {
                 return None;
             }
-            scratch.extend_from_slice(b);
+            scratch.push_bytes(b);
             Some(Val::Blob {
                 off: at as u32,
                 len: b.len() as u64 as u32,

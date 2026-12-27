@@ -645,7 +645,7 @@ pub fn seek_page_slow_from_cursor(
     let mut hi_ord: u64 = if hi == h.count { 2 } else { 5 };
     while lo < hi {
         let mid: u64 = (lo + hi) >> 1;
-        let Some(ord) = index_cmp_local(h, page, mid, plan.access, lits)? else {
+        let Some(ord) = index_cmp_local(h, page, mid, &plan.access, lits)? else {
             return Ok(pack_res(lo, hi, 3));
         };
         match ord {
@@ -691,7 +691,7 @@ pub fn descend_spill_and_push(
     c.next_page = None;
     if branch {
         let plan = rebuild_seek_plan(c);
-        store_seek_plan_general(c, plan);
+        store_seek_plan_general(c, &plan);
         Ok(())
     } else {
         c.seek_mode = 0;
@@ -1030,7 +1030,7 @@ impl IndexCursor {
     pub fn prev(
         &mut self,
         p: &mut Pager,
-        plan: IndexPlan,
+        plan: &IndexPlan,
         lits: &[u8],
     ) -> Result<Option<u64>, Error> {
         loop {
@@ -1081,7 +1081,7 @@ impl IndexCursor {
         &mut self,
         p: &mut Pager,
         i: u64,
-        plan: IndexPlan,
+        plan: &IndexPlan,
         lits: &[u8],
         slots: &[u64],
         target: &mut Vec<OwnedVal>,
@@ -1125,7 +1125,7 @@ pub fn descend_upper(
     c: &mut IndexCursor,
     p: &mut Pager,
     pgno: u32,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     seek: bool,
 ) -> Result<(), Error> {
@@ -1150,7 +1150,7 @@ pub fn descend_upper(
             let page = &slot_bytes(&p.pool, t.slot)[..u as usize];
             while lo < at {
                 let mid: u64 = (lo + at) / 2;
-                let Some(ord) = index_cmp_local(h, page, mid, plan.access, lits)? else {
+                let Some(ord) = index_cmp_local(h, page, mid, &plan.access, lits)? else {
                     spill = true;
                     break;
                 };
@@ -1199,7 +1199,7 @@ pub fn descend_upper(
 /// the shared borrowed `IndexCursor` machinery and page/depth budgets.
 pub fn index_rowids_rev(
     p: &mut Pager,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     cap: u64,
     rowids: &mut Vec<i64>,
@@ -1231,7 +1231,7 @@ pub fn index_rowids_rev(
 
 pub fn index_rowids(
     p: &mut Pager,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     cap: u64,
     rowids: &mut Vec<i64>,
@@ -1244,7 +1244,7 @@ pub fn index_rowids(
         let Some(i) = c.next(p, lits)? else {
             break;
         };
-        let (ord, rowid) = c.entry(p, i, eff, lits, &slots, &mut target)?;
+        let (ord, rowid) = c.entry(p, i, &eff, lits, &slots, &mut target)?;
         if matches!(ord, Ordering::Greater) {
             if c.advance_phase(p, plan) {
                 eff = plan_for_phase_like(plan, 1);
@@ -1295,7 +1295,7 @@ pub fn clustered_cell_order(
     p: &mut Pager,
     page: &[u8],
     cell: IndexCell,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     scratch: &mut Bytes,
 ) -> Result<Ordering, Error> {
@@ -1306,7 +1306,7 @@ pub fn clustered_cell_order(
     if cell.total > reachable_pages(p) * usable(p) {
         return Err(Error::Corrupt);
     }
-    let cmp_cols = access_cols(plan.access);
+    let cmp_cols = access_cols(&plan.access);
     if let Some(need) = local_key_prefix_len(head, cell.total, cmp_cols)? {
         return clustered_order_prefix(&head[..need as usize], cell.total, plan, lits);
     }
@@ -1326,7 +1326,7 @@ pub fn scan_clustered_rev(
     p: &mut Pager,
     q: &Query,
     t: TableRef<'_>,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     cap: u64,
     acc: &mut Acc,
     out: &mut Output,
@@ -1367,7 +1367,7 @@ pub fn scan_clustered(
     q: &Query,
     t: TableRef<'_>,
     s: &Schema,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     acc: &mut Acc,
     out: &mut Output,
 ) -> Result<Plan, Error> {
@@ -1390,7 +1390,7 @@ pub fn scan_clustered(
         let frame = &c.frames[c.frames.len() - 1];
         let page = &frame.bytes[..usable(p) as usize];
         let cell = index_cell(page, frame.layout, j)?;
-        let ord = clustered_cell_order(p, page, cell, eff, lits, &mut c.scratch)?;
+        let ord = clustered_cell_order(p, page, cell, &eff, lits, &mut c.scratch)?;
         if matches!(ord, Ordering::Greater) {
             if c.advance_phase(p, plan) {
                 eff = plan_for_phase_like(plan, 1);
@@ -1603,7 +1603,7 @@ pub fn trim_seen_check_unique(ts: &mut TrimSeen, extra: Option<u64>) -> Result<(
     let n = ts.locators.len() as u64;
     if n > 1 {
         let sorted = &mut ts.locators[..n as usize];
-        sorted.sort_unstable();
+        sort_unstable_u64(sorted);
         for i in 1..n {
             if sorted[i as usize] == sorted[(i - 1) as usize] {
                 return Err(Error::Corrupt);
@@ -1755,7 +1755,7 @@ pub fn primary_hit_at(
             continue;
         }
         b.page.clear();
-        b.page.extend_from_slice(page_view(p, ticket)?);
+        b.page.push_bytes(page_view(p, ticket)?);
         let page = &b.page[..u as usize];
         loop {
             match step {
@@ -1836,7 +1836,7 @@ pub fn scan_primary_secondary_rev(
     p: &mut Pager,
     q: &Query,
     t: TableRef<'_>,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     primary: &Vec<IndexKey>,
     slots: &Vec<u64>,
     trim: Option<u64>,
@@ -1900,7 +1900,7 @@ pub fn scan_secondary(
     q: &Query,
     t: TableRef<'_>,
     s: &Schema,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     acc: &mut Acc,
     out: &mut Output,
 ) -> Result<Plan, Error> {
@@ -1954,7 +1954,7 @@ pub fn scan_secondary(
                 let Some(j) = c.next(p, lits)? else {
                     break;
                 };
-                let (ord, _) = c.entry(p, j, eff, lits, &slots, &mut target)?;
+                let (ord, _) = c.entry(p, j, &eff, lits, &slots, &mut target)?;
                 if matches!(ord, Ordering::Greater) {
                     if c.advance_phase(p, plan) {
                         eff = plan_for_phase_like(plan, 1);
@@ -1994,7 +1994,7 @@ pub fn scan_secondary(
     result
 }
 
-pub fn index_plan(plan: IndexPlan) -> Plan {
+pub fn index_plan(plan: &IndexPlan) -> Plan {
     match plan.access {
         IndexAccess::All => {
             if matches!(plan.tail, IndexTail::Clustered(_)) {

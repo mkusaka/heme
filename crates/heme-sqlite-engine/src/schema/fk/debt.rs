@@ -248,16 +248,16 @@ pub fn current_child(
 
 pub fn violation_key(v: &Violation) -> Bytes {
     let mut b = Bytes::new();
-    b.extend_from_slice(&(v.rule.owner.rowid as u64).to_le_bytes());
-    b.extend_from_slice(&v.rule.ordinal.to_le_bytes());
+    b.push_bytes(&(v.rule.owner.rowid as u64).to_le_bytes());
+    b.push_bytes(&v.rule.ordinal.to_le_bytes());
     match &v.child {
         SavedKey::Rowid(id) => {
-            b.extend_from_slice(&0u32.to_le_bytes());
-            b.extend_from_slice(&(*id as u64).to_le_bytes());
+            b.push_bytes(&0u32.to_le_bytes());
+            b.push_bytes(&(*id as u64).to_le_bytes());
         }
         SavedKey::Record(raw, n) => {
-            b.extend_from_slice(&(*n).to_le_bytes());
-            b.extend_from_slice(raw);
+            b.push_bytes(&(*n).to_le_bytes());
+            b.push_bytes(raw);
         }
     }
     b
@@ -827,9 +827,9 @@ pub fn check_debt(
 
 pub fn debt_append_rule_tag(tag: u8, rule: RuleKey, out: &mut Bytes) {
     out.clear();
-    out.push(tag);
-    out.extend_from_slice(&(rule.owner.rowid as u64).to_le_bytes());
-    out.extend_from_slice(&rule.ordinal.to_le_bytes());
+    out.push_byte(tag);
+    out.push_bytes(&(rule.owner.rowid as u64).to_le_bytes());
+    out.push_bytes(&rule.ordinal.to_le_bytes());
 }
 
 pub fn debt_spec_can_key(spec: &TreeSpec, n: u64) -> bool {
@@ -922,7 +922,7 @@ pub fn debt_encode_parent(
 ) -> bool {
     debt_append_rule_tag(DEBT_TAG_KEY, rk, out);
     if matches!(spec.kind, TreeKind::Rowids(_)) {
-        out.extend_from_slice(&(row.id as u64).to_le_bytes());
+        out.push_bytes(&(row.id as u64).to_le_bytes());
         return true;
     }
     let n = key.pairs.len() as u64;
@@ -968,7 +968,7 @@ pub fn debt_encode_child(
         let OwnedVal::Int(id) = coerce_rowid(v) else {
             return DebtKeyKind::Unmatchable;
         };
-        out.extend_from_slice(&(id as u64).to_le_bytes());
+        out.push_bytes(&(id as u64).to_le_bytes());
         return DebtKeyKind::Keyed;
     }
     let n = key.pairs.len() as u64;
@@ -1269,14 +1269,14 @@ pub fn debt_collect_candidates(r: &DebtRepair, live: &[bool], out: &mut Vec<u64>
                 debt_append_bucket(r, live, k, out);
             } else {
                 probe.clear();
-                probe.push(DEBT_TAG_UNINDEXED);
-                probe.extend_from_slice(&k[1..13]);
+                probe.push_byte(DEBT_TAG_UNINDEXED);
+                probe.push_bytes(&k[1..13]);
                 debt_append_bucket(r, live, &probe, out);
             }
         } else if tag == DEBT_TAG_KEY {
             probe.clear();
-            probe.push(DEBT_TAG_RULE);
-            probe.extend_from_slice(&k[1..13]);
+            probe.push_byte(DEBT_TAG_RULE);
+            probe.push_bytes(&k[1..13]);
             if let Some(rpos) = r.hint_slots.index_of(&probe)
                 && r.hint_vals[vals[rpos as usize] as usize] == DEBT_RULE_PROMOTED
             {

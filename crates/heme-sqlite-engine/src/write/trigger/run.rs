@@ -370,7 +370,7 @@ pub fn try_direct_trigger_insert(
         let mut vals = Vec::with_capacity(step.width as usize);
         let mut eval_data = 0u64;
         for k in 0..step.width {
-            let v = eval_expr(&bq, rview, bq.value_rows[0][k as usize], &mut tmp)?;
+            let v = eval_expr(&bq, &rview, bq.value_rows[0][k as usize], &mut tmp)?;
             let buf = Buf {
                 row: b"",
                 lits: &bq.lits,
@@ -496,7 +496,7 @@ pub fn trigger_predicate(
     q: &Query,
     hash_key: SipKey,
     expr: ExprId,
-    row: RowView<'_>,
+    row: &RowView<'_>,
 ) -> Result<bool, Error> {
     let mut tmp = Bytes::new();
     if q.subqueries.is_empty() {
@@ -544,7 +544,7 @@ pub fn trigger_guard(
     };
     let mut tmp = Bytes::new();
     Ok(matches!(
-        predicate(&q, row, terms.roots[0], &mut tmp)?,
+        predicate(&q, &row, terms.roots[0], &mut tmp)?,
         Tri::True
     ))
 }
@@ -644,14 +644,14 @@ pub fn trigger_raise(
         missing: false,
     };
     if let Some(e) = q.filter
-        && !trigger_predicate(p, cat, owner, event, &q, hash_key, e, row)?
+        && !trigger_predicate(p, cat, owner, event, &q, hash_key, e, &row)?
     {
         return Ok(TriggerFlow::Continue);
     }
     let mut selected = spec.message;
     let mut raising = true;
     if let Some(guard) = spec.guard
-        && !trigger_predicate(p, cat, owner, event, &q, hash_key, guard.condition, row)?
+        && !trigger_predicate(p, cat, owner, event, &q, hash_key, guard.condition, &row)?
     {
         // A trigger discards SELECT results, but a chosen ELSE can still fail.
         selected = guard.otherwise;
@@ -670,7 +670,7 @@ pub fn trigger_raise(
         bind_trigger_expr(p, cat, owner, event, &mut q, hash_key, e, tab)?;
     }
     let mut tmp = Bytes::new();
-    let v = eval_expr(&q, row, e, &mut tmp)?;
+    let v = eval_expr(&q, &row, e, &mut tmp)?;
     if !raising {
         return Ok(TriggerFlow::Continue);
     }

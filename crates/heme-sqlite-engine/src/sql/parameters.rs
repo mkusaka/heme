@@ -253,7 +253,7 @@ pub fn scalar_field(
         missing: false,
     };
     tmp.clear();
-    let v = eval_expr(&q, row, q.cols[0].expr, tmp)?;
+    let v = eval_expr(&q, &row, q.cols[0].expr, tmp)?;
     let buf = Buf {
         row: b"",
         lits: &q.lits,

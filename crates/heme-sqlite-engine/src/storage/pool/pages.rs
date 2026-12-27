@@ -114,7 +114,7 @@ pub fn fork_frame(p: &mut Pager, from: Ticket, version: VersionId) -> Result<Tic
     // One copy: the page goes to the fork buffer before eviction can touch
     // its source, then that buffer becomes the reserved frame's slab.
     p.io.fork.clear();
-    p.io.fork.extend_from_slice(frame_view(&p.pool, from)?);
+    p.io.fork.push_bytes(frame_view(&p.pool, from)?);
     let slot = reserve_frame(p)?;
     std::mem::swap(&mut p.pool.slabs[slot.raw as usize], &mut p.io.fork);
     assign_frame(&mut p.pool, slot, tag, stamp)
@@ -495,7 +495,7 @@ pub enum ScanPage {
 
 pub fn scan_into(p: &mut Pager, id: PageId, out: &mut Bytes) -> Result<(), Error> {
     let page = scan_page(p, id)?;
-    out.extend_from_slice(scan_view(p, page)?);
+    out.push_bytes(scan_view(p, page)?);
     Ok(())
 }
 

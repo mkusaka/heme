@@ -336,7 +336,7 @@ pub fn gs_value_local(
     rowid: i64,
     t: TableRef<'_>,
     ci: u32,
-    f: LocalFields,
+    f: &LocalFields,
 ) -> Result<Option<Val>, Error> {
     if is_rowid_col(t, ci) {
         return Ok(Some(Val::Int(rowid)));
@@ -418,7 +418,7 @@ pub fn gs_group(
 pub fn gs_build_key_fast(
     head: &[u8],
     rowid: i64,
-    f: LocalFields,
+    f: &LocalFields,
     groups: [GsGroupCol; 8],
     ng: u64,
     kbuf: &mut [u8; 256],
@@ -489,7 +489,7 @@ pub fn gs_build_key(
     head: &[u8],
     rowid: i64,
     buf: Buf<'_>,
-    f: LocalFields,
+    f: &LocalFields,
     groups: [GsGroupCol; 8],
     ng: u64,
     key: &mut Bytes,
@@ -515,7 +515,7 @@ pub fn gs_build_key(
             if key.len() as u64 + 9 > MAX_RETAINED {
                 return Err(Error::ResourceLimit);
             }
-            key.push(KEY_NULL);
+            key.push_byte(KEY_NULL);
         } else if !gc.is_real_aff && serial_is_int(serial) {
             if key.len() as u64 + 9 > MAX_RETAINED {
                 return Err(Error::ResourceLimit);
@@ -566,7 +566,7 @@ pub fn gs_pred(
     head: &[u8],
     rowid: i64,
     t: TableRef<'_>,
-    f: LocalFields,
+    f: &LocalFields,
     e: ExprId,
     buf: Buf<'_>,
 ) -> Result<Option<Tri>, Error> {
@@ -655,7 +655,7 @@ pub fn group_collect_with_key(
                 agg: b"",
             };
             if let Some(e) = plan.filter {
-                match gs_pred(q, head, cell.rowid, t, f, e, buf)? {
+                match gs_pred(q, head, cell.rowid, t, &f, e, buf)? {
                     Some(tri) => {
                         if !matches!(tri, Tri::True) {
                             continue;
@@ -669,7 +669,7 @@ pub fn group_collect_with_key(
             let mut single_exact = false;
             if use_hits {
                 let g0 = groups[0];
-                let gv = match gs_value_local(head, cell.rowid, t, g0.col, f)? {
+                let gv = match gs_value_local(head, cell.rowid, t, g0.col, &f)? {
                     Some(v) => v,
                     None => return Ok(None),
                 };
@@ -693,7 +693,7 @@ pub fn group_collect_with_key(
                     gi = group_for_key_grouped(q, &mut buckets)?;
                 }
             } else {
-                let klen = gs_build_key_fast(head, cell.rowid, f, groups, ng, &mut kbuf);
+                let klen = gs_build_key_fast(head, cell.rowid, &f, groups, ng, &mut kbuf);
                 if klen >= 0 {
                     all_exact = true;
                     let kn = klen as u64;
@@ -705,7 +705,7 @@ pub fn group_collect_with_key(
                     return Ok(None);
                 } else {
                     let Some(ex) =
-                        gs_build_key(head, cell.rowid, buf, f, groups, ng, &mut buckets.key)?
+                        gs_build_key(head, cell.rowid, buf, &f, groups, ng, &mut buckets.key)?
                     else {
                         return Ok(None);
                     };
@@ -832,7 +832,7 @@ pub fn group_collect_with_key(
                             wins: None,
                             missing: false,
                         };
-                        save_sample(row, gi, &mut buckets)?;
+                        save_sample(&row, gi, &mut buckets)?;
                         buckets.groups[gi as usize].sampled = true;
                     }
                 }

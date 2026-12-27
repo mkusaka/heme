@@ -206,7 +206,7 @@ pub fn fd_value_local(
     rhs: FastRhs,
     aff: Affinity,
     record: &[u8],
-    fields: LocalFields,
+    fields: &LocalFields,
     values: &[OwnedVal],
     lits: &[u8],
 ) -> Option<FastCell> {
@@ -262,7 +262,7 @@ pub fn fd_try_same_int(
     t: &Table,
     rules: &Rules,
     record: &[u8],
-    fields: LocalFields,
+    fields: &LocalFields,
     values: &[OwnedVal],
     lits: &[u8],
     emit: bool,
@@ -649,7 +649,7 @@ pub fn fd_walk(
             if fast.filter.need > 0 {
                 fields.read(record, fast.filter.need)?;
             }
-            match fast.filter.test(q, fields, record, id)? {
+            match fast.filter.test(q, &fields, record, id)? {
                 Some(true) => {}
                 Some(false) => continue,
                 None => return Ok(None),
@@ -664,7 +664,7 @@ pub fn fd_walk(
                         t,
                         rules,
                         record,
-                        fields,
+                        &fields,
                         values,
                         &q.lits,
                         false,
@@ -683,7 +683,7 @@ pub fn fd_walk(
                         t,
                         rules,
                         record,
-                        fields,
+                        &fields,
                         values,
                         &q.lits,
                         true,
@@ -772,7 +772,7 @@ pub fn fd_walk(
                 s.tree
                     .out
                     .bytes
-                    .extend_from_slice(&next[first as usize..(last + 1) as usize]);
+                    .push_bytes(&next[first as usize..(last + 1) as usize]);
             }
             if tracked {
                 fd_account(
@@ -2038,12 +2038,12 @@ pub fn fd_encode_slots(
         }
         if pos == total {
             out.clear();
-            out.extend_from_slice(&buf[..total as usize]);
+            out.push_bytes(&buf[..total as usize]);
             return true;
         }
     }
     out.clear();
-    out.reserve(total as usize);
+    out.make_room(total);
     put_varint(out, h);
     for i in 0..nfields {
         put_varint(out, out_codes[i as usize]);

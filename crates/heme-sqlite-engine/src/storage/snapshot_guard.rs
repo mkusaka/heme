@@ -1094,7 +1094,7 @@ pub fn guard_write_exact(fd: Fd, offset: u64, src: &[u8]) -> Result<(), Error> {
 
 pub fn guard_write_u32(fd: Fd, at: u64, value: u32) -> Result<(), Error> {
     let mut b = Bytes::with_capacity(4);
-    b.extend_from_slice(&value.to_le_bytes());
+    b.push_bytes(&value.to_le_bytes());
     guard_write_exact(fd, at, &b)
 }
 

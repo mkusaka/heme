@@ -86,7 +86,7 @@ pub fn win_rebase_val(
             charge(retained, s.len() as u64)?;
             check_u32_add(bytes.len() as u64, s.len() as u64)?;
             let start = bytes.len() as u64;
-            bytes.extend_from_slice(s);
+            bytes.push_bytes(s);
             Ok(Val::Text {
                 off: (start - base) as u32,
                 len: s.len() as u64 as u32,
@@ -97,7 +97,7 @@ pub fn win_rebase_val(
             charge(retained, s.len() as u64)?;
             check_u32_add(bytes.len() as u64, s.len() as u64)?;
             let start = bytes.len() as u64;
-            bytes.extend_from_slice(s);
+            bytes.push_bytes(s);
             Ok(Val::Blob {
                 off: (start - base) as u32,
                 len: s.len() as u64 as u32,
@@ -110,7 +110,7 @@ pub fn win_rebase_val(
 /// Rebased `values` and `aggs` bytes are appended into the row's own `payload` slice
 /// so reconstructed `RowView`s never alias `tmp`.
 pub fn win_push_row(
-    row: RowView<'_>,
+    row: &RowView<'_>,
     row_buf: Buf<'_>,
     ordinal: u64,
     win: &mut WinBuf,
@@ -135,7 +135,7 @@ pub fn win_push_row(
         charge(&mut win.retained, 64 + pn + rn * 16)?;
         check_u32_add(p_off, pn)?;
         check_u32_add(r_off, rn)?;
-        win.bytes.extend_from_slice(row.payload);
+        win.bytes.push_bytes(row.payload);
         for k in 0..rn {
             win.types.push(row.types[k as usize]);
             win.offs.push(row.offsets[k as usize]);
@@ -261,7 +261,7 @@ pub fn eval_owned_at(
             } else {
                 tmp.clear();
                 let row = win_row_view(q, t, win, ri);
-                let v = read_col(q, row, ci, tmp)?;
+                let v = read_col(q, &row, ci, tmp)?;
                 match v {
                     Val::Null => Ok(OwnedVal::Null),
                     Val::Int(i) => Ok(OwnedVal::Int(i)),
@@ -273,7 +273,7 @@ pub fn eval_owned_at(
         _ => {
             tmp.clear();
             let row = win_row_view(q, t, win, ri);
-            let v = eval_expr(q, row, e, tmp)?;
+            let v = eval_expr(q, &row, e, tmp)?;
             match v {
                 Val::Null => Ok(OwnedVal::Null),
                 Val::Int(i) => Ok(OwnedVal::Int(i)),
@@ -314,17 +314,17 @@ pub fn win_step_agg(
     tmp.clear();
     let row = win_row_view(q, t, win, ri);
     if let Some(fe) = spec.filter
-        && !matches!(predicate(q, row, fe, tmp)?, Tri::True)
+        && !matches!(predicate(q, &row, fe, tmp)?, Tri::True)
     {
         return Ok(());
     }
     let sep = if let Some(se) = spec.separator {
-        eval_leaf(q, row, se, tmp)?
+        eval_leaf(q, &row, se, tmp)?
     } else {
         Val::Null
     };
     let v = if let Some(ae) = spec.arg {
-        eval_leaf(q, row, ae, tmp)?
+        eval_leaf(q, &row, ae, tmp)?
     } else {
         Val::Int(1)
     };
@@ -357,14 +357,14 @@ pub fn row_triggers_sticky_real(
     tmp.clear();
     let row = win_row_view(q, t, win, ri);
     if let Some(fe) = spec.filter
-        && !matches!(predicate(q, row, fe, tmp)?, Tri::True)
+        && !matches!(predicate(q, &row, fe, tmp)?, Tri::True)
     {
         return Ok(false);
     }
     let Some(ae) = spec.arg else {
         return Ok(false);
     };
-    let v = eval_leaf(q, row, ae, tmp)?;
+    let v = eval_leaf(q, &row, ae, tmp)?;
     if matches!(v, Val::Null) {
         return Ok(false);
     }
@@ -422,13 +422,13 @@ pub fn slide_load_row(
     tmp.clear();
     let row = win_row_view(q, t, win, ri);
     if let Some(fe) = spec.filter
-        && !matches!(predicate(q, row, fe, tmp)?, Tri::True)
+        && !matches!(predicate(q, &row, fe, tmp)?, Tri::True)
     {
         slide_kind[j as usize] = 1;
         return Ok(true);
     }
     let v = if let Some(ae) = spec.arg {
-        eval_leaf(q, row, ae, tmp)?
+        eval_leaf(q, &row, ae, tmp)?
     } else {
         Val::Int(1)
     };
@@ -515,15 +515,15 @@ pub fn probe_window_args(
         let row = win_row_view(q, t, win, perm[pos as usize] as u64);
         if c2 && let Some(e) = e2 {
             tmp.clear();
-            let _ = eval_leaf(q, row, e, tmp)?;
+            let _ = eval_leaf(q, &row, e, tmp)?;
         }
         if c0 && let Some(e) = e0 {
             tmp.clear();
-            let _ = eval_leaf(q, row, e, tmp)?;
+            let _ = eval_leaf(q, &row, e, tmp)?;
         }
         if c1 && let Some(e) = e1 {
             tmp.clear();
-            let _ = eval_leaf(q, row, e, tmp)?;
+            let _ = eval_leaf(q, &row, e, tmp)?;
         }
     }
     Ok(())
@@ -698,7 +698,7 @@ pub fn eval_partition(
             };
             tmp.clear();
             let r0 = win_row_view(q, t, win, perm[ps as usize] as u64);
-            let nv = eval_leaf(q, r0, ae, tmp)?;
+            let nv = eval_leaf(q, &r0, ae, tmp)?;
             if matches!(nv, Val::Null) {
                 return Err(Error::Sql(at));
             }
@@ -750,7 +750,7 @@ pub fn eval_partition(
                 let off_opt = if let Some(oe) = w.arg1 {
                     tmp.clear();
                     let row = win_row_view(q, t, win, ri);
-                    let ov = eval_leaf(q, row, oe, tmp)?;
+                    let ov = eval_leaf(q, &row, oe, tmp)?;
                     parse_lag_offset(ov, row.buf(q, tmp))
                 } else {
                     Some(1)
@@ -901,9 +901,9 @@ pub fn eval_partition(
                         } else {
                             let row = win_row_view(q, t, win, ri);
                             if let Some(ci) = arg_col {
-                                read_col(q, row, ci, tmp)?
+                                read_col(q, &row, ci, tmp)?
                             } else if let Some(ae) = arg_opt {
-                                eval_expr(q, row, ae, tmp)?
+                                eval_expr(q, &row, ae, tmp)?
                             } else {
                                 Val::Int(1)
                             }
@@ -1577,7 +1577,7 @@ pub fn eval_partition(
                         };
                         tmp.clear();
                         let row = win_row_view(q, t, win, perm[(ps + pos) as usize] as u64);
-                        let nv = eval_leaf(q, row, ne, tmp)?;
+                        let nv = eval_leaf(q, &row, ne, tmp)?;
                         let want: i64 = parse_win_pos_int(nv, row.buf(q, tmp), at)?;
                         nth_non_excluded(
                             lo,
@@ -1706,11 +1706,11 @@ pub fn win_lit_same(lits: &[u8], a: Val, b: Val) -> bool {
             _ => false,
         },
         Val::LitText { .. } => match b {
-            Val::LitText { .. } => val_bytes(a, buf) == val_bytes(b, buf),
+            Val::LitText { .. } => bytes_eq(val_bytes(a, buf), val_bytes(b, buf)),
             _ => false,
         },
         Val::LitBlob { .. } => match b {
-            Val::LitBlob { .. } => val_bytes(a, buf) == val_bytes(b, buf),
+            Val::LitBlob { .. } => bytes_eq(val_bytes(a, buf), val_bytes(b, buf)),
             _ => false,
         },
         _ => false,
@@ -2369,7 +2369,7 @@ pub fn finish_windows(
         }
         let mut row = win_row_view(q, t, &win, ri);
         row.wins = Some(&wsyms);
-        project(q, row, pos, tmp, results)?;
+        project(q, &row, pos, tmp, results)?;
     }
     results.retained -= fixed_ret;
     if win.peak > results.peak {

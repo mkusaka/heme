@@ -111,7 +111,7 @@ pub fn fts_build_doc_terms(
             if !terms.delete {
                 if hit.col != col {
                     col = hit.col;
-                    terms.positions.push(1);
+                    terms.positions.push_byte(1);
                     put_varint(&mut terms.positions, col as u64);
                     pos = 0;
                 }
@@ -1314,7 +1314,7 @@ pub fn fts_intern_query_bytes(
 ) -> Result<u64, Error> {
     let mut qi: u64 = 0;
     while qi < queries.len() as u64 {
-        if queries[qi as usize].len() == bytes.len() && queries[qi as usize] == bytes {
+        if queries[qi as usize].len() == bytes.len() && bytes_eq(&queries[qi as usize], bytes) {
             if let Some((off, len)) = lit_key {
                 lit_cache.push((off, len, qi));
             }
@@ -1328,7 +1328,7 @@ pub fn fts_intern_query_bytes(
         return Err(Error::ResourceLimit);
     }
     let mut b = Bytes::with_capacity(bytes.len());
-    b.extend_from_slice(bytes);
+    b.push_bytes(bytes);
     let idx = queries.len() as u64;
     queries.push(b);
     if let Some((off, len)) = lit_key {
@@ -1520,7 +1520,7 @@ pub fn fts_eval_rhs(
                 wins: None,
                 missing: false,
             };
-            let ev = eval_expr(&eq, row, rhs, &mut tmp)?;
+            let ev = eval_expr(&eq, &row, rhs, &mut tmp)?;
             let buf = Buf {
                 row: b"",
                 lits: &eq.lits,

@@ -1,9 +1,11 @@
 //! Text formatting and byte scanning.
 
+use super::bytes::BytesExt;
 pub use super::decimal::write_i64;
 pub use super::find::find as find_seq;
 pub use super::find::{find_byte2, find_byte3, find_non_ascii, mask64};
 pub use super::fixed::fmt_f64_fixed;
+pub use super::json::{bytes_encoded_len as json_encoded_len, push_str_bytes as push_json_str};
 use super::{Bytes, Malformed};
 
 /// Append the UTF-8 form of `c`, or U+FFFD when it is no scalar value.
@@ -27,7 +29,21 @@ pub fn hex_nibble(b: u8) -> Option<u8> {
 
 /// Append `x` in lowercase hex, zero-filled to at least `width` digits.
 pub fn push_hex_lower(out: &mut Bytes, x: u64, width: u64) {
-    out.extend_from_slice(format!("{x:0w$x}", w = width as usize).as_bytes());
+    let need = if x == 0 {
+        1
+    } else {
+        (67 - u64::from(x.leading_zeros())) / 4
+    };
+    let n = width.max(need);
+    out.make_room(n);
+    for i in 0..n {
+        let shift = (n - 1 - i) * 4;
+        out.push(if shift >= 64 {
+            b'0'
+        } else {
+            b"0123456789abcdef"[(x >> shift) as usize & 15]
+        });
+    }
 }
 
 /// Append the bytes `s` spells in hex. Nothing is appended on failure.
@@ -72,56 +88,10 @@ impl SpareWriter<'_> {
 /// Reserve `n` bytes, let `f` append into them, and answer how many it wrote.
 #[inline]
 pub fn write_spare(out: &mut Bytes, n: u64, mut f: impl FnMut(&mut SpareWriter<'_>)) -> u64 {
-    out.reserve(n as usize);
+    out.make_room(n);
     let at = out.len();
     f(&mut SpareWriter(out));
     (out.len() - at) as u64
-}
-
-/// The JSON escape of `c`, or `None` when it stands for itself.
-fn json_escape(c: u8) -> Option<[u8; 6]> {
-    let short = match c {
-        b'"' | b'\\' => c,
-        8 => b'b',
-        9 => b't',
-        10 => b'n',
-        12 => b'f',
-        13 => b'r',
-        0..32 => {
-            let hex = |n: u8| if n < 10 { b'0' + n } else { b'a' + n - 10 };
-            return Some([b'\\', b'u', b'0', b'0', hex(c >> 4), hex(c & 15)]);
-        }
-        _ => return None,
-    };
-    Some([b'\\', short, 0, 0, 0, 0])
-}
-
-/// Append `b` as a quoted JSON string.
-pub fn push_json_str(out: &mut Bytes, b: &[u8]) {
-    out.reserve(b.len() + 2);
-    out.push(b'"');
-    let mut from = 0;
-    for (i, &c) in b.iter().enumerate() {
-        if let Some(esc) = json_escape(c) {
-            out.extend_from_slice(&b[from..i]);
-            out.extend_from_slice(&esc[..if esc[1] == b'u' && c < 32 { 6 } else { 2 }]);
-            from = i + 1;
-        }
-    }
-    out.extend_from_slice(&b[from..]);
-    out.push(b'"');
-}
-
-/// How many bytes `push_json_str` appends.
-pub fn json_encoded_len(b: &[u8]) -> u64 {
-    b.iter()
-        .map(|&c| match json_escape(c) {
-            Some(esc) if esc[1] == b'u' && c < 32 => 6,
-            Some(_) => 2,
-            None => 1,
-        })
-        .sum::<u64>()
-        + 2
 }
 
 #[cfg(test)]
@@ -153,6 +123,17 @@ mod tests {
         for x in [0, 7, -7, 10, 99, 100, i64::MAX, i64::MIN] {
             let end = write_i64(&mut b, 1, x) as usize;
             assert_eq!(&b[1..end], x.to_string().as_bytes());
+        }
+    }
+
+    #[test]
+    fn hex_is_filled_to_its_width() {
+        for x in [0, 1, 15, 16, 255, 0x1234_5678_9abc_def0, u64::MAX] {
+            for w in 0..20 {
+                let mut out = Bytes::new();
+                push_hex_lower(&mut out, x, w);
+                assert_eq!(out, format!("{x:0w$x}", w = w as usize).as_bytes());
+            }
         }
     }
 

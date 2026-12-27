@@ -592,7 +592,7 @@ fn trusted_writer_count_index_cells_and_count_index_eq_bounds_and_error_checks()
                 all_stripped: false,
             };
             assert!(matches!(
-                count_index_eq(p, like_plan, b""),
+                count_index_eq(p, &like_plan, b""),
                 Err(Error::Unsupported)
             ));
             let e = Edge {
@@ -619,7 +619,7 @@ fn trusted_writer_count_index_cells_and_count_index_eq_bounds_and_error_checks()
                 unique_eq: false,
                 all_stripped: false,
             };
-            assert_eq!(count_index_eq(p, miss_plan, b"zzz")?, 0);
+            assert_eq!(count_index_eq(p, &miss_plan, b"zzz")?, 0);
             Ok(())
         }
     }

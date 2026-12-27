@@ -2137,7 +2137,7 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 let mut sp = spec_base;
                 sp.range_hi = hi;
                 let eff = plan_for_phase(
-                    IndexPlan {
+                    &IndexPlan {
                         root: 2,
                         arity: 1,
                         access: IndexAccess::Composite(sp),
@@ -3437,12 +3437,12 @@ fn index_scalar_access_col_order_matches_interval_order_across_types_and_serials
                 ];
                 for ci in 0..cases.len() as u64 {
                     let acc = cases[ci as usize];
-                    let cols = access_cols(acc);
+                    let cols = access_cols(&acc);
                     let max_c = if cols == 0 { 1u64 } else { cols };
                     for col in 0..max_c {
                         for &(ser, off) in samples.iter() {
-                            let got = access_col_order(payload, ser, off, col, acc, lits)?;
-                            let want = access_col_order_slow(payload, ser, off, col, acc, lits)?;
+                            let got = access_col_order(payload, ser, off, col, &acc, lits)?;
+                            let want = access_col_order_slow(payload, ser, off, col, &acc, lits)?;
                             assert!(got == want);
                         }
                     }
@@ -3477,11 +3477,11 @@ fn index_scalar_access_col_order_matches_interval_order_across_types_and_serials
         },
     );
     assert!(matches!(
-        access_col_order(payload, 10, 0, 0, eq_none, lits),
+        access_col_order(payload, 10, 0, 0, &eq_none, lits),
         Err(Error::Unsupported)
     ));
     assert!(matches!(
-        access_col_order(payload, 11, 0, 0, eq_int, lits),
+        access_col_order(payload, 11, 0, 0, &eq_int, lits),
         Err(Error::Unsupported)
     ));
     Ok(())
@@ -4653,7 +4653,7 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
             let mut tgt: Vec<OwnedVal> = Vec::new();
             assert!(
                 (match 'try_30: {
-                    let _ = match ic.entry(pg, 0, plan, b"", &[], &mut tgt) {
+                    let _ = match ic.entry(pg, 0, &plan, b"", &[], &mut tgt) {
                         Ok(v) => v,
                         Err(e) => break 'try_30 Err(e),
                     };
@@ -5539,7 +5539,7 @@ fn index_fast_seek_mutation_re_seek_preserves_numeric_affinity_text_keys() -> Te
             unique_eq: false,
             all_stripped: false,
         };
-        assert!(ic.advance_phase(pg, like_plan));
+        assert!(ic.advance_phase(pg, &like_plan));
         assert!(ic.phase == 1 && ic.no_shortcut);
         ic.reopen(pg, 2, None, true, 0);
         assert!(!ic.no_shortcut);
@@ -5598,13 +5598,13 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
                 };
                 let s0 = ic.next(pg, b"a")?;
                 assert!(matches!(s0, Some(0)) && !ic.exhausted);
-                let (o0, r0) = ic.entry(pg, 0, plan, b"a", &[], &mut tgt)?;
+                let (o0, r0) = ic.entry(pg, 0, &plan, b"a", &[], &mut tgt)?;
                 assert!(matches!(o0, Ordering::Equal) && matches!(r0, Some(1)));
                 let s1 = ic.next(pg, b"a")?;
                 assert!(matches!(s1, Some(1)));
                 assert!(
                     (match 'try_39: {
-                        let _ = match ic.entry(pg, 1, plan, b"a", &[], &mut tgt) {
+                        let _ = match ic.entry(pg, 1, &plan, b"a", &[], &mut tgt) {
                             Ok(v) => v,
                             Err(e) => break 'try_39 Err(e),
                         };
@@ -5655,7 +5655,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
             assert!(matches!(ic.next(pg, b"b")?, Some(1)));
             assert!(
                 (match 'try_40: {
-                    let _ = match ic.entry(pg, 1, plan, b"b", &[], &mut tgt) {
+                    let _ = match ic.entry(pg, 1, &plan, b"b", &[], &mut tgt) {
                         Ok(v) => v,
                         Err(e) => break 'try_40 Err(e),
                     };
@@ -5708,7 +5708,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
             let mut ic_dup = IndexCursor::open_borrowed(pg_dup, 2, Some(plan));
             assert!(matches!(ic_dup.next(pg_dup, b"a")?, Some(0)) && !ic_dup.exhausted);
             assert!(matches!(ic_dup.next(pg_dup, b"a")?, Some(1)));
-            let (od, rd) = ic_dup.entry(pg_dup, 1, plan, b"a", &[], &mut tgt)?;
+            let (od, rd) = ic_dup.entry(pg_dup, 1, &plan, b"a", &[], &mut tgt)?;
             assert!(matches!(od, Ordering::Equal) && matches!(rd, Some(2)));
             let pg_ok = test_pager("/ok_succ_tb.db", 4)?;
             let mut pg_ok_scope = Scoped::new(pg_ok, Pager::close);
@@ -5848,7 +5848,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
                 assert!(matches!(ib.next(pg_bad, b"")?, Some(1)));
                 assert!(
                     (match 'try_43: {
-                        let _ = match ib.entry(pg_bad, 1, plan, b"", &[], &mut tgt) {
+                        let _ = match ib.entry(pg_bad, 1, &plan, b"", &[], &mut tgt) {
                             Ok(v) => v,
                             Err(e) => break 'try_43 Err(e),
                         };
@@ -5861,7 +5861,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
                 let mut idup = IndexCursor::open_borrowed(pg_dup, 2, Some(plan));
                 assert!(matches!(idup.next(pg_dup, b"")?, Some(0)) && !idup.exhausted);
                 assert!(matches!(idup.next(pg_dup, b"")?, Some(1)));
-                let (od, rd) = idup.entry(pg_dup, 1, plan, b"", &[], &mut tgt)?;
+                let (od, rd) = idup.entry(pg_dup, 1, &plan, b"", &[], &mut tgt)?;
                 assert!(matches!(od, Ordering::Equal) && matches!(rd, Some(2)));
                 let mut iok = IndexCursor::open_borrowed(pg_ok, 2, Some(plan));
                 assert!(matches!(iok.next(pg_ok, b"")?, Some(0)) && iok.exhausted);
@@ -5925,7 +5925,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
             assert!(matches!(c1.next(p1, b"a")?, Some(2)));
             assert!(
                 (match 'try_44: {
-                    let _ = match c1.entry(p1, 2, pt, b"a", &[], &mut tgt) {
+                    let _ = match c1.entry(p1, 2, &pt, b"a", &[], &mut tgt) {
                         Ok(v) => v,
                         Err(e) => break 'try_44 Err(e),
                     };
@@ -5977,7 +5977,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
             assert!(matches!(c4.next(p4, b"")?, Some(2)));
             assert!(
                 (match 'try_45: {
-                    let _ = match c4.entry(p4, 2, pi, b"", &[], &mut tgt) {
+                    let _ = match c4.entry(p4, 2, &pi, b"", &[], &mut tgt) {
                         Ok(v) => v,
                         Err(e) => break 'try_45 Err(e),
                     };
@@ -6044,7 +6044,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
             assert!(matches!(cok.next(pok, b"a")?, Some(0)) && !cok.exhausted);
             let s_div = cok.next(pok, b"a")?;
             assert!(matches!(s_div, Some(0)));
-            let (od, _) = cok.entry(pok, 0, plan, b"a", &[], &mut tgt)?;
+            let (od, _) = cok.entry(pok, 0, &plan, b"a", &[], &mut tgt)?;
             assert!(matches!(od, Ordering::Greater));
             let pbd = test_pager("/eol2_bad_div.db", 4)?;
             let mut pbd_scope = Scoped::new(pbd, Pager::close);
@@ -6054,7 +6054,7 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
             assert!(matches!(cbd.next(pbd, b"a")?, Some(0)));
             assert!(
                 (match 'try_46: {
-                    let _ = match cbd.entry(pbd, 0, plan, b"a", &[], &mut tgt) {
+                    let _ = match cbd.entry(pbd, 0, &plan, b"a", &[], &mut tgt) {
                         Ok(v) => v,
                         Err(e) => break 'try_46 Err(e),
                     };
@@ -6070,12 +6070,12 @@ fn index_fast_seek_unique_termination_validates_successor_and_end_of_leaf() -> T
             let mut cbr = IndexCursor::open_borrowed(pbr, 2, Some(plan));
             assert!(matches!(cbr.next(pbr, b"a")?, Some(0)) && !cbr.exhausted);
             assert!(matches!(cbr.next(pbr, b"a")?, Some(0)));
-            let (or1, rr1) = cbr.entry(pbr, 0, plan, b"a", &[], &mut tgt)?;
+            let (or1, rr1) = cbr.entry(pbr, 0, &plan, b"a", &[], &mut tgt)?;
             assert!(matches!(or1, Ordering::Equal) && matches!(rr1, Some(2)));
             assert!(matches!(cbr.next(pbr, b"a")?, Some(0)));
             assert!(
                 (match 'try_47: {
-                    let _ = match cbr.entry(pbr, 0, plan, b"a", &[], &mut tgt) {
+                    let _ = match cbr.entry(pbr, 0, &plan, b"a", &[], &mut tgt) {
                         Ok(v) => v,
                         Err(e) => break 'try_47 Err(e),
                     };
@@ -6344,7 +6344,7 @@ fn index_fast_seek_unforced_parameterized_queries_and_rebuild_seek_plan_columns(
             unique_eq: false,
             all_stripped: false,
         };
-        store_seek_plan(&mut ic, p1);
+        store_seek_plan(&mut ic, &p1);
         assert_eq!(ic.seek_mode, 1);
         assert!(
             (match rebuild_seek_plan(&ic).access {
@@ -6372,7 +6372,7 @@ fn index_fast_seek_unforced_parameterized_queries_and_rebuild_seek_plan_columns(
             unique_eq: false,
             all_stripped: false,
         };
-        store_seek_plan(&mut ic, p2);
+        store_seek_plan(&mut ic, &p2);
         assert_eq!(ic.seek_mode, 2);
         assert!(
             (match rebuild_seek_plan(&ic).access {
@@ -6404,7 +6404,7 @@ fn index_fast_seek_unforced_parameterized_queries_and_rebuild_seek_plan_columns(
             unique_eq: false,
             all_stripped: false,
         };
-        store_seek_plan(&mut ic, p3);
+        store_seek_plan(&mut ic, &p3);
         assert_eq!(ic.seek_mode, 3);
         assert!(
             (match rebuild_seek_plan(&ic).access {
@@ -6432,7 +6432,7 @@ fn index_fast_seek_unforced_parameterized_queries_and_rebuild_seek_plan_columns(
             unique_eq: false,
             all_stripped: false,
         };
-        store_seek_plan(&mut ic, p4);
+        store_seek_plan(&mut ic, &p4);
         assert_eq!(ic.seek_mode, 4);
         assert!(
             (match rebuild_seek_plan(&ic).access {
@@ -6467,7 +6467,7 @@ fn index_fast_seek_unforced_parameterized_queries_and_rebuild_seek_plan_columns(
             unique_eq: false,
             all_stripped: false,
         };
-        store_seek_plan(&mut ic, p5a);
+        store_seek_plan(&mut ic, &p5a);
         assert_eq!(ic.seek_mode, 5);
         assert!(
             (match rebuild_seek_plan(&ic).access {
@@ -6512,7 +6512,7 @@ fn index_fast_seek_unforced_parameterized_queries_and_rebuild_seek_plan_columns(
             unique_eq: false,
             all_stripped: false,
         };
-        store_seek_plan(&mut ic, p5);
+        store_seek_plan(&mut ic, &p5);
         assert_eq!(ic.seek_mode, 5);
         assert!(
             (match rebuild_seek_plan(&ic).access {

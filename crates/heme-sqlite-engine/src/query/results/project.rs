@@ -255,7 +255,7 @@ pub fn refine_bytes_run<C: RadixSortOrder>(
                 continue;
             }
             let slice = &mut packed[lo as usize..hi as usize];
-            slice.sort_unstable();
+            sort_u64(slice);
             let mut rlo = lo;
             while rlo < hi {
                 let rhi = next_packed_run(packed, rlo, hi);
@@ -591,7 +591,7 @@ pub fn account_proj_mult(
 #[inline]
 pub fn eval_proj_col(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     expr: ExprId,
     tmp: &mut Bytes,
     mult: u64,
@@ -706,7 +706,7 @@ pub fn order_term_cmp_coll(
 pub fn beats_heap_top(
     q: &Query,
     r: &Results,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     ordinal: u64,
     tmp: &mut Bytes,
 ) -> Result<bool, Error> {
@@ -792,7 +792,7 @@ pub fn record_proj_err(
 /// against the correlation key in the trailing projection column.
 pub fn project_deferred(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     ordinal: u64,
     tmp: &mut Bytes,
     r: &mut Results,
@@ -957,7 +957,7 @@ pub fn project_deferred(
 /// before copying wide projections. Equal keys retain input order even for DESC.
 pub fn project(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     ordinal: u64,
     tmp: &mut Bytes,
     r: &mut Results,

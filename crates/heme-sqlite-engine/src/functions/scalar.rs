@@ -8,7 +8,7 @@ pub fn computed(bytes: &[u8], text: bool, tmp: &mut Bytes) -> Result<Val, Error>
     if at + bytes.len() as u64 > MAX_BUFFERED_RECORD {
         return Err(Error::ResourceLimit);
     }
-    tmp.extend_from_slice(bytes);
+    tmp.push_bytes(bytes);
     Ok(byte_value(
         text,
         at as u32,
@@ -22,7 +22,7 @@ pub fn computed_json(bytes: &[u8], tmp: &mut Bytes) -> Result<Val, Error> {
     if at + bytes.len() as u64 > MAX_BUFFERED_RECORD {
         return Err(Error::ResourceLimit);
     }
-    tmp.extend_from_slice(bytes);
+    tmp.push_bytes(bytes);
     Ok(Val::JsonText {
         off: at as u32,
         len: bytes.len() as u64 as u32,
@@ -179,7 +179,7 @@ pub fn push_hex_upper_bytes(src: &[u8], out: &mut Bytes) {
 
 pub fn eval_unary(func: Scalar, v: Val, buf: Buf<'_>, bytes: &mut Bytes) -> Result<Val, Error> {
     if matches!(func, Scalar::TypeOf) {
-        bytes.extend_from_slice(storage_name(v).as_bytes());
+        bytes.push_bytes(storage_name(v).as_bytes());
         return Ok(byte_value(
             true,
             0,
@@ -229,7 +229,7 @@ pub fn eval_unary(func: Scalar, v: Val, buf: Buf<'_>, bytes: &mut Bytes) -> Resu
         push_hex_upper_bytes(b, bytes);
     } else if !b.is_empty() {
         let start = bytes.len() as u64;
-        bytes.extend_from_slice(b);
+        bytes.push_bytes(b);
         let dst = &mut bytes[start as usize..(start + b.len() as u64) as usize];
         fold_ascii_case_into(b, dst, matches!(func, Scalar::Upper));
     }
@@ -243,7 +243,7 @@ pub fn eval_unary(func: Scalar, v: Val, buf: Buf<'_>, bytes: &mut Bytes) -> Resu
 
 pub fn eval_case(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     simple: bool,
     args: &[ExprId],
     tmp: &mut Bytes,
@@ -281,7 +281,7 @@ pub fn eval_case(
 
 pub fn extremum(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     min: bool,
     tmp: &mut Bytes,
@@ -315,16 +315,16 @@ pub fn extremum(
     Ok(best)
 }
 
-pub fn chars(q: &Query, row: RowView<'_>, args: &[ExprId], tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn chars(q: &Query, row: &RowView<'_>, args: &[ExprId], tmp: &mut Bytes) -> Result<Val, Error> {
     let mut bytes = Bytes::new();
     for &e in args.iter() {
         let v = eval_expr(q, row, e, tmp)?;
         let cp = integer_value(v, row.buf(q, tmp));
         if cp >= 0xd800 && cp <= 0xdfff {
             // char() accepts UTF-16 surrogate numbers as three literal bytes.
-            bytes.push(0xed);
-            bytes.push((0x80 | ((cp >> 6) & 63)) as u8);
-            bytes.push((0x80 | (cp & 63)) as u8);
+            bytes.push_byte(0xed);
+            bytes.push_byte((0x80 | ((cp >> 6) & 63)) as u8);
+            bytes.push_byte((0x80 | (cp & 63)) as u8);
         } else {
             let _ = push_scalar(
                 &mut bytes,
@@ -342,7 +342,7 @@ pub fn chars(q: &Query, row: RowView<'_>, args: &[ExprId], tmp: &mut Bytes) -> R
 /// Byte length of a direct physical BLOB column straight from its record header,
 /// without requiring overflowing payload bytes to be loaded into `row.payload`.
 #[inline]
-pub fn blob_header_len(q: &Query, row: RowView<'_>, e: ExprId) -> Result<Option<i64>, Error> {
+pub fn blob_header_len(q: &Query, row: &RowView<'_>, e: ExprId) -> Result<Option<i64>, Error> {
     if row.missing || !row.values.is_empty() {
         return Ok(None);
     }
@@ -364,7 +364,7 @@ pub fn blob_header_len(q: &Query, row: RowView<'_>, e: ExprId) -> Result<Option<
     Ok(Some(serial_len(serial)? as i64))
 }
 
-pub fn eval_call(q: &Query, row: RowView<'_>, x: Call, tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn eval_call(q: &Query, row: &RowView<'_>, x: Call, tmp: &mut Bytes) -> Result<Val, Error> {
     let start = x.first as u64;
     let args = &(&q.args)[start as usize..(start + x.count as u64) as usize];
     if let Scalar::Core(f) = x.func {
@@ -491,7 +491,7 @@ pub fn like_eq_ci(text: &[u8], off: u64, needle: &[u8]) -> bool {
 
 /// ASCII case-insensitive equality of `text[off..off+needle.len]` against `needle`,
 /// deducting each compared byte from `rem` and returning `.None` if `rem` runs out.
-#[inline]
+#[inline(always)]
 pub fn like_eq_ci_budget(text: &[u8], off: u64, needle: &[u8], rem: &mut u64) -> Option<bool> {
     let n = needle.len() as u64;
     let mut i: u64 = 0;
@@ -692,7 +692,7 @@ pub fn like_fast_raw(raw_text: &[u8], pat: &[u8]) -> Result<Option<bool>, Error>
     }
     let needle = &pat[p0 as usize..p1 as usize];
     if (hi & 0x80) != 0 {
-        if !std::str::from_utf8(needle).is_ok() {
+        if !is_valid_utf8(needle) {
             return Ok(None);
         }
         if !lead_pct {
@@ -722,13 +722,13 @@ pub fn like_fast_raw(raw_text: &[u8], pat: &[u8]) -> Result<Option<bool>, Error>
             {
                 return Ok(Some(true));
             }
-            return Ok(if std::str::from_utf8(text).is_ok() {
+            return Ok(if is_valid_utf8(text) {
                 Some(false)
             } else {
                 None
             });
         }
-        if !std::str::from_utf8(text).is_ok() {
+        if !is_valid_utf8(text) {
             return Ok(None);
         }
         let mut rem = pattern_step_limit(text.len() as u64, pat.len() as u64);
@@ -940,7 +940,7 @@ pub fn like_bytes<'a>(v: Val, buf: Buf<'a>, rendered: &'a mut Bytes) -> &'a [u8]
     val_bytes(v, buf)
 }
 
-pub fn eval_like(q: &Query, row: RowView<'_>, x: LikeArg, tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn eval_like(q: &Query, row: &RowView<'_>, x: LikeArg, tmp: &mut Bytes) -> Result<Val, Error> {
     let a = match q.exprs[x.operand.raw as usize].kind {
         ExprKind::Col(ci) => read_col(q, row, ci, tmp)?,
         _ => eval_expr(q, row, x.operand, tmp)?,
@@ -975,7 +975,7 @@ pub fn eval_like(q: &Query, row: RowView<'_>, x: LikeArg, tmp: &mut Bytes) -> Re
 
 pub fn eval_like_slow(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     x: LikeArg,
     a: Val,
     b: Val,
@@ -1019,7 +1019,7 @@ pub fn eval_like_slow(
 // ---- SQL scalar helpers -------------------------------------------------------
 pub fn arg_at(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     i: u64,
     tmp: &mut Bytes,
@@ -1116,13 +1116,13 @@ pub fn push_bounded(out: &mut Bytes, chunk: &[u8]) -> Result<(), Error> {
     {
         return Err(Error::ResourceLimit);
     }
-    out.extend_from_slice(chunk);
+    out.push_bytes(chunk);
     Ok(())
 }
 
 pub fn eval_substr(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -1230,7 +1230,7 @@ pub fn eval_substr(
         return Ok(x);
     }
     let mut out = Bytes::with_capacity((end - start) as usize);
-    out.extend_from_slice(&data[start as usize..end as usize]);
+    out.push_bytes(&data[start as usize..end as usize]);
     computed(&out, !blob, tmp)
 }
 
@@ -1254,7 +1254,7 @@ pub fn utf8_noncont_count(b: &[u8]) -> u64 {
 
 pub fn eval_instr(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -1325,7 +1325,7 @@ pub fn arg_text_range(
 
 pub fn eval_replace(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -1411,7 +1411,7 @@ pub fn trim_width(src: &[u8], set: &[u8], edge: TrimEdge) -> Option<u64> {
 
 pub fn eval_trim(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
     side: TrimSides,
@@ -1467,7 +1467,7 @@ pub fn eval_trim(
 
 pub fn eval_round(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -1514,7 +1514,7 @@ pub fn eval_round(
 
 pub fn eval_sign(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -1545,7 +1545,7 @@ pub fn push_repeat_byte(out: &mut Bytes, b: u8, count: u64) {
 
 pub fn eval_quote(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -1576,9 +1576,9 @@ pub fn eval_quote(
             return Err(Error::ResourceLimit);
         }
         let mut out = Bytes::with_capacity((b.len() as u64 * 2 + 3) as usize);
-        out.extend_from_slice("X'".as_bytes());
+        out.push_bytes("X'".as_bytes());
         push_hex_upper_bytes(b, &mut out);
-        out.push(b'\'');
+        out.push_byte(b'\'');
         return computed(&out, true, tmp);
     }
     let b = until_nul(val_bytes(x, buf));
@@ -1598,26 +1598,26 @@ pub fn eval_quote(
             return computed(&sb[..(n + 2) as usize], true, tmp);
         }
         let mut out = Bytes::with_capacity((n + 2) as usize);
-        out.push(b'\'');
-        out.extend_from_slice(b);
-        out.push(b'\'');
+        out.push_byte(b'\'');
+        out.push_bytes(b);
+        out.push_byte(b'\'');
         return computed(&out, true, tmp);
     }
     let mut out = Bytes::with_capacity((n + 3) as usize);
-    out.push(b'\'');
+    out.push_byte(b'\'');
     let mut at: u64 = 0;
     let mut hit = first;
     loop {
         if hit > at {
-            out.extend_from_slice(&b[at as usize..hit as usize]);
+            out.push_bytes(&b[at as usize..hit as usize]);
         }
         if hit >= n {
             break;
         }
-        out.extend_from_slice("''".as_bytes());
+        out.push_bytes("''".as_bytes());
         at = hit + 1;
         hit = find_byte(b, at, n, 39);
     }
-    out.push(b'\'');
+    out.push_byte(b'\'');
     computed(&out, true, tmp)
 }

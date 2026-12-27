@@ -57,7 +57,7 @@ Only those for which a measurement shows a gain. Multiples of Blood on macOS 27 
 | `hsqlite` | 127 | 0.86 | 0.83 | 0.77 | 0.86 | `SmallHeap` |
 | `htoml` | 410 | 0.905 | 0.910 | 0.934 | 0.982 | `Heap` |
 
-No program of this repository uses `SmallHeap` yet. `hsqlite` gets it together with the next changes of its engine, and `hjq` when its translated version replaces the present one.
+`hsqlite` uses `SmallHeap`. `hjq` will when its translated version replaces the present one; until then it uses `Heap`.
 
 In `hsqlite`, `json_object` with `json_extract` went from 1.13 to 0.84 and `printf` from 1.12 to 0.83. The largest increase of memory is 12 MiB, from 131 to 143.
 

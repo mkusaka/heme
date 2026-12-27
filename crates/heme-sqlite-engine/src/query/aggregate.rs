@@ -219,7 +219,7 @@ pub fn group_key_eq(a: &[u8], b: &[u8]) -> bool {
         }
         return true;
     }
-    a == b
+    bytes_eq(a, b)
 }
 
 /// Inline copy of `src` into `dst[at..at + src.len]` using 8-byte unaligned moves.
@@ -323,7 +323,7 @@ pub fn group_index_insert_hashed(
         idx.key_offs.push(0);
     }
     if !key.is_empty() {
-        idx.key_arena.extend_from_slice(key);
+        idx.key_arena.push_bytes(key);
     }
     idx.key_offs.push(idx.key_arena.len() as u64 as u32);
     idx.slots[pos as usize] = (hash & GROUP_SLOT_TAG_MASK) | gid.wrapping_add(1);
@@ -620,7 +620,7 @@ pub fn add_concat(
             concat_value(separator, buf, &mut aux.texts[ti as usize], retained)?;
         } else {
             charge(retained, 1)?;
-            aux.texts[ti as usize].push(b',');
+            aux.texts[ti as usize].push_byte(b',');
         }
     }
     concat_value(v, buf, &mut aux.texts[ti as usize], retained)
@@ -745,7 +745,7 @@ pub fn group_result(
 
 pub fn group_index_exact(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     tmp: &mut Bytes,
     buckets: &mut Buckets,
 ) -> Result<(u64, bool), Error> {
@@ -774,7 +774,7 @@ pub fn group_index_exact(
 
 pub fn group_index(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     tmp: &mut Bytes,
     buckets: &mut Buckets,
 ) -> Result<u64, Error> {
@@ -878,7 +878,7 @@ pub fn group_key_grow_multi(
         return Err(Error::ResourceLimit);
     }
     if cur_len > 0 {
-        next.extend_from_slice(arena);
+        next.push_bytes(arena);
     }
     *arena = next;
     *retained = non_arena + actual_cap;
@@ -1046,7 +1046,7 @@ pub fn compact_sample_bytes(buckets: &mut Buckets) {
         g.sample_off = next.len() as u64 as u32;
         g.sample_cap = n as u32;
         if n > 0 {
-            next.extend_from_slice(&src[off as usize..(off + n) as usize]);
+            next.push_bytes(&src[off as usize..(off + n) as usize]);
         }
     }
     buckets.sample_bytes = next;
@@ -1094,7 +1094,7 @@ pub fn compact_sample_vals(buckets: &mut Buckets) {
     buckets.dead_sample_vals = 0;
 }
 
-pub fn save_sample(row: RowView<'_>, gi: u64, buckets: &mut Buckets) -> Result<(), Error> {
+pub fn save_sample(row: &RowView<'_>, gi: u64, buckets: &mut Buckets) -> Result<(), Error> {
     let old_bytes: u64 = buckets.groups[gi as usize].sample_len as u64
         + 16 * buckets.groups[gi as usize].rec_len as u64
         + 24 * buckets.groups[gi as usize].val_len as u64;
@@ -1131,7 +1131,7 @@ pub fn save_sample(row: RowView<'_>, gi: u64, buckets: &mut Buckets) -> Result<(
             compact_sample_bytes(buckets);
         }
         let off = buckets.sample_bytes.len() as u64;
-        buckets.sample_bytes.extend_from_slice(row.payload);
+        buckets.sample_bytes.push_bytes(row.payload);
         buckets.groups[gi as usize].sample_off = off as u32;
         buckets.groups[gi as usize].sample_len = pn as u32;
         buckets.groups[gi as usize].sample_cap = pn as u32;

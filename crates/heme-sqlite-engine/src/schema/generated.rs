@@ -72,7 +72,7 @@ pub fn schema_text_arg_ok(q: &Query, arg: ExprId, timestring: bool) -> bool {
         agg: b"",
     };
     let s = bytes_to_str(until_nul(val_bytes(v, buf))).unwrap_or_default();
-    let t = s.trim();
+    let t = s.trim_ascii();
     if timestring {
         return !name_eq(t, "now");
     }
@@ -470,7 +470,7 @@ pub fn query_uses_generated(t: TableRef<'_>, q: &Query) -> bool {
 /// coerce the result to the column's affinity.
 pub fn eval_generated(
     gq: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     aff: Affinity,
     tmp: &mut Bytes,
 ) -> Result<OwnedVal, Error> {
@@ -525,7 +525,7 @@ pub fn compute_generated_cols(
         tmp.clear();
         let val = eval_generated(
             &t.generated[gi as usize].query,
-            view,
+            &view,
             t.cols[ci as u64 as usize].affinity,
             tmp,
         )?;

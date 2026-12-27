@@ -1532,7 +1532,7 @@ fn direct_read_stops_frame_when_start_frame_fails() -> TestResult {
         let Some(cat) = &db.session.catalog else {
             return Err(Error::Corrupt.into());
         };
-        let mut frames: Vec<ReadCursor> = vec![empty_cursor((&*d.plan).source)];
+        let mut frames: Vec<ReadCursor> = vec![empty_cursor(&(&*d.plan).source)];
         frames[0].resume = ScanResume::Point(77);
         frames[0].mutation = Some(db.session.pager.mutation);
         let mut rel = relation();

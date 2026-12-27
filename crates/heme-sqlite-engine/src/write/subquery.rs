@@ -1331,7 +1331,7 @@ pub fn collect_deferred_targets(
                         let row = mu_resolve(p, primary, t, ix, &ebuf, &mut e.decode)?;
                         if check_order {
                             prior.clear();
-                            prior.extend_from_slice(&ebuf);
+                            prior.push_bytes(&ebuf);
                             has_prior = true;
                         }
                         if match_deferred_filter(

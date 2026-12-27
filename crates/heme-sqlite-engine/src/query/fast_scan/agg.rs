@@ -173,7 +173,7 @@ pub fn eval_unary_fast(
     unary: FastUnaryOp,
     col: LocalCol,
     affinity: Affinity,
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
 ) -> LocalNum {
@@ -482,7 +482,7 @@ impl IntAcc {
 #[inline]
 pub fn hold_terms(
     terms: &[FastAggTerm],
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     regs: &mut [IntAcc; 8],
@@ -513,7 +513,7 @@ pub fn hold_terms(
 #[inline]
 pub fn hold_terms_arith(
     plan: &FastAggPlan,
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     regs: &mut [IntAcc; 8],
@@ -551,7 +551,7 @@ pub fn hold_terms_arith(
 #[inline]
 pub fn hold_terms_unary(
     plan: &FastAggPlan,
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     regs: &mut [IntAcc; 8],
@@ -606,7 +606,7 @@ pub fn fast_agg_spill(
     q: &Query,
     plan: &FastAggPlan,
     from: u64,
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     regs: [IntAcc; 8],
@@ -647,7 +647,7 @@ pub fn fold_terms(
     q: &Query,
     plan: &FastAggPlan,
     from: u64,
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     base: u64,
@@ -833,7 +833,7 @@ pub fn first_row(
         wins: None,
         missing: false,
     };
-    save_sample(row, gi, buckets)
+    save_sample(&row, gi, buckets)
 }
 
 /// Fold one local row into its group, exactly as `emit_group` would. While
@@ -842,7 +842,7 @@ pub fn fast_agg_row(
     q: &Query,
     t: TableRef<'_>,
     plan: &FastAggPlan,
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     held: &mut bool,
@@ -1958,7 +1958,7 @@ pub fn fast_agg_collect_with_key(
         if plan.filter.active {
             match plan
                 .filter
-                .test(q, f, payload, h.cell.rowid, &mut scratch)?
+                .test(q, &f, payload, h.cell.rowid, &mut scratch)?
             {
                 Some(true) => {}
                 Some(false) => return Ok(Some(buckets)),
@@ -1969,7 +1969,7 @@ pub fn fast_agg_collect_with_key(
             q,
             t,
             plan,
-            f,
+            &f,
             payload,
             h.cell.rowid,
             &mut held,
@@ -2158,7 +2158,7 @@ pub fn fast_agg_collect_with_key(
                 f.read(payload, plan.need)?;
             }
             if filtered && !like_ok {
-                match plan.filter.test(q, f, payload, rowid, &mut scratch)? {
+                match plan.filter.test(q, &f, payload, rowid, &mut scratch)? {
                     Some(true) => {}
                     Some(false) => continue,
                     None => return Ok(None),
@@ -2166,11 +2166,11 @@ pub fn fast_agg_collect_with_key(
             }
             if ung_ready {
                 let from = if !has_unary && !has_arith {
-                    hold_terms(&plan.terms, f, payload, rowid, &mut regs)
+                    hold_terms(&plan.terms, &f, payload, rowid, &mut regs)
                 } else if has_unary {
-                    hold_terms_unary(plan, f, payload, rowid, &mut regs)
+                    hold_terms_unary(plan, &f, payload, rowid, &mut regs)
                 } else {
-                    hold_terms_arith(plan, f, payload, rowid, &mut regs)
+                    hold_terms_arith(plan, &f, payload, rowid, &mut regs)
                 };
                 if from < n_terms {
                     held = false;
@@ -2178,7 +2178,7 @@ pub fn fast_agg_collect_with_key(
                     // Only row/spill retention calls bail to generic on `ResourceLimit`;
                     // pager-originated `ResourceLimit` errors must propagate directly.
                     if let Err(e) =
-                        fast_agg_spill(q, plan, from, f, payload, rowid, regs, &mut buckets)
+                        fast_agg_spill(q, plan, from, &f, payload, rowid, regs, &mut buckets)
                     {
                         if matches!(e, Error::ResourceLimit) {
                             return Ok(None);
@@ -2192,7 +2192,7 @@ pub fn fast_agg_collect_with_key(
                 q,
                 t,
                 plan,
-                f,
+                &f,
                 payload,
                 rowid,
                 &mut held,

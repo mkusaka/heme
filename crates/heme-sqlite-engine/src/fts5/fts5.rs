@@ -1173,7 +1173,7 @@ pub fn fts_shadow_name(base: &str, suffix: &str) -> String {
 }
 
 pub fn fts_sq_quote(name: &str) -> String {
-    let esc = name.replace("'", "''");
+    let esc = double_byte(name, b'\'');
     format!("'{esc}'")
 }
 
@@ -1208,16 +1208,16 @@ pub fn fts_shadow_sql(ft: &FtsTable, which: u32) -> (String, String, u8) {
         let q = fts_sq_quote(&n);
         let mut buf =
             Bytes::with_capacity((48 + q.len() as u64 + ft.cols.len() as u64 * 6) as usize);
-        buf.extend_from_slice("CREATE TABLE ".as_bytes());
-        buf.extend_from_slice(q.as_bytes());
-        buf.extend_from_slice("(id INTEGER PRIMARY KEY".as_bytes());
+        buf.push_bytes("CREATE TABLE ".as_bytes());
+        buf.push_bytes(q.as_bytes());
+        buf.push_bytes("(id INTEGER PRIMARY KEY".as_bytes());
         let mut i: u64 = 0;
         while i < ft.cols.len() as u64 {
-            buf.extend_from_slice(", c".as_bytes());
+            buf.push_bytes(", c".as_bytes());
             push_u64_text(&mut buf, i);
             i += 1;
         }
-        buf.push(b')');
+        buf.push_byte(b')');
         let sql = bytes_to_str(&buf).ok().unwrap_or_default();
         (n, sql, PAGE_LEAF_TABLE)
     } else if (which == 2 && !matches!(ft.content, FtsContent::Normal))

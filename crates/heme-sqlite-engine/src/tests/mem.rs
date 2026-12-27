@@ -525,7 +525,7 @@ fn skip_proj_skips_placeholder_outrow_allocation_in_emit_emit_join_row_and_union
             emit(
                 &mut db.session.pager,
                 &q,
-                row,
+                &row,
                 no_tail(),
                 &mut acc,
                 &mut out,
@@ -541,7 +541,7 @@ fn skip_proj_skips_placeholder_outrow_allocation_in_emit_emit_join_row_and_union
         emit(
             &mut db.session.pager,
             &q,
-            row,
+            &row,
             no_tail(),
             &mut acc,
             &mut out,
@@ -550,7 +550,7 @@ fn skip_proj_skips_placeholder_outrow_allocation_in_emit_emit_join_row_and_union
         emit(
             &mut db.session.pager,
             &q,
-            row,
+            &row,
             no_tail(),
             &mut acc,
             &mut out,

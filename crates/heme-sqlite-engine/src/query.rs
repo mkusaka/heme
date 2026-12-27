@@ -658,7 +658,7 @@ pub fn run_bound(
         && matches!(ix.access, IndexAccess::All)
         && !matches!(ix.tail, IndexTail::Clustered(_))
         && !matches!(q.sources[0].hint, IndexHint::Force(_))
-        && trim_index_order(s, q, t, ix, probe_budget(p)).is_none()
+        && trim_index_order(s, q, t, &ix, probe_budget(p)).is_none()
     {
         index = None;
     }
@@ -813,9 +813,9 @@ pub fn run_bound(
         && !t.without_rowid
         && !q.has_per_row_sub
         && let Some(ix) = index
-        && is_count_star_eq(q, ix)
+        && is_count_star_eq(q, &ix)
     {
-        let n: u64 = count_index_eq(p, ix, &q.lits)?;
+        let n: u64 = count_index_eq(p, &ix, &q.lits)?;
         return emit_count_star(q, mode, n, rel, out);
     }
     if p.fast_paths
@@ -1001,7 +1001,7 @@ pub fn run_plan(
     let plan = if t.without_rowid
         && let Some(ix) = index
     {
-        scan_secondary(p, q, t, s, ix, &mut acc, out)?
+        scan_secondary(p, q, t, s, &ix, &mut acc, out)?
     } else if t.without_rowid {
         let mut trimmed_primary = false;
         if t.root >= 2
@@ -1021,8 +1021,8 @@ pub fn run_plan(
                 all_stripped: true,
                 unique_eq: false,
             };
-            if trim_index_order(s, q, t, cplan, u64::MAX).is_some() {
-                let _ = scan_clustered(p, q, t, s, cplan, &mut acc, out)?;
+            if trim_index_order(s, q, t, &cplan, u64::MAX).is_some() {
+                let _ = scan_clustered(p, q, t, s, &cplan, &mut acc, out)?;
                 trimmed_primary = true;
             }
         }
@@ -1084,11 +1084,11 @@ pub fn run_plan(
                         q.cols[k as usize].expr = q.value_rows[i as usize][k as usize];
                     }
                 }
-                emit(p, q, row, no_tail(), &mut acc, out)?;
+                emit(p, q, &row, no_tail(), &mut acc, out)?;
             }
             q.skip_proj = base_skip;
         } else {
-            emit(p, q, row, no_tail(), &mut acc, out)?;
+            emit(p, q, &row, no_tail(), &mut acc, out)?;
         }
         Plan::NoTable
     };
@@ -1457,7 +1457,7 @@ pub fn execute(
     if out.is_empty() {
         *out = batch.buf;
     } else {
-        out.extend_from_slice(&batch.buf);
+        out.push_bytes(&batch.buf);
     }
     Ok(result)
 }

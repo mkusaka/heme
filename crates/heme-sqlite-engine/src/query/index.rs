@@ -114,7 +114,7 @@ pub fn expr_all_stripped(q: &Query, e: ExprId, strip: &ExprStripSet) -> bool {
     false
 }
 
-pub fn plan_ord_start(access: IndexAccess) -> u64 {
+pub fn plan_ord_start(access: &IndexAccess) -> u64 {
     match access {
         IndexAccess::All => 0,
         IndexAccess::Bounded(_, _, b) => {
@@ -317,7 +317,7 @@ pub fn text_could_be_num(b: &[u8]) -> bool {
 }
 
 #[inline]
-pub fn is_full_eq_access(access: IndexAccess, key_count: u64) -> bool {
+pub fn is_full_eq_access(access: &IndexAccess, key_count: u64) -> bool {
     if key_count == 0 {
         return false;
     }

@@ -4,10 +4,15 @@
 //! stores take a slice plus an offset, and file calls take a raw descriptor.
 
 pub mod bytes;
+mod copy;
 mod decimal;
+pub mod eq;
 mod find;
 mod fixed;
+mod float;
 pub mod fs;
+mod int;
+mod json;
 #[cfg(test)]
 pub mod layers;
 pub mod num;
@@ -19,6 +24,7 @@ pub mod shm;
 #[cfg(test)]
 pub mod sim;
 pub mod simd;
+pub mod sort;
 #[cfg(test)]
 mod std_tests;
 #[cfg(test)]
@@ -27,6 +33,7 @@ pub mod tape;
 pub mod testing;
 pub mod text;
 pub mod time;
+pub mod utf8;
 
 use std::sync::OnceLock;
 use std::time::Instant;

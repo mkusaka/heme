@@ -541,12 +541,12 @@ pub fn guard_recover(p: &mut Pager, shm: FileRef, size: u64) -> Result<(), Error
     };
     write_wal_index_hdr(0, big, stored as u16, committed, salt1, salt2, &mut head);
     let mut copy = Bytes::new();
-    copy.extend_from_slice(&head);
-    head.extend_from_slice(&copy);
+    copy.push_bytes(&head);
+    head.push_bytes(&copy);
     // nBackfill, five read marks, eight lock bytes, nBackfillAttempted, unused.
-    head.extend_from_slice(&0u32.to_le_bytes());
-    head.extend_from_slice(&0u32.to_le_bytes());
-    head.extend_from_slice(
+    head.push_bytes(&0u32.to_le_bytes());
+    head.push_bytes(&0u32.to_le_bytes());
+    head.push_bytes(
         &(if frames == 0 {
             GUARD_MARK_UNUSED
         } else {
@@ -555,11 +555,11 @@ pub fn guard_recover(p: &mut Pager, shm: FileRef, size: u64) -> Result<(), Error
         .to_le_bytes(),
     );
     for _ in 2..GUARD_SHM_READERS {
-        head.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
+        head.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
     }
     head.resize(GUARD_SHM_ATTEMPTED as usize, 0);
-    head.extend_from_slice(&frames.to_le_bytes());
-    head.extend_from_slice(&0u32.to_le_bytes());
+    head.push_bytes(&frames.to_le_bytes());
+    head.push_bytes(&0u32.to_le_bytes());
     if head.len() as u64 != GUARD_SHM_PREFIX {
         return Err(Error::Corrupt);
     }

@@ -598,7 +598,7 @@ pub fn same_as_committed(p: &mut Pager, page: PageId, v: VersionId) -> Result<bo
         }
         None => {
             p.io.fork.clear();
-            p.io.fork.extend_from_slice(frame_view(&p.pool, c)?);
+            p.io.fork.push_bytes(frame_view(&p.pool, c)?);
             fetch(p, page, VisibilityAt::Current, ReadHint::Seek)?
         }
     };

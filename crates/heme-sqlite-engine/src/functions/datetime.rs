@@ -264,7 +264,7 @@ pub fn dt_unix_to_ms(sec: f64) -> Option<i64> {
 }
 
 pub fn dt_eq_ci(a: &[u8], b: &str) -> bool {
-    a[0..a.len()].eq_ignore_ascii_case(b.as_bytes())
+    bytes_eq_ci(a, 0, a.len() as u64, b)
 }
 
 pub fn dt_trim(b: &[u8]) -> &[u8] {
@@ -563,7 +563,7 @@ pub fn dt_parse_iso_bytes(b0: &[u8], now_ms: i64) -> Option<DtState> {
 }
 
 pub fn dt_eq_ci_str(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
+    text_eq_ci(a, b)
 }
 
 pub fn dt_parse_number(s: &str) -> Option<(f64, u64)> {
@@ -809,7 +809,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
     if s.is_empty() || (s[0] != b'+' && s[0] != b'-' && (s[0] < b'0' || s[0] > b'9')) {
         return None;
     }
-    let text = CompactString::from_utf8(s).unwrap_or_default();
+    let text = str_from_utf8(s).unwrap_or_default();
     let Some((num, used)) = dt_parse_number(&text) else {
         return None;
     };
@@ -824,7 +824,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
     if rest.is_empty() {
         return None;
     }
-    let unit = CompactString::from_utf8(rest).unwrap_or_default();
+    let unit = str_from_utf8(rest).unwrap_or_default();
     if dt_eq_ci_str(&unit, "years") || dt_eq_ci_str(&unit, "year") {
         if num.abs() > DT_MOD_YEARS {
             return None;
@@ -1001,13 +1001,13 @@ pub fn dt_is_now_val(v: Val, buf: Buf<'_>) -> bool {
     if matches!(v, Val::Null) || is_num(v) {
         return false;
     }
-    let s = CompactString::from_utf8(until_nul(val_bytes(v, buf))).unwrap_or_default();
-    dt_eq_ci_str(s.trim(), "now")
+    let s = str_from_utf8(until_nul(val_bytes(v, buf))).unwrap_or_default();
+    dt_eq_ci_str(s.trim_ascii(), "now")
 }
 
 pub fn dt_parse_args(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     first: u64,
     tmp: &mut Bytes,
@@ -1032,8 +1032,8 @@ pub fn dt_parse_args(
         let mbuf = row.buf(q, tmp);
         let mut mb = Bytes::new();
         let mbytes = until_nul(arg_text(mv, mbuf, &mut mb));
-        let ms = CompactString::from_utf8(mbytes).unwrap_or_default();
-        let mt = ms.trim();
+        let ms = str_from_utf8(mbytes).unwrap_or_default();
+        let mt = ms.trim_ascii();
         if row.sql.schema
             && (dt_eq_ci_str(mt, "localtime")
                 || dt_eq_ci_str(mt, "utc")
@@ -1063,7 +1063,7 @@ pub fn dt_parse_args(
         return Ok(None);
     };
     for m in mods.iter() {
-        let mstr = CompactString::from_utf8(m).unwrap_or_default();
+        let mstr = str_from_utf8(m).unwrap_or_default();
         let Some(next) = dt_apply_modifier(st, zone_offset_s, &mstr) else {
             return Ok(None);
         };
@@ -1084,23 +1084,23 @@ pub fn dt_push_uint(out: &mut Bytes, v: i64, width: u64) {
     let mut raw = CompactString::default();
     raw.push_str(&(mag as u64).to_compact_string());
     if !digits.is_empty() {
-        out.extend_from_slice(digits.as_bytes());
+        out.push_bytes(digits.as_bytes());
         if (raw.len() as u64) < width {
             for _ in raw.len() as u64..width {
-                out.push(b'0');
+                out.push_byte(b'0');
             }
         }
     } else if (raw.len() as u64) < width {
         for _ in raw.len() as u64..width {
-            out.push(b'0');
+            out.push_byte(b'0');
         }
     }
-    out.extend_from_slice(raw.as_bytes());
+    out.push_bytes(raw.as_bytes());
 }
 
 pub fn dt_push_year(out: &mut Bytes, y: i64) {
     if y < 0 {
-        out.push(b'-');
+        out.push_byte(b'-');
         dt_push_uint(out, 0 - y, 4);
     } else {
         dt_push_uint(out, y, 4);
@@ -1109,20 +1109,20 @@ pub fn dt_push_year(out: &mut Bytes, y: i64) {
 
 pub fn dt_push_date(out: &mut Bytes, p: DtParts) {
     dt_push_year(out, p.year);
-    out.push(b'-');
+    out.push_byte(b'-');
     dt_push_uint(out, p.month, 2);
-    out.push(b'-');
+    out.push_byte(b'-');
     dt_push_uint(out, p.day, 2);
 }
 
 pub fn dt_push_time(out: &mut Bytes, p: DtParts, subsec: bool) {
     dt_push_uint(out, p.hour, 2);
-    out.push(b':');
+    out.push_byte(b':');
     dt_push_uint(out, p.minute, 2);
-    out.push(b':');
+    out.push_byte(b':');
     dt_push_uint(out, p.second, 2);
     if subsec {
-        out.push(b'.');
+        out.push_byte(b'.');
         dt_push_uint(out, p.milli, 3);
     }
 }
@@ -1185,11 +1185,11 @@ pub fn dt_date_str(ms: i64) -> CompactString {
     if dt_date_fits_stack(p) {
         let mut buf = [0; 24];
         dt_write_date_4y(&mut buf, p);
-        return CompactString::from_utf8(&buf[..10]).unwrap_or_default();
+        return str_from_utf8(&buf[..10]).unwrap_or_default();
     }
     let mut out = Bytes::with_capacity(16);
     dt_push_date(&mut out, p);
-    CompactString::from_utf8(out).unwrap_or_default()
+    str_from_utf8(&out).unwrap_or_default()
 }
 
 pub fn dt_time_str(ms: i64, subsec: bool) -> CompactString {
@@ -1197,11 +1197,11 @@ pub fn dt_time_str(ms: i64, subsec: bool) -> CompactString {
     if dt_time_fits_stack(p) {
         let mut buf = [0; 24];
         let len = dt_write_time_at(&mut buf, 0, p, subsec);
-        return CompactString::from_utf8(&buf[..len as usize]).unwrap_or_default();
+        return str_from_utf8(&buf[..len as usize]).unwrap_or_default();
     }
     let mut out = Bytes::with_capacity(16);
     dt_push_time(&mut out, p, subsec);
-    CompactString::from_utf8(out).unwrap_or_default()
+    str_from_utf8(&out).unwrap_or_default()
 }
 
 pub fn dt_datetime_str(ms: i64, subsec: bool) -> CompactString {
@@ -1211,13 +1211,13 @@ pub fn dt_datetime_str(ms: i64, subsec: bool) -> CompactString {
         dt_write_date_4y(&mut buf, p);
         buf[10] = b' ';
         let len = dt_write_time_at(&mut buf, 11, p, subsec);
-        return CompactString::from_utf8(&buf[..len as usize]).unwrap_or_default();
+        return str_from_utf8(&buf[..len as usize]).unwrap_or_default();
     }
     let mut out = Bytes::with_capacity(24);
     dt_push_date(&mut out, p);
-    out.push(b' ');
+    out.push_byte(b' ');
     dt_push_time(&mut out, p, subsec);
-    CompactString::from_utf8(out).unwrap_or_default()
+    str_from_utf8(&out).unwrap_or_default()
 }
 
 pub fn dt_computed_date(p: DtParts, tmp: &mut Bytes) -> Result<Val, Error> {
@@ -1252,7 +1252,7 @@ pub fn dt_computed_datetime(p: DtParts, subsec: bool, tmp: &mut Bytes) -> Result
     }
     let mut out = Bytes::with_capacity(24);
     dt_push_date(&mut out, p);
-    out.push(b' ');
+    out.push_byte(b' ');
     dt_push_time(&mut out, p, subsec);
     computed(&out, true, tmp)
 }
@@ -1293,7 +1293,7 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
     while i < fmt.len() as u64 {
         let c = fmt[i as usize];
         if c != b'%' {
-            out.push(c);
+            out.push_byte(c);
             i += 1;
             continue;
         }
@@ -1304,7 +1304,7 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
         let s = fmt[i as usize];
         i += 1;
         if s == b'%' {
-            out.push(b'%');
+            out.push_byte(b'%');
         } else if s == b'Y' {
             dt_push_year(out, p.year);
         } else if s == b'm' {
@@ -1319,7 +1319,7 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
             dt_push_uint(out, p.second, 2);
         } else if s == b'f' {
             dt_push_uint(out, p.second, 2);
-            out.push(b'.');
+            out.push_byte(b'.');
             dt_push_uint(out, p.milli, 3);
         } else if s == b'j' {
             dt_push_uint(out, doy, 3);
@@ -1336,41 +1336,41 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
         } else if s == b'J' {
             let jd = 2440587.5 + ms as f64 / 86400000.0;
             if jd < 0.0 {
-                out.push(b'-');
+                out.push_byte(b'-');
             }
             general_body(jd.abs(), 16, false, NumAlt::Plain, out);
         } else if s == b'e' {
             if p.day < 10 {
-                out.push(b' ');
+                out.push_byte(b' ');
             }
             dt_push_uint(out, p.day, 1);
         } else if s == b'k' {
             if p.hour < 10 {
-                out.push(b' ');
+                out.push_byte(b' ');
             }
             dt_push_uint(out, p.hour, 1);
         } else if s == b'l' {
             let h12: i64 = if p.hour % 12 == 0 { 12 } else { p.hour % 12 };
             if h12 < 10 {
-                out.push(b' ');
+                out.push_byte(b' ');
             }
             dt_push_uint(out, h12, 1);
         } else if s == b'I' {
             let h12: i64 = if p.hour % 12 == 0 { 12 } else { p.hour % 12 };
             dt_push_uint(out, h12, 2);
         } else if s == b'p' {
-            out.extend_from_slice((if p.hour < 12 { "AM" } else { "PM" }).as_bytes());
+            out.push_bytes((if p.hour < 12 { "AM" } else { "PM" }).as_bytes());
         } else if s == b'P' {
-            out.extend_from_slice((if p.hour < 12 { "am" } else { "pm" }).as_bytes());
+            out.push_bytes((if p.hour < 12 { "am" } else { "pm" }).as_bytes());
         } else if s == b'R' {
             dt_push_uint(out, p.hour, 2);
-            out.push(b':');
+            out.push_byte(b':');
             dt_push_uint(out, p.minute, 2);
         } else if s == b'T' {
             dt_push_uint(out, p.hour, 2);
-            out.push(b':');
+            out.push_byte(b':');
             dt_push_uint(out, p.minute, 2);
-            out.push(b':');
+            out.push_byte(b':');
             dt_push_uint(out, p.second, 2);
         } else if s == b'F' {
             dt_push_date(out, p);
@@ -1411,7 +1411,7 @@ pub fn dt_timediff_shift_months(p: DtParts, tod: i64, delta_months: i64) -> i64 
 
 pub fn eval_date(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     f: DateFn,
     args: &[ExprId],
     tmp: &mut Bytes,
@@ -1521,19 +1521,19 @@ pub fn eval_date(
             return computed(&buf[..24], true, tmp);
         }
         let mut out = Bytes::with_capacity(32);
-        out.push(if neg { b'-' } else { b'+' });
+        out.push_byte(if neg { b'-' } else { b'+' });
         dt_push_uint(&mut out, years, 4);
-        out.push(b'-');
+        out.push_byte(b'-');
         dt_push_uint(&mut out, mos, 2);
-        out.push(b'-');
+        out.push_byte(b'-');
         dt_push_uint(&mut out, dd, 2);
-        out.push(b' ');
+        out.push_byte(b' ');
         dt_push_uint(&mut out, tod / 3600000, 2);
-        out.push(b':');
+        out.push_byte(b':');
         dt_push_uint(&mut out, (tod / 60000) % 60, 2);
-        out.push(b':');
+        out.push_byte(b':');
         dt_push_uint(&mut out, (tod / 1000) % 60, 2);
-        out.push(b'.');
+        out.push_byte(b'.');
         dt_push_uint(&mut out, tod % 1000, 3);
         return computed(&out, true, tmp);
     }

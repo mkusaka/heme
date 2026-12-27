@@ -424,20 +424,20 @@ pub fn push_varint(out: &mut Vec<u8>, v: u64) {
 #[inline]
 pub fn put_varint(out: &mut Bytes, v: u64) {
     if v < 0x80 {
-        out.push(v as u8);
+        out.push_byte(v as u8);
         return;
     }
     if v < 0x4000 {
-        out.push(((v >> 7) | 0x80) as u8);
-        out.push((v & 0x7f) as u8);
+        out.push_byte(((v >> 7) | 0x80) as u8);
+        out.push_byte((v & 0x7f) as u8);
         return;
     }
     let (buf, n) = encode_varint_wide(v);
-    out.extend_from_slice(&buf[..n as usize]);
+    out.push_bytes(&buf[..n as usize]);
 }
 
 pub fn push_be32(out: &mut Bytes, v: u32) {
-    out.extend_from_slice(&v.to_be_bytes());
+    out.push_bytes(&v.to_be_bytes());
 }
 
 /// The narrowest serial type for an integer, with the constants 8 and 9 for 0 and 1.
@@ -487,24 +487,24 @@ pub fn tr_put_int(out: &mut Bytes, i: i64, w: u64) {
         return;
     }
     if w == 1 {
-        out.push((bits & 0xff) as u8);
+        out.push_byte((bits & 0xff) as u8);
         return;
     }
     if w == 2 {
-        out.extend_from_slice(&((bits & 0xffff) as u16).to_be_bytes());
+        out.push_bytes(&((bits & 0xffff) as u16).to_be_bytes());
         return;
     }
     if w == 4 {
-        out.extend_from_slice(&((bits & 0xffff_ffff) as u32).to_be_bytes());
+        out.push_bytes(&((bits & 0xffff_ffff) as u32).to_be_bytes());
         return;
     }
     if w == 8 {
-        out.extend_from_slice(&bits.to_be_bytes());
+        out.push_bytes(&bits.to_be_bytes());
         return;
     }
     for k in 0..w {
         let shift: u64 = (w - 1 - k) * 8;
-        out.push(((bits >> shift) & 0xff) as u8);
+        out.push_byte(((bits >> shift) & 0xff) as u8);
     }
 }
 
@@ -513,8 +513,8 @@ pub fn tr_put_body_as(v: &OwnedVal, code: u64, out: &mut Bytes) {
     match v {
         OwnedVal::Null => {}
         OwnedVal::Int(i) => tr_put_int(out, *i, tr_int_width(code)),
-        OwnedVal::Real(f) => out.extend_from_slice(&(*f).to_bits().to_be_bytes()),
-        OwnedVal::Text(b) | OwnedVal::Blob(b) => out.extend_from_slice(b),
+        OwnedVal::Real(f) => out.push_bytes(&(*f).to_bits().to_be_bytes()),
+        OwnedVal::Text(b) | OwnedVal::Blob(b) => out.push_bytes(b),
     }
 }
 
@@ -567,7 +567,7 @@ pub fn tr_emit_record(
     out: &mut Bytes,
 ) {
     let h = serial_header_len(serials);
-    out.reserve((h + body) as usize);
+    out.make_room(h + body);
     put_varint(out, h);
     for i in 0..codes.len() as u64 {
         put_varint(out, codes[i as usize]);
@@ -631,9 +631,9 @@ pub fn put_index_int_record(key: Option<i64>, rowid: i64, out: &mut Bytes) {
         None => 0,
     };
     let rs = serial_int(rowid);
-    out.push(3);
-    out.push(ks as u8);
-    out.push(rs as u8);
+    out.push_byte(3);
+    out.push_byte(ks as u8);
+    out.push_byte(rs as u8);
     if let Some(k) = key {
         tr_put_int(out, k, tr_int_width(ks));
     }

@@ -1670,7 +1670,7 @@ pub fn eval_col_default(
             missing: false,
         };
         tmp.clear();
-        let v = eval_expr(q, row, q.cols[0].expr, tmp)?;
+        let v = eval_expr(q, &row, q.cols[0].expr, tmp)?;
         let owned = owned_of(v, row.buf(q, tmp));
         if let OwnedVal::Real(f) = &owned
             && (*f).is_nan()

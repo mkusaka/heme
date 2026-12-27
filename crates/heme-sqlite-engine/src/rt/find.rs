@@ -5,7 +5,7 @@ use heme_simd::{M8x16, M8x32, U8x16, U8x32};
 /// Total out-of-line SIMD/scalar common-prefix scan: used by [[std.bytes.common_prefix_len]]
 /// when `min(a.len, b.len) > 16` and the opening 8 bytes already matched, and by [[eq_long]]
 /// (which uses it for equal-length slices of any length).
-fn common_prefix_len_long(a: &[u8], b: &[u8]) -> u64 {
+pub(super) fn common_prefix_len_long(a: &[u8], b: &[u8]) -> u64 {
     let n: u64 = if a.len() < b.len() {
         a.len() as u64
     } else {
@@ -776,7 +776,7 @@ pub fn common_prefix_len(a: &[u8], b: &[u8]) -> u64 {
 #[inline]
 pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
     assert!(from <= to && to <= buf.len() as u64);
-    let result__ = (|| -> u64 {
+    let result__: u64 = 'body: {
         let m: u64 = needle.len() as u64;
         if m == 0 {
             from
@@ -785,7 +785,7 @@ pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
         } else if m >= 4 && m <= 8 {
             let (k1, k2) = find_pair_offsets(needle);
             if k1 >= m || k2 >= m {
-                return to;
+                break 'body to;
             }
             let tail: u64 = m.wrapping_sub(4);
             let w0: u32 = load_u32_le(needle, 0);
@@ -805,7 +805,7 @@ pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
         } else {
             from.wrapping_add(find_pair_slice(&buf[from as usize..to as usize], needle))
         }
-    })();
+    };
     let r = result__;
     assert!(r >= from && r <= to);
     result__
@@ -823,7 +823,7 @@ pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
 #[inline(always)]
 pub fn find_byte(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
     assert!(from <= to && to <= buf.len() as u64);
-    let result__ = (|| -> u64 {
+    let result__: u64 = {
         let rem: u64 = to.wrapping_sub(from);
         if rem < 16 {
             find_byte_near(buf, from, to, needle)
@@ -866,7 +866,7 @@ pub fn find_byte(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
                 }
             }
         }
-    })();
+    };
     let r = result__;
     assert!(r >= from && r <= to);
     result__
@@ -876,7 +876,7 @@ pub fn find_byte(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
 #[inline]
 pub fn find_byte2(buf: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
     assert!(from <= to && to <= buf.len() as u64);
-    let result__ = (|| -> u64 {
+    let result__: u64 = {
         let rem: u64 = to.wrapping_sub(from);
         if rem < 16 {
             find_byte2_near(buf, from, to, a, b)
@@ -893,7 +893,7 @@ pub fn find_byte2(buf: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
                 r
             }
         }
-    })();
+    };
     let r = result__;
     assert!(r >= from && r <= to);
     result__
@@ -905,7 +905,7 @@ pub fn find_byte2(buf: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
 #[inline]
 pub fn find_byte3(buf: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
     assert!(from <= to && to <= buf.len() as u64);
-    let result__ = (|| -> u64 {
+    let result__: u64 = {
         let rem: u64 = to.wrapping_sub(from);
         if rem < 16 {
             find_byte3_near(buf, from, to, a, b, c)
@@ -922,7 +922,7 @@ pub fn find_byte3(buf: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
                 r
             }
         }
-    })();
+    };
     let r = result__;
     assert!(r >= from && r <= to);
     result__
@@ -934,7 +934,7 @@ pub fn find_byte3(buf: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
 /// hit, not a byte. Never reads past `to`.
 pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
     assert!(from <= to && to <= d.len() as u64);
-    let result__ = (|| -> u64 {
+    let result__: u64 = 'body: {
         let n: u64 = to.wrapping_sub(from);
         let sub = &d[from as usize..to as usize];
         let mut at: u64 = 0;
@@ -957,7 +957,7 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
                     at = at.wrapping_add(256);
                 }
                 if at == n {
-                    return to;
+                    break 'body to;
                 }
             }
             if n >= 64 {
@@ -971,14 +971,14 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
                         .bitmask();
                     let m: u64 = m0 as u64 | ((m1 as u64) << 32u64);
                     if m != 0 {
-                        return from
+                        break 'body from
                             .wrapping_add(at)
                             .wrapping_add(m.trailing_zeros() as u64);
                     }
                     at = at.wrapping_add(64);
                 }
                 if at == n {
-                    return to;
+                    break 'body to;
                 }
             }
             if n >= 32 && at <= n.wrapping_sub(32) {
@@ -986,7 +986,7 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
                     .ge(U8x32::splat(128u8))
                     .bitmask();
                 if m != 0 {
-                    return from
+                    break 'body from
                         .wrapping_add(at)
                         .wrapping_add(m.trailing_zeros() as u32 as u64);
                 }
@@ -997,7 +997,7 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
                     .ge(U8x16::splat(128u8))
                     .bitmask();
                 if m != 0 {
-                    return from
+                    break 'body from
                         .wrapping_add(at)
                         .wrapping_add(m.trailing_zeros() as u32 as u64);
                 }
@@ -1006,7 +1006,7 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
             if n >= 8 && at <= n.wrapping_sub(8) {
                 let h: u64 = load_u64_le(sub, at) & 0x8080_8080_8080_8080;
                 if h != 0 {
-                    return from
+                    break 'body from
                         .wrapping_add(at)
                         .wrapping_add(h.trailing_zeros() as u64 >> 3u64);
                 }
@@ -1017,7 +1017,7 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
             }
         }
         from.wrapping_add(at)
-    })();
+    };
     let r = result__;
     assert!(r >= from && r <= to);
     result__

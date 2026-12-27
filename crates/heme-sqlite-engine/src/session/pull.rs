@@ -111,9 +111,9 @@ pub fn idle_walk() -> TableCursor {
     }
 }
 
-pub fn empty_cursor(source: ScanSpec) -> ReadCursor {
+pub fn empty_cursor(source: &ScanSpec) -> ReadCursor {
     ReadCursor {
-        source,
+        source: *source,
         resume: ScanResume::End,
         walk: idle_walk(),
         buf: ScanBuffers::empty(),
@@ -197,7 +197,7 @@ pub enum PointField {
 pub fn single_projection(
     q: &Query,
     narrow: Option<ExprId>,
-    src: ScanSpec,
+    src: &ScanSpec,
     schema: &Schema,
 ) -> Option<FastSelect> {
     if q.cols.len() != 1 || q.operands.len() != 1 {
@@ -283,7 +283,7 @@ pub struct SelectPlan {
 #[inline]
 pub fn cursor_table<'a>(
     schema: &'a Schema,
-    src: ScanSpec,
+    src: &ScanSpec,
     cols: &'a [ColSpec],
 ) -> Result<TableRef<'a>, Error> {
     if let Some(id) = src.table {
@@ -316,9 +316,9 @@ pub fn cursor_table<'a>(
 
 pub fn strip_cursor_index_eq(
     schema: &Schema,
-    src: ScanSpec,
+    src: &ScanSpec,
     cols: &[ColSpec],
-    ix: IndexPlan,
+    ix: &IndexPlan,
     q: &mut Query,
 ) -> Result<(), Error> {
     let Some(fe) = q.filter else {
@@ -342,7 +342,7 @@ pub fn read_cursor(
         index: None,
         table: None,
     });
-    let mut c = empty_cursor(src);
+    let mut c = empty_cursor(&src);
     if rel.pull.is_none() {
         if rel.ordered.pos < rel.ordered.end {
             c.order_rows = rel.ordered;
@@ -365,9 +365,9 @@ pub fn read_cursor(
     if matches!(c.resume, ScanResume::Index)
         && let Some(ix) = src.index
     {
-        strip_cursor_index_eq(schema, src, &rel.storage, ix, &mut q)?;
+        strip_cursor_index_eq(schema, &src, &rel.storage, &ix, &mut q)?;
         if p.fast_paths {
-            c.fast = range_projection(&q, src, schema);
+            c.fast = range_projection(&q, &src, schema);
         }
     }
     Ok(PendingRead {
@@ -380,7 +380,7 @@ pub fn read_cursor(
 /// Wrap already-materialized typed rows as a `PendingRead` without allocating
 /// or moving a `Query` or `Relation`.
 pub fn read_stored_rows(mut rows: Vec<OutRow>) -> PendingRead {
-    let mut c = empty_cursor(ScanSpec {
+    let mut c = empty_cursor(&ScanSpec {
         root: 0,
         index: None,
         table: None,
@@ -427,7 +427,7 @@ pub fn open_scan(
     c: &mut ReadCursor,
 ) -> Result<(), Error> {
     let src = c.source;
-    let t = cursor_table(schema, src, cols)?;
+    let t = cursor_table(schema, &src, cols)?;
     let mut range = RowRange {
         lo: i64::MIN,
         hi: i64::MAX,
@@ -452,11 +452,11 @@ pub fn open_scan(
     } else if let Some(plan) = src.index
         && (forced || q.row_order.is_none())
     {
-        let active = if plan_has_params(plan) {
+        let active = if plan_has_params(&plan) {
             c.bound_lits.clear();
             c.use_bound_lits = false;
             let Some(resolved) = bind_index_plan(
-                plan,
+                &plan,
                 &q.lits,
                 values,
                 &mut c.bound_lits,
@@ -483,7 +483,7 @@ pub fn open_scan(
             c.slots = locator_slots(&schema.indexes[i as usize].layout.keys, &k.terms)?;
             c.primary = k.terms.clone();
         }
-        let eff = plan_for_phase(active, 0);
+        let eff = plan_for_phase(&active, 0);
         if c.ordered.is_empty() {
             c.ordered
                 .push(IndexCursor::open_borrowed(p, active.root, Some(eff)));
@@ -979,7 +979,7 @@ pub fn strip_keys(q: &mut Query, t: TableRef<'_>, e: ExprId, found: &mut bool) -
 
 /// Drop every conjunct identical to a non-NULL equality key enforced
 /// by `ix`. Callers only strip when `open_scan` is guaranteed to enter `.Index`.
-pub fn strip_index_eq(q: &mut Query, t: TableRef<'_>, ix: IndexPlan, e: ExprId) -> Option<ExprId> {
+pub fn strip_index_eq(q: &mut Query, t: TableRef<'_>, ix: &IndexPlan, e: ExprId) -> Option<ExprId> {
     if exact_index_eq(q, t, ix, e) {
         return None;
     }
@@ -1007,7 +1007,7 @@ pub fn strip_expr_set(q: &mut Query, strip: &ExprStripSet, e: ExprId) -> Option<
 pub fn operand_shape(
     q: &mut Query,
     schema: &Schema,
-    source: ScanSpec,
+    source: &ScanSpec,
     storage: &[ColSpec],
 ) -> Result<PlanShape, Error> {
     let mut shape = PlanShape {
@@ -1081,7 +1081,7 @@ pub fn select_plan(
     };
     let mut param_indexed = false;
     if !q.operands.is_empty() {
-        let shape = operand_shape(q, schema, source, storage)?;
+        let shape = operand_shape(q, schema, &source, storage)?;
         if shape.served {
             if source.root != 0 {
                 access = shape.access;
@@ -1114,7 +1114,7 @@ pub fn select_plan(
                     return Ok(None);
                 }
             }
-            let t = cursor_table(schema, source, storage)?;
+            let t = cursor_table(schema, &source, storage)?;
             if has_clock_defaults(q, t) {
                 return Ok(None);
             }
@@ -1148,7 +1148,7 @@ pub fn select_plan(
         && !(q.sources.len() == 1
             && (q.sources[0].on.is_some() || matches!(q.sources[0].hint, IndexHint::Force(_))))
     {
-        let t = cursor_table(schema, source, storage)?;
+        let t = cursor_table(schema, &source, storage)?;
         let mut found = false;
         q.filter = strip_keys(q, t, f, &mut found);
     }
@@ -1162,7 +1162,7 @@ pub fn select_plan(
     {
         let forced = matches!(q.sources[0].hint, IndexHint::Force(_));
         if forced || q.row_order.is_none() {
-            let t = cursor_table(schema, source, storage)?;
+            let t = cursor_table(schema, &source, storage)?;
             let always_index = if t.without_rowid || forced {
                 true
             } else if let Some(nf) = narrow
@@ -1180,7 +1180,7 @@ pub fn select_plan(
                 r.lo != r.hi
             };
             if always_index && !has_clock_defaults(q, t) {
-                q.filter = strip_index_eq(q, t, ix, fe);
+                q.filter = strip_index_eq(q, t, &ix, fe);
             }
         }
     }
@@ -1343,7 +1343,7 @@ pub fn stop_frame(c: &mut ReadCursor) {
 }
 
 /// The connection's frame, created by its first bound execution.
-pub fn session_frame(frame: &mut Vec<ReadCursor>, source: ScanSpec, cap: u64) {
+pub fn session_frame(frame: &mut Vec<ReadCursor>, source: &ScanSpec, cap: u64) {
     if frame.is_empty() {
         frame.push(empty_cursor(source));
     }
@@ -1396,7 +1396,7 @@ pub fn start_plan_in(
     if plan.source.root > 1 && plan.source.root as u64 > page_count(p) {
         return Err(Error::Corrupt);
     }
-    session_frame(frame, plan.source, MAX_BUFFERED_RECORD);
+    session_frame(frame, &plan.source, MAX_BUFFERED_RECORD);
     let started = start_frame(p, &cat.schema, plan, values, &mut frame[0]);
     if let Err(e) = started {
         stop_frame(&mut frame[0]);
@@ -1460,7 +1460,7 @@ pub fn start_single(
                 *phase = StatementPhase::SingleRow;
                 return Ok(Some(StepResult::Done));
             };
-            match point_answer(field, k, seek_local_rowid(&mut s.pager, root, k)?)? {
+            match point_answer(field, k, &seek_local_rowid(&mut s.pager, root, k)?)? {
                 PointAnswer::Row(v) => {
                     *cell = v;
                     *phase = StatementPhase::SingleRow;
@@ -1493,7 +1493,7 @@ pub enum PointAnswer {
     Spilled,
 }
 
-pub fn point_answer(field: PointField, k: i64, found: LocalRow<'_>) -> Result<PointAnswer, Error> {
+pub fn point_answer(field: PointField, k: i64, found: &LocalRow<'_>) -> Result<PointAnswer, Error> {
     match found {
         LocalRow::Missing => Ok(PointAnswer::Absent),
         LocalRow::Overflow(_) => {
@@ -1545,10 +1545,10 @@ pub fn resume_plan_in(
             && let Some(ix) = frame[0].source.index
             && matches!(ix.tail, IndexTail::Rowid)
         {
-            return pull_index_plan(p, &cat.schema, plan, ix, values, &mut frame[0], cells);
+            return pull_index_plan(p, &cat.schema, plan, &ix, values, &mut frame[0], cells);
         }
     }
-    let t = cursor_table(&cat.schema, plan.source, &plan.storage)?;
+    let t = cursor_table(&cat.schema, &plan.source, &plan.storage)?;
     pull_next(p, &cat.schema, &plan.query, values, t, &mut frame[0], cells)
 }
 
@@ -1575,7 +1575,7 @@ pub fn operand_cell(q: &Query, site: u32, values: &[OwnedVal]) -> Result<OwnedVa
 /// cursors. Charge each value before copying and never stringify it.
 pub fn freeze_projection(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     tmp: &mut Bytes,
     cap: u64,
     cells: &mut Vec<OwnedVal>,
@@ -1585,7 +1585,7 @@ pub fn freeze_projection(
 
 pub fn freeze_cells(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     values: &[OwnedVal],
     line: Option<u64>,
     tmp: &mut Bytes,
@@ -1640,7 +1640,7 @@ pub struct RowArgs<'a> {
 
 pub fn pull_row(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: RowArgs<'_>,
     skip: &mut u64,
     tmp: &mut Bytes,
@@ -1686,7 +1686,7 @@ pub fn pull_local(
             wins: None,
             missing: false,
         };
-        return pull_row(q, row, args, skip, tmp, cells);
+        return pull_row(q, &row, args, skip, tmp, cells);
     }
     if q.need <= LOCAL_FIELDS {
         fields.read(payload, q.need)?;
@@ -1702,7 +1702,7 @@ pub fn pull_local(
             wins: None,
             missing: false,
         };
-        return pull_row(q, row, args, skip, tmp, cells);
+        return pull_row(q, &row, args, skip, tmp, cells);
     }
     rec_fill(payload, q.need, rec)?;
     let row = RowView {
@@ -1717,7 +1717,7 @@ pub fn pull_local(
         wins: None,
         missing: false,
     };
-    pull_row(q, row, args, skip, tmp, cells)
+    pull_row(q, &row, args, skip, tmp, cells)
 }
 
 pub fn pull_record(
@@ -1747,7 +1747,7 @@ pub fn pull_record(
         wins: None,
         missing: false,
     };
-    pull_row(q, row, args, skip, tmp, cells)
+    pull_row(q, &row, args, skip, tmp, cells)
 }
 
 pub fn index_record_cmp(

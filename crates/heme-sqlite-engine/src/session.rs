@@ -710,8 +710,8 @@ pub fn ss_operand(p: &Parser<'_>, q: &Query) -> Option<u64> {
 
 pub fn ss_key(kind: u8, text: &[u8]) -> Bytes {
     let mut key = Bytes::with_capacity(text.len() + 1);
-    key.push(kind);
-    key.extend_from_slice(text);
+    key.push_byte(kind);
+    key.push_bytes(text);
     key
 }
 
@@ -1077,14 +1077,14 @@ pub fn ss_write_insert_key(b: &[u8], key: &mut Bytes) -> bool {
         return false;
     }
     key.clear();
-    key.push(SS_INSERT);
+    key.push_byte(SS_INSERT);
     if !tok_is(b, source, "VALUES") {
-        key.extend_from_slice(b);
+        key.push_bytes(b);
         return true;
     }
-    key.extend_from_slice(&b[..tok_after(source) as usize]);
-    key.push(0);
-    key.extend_from_slice(&b[ret as usize..b.len()]);
+    key.push_bytes(&b[..tok_after(source) as usize]);
+    key.push_byte(0);
+    key.push_bytes(&b[ret as usize..b.len()]);
     true
 }
 
@@ -1401,16 +1401,16 @@ pub fn ss_probe(sql: &str, params: &[OwnedVal], kind: u8, key: &mut Bytes) -> Re
         if kind == SS_SELECT && !params.is_empty() {
             return Ok(false);
         }
-        key.push(kind);
-        key.extend_from_slice(b);
+        key.push_byte(kind);
+        key.push_bytes(b);
         return Ok(true);
     }
     if kind == SS_POINT {
         if params.len() != 1 || !matches!(params[0], OwnedVal::Int(_)) {
             return Ok(false);
         }
-        key.push(kind);
-        key.extend_from_slice(b);
+        key.push_byte(kind);
+        key.push_bytes(b);
         return Ok(true);
     }
     if kind == SS_INSERT {
@@ -1435,8 +1435,8 @@ pub fn ss_probe(sql: &str, params: &[OwnedVal], kind: u8, key: &mut Bytes) -> Re
     if ss_last_integer(b, &toks).is_err() {
         return Ok(false);
     }
-    key.push(SS_OPERAND);
-    key.extend_from_slice(&b[..tok_after(toks[(at - 1) as usize]) as usize]);
+    key.push_byte(SS_OPERAND);
+    key.push_bytes(&b[..tok_after(toks[(at - 1) as usize]) as usize]);
     Ok(true)
 }
 

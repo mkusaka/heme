@@ -1280,14 +1280,14 @@ pub fn fd_upsert_splice(
                     copy_bytes_exact(&mut out[..total as usize], &buf[..total as usize]);
                 } else {
                     out.clear();
-                    out.extend_from_slice(&buf[..total as usize]);
+                    out.push_bytes(&buf[..total as usize]);
                 }
                 return Ok(FdPlan::Spliced);
             }
         }
     }
     out.clear();
-    out.reserve(total as usize);
+    out.make_room(total);
     put_varint(out, h);
     let mut hp = 0u64;
     for i in 0..n {
@@ -1304,7 +1304,7 @@ pub fn fd_upsert_splice(
         let f = sets[j as usize].field as u64;
         let at = rec.offs[f as usize];
         if at > cursor {
-            out.extend_from_slice(&record[cursor as usize..at as usize]);
+            out.push_bytes(&record[cursor as usize..at as usize]);
         }
         fa_put(
             out_args[j as usize],
@@ -1318,7 +1318,7 @@ pub fn fd_upsert_splice(
         cursor = at.wrapping_add(serial_len(rec.types[f as usize])?);
     }
     if record.len() as u64 > cursor {
-        out.extend_from_slice(&record[cursor as usize..record.len()]);
+        out.push_bytes(&record[cursor as usize..record.len()]);
     }
     Ok(FdPlan::Spliced)
 }
@@ -1370,7 +1370,7 @@ pub fn fd_upsert_emit_same(
                         Ordering::Equal
                     ) {
                         let src = out.bytes.len() as u64;
-                        out.bytes.extend_from_slice(raw);
+                        out.bytes.push_bytes(raw);
                         out.ops
                             .push(Op::Copy((payload_off + at) as u32, src as u32, w as u32));
                     }

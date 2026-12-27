@@ -665,7 +665,7 @@ pub fn int_set_pos(set: &Membership, v: Val, buf: Buf<'_>) -> Option<u64> {
 
 pub fn eval_set(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     lookup: SetTest,
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -2796,7 +2796,7 @@ pub fn expr_has_nondet(q: &Query, e: ExprId, depth: u32) -> bool {
 
 pub fn pin_guard_val(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     e: ExprId,
     v: Val,
     tmp: &Bytes,
@@ -2920,7 +2920,7 @@ pub fn first_pending_per_row(q: &Query, root: ExprId, done: &[bool]) -> Option<u
 
 pub fn eval_and_pin_slot(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     e: ExprId,
     done: &[bool],
     tmp: &mut Bytes,
@@ -2940,7 +2940,7 @@ pub fn eval_and_pin_slot(
 
 pub fn row_exprs_need_sub(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     op: u8,
     w: u64,
     a_base: u64,
@@ -3004,7 +3004,7 @@ pub fn row_exprs_need_sub(
 
 pub fn row_vals_vs_exprs_need_sub(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     op: u8,
     swapped: bool,
     w: u64,
@@ -3102,7 +3102,7 @@ pub fn row_vals_vs_exprs_need_sub(
 
 pub fn row_case_need_sub(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     w: u64,
     av: &[Val],
     aa: &[Affinity],
@@ -3155,7 +3155,7 @@ pub fn row_case_need_sub(
 
 pub fn row_between_need_sub(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     w: u64,
     av: &[Val],
     aa: &[Affinity],
@@ -3201,7 +3201,7 @@ pub fn row_between_need_sub(
 
 pub fn eval_row_subject_need(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     base: u64,
     w: u64,
     total: u64,
@@ -3234,7 +3234,7 @@ pub fn eval_row_subject_need(
 
 pub fn sub_needed_in_expr(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     e: ExprId,
     target: ExprId,
     done: &[bool],
@@ -3792,7 +3792,7 @@ pub fn pin_absorbed_consts(
 
 pub fn sub_needed_in_expr_mode(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     e: ExprId,
     target: ExprId,
     mode: BetweenMode,
@@ -4586,7 +4586,7 @@ pub fn enclosing_sub_slot(q: &Query, sub: &Subquery, cur: ExprId) -> Option<Expr
 
 pub fn sub_needed_for_proj(
     q: &mut Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     target: ExprId,
     done: &[bool],
     tmp: &mut Bytes,
@@ -4971,7 +4971,7 @@ pub fn run_correlated_rows(
                             let target = q.subqueries[si as usize].target;
                             let need = match sub_needed_for_proj(
                                 q,
-                                rv,
+                                &rv,
                                 target,
                                 &done,
                                 &mut acc.tmp,
@@ -5113,7 +5113,7 @@ pub fn run_correlated_rows(
                         pin_absorbed_consts(q, e, &mut pinned, 0)
                     };
                 }
-                match emit(p, q, rv, no_tail(), &mut acc, out) {
+                match emit(p, q, &rv, no_tail(), &mut acc, out) {
                     Ok(v) => v,
                     Err(e) => break 'try_12 Err(e),
                 };

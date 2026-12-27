@@ -1,7 +1,7 @@
 use crate::*;
 
 pub fn quoted_name(name: &str) -> String {
-    let escaped = name.replace("\"", "\"\"");
+    let escaped = double_byte(name, b'"');
     format!("\"{escaped}\"")
 }
 

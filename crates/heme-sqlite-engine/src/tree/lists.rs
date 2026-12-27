@@ -17,7 +17,7 @@ pub fn nb_cell(
     rowid: Option<i64>,
 ) -> Result<LocalCell, Error> {
     let begin = nb.bytes.len() as u64;
-    nb.bytes.extend_from_slice(body);
+    nb.bytes.push_bytes(body);
     let end = nb.bytes.len() as u64;
     if end > 0xffff_ffff {
         return Err(Error::ResourceLimit);
@@ -136,8 +136,7 @@ pub fn nb_take_run(
     if base.wrapping_add(u.wrapping_sub(content)) > 0xffff_ffff {
         return Err(Error::ResourceLimit);
     }
-    nb.bytes
-        .extend_from_slice(&bytes[content as usize..u as usize]);
+    nb.bytes.push_bytes(&bytes[content as usize..u as usize]);
     nb.cells.reserve(to.wrapping_sub(from) as u64 as usize);
     if matches!(n.kind, NodeKind::TableLeaf) {
         let first = n.first as u64;
@@ -286,7 +285,7 @@ pub fn nb_append(dst: &mut Neighborhood, src: &Neighborhood) -> Result<(), Error
     if base + src.bytes.len() as u64 > 0xffff_ffff {
         return Err(Error::ResourceLimit);
     }
-    dst.bytes.extend_from_slice(&src.bytes);
+    dst.bytes.push_bytes(&src.bytes);
     let shift = base as u32;
     for &c in src.cells.iter() {
         dst.cells.push(LocalCell {

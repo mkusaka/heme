@@ -2634,8 +2634,7 @@ pub fn plan_defragment(
     if low >= usable || usable > page.len() as u64 {
         return Err(Error::Corrupt);
     }
-    out.bytes
-        .extend_from_slice(&page[low as usize..usable as usize]);
+    out.bytes.push_bytes(&page[low as usize..usable as usize]);
     ne_defragment(&mut out.bytes, low, usable, false, 0)?;
     ne_diff(page, low, usable, out);
     Ok(())

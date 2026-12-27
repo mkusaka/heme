@@ -1,6 +1,6 @@
 use crate::*;
 
-pub fn index_cursor_keys(schema: &Schema, src: ScanSpec) -> Option<Vec<IndexKey>> {
+pub fn index_cursor_keys(schema: &Schema, src: &ScanSpec) -> Option<Vec<IndexKey>> {
     let mut keys: Vec<IndexKey> = Vec::new();
     if let Some(plan) = src.index
         && !matches!(plan.tail, IndexTail::Clustered(_))
@@ -83,7 +83,7 @@ pub fn index_frames_current(p: &mut Pager, frames: &[IndexFrame]) -> bool {
 #[inline]
 pub fn phase_seek(index: Option<IndexPlan>, phase: u8) -> Option<IndexPlan> {
     match index {
-        Some(plan) => Some(plan_for_phase(plan, phase)),
+        Some(plan) => Some(plan_for_phase(&plan, phase)),
         None => None,
     }
 }
@@ -107,7 +107,7 @@ pub fn read_cursor_entry(
     p: &mut Pager,
     u: u64,
     i: u64,
-    eff: IndexPlan,
+    eff: &IndexPlan,
     use_bound: bool,
     bound: &Bytes,
     q_lits: &[u8],
@@ -139,7 +139,7 @@ pub fn read_cursor_entry(
                 }
                 if save_key {
                     idx_key.clear();
-                    idx_key.extend_from_slice(payload);
+                    idx_key.push_bytes(payload);
                 }
             }
             return Ok((ord, id));
@@ -192,7 +192,7 @@ pub fn ensure_index_current(
         c.mutation = Some(p.mutation);
         return Ok(());
     }
-    let Some(keys) = index_cursor_keys(schema, c.source) else {
+    let Some(keys) = index_cursor_keys(schema, &c.source) else {
         p.err_primary = ABI_BUSY;
         return Err(Error::Busy);
     };
@@ -247,7 +247,7 @@ pub fn ensure_index_current(
             }?
             else {
                 if let Some(plan) = c.source.index
-                    && c.ordered[0].advance_phase(p, plan)
+                    && c.ordered[0].advance_phase(p, &plan)
                 {
                     continue;
                 }
@@ -411,7 +411,7 @@ pub fn pull_index(
     }?
     else {
         if let Some(plan) = c.source.index {
-            if c.ordered[0].advance_phase(p, plan) {
+            if c.ordered[0].advance_phase(p, &plan) {
                 c.idx_key.clear();
                 return Ok(false);
             }
@@ -469,10 +469,10 @@ pub fn pull_index(
             sql,
         );
     };
-    let eff = plan_for_phase(plan, c.ordered[0].phase);
+    let eff = plan_for_phase(&plan, c.ordered[0].phase);
     let save_key = c.skip == 0 && c.remaining > 1;
     if matches!(plan.tail, IndexTail::Clustered(_)) {
-        let unique_eq = is_full_clustered_eq(plan);
+        let unique_eq = is_full_clustered_eq(&plan);
         let top = c.ordered[0].frames.len() as u64 - 1;
         let h = c.ordered[0].frames[top as usize].layout;
         if c.ordered[0].frames[top as usize].bytes.is_empty() {
@@ -493,9 +493,9 @@ pub fn pull_index(
                     } else {
                         q_lits
                     };
-                    let ord = clustered_order(payload, eff, lits)?;
+                    let ord = clustered_order(payload, &eff, lits)?;
                     if matches!(ord, Ordering::Greater) {
-                        if c.ordered[0].advance_phase(p, plan) {
+                        if c.ordered[0].advance_phase(p, &plan) {
                             c.idx_key.clear();
                         } else {
                             c.resume = ScanResume::End;
@@ -522,7 +522,7 @@ pub fn pull_index(
                         c.resume = ScanResume::End;
                     } else if emitted && c.remaining > 1 {
                         c.idx_key.clear();
-                        c.idx_key.extend_from_slice(payload);
+                        c.idx_key.push_bytes(payload);
                     }
                     return Ok(emitted);
                 }
@@ -542,17 +542,17 @@ pub fn pull_index(
             q_lits
         };
         let head = &page[cell.payload_off as usize..(cell.payload_off + cell.local) as usize];
-        let cmp_cols = access_cols(eff.access);
+        let cmp_cols = access_cols(&eff.access);
         let mut local_need: Option<u64> = None;
         let ord = if cell.local == cell.total {
-            clustered_order(head, eff, lits)?
+            clustered_order(head, &eff, lits)?
         } else {
             if cell.total > reachable_pages(p) * u {
                 return Err(Error::Corrupt);
             }
             local_need = local_key_prefix_len(head, cell.total, cmp_cols)?;
             if let Some(need) = local_need {
-                clustered_order_prefix(&head[..need as usize], cell.total, eff, lits)?
+                clustered_order_prefix(&head[..need as usize], cell.total, &eff, lits)?
             } else {
                 assemble_key_prefix(
                     p,
@@ -563,11 +563,11 @@ pub fn pull_index(
                     cmp_cols,
                     &mut ord0.scratch,
                 )?;
-                clustered_order_prefix(&ord0.scratch, cell.total, eff, lits)?
+                clustered_order_prefix(&ord0.scratch, cell.total, &eff, lits)?
             }
         };
         if matches!(ord, Ordering::Greater) {
-            if c.ordered[0].advance_phase(p, plan) {
+            if c.ordered[0].advance_phase(p, &plan) {
                 c.idx_key.clear();
             } else {
                 c.resume = ScanResume::End;
@@ -594,10 +594,9 @@ pub fn pull_index(
                 if full_need <= avail {
                     c.idx_key.clear();
                     if local_need.is_some() {
-                        c.idx_key.extend_from_slice(&head[..full_need as usize]);
+                        c.idx_key.push_bytes(&head[..full_need as usize]);
                     } else {
-                        c.idx_key
-                            .extend_from_slice(&ord0.scratch[..full_need as usize]);
+                        c.idx_key.push_bytes(&ord0.scratch[..full_need as usize]);
                     }
                 } else {
                     assemble_upto(
@@ -653,7 +652,7 @@ pub fn pull_index(
             p,
             u,
             i,
-            eff,
+            &eff,
             use_bound,
             &c.bound_lits,
             q_lits,
@@ -665,7 +664,7 @@ pub fn pull_index(
         )
     }?;
     if matches!(ord, Ordering::Greater) {
-        if c.ordered[0].advance_phase(p, plan) {
+        if c.ordered[0].advance_phase(p, &plan) {
             c.idx_key.clear();
         } else {
             c.resume = ScanResume::End;
@@ -709,7 +708,7 @@ pub fn pull_index(
             }
             LocalRow::Overflow(hit) => {
                 c.buf.page.clear();
-                c.buf.page.extend_from_slice(page_view(p, hit.ticket)?);
+                c.buf.page.push_bytes(page_view(p, hit.ticket)?);
                 pull_record(
                     p,
                     q,
@@ -748,7 +747,7 @@ pub fn pull_index_plan(
     p: &mut Pager,
     schema: &Schema,
     plan: &SelectPlan,
-    ix: IndexPlan,
+    ix: &IndexPlan,
     values: &[OwnedVal],
     c: &mut ReadCursor,
     cells: &mut Vec<OwnedVal>,
@@ -785,7 +784,7 @@ pub fn pull_index_plan(
                 p,
                 u,
                 i,
-                eff,
+                &eff,
                 use_bound,
                 &c.bound_lits,
                 q_lits,
@@ -828,8 +827,8 @@ pub fn pull_index_plan(
             }
             LocalRow::Overflow(hit) => {
                 c.buf.page.clear();
-                c.buf.page.extend_from_slice(page_view(p, hit.ticket)?);
-                let t = cursor_table(schema, plan.source, &plan.storage)?;
+                c.buf.page.push_bytes(page_view(p, hit.ticket)?);
+                let t = cursor_table(schema, &plan.source, &plan.storage)?;
                 let args = RowArgs {
                     values,
                     line: None,
@@ -937,7 +936,7 @@ pub fn pull_point(
         }
         LocalRow::Overflow(hit) => {
             c.buf.page.clear();
-            c.buf.page.extend_from_slice(page_view(p, hit.ticket)?);
+            c.buf.page.push_bytes(page_view(p, hit.ticket)?);
             pull_record(
                 p,
                 q,
@@ -1056,7 +1055,7 @@ pub fn next_ordered_leaf(
                 }
                 _ => {
                     c.buf.page.clear();
-                    c.buf.page.extend_from_slice(scan_view(p, got.page)?);
+                    c.buf.page.push_bytes(scan_view(p, got.page)?);
                     LeafBytes::Owned
                 }
             },
@@ -1124,8 +1123,8 @@ pub fn spill_ordered_leaf(p: &Pager, leaf: CursorLeaf, c: &mut ReadCursor) {
     c.buf.page.clear();
     match leaf.src {
         LeafBytes::Owned => {}
-        LeafBytes::Pooled(tk) => c.buf.page.extend_from_slice(slot_bytes(&p.pool, tk.slot)),
-        LeafBytes::Window(_, _, span) => c.buf.page.extend_from_slice(view_span(&p.io.read, span)),
+        LeafBytes::Pooled(tk) => c.buf.page.push_bytes(slot_bytes(&p.pool, tk.slot)),
+        LeafBytes::Window(_, _, span) => c.buf.page.push_bytes(view_span(&p.io.read, span)),
     }
     c.leaf = Some(CursorLeaf {
         layout: leaf.layout,
@@ -1338,7 +1337,7 @@ pub fn pull_range_slow(
             continue;
         };
         spill_ordered_leaf(p, leaf, c);
-        let t = cursor_table(schema, plan.source, &plan.storage)?;
+        let t = cursor_table(schema, &plan.source, &plan.storage)?;
         let args = RowArgs {
             values,
             line: None,
@@ -1494,7 +1493,7 @@ pub fn pull_next_live(
                         line,
                         cap: c.cap,
                     };
-                    pull_row(q, row, args, &mut c.skip, &mut c.tmp, cells)
+                    pull_row(q, &row, args, &mut c.skip, &mut c.tmp, cells)
                 }?
             }
             ScanResume::Index => pull_index(p, schema, q, args, t, c, cells, live)?,
@@ -1575,7 +1574,7 @@ pub fn resume_cursor(
     let Some(qb) = &active.query else {
         return Err(Error::Corrupt);
     };
-    let t = cursor_table(schema, active.cursor.source, &active.columns)?;
+    let t = cursor_table(schema, &active.cursor.source, &active.columns)?;
     pull_next(p, schema, qb, &[], t, &mut active.cursor, cells)
 }
 

@@ -477,7 +477,7 @@ pub fn parse_column_def(b: &[u8], from: u64, to: u64, desc: &mut bool) -> Option
                         len: next - start_at,
                     },
                 )
-                .trim()
+                .trim_ascii()
                 .to_string(),
             );
             at = next;
@@ -553,7 +553,7 @@ pub fn parse_column_def(b: &[u8], from: u64, to: u64, desc: &mut bool) -> Option
                     len: cl - nx.off - 1,
                 },
             )
-            .trim()
+            .trim_ascii()
             .to_string();
             at = cl + 1;
             generated_virtual = true;
@@ -769,7 +769,7 @@ pub fn parse_default_inner(b: &[u8], at: u64, to: u64, depth: u64) -> ParsedDefa
                     len: close - lit_tok.off - 1,
                 },
             );
-            let expr = expr.trim();
+            let expr = expr.trim_ascii();
             if expr.is_empty() {
                 return ParsedDefault {
                     value: Dflt::Unsupported,
@@ -822,7 +822,7 @@ pub fn parse_default(b: &[u8], at: u64, to: u64, depth: u64) -> (Dflt, u64) {
 }
 
 pub fn decl_eq_integer(decl: &str) -> bool {
-    let t = decl.trim();
+    let t = decl.trim_ascii();
     if t.len() != 7 {
         return false;
     }
@@ -1170,7 +1170,7 @@ pub struct Schema {
 
 /// ASCII case-insensitive name equality (SQLite identifiers fold ASCII only).
 pub fn name_eq(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
+    text_eq_ci(a, b)
 }
 
 #[inline]
@@ -1300,7 +1300,7 @@ pub fn assemble_upto(
         return Err(Error::Unsupported);
     }
     out.clear();
-    out.extend_from_slice(&page[payload_off as usize..(payload_off + local) as usize]);
+    out.push_bytes(&page[payload_off as usize..(payload_off + local) as usize]);
     if upto <= local {
         return Ok(());
     }
@@ -1325,7 +1325,7 @@ pub fn assemble_upto(
         if link == next || (end == total) != (next == 0) {
             return Err(Error::Corrupt);
         }
-        out.extend_from_slice(&overflow[4..(4 + end.min(upto) - pos) as usize]);
+        out.push_bytes(&overflow[4..(4 + end.min(upto) - pos) as usize]);
         run = if next > link && next - link <= 2 {
             (next - link) as i32
         } else if link > next && link - next <= 2 {
@@ -1636,6 +1636,6 @@ pub fn index_predicate_text(sql: &str) -> String {
             len: end - start,
         },
     )
-    .trim()
+    .trim_ascii()
     .to_string()
 }

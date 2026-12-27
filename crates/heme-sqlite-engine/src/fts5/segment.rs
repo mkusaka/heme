@@ -343,7 +343,7 @@ pub fn fts_write_struct(
     push_be32(&mut out, st.cookie);
     if st.is_v2 || st.origin_cntr > 0 {
         let v2: [u8; 4] = [0xff, 0, 0, 1];
-        out.extend_from_slice(&v2);
+        out.push_bytes(&v2);
     }
     put_varint(&mut out, st.levels.len() as u64);
     put_varint(&mut out, total_segs);
@@ -657,7 +657,7 @@ pub fn fts_scan_segment(
             let mut past = false;
             let tv = &cur_term;
             if is_prefix {
-                if tv.starts_with(key) {
+                if bytes_start_with(tv, key) {
                     want = true;
                 } else if matches!(cmp_bytes(tv, key), Ordering::Greater) {
                     past = true;
@@ -828,10 +828,10 @@ pub fn fts_decode_poslist(
 // ---- Segment writer & compaction ----------------------------------------------
 pub fn fts_pb_new(segid: u64, pgsz: u64) -> FtsPageBuilder {
     let mut buf = Bytes::with_capacity((pgsz + 64) as usize);
-    buf.push(0);
-    buf.push(0);
-    buf.push(0);
-    buf.push(0);
+    buf.push_byte(0);
+    buf.push_byte(0);
+    buf.push_byte(0);
+    buf.push_byte(0);
     FtsPageBuilder {
         segid,
         pgsz,
@@ -887,10 +887,10 @@ pub fn fts_pb_flush(
         return Err(Error::Full);
     }
     pb.buf.clear();
-    pb.buf.push(0);
-    pb.buf.push(0);
-    pb.buf.push(0);
-    pb.buf.push(0);
+    pb.buf.push_byte(0);
+    pb.buf.push_byte(0);
+    pb.buf.push_byte(0);
+    pb.buf.push_byte(0);
     pb.term_offs.clear();
     pb.first_term.clear();
     pb.prev_term.clear();
@@ -962,7 +962,7 @@ pub fn fts_pb_begin_term(
         put_varint(&mut pb.buf, n_pref);
     }
     put_varint(&mut pb.buf, n_suf);
-    pb.buf.extend_from_slice(&tv[n_pref as usize..tv.len()]);
+    pb.buf.push_bytes(&tv[n_pref as usize..tv.len()]);
     pb.prev_term = own_bytes(tv);
     pb.on_cont_page = false;
     pb.cont_rowid_written = false;
@@ -1035,7 +1035,7 @@ pub fn fts_pb_push_posting(
         if pb.buf.len() > 4 && pb.buf.len() as u64 + chunk > plim {
             fts_pb_flush(p, sh, pb, true, tmp)?;
         }
-        pb.buf.extend_from_slice(&pv[pi as usize..vi as usize]);
+        pb.buf.push_bytes(&pv[pi as usize..vi as usize]);
         pi = vi;
     }
     Ok(())

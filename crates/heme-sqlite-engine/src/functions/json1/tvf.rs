@@ -101,25 +101,25 @@ pub fn j_tvf_append_key(base: &[u8], inner: &[u8], headroom: u64) -> Result<Vec<
         return Err(Error::ResourceLimit);
     }
     let mut out = Bytes::with_capacity((base.len() as u64 + inner.len() as u64 + extra) as usize);
-    out.extend_from_slice(base);
-    out.push(b'.');
+    out.push_bytes(base);
+    out.push_byte(b'.');
     if simple {
-        out.extend_from_slice(inner);
+        out.push_bytes(inner);
     } else {
-        out.push(b'"');
+        out.push_byte(b'"');
         if esc_quotes == 0 {
-            out.extend_from_slice(inner);
+            out.push_bytes(inner);
         } else {
             let mut bs: u64 = 0;
             for &c in inner.iter() {
                 if c == b'"' && (bs & 1) == 0 {
-                    out.push(b'\\');
+                    out.push_byte(b'\\');
                 }
-                out.push(c);
+                out.push_byte(c);
                 bs = if c == b'\\' { bs + 1 } else { 0 };
             }
         }
-        out.push(b'"');
+        out.push_byte(b'"');
     }
     Ok(out)
 }
@@ -140,10 +140,10 @@ pub fn j_tvf_append_index(base: &[u8], idx: u64, headroom: u64) -> Result<Vec<u8
         return Err(Error::ResourceLimit);
     }
     let mut out = Bytes::with_capacity(base.len() + 24);
-    out.extend_from_slice(base);
-    out.push(b'[');
+    out.push_bytes(base);
+    out.push_byte(b'[');
     push_i64_text(&mut out, idx as i64);
-    out.push(b']');
+    out.push_byte(b']');
     Ok(out)
 }
 

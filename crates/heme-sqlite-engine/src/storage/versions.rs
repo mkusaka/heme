@@ -637,7 +637,7 @@ pub fn stage_init(p: &mut Pager, page: PageId, cause: WriteCause) -> Result<(), 
         WriteCause::Existing => Err(Error::Corrupt),
         WriteCause::Reuse => {
             let t = fetch(p, page, VisibilityAt::Current, ReadHint::Seek)?;
-            p.io.fork.extend_from_slice(frame_view(&p.pool, t)?);
+            p.io.fork.push_bytes(frame_view(&p.pool, t)?);
             for i in page_header_off(page.raw)..g.usable {
                 p.io.fork[i as usize] = 0;
             }
@@ -648,7 +648,7 @@ pub fn stage_init(p: &mut Pager, page: PageId, cause: WriteCause) -> Result<(), 
                 && !matches!(p.snap.head.extent, Extent::Virtual)
             {
                 let t = fetch(p, page, VisibilityAt::Committed, ReadHint::Seek)?;
-                p.io.fork.extend_from_slice(frame_view(&p.pool, t)?);
+                p.io.fork.push_bytes(frame_view(&p.pool, t)?);
                 for i in 0..g.usable {
                     p.io.fork[i as usize] = 0;
                 }
@@ -660,7 +660,7 @@ pub fn stage_init(p: &mut Pager, page: PageId, cause: WriteCause) -> Result<(), 
         }
         WriteCause::FirstPage => {
             let t = fetch(p, page, VisibilityAt::Current, ReadHint::Seek)?;
-            p.io.fork.extend_from_slice(frame_view(&p.pool, t)?);
+            p.io.fork.push_bytes(frame_view(&p.pool, t)?);
             Ok(())
         }
     }
@@ -898,7 +898,7 @@ pub fn mark_named(p: &Pager, name: &str) -> Result<LevelId, Error> {
         let mut cur = p.edits.named_heads[(ident_hash(name) & (buckets - 1)) as usize];
         while cur != 0 {
             if let LevelName::Named(n) = &p.edits.levels[cur as usize].name
-                && n.eq_ignore_ascii_case(name)
+                && text_eq_ci(n, name)
             {
                 return Ok(LevelId { raw: cur });
             }
@@ -910,7 +910,7 @@ pub fn mark_named(p: &Pager, name: &str) -> Result<LevelId, Error> {
     while i > 0 {
         i -= 1;
         if let LevelName::Named(n) = &p.edits.levels[i as usize].name
-            && n.eq_ignore_ascii_case(name)
+            && text_eq_ci(n, name)
         {
             return Ok(LevelId { raw: i as u32 });
         }

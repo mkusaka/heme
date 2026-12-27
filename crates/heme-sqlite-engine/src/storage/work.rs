@@ -658,7 +658,7 @@ pub fn read_body(
     )?;
     ws_verify(&w.transfer, WS_BODY_KIND, size, body.raw, id.raw as u64)?;
     dst.clear();
-    dst.extend_from_slice(&w.transfer[WS_META_HEAD as usize..stride as usize]);
+    dst.push_bytes(&w.transfer[WS_META_HEAD as usize..stride as usize]);
     Ok(())
 }
 
@@ -732,7 +732,7 @@ pub fn ws_get(
         return Err(Error::Io);
     }
     dst.clear();
-    dst.extend_from_slice(&held[at as usize..(at + len) as usize]);
+    dst.push_bytes(&held[at as usize..(at + len) as usize]);
     Ok(())
 }
 
@@ -904,7 +904,7 @@ pub fn ws_seal(
     let sums = wal_cksum(page, seed.0, seed.1, false);
     store_u32_le(raw, 24, sums.0);
     store_u32_le(raw, 28, sums.1);
-    raw.extend_from_slice(page);
+    raw.push_bytes(page);
     Ok(())
 }
 
@@ -1181,7 +1181,7 @@ pub fn ws_meta_slot(w: &mut Workspace, id: BlockId) -> Result<MetaSlotId, Error>
     let stamp = ws_stamp(w)?;
     w.meta.bytes[slot.raw as usize].clear();
     w.meta.bytes[slot.raw as usize]
-        .extend_from_slice(&w.transfer[WS_META_HEAD as usize..WS_META_RECORD as usize]);
+        .push_bytes(&w.transfer[WS_META_HEAD as usize..WS_META_RECORD as usize]);
     w.meta.tags[slot.raw as usize] = Some(MetaTag {
         id,
         kind,

@@ -1059,7 +1059,7 @@ pub fn fts_guard_missing(q: &mut Query, tables: &[Relation], ids: &[u64]) -> Res
             let off = q.lits.len() as u64 as u32;
             let mut packed = Bytes::with_capacity(nbytes as usize);
             for &rid in rel.fts_missing.iter() {
-                packed.extend_from_slice(&(rid as u64).to_le_bytes());
+                packed.push_bytes(&(rid as u64).to_le_bytes());
             }
             q.lits.extend_from_slice(&packed);
             ranges.push((
@@ -1104,7 +1104,7 @@ pub fn fts_guard_missing(q: &mut Query, tables: &[Relation], ids: &[u64]) -> Res
 /// Evaluate an internal `CoreFn.FtsCheck(rowid, expr, sorted_missing_le64_blob)` node.
 pub fn fts_check_missing(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {

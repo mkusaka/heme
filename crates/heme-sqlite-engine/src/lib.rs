@@ -93,6 +93,7 @@ pub use write::*;
 /// Text that Blood's `str` would keep inside the struct when it is short.
 pub use compact_str::CompactString;
 pub use rt::bytes::*;
+pub use rt::eq::*;
 pub use rt::fs::{self, *};
 pub use rt::num::*;
 pub use rt::path::PathFlavor;
@@ -101,8 +102,10 @@ pub use rt::scope::Scoped;
 pub use rt::secure_map::{SecureMap, SipHash, SipKey};
 pub use rt::shm::*;
 pub use rt::simd::*;
+pub use rt::sort::{sort_i64, sort_u64, sort_unstable_u64};
 pub use rt::text::*;
 pub use rt::time::*;
+pub use rt::utf8::is_valid_utf8;
 pub use rt::{
     Bytes, DenseId, FNV_BASIS, FNV_PRIME, Malformed, NotFound, Os, Overflow, ParseError, now_ns,
     target_os,

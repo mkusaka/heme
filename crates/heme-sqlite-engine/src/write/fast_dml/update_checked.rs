@@ -1215,7 +1215,7 @@ pub fn fd_encode_sec_from(
         return Ok(false);
     }
     out.clear();
-    out.reserve((h + body) as usize);
+    out.make_room(h + body);
     put_varint(out, h);
     for k in 0..(sec_ncols + 1) {
         put_varint(out, tys[k as usize]);
@@ -1393,7 +1393,7 @@ pub fn fd_encode_trig_rec(
         return Ok(false);
     }
     out.clear();
-    out.reserve(h.wrapping_add(body) as usize);
+    out.make_room(h.wrapping_add(body));
     put_varint(out, h);
     for i in 0..trig.ncols {
         put_varint(out, tys[i as usize]);
@@ -2118,10 +2118,7 @@ pub fn fast_update_checked(
                     }
                 }
                 s.insert.record.bytes.clear();
-                s.insert
-                    .record
-                    .bytes
-                    .extend_from_slice(&s.exec.decode.bytes);
+                s.insert.record.bytes.push_bytes(&s.exec.decode.bytes);
                 let edge = if audit_edge_ok {
                     if let Some(ae) = audit_cached {
                         let live_et = match ae.ticket {

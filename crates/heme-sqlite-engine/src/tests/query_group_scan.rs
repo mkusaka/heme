@@ -791,7 +791,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
         },
         wins: None,
     };
-    save_sample(seed_row, 0, &mut buckets)?;
+    save_sample(&seed_row, 0, &mut buckets)?;
     let keep_row = RowView {
         table: t,
         payload: b"keep_group_1",
@@ -812,7 +812,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
         },
         wins: None,
     };
-    save_sample(keep_row, 1, &mut buckets)?;
+    save_sample(&keep_row, 1, &mut buckets)?;
     let old_g1_off = buckets.groups[1].sample_off as u64;
     assert!(old_g1_off > 0);
     let mut big: Vec<u8> = Vec::new();
@@ -841,7 +841,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
             },
             wins: None,
         };
-        save_sample(row, 0, &mut buckets)?;
+        save_sample(&row, 0, &mut buckets)?;
     }
     assert!(buckets.sample_bytes.len() < 32_768);
     assert_eq!(buckets.groups[0].sample_len, 400);
@@ -894,7 +894,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
         wins: None,
     };
     assert!(matches!(
-        save_sample(over_row, 0, &mut buckets),
+        save_sample(&over_row, 0, &mut buckets),
         Err(Error::ResourceLimit)
     ));
     assert_eq!(buckets.retained, MAX_RETAINED - 8);
@@ -959,7 +959,7 @@ pub fn t5_emit_mem(
             wins: None,
         };
         tmp.clear();
-        emit_group(&q, row, &mut tmp, &mut buckets)?;
+        emit_group(&q, &row, &mut tmp, &mut buckets)?;
     }
     Ok((buckets, results))
 }

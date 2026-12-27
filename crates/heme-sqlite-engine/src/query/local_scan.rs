@@ -300,7 +300,7 @@ impl LocalFields {
 impl LocalFields {
     /// `col` of the current row. A field past a short record reads NULL.
     #[inline]
-    pub fn num(self, payload: &[u8], rowid: i64, col: LocalCol) -> LocalNum {
+    pub fn num(&self, payload: &[u8], rowid: i64, col: LocalCol) -> LocalNum {
         let LocalCol::Field(i) = col else {
             return LocalNum::Int(rowid);
         };
@@ -318,7 +318,7 @@ impl LocalFields {
 
 impl LocalFields {
     /// Whether `col` reads NULL, a stored NaN included.
-    pub fn is_null(self, payload: &[u8], rowid: i64, col: LocalCol) -> Result<bool, Error> {
+    pub fn is_null(&self, payload: &[u8], rowid: i64, col: LocalCol) -> Result<bool, Error> {
         match self.num(payload, rowid, col) {
             LocalNum::Int(_) => Ok(false),
             LocalNum::Null => Ok(true),
@@ -333,7 +333,7 @@ impl LocalFields {
 impl LocalFields {
     /// `col` exactly as `read_col` decodes it, NaN as NULL.
     pub fn val(
-        self,
+        &self,
         payload: &[u8],
         rowid: i64,
         col: LocalCol,
@@ -357,7 +357,7 @@ impl LocalFields {
     /// projected value. `data` sums the row's value bytes against `limit`.
     #[inline]
     pub fn own(
-        self,
+        &self,
         payload: &[u8],
         rowid: i64,
         col: LocalCol,
@@ -516,7 +516,7 @@ impl IntPred {
     /// The predicate on the current row, or `.None` when a comparison meets a
     /// stored value that is neither an integer nor NULL.
     #[inline]
-    pub fn test(self, f: LocalFields, payload: &[u8], rowid: i64) -> Result<Option<bool>, Error> {
+    pub fn test(self, f: &LocalFields, payload: &[u8], rowid: i64) -> Result<Option<bool>, Error> {
         match self {
             IntPred::Cmp { col, op, rhs } => match f.num(payload, rowid, col) {
                 LocalNum::Int(v) => Ok(Some(op.holds(v, rhs))),
@@ -633,7 +633,7 @@ impl LocalFilter {
     pub fn test(
         &self,
         q: &Query,
-        f: LocalFields,
+        f: &LocalFields,
         payload: &[u8],
         rowid: i64,
     ) -> Result<Option<bool>, Error> {
@@ -658,7 +658,7 @@ impl SetPred {
     pub fn holds(
         self,
         q: &Query,
-        f: LocalFields,
+        f: &LocalFields,
         payload: &[u8],
         rowid: i64,
     ) -> Result<bool, Error> {
@@ -1033,7 +1033,7 @@ impl LikePred {
     pub fn test(
         self,
         lits: &[u8],
-        f: LocalFields,
+        f: &LocalFields,
         payload: &[u8],
         rowid: i64,
         scratch: &mut Bytes,
@@ -1173,7 +1173,7 @@ pub fn arith_leaf(q: &Query, t: TableRef<'_>, e: ExprId) -> Option<(ArithLeaf, u
 
 impl ArithLeaf {
     #[inline]
-    pub fn eval_int(self, f: LocalFields, payload: &[u8], rowid: i64) -> LocalNum {
+    pub fn eval_int(self, f: &LocalFields, payload: &[u8], rowid: i64) -> LocalNum {
         if self.slot == LEAF_LIT {
             return LocalNum::Int(self.lit);
         }
@@ -1198,7 +1198,7 @@ impl ArithLeaf {
 
 impl ArithLeaf {
     #[inline]
-    pub fn eval_val(self, f: LocalFields, payload: &[u8], rowid: i64) -> Result<Val, Error> {
+    pub fn eval_val(self, f: &LocalFields, payload: &[u8], rowid: i64) -> Result<Val, Error> {
         if self.slot == LEAF_LIT {
             return Ok(Val::Int(self.lit));
         }
@@ -1304,7 +1304,7 @@ pub fn local_arith(q: &Query, t: TableRef<'_>, e: ExprId) -> Option<(LocalArith,
 
 impl LocalArith {
     #[inline]
-    pub fn eval_int(self, f: LocalFields, payload: &[u8], rowid: i64) -> LocalNum {
+    pub fn eval_int(self, f: &LocalFields, payload: &[u8], rowid: i64) -> LocalNum {
         let va = match self.a.eval_int(f, payload, rowid) {
             LocalNum::Int(v) => v,
             LocalNum::Null => return LocalNum::Null,
@@ -1342,7 +1342,7 @@ impl LocalArith {
     #[inline]
     pub fn eval_val(
         self,
-        f: LocalFields,
+        f: &LocalFields,
         payload: &[u8],
         rowid: i64,
         buf: Buf<'_>,
@@ -1406,7 +1406,7 @@ impl ArithPred {
         self,
         la: LocalArith,
         q: &Query,
-        f: LocalFields,
+        f: &LocalFields,
         payload: &[u8],
         rowid: i64,
     ) -> Result<bool, Error> {
@@ -1587,7 +1587,7 @@ impl AggFilter {
     pub fn test(
         &self,
         q: &Query,
-        f: LocalFields,
+        f: &LocalFields,
         payload: &[u8],
         rowid: i64,
         scratch: &mut Bytes,

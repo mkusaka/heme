@@ -229,7 +229,7 @@ pub fn apply_upsert_into(
     let row = mu_view(tab, &tuple, stored.id, &[], sql);
     scratch.clear();
     if let Some(e) = *filter
-        && !matches!(predicate(&q, row, e, scratch)?, Tri::True)
+        && !matches!(predicate(&q, &row, e, scratch)?, Tri::True)
     {
         return Ok(UpsertChoice::Ignore);
     }
@@ -241,7 +241,7 @@ pub fn apply_upsert_into(
     let mut data = 0u64;
     for i in 0..targets.len() as u64 {
         scratch.clear();
-        let v = eval_expr(&q, row, terms.roots[i as usize], scratch)?;
+        let v = eval_expr(&q, &row, terms.roots[i as usize], scratch)?;
         let value = owned_of(v, row.buf(&q, scratch));
         mu_assign(
             &mut next,
@@ -365,7 +365,7 @@ pub fn save_key(locator: Key<'_>) -> SavedKey {
         Key::Rowid(id) => SavedKey::Rowid(id),
         Key::Record(b, n) => {
             let mut saved = Bytes::new();
-            saved.extend_from_slice(b);
+            saved.push_bytes(b);
             SavedKey::Record(saved, n)
         }
     }
@@ -592,7 +592,7 @@ pub fn upsert_unique_hit(
             return Err(Error::Corrupt);
         }
         buf.clear();
-        buf.extend_from_slice(&page[off as usize..(off + len) as usize]);
+        buf.push_bytes(&page[off as usize..(off + len) as usize]);
     } else {
         load_payload(p, VisibilityAt::Current, d, buf)?;
     }

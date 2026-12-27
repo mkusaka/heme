@@ -658,7 +658,7 @@ pub fn eval_limit_val(
             schema: false,
         },
     };
-    let val = eval_expr(lq, row, e, tmp)?;
+    let val = eval_expr(lq, &row, e, tmp)?;
     if matches!(val, Val::Null) {
         return Err(Error::Sql(at));
     }

@@ -544,7 +544,7 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
             };
             let req0 = p.requests;
             let mut empty_out: Vec<i64> = Vec::new();
-            index_rowids_rev(p, all_plan, b"", 0, &mut empty_out)?;
+            index_rowids_rev(p, &all_plan, b"", 0, &mut empty_out)?;
             assert!(empty_out.is_empty() && p.requests == req0);
             let lo = Edge {
                 value: Val::LitText { off: 0, len: 1 },
@@ -599,15 +599,15 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
                 all_stripped: false,
             };
             let mut miss_out: Vec<i64> = Vec::new();
-            index_rowids_rev(p, miss_plan, b"ctz", 10, &mut miss_out)?;
+            index_rowids_rev(p, &miss_plan, b"ctz", 10, &mut miss_out)?;
             assert_eq!(miss_out.len() as u64, 0);
             for &plan in [all_plan, bnd_plan].iter() {
                 let mut fwd: Vec<i64> = Vec::new();
-                index_rowids(p, plan, b"ctz", 100, &mut fwd)?;
+                index_rowids(p, &plan, b"ctz", 100, &mut fwd)?;
                 fwd.reverse();
                 for &cap in [1u64, 5u64, 17u64, 100u64].iter() {
                     let mut rev: Vec<i64> = Vec::new();
-                    index_rowids_rev(p, plan, b"ctz", cap, &mut rev)?;
+                    index_rowids_rev(p, &plan, b"ctz", cap, &mut rev)?;
                     let want_len = if cap < fwd.len() as u64 {
                         cap
                     } else {
@@ -640,7 +640,7 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
             let mut lo_out: Vec<i64> = Vec::new();
             assert!(
                 (match 'try_6: {
-                    match index_rowids_rev(p, like_plan, b"", 4, &mut lo_out) {
+                    match index_rowids_rev(p, &like_plan, b"", 4, &mut lo_out) {
                         Ok(v) => v,
                         Err(e) => break 'try_6 Err(e),
                     };
@@ -680,7 +680,7 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
                 let mut out: Vec<i64> = Vec::new();
                 assert!(
                     (match 'try_7: {
-                        match index_rowids_rev(p, bp, b"", 4, &mut out) {
+                        match index_rowids_rev(p, &bp, b"", 4, &mut out) {
                             Ok(v) => v,
                             Err(e) => break 'try_7 Err(e),
                         };
@@ -702,7 +702,7 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
             let mut oob_out: Vec<i64> = Vec::new();
             assert!(
                 (match 'try_8: {
-                    match index_rowids_rev(p, oob, b"", 4, &mut oob_out) {
+                    match index_rowids_rev(p, &oob, b"", 4, &mut oob_out) {
                         Ok(v) => v,
                         Err(e) => break 'try_8 Err(e),
                     };
@@ -739,7 +739,7 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
             let mut out: Vec<i64> = Vec::new();
             assert!(
                 (match 'try_9: {
-                    match index_rowids_rev(p, dp, b"", 4, &mut out) {
+                    match index_rowids_rev(p, &dp, b"", 4, &mut out) {
                         Ok(v) => v,
                         Err(e) => break 'try_9 Err(e),
                     };
@@ -1246,8 +1246,8 @@ fn local_scan_header_cache_tail_aligned_integer_reads_and_between_bounds() -> Te
             let Some(ix_eq_w) = choose_index(&s, &q_eq_w, t_tc)? else {
                 return Err(Error::Corrupt.into());
             };
-            assert!(is_count_star_eq(&q_eq, ix_eq));
-            assert!(!is_count_star_eq(&q_eq_w, ix_eq_w));
+            assert!(is_count_star_eq(&q_eq, &ix_eq));
+            assert!(!is_count_star_eq(&q_eq_w, &ix_eq_w));
             let q_ord = t5_bound_query("SELECT score FROM tc ORDER BY score", t_tc)?;
             let q_ord_w = t5_bound_query(
                 "SELECT score FROM tc WINDOW w AS (PARTITION BY v) ORDER BY score",
@@ -1258,14 +1258,14 @@ fn local_scan_header_cache_tail_aligned_integer_reads_and_between_bounds() -> Te
             let mut q_rng = t5_bound_query("SELECT score FROM tc", t_tc)?;
             let q_rng_w =
                 t5_bound_query("SELECT score FROM tc WINDOW w AS (PARTITION BY v)", t_tc)?;
-            let fr = range_projection(&q_rng, src, &s);
+            let fr = range_projection(&q_rng, &src, &s);
             assert!(fr.count == 1 && fr.need == 1);
             q_rng.need = 2;
-            let fr2 = range_projection(&q_rng, src, &s);
+            let fr2 = range_projection(&q_rng, &src, &s);
             assert!(fr2.count == 1 && fr2.need == 2);
             q_rng.need_cmp = LOCAL_FIELDS + 1;
-            assert_eq!(range_projection(&q_rng, src, &s).count, 0);
-            assert_eq!(range_projection(&q_rng_w, src, &s).count, 0);
+            assert_eq!(range_projection(&q_rng, &src, &s).count, 0);
+            assert_eq!(range_projection(&q_rng_w, &src, &s).count, 0);
             t_tc.root
         };
         let mut tc_ix_img = fs::read("/isp_tc_ix.db")?;
@@ -4221,7 +4221,7 @@ pub fn check_trim_scan_budget(
     let Some(plan) = choose_index(s, &q, t)? else {
         return Err(Error::Corrupt);
     };
-    let Some((lim, rev)) = trim_index_order(s, &q, t, plan, u64::MAX) else {
+    let Some((lim, rev)) = trim_index_order(s, &q, t, &plan, u64::MAX) else {
         return Err(Error::Corrupt);
     };
     assert_eq!(lim, want_rows);
@@ -4244,7 +4244,7 @@ pub fn check_trim_scan_budget(
         repeats: Vec::new(),
     };
     let mut base_acc = accumulator(&q, false);
-    let _ = scan_secondary(p, &q, t, s, plan, &mut base_acc, &mut out)?;
+    let _ = scan_secondary(p, &q, t, s, &plan, &mut base_acc, &mut out)?;
     let rows_ret = base_acc.results.retained;
     assert!(
         base_acc.results.rows.len() as u64 == want_rows
@@ -4259,7 +4259,7 @@ pub fn check_trim_scan_budget(
     let exact_rows_seed = MAX_RETAINED - rows_ret;
     let mut trimmed_exact = accumulator(&q, false);
     trimmed_exact.results.retained = exact_rows_seed;
-    let _ = scan_secondary(p, &q, t, s, plan, &mut trimmed_exact, &mut out)?;
+    let _ = scan_secondary(p, &q, t, s, &plan, &mut trimmed_exact, &mut out)?;
     assert!(
         trimmed_exact.results.rows.len() as u64 == want_rows
             && trimmed_exact.results.retained == MAX_RETAINED
@@ -4270,12 +4270,12 @@ pub fn check_trim_scan_budget(
     let mut untrimmed_tight = accumulator(&qu, false);
     untrimmed_tight.results.retained = exact_rows_seed;
     assert!(matches!(
-        scan_secondary(p, &qu, t, s, pu, &mut untrimmed_tight, &mut out),
+        scan_secondary(p, &qu, t, s, &pu, &mut untrimmed_tight, &mut out),
         Err(Error::ResourceLimit)
     ));
     let mut untrimmed_exact = accumulator(&qu, false);
     untrimmed_exact.results.retained = exact_rows_seed - row1;
-    let _ = scan_secondary(p, &qu, t, s, pu, &mut untrimmed_exact, &mut out)?;
+    let _ = scan_secondary(p, &qu, t, s, &pu, &mut untrimmed_exact, &mut out)?;
     assert!(
         untrimmed_exact.results.rows.len() as u64 == want_rows + 1
             && untrimmed_exact.results.retained == MAX_RETAINED
@@ -4285,13 +4285,13 @@ pub fn check_trim_scan_budget(
     let mut trimmed_short = accumulator(&q, false);
     trimmed_short.results.retained = short_rows_seed;
     assert!(matches!(
-        scan_secondary(p, &q, t, s, plan, &mut trimmed_short, &mut out),
+        scan_secondary(p, &q, t, s, &plan, &mut trimmed_short, &mut out),
         Err(Error::ResourceLimit)
     ));
     let mut untrimmed_short = accumulator(&qu, false);
     untrimmed_short.results.retained = short_rows_seed;
     assert!(matches!(
-        scan_secondary(p, &qu, t, s, pu, &mut untrimmed_short, &mut out),
+        scan_secondary(p, &qu, t, s, &pu, &mut untrimmed_short, &mut out),
         Err(Error::ResourceLimit)
     ));
     assert_eq!(
@@ -4308,7 +4308,7 @@ pub fn check_trim_scan_budget(
     let mid_seed = MAX_RETAINED - rows_ret - slot_bytes + 1;
     let mut mid_acc = accumulator(&q, false);
     mid_acc.results.retained = mid_seed;
-    let _ = scan_secondary(p, &q, t, s, plan, &mut mid_acc, &mut out)?;
+    let _ = scan_secondary(p, &q, t, s, &plan, &mut mid_acc, &mut out)?;
     assert!(
         mid_acc.results.rows.len() as u64 == want_rows
             && mid_acc.seen == want_rows
@@ -4319,7 +4319,7 @@ pub fn check_trim_scan_budget(
     q.filter = Some(push_node(&mut q, ExprKind::Lit(Val::Int(0))));
     let mut filt_acc = accumulator(&q, false);
     assert!(matches!(
-        scan_secondary(p, &q, t, s, plan, &mut filt_acc, &mut out),
+        scan_secondary(p, &q, t, s, &plan, &mut filt_acc, &mut out),
         Err(Error::Corrupt)
     ));
     assert!(filt_acc.results.retained == 0 && filt_acc.seen == 0);
@@ -4508,7 +4508,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
             row1_bytes = asc_ret / 3;
             let mut a1 = accumulator(&q1, false);
             a1.results.retained = MAX_RETAINED - row1_bytes;
-            let _ = scan_secondary(p, &q1, t, &s, p1, &mut a1, &mut out)?;
+            let _ = scan_secondary(p, &q1, t, &s, &p1, &mut a1, &mut out)?;
             assert!(a1.results.rows.len() == 1 && a1.results.retained == MAX_RETAINED);
         }
         // Corrupt duplicate locator fails Corrupt when emit hits MAX_RETAINED and transitions to .VerifyOnly.
@@ -4577,7 +4577,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
                 let mut acc = accumulator(&q, false);
                 acc.results.retained = seed;
                 assert!(matches!(
-                    scan_secondary(p, &q, t, &s, plan, &mut acc, &mut out),
+                    scan_secondary(p, &q, t, &s, &plan, &mut acc, &mut out),
                     Err(Error::Corrupt)
                 ));
                 assert_eq!(acc.results.retained, seed);
@@ -4631,7 +4631,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
                 };
                 let mut ok_acc = accumulator(&q, false);
                 ok_acc.results.retained = seed18;
-                let _ = scan_secondary(p, &q, t, &s, plan, &mut ok_acc, &mut out)?;
+                let _ = scan_secondary(p, &q, t, &s, &plan, &mut ok_acc, &mut out)?;
                 assert!(
                     ok_acc.results.rows.len() == 18
                         && ok_acc.seen == 18
@@ -4640,7 +4640,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
                 let mut short_acc = accumulator(&q, false);
                 short_acc.results.retained = seed18 + 1;
                 assert!(matches!(
-                    scan_secondary(p, &q, t, &s, plan, &mut short_acc, &mut out),
+                    scan_secondary(p, &q, t, &s, &plan, &mut short_acc, &mut out),
                     Err(Error::ResourceLimit)
                 ));
                 assert_eq!(short_acc.results.rows.len() as u64, 17);
@@ -4719,7 +4719,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
             let mut acc = accumulator(&q, false);
             acc.results.retained = seed18;
             assert!(matches!(
-                scan_secondary(p, &q, t, &s, plan, &mut acc, &mut out),
+                scan_secondary(p, &q, t, &s, &plan, &mut acc, &mut out),
                 Err(Error::Corrupt)
             ));
             assert!(acc.results.retained == seed18 && acc.results.rows.is_empty());

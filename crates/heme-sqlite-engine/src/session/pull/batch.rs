@@ -964,7 +964,7 @@ pub fn scan_index_leaf_int_eq(
 pub fn scan_index_leaf_batch(
     idx_page: &[u8],
     h: PageLayout,
-    eff: IndexPlan,
+    eff: &IndexPlan,
     lits: &[u8],
     start_at: u64,
     lo: i64,
@@ -1029,7 +1029,7 @@ pub fn scan_index_leaf_batch(
         out_ats[matched as usize] = cur_at as i64;
         if need_keys {
             let koff = rb_keys.len() as u64;
-            rb_keys.extend_from_slice(payload);
+            rb_keys.push_bytes(payload);
             out_kpacks[matched as usize] = ((koff << 32) | payload.len() as u64) as i64;
         }
         matched += 1;
@@ -1151,7 +1151,7 @@ pub fn resume_index_scan_leaf(
     plan: &SelectPlan,
     top: u64,
     h: PageLayout,
-    eff: IndexPlan,
+    eff: &IndexPlan,
     u: u64,
     from_at: u64,
     lo: i64,
@@ -1394,7 +1394,7 @@ pub fn resume_index_int2(
         .bytes
         .is_empty();
     let need_keys = is_borrowed && !matches!(db.session.pager.lease.access, Access::Reader);
-    let eff = plan_for_phase(ix, db.session.frame[0].ordered[0].phase);
+    let eff = plan_for_phase(&ix, db.session.frame[0].ordered[0].phase);
     let lo = db.session.frame[0].walk.range.lo;
     let hi = db.session.frame[0].walk.range.hi;
     let rem1 = start_rem - 1;
@@ -1410,7 +1410,7 @@ pub fn resume_index_int2(
         plan,
         top,
         h,
-        eff,
+        &eff,
         u,
         start_at,
         lo,
@@ -1500,7 +1500,7 @@ pub fn resume_index_int2(
             db.session.frame[0].idx_key.clear();
             db.session.frame[0]
                 .idx_key
-                .extend_from_slice(&st.rb_keys[off0 as usize..(off0 + len0) as usize]);
+                .push_bytes(&st.rb_keys[off0 as usize..(off0 + len0) as usize]);
         }
     }
     if rem1 > 0 && !hit_end0 && at0 < h.count {
@@ -1523,7 +1523,7 @@ pub fn resume_index_int2(
                 plan,
                 top,
                 h,
-                eff,
+                &eff,
                 u,
                 at0,
                 lo,
@@ -1556,7 +1556,7 @@ pub fn resume_index_int2(
                 plan,
                 top,
                 h,
-                eff,
+                &eff,
                 u,
                 at0,
                 lo,
@@ -1677,7 +1677,7 @@ pub fn drain_index_batch(
     if need_keys {
         st.rb_keys.clear();
     }
-    let eff = plan_for_phase(ix, db.session.frame[0].ordered[0].phase);
+    let eff = plan_for_phase(&ix, db.session.frame[0].ordered[0].phase);
     let lo = db.session.frame[0].walk.range.lo;
     let hi = db.session.frame[0].walk.range.hi;
     let mut rids = [0i64; 129];
@@ -1697,7 +1697,7 @@ pub fn drain_index_batch(
         scan_index_leaf_batch(
             &slot_bytes(&db.session.pager.pool, itk.slot)[..u as usize],
             h,
-            eff,
+            &eff,
             lits,
             start_at,
             lo,
@@ -1727,7 +1727,7 @@ pub fn drain_index_batch(
         scan_index_leaf_batch(
             &f0.ordered[0].frames[top as usize].bytes[..u as usize],
             h,
-            eff,
+            &eff,
             lits,
             start_at,
             lo,

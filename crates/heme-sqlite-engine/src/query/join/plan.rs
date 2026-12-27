@@ -361,7 +361,7 @@ pub fn plan_inner_order(
                         s,
                         starts[s as usize],
                         &scans[s as usize],
-                        ests[s as usize].access,
+                        &ests[s as usize].access,
                         &single_exprs_by_src[s as usize],
                         retained,
                         tuple,
@@ -422,7 +422,7 @@ pub fn plan_inner_order(
                     s,
                     starts[s as usize],
                     &scans[s as usize],
-                    ests[s as usize].access,
+                    &ests[s as usize].access,
                     &single_exprs_by_src[s as usize],
                     retained,
                     tuple,
@@ -994,7 +994,7 @@ pub fn compile_join_read(p: &Pager, schema: &Schema, mut q: Query) -> Result<Com
 }
 
 #[inline]
-pub fn index_access_is_closed(ia: IndexAccess) -> bool {
+pub fn index_access_is_closed(ia: &IndexAccess) -> bool {
     match ia {
         IndexAccess::All => false,
         IndexAccess::Bounded(_, _, b) => b.equal || (b.lo.is_some() && b.hi.is_some()),
@@ -1003,17 +1003,17 @@ pub fn index_access_is_closed(ia: IndexAccess) -> bool {
 }
 
 #[inline]
-pub fn access_kind_and_root(access: SourceAccess) -> (u8, u32) {
+pub fn access_kind_and_root(access: &SourceAccess) -> (u8, u32) {
     match access {
         SourceAccess::FullTable => (ACCESS_FULL_TABLE, 0),
         SourceAccess::RowidPoint(_) => (ACCESS_ROWID_POINT, 0),
         SourceAccess::RowidRange(_) => (ACCESS_ROWID_RANGE, 0),
         SourceAccess::IndexScan(ip, unique_eq, has_eq) => {
-            let kind: u8 = if unique_eq {
+            let kind: u8 = if *unique_eq {
                 ACCESS_INDEX_UNIQUE_EQ
-            } else if has_eq {
+            } else if *has_eq {
                 ACCESS_INDEX_EQ
-            } else if index_access_is_closed(ip.access) {
+            } else if index_access_is_closed(&ip.access) {
                 ACCESS_INDEX_CLOSED_RANGE
             } else {
                 ACCESS_INDEX_OPEN_RANGE
@@ -1420,7 +1420,7 @@ pub fn run_cached_steps(
     jp: &mut JoinPlan,
     schema: &Schema,
     cs: &CachedJoinSteps,
-    access: SourceAccess,
+    access: &SourceAccess,
     acc: &mut Acc,
     out: &mut Output,
 ) -> Result<(), Error> {
@@ -1560,7 +1560,7 @@ pub fn cached_join_match(
     if matches!(new_est.access, SourceAccess::Empty) {
         return Some(SourceAccess::Empty);
     }
-    let (new_kind, new_root) = access_kind_and_root(new_est.access);
+    let (new_kind, new_root) = access_kind_and_root(&new_est.access);
     if new_kind == cs.outer_access_kind
         && new_root == cs.outer_index_root
         && new_est.est_rows == cs.outer_est_rows
@@ -1599,7 +1599,7 @@ pub fn run_cached_join(
                 let result = if matches!(acc_plan, SourceAccess::Empty) {
                     Ok(())
                 } else {
-                    run_cached_steps(p, jp, schema, &cs_box, acc_plan, acc, out)
+                    run_cached_steps(p, jp, schema, &cs_box, &acc_plan, acc, out)
                 };
                 jp.cached = Some(cs_box);
                 return result.map(|_| (plan, None));
@@ -1616,7 +1616,7 @@ pub fn run_cached_join(
                         let result = if matches!(acc_plan, SourceAccess::Empty) {
                             Ok(())
                         } else {
-                            run_cached_steps(p, jp, schema, &alt_box, acc_plan, acc, out)
+                            run_cached_steps(p, jp, schema, &alt_box, &acc_plan, acc, out)
                         };
                         jp.cached_alt = Some(alt_box);
                         return result.map(|_| (plan, None));
@@ -2011,7 +2011,7 @@ pub fn plan_and_run_relations(
                     schema,
                     &schema.tables[tidx0 as usize],
                     &scans[s0 as usize],
-                    ests[s0 as usize].access,
+                    &ests[s0 as usize].access,
                     env,
                     ids,
                     scans,
@@ -2059,7 +2059,7 @@ pub fn plan_and_run_relations(
             if outer_has_param && matches!(est0.access, SourceAccess::FullTable) {
                 return Ok((plan, None));
             }
-            let (outer_kind, outer_root) = access_kind_and_root(est0.access);
+            let (outer_kind, outer_root) = access_kind_and_root(&est0.access);
             if outer_kind == ACCESS_INVALID {
                 return Ok((plan, None));
             }

@@ -289,7 +289,7 @@ pub fn bk_buf_copy(
         return Ok(());
     }
     let off = bk_buf_window(w, buf, buf_at, at, len, end, cap)?;
-    out.extend_from_slice(&buf[off as usize..(off + len) as usize]);
+    out.push_bytes(&buf[off as usize..(off + len) as usize]);
     Ok(())
 }
 
@@ -479,7 +479,7 @@ pub fn bk_put_record(out: &mut Bytes, it: RunItem, key: &[u8]) {
     store_u32_le(out, base + 4, bk_change_code(it.kind));
     store_u64_le(out, base + 8, it.sequence);
     store_u64_le(out, base + 16, it.len);
-    out.extend_from_slice(key);
+    out.push_bytes(key);
 }
 
 /// Sort the buffered batch and append it as one run in the input stream.
@@ -874,7 +874,7 @@ pub fn sort_add(
     }
     let at = r.data.len() as u64;
     let len = key.len() as u64;
-    r.data.extend_from_slice(key);
+    r.data.push_bytes(key);
     r.items.push(RunItem {
         tree,
         kind,
@@ -900,7 +900,7 @@ pub fn sort_next(
         if it.at > r.data.len() as u64 || it.len > r.data.len() as u64 - it.at {
             return Err(Error::Corrupt);
         }
-        key.extend_from_slice(&r.data[it.at as usize..(it.at + it.len) as usize]);
+        key.push_bytes(&r.data[it.at as usize..(it.at + it.len) as usize]);
         r.position += 1;
         return Ok(Some(it));
     }
@@ -1070,7 +1070,7 @@ pub fn spool_take(
             return Err(Error::Corrupt);
         }
         row.clear();
-        row.extend_from_slice(&s.memory[(s.pos + 8) as usize..(s.pos + 8 + len) as usize]);
+        row.push_bytes(&s.memory[(s.pos + 8) as usize..(s.pos + 8 + len) as usize]);
         s.pos += 8 + len;
         return Ok(true);
     }

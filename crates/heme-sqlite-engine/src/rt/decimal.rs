@@ -1,41 +1,44 @@
 //! Integers as decimal text, as Blood's `std.text` writes them. Translated from
 //! `std/text/fmt.blood`; the two that append are `std.bytes.Bytes.push_u64` and `push_i64`.
+use super::bytes::BytesExt;
 use super::bytes::{load_u64_le, store_u16_le, store_u32_le, store_u64_le};
 
-/// Appends `x` in decimal. Blood writes into the spare part of the buffer, this copies from the
-/// stack.
+/// `Bytes.push_u64`: the digits go straight to their place. Blood writes into the spare part of the
+/// buffer; here it is part of the text for that moment, because room that nothing was written to
+/// cannot be lent out safely.
 #[inline]
 pub fn push_u64_text(b: &mut Vec<u8>, x: u64) {
     if x < 10 {
-        append(b, &[b'0' + x as u8]);
+        b.push_byte(b'0' + x as u8);
         return;
     }
-    let mut digits = [0; 20];
-    let end = write_decimal(&mut digits, 0, x);
-    append(b, &digits[..end as usize]);
+    let start = b.len();
+    if b.capacity() - start >= 20 {
+        b.extend_from_slice(&[0; 20]);
+        let end = write_decimal_fit20(&mut b[start..start + 20], 0, x, true);
+        b.truncate(start + end as usize);
+        return;
+    }
+    let digits = decimal_len(x);
+    b.make_room(digits);
+    b.resize(start + digits as usize, 0);
+    write_decimal(&mut b[start..], 0, x);
 }
 
-/// Appends `x` in decimal.
+/// `Bytes.push_i64`, as `push_u64_text`.
 #[inline]
 pub fn push_i64_text(b: &mut Vec<u8>, x: i64) {
-    let mut digits = [0; 21];
-    let end = write_i64(&mut digits, 0, x);
-    append(b, &digits[..end as usize]);
-}
-
-/// Makes room as Blood's buffers grow: 64 bytes at first, then twice as much.
-#[inline]
-fn append(b: &mut Vec<u8>, src: &[u8]) {
-    let want = b.len() + src.len();
-    let cap = b.capacity();
-    if want > cap {
-        let mut next = if cap == 0 { want.max(64) } else { cap * 2 };
-        while next < want {
-            next *= 2;
-        }
-        b.reserve_exact(next - b.len());
+    if x >= 0 {
+        push_u64_text(b, x as u64);
+        return;
     }
-    b.extend_from_slice(src);
+    let start = b.len();
+    let mag = unsigned_abs(x);
+    let width = 1 + decimal_len(mag);
+    b.make_room(width);
+    b.extend_from_slice(&[b'-'; 1]);
+    b.resize(start + width as usize, 0);
+    write_decimal(&mut b[start + 1..], 0, mag);
 }
 
 /// Powers of ten for O(1) [[std.text.decimal_len]]; index 0 is 0 so `decimal_len(0)` is 1.
@@ -186,13 +189,13 @@ fn swar_pack_16(x: u64) -> (u64, u64) {
 /// Leading zero digits of the 4-digit high block `hi4` (`10^16 <= x <= u64.MAX`), `0..=3`.
 #[inline(always)]
 fn hi4_leading_zeros(hi4: u32) -> u64 {
-    let result__ = (|| -> u64 {
+    let result__: u64 = {
         u64::wrapping_add(
             if hi4 < 1000 { 1 } else { 0 },
             if hi4 < 100 { 1 } else { 0 },
         )
         .wrapping_add(if hi4 < 10 { 1 } else { 0 })
-    })();
+    };
     let r = result__;
     assert!(r <= 3);
     result__

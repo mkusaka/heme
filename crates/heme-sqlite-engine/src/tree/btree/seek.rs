@@ -1843,7 +1843,7 @@ pub fn seek_cell(
 ) -> Result<Option<SeekHit>, Error> {
     let (ticket, found, page) = seek_landing(p, root, target)?;
     pagebuf.clear();
-    pagebuf.extend_from_slice(page);
+    pagebuf.push_bytes(page);
     let Some(cell) = found else {
         return Ok(None);
     };

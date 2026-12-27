@@ -249,7 +249,7 @@ pub fn probe_rollback_locked(
             let sampled = decode_head(&p.io.read, cur_st.len)?;
             if sampled == p.snap.head {
                 p.io.head_raw.clear();
-                p.io.head_raw.extend_from_slice(&p.io.read);
+                p.io.head_raw.push_bytes(&p.io.read);
                 p.io.head_raw_snap = p.snap.id;
                 p.io.head_raw_mut = p.mutation;
                 p.io.head_raw_len = cur_st.len;

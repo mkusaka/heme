@@ -626,7 +626,7 @@ pub fn flush_range_buf_slow(s: &mut Session, st: &mut Statement, consumed: u64) 
                         s.frame[0].idx_key.clear();
                         s.frame[0]
                             .idx_key
-                            .extend_from_slice(&st.rb_keys[off as usize..(off + len) as usize]);
+                            .push_bytes(&st.rb_keys[off as usize..(off + len) as usize]);
                     }
                 }
             }
@@ -663,7 +663,7 @@ pub fn flush_range_buf_slow(s: &mut Session, st: &mut Statement, consumed: u64) 
                         s.frame[0].idx_key.clear();
                         s.frame[0]
                             .idx_key
-                            .extend_from_slice(&st.rb_keys[off as usize..(off + len) as usize]);
+                            .push_bytes(&st.rb_keys[off as usize..(off + len) as usize]);
                     }
                 }
             }

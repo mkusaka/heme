@@ -12,6 +12,8 @@ const EMPTY: u8 = 0x80;
 const GROUP: usize = 8;
 const LO: u64 = 0x0101_0101_0101_0101;
 const HI: u64 = 0x8080_8080_8080_8080;
+/// Bit 7 of lane 0, which `matches` sets when the window's own first slot may hold the key.
+const HOME: u64 = 0x80;
 
 /// A 128-bit hash key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -299,6 +301,20 @@ impl<K, V> SecureMap<K, V> {
         self.ctrl.fill(EMPTY);
     }
 
+    /// The entry in slot `s` when its key is `k`, whose hash is `h`.
+    #[inline(always)]
+    fn slot_entry<Q>(&self, s: usize, h: u64, k: &Q) -> Option<u64>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: ?Sized + Eq,
+    {
+        let e = (self.slots[s] ^ (h & TAG_MASK)).wrapping_sub(1);
+        (e < self.keys.len() as u64 && self.keys[e as usize].borrow() == k).then_some(e)
+    }
+
+    /// The slot of `k`: linear probing from the home slot, one control window per step, up to the
+    /// first window with an empty lane.
+    #[inline]
     fn slot_of<Q>(&self, k: &Q, h: u64) -> Option<usize>
     where
         K: std::borrow::Borrow<Q>,
@@ -325,8 +341,11 @@ impl<K, V> SecureMap<K, V> {
         }
     }
 
-    /// The entry number of `k`.
-    #[inline]
+    /// The entry number of `k`. One control window at the home slot answers a hit on its first match
+    /// and a miss with no match before an empty slot; anything else goes on in `slot_of`. A match in
+    /// the home lane is a branch of its own, because the address of that slot is known before the
+    /// control word arrives: the two cache misses overlap.
+    #[inline(always)]
     pub fn index_of<Q>(&self, k: &Q) -> Option<u64>
     where
         K: std::borrow::Borrow<Q>,
@@ -339,7 +358,23 @@ impl<K, V> SecureMap<K, V> {
                 .position(|e| e.borrow() == k)
                 .map(|e| e as u64);
         }
-        let c = self.slot_of(k, k.sip_hash(self.key))?;
+        let h = k.sip_hash(self.key);
+        let mask = self.slots.len() - 1;
+        let home = h as usize & mask;
+        let w = load_u64_le(&self.ctrl, home as u64);
+        let ms = matches(w, h2(h));
+        if ms == 0 {
+            if w & HI != 0 {
+                return None;
+            }
+        } else if ms & HOME != 0 {
+            if let Some(e) = self.slot_entry(home, h, k) {
+                return Some(e);
+            }
+        } else if let Some(e) = self.slot_entry(lane(home, ms, mask), h, k) {
+            return Some(e);
+        }
+        let c = self.slot_of(k, h)?;
         Some((self.slots[c] & IDX_MASK) - 1)
     }
 
@@ -389,29 +424,52 @@ impl<K: Eq + SipHash, V> SecureMap<K, V> {
         self.put(k, v);
     }
 
-    /// Insert or overwrite, answering the entry number.
+    /// Insert or overwrite, answering the entry number. One control window at the home slot settles
+    /// an overwrite of its first match and a new key with a free slot in reach; collisions, longer
+    /// runs and growth go out of line.
+    #[inline(always)]
     pub fn put(&mut self, k: K, v: V) -> u64 {
-        let n = self.keys.len();
-        if self.slots.is_empty() {
-            if let Some(e) = self.keys.iter().position(|e| *e == k) {
-                self.values[e] = v;
-                return e as u64;
-            }
-            if n == SMALL_MAX {
-                self.hashes = self.keys.iter().map(|k| k.sip_hash(self.key)).collect();
-                self.rehash(8);
-            } else {
-                self.keys.push(k);
-                self.values.push(v);
-                return n as u64;
-            }
+        let cap = self.slots.len();
+        if cap == 0 {
+            return self.insert_small(k, v);
         }
         let h = k.sip_hash(self.key);
+        let mask = cap - 1;
+        let home = h as usize & mask;
+        let n = self.keys.len();
+        let w = load_u64_le(&self.ctrl, home as u64);
+        let ms = matches(w, h2(h));
+        if ms == 0 {
+            let free = w & HI;
+            if free != 0 && n < cap - (cap >> 2) {
+                self.keys.push(k);
+                self.values.push(v);
+                self.hashes.push(h);
+                let s = lane(home, free, mask);
+                fill_slot(&mut self.slots, &mut self.ctrl, s, h, n);
+                return n as u64;
+            }
+        } else if ms & HOME != 0 {
+            if let Some(e) = self.slot_entry(home, h, &k) {
+                self.values[e as usize] = v;
+                return e;
+            }
+        } else if let Some(e) = self.slot_entry(lane(home, ms, mask), h, &k) {
+            self.values[e as usize] = v;
+            return e;
+        }
+        self.insert_slow(k, v, h)
+    }
+
+    /// Goes on for `put`: a full probe for `k`, then growth and placement.
+    #[cold]
+    fn insert_slow(&mut self, k: K, v: V, h: u64) -> u64 {
         if let Some(c) = self.slot_of(&k, h) {
             let e = (self.slots[c] & IDX_MASK) - 1;
             self.values[e as usize] = v;
             return e;
         }
+        let n = self.keys.len();
         let cap = self.slots.len();
         if n >= cap - (cap >> 2) {
             self.rehash(if cap < 65536 { cap * 4 } else { cap * 2 });
@@ -421,6 +479,27 @@ impl<K: Eq + SipHash, V> SecureMap<K, V> {
         self.values.push(v);
         self.hashes.push(h);
         fill_slot(&mut self.slots, &mut self.ctrl, s, h, n);
+        n as u64
+    }
+
+    fn insert_small(&mut self, k: K, v: V) -> u64 {
+        let n = self.keys.len();
+        if let Some(e) = self.keys.iter().position(|e| *e == k) {
+            self.values[e] = v;
+            return e as u64;
+        }
+        if n < SMALL_MAX {
+            self.keys.push(k);
+            self.values.push(v);
+            return n as u64;
+        }
+        // From here on with a table of eight slots.
+        self.keys.push(k);
+        self.values.push(v);
+        let mut hashes = Vec::with_capacity(8);
+        hashes.extend(self.keys.iter().map(|k| k.sip_hash(self.key)));
+        self.hashes = hashes;
+        self.rehash(8);
         n as u64
     }
 

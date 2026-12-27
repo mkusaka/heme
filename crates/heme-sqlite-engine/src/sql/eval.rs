@@ -19,7 +19,7 @@ pub struct RowView<'a> {
 
 impl<'r> RowView<'r> {
     #[inline]
-    pub fn buf<'a>(self, q: &'a Query, scratch: &'a Bytes) -> Buf<'a>
+    pub fn buf<'a>(&self, q: &'a Query, scratch: &'a Bytes) -> Buf<'a>
     where
         'r: 'a,
     {
@@ -32,20 +32,20 @@ impl<'r> RowView<'r> {
 }
 
 pub fn read_generated(
-    row: RowView<'_>,
+    row: &RowView<'_>,
     ci: u32,
     col: &ColSpec,
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
-    let mut r = row;
+    let mut r = *row;
     r.sql.schema = true;
     if let Some(gens) = row.table.generated {
         for g in gens.iter() {
             if g.col == ci {
                 if g.nested {
-                    return read_generated_nested(r, g, col.affinity, tmp);
+                    return read_generated_nested(&r, g, col.affinity, tmp);
                 }
-                let typed = eval_generated(&g.query, r, col.affinity, tmp)?;
+                let typed = eval_generated(&g.query, &r, col.affinity, tmp)?;
                 return lend_owned(&typed, BytesIn::Computed, tmp);
             }
             if g.col > ci {
@@ -53,12 +53,12 @@ pub fn read_generated(
             }
         }
     }
-    read_generated_unbound(r, ci, col, tmp)
+    read_generated_unbound(&r, ci, col, tmp)
 }
 
 #[inline(never)]
 fn read_generated_nested(
-    row: RowView<'_>,
+    row: &RowView<'_>,
     g: &GenExpr,
     aff: Affinity,
     tmp: &mut Bytes,
@@ -69,7 +69,7 @@ fn read_generated_nested(
 /// Before the table is complete its expressions are bound on each read.
 #[cold]
 fn read_generated_unbound(
-    row: RowView<'_>,
+    row: &RowView<'_>,
     ci: u32,
     col: &ColSpec,
     tmp: &mut Bytes,
@@ -81,7 +81,7 @@ fn read_generated_unbound(
 }
 
 #[inline]
-pub fn read_col(q: &Query, row: RowView<'_>, ci: u32, tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn read_col(q: &Query, row: &RowView<'_>, ci: u32, tmp: &mut Bytes) -> Result<Val, Error> {
     if row.missing {
         return Ok(Val::Null);
     }
@@ -137,7 +137,7 @@ pub fn truth_int(b: bool) -> Val {
     if b { Val::Int(1) } else { Val::Int(0) }
 }
 
-pub fn predicate(q: &Query, row: RowView<'_>, e: ExprId, tmp: &mut Bytes) -> Result<Tri, Error> {
+pub fn predicate(q: &Query, row: &RowView<'_>, e: ExprId, tmp: &mut Bytes) -> Result<Tri, Error> {
     let v = eval_expr(q, row, e, tmp)?;
     Ok(truth(v, row.buf(q, tmp)))
 }
@@ -165,7 +165,7 @@ pub fn bitwise(op: u8, a: Val, b: Val, buf: Buf<'_>) -> Val {
 }
 
 #[inline]
-pub fn eval_leaf(q: &Query, row: RowView<'_>, e: ExprId, tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn eval_leaf(q: &Query, row: &RowView<'_>, e: ExprId, tmp: &mut Bytes) -> Result<Val, Error> {
     match q.exprs[e.raw as usize].kind {
         ExprKind::Lit(v) => {
             if matches!(q.exprs[e.raw as usize].json_lit, JsonLit::Tvf | JsonLit::Fn)
@@ -194,7 +194,7 @@ pub fn eval_leaf(q: &Query, row: RowView<'_>, e: ExprId, tmp: &mut Bytes) -> Res
 
 pub fn eval_like_fast(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     x: LikeArg,
     tmp: &mut Bytes,
 ) -> Result<Val, Error> {
@@ -234,7 +234,7 @@ pub fn eval_like_fast(
     Ok(truth_int(hit != x.negated))
 }
 
-pub fn eval_bin(q: &Query, row: RowView<'_>, x: ExprBin, tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn eval_bin(q: &Query, row: &RowView<'_>, x: ExprBin, tmp: &mut Bytes) -> Result<Val, Error> {
     let a = eval_leaf(q, row, x.lhs, tmp)?;
     let b = eval_leaf(q, row, x.rhs, tmp)?;
     if x.op >= OP_ADD && x.op <= OP_MUL {
@@ -313,7 +313,7 @@ pub fn expr_truth_literal(q: &Query, e: ExprId) -> Option<bool> {
     None
 }
 
-pub fn eval_in(q: &Query, row: RowView<'_>, x: InList, tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn eval_in(q: &Query, row: &RowView<'_>, x: InList, tmp: &mut Bytes) -> Result<Val, Error> {
     if x.count == 0 {
         return Ok(truth_int(x.negated));
     }
@@ -343,7 +343,7 @@ pub fn eval_in(q: &Query, row: RowView<'_>, x: InList, tmp: &mut Bytes) -> Resul
 
 pub fn eval_between(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     x: BetweenArg,
     hint: u8,
     tmp: &mut Bytes,
@@ -388,7 +388,7 @@ pub fn eval_between(
     Ok(truth_int(!x.negated))
 }
 
-pub fn eval_expr(q: &Query, row: RowView<'_>, e: ExprId, tmp: &mut Bytes) -> Result<Val, Error> {
+pub fn eval_expr(q: &Query, row: &RowView<'_>, e: ExprId, tmp: &mut Bytes) -> Result<Val, Error> {
     let node_hint = q.exprs[e.raw as usize].hint;
     match q.exprs[e.raw as usize].kind {
         ExprKind::Lit(v) => {

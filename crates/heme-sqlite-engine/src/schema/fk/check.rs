@@ -112,7 +112,7 @@ pub fn probe_foreign(
         if found {
             let primary = &cat.trees[cat.tables[key.table.raw as usize].primary.raw as usize];
             buf.clear();
-            buf.extend_from_slice(&d.bytes);
+            buf.push_bytes(&d.bytes);
             let _ = mu_resolve(
                 p,
                 primary,

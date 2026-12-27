@@ -26,7 +26,7 @@ pub fn j_value_node(
         }
         let mut out = Bytes::new();
         if f.is_infinite() && matches!(inf_spell, JInfSpell::Short) {
-            out.extend_from_slice((if f < 0.0 { "-9e999" } else { "9e999" }).as_bytes());
+            out.push_bytes((if f < 0.0 { "-9e999" } else { "9e999" }).as_bytes());
         } else {
             fmt_real_literal(f, &mut out);
         }
@@ -412,7 +412,7 @@ pub fn j_path_arg(v: Val, buf: Buf<'_>) -> Result<Vec<JStep>, Error> {
 
 pub fn eval_rest_args(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     args: &[ExprId],
     from: u64,
     tmp: &mut Bytes,
@@ -427,7 +427,7 @@ pub fn eval_rest_args(
 
 pub fn eval_json(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     f: JsonFn,
     args: &[ExprId],
     tmp: &mut Bytes,
@@ -519,7 +519,7 @@ pub fn eval_json(
         let buf = row.buf(q, tmp);
         let mut out = Bytes::new();
         if matches!(x, Val::Null) {
-            out.extend_from_slice("null".as_bytes());
+            out.push_bytes("null".as_bytes());
             return computed_json(&out, tmp);
         }
         if class_rank(x) == 3 {
@@ -538,7 +538,7 @@ pub fn eval_json(
         }
         if let Val::Real(r) = x {
             if r.is_nan() {
-                out.extend_from_slice("null".as_bytes());
+                out.push_bytes("null".as_bytes());
             } else {
                 fmt_real_literal(r, &mut out);
             }
@@ -650,7 +650,7 @@ pub fn eval_json(
             return Ok(Val::Null);
         };
         let mut out = Bytes::new();
-        out.extend_from_slice(j_node_type(&doc, id).as_bytes());
+        out.push_bytes(j_node_type(&doc, id).as_bytes());
         return computed(&out, true, tmp);
     }
     if matches!(f, JsonFn::JsonArrayLength) {
@@ -838,7 +838,7 @@ pub fn j_decode_arrow_label(b: &[u8]) -> Option<Vec<u8>> {
             if c == 0 {
                 return Some(out);
             }
-            out.push(c);
+            out.push_byte(c);
             i += 1;
             continue;
         }
@@ -849,25 +849,25 @@ pub fn j_decode_arrow_label(b: &[u8]) -> Option<Vec<u8>> {
         let e = b[i as usize];
         i += 1;
         if e == b'"' {
-            out.push(b'"');
+            out.push_byte(b'"');
         } else if e == b'\\' {
-            out.push(b'\\');
+            out.push_byte(b'\\');
         } else if e == b'/' {
-            out.push(b'/');
+            out.push_byte(b'/');
         } else if e == b'\'' {
-            out.push(b'\'');
+            out.push_byte(b'\'');
         } else if e == b'b' {
-            out.push(8);
+            out.push_byte(8);
         } else if e == b'f' {
-            out.push(12);
+            out.push_byte(12);
         } else if e == b'n' {
-            out.push(10);
+            out.push_byte(10);
         } else if e == b'r' {
-            out.push(13);
+            out.push_byte(13);
         } else if e == b't' {
-            out.push(9);
+            out.push_byte(9);
         } else if e == b'v' {
-            out.push(11);
+            out.push_byte(11);
         } else if e == b'0' {
             if i < b.len() as u64 && is_digit(b[i as usize]) {
                 return None;
@@ -1104,7 +1104,7 @@ pub fn j_arrow_lookup(
 
 pub fn eval_json_arrow(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     op: u8,
     a: Val,
     b: Val,

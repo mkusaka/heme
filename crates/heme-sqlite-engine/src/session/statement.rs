@@ -1237,20 +1237,20 @@ pub fn prepare_sql_checked(
                         if s.pager.fast_paths
                             && matches!(form, ReadForm::Compact)
                             && let Some(fast) =
-                                single_projection(&q, head.narrow, head.source, &cat.schema)
+                                single_projection(&q, head.narrow, &head.source, &cat.schema)
                         {
                             uses_clock = false;
                             PreparedBody::Single(fast)
                         } else if s.pager.fast_paths
                             && matches!(form, ReadForm::Compact)
                             && let Some(point) =
-                                point_projection(&q, head.narrow, head.source, &cat.schema)
+                                point_projection(&q, head.narrow, &head.source, &cat.schema)
                         {
                             uses_clock = false;
                             PreparedBody::Point(Box::new(point))
                         } else {
                             let range = if s.pager.fast_paths {
-                                range_projection(&q, head.source, &cat.schema)
+                                range_projection(&q, &head.source, &cat.schema)
                             } else {
                                 FastRange {
                                     table: 0,

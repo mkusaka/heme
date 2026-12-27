@@ -435,7 +435,7 @@ pub fn mu_matches(
     Ok(matches!(
         predicate(
             q,
-            mu_view(writable_ref(t), &tuple, row.id, &[], sql),
+            &mu_view(writable_ref(t), &tuple, row.id, &[], sql),
             expr,
             tmp
         )?,
@@ -472,7 +472,7 @@ pub fn partial_match(
     );
     view.sql.schema = true;
     Ok(matches!(
-        predicate(pq, view, pq.cols[0].expr, tmp)?,
+        predicate(pq, &view, pq.cols[0].expr, tmp)?,
         Tri::True
     ))
 }
@@ -558,7 +558,7 @@ pub fn eval_const_key(q: &Query, e: ExprId) -> Option<OwnedVal> {
         wins: None,
     };
     let mut tmp = Bytes::new();
-    let Ok(v) = eval_expr(q, empty, e, &mut tmp) else {
+    let Ok(v) = eval_expr(q, &empty, e, &mut tmp) else {
         return None;
     };
     if matches!(v, Val::Null) {
@@ -841,7 +841,7 @@ pub fn mu_pk_scan_affinity(
             'find_1: {
                 for &pe in pk_exprs.iter() {
                     e.result.clear();
-                    if !matches!(predicate(q, view, pe, &mut e.result)?, Tri::True) {
+                    if !matches!(predicate(q, &view, pe, &mut e.result)?, Tri::True) {
                         break 'find_1 false;
                     }
                 }
@@ -1758,7 +1758,7 @@ pub fn mu_scan_index(
         let row = mu_resolve(p, primary, t, ix, entry, &mut e.decode)?;
         if check_order {
             prior.clear();
-            prior.extend_from_slice(entry);
+            prior.push_bytes(entry);
             has_prior = true;
         }
         if mu_matches(q, t, &row, &mut e.result, sql)? {
@@ -2134,7 +2134,7 @@ pub fn mu_accepts(
     for q in rules.checks.iter() {
         tmp.clear();
         if matches!(
-            predicate(q, view_row, q.cols[0].expr, &mut tmp)?,
+            predicate(q, &view_row, q.cols[0].expr, &mut tmp)?,
             Tri::False
         ) {
             return Ok(EXT_CONSTRAINT_CHECK);
@@ -2193,7 +2193,7 @@ pub fn mu_conflict(
         Key::Rowid(id) => victims.push(SavedKey::Rowid(id)),
         Key::Record(bytes, n) => {
             let mut saved = Bytes::new();
-            saved.extend_from_slice(bytes);
+            saved.push_bytes(bytes);
             victims.push(SavedKey::Record(saved, n));
         }
     }

@@ -916,13 +916,13 @@ pub fn push_val(v: Val, buf: Buf<'_>, out: &mut Bytes) {
         Val::Null => {}
         Val::Int(i) => push_i64_text(out, i),
         Val::Real(f) => fmt_real(f, out),
-        Val::Text { .. } => out.extend_from_slice(val_bytes(v, buf)),
-        Val::LitText { .. } => out.extend_from_slice(val_bytes(v, buf)),
-        Val::AggText { .. } => out.extend_from_slice(val_bytes(v, buf)),
-        Val::JsonText { .. } => out.extend_from_slice(val_bytes(v, buf)),
-        Val::Blob { .. } => out.extend_from_slice(val_bytes(v, buf)),
-        Val::LitBlob { .. } => out.extend_from_slice(val_bytes(v, buf)),
-        Val::AggBlob { .. } => out.extend_from_slice(val_bytes(v, buf)),
+        Val::Text { .. } => out.push_bytes(val_bytes(v, buf)),
+        Val::LitText { .. } => out.push_bytes(val_bytes(v, buf)),
+        Val::AggText { .. } => out.push_bytes(val_bytes(v, buf)),
+        Val::JsonText { .. } => out.push_bytes(val_bytes(v, buf)),
+        Val::Blob { .. } => out.push_bytes(val_bytes(v, buf)),
+        Val::LitBlob { .. } => out.push_bytes(val_bytes(v, buf)),
+        Val::AggBlob { .. } => out.push_bytes(val_bytes(v, buf)),
     }
 }
 
@@ -1100,7 +1100,7 @@ pub fn lend_owned(v: &OwnedVal, arena: BytesIn, data: &mut Bytes) -> Result<Val,
     if at + bytes.len() as u64 > MAX_BUFFERED_RECORD {
         return Err(Error::ResourceLimit);
     }
-    data.extend_from_slice(bytes);
+    data.push_bytes(bytes);
     Ok(owned_ref(v, at, arena))
 }
 
@@ -1222,8 +1222,8 @@ pub fn append_key_within(text: bool, lo: u64, n: u64, coll: Collation, out: &mut
     } else {
         n
     };
-    out.push(if text { 3 } else { 4 });
-    out.extend_from_slice(&len.to_le_bytes());
+    out.push_byte(if text { 3 } else { 4 });
+    out.push_bytes(&len.to_le_bytes());
     let dst = out.len() as u64;
     out.resize((dst + len) as usize, 0);
     if len > 0 {
@@ -1250,7 +1250,7 @@ pub fn fold_key_case(n: u64, out: &mut Bytes) {
 /// with INTEGRAL REALs canonicalized to INTEGER so `1` and `1.0` group together.
 pub fn push_key(v: Val, buf: Buf<'_>, out: &mut Bytes) {
     match v {
-        Val::Null => out.push(0),
+        Val::Null => out.push_byte(0),
         Val::Int(i) => push_key_int(i, out),
         Val::Real(f) => {
             if f >= -9223372036854775808.0 && f < 9223372036854775808.0 {
@@ -1258,12 +1258,12 @@ pub fn push_key(v: Val, buf: Buf<'_>, out: &mut Bytes) {
                 if t as f64 == f {
                     push_key_int(t, out);
                 } else {
-                    out.push(2);
-                    out.extend_from_slice(&f.to_bits().to_le_bytes());
+                    out.push_byte(2);
+                    out.push_bytes(&f.to_bits().to_le_bytes());
                 }
             } else {
-                out.push(2);
-                out.extend_from_slice(&f.to_bits().to_le_bytes());
+                out.push_byte(2);
+                out.push_bytes(&f.to_bits().to_le_bytes());
             }
         }
         Val::Text { .. } => push_key_bytes(3, val_bytes(v, buf), out),
@@ -1277,12 +1277,12 @@ pub fn push_key(v: Val, buf: Buf<'_>, out: &mut Bytes) {
 }
 
 pub fn push_key_int(i: i64, out: &mut Bytes) {
-    out.push(1);
-    out.extend_from_slice(&(i as u64 ^ 0x8000_0000_0000_0000).to_le_bytes());
+    out.push_byte(1);
+    out.push_bytes(&(i as u64 ^ 0x8000_0000_0000_0000).to_le_bytes());
 }
 
 pub fn push_key_bytes(tag: u8, b: &[u8], out: &mut Bytes) {
-    out.push(tag);
-    out.extend_from_slice(&(b.len() as u64).to_le_bytes());
-    out.extend_from_slice(b);
+    out.push_byte(tag);
+    out.push_bytes(&(b.len() as u64).to_le_bytes());
+    out.push_bytes(b);
 }

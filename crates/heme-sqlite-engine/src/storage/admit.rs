@@ -157,7 +157,7 @@ pub struct Admission {
 /// Prefix equality for SQLite's reserved names (ASCII case folding only).
 #[inline]
 pub fn admit_prefix(name: &str, head: &str) -> bool {
-    name.len() >= head.len() && name.as_bytes()[..head.len()].eq_ignore_ascii_case(head.as_bytes())
+    name.len() >= head.len() && bytes_eq_ci(name.as_bytes(), 0, head.len() as u64, head)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,7 +245,7 @@ pub fn proof_header(r: &mut RecordProof, prefix: &[u8], total: u64) -> Result<()
     }
     checked_record(prefix, total, &mut r.rec)?;
     r.header.clear();
-    r.header.extend_from_slice(&prefix[..r.rec.body as usize]);
+    r.header.push_bytes(&prefix[..r.rec.body as usize]);
     r.total = total;
     Ok(())
 }
@@ -347,7 +347,7 @@ pub fn proof_order(spec: &TreeSpec, bytes: &[u8], r: &mut RecordProof) -> Result
     r.int_key = ints;
     if retain != 0 {
         r.last_bytes.clear();
-        r.last_bytes.extend_from_slice(&bytes[..retain as usize]);
+        r.last_bytes.push_bytes(&bytes[..retain as usize]);
     };
     Ok(())
 }
@@ -824,7 +824,7 @@ pub fn proof_chain(
         return Err(Error::Corrupt);
     }
     out.clear();
-    out.extend_from_slice(local);
+    out.push_bytes(local);
     for plan in sink.plans.iter_mut() {
         plan.value = empty_sample();
     }
@@ -859,7 +859,7 @@ pub fn proof_chain(
                 }
             }
             let stop = (at + take).min(need);
-            out.extend_from_slice(&page[4..(4 + stop - at) as usize]);
+            out.push_bytes(&page[4..(4 + stop - at) as usize]);
             if at < header_len && header_len <= stop {
                 need = proof_prefix(spec, out, data.total, r)?;
                 if need > MAX_BUFFERED_RECORD {
@@ -872,7 +872,7 @@ pub fn proof_chain(
                 }
                 if need > stop {
                     let end = (at + take).min(need);
-                    out.extend_from_slice(&page[(4 + stop - at) as usize..(4 + end - at) as usize]);
+                    out.push_bytes(&page[(4 + stop - at) as usize..(4 + end - at) as usize]);
                 }
             }
         }
@@ -1339,7 +1339,7 @@ pub fn proof_walk_in(
         if let Some(right) = h.right {
             let mut local = Bytes::new();
             if matches!(h.kind, NodeKind::IndexBranch) {
-                local.extend_from_slice(&page[base as usize..g.usable as usize]);
+                local.push_bytes(&page[base as usize..g.usable as usize]);
             }
             let child = if cells.is_empty() {
                 right
@@ -1364,7 +1364,7 @@ pub fn proof_walk_in(
         }
         if !cells.is_empty() {
             spare.clear();
-            spare.extend_from_slice(&page[base as usize..g.usable as usize]);
+            spare.push_bytes(&page[base as usize..g.usable as usize]);
             for &c in cells.iter() {
                 let Some(data) = c.payload else {
                     return Err(Error::Corrupt);

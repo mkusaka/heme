@@ -994,7 +994,7 @@ pub fn sort_slots(slots: &mut Vec<IntSortSlot>) -> bool {
             };
             packed.push((key << PACK_IDX_BITS) | s.idx as u64);
         }
-        packed.sort_unstable();
+        sort_u64(&mut packed);
         for i in 0..n {
             slots[i as usize].idx = (packed[i as usize] & PACK_IDX_MASK) as u32;
         }
@@ -1024,7 +1024,7 @@ pub fn pack_radix_slots(slots: &[IntSortSlot]) -> Vec<u64> {
         packed.push((bucket << PACK_IDX_BITS) | i);
     }
     if lo_b != hi_b {
-        packed.sort_unstable();
+        sort_u64(&mut packed);
     }
     packed
 }

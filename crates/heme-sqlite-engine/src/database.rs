@@ -1057,7 +1057,7 @@ pub fn direct_read(
     for c in d.columns.iter() {
         rel.cols.push(c.clone());
     }
-    session_frame(frames, bound.source, MAX_RETAINED);
+    session_frame(frames, &bound.source, MAX_RETAINED);
     let started = start_frame(p, schema, bound, values, &mut frames[0]);
     if let Err(e) = started {
         stop_frame(&mut frames[0]);
@@ -1069,7 +1069,7 @@ pub fn direct_read(
         Plan::RowidRange(frames[0].walk.range)
     };
     let pulled = 'try_4: {
-        let t = match cursor_table(schema, bound.source, &bound.storage) {
+        let t = match cursor_table(schema, &bound.source, &bound.storage) {
             Ok(v) => v,
             Err(e) => break 'try_4 Err(e),
         };

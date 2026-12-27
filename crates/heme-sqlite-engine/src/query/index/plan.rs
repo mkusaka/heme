@@ -28,7 +28,7 @@ pub fn matches_eq_col(
 }
 
 /// Whether conjunct `e` is an exact non-NULL equality key proved by `ix`.
-pub fn exact_index_eq(q: &Query, t: TableRef<'_>, ix: IndexPlan, e: ExprId) -> bool {
+pub fn exact_index_eq(q: &Query, t: TableRef<'_>, ix: &IndexPlan, e: ExprId) -> bool {
     match ix.access {
         IndexAccess::All => false,
         IndexAccess::Bounded(key, aff, bounds) => {
@@ -54,7 +54,7 @@ pub fn apply_desc(ord: Ordering, desc: bool) -> Ordering {
 }
 
 #[inline]
-pub fn access_cols(access: IndexAccess) -> u64 {
+pub fn access_cols(access: &IndexAccess) -> u64 {
     match access {
         IndexAccess::All => 0,
         IndexAccess::Bounded(_, _, _) => 1,
@@ -68,7 +68,7 @@ pub fn access_col_order_slow(
     serial: u64,
     off: u64,
     col: u64,
-    access: IndexAccess,
+    access: &IndexAccess,
     lits: &[u8],
 ) -> Result<Ordering, Error> {
     let buf = Buf {
@@ -79,12 +79,12 @@ pub fn access_col_order_slow(
     match access {
         IndexAccess::All => Ok(Ordering::Equal),
         IndexAccess::Bounded(key, aff, bounds) => {
-            let v = real_affinity(val_from_serial(payload, serial, off)?, aff);
+            let v = real_affinity(val_from_serial(payload, serial, off)?, *aff);
             if matches!(v, Val::Null) {
                 return Ok(apply_desc(Ordering::Less, key.desc));
             }
             if let Some(e) = bounds.lo {
-                let ord = compare(v, aff, e.value, Affinity::None, key.coll, buf)
+                let ord = compare(v, *aff, e.value, Affinity::None, key.coll, buf)
                     .unwrap_or(Ordering::Less);
                 if bounds.equal {
                     return Ok(apply_desc(ord, key.desc));
@@ -95,7 +95,7 @@ pub fn access_col_order_slow(
                 }
             }
             if let Some(e) = bounds.hi {
-                let ord = compare(v, aff, e.value, Affinity::None, key.coll, buf)
+                let ord = compare(v, *aff, e.value, Affinity::None, key.coll, buf)
                     .unwrap_or(Ordering::Greater);
                 if matches!(ord, Ordering::Greater)
                     || (matches!(ord, Ordering::Equal) && !e.inclusive)
@@ -270,7 +270,7 @@ pub fn access_col_order(
     serial: u64,
     off: u64,
     col: u64,
-    access: IndexAccess,
+    access: &IndexAccess,
     lits: &[u8],
 ) -> Result<Ordering, Error> {
     match access {
@@ -283,8 +283,8 @@ pub fn access_col_order(
                 wrap_val_edge(bounds.hi)
             };
             let spec = KeyBoundSpec {
-                key,
-                aff,
+                key: *key,
+                aff: *aff,
                 lo,
                 hi,
                 equal: bounds.equal,
@@ -335,7 +335,7 @@ pub fn access_col_order(
 pub fn clustered_order_prefix(
     payload: &[u8],
     total: u64,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
 ) -> Result<Ordering, Error> {
     let plen = payload.len() as u64;
@@ -391,10 +391,10 @@ pub fn clustered_order_prefix(
 pub fn clustered_order_prefix_slow(
     payload: &[u8],
     total: u64,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
 ) -> Result<Ordering, Error> {
-    let need = access_cols(plan.access);
+    let need = access_cols(&plan.access);
     let want = need.max(plan.arity);
     let mut sc = SerialCursor::open(payload, total)?;
     let hdr = &payload[..sc.len as usize];
@@ -407,7 +407,7 @@ pub fn clustered_order_prefix_slow(
             if off > payload.len() as u64 || w > payload.len() as u64 - off {
                 return Err(Error::Corrupt);
             }
-            ord = access_col_order(payload, serial, off, count, plan.access, lits)?;
+            ord = access_col_order(payload, serial, off, count, &plan.access, lits)?;
         }
         count += 1;
     }
@@ -420,7 +420,7 @@ pub fn clustered_order_prefix_slow(
 
 /// Checks a complete clustered `WITHOUT ROWID` record against `plan` without
 /// filling a `Rec` vector or demanding trailing non-key columns.
-pub fn clustered_order(payload: &[u8], plan: IndexPlan, lits: &[u8]) -> Result<Ordering, Error> {
+pub fn clustered_order(payload: &[u8], plan: &IndexPlan, lits: &[u8]) -> Result<Ordering, Error> {
     clustered_order_prefix(payload, payload.len() as u64, plan, lits)
 }
 
@@ -442,7 +442,7 @@ pub fn bounded_int_eq(aff: Affinity, bounds: Bounds) -> Option<i64> {
 /// both page kinds carry the same key list and table-specific locator.
 pub fn index_entry(
     payload: &[u8],
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     rec: &mut Rec,
 ) -> Result<(Ordering, Option<i64>), Error> {
@@ -615,13 +615,13 @@ pub fn index_entry(
 #[cold]
 pub fn index_entry_slow(
     payload: &[u8],
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     rec: &mut Rec,
 ) -> Result<(Ordering, Option<i64>), Error> {
     if matches!(plan.tail, IndexTail::Rowid) {
         let fields = plan.arity + 1;
-        let need = access_cols(plan.access);
+        let need = access_cols(&plan.access);
         let mut sc = SerialCursor::open(payload, payload.len() as u64)?;
         let hdr = &payload[..sc.len as usize];
         let mut tr = 0u64;
@@ -632,7 +632,7 @@ pub fn index_entry_slow(
             let off = sc.body;
             let (serial, _) = sc.field(hdr)?;
             if count < need && matches!(ord, Ordering::Equal) {
-                ord = access_col_order(payload, serial, off, count, plan.access, lits)?;
+                ord = access_col_order(payload, serial, off, count, &plan.access, lits)?;
             }
             if count == plan.arity {
                 tr = serial;
@@ -654,7 +654,7 @@ pub fn index_entry_slow(
     if rec.types.len() as u64 != fields {
         return Err(Error::Corrupt);
     }
-    let need = access_cols(plan.access);
+    let need = access_cols(&plan.access);
     if (rec.types.len() as u64) < need {
         return Err(Error::Corrupt);
     }
@@ -665,7 +665,7 @@ pub fn index_entry_slow(
             rec.types[k as usize],
             rec.offs[k as usize],
             k,
-            plan.access,
+            &plan.access,
             lits,
         )?;
         if !matches!(ord, Ordering::Equal) {
@@ -731,7 +731,7 @@ pub fn assemble_key_prefix(
             return Err(Error::Unsupported);
         }
         out.clear();
-        out.extend_from_slice(&head[..need as usize]);
+        out.push_bytes(&head[..need as usize]);
         return Ok(());
     }
     let hdr_len: u64 = if let Ok((h, first)) = varint(head, 0) {
@@ -767,7 +767,7 @@ pub fn index_at(
     h: PageLayout,
     page: &[u8],
     i: u64,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     tmp: &mut Bytes,
     rec: &mut Rec,
@@ -788,7 +788,7 @@ pub fn index_at(
             cell.payload_off,
             cell.total,
             cell.local,
-            access_cols(plan.access),
+            access_cols(&plan.access),
             tmp,
         )?;
         return Ok((clustered_order_prefix(tmp, cell.total, plan, lits)?, None));
@@ -812,7 +812,7 @@ pub fn index_cmp_local(
     h: PageLayout,
     page: &[u8],
     i: u64,
-    access: IndexAccess,
+    access: &IndexAccess,
     lits: &[u8],
 ) -> Result<Option<Ordering>, Error> {
     let need = access_cols(access);
@@ -956,17 +956,17 @@ pub struct IndexCursor {
 }
 
 #[cold]
-pub fn store_seek_plan_general(c: &mut IndexCursor, pl: IndexPlan) {
+pub fn store_seek_plan_general(c: &mut IndexCursor, pl: &IndexPlan) {
     c.seek_mode = 0;
     if c.seek_plan.is_empty() {
-        c.seek_plan.push(pl);
+        c.seek_plan.push(*pl);
     } else {
-        c.seek_plan[0] = pl;
+        c.seek_plan[0] = *pl;
     }
 }
 
 #[inline]
-pub fn store_seek_plan(c: &mut IndexCursor, pl: IndexPlan) {
+pub fn store_seek_plan(c: &mut IndexCursor, pl: &IndexPlan) {
     c.has_seek = true;
     c.seek_tail = pl.tail;
     c.seek_root = pl.root;
@@ -1287,7 +1287,7 @@ impl IndexCursor {
             exhaust_at: 0,
         };
         if let Some(pl) = seek {
-            store_seek_plan(&mut c, pl);
+            store_seek_plan(&mut c, &pl);
         }
         c
     }
@@ -1388,7 +1388,7 @@ impl IndexCursor {
         self.next_page = Some(root);
         self.remaining = reachable_pages(p);
         if let Some(pl) = seek {
-            store_seek_plan(self, pl);
+            store_seek_plan(self, &pl);
         } else {
             self.has_seek = false;
             self.seek_mode = 0;
@@ -1413,7 +1413,7 @@ impl IndexCursor {
 }
 
 impl IndexCursor {
-    pub fn advance_phase(&mut self, p: &Pager, plan: IndexPlan) -> bool {
+    pub fn advance_phase(&mut self, p: &Pager, plan: &IndexPlan) -> bool {
         if self.phase != 0 || !has_second_phase(plan) {
             return false;
         }
@@ -1467,7 +1467,7 @@ pub fn ensure_ticket(
 pub fn take_page(p: &Pager, t: Ticket, spare: &mut Bytes) -> Result<Bytes, Error> {
     let mut bytes = std::mem::take(spare);
     bytes.clear();
-    bytes.extend_from_slice(page_view(p, t)?);
+    bytes.push_bytes(page_view(p, t)?);
     Ok(bytes)
 }
 
@@ -1610,7 +1610,7 @@ pub fn descend_spill(
             h,
             &bytes[..u as usize],
             mid,
-            plan,
+            &plan,
             lits,
             &mut c.scratch,
             &mut c.rec,
@@ -1655,7 +1655,7 @@ pub fn descend(c: &mut IndexCursor, p: &mut Pager, pgno: u32, lits: &[u8]) -> Re
                 let page = &slot_bytes(&p.pool, t.slot)[..u as usize];
                 while at < hi {
                     let mid: u64 = (at + hi) / 2;
-                    let Some(ord) = index_cmp_local(h, page, mid, plan.access, lits)? else {
+                    let Some(ord) = index_cmp_local(h, page, mid, &plan.access, lits)? else {
                         spill = true;
                         break;
                     };

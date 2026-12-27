@@ -424,7 +424,7 @@ pub fn fast_heap_intern_candidate(
                     let fk = h.keys[ki as usize];
                     if (fk.tag == KEY_TEXT || fk.tag == KEY_BLOB) && fk.len > 8 {
                         let new_off = next.len() as u64 as u32;
-                        next.extend_from_slice(
+                        next.push_bytes(
                             &h.arena
                                 [fk.off as u64 as usize..(fk.off as u64 + fk.len as u64) as usize],
                         );
@@ -440,7 +440,7 @@ pub fn fast_heap_intern_candidate(
             if fk.tag == KEY_TEXT || fk.tag == KEY_BLOB {
                 if fk.len > 8 {
                     let new_off = h.arena.len() as u64 as u32;
-                    h.arena.extend_from_slice(
+                    h.arena.push_bytes(
                         &payload[fk.off as u64 as usize..(fk.off as u64 + fk.len as u64) as usize],
                     );
                     h.keys[ki as usize].off = new_off;
@@ -568,7 +568,7 @@ impl FastHeap {
 /// Numeric-only key decode for integer-affinity scans; returns `.None` for TEXT or BLOB.
 #[inline]
 pub fn fast_key_num(
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     term: FastTerm,
@@ -627,7 +627,7 @@ pub fn fast_key_num(
 /// borrowed from `payload` until `fast_heap_intern_candidate` admits the row.
 #[inline]
 pub fn fast_key_any(
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     term: FastTerm,
@@ -1006,7 +1006,7 @@ pub fn push_order_cell(c: OrderCell, arena: &[u8], out: &mut Output) -> Result<(
 /// Own `col` of the current row as a compact `OrderCell`, charging as
 /// `LocalFields.own` does and appending text/blob bytes to `arena`.
 pub fn own_order_cell(
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     col: LocalCol,
@@ -1190,14 +1190,14 @@ pub fn walk_fast_rows(
             if plan.need > 0 {
                 f.read(payload, plan.need)?;
             }
-            match plan.filter.test(q, f, payload, rowid)? {
+            match plan.filter.test(q, &f, payload, rowid)? {
                 Some(true) => {}
                 Some(false) => continue,
                 None => return Ok(false),
             }
             if is_limit && is_int {
                 for k in 0..h.k {
-                    let Some(key) = fast_key_num(f, payload, rowid, terms[k as usize])? else {
+                    let Some(key) = fast_key_num(&f, payload, rowid, terms[k as usize])? else {
                         return Ok(false);
                     };
                     h.keys[h.cap.wrapping_mul(h.k).wrapping_add(k) as usize] = key;
@@ -1207,7 +1207,7 @@ pub fn walk_fast_rows(
             } else if is_limit {
                 let t0 = terms[0];
                 seen = seen.wrapping_add(1);
-                let k0 = fast_key_any(f, payload, rowid, t0)?;
+                let k0 = fast_key_any(&f, payload, rowid, t0)?;
                 if h.len == h.cap {
                     let root0 = h.keys[0];
                     if k0.tag == KEY_TEXT && root0.tag == KEY_TEXT && k0.word != root0.word {
@@ -1233,11 +1233,11 @@ pub fn walk_fast_rows(
                 h.keys[h.cap.wrapping_mul(h.k) as usize] = k0;
                 for k in 1..h.k {
                     h.keys[h.cap.wrapping_mul(h.k).wrapping_add(k) as usize] =
-                        fast_key_any(f, payload, rowid, terms[k as usize])?;
+                        fast_key_any(&f, payload, rowid, terms[k as usize])?;
                 }
                 h.offer_any(terms, payload, rowid, seen)?;
             } else if is_int {
-                let Some(key) = fast_key_num(f, payload, rowid, terms[0])? else {
+                let Some(key) = fast_key_num(&f, payload, rowid, terms[0])? else {
                     return Ok(false);
                 };
                 if key.tag == KEY_REAL {
@@ -1248,7 +1248,7 @@ pub fn walk_fast_rows(
                 let mut data = 0u64;
                 for &(col, affinity) in cols.iter() {
                     own_order_cell(
-                        f,
+                        &f,
                         payload,
                         rowid,
                         col,
@@ -1577,7 +1577,7 @@ pub fn fast_materialize(
         charge(&mut row_budget, orow.bytes)?;
         let mut data = 0u64;
         for col in q.cols.iter() {
-            let (v, n) = eval_proj_col(q, row, col.expr, &mut tmp, 1, &mut data, &mut orow.bytes)?;
+            let (v, n) = eval_proj_col(q, &row, col.expr, &mut tmp, 1, &mut data, &mut orow.bytes)?;
             charge(&mut row_budget, 32 + n)?;
             orow.vals.push(owned_of(v, row.buf(q, &tmp)));
         }

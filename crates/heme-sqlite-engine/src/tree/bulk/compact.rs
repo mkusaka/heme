@@ -120,7 +120,7 @@ pub fn bk_pull(
                 };
                 let fresh = fetch(p, pos.page, VisibilityAt::Committed, ReadHint::Scan)?;
                 d.aux.clear();
-                d.aux.extend_from_slice(page_view(p, fresh)?);
+                d.aux.push_bytes(page_view(p, fresh)?);
                 s.ticket = None;
             }
         }
@@ -173,7 +173,7 @@ pub fn bk_pull(
     let data = payload_at(p, spec, &s.cursor, pos)?;
     load_payload(p, VisibilityAt::Committed, data, out)?;
     s.key.clear();
-    s.key.extend_from_slice(out);
+    s.key.push_bytes(out);
     Ok(Some(BkRow::Owned(s.rowid)))
 }
 

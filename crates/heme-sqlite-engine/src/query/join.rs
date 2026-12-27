@@ -1782,7 +1782,7 @@ pub fn eval_row_cmp_guard_parts(
                 continue;
             }
             tmp.clear();
-            let res = cmp_row_exprs(q, row, op, 1, base + j, base + w + j, tmp)?;
+            let res = cmp_row_exprs(q, &row, op, 1, base + j, base + w + j, tmp)?;
             if !matches!(res, Val::Int(1)) {
                 return Ok(false);
             }
@@ -1814,7 +1814,7 @@ pub fn eval_row_cmp_guard_parts(
             continue;
         }
         tmp.clear();
-        let res = cmp_row_exprs(q, row, op, 1, base + j, base + w + j, tmp)?;
+        let res = cmp_row_exprs(q, &row, op, 1, base + j, base + w + j, tmp)?;
         if !matches!(res, Val::Int(1)) {
             return Ok(false);
         }
@@ -2228,7 +2228,7 @@ pub fn append_join_bytes_capped(
             if scratch.len() as u64 > room {
                 return Err(Error::ResourceLimit);
             }
-            bytes.extend_from_slice(scratch);
+            bytes.push_bytes(scratch);
             Ok(())
         })();
         scratch.clear();
@@ -2568,7 +2568,7 @@ pub fn consider_index_access(
     };
     let is_clustered = matches!(role, IndexRole::Clustered);
     let is_unique: bool = !matches!(role, IndexRole::Plain);
-    let sc = access_score(access, is_clustered, is_unique, keys.len() as u64);
+    let sc = access_score(&access, is_clustered, is_unique, keys.len() as u64);
     if sc <= best.score {
         return;
     }

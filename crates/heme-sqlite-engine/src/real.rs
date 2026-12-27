@@ -175,14 +175,14 @@ pub fn decimal_parts(x: f64) -> (u64, i64) {
 }
 
 pub fn fraction_digits(part: u64, width: u64, out: &mut Bytes) {
-    out.push(b'.');
+    out.push_byte(b'.');
     if part == 0 {
-        out.push(b'0');
+        out.push_byte(b'0');
         return;
     }
     let count = decimal_len(part);
     for _ in count..width {
-        out.push(b'0');
+        out.push_byte(b'0');
     }
     push_u64_text(out, part);
 }
@@ -193,16 +193,16 @@ pub fn fmt_real(x: f64, out: &mut Bytes) {
         return;
     }
     if x < 0.0 {
-        out.push(b'-');
+        out.push_byte(b'-');
     }
     let mag = x.abs();
     if mag == f64::INFINITY {
-        out.extend_from_slice("Inf".as_bytes());
+        out.push_bytes("Inf".as_bytes());
         return;
     }
     if mag < 1.0e15 && mag.trunc() == mag {
         push_u64_text(out, mag as u64);
-        out.extend_from_slice(".0".as_bytes());
+        out.push_bytes(".0".as_bytes());
         return;
     }
     let (mantissa, exp) = decimal_parts(mag);
@@ -223,16 +223,16 @@ pub fn fmt_real(x: f64, out: &mut Bytes) {
         } else {
             power as u64
         };
-        out.extend_from_slice((if power < 0 { "e-" } else { "e+" }).as_bytes());
+        out.push_bytes((if power < 0 { "e-" } else { "e+" }).as_bytes());
         if abs < 10 {
-            out.push(b'0');
+            out.push_byte(b'0');
         }
         push_u64_text(out, abs);
     } else if e >= 0 {
         push_u64_text(out, m * ten(e as u64));
-        out.extend_from_slice(".0".as_bytes());
+        out.push_bytes(".0".as_bytes());
     } else if power < 0 {
-        out.push(b'0');
+        out.push_byte(b'0');
         fraction_digits(m, (0 - e) as u64, out);
     } else {
         let width = (0 - e) as u64;
@@ -246,7 +246,7 @@ pub fn fmt_real(x: f64, out: &mut Bytes) {
 /// `9.0e+999` / `-9.0e+999` to match SQLite's `quote()` and `jsonAppendValue`.
 pub fn fmt_real_literal(x: f64, out: &mut Bytes) {
     if x.is_infinite() {
-        out.extend_from_slice((if x < 0.0 { "-9.0e+999" } else { "9.0e+999" }).as_bytes());
+        out.push_bytes((if x < 0.0 { "-9.0e+999" } else { "9.0e+999" }).as_bytes());
         return;
     }
     fmt_real(x, out);

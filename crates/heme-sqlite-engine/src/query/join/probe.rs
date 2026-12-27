@@ -298,7 +298,7 @@ pub fn eval_pred_fast(
     }
     tmp.clear();
     Ok(matches!(
-        predicate(q, tuple_view(tuple, t, &[]), e, tmp)?,
+        predicate(q, &tuple_view(tuple, t, &[]), e, tmp)?,
         Tri::True
     ))
 }
@@ -368,7 +368,7 @@ pub fn load_fields_into_tuple(
     }
     for &col in sscan.demanded.iter() {
         cell_tmp.clear();
-        let v = read_col(&sscan.scan, row, col, cell_tmp)?;
+        let v = read_col(&sscan.scan, &row, col, cell_tmp)?;
         let dst: u64 = start + rowid_off + col as u64;
         if class_rank(v) < 2 {
             tuple.values[dst as usize] = v;
@@ -384,7 +384,7 @@ pub fn load_fields_into_tuple(
         if at + data.len() as u64 > MAX_BUFFERED_RECORD {
             return Err(Error::ResourceLimit);
         }
-        tuple.bytes.extend_from_slice(data);
+        tuple.bytes.push_bytes(data);
         tuple.values[dst as usize] = byte_value(
             is_text(v),
             at as u32,
@@ -490,7 +490,7 @@ pub fn load_local_fast(
             }
             tuple
                 .bytes
-                .extend_from_slice(&payload[off as usize..off.wrapping_add(w) as usize]);
+                .push_bytes(&payload[off as usize..off.wrapping_add(w) as usize]);
             tuple.values[dst as usize] =
                 byte_value((st & 1) == 1, at as u32, w as u32, BytesIn::Row);
         }
@@ -956,7 +956,7 @@ pub fn load_rowid_into_tuple(
             }
             LocalRow::Overflow(hit) => {
                 b.page.clear();
-                b.page.extend_from_slice(page_view(p, hit.ticket)?);
+                b.page.push_bytes(page_view(p, hit.ticket)?);
                 Some(hit.cell)
             }
         }
@@ -1125,7 +1125,7 @@ pub fn admit_payload(
     }
     for &col in sscan.demanded.iter() {
         cell_tmp.clear();
-        let v = read_col(&sscan.scan, row, col, cell_tmp)?;
+        let v = read_col(&sscan.scan, &row, col, cell_tmp)?;
         let vbuf = if src.cols[col as usize].generated_virtual {
             Buf {
                 row: payload,
@@ -1227,7 +1227,7 @@ pub fn admit_rowid(
             }
             LocalRow::Overflow(hit) => {
                 b.page.clear();
-                b.page.extend_from_slice(page_view(p, hit.ticket)?);
+                b.page.push_bytes(page_view(p, hit.ticket)?);
                 Some(hit.cell)
             }
         }
@@ -1258,7 +1258,7 @@ pub fn load_clustered_entry(
     let u = usable(p);
     if let Some(ix) = plan {
         let mut mut_target: Vec<OwnedVal> = Vec::new();
-        let (ord, _) = ic.entry(p, j, ix, lits, &[], &mut mut_target)?;
+        let (ord, _) = ic.entry(p, j, &ix, lits, &[], &mut mut_target)?;
         if !matches!(ord, Ordering::Equal) {
             return Ok((ord, None));
         }
@@ -1289,7 +1289,7 @@ pub fn load_clustered_entry(
         } else {
             cpage.pgno = 0;
             b.page.clear();
-            b.page.extend_from_slice(&page_view(p, tk)?[..u as usize]);
+            b.page.push_bytes(&page_view(p, tk)?[..u as usize]);
             *cpage = ClusteredPageCache {
                 pgno: tk.tag.page.raw,
                 slot: tk.slot.raw,
@@ -1307,7 +1307,7 @@ pub fn load_clustered_entry(
         cpage.pgno = 0;
         b.page.clear();
         b.page
-            .extend_from_slice(&ic.frames[top as usize].bytes[..u as usize]);
+            .push_bytes(&ic.frames[top as usize].bytes[..u as usize]);
     }
     let cell = index_cell(&b.page[..u as usize], h, j)?;
     Ok((
@@ -1354,7 +1354,7 @@ pub enum IndexHit {
 pub fn next_index_hit(
     p: &mut Pager,
     ic: &mut IndexCursor,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     table: &Table,
     primary: &Vec<IndexKey>,
@@ -1397,7 +1397,7 @@ pub fn next_index_hit(
 pub fn step_index_to_tuple(
     p: &mut Pager,
     ic: &mut IndexCursor,
-    plan: IndexPlan,
+    plan: &IndexPlan,
     lits: &[u8],
     table: &Table,
     sscan: &SourceScan,
@@ -1426,7 +1426,7 @@ pub fn step_index_to_tuple(
                 p,
                 ic,
                 j,
-                Some(plan),
+                Some(*plan),
                 lits,
                 table,
                 sscan,
@@ -1459,7 +1459,7 @@ pub fn materialize_join_source(
     table_idx: u64,
     start: u64,
     sscan: &SourceScan,
-    access: SourceAccess,
+    access: &SourceAccess,
     filters: &[ExprId],
     retained: &mut u64,
     tuple: &mut Tuple,
@@ -1487,7 +1487,7 @@ pub fn materialize_join_source(
                 t,
                 table,
                 sscan,
-                target,
+                *target,
                 false,
                 start,
                 filters,
@@ -1505,7 +1505,7 @@ pub fn materialize_join_source(
                 t,
                 table,
                 sscan,
-                range,
+                *range,
                 start,
                 filters,
                 &mut b,
@@ -1588,7 +1588,7 @@ pub fn materialize_join_source(
                 lease_id: 0,
                 version: VersionKey::Virtual(Epoch { raw: 0 }),
             };
-            let mut ic = IndexCursor::open_borrowed(p, plan.root, Some(plan));
+            let mut ic = IndexCursor::open_borrowed(p, plan.root, Some(*plan));
             while let Some(hit) = next_index_hit(
                 p,
                 &mut ic,
@@ -1625,7 +1625,7 @@ pub fn materialize_join_source(
                             p,
                             &mut ic,
                             j,
-                            Some(plan),
+                            Some(*plan),
                             lits,
                             &mut b,
                             &mut cpage,
@@ -1673,7 +1673,7 @@ pub fn materialize_join_source(
                         )?;
                     }
                 }
-                if unique_eq {
+                if *unique_eq {
                     break;
                 }
             }
@@ -1732,7 +1732,7 @@ pub fn scan_rowid_materialize(
                         let cell =
                             table_leaf_cell(page, leaf.layout.cell(page, i)?, page.len() as u64)?;
                         b.page.clear();
-                        b.page.extend_from_slice(page);
+                        b.page.push_bytes(page);
                         spill_at = i;
                         found = Some(cell);
                         break;
@@ -1949,7 +1949,7 @@ pub fn emit_join_row(
         }
         return Ok(());
     }
-    emit(p, q, tuple_view(tuple, t, &[]), no_tail(), acc, out)
+    emit(p, q, &tuple_view(tuple, t, &[]), no_tail(), acc, out)
 }
 
 pub fn join_try_loaded(

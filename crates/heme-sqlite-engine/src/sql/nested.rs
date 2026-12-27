@@ -179,3 +179,44 @@ fn on_deep_stack(
     KNOWN.set(known);
     value
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::hint::black_box;
+
+    /// A column that needs at least 128 KiB of stack, up to three times as much without optimization, and
+    /// the column before it. Its value is its number.
+    fn level(n: u32, tmp: &mut Bytes) -> Result<OwnedVal, Error> {
+        let used = black_box([n as u8; 128 << 10]);
+        let value = if n == 0 {
+            0
+        } else {
+            let before = read_nested(n - 1, tmp, |tmp| level(n - 1, tmp))?;
+            let Val::Int(before) = before else {
+                return Err(Error::Corrupt);
+            };
+            before + 1
+        };
+        black_box(&used);
+        Ok(OwnedVal::Int(value))
+    }
+
+    #[test]
+    fn a_chain_goes_on_on_a_larger_stack_and_is_refused_where_that_ends() {
+        let mut tmp = Bytes::new();
+        // 12 to 38 MiB for the second: more than the first stack has, less than the large one.
+        for n in [5, 100] {
+            let value = read_nested(n, &mut tmp, |tmp| level(n, tmp));
+            assert!(matches!(value, Ok(Val::Int(v)) if v == i64::from(n)), "{n}");
+        }
+        // 250 MiB or more.
+        for _ in 0..2 {
+            let value = read_nested(2000, &mut tmp, |tmp| level(2000, tmp));
+            assert!(matches!(value, Err(Error::ResourceLimit)));
+        }
+        // What was refused leaves nothing behind.
+        let value = read_nested(5, &mut tmp, |tmp| level(5, tmp));
+        assert!(matches!(value, Ok(Val::Int(5))));
+    }
+}

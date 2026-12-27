@@ -1103,7 +1103,7 @@ pub fn fd_put_with(c: FastCell, ty: u64, values: &[OwnedVal], lits: &[u8], out: 
     match c {
         FastCell::Null => {}
         FastCell::Int(i) => tr_put_int(out, i, tr_int_width(ty)),
-        FastCell::Real(f) => out.extend_from_slice(&f.to_bits().to_be_bytes()),
+        FastCell::Real(f) => out.push_bytes(&f.to_bits().to_be_bytes()),
         FastCell::Text(n) | FastCell::Blob(n) => tr_put_body_as(&values[n as usize], ty, out),
         FastCell::LitText(off, len) | FastCell::LitBlob(off, len) => {
             fd_append_small(out, fd_lit_bytes(off, len, lits))
@@ -1271,7 +1271,7 @@ pub fn fd_splice(
         return Ok(FdPlan::Spliced);
     }
     out.clear();
-    out.reserve(h.wrapping_add(body) as usize);
+    out.make_room(h.wrapping_add(body));
     put_varint(out, h);
     let mut hp = 0u64;
     for i in 0..n {
@@ -1288,13 +1288,13 @@ pub fn fd_splice(
         let f = sets[j as usize].field as u64;
         let at = rec.offs[f as usize];
         if at > cursor {
-            out.extend_from_slice(&record[cursor as usize..at as usize]);
+            out.push_bytes(&record[cursor as usize..at as usize]);
         }
         fd_put_with(cells[j as usize], new_tys[j as usize], values, lits, out);
         cursor = at.wrapping_add(serial_len(rec.types[f as usize])?);
     }
     if record.len() as u64 > cursor {
-        out.extend_from_slice(&record[cursor as usize..record.len()]);
+        out.push_bytes(&record[cursor as usize..record.len()]);
     }
     Ok(FdPlan::Spliced)
 }
@@ -1344,7 +1344,7 @@ pub fn fd_emit_same(
                         Ordering::Equal
                     ) {
                         let src = out.bytes.len() as u64;
-                        out.bytes.extend_from_slice(raw);
+                        out.bytes.push_bytes(raw);
                         out.ops
                             .push(Op::Copy((payload_off + at) as u32, src as u32, w as u32));
                     }
@@ -1554,7 +1554,7 @@ pub fn fd_append_small(out: &mut Bytes, src: &[u8]) {
         slab_copy_bytes(out, base, src);
         return;
     }
-    out.extend_from_slice(src);
+    out.push_bytes(src);
 }
 
 /// Body width of a single-byte SQLite serial type (`b < 0x80`, `b != 10`, `b != 11`).
@@ -2072,7 +2072,7 @@ pub fn fd_update_row(
                     )?)
                 } else {
                     s.tree.out.bytes.clear();
-                    s.tree.out.bytes.push(patch_ty);
+                    s.tree.out.bytes.push_byte(patch_ty);
                     fd_replace_page_slow(
                         &mut s.pager,
                         leaf,

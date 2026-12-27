@@ -190,7 +190,7 @@ pub fn eval_frame_offset(
         sql: q.sql,
         wins: None,
     };
-    let v = eval_expr(q, empty, e, tmp)?;
+    let v = eval_expr(q, &empty, e, tmp)?;
     let buf = empty.buf(q, tmp);
     if matches!(unit, WinFrameUnit::Range) {
         parse_win_nonneg_num(v, buf, at)

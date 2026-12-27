@@ -127,3 +127,158 @@ fn names_around_the_inline_limit_behave_alike() -> TestResult {
     }
     Ok(())
 }
+
+/// Values of all types, with those that are close to each other or special in some collation.
+fn values_to_order() -> Vec<OwnedVal> {
+    let mut v = vec![OwnedVal::Null];
+    for i in [
+        0,
+        1,
+        -1,
+        2,
+        i64::MAX,
+        i64::MAX - 1,
+        i64::MIN,
+        i64::MIN + 1,
+        1 << 53,
+        (1 << 53) + 1,
+        (1 << 53) - 1,
+    ] {
+        v.push(OwnedVal::Int(i));
+    }
+    let p53 = 9_007_199_254_740_992.0;
+    for f in [
+        0.0,
+        -0.0,
+        0.5,
+        1.0,
+        1.5,
+        -1.0,
+        p53,
+        p53 + 2.0,
+        9.223_372_036_854_775_8e18,
+        -9.223_372_036_854_775_8e18,
+        1e300,
+        -1e300,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(1),
+    ] {
+        v.push(OwnedVal::Real(f));
+    }
+    for s in [
+        "",
+        " ",
+        "  ",
+        "\0",
+        "\0a",
+        "a",
+        "A",
+        "a ",
+        "A  ",
+        "a\0",
+        "a\0b",
+        "A\0c",
+        "a\0\0",
+        "ab",
+        "aB",
+        "AB ",
+        "abc",
+        "b",
+        "[",
+        "`",
+        "{",
+        "10",
+        "9",
+        "abcdefgh",
+        "ABCDEFGH",
+        "abcdefgh ",
+        "abcdefgh\0",
+        "abcdefgh\0x",
+        "abcdefghi",
+        "ABCDEFGHI ",
+        "abcdefg\0",
+        "abcdefg\0i",
+        "\u{e9}",
+        "\u{c9}",
+        "abcdefghijklmnopqrstuvwxyz0123456789",
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+        "abcdefghijklmnopqrstuvwxyz0123456789  ",
+        "abcdefghijklmnopqrstuvwxyz\x000123456789",
+        "abcdefghijklmnopqrstuvwxyz012345678:",
+    ] {
+        v.push(OwnedVal::Text(own_bytes(s.as_bytes())));
+        v.push(OwnedVal::Blob(own_bytes(s.as_bytes())));
+    }
+    v.push(OwnedVal::Text(vec![0xff, b'a']));
+    v
+}
+
+/// Panics unless `cmp` is a total order in which equal items may be told apart. Rust's sorts may
+/// stop the program otherwise; Blood's do not.
+fn assert_total_order(what: &str, n: usize, cmp: impl Fn(usize, usize) -> Ordering) {
+    let table: Vec<Ordering> = (0..n * n).map(|i| cmp(i / n, i % n)).collect();
+    let at = |a: usize, b: usize| table[a * n + b];
+    for a in 0..n {
+        assert_eq!(at(a, a), Ordering::Equal, "{what}: {a} against itself");
+        for b in 0..n {
+            assert_eq!(at(a, b), at(b, a).reverse(), "{what}: {a} and {b}");
+            for c in 0..n {
+                if at(a, b) != Ordering::Greater && at(b, c) != Ordering::Greater {
+                    let both_equal = at(a, b) == Ordering::Equal && at(b, c) == Ordering::Equal;
+                    let want = if both_equal {
+                        Ordering::Equal
+                    } else {
+                        Ordering::Less
+                    };
+                    assert_eq!(at(a, c), want, "{what}: {a}, {b} and {c}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_comparison_of_values_that_a_sort_uses_is_a_total_order() {
+    let mut v = values_to_order();
+    for coll in [Collation::Binary, Collation::NoCase, Collation::RTrim] {
+        // `UNION` and its relatives. No value is NaN here: all that reads or computes one makes it NULL.
+        assert_total_order("compare_owned", v.len(), |a, b| {
+            compare_owned(&v[a], &v[b], coll)
+        });
+    }
+    // `ORDER BY` and windows take NaN for NULL.
+    v.extend([f64::NAN, -f64::NAN].map(OwnedVal::Real));
+    for coll in [Collation::Binary, Collation::NoCase, Collation::RTrim] {
+        for desc in [false, true] {
+            for nulls in [
+                NullPlacement::Native,
+                NullPlacement::First,
+                NullPlacement::Last,
+            ] {
+                assert_total_order("compare_owned_term", v.len(), |a, b| {
+                    compare_owned_term(nulls, desc, coll, &v[a], &v[b])
+                });
+            }
+        }
+        // The short cut over the first eight bytes says the same as the comparison of the whole.
+        for a in &v {
+            for b in &v {
+                let (OwnedVal::Text(a), OwnedVal::Text(b)) = (a, b) else {
+                    continue;
+                };
+                let (pa, pb) = (text_prefix_be(a, coll).0, text_prefix_be(b, coll).0);
+                assert_eq!(
+                    compare_text_fast(a, b, coll, pa, pb),
+                    compare_text(a, b, coll),
+                    "{a:?} {b:?}"
+                );
+                assert_eq!(
+                    compare_text_slice(a, b, coll),
+                    compare_text(a, b, coll),
+                    "{a:?} {b:?}"
+                );
+            }
+        }
+    }
+}

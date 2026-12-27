@@ -32,7 +32,7 @@ pub struct FastPoint {
 pub fn point_projection(
     q: &Query,
     narrow: Option<ExprId>,
-    src: ScanSpec,
+    src: &ScanSpec,
     schema: &Schema,
 ) -> Option<FastPoint> {
     if q.cols.len() < 2 || q.cols.len() > 8 || q.operands.len() != 1 {
@@ -102,7 +102,7 @@ pub struct FastRange {
     pub fields: [RangeField; 32],
 }
 
-pub fn range_projection(q: &Query, src: ScanSpec, schema: &Schema) -> FastRange {
+pub fn range_projection(q: &Query, src: &ScanSpec, schema: &Schema) -> FastRange {
     if q.cols.is_empty() || q.cols.len() as u64 > LOCAL_FIELDS {
         return FastRange {
             table: 0,
@@ -235,7 +235,7 @@ pub fn range_projection(q: &Query, src: ScanSpec, schema: &Schema) -> FastRange 
 }
 
 pub fn push_local_other(
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     col: LocalCol,
@@ -250,7 +250,7 @@ pub fn push_local_other(
 
 #[inline]
 pub fn push_local_stored(
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     slot: u64,
@@ -1010,7 +1010,7 @@ pub fn emit_range_fields(
             cells.push(OwnedVal::Int(rowid));
         } else {
             push_local_stored(
-                *f,
+                f,
                 payload,
                 rowid,
                 rf.slot as u64,
@@ -1168,7 +1168,7 @@ pub fn point_cells(
                 cells.push(OwnedVal::Int(rowid));
             }
             PointField::Stored { slot, affinity } => push_local_stored(
-                f,
+                &f,
                 payload,
                 rowid,
                 slot,

@@ -253,7 +253,7 @@ fn walks_the_index_b_tree_for_an_equality_key() -> TestResult {
         };
         let lits = "alpha".as_bytes().to_vec();
         let mut rowids: Vec<i64> = Vec::new();
-        index_rowids(&mut p, plan, &lits, INDEX_PROBE_CAP, &mut rowids)?;
+        index_rowids(&mut p, &plan, &lits, INDEX_PROBE_CAP, &mut rowids)?;
         assert_eq!(rowids.len() as u64, 2);
         assert_eq!(rowids[0], 1);
         assert_eq!(rowids[1], 9);

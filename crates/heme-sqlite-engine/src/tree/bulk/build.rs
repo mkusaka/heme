@@ -115,7 +115,7 @@ pub fn bk_save_divider(b: &mut Builder, level: u64, end: u64) -> Result<(), Erro
         return Err(Error::Corrupt);
     }
     b.bk_div
-        .extend_from_slice(nb_body(&b.levels[level as usize].left, end)?);
+        .push_bytes(nb_body(&b.levels[level as usize].left, end)?);
     b.bk_div_rowid = b.levels[level as usize].left.cells[end as usize].rowid;
     Ok(())
 }
@@ -382,7 +382,7 @@ pub fn bk_root(b: &mut Builder) -> Result<Demand, Error> {
         return Err(Error::Corrupt);
     }
     b.bk_body.clear();
-    b.bk_body.extend_from_slice(&b.pending.bytes);
+    b.bk_body.push_bytes(&b.pending.bytes);
     b.pending.bytes.clear();
     b.pending.bytes.resize(u as usize, 0);
     copy_bytes(&mut b.pending.bytes, low, &b.bk_body, 0, u - low);
@@ -503,7 +503,7 @@ pub fn feed(b: &mut Builder, input: Feed<'_>) -> Result<Demand, Error> {
                 b.bk_phase = BkPhase::Flush;
             } else {
                 b.bk_payload.clear();
-                b.bk_payload.extend_from_slice(payload);
+                b.bk_payload.push_bytes(payload);
                 b.bk_phase = BkPhase::Chain;
             }
             bk_step(b)
@@ -709,7 +709,7 @@ pub fn bk_sorted_check(
             }
         }
         prev.clear();
-        prev.extend_from_slice(&key);
+        prev.push_bytes(&key);
         have = true;
     }
     rows.position = start;
@@ -941,7 +941,7 @@ pub fn scan_int_keys(
         for i in 0..n {
             buckets.push(((keys[i as usize] >> PACK_IDX_BITS) << PACK_IDX_BITS) | i);
         }
-        buckets.sort_unstable();
+        sort_u64(&mut buckets);
         let key_view = &keys;
         let mut rlo = 0u64;
         while rlo < n {
@@ -969,7 +969,7 @@ pub fn scan_int_keys(
     for i in 0..n {
         keys[i as usize] = ((keys[i as usize] - lo) << PACK_IDX_BITS) | i;
     }
-    keys.sort_unstable();
+    sort_u64(&mut keys);
     Ok(IntKeyScan::Ready(IntKeys {
         nulls,
         rowids,
@@ -1225,7 +1225,7 @@ pub fn leading_index_slot(
 #[inline]
 pub fn append_local_index_key(
     cols: &[LocalCol],
-    f: LocalFields,
+    f: &LocalFields,
     payload: &[u8],
     rowid: i64,
     term0: SortTerm,
@@ -1308,7 +1308,7 @@ pub fn append_local_index_key(
         return None;
     }
     *used += need;
-    arena.reserve(rec_len as usize);
+    arena.make_room(rec_len);
     put_varint(arena, h);
     for s in 0..nslots {
         put_varint(arena, codes[s as usize]);
@@ -1317,13 +1317,13 @@ pub fn append_local_index_key(
         let c = codes[s as usize];
         if c == 0 {
         } else if c == 7 {
-            arena.extend_from_slice(&words[s as usize].to_be_bytes());
+            arena.push_bytes(&words[s as usize].to_be_bytes());
         } else if c <= 9 {
             tr_put_int(arena, words[s as usize] as i64, tr_int_width(c));
         } else {
             let off = words[s as usize];
             let w = (c - 12) >> 1;
-            arena.extend_from_slice(&payload[off as usize..(off + w) as usize]);
+            arena.push_bytes(&payload[off as usize..(off + w) as usize]);
         }
     }
     spans.push(IndexKeySpan {
@@ -1412,7 +1412,7 @@ pub fn collect_index_keys(
             }
             let row_idx = spans.len() as u64;
             let Some(slot) = append_local_index_key(
-                &cols, f, payload, rowid, term0, row_idx, mem_cap, &mut used, &mut arena,
+                &cols, &f, payload, rowid, term0, row_idx, mem_cap, &mut used, &mut arena,
                 &mut spans,
             ) else {
                 return Ok(None);

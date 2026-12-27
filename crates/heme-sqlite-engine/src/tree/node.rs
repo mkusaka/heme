@@ -1080,7 +1080,7 @@ pub fn ne_defragment(
     if !slid {
         let start = node_content(img, b"", low, usable)?;
         let mut src = Bytes::new();
-        src.extend_from_slice(img);
+        src.push_bytes(img);
         brk = usable;
         for i in 0..count {
             let at = ne_slot(low, width, i);
@@ -1305,7 +1305,7 @@ pub fn ne_swap(
     if !seen {
         return Ok(true);
     }
-    out.bytes.extend_from_slice(cell);
+    out.bytes.push_bytes(cell);
     out.ops.push(Op::Copy(
         (start + first) as u32,
         first as u32,
@@ -1437,7 +1437,7 @@ pub fn plan_node(
             out.bytes.resize(4, 0);
             store_u16_be(&mut out.bytes, 0, (node.count + 1) as u16);
             store_u16_be(&mut out.bytes, 2, at as u16);
-            out.bytes.extend_from_slice(cell);
+            out.bytes.push_bytes(cell);
             out.bytes.resize((4 + len) as usize, 0);
             if dst < end as u32 {
                 out.ops.push(Op::Shift(dst + 2, dst, end as u32 - dst));
@@ -1474,8 +1474,7 @@ pub fn plan_node(
     // Only a defragmenting allocation still needs the whole image.
     out.bytes.clear();
     out.ops.clear();
-    out.bytes
-        .extend_from_slice(&page[low as usize..usable as usize]);
+    out.bytes.push_bytes(&page[low as usize..usable as usize]);
     if drops {
         let (_, end, _) = ne_span(&page[low as usize..usable as usize], low, begin, usable)?;
         node_free_space(&mut out.bytes, b"", low, usable, begin, end - begin)?;

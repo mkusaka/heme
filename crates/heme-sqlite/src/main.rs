@@ -7,9 +7,10 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::process::ExitCode;
 
-/// Queries build many large vectors, whose memory has to be used again. See the crate.
+/// Queries build many large vectors, whose memory has to be used again, and make many small blocks for
+/// each row. See the crate.
 #[global_allocator]
-static HEAP: heme_alloc::Heap = heme_alloc::Heap;
+static HEAP: heme_alloc::SmallHeap = heme_alloc::SmallHeap;
 
 const VERSION: &str = concat!("hsqlite ", env!("CARGO_PKG_VERSION"), "\n");
 const USAGE: &str = "Usage: hsqlite [OPTIONS] <DB> [SQL]";

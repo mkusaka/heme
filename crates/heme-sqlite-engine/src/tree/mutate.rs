@@ -38,7 +38,7 @@ pub fn tr_cell_body_local(
         };
         put_varint(out, r as u64);
     }
-    out.extend_from_slice(&payload[..local as usize]);
+    out.push_bytes(&payload[..local as usize]);
     if local < payload.len() as u64 {
         let Some(f) = first else {
             return Err(Error::Corrupt);
@@ -200,7 +200,7 @@ pub fn tr_right_mode(
             if (pv.len() as u64) < take {
                 return Err(Error::Corrupt);
             }
-            image.extend_from_slice(&pv[..take as usize]);
+            image.push_bytes(&pv[..take as usize]);
             return Ok(RightEdge {
                 page: id,
                 initial: n.count,
@@ -257,7 +257,7 @@ pub fn tr_append_now_slow(
             return Err(Error::Corrupt);
         }
         image.clear();
-        image.extend_from_slice(&pv[..usable as usize]);
+        image.push_bytes(&pv[..usable as usize]);
     }
     cell_body(
         NodeKind::TableLeaf,
@@ -1340,7 +1340,7 @@ pub fn tr_divider(
 ) -> Result<(), Error> {
     let page = page_view(p, t)?;
     let (start, stop) = tr_body(page, cell, data)?;
-    out.extend_from_slice(&page[start as usize..stop as usize]);
+    out.push_bytes(&page[start as usize..stop as usize]);
     Ok(())
 }
 

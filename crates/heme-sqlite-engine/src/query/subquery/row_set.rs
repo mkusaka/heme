@@ -1042,8 +1042,8 @@ pub fn index_row_in(
                 buf,
                 &mut col_buf,
             );
-            row_buf.extend_from_slice(&((col_buf.len() as u64 & 0xffff_ffff) as u32).to_le_bytes());
-            row_buf.extend_from_slice(&col_buf);
+            row_buf.push_bytes(&((col_buf.len() as u64 & 0xffff_ffff) as u32).to_le_bytes());
+            row_buf.push_bytes(&col_buf);
         }
         if set.index.index_of(&row_buf).ok_or(NotFound).is_err() {
             charge(retained, row_buf.len() as u64 + 64)?;
@@ -1259,7 +1259,7 @@ pub fn cmp_row_vals_aff(
 
 pub fn cmp_row_exprs(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     op: u8,
     w: u64,
     a_base: u64,
@@ -1293,7 +1293,7 @@ pub fn cmp_row_exprs(
 
 pub fn cmp_row_vals_vs_exprs(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     op: u8,
     swapped: bool,
     w: u64,
@@ -1370,7 +1370,7 @@ pub fn cmp_row_vals_vs_exprs(
 
 pub fn eval_tuple_args(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     base: u64,
     w: u64,
     tmp: &mut Bytes,
@@ -1392,7 +1392,7 @@ pub fn tuple_affs(q: &Query, base: u64, w: u64) -> Vec<Affinity> {
 
 pub fn eval_row_between_vals(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     w: u64,
     av: &[Val],
     aa: &[Affinity],
@@ -1434,7 +1434,7 @@ pub fn eval_row_between_vals(
 
 pub fn eval_row_set(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     set: &Membership,
     lookup: SetTest,
     tmp: &mut Bytes,
@@ -1667,10 +1667,10 @@ pub fn eval_row_set(
                             buf,
                             &mut col_buf,
                         );
-                        row_buf.extend_from_slice(
+                        row_buf.push_bytes(
                             &((col_buf.len() as u64 & 0xffff_ffff) as u32).to_le_bytes(),
                         );
-                        row_buf.extend_from_slice(&col_buf);
+                        row_buf.push_bytes(&col_buf);
                     }
                     if set.index.index_of(&row_buf).ok_or(NotFound).is_ok() {
                         tmp.truncate(mark as usize);

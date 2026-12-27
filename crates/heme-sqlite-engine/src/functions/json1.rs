@@ -214,18 +214,18 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
     }
     if p.b[first as usize] == q {
         let mut out = Bytes::with_capacity((first - body_start + 2) as usize);
-        out.push(b'"');
+        out.push_byte(b'"');
         if first > body_start {
-            out.extend_from_slice(&p.b[body_start as usize..first as usize]);
+            out.push_bytes(&p.b[body_start as usize..first as usize]);
         }
-        out.push(b'"');
+        out.push_byte(b'"');
         p.at = first + 1;
         return Ok(out);
     }
     let mut out = Bytes::with_capacity((first - body_start + 16) as usize);
-    out.push(b'"');
+    out.push_byte(b'"');
     if first > body_start {
-        out.extend_from_slice(&p.b[body_start as usize..first as usize]);
+        out.push_bytes(&p.b[body_start as usize..first as usize]);
     }
     p.at = first;
     let mut prev_hi = false;
@@ -235,7 +235,7 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
         let c = p.b[p.at as usize];
         if c == q {
             p.at += 1;
-            out.push(b'"');
+            out.push_byte(b'"');
             return Ok(out);
         }
         if c == b'\n' || c == b'\r' {
@@ -243,9 +243,9 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
                 return Err(Error::Sql(p.at));
             }
             if c == b'\n' {
-                out.extend_from_slice("\\n".as_bytes());
+                out.push_bytes("\\n".as_bytes());
             } else {
-                out.extend_from_slice("\\r".as_bytes());
+                out.push_bytes("\\r".as_bytes());
             }
             p.at += 1;
             continue;
@@ -266,9 +266,9 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
                 {
                     return Err(Error::Sql(p.at));
                 }
-                out.extend_from_slice("\\u00".as_bytes());
-                out.push(p.b[(p.at + 1) as usize]);
-                out.push(p.b[(p.at + 2) as usize]);
+                out.push_bytes("\\u00".as_bytes());
+                out.push_byte(p.b[(p.at + 1) as usize]);
+                out.push_byte(p.b[(p.at + 2) as usize]);
                 p.at += 3;
             } else if e == b'u' {
                 if p.at + 4 >= p.b.len() as u64 {
@@ -282,24 +282,24 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
                     }
                     cp = (cp << 4) | d as u32;
                 }
-                out.extend_from_slice("\\u".as_bytes());
-                out.extend_from_slice(&p.b[(p.at + 1) as usize..(p.at + 5) as usize]);
+                out.push_bytes("\\u".as_bytes());
+                out.push_bytes(&p.b[(p.at + 1) as usize..(p.at + 5) as usize]);
                 prev_hi = cp >= 0xd800 && cp <= 0xdbff;
                 p.at += 5;
             } else if e == b'v' && p.json5 {
-                out.extend_from_slice("\\u000b".as_bytes());
+                out.push_bytes("\\u000b".as_bytes());
                 p.at += 1;
             } else if e == b'0' && p.json5 {
                 if p.at + 1 < p.b.len() as u64 && is_digit(p.b[(p.at + 1) as usize]) {
                     return Err(Error::Sql(p.at));
                 }
-                out.extend_from_slice("\\u0000".as_bytes());
+                out.push_bytes("\\u0000".as_bytes());
                 p.at += 1;
             } else if (e == b'\n' || e == b'\r') && p.json5 {
                 // Keep a continuation break after a high surrogate so decoding never pairs across it.
                 if was_hi {
-                    out.push(b'\\');
-                    out.push(b'\n');
+                    out.push_byte(b'\\');
+                    out.push_byte(b'\n');
                 }
                 p.at += 1;
                 if e == b'\r' && p.at < p.b.len() as u64 && p.b[p.at as usize] == b'\n' {
@@ -312,29 +312,29 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
                 && (p.b[(p.at + 2) as usize] == 0xa8 || p.b[(p.at + 2) as usize] == 0xa9)
             {
                 if was_hi {
-                    out.push(b'\\');
-                    out.push(b'\n');
+                    out.push_byte(b'\\');
+                    out.push_byte(b'\n');
                 }
                 p.at += 3;
             } else if e == b'b' || e == b'f' || e == b'n' || e == b'r' || e == b't' {
-                out.push(b'\\');
-                out.push(e);
+                out.push_byte(b'\\');
+                out.push_byte(e);
                 p.at += 1;
             } else if e == b'"' {
-                out.extend_from_slice("\\\"".as_bytes());
+                out.push_bytes("\\\"".as_bytes());
                 p.at += 1;
             } else if e == b'\\' {
-                out.extend_from_slice("\\\\".as_bytes());
+                out.push_bytes("\\\\".as_bytes());
                 p.at += 1;
             } else if e == b'/' {
-                out.extend_from_slice("\\/".as_bytes());
+                out.push_bytes("\\/".as_bytes());
                 p.at += 1;
             } else if e == b'\'' && p.json5 {
-                out.push(b'\'');
+                out.push_byte(b'\'');
                 p.at += 1;
             } else if allow_other_escape {
-                out.push(b'\\');
-                out.push(e);
+                out.push_byte(b'\\');
+                out.push_byte(e);
                 p.at += 1;
             } else {
                 return Err(Error::Sql(p.at));
@@ -343,15 +343,15 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
             if !p.json5 {
                 return Err(Error::Sql(p.at));
             }
-            out.extend_from_slice("\\u00".as_bytes());
+            out.push_bytes("\\u00".as_bytes());
             push_hex_lower(&mut out, c as u64, 2);
             p.at += 1;
         } else if c == b'"' {
-            out.extend_from_slice("\\\"".as_bytes());
+            out.push_bytes("\\\"".as_bytes());
             p.at += 1;
         } else {
             let next = j_find_str_stop(p.b, p.at + 1, p.b.len() as u64, q);
-            out.extend_from_slice(&p.b[p.at as usize..next as usize]);
+            out.push_bytes(&p.b[p.at as usize..next as usize]);
             p.at = next;
         }
     }
@@ -361,9 +361,9 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
 pub fn j_utf8_push(out: &mut Bytes, cp: u32, keep_surrogates: bool) {
     if keep_surrogates && cp >= 0xd800 && cp <= 0xdfff {
         // Preserve lone UTF-16 surrogates as three-byte WTF-8 sequences for key matching.
-        out.push((0xe0 | (cp >> 12)) as u8);
-        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
-        out.push((0x80 | (cp & 0x3f)) as u8);
+        out.push_byte((0xe0 | (cp >> 12)) as u8);
+        out.push_byte((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        out.push_byte((0x80 | (cp & 0x3f)) as u8);
     } else {
         let _ = push_scalar(out, cp);
     }
@@ -380,28 +380,28 @@ pub fn j_decode_string(raw: &[u8], keep_surrogates: bool) -> Vec<u8> {
     while i < end {
         let c = b[i as usize];
         if c != b'\\' {
-            out.push(c);
+            out.push_byte(c);
             i += 1;
         } else {
             i += 1;
             let e: u8 = if i < end { b[i as usize] } else { 0 };
             i += 1;
             if e == b'"' {
-                out.push(b'"');
+                out.push_byte(b'"');
             } else if e == b'\\' {
-                out.push(b'\\');
+                out.push_byte(b'\\');
             } else if e == b'/' {
-                out.push(b'/');
+                out.push_byte(b'/');
             } else if e == b'b' {
-                out.push(8);
+                out.push_byte(8);
             } else if e == b'f' {
-                out.push(12);
+                out.push_byte(12);
             } else if e == b'n' {
-                out.push(10);
+                out.push_byte(10);
             } else if e == b'r' {
-                out.push(13);
+                out.push_byte(13);
             } else if e == b't' {
-                out.push(9);
+                out.push_byte(9);
             } else if e == b'\n' {
             } else if e == b'\r' {
                 if i < end && b[i as usize] == b'\n' {
@@ -454,7 +454,7 @@ pub fn j_decode_string(raw: &[u8], keep_surrogates: bool) -> Vec<u8> {
                     j_utf8_push(&mut out, mut_cp, keep_surrogates);
                 }
             } else {
-                out.push(e);
+                out.push_byte(e);
             }
         }
     }
@@ -527,10 +527,10 @@ pub fn jp_number5(p: &mut JParse<'_>) -> Result<u64, Error> {
         }
         let mut out = Bytes::new();
         if neg {
-            out.push(b'-');
+            out.push_byte(b'-');
         }
         if over {
-            out.extend_from_slice("9.0e999".as_bytes());
+            out.push_bytes("9.0e999".as_bytes());
         } else {
             push_u64_text(&mut out, val);
         }
@@ -572,10 +572,10 @@ pub fn jp_number5(p: &mut JParse<'_>) -> Result<u64, Error> {
     let num_end = p.at;
     let mut out = Bytes::new();
     if neg {
-        out.push(b'-');
+        out.push_byte(b'-');
     }
     if num_start < num_end && p.b[num_start as usize] == b'.' {
-        out.push(b'0');
+        out.push_byte(b'0');
     }
     let mut mut_seen_dot = false;
     let mut mut_frac_seen = false;
@@ -585,27 +585,27 @@ pub fn jp_number5(p: &mut JParse<'_>) -> Result<u64, Error> {
         let c = p.b[j as usize];
         if c == b'e' || c == b'E' {
             if mut_seen_dot && !mut_frac_seen {
-                out.push(b'0');
+                out.push_byte(b'0');
             }
             mut_exp_seen = true;
-            out.extend_from_slice(&p.b[j as usize..num_end as usize]);
+            out.push_bytes(&p.b[j as usize..num_end as usize]);
             break;
         }
         if c == b'.' {
             mut_seen_dot = true;
             mut_frac_seen = false;
-            out.push(b'.');
+            out.push_byte(b'.');
             j += 1;
             continue;
         }
         if mut_seen_dot {
             mut_frac_seen = true;
         }
-        out.push(c);
+        out.push_byte(c);
         j += 1;
     }
     if mut_seen_dot && !mut_frac_seen && !mut_exp_seen {
-        out.push(b'0');
+        out.push_byte(b'0');
     }
     jp_new(p, JKind::RawNumber(out))
 }
@@ -693,9 +693,9 @@ pub fn jp_parse_value(p: &mut JParse<'_>) -> Result<u64, Error> {
                 };
                 if has_esc {
                     let mut quoted = Bytes::with_capacity(raw_tok.len() + 2);
-                    quoted.push(b'"');
-                    quoted.extend_from_slice(raw_tok);
-                    quoted.push(b'"');
+                    quoted.push_byte(b'"');
+                    quoted.push_bytes(raw_tok);
+                    quoted.push_byte(b'"');
                     let dec = j_decode_string(&quoted, true);
                     kr.extend_from_slice(&quoted);
                     kd.extend_from_slice(&dec);
@@ -910,7 +910,7 @@ pub fn j_out_byte(out: &mut Bytes, c: u8) -> Result<(), Error> {
     if out.len() as u64 >= MAX_BUFFERED_RECORD {
         return Err(Error::ResourceLimit);
     }
-    out.push(c);
+    out.push_byte(c);
     Ok(())
 }
 
@@ -920,7 +920,7 @@ pub fn j_out_str(out: &mut Bytes, bytes: &str) -> Result<(), Error> {
     {
         return Err(Error::ResourceLimit);
     }
-    out.extend_from_slice(bytes.as_bytes());
+    out.push_bytes(bytes.as_bytes());
     Ok(())
 }
 

@@ -64,7 +64,7 @@ pub fn pack_access(spec: CompositeSpec) -> IndexAccess {
 }
 
 pub fn access_score(
-    access: IndexAccess,
+    access: &IndexAccess,
     is_clustered: bool,
     is_unique: bool,
     key_count: u64,
@@ -491,17 +491,18 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
                 plan.access = access;
                 if !is_partial {
                     plan.unique_eq =
-                        ix.unique && is_full_eq_access(access, ix.layout.keys.len() as u64);
+                        ix.unique && is_full_eq_access(&access, ix.layout.keys.len() as u64);
                     plan.all_stripped = expr_all_stripped(q, fe, &strip);
                     let ord_bonus: u64 = if plan.all_stripped
-                        && !has_second_phase(plan)
-                        && match_keys_order_limit(q, t, &ix.layout.keys, access, u64::MAX).is_some()
+                        && !has_second_phase(&plan)
+                        && match_keys_order_limit(q, t, &ix.layout.keys, &access, u64::MAX)
+                            .is_some()
                     {
                         8
                     } else {
                         0
                     };
-                    let sc = access_score(access, false, ix.unique, ix.layout.keys.len() as u64)
+                    let sc = access_score(&access, false, ix.unique, ix.layout.keys.len() as u64)
                         + ord_bonus;
                     if sc > best_score {
                         best_score = sc;
@@ -515,7 +516,7 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
             } else {
                 u64::MAX
             };
-            if match_keys_order_limit(q, t, &ix.layout.keys, IndexAccess::All, cap_limit).is_some()
+            if match_keys_order_limit(q, t, &ix.layout.keys, &IndexAccess::All, cap_limit).is_some()
             {
                 let sc: u64 = 8;
                 if sc > best_score {
@@ -569,7 +570,7 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
                             narrow_keys(q, t, &cluster.terms, fe, false, &mut strip)
                         {
                             plan.access = access;
-                            plan.unique_eq = is_full_eq_access(access, cluster.terms.len() as u64);
+                            plan.unique_eq = is_full_eq_access(&access, cluster.terms.len() as u64);
                             plan.all_stripped = expr_all_stripped(q, fe, &strip);
                         }
                     }
@@ -591,20 +592,20 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
                 let cplan = IndexPlan {
                     tail: IndexTail::Clustered(ti),
                     root: t.root,
-                    unique_eq: is_full_eq_access(access, cluster.terms.len() as u64),
+                    unique_eq: is_full_eq_access(&access, cluster.terms.len() as u64),
                     arity: cluster.terms.len() as u64,
                     access,
                     all_stripped: stripped,
                 };
                 let ord_bonus: u64 = if stripped
-                    && !has_second_phase(cplan)
-                    && match_keys_order_limit(q, t, &cluster.terms, access, u64::MAX).is_some()
+                    && !has_second_phase(&cplan)
+                    && match_keys_order_limit(q, t, &cluster.terms, &access, u64::MAX).is_some()
                 {
                     8
                 } else {
                     0
                 };
-                let sc = access_score(access, true, true, cluster.terms.len() as u64) + ord_bonus;
+                let sc = access_score(&access, true, true, cluster.terms.len() as u64) + ord_bonus;
                 if sc > best_score {
                     best = Some(cplan);
                 }
@@ -613,7 +614,7 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
             && let Some(cluster) = &table.cluster
             && cluster.ordered
             && !cluster.terms.is_empty()
-            && match_keys_order_limit(q, t, &cluster.terms, IndexAccess::All, u64::MAX).is_some()
+            && match_keys_order_limit(q, t, &cluster.terms, &IndexAccess::All, u64::MAX).is_some()
         {
             let sc: u64 = 10;
             if sc > best_score {
@@ -668,7 +669,7 @@ pub fn plan_param_index(
             ids: [0; 16],
         };
         if let Some(access) = narrow_keys(q, t, &ix.layout.keys, fe, true, &mut strip) {
-            let sc = access_score(access, false, ix.unique, ix.layout.keys.len() as u64);
+            let sc = access_score(&access, false, ix.unique, ix.layout.keys.len() as u64);
             if sc > best_score {
                 let tail = if t.without_rowid {
                     IndexTail::Primary(i)
@@ -681,7 +682,7 @@ pub fn plan_param_index(
                         tail,
                         root: ix.root,
                         unique_eq: ix.unique
-                            && is_full_eq_access(access, ix.layout.keys.len() as u64),
+                            && is_full_eq_access(&access, ix.layout.keys.len() as u64),
                         arity: ix.layout.arity,
                         access,
                         all_stripped: false,
@@ -704,13 +705,13 @@ pub fn plan_param_index(
                 ids: [0; 16],
             };
             if let Some(access) = narrow_keys(q, t, &cluster.terms, fe, true, &mut strip) {
-                let sc = access_score(access, true, true, cluster.terms.len() as u64);
+                let sc = access_score(&access, true, true, cluster.terms.len() as u64);
                 if sc > best_score {
                     best = Some((
                         IndexPlan {
                             tail: IndexTail::Clustered(ti),
                             root: t.root,
-                            unique_eq: is_full_eq_access(access, cluster.terms.len() as u64),
+                            unique_eq: is_full_eq_access(&access, cluster.terms.len() as u64),
                             arity: cluster.terms.len() as u64,
                             access,
                             all_stripped: false,
@@ -728,7 +729,7 @@ pub fn bv_has_param(bv: BoundVal) -> bool {
     matches!(bv, BoundVal::Param(_))
 }
 
-pub fn plan_has_params(plan: IndexPlan) -> bool {
+pub fn plan_has_params(plan: &IndexPlan) -> bool {
     let IndexAccess::Composite(s) = plan.access else {
         return false;
     };
@@ -765,7 +766,7 @@ pub fn bv_param_needs_bytes(bv: BoundVal, values: &[OwnedVal]) -> bool {
 
 pub fn copy_span(src: &[u8], off: u32, len: u32, out: &mut Bytes) -> u32 {
     let at = out.len() as u64 as u32;
-    out.extend_from_slice(&src[off as u64 as usize..(off as u64 + len as u64) as usize]);
+    out.push_bytes(&src[off as u64 as usize..(off as u64 + len as u64) as usize]);
     at
 }
 
@@ -802,7 +803,7 @@ pub fn bind_bv(
                 }
                 OwnedVal::Text(bs) => {
                     let at = out.len() as u64 as u32;
-                    out.extend_from_slice(bs);
+                    out.push_bytes(bs);
                     Val::LitText {
                         off: at,
                         len: bs.len() as u64 as u32,
@@ -810,7 +811,7 @@ pub fn bind_bv(
                 }
                 OwnedVal::Blob(bs) => {
                     let at = out.len() as u64 as u32;
-                    out.extend_from_slice(bs);
+                    out.push_bytes(bs);
                     Val::LitBlob {
                         off: at,
                         len: bs.len() as u64 as u32,
@@ -877,14 +878,14 @@ pub fn bind_bv(
 /// Resolves all `.Param` entries in `plan` against `values`. Returns `.None` when
 /// any bound is `NULL` (or `NaN`), proving the scan yields zero rows.
 pub fn bind_index_plan(
-    plan: IndexPlan,
+    plan: &IndexPlan,
     q_lits: &[u8],
     values: &[OwnedVal],
     out: &mut Bytes,
     use_out: &mut bool,
 ) -> Option<IndexPlan> {
     let IndexAccess::Composite(s) = plan.access else {
-        return Some(plan);
+        return Some(*plan);
     };
     if s.eq_count == 1
         && !s.has_range
@@ -908,7 +909,7 @@ pub fn bind_index_plan(
             }
             OwnedVal::Text(bs) => {
                 let at = out.len() as u64 as u32;
-                out.extend_from_slice(bs);
+                out.push_bytes(bs);
                 wrote = true;
                 Val::LitText {
                     off: at,
@@ -917,7 +918,7 @@ pub fn bind_index_plan(
             }
             OwnedVal::Blob(bs) => {
                 let at = out.len() as u64 as u32;
-                out.extend_from_slice(bs);
+                out.push_bytes(bs);
                 wrote = true;
                 Val::LitBlob {
                     off: at,
@@ -952,14 +953,14 @@ pub fn bind_index_plan(
 
 #[cold]
 pub fn bind_index_plan_slow(
-    plan: IndexPlan,
+    plan: &IndexPlan,
     q_lits: &[u8],
     values: &[OwnedVal],
     out: &mut Bytes,
     use_out: &mut bool,
 ) -> Option<IndexPlan> {
     let IndexAccess::Composite(mut s) = plan.access else {
-        return Some(plan);
+        return Some(*plan);
     };
     let mut copy_lits = false;
     for i in 0..s.eq_count as u64 {
@@ -1047,23 +1048,23 @@ pub fn bind_index_plan_slow(
 }
 
 #[inline]
-pub fn has_second_phase(plan: IndexPlan) -> bool {
+pub fn has_second_phase(plan: &IndexPlan) -> bool {
     matches!(plan.access, IndexAccess::Composite(s) if s.like_byte != 0)
 }
 
 /// Returns the effective single-pass plan for `phase` (`0` or `1`) in strictly
 /// increasing physical b-tree order (`TEXT` then `BLOB` for `ASC`; reversed for `DESC`).
-pub fn plan_for_phase(plan: IndexPlan, phase: u8) -> IndexPlan {
+pub fn plan_for_phase(plan: &IndexPlan, phase: u8) -> IndexPlan {
     if !has_second_phase(plan) {
-        return plan;
+        return *plan;
     }
     plan_for_phase_like(plan, phase)
 }
 
 #[cold]
-pub fn plan_for_phase_like(plan: IndexPlan, phase: u8) -> IndexPlan {
+pub fn plan_for_phase_like(plan: &IndexPlan, phase: u8) -> IndexPlan {
     let IndexAccess::Composite(mut s) = plan.access else {
-        return plan;
+        return *plan;
     };
     let use_blob = if s.range_key.desc {
         phase == 0
@@ -1108,11 +1109,11 @@ pub fn plan_for_phase_like(plan: IndexPlan, phase: u8) -> IndexPlan {
             all_stripped: false,
         };
     }
-    plan
+    *plan
 }
 
 #[inline]
-pub fn is_full_clustered_eq(plan: IndexPlan) -> bool {
+pub fn is_full_clustered_eq(plan: &IndexPlan) -> bool {
     if !matches!(plan.tail, IndexTail::Clustered(_)) {
         return false;
     }

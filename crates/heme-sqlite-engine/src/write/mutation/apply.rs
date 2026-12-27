@@ -488,7 +488,7 @@ pub fn mu_certify_lockstep_fast(
                             }
                             if page_ok && prev_in_page && prev_is_text {
                                 prev_txt.clear();
-                                prev_txt.extend_from_slice(
+                                prev_txt.push_bytes(
                                     &pbytes[prev_poff as usize
                                         ..prev_poff.wrapping_add(prev_plen) as usize],
                                 );
@@ -876,7 +876,7 @@ pub fn mu_unique_hit(
         return Ok(None);
     }
     buf.clear();
-    buf.extend_from_slice(&d.bytes);
+    buf.push_bytes(&d.bytes);
     let victim = mu_resolve(p, primary, t, ix, buf, d)?;
     Ok(Some(victim))
 }
@@ -1913,7 +1913,7 @@ pub fn value_expr(sql: &str, state: SqlState) -> Result<OwnedVal, Error> {
         missing: false,
     };
     let mut tmp = Bytes::new();
-    let v = eval_expr(&q, empty, q.cols[0].expr, &mut tmp)?;
+    let v = eval_expr(&q, &empty, q.cols[0].expr, &mut tmp)?;
     Ok(owned_of(
         v,
         Buf {
@@ -2140,7 +2140,7 @@ pub fn assign_terms(
     let mut data = 0u64;
     for i in 0..fields.len() as u64 {
         tmp.clear();
-        let v = eval_expr(q, row, q.cols[i as usize].expr, tmp)?;
+        let v = eval_expr(q, &row, q.cols[i as usize].expr, tmp)?;
         // Measure before copying: a repeated large binding fails here, not
         // after a second clone. Numeric text may shrink, so mu_assign decides it.
         let affinity = assignment_affinity(t, fields[i as usize]);
@@ -2191,14 +2191,14 @@ pub fn mu_return(
     if matches!(out.destination, Destination::Typed) {
         out.cells.clear();
         tmp.clear();
-        let _ = freeze_projection(q, r, tmp, MAX_BUFFERED_RECORD, &mut out.cells)?;
+        let _ = freeze_projection(q, &r, tmp, MAX_BUFFERED_RECORD, &mut out.cells)?;
         buffer_record(&out.cells, &mut out.buf)?;
         spool_row(w, &mut out.returning, &out.buf)?;
         return Ok(());
     }
     for i in 0..q.cols.len() as u64 {
         tmp.clear();
-        let val = eval_expr(q, r, q.cols[i as usize].expr, tmp)?;
+        let val = eval_expr(q, &r, q.cols[i as usize].expr, tmp)?;
         if i > 0 {
             put_byte(out, b'\t')?;
         }

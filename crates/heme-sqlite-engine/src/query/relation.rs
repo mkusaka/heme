@@ -1271,7 +1271,7 @@ pub fn decode_table_row(
     }
     for ci in 0..src.cols.len() as u64 {
         tmp.clear();
-        let v = read_col(scan, row, ci as u32, tmp)?;
+        let v = read_col(scan, &row, ci as u32, tmp)?;
         let vbuf = if src.cols[ci as usize].generated_virtual {
             Buf {
                 row: payload,
@@ -1830,7 +1830,7 @@ pub fn eval_eager_tvfs(
     let mut avals = Vec::with_capacity(src0.tvf_args.len());
     for &ae in src0.tvf_args.iter() {
         tmp.clear();
-        let v = eval_expr(q, rv, ae, &mut tmp)?;
+        let v = eval_expr(q, &rv, ae, &mut tmp)?;
         let buf = rv.buf(q, &tmp);
         avals.push(owned_of(v, buf));
     }

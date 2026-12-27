@@ -1263,7 +1263,7 @@ pub fn fa_put(
     match a {
         FastArg::Null => {}
         FastArg::Int(i) => tr_put_int(out, i, tr_int_width(code)),
-        FastArg::Real(f) => out.extend_from_slice(&f.to_bits().to_be_bytes()),
+        FastArg::Real(f) => out.push_bytes(&f.to_bits().to_be_bytes()),
         FastArg::Default(i) => tr_put_body_as(&defaults[i as usize], code, out),
         FastArg::Slot(i) => tr_put_body_as(&values[i as usize], code, out),
         FastArg::Lit(i) => {
@@ -1845,7 +1845,7 @@ pub fn fast_append_general(
             return Ok(false);
         }
         s.insert.record.bytes.clear();
-        s.insert.record.bytes.reserve((h + body) as usize);
+        s.insert.record.bytes.make_room(h + body);
         put_varint(&mut s.insert.record.bytes, h);
         for i in 0..nfields {
             put_varint(&mut s.insert.record.bytes, out_codes[i as usize]);

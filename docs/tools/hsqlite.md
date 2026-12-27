@@ -73,7 +73,7 @@ A transaction in WAL mode is refused when the log would exceed 262,144 pages (1 
 
 ## Differences from Blood
 
-- When standard output or standard error is closed at startup, Blood can write its output into the database file and damage it. `hsqlite` leaves the database intact and reports `i/o error` if it has output to print.
+- When standard output is closed at startup and standard input is not (`bsqlite DB 'SELECT ...' >&-`), Blood writes its answer over the start of the database file and reports success. `hsqlite` leaves the database intact and reports `i/o error`. In 70 runs with every combination of closed streams, Blood damaged 16 throwaway databases and `hsqlite` none. A closed standard error alone does no harm in either.
 - Messages and `--version` name `hsqlite`.
 
 ## Differences from SQLite inherited from Blood

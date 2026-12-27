@@ -209,7 +209,7 @@ pub fn tr_copy(p: &Pager, t: Ticket, from: u64, len: u64, out: &mut Bytes) -> Re
     if from > page.len() as u64 || len > page.len() as u64 - from {
         return Err(Error::Corrupt);
     }
-    out.extend_from_slice(&page[from as usize..(from + len) as usize]);
+    out.push_bytes(&page[from as usize..(from + len) as usize]);
     Ok(())
 }
 
@@ -226,7 +226,7 @@ pub fn tr_copy_link(
     if from < 4 || from > u || len > u - from {
         return Err(Error::Corrupt);
     }
-    out.extend_from_slice(&page[from as usize..(from + len) as usize]);
+    out.push_bytes(&page[from as usize..(from + len) as usize]);
     be32(page, 0)
 }
 

@@ -22,7 +22,7 @@ impl MemoryBase {
             return Err(Error::Truncated);
         }
         dst.clear();
-        dst.extend_from_slice(&self.bytes[at as usize..(at + len) as usize]);
+        dst.push_bytes(&self.bytes[at as usize..(at + len) as usize]);
         Ok(())
     }
 }
@@ -51,7 +51,7 @@ pub fn acquire_memory(image: &[u8], access: Access) -> Result<Pager, Error> {
         p.snap.head = head;
         p.snap.base = Base::Main;
         p.snap.main_bytes = image.len() as u64;
-        p.memory.bytes.extend_from_slice(image);
+        p.memory.bytes.push_bytes(image);
     }
     set_phase(&mut p, Phase::Snapshot)?;
     Ok(p)

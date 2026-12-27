@@ -88,7 +88,7 @@ pub fn j_node_type(doc: &JDoc, id: u64) -> String {
 }
 
 pub fn j_parse_number_val(b: &[u8]) -> Val {
-    let s = CompactString::from_utf8(b).unwrap_or_else(|_| "0".into());
+    let s = str_from_utf8(b).unwrap_or_else(|_| "0".into());
     if j_is_int_number(b)
         && let Some(i) = parse_i64_opt(&s)
     {
@@ -771,7 +771,7 @@ pub fn j_fast_compact_push(b: &[u8], out: &mut Bytes) -> Result<(), Error> {
     {
         return Err(Error::ResourceLimit);
     }
-    out.reserve(b.len());
+    out.make_room(b.len() as u64);
     let mut i: u64 = 0;
     while i < b.len() as u64 {
         let c = b[i as usize];
@@ -792,9 +792,9 @@ pub fn j_fast_compact_push(b: &[u8], out: &mut Bytes) -> Result<(), Error> {
                     i += 1;
                 }
             }
-            out.extend_from_slice(&b[s as usize..i as usize]);
+            out.push_bytes(&b[s as usize..i as usize]);
         } else {
-            out.push(c);
+            out.push_byte(c);
             i += 1;
         }
     }
@@ -807,7 +807,7 @@ pub fn j_fast_emit_raw(
     end: u64,
     compact: bool,
     emit: JEmitKind,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     q: &Query,
     tmp: &mut Bytes,
 ) -> Result<Option<Val>, Error> {
@@ -941,7 +941,7 @@ pub fn j_fast_parse_int(b: &[u8]) -> Val {
 pub fn j_fast_decode(
     x: Val,
     m: JFastMatch,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     q: &Query,
     mode: u8,
     tmp: &mut Bytes,
@@ -999,7 +999,7 @@ pub fn j_fast_decode(
 
 /// True only when reading `e` against `row` cannot invoke a virtual generated
 /// column, append to `tmp`, or fail on column metadata.
-pub fn j_arg_is_pure(q: &Query, row: RowView<'_>, e: ExprId) -> bool {
+pub fn j_arg_is_pure(q: &Query, row: &RowView<'_>, e: ExprId) -> bool {
     match q.exprs[e.raw as usize].kind {
         ExprKind::Lit(_) | ExprKind::Rowid => true,
         ExprKind::Col(ci) => {
@@ -1028,7 +1028,7 @@ pub fn j_arg_is_pure(q: &Query, row: RowView<'_>, e: ExprId) -> bool {
 
 pub fn j_try_fast_extract(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     x: Val,
     args: &[ExprId],
     tmp: &mut Bytes,
@@ -1193,15 +1193,15 @@ pub fn j_try_fast_extract(
         tmp.truncate(tmp_mark as usize);
         return Ok(None);
     }
-    tmp.reserve(total as usize);
-    tmp.push(b'[');
+    tmp.make_room(total);
+    tmp.push_byte(b'[');
     for k in 0..npaths {
         if k > 0 {
-            tmp.push(b',');
+            tmp.push_byte(b',');
         }
         let m = matches[k as usize];
         if m.kind == J_TOK_NONE {
-            tmp.extend_from_slice("null".as_bytes());
+            tmp.push_bytes("null".as_bytes());
         } else {
             let lo: u64 = base + m.start as u64;
             let hi: u64 = base + m.end as u64;
@@ -1211,13 +1211,13 @@ pub fn j_try_fast_extract(
                 &(&q.lits)[lo as usize..hi as usize]
             };
             if m.compact {
-                tmp.extend_from_slice(slice);
+                tmp.push_bytes(slice);
             } else {
                 j_fast_compact_push(slice, tmp)?;
             }
         }
     }
-    tmp.push(b']');
+    tmp.push_byte(b']');
     Ok(Some(Val::JsonText {
         off: mark as u32,
         len: (tmp.len() as u64 - mark) as u32,
@@ -1226,7 +1226,7 @@ pub fn j_try_fast_extract(
 
 pub fn j_try_fast_arrow(
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     op: u8,
     a: Val,
     b: Val,

@@ -257,7 +257,7 @@ pub fn overflow_reader_range(
     out: &mut Bytes,
 ) -> Result<(), Error> {
     c.for_each_range(p, from, to, format, |chunk| {
-        out.extend_from_slice(chunk);
+        out.push_bytes(chunk);
         Ok(())
     })
 }
@@ -286,7 +286,7 @@ pub fn push_span(
         // a number is eight bytes at most: read exactly those, never the chain around it
         scratch.clear();
         if start < from {
-            scratch.extend_from_slice(&buf.row[start as usize..from as usize]);
+            scratch.push_bytes(&buf.row[start as usize..from as usize]);
         }
         if from < end {
             overflow_reader_range(reader, p, from, end, RangeFormat::Raw, scratch)?;
@@ -336,7 +336,7 @@ pub fn push_span(
 pub fn push_proj(
     p: &mut Pager,
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     e: ExprId,
     tail: RowTail,
     reader: &mut OverflowReader,
@@ -441,7 +441,7 @@ pub fn load_row(
     if hdr > cell.total || hdr > 98_307 {
         return Err(Error::Corrupt);
     }
-    rowbuf.extend_from_slice(head);
+    rowbuf.push_bytes(head);
     let mut reader = overflow_reader_start(tail);
     if hdr > cell.local {
         overflow_reader_range(&mut reader, p, cell.local, hdr, RangeFormat::Raw, rowbuf)?;
@@ -491,7 +491,7 @@ pub fn no_tail() -> RowTail {
 pub fn emit(
     p: &mut Pager,
     q: &Query,
-    row: RowView<'_>,
+    row: &RowView<'_>,
     tail: RowTail,
     acc: &mut Acc,
     out: &mut Output,
@@ -601,7 +601,7 @@ impl ScanBuffers {
 
 pub fn scan_buffers(p: &Pager) -> ScanBuffers {
     let mut b = ScanBuffers::empty();
-    b.page.reserve(page_size(p) as usize);
+    b.page.make_room(page_size(p));
     b
 }
 
@@ -629,7 +629,7 @@ pub fn emit_record(
         wins: None,
         missing: false,
     };
-    emit(p, q, row, tail, acc, out)
+    emit(p, q, &row, tail, acc, out)
 }
 
 /// Recognize one unfiltered integer SUM input, optionally alongside
@@ -1270,7 +1270,7 @@ pub fn probe_budget(p: &Pager) -> u64 {
     INDEX_PROBE_CAP.max(page_count(p).min(131_072))
 }
 
-pub fn plan_index_keys<'a>(s: &'a Schema, q: &Query, ix: IndexPlan) -> Option<&'a [IndexKey]> {
+pub fn plan_index_keys<'a>(s: &'a Schema, q: &Query, ix: &IndexPlan) -> Option<&'a [IndexKey]> {
     match ix.tail {
         IndexTail::Clustered(ti) => {
             if ti < s.tables.len() as u64
@@ -1315,7 +1315,7 @@ pub fn match_keys_order_limit(
     q: &Query,
     t: TableRef<'_>,
     keys: &[IndexKey],
-    access: IndexAccess,
+    access: &IndexAccess,
     base_cap: u64,
 ) -> Option<(u64, bool)> {
     if q.row_order.is_some()
@@ -1390,7 +1390,7 @@ pub fn trim_index_order(
     s: &Schema,
     q: &Query,
     t: TableRef<'_>,
-    ix: IndexPlan,
+    ix: &IndexPlan,
     base_cap: u64,
 ) -> Option<(u64, bool)> {
     if !ix.all_stripped || has_second_phase(ix) {
@@ -1399,7 +1399,7 @@ pub fn trim_index_order(
     let Some(keys) = plan_index_keys(s, q, ix) else {
         return None;
     };
-    match_keys_order_limit(q, t, keys, ix.access, base_cap)
+    match_keys_order_limit(q, t, keys, &ix.access, base_cap)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1452,15 +1452,15 @@ pub fn probe_physical_index(
         } else {
             probe_budget(p)
         };
-        let (trimmed, rev_scan, cap) = match trim_index_order(s, q, t, ix, base_cap) {
+        let (trimmed, rev_scan, cap) = match trim_index_order(s, q, t, &ix, base_cap) {
             Some(tr) => (true, tr.1, tr.0),
             None => (false, false, base_cap),
         };
         let mut ids: Vec<i64> = Vec::new();
         if rev_scan {
-            index_rowids_rev(p, ix, &q.lits, cap, &mut ids)?;
+            index_rowids_rev(p, &ix, &q.lits, cap, &mut ids)?;
         } else {
-            index_rowids(p, ix, &q.lits, cap, &mut ids)?;
+            index_rowids(p, &ix, &q.lits, cap, &mut ids)?;
         }
         if trimmed || (ids.len() as u64) < cap {
             // Preserve the old table walk's order once past the disk budget,
@@ -1471,7 +1471,7 @@ pub fn probe_physical_index(
                 let n = ids.len() as u64;
                 if n > 1 {
                     let sorted = &mut ids[..n as usize];
-                    sorted.sort_unstable();
+                    sort_i64(sorted);
                     for i in 1..n {
                         if sorted[i as usize] == sorted[(i - 1) as usize] {
                             return Err(Error::Corrupt);
@@ -1484,7 +1484,7 @@ pub fn probe_physical_index(
             }
             return Ok(IndexProbeResult::Rowids {
                 ids,
-                plan: index_plan(ix),
+                plan: index_plan(&ix),
                 trimmed,
                 cap,
             });
@@ -1639,7 +1639,7 @@ pub fn count_fetch(
 /// Whether `q` is a bare single-table `SELECT COUNT(*)` whose entire `WHERE`
 /// predicate is enforced by a single-phase, non-NULL equality prefix on `plan`.
 /// Callers must gate use on trusted secondary-index consistency.
-pub fn is_count_star_eq(q: &Query, plan: IndexPlan) -> bool {
+pub fn is_count_star_eq(q: &Query, plan: &IndexPlan) -> bool {
     if !matches!(plan.tail, IndexTail::Rowid) || !plan.all_stripped || has_second_phase(plan) {
         return false;
     }
@@ -1704,7 +1704,7 @@ pub fn is_count_star_eq(q: &Query, plan: IndexPlan) -> bool {
 /// Counts index entries matching a single-phase equality prefix without
 /// fetching table rows. Rejects two-phase plans with `Error.Unsupported`.
 /// Callers must gate use on trusted secondary-index consistency.
-pub fn count_index_eq(p: &mut Pager, plan: IndexPlan, lits: &[u8]) -> Result<u64, Error> {
+pub fn count_index_eq(p: &mut Pager, plan: &IndexPlan, lits: &[u8]) -> Result<u64, Error> {
     if has_second_phase(plan) {
         return Err(Error::Unsupported);
     }
@@ -1718,7 +1718,7 @@ pub fn count_index_eq(p: &mut Pager, plan: IndexPlan, lits: &[u8]) -> Result<u64
         let Some(i) = c.next(p, lits)? else {
             break;
         };
-        let (ord, rowid) = c.entry(p, i, eff, lits, &slots, &mut target)?;
+        let (ord, rowid) = c.entry(p, i, &eff, lits, &slots, &mut target)?;
         if matches!(ord, Ordering::Greater) {
             break;
         }

@@ -365,7 +365,7 @@ pub fn add_check(
     if d.accept("CONSTRAINT") {
         let tok = d.take_name()?;
         let name = span_text(text.as_bytes(), tok);
-        let escaped = name.replace("'", "''");
+        let escaped = double_byte(&name, b'\'');
         rule.label = Some(format!(
             "sqlite_fail('constraint {escaped} already exists', 1)"
         ));

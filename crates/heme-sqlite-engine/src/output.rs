@@ -282,8 +282,7 @@ impl Output {
         }
         self.spill = Some(Spill::open(&self.scratch)?);
         if (self.buf.len() as u64) < SPILL_BATCH {
-            self.buf
-                .reserve((SPILL_BATCH - self.buf.len() as u64) as usize);
+            self.buf.make_room(SPILL_BATCH - self.buf.len() as u64);
         };
         Ok(())
     }
@@ -321,7 +320,7 @@ impl Output {
             return Ok(());
         }
         let mut digits = Bytes::with_capacity(32);
-        digits.extend_from_slice(&self.buf[start as usize..]);
+        digits.push_bytes(&self.buf[start as usize..]);
         self.buf.truncate(start as usize);
         put_bytes(self, &digits)
     }
@@ -340,7 +339,7 @@ pub fn put_bytes(out: &mut Output, bytes: &[u8]) -> Result<(), Error> {
         out.spilled += bytes.len() as u64;
         Ok(())
     } else {
-        out.buf.extend_from_slice(bytes);
+        out.buf.push_bytes(bytes);
         Ok(())
     }
 }
@@ -429,7 +428,7 @@ pub fn put_byte(out: &mut Output, b: u8) -> Result<(), Error> {
     if out.block_size() >= FLUSH_AT {
         out.ensure_room(1)?;
     }
-    out.buf.push(b);
+    out.buf.push_byte(b);
     Ok(())
 }
 
@@ -510,7 +509,7 @@ impl Output {
     pub fn seal_spill(&mut self, file: Spill) -> Result<Bytes, Error> {
         self.drain()?;
         let mut tail = Bytes::with_capacity(self.buf.len());
-        tail.extend_from_slice(&self.buf);
+        tail.push_bytes(&self.buf);
         self.spill = None;
         let result: Result<_, Error> = (|| {
             fs::close(Fd(file.writer)).map_err(|e| io_to_err(&e))?;

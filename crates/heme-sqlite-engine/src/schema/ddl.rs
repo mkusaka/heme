@@ -548,7 +548,7 @@ pub fn ddl_check(b: &[u8], open: Token, to: u64) -> Result<(String, u64), Error>
             len: close - open.off - 1,
         },
     );
-    Ok((raw.trim().to_string(), close + 1))
+    Ok((raw.trim_ascii().to_string(), close + 1))
 }
 
 pub fn ddl_col_index(cols: &[ColDdl], name: &str) -> Option<u64> {
@@ -1120,7 +1120,7 @@ pub fn ddl_auto_index(table: &str, live: &LiveIndex) -> DbIndex {
 }
 
 pub fn ddl_strict_type(decl: &str, at: u64) -> Result<StrictClass, Error> {
-    let t = decl.trim();
+    let t = decl.trim_ascii();
     if name_eq(t, "INT") || name_eq(t, "INTEGER") {
         return Ok(StrictClass::Int);
     }
@@ -1630,7 +1630,7 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
                 len: p_end - p_at,
             },
         )
-        .trim()
+        .trim_ascii()
         .to_string();
         if predicate.is_empty() {
             return Err(Error::Sql(p_at));

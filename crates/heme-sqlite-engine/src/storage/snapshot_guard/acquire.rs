@@ -319,7 +319,7 @@ pub fn write_shm_u32(p: &Pager, at: u64, value: u32) -> Result<(), Error> {
         return Err(Error::Busy);
     };
     let mut b = Bytes::with_capacity(4);
-    b.extend_from_slice(&value.to_le_bytes());
+    b.push_bytes(&value.to_le_bytes());
     guard_write(shm.raw, at, &b)
 }
 
@@ -381,21 +381,21 @@ pub fn write_wal_index_hdr(
     dst: &mut Bytes,
 ) {
     dst.clear();
-    dst.extend_from_slice(&WAL_VERSION.to_le_bytes());
-    dst.extend_from_slice(&0u32.to_le_bytes());
-    dst.extend_from_slice(&change.to_le_bytes());
-    dst.push(1);
-    dst.push(if big { 1 } else { 0 });
-    dst.extend_from_slice(&sz_page.to_le_bytes());
-    dst.extend_from_slice(&committed.frames.to_le_bytes());
-    dst.extend_from_slice(&committed.pages.to_le_bytes());
-    dst.extend_from_slice(&committed.sum.a.to_le_bytes());
-    dst.extend_from_slice(&committed.sum.b.to_le_bytes());
-    dst.extend_from_slice(&salt1.to_be_bytes());
-    dst.extend_from_slice(&salt2.to_be_bytes());
+    dst.push_bytes(&WAL_VERSION.to_le_bytes());
+    dst.push_bytes(&0u32.to_le_bytes());
+    dst.push_bytes(&change.to_le_bytes());
+    dst.push_byte(1);
+    dst.push_byte(if big { 1 } else { 0 });
+    dst.push_bytes(&sz_page.to_le_bytes());
+    dst.push_bytes(&committed.frames.to_le_bytes());
+    dst.push_bytes(&committed.pages.to_le_bytes());
+    dst.push_bytes(&committed.sum.a.to_le_bytes());
+    dst.push_bytes(&committed.sum.b.to_le_bytes());
+    dst.push_bytes(&salt1.to_be_bytes());
+    dst.push_bytes(&salt2.to_be_bytes());
     let (x, y) = wal_cksum(dst, 0, 0, false);
-    dst.extend_from_slice(&x.to_le_bytes());
-    dst.extend_from_slice(&y.to_le_bytes());
+    dst.push_bytes(&x.to_le_bytes());
+    dst.push_bytes(&y.to_le_bytes());
 }
 
 /// The 48-byte header that publishes `committed` after `prev` (walIndexWriteHdr).
@@ -700,16 +700,16 @@ pub fn reset_index_empty(p: &mut Pager, change: u32) -> Result<(), Error> {
     let mut hdr = Bytes::with_capacity(48);
     write_wal_index_hdr(change, false, 0, EMPTY_FRONTIER, 0, 0, &mut hdr);
     let mut tail = Bytes::with_capacity(40);
-    tail.extend_from_slice(&0u32.to_le_bytes());
-    tail.extend_from_slice(&0u32.to_le_bytes());
-    tail.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
-    tail.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
-    tail.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
-    tail.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
-    tail.extend_from_slice(&0u32.to_le_bytes());
-    tail.extend_from_slice(&0u32.to_le_bytes());
-    tail.extend_from_slice(&0u32.to_le_bytes());
-    tail.extend_from_slice(&0u32.to_le_bytes());
+    tail.push_bytes(&0u32.to_le_bytes());
+    tail.push_bytes(&0u32.to_le_bytes());
+    tail.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
+    tail.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
+    tail.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
+    tail.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
+    tail.push_bytes(&0u32.to_le_bytes());
+    tail.push_bytes(&0u32.to_le_bytes());
+    tail.push_bytes(&0u32.to_le_bytes());
+    tail.push_bytes(&0u32.to_le_bytes());
     guard_write(raw, 96, &tail)?;
     guard_write_index_header(raw, &hdr)
 }
@@ -747,19 +747,19 @@ pub fn reset_index_truncate(p: &mut Pager) -> Result<Published, Error> {
         };
         // nBackfill, aReadMark[0..4] (offsets 96..120); leave lock bytes 120..128.
         let mut ckpt = Bytes::with_capacity(24);
-        ckpt.extend_from_slice(&0u32.to_le_bytes());
-        ckpt.extend_from_slice(&0u32.to_le_bytes());
-        ckpt.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
-        ckpt.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
-        ckpt.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
-        ckpt.extend_from_slice(&GUARD_MARK_UNUSED.to_le_bytes());
+        ckpt.push_bytes(&0u32.to_le_bytes());
+        ckpt.push_bytes(&0u32.to_le_bytes());
+        ckpt.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
+        ckpt.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
+        ckpt.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
+        ckpt.push_bytes(&GUARD_MARK_UNUSED.to_le_bytes());
         match guard_write(raw, GUARD_SHM_BACKFILL, &ckpt) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
         let mut tail = Bytes::with_capacity(8);
-        tail.extend_from_slice(&0u32.to_le_bytes());
-        tail.extend_from_slice(&0u32.to_le_bytes());
+        tail.push_bytes(&0u32.to_le_bytes());
+        tail.push_bytes(&0u32.to_le_bytes());
         match guard_write(raw, GUARD_SHM_ATTEMPTED, &tail) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),

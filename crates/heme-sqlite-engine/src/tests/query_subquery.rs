@@ -243,7 +243,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_set(
             &q,
-            row,
+            &row,
             SetTest {
                 probe: p1,
                 id: 0,
@@ -256,7 +256,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_set(
             &q,
-            row,
+            &row,
             SetTest {
                 probe: p1,
                 id: 0,
@@ -269,7 +269,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_set(
             &q,
-            row,
+            &row,
             SetTest {
                 probe: p4,
                 id: 0,
@@ -282,7 +282,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_set(
             &q,
-            row,
+            &row,
             SetTest {
                 probe: p5,
                 id: 0,
@@ -295,7 +295,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_set(
             &q,
-            row,
+            &row,
             SetTest {
                 probe: p4,
                 id: 0,
@@ -308,7 +308,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_set(
             &q,
-            row,
+            &row,
             SetTest {
                 probe: p5,
                 id: 0,
@@ -324,7 +324,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_row_set(
             &q,
-            row,
+            &row,
             &q.sets[0],
             SetTest {
                 probe: p_ok,
@@ -339,7 +339,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_row_set(
             &q,
-            row,
+            &row,
             &q.sets[0],
             SetTest {
                 probe: p_err,
@@ -354,7 +354,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
     assert!(matches!(
         eval_row_set(
             &q,
-            row,
+            &row,
             &q.sets[0],
             SetTest {
                 probe: p_oob,
