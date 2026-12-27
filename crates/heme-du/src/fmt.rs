@@ -304,7 +304,7 @@ pub fn parse_size_from(s: &str, start: usize, orig: &str, si: bool) -> Result<us
 }
 
 pub fn parse_size(text: &str, si: bool) -> Result<usize, BadSize> {
-    parse_size_from(text.trim(), 0, text, si)
+    parse_size_from(text.trim_ascii(), 0, text, si)
 }
 
 /// Bytes named by the unit suffix `raw[from..]`: empty or `B` (`1`), `K`/`M`/`G`/`T`/`P`/`E`
@@ -353,7 +353,7 @@ pub fn parse_unit_mult(raw: &str, from: usize, si: bool) -> Option<usize> {
 /// Parses GNU `du -t/--threshold SIZE`: a non-negative `SIZE` (or `+SIZE`) sets a lower bound
 /// (`>= SIZE`), while `-SIZE` sets an upper bound (`<= SIZE`). `-0` is refused like GNU `du`.
 pub fn parse_threshold(text: &str, si: bool) -> Result<Threshold, BadSize> {
-    let s = text.trim();
+    let s = text.trim_ascii();
     if s.is_empty() {
         return Err(BadSize {
             text: text.to_string(),
@@ -388,7 +388,7 @@ pub fn parse_threshold(text: &str, si: bool) -> Result<Threshold, BadSize> {
 /// `.None` for an empty spec, a zero count, a product that overflows `u64`, or any other
 /// spelling, so the caller can refuse it as a usage error instead of silently guessing.
 pub fn parse_block_size(text: &str) -> Option<usize> {
-    let s = text.trim();
+    let s = text.trim_ascii();
     if s.is_empty() {
         return None;
     }

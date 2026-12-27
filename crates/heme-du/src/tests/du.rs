@@ -197,6 +197,23 @@ fn nameslab_preserves_valid_utf_8_and_sanitizes_invalid_bytes_to_u_fffd() {
     assert_eq!(slab.get(o2, l2), "a��b");
 }
 
+/// Blood's `trim` takes away the five spaces of ASCII. Rust's also takes these.
+#[test]
+fn sizes_with_other_spaces_around_them_are_refused() {
+    for space in [
+        "\u{a0}", "\u{3000}", "\u{1680}", "\u{85}", "\u{2028}", "\u{b}",
+    ] {
+        for text in [format!("{space}1K"), format!("1K{space}")] {
+            assert!(parse_size(&text, false).is_err(), "{text:?}");
+            assert!(parse_threshold(&text, false).is_err(), "{text:?}");
+            assert_eq!(parse_block_size(&text), None, "{text:?}");
+        }
+    }
+    let padded = " \t\r\n\u{c}1K \t\r\n\u{c}";
+    assert_eq!(parse_size(padded, false).unwrap(), 1024);
+    assert_eq!(parse_block_size(padded), Some(1024));
+}
+
 #[test]
 fn parse_size_and_format_bytes_handle_binary_and_decimal_units() {
     assert_eq!(parse_size("0", false).unwrap(), 0);
