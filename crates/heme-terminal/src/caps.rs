@@ -419,7 +419,7 @@ impl Lab {
     }
 
     fn distance(self, other: Lab) -> f64 {
-        (0..3).map(|i| (self.0[i] - other.0[i]).powi(2)).sum()
+        (0..3).map(|i| self.0[i] - other.0[i]).map(|d| d * d).sum()
     }
 }
 
