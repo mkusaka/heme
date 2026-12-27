@@ -270,7 +270,7 @@ version = "0.1.0"
 dependencies = [
  "hashbrown",
  "heme-math",
- "heme-regex",
+ "heme-regex-v1",
  "heme-simd",
  "libc",
  "memchr",
@@ -370,7 +370,7 @@ dependencies = [
 name = "heme-fd"
 version = "0.1.0"
 dependencies = [
- "heme-regex",
+ "heme-regex-v1",
  "heme-walk",
  "libc",
  "memchr",
@@ -396,7 +396,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "heme-alloc",
- "heme-regex",
+ "heme-regex-v1",
  "heme-walk",
  "libc",
  "memchr",
@@ -424,7 +424,7 @@ name = "heme-jq"
 version = "0.1.0"
 dependencies = [
  "heme-math",
- "heme-regex",
+ "heme-regex-v1",
  "heme-simd",
  "libc",
  "memchr",
@@ -476,14 +476,31 @@ dependencies = [
 name = "heme-regex"
 version = "0.1.0"
 dependencies = [
+ "heme-rt",
+]
+
+[[package]]
+name = "heme-regex-v1"
+version = "0.1.0"
+dependencies = [
  "heme-simd",
+]
+
+[[package]]
+name = "heme-rt"
+version = "0.1.0"
+dependencies = [
+ "heme-alloc",
+ "heme-simd",
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
 name = "heme-sd"
 version = "0.1.0"
 dependencies = [
- "heme-regex",
+ "heme-regex-v1",
  "heme-simd",
  "libc",
  "memchr",
@@ -495,9 +512,8 @@ name = "heme-sed"
 version = "0.1.0"
 dependencies = [
  "heme-regex",
- "heme-simd",
+ "heme-rt",
  "libc",
- "memchr",
  "tempfile",
 ]
 

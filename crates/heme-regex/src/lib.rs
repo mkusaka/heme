@@ -1,48 +1,28 @@
-//! Rust port of Blood's `pkg/regex`, file by file. `docs/tools/heme-regex.md` explains how to use it.
-//!
-//! Offsets, counts and 64-bit masks are all `usize`, where Blood has `u64`.
-
-// Blood walks buffers by index and passes tables as separate arguments. Keeping both makes the port
-// comparable line by line with its source.
-#![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
-// Branches with equal results stay apart where Blood explains them apart, and the public types offer
-// what Blood's offer.
-#![allow(clippy::if_same_then_else, clippy::len_without_is_empty)]
-#![allow(clippy::new_without_default, clippy::module_inception)]
-
-// The port keeps Blood's flat namespace: every module sees every item.
-mod aho;
-mod bytes;
-mod engine;
-mod fast_lit;
-mod find;
-mod matcher;
-mod parse;
-mod pattern;
-mod pcre;
-mod pike;
-mod prefilter;
-mod regex;
-mod teddy;
-mod ucd;
-
-pub use aho::*;
-pub use bytes::*;
-pub(crate) use engine::*;
-pub use fast_lit::*;
-pub(crate) use find::*;
-pub use heme_simd::{M8x16, M8x32, M8x64, U8x16, U8x32, U8x64};
-pub use matcher::*;
-pub use parse::*;
-pub use pattern::*;
-pub use pcre::*;
-pub use pike::*;
-pub use prefilter::*;
-pub use regex::*;
-pub use teddy::*;
-pub use ucd::*;
-
-const _: () = assert!(usize::BITS == 64, "offsets and masks share one 64-bit type");
+//! Blood's `pkg/regex`, translated by `blood2rs`.
+// blood2rs writes this code. Lints about style would only ask for another spelling. The ones that find mistakes stay on.
+#![allow(
+    clippy::style,
+    clippy::complexity,
+    clippy::perf,
+    clippy::manual_unwrap_or_default
+)]
+// These would be mistakes of the translation.
+#![deny(
+    unconditional_recursion,
+    unreachable_code,
+    unused_must_use,
+    overflowing_literals,
+    arithmetic_overflow
+)]
+// Blood wants a first value for every variable, also where each way gives it another one before it is read.
+#![allow(unused_assignments)]
+#![allow(unused_imports, unused_parens, unused_braces, unused_variables)]
+// Blood keeps fields that nothing reads, and lets public functions name types of the package.
+#![allow(dead_code, private_interfaces, private_bounds)]
+pub use heme_rt as rt;
 
 #[cfg(test)]
-mod tests;
+#[global_allocator]
+static COUNTING: heme_rt::testing::Counting = heme_rt::testing::Counting;
+
+include!("mods.rs");

@@ -33,7 +33,8 @@ Every `~` and `-` is explained here:
 
 How the code came from Blood:
 
-- Converted mechanically from Blood's source: the regex engine, hgrep except for decompression, and the SQL engine of hsqlite.
+- Translated by `blood2rs`, without changes by hand: the regex engine `heme-regex` and hsed. They run on `heme-rt`, which holds the parts of Blood's standard library that they use, most of it translated as well.
+- Converted mechanically from Blood's source and then corrected by hand: hgrep except for decompression, the SQL engine of hsqlite, and `heme-regex-v1`, the first port of the regex engine, which the other tools use until they are translated.
 - Written by hand after Blood's design: everything else. These tools are being converted as well. The tag `before-conversion` keeps the last hand-written versions, some of which are faster than Blood in places.
 
 Conformance means that every case matches Blood on macOS ARM64, Linux x86-64, and Linux ARM64, apart from the known divergences in `conformance/cases/`. Each tool's page has a port map and a test map, which list what was ported, replaced, or left out and why.

@@ -1,0 +1,1 @@
+//! Translated from `std.tape`.

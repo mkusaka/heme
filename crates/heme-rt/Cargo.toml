@@ -1,0 +1,19 @@
+[package]
+name = "heme-rt"
+description = "What Blood's compiler and standard library give to the programs that are translated from it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+heme-alloc = { path = "../heme-alloc", version = "0.1.0" }
+heme-simd = { path = "../heme-simd", version = "0.1.0" }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -1,7 +1,8 @@
 # hsed
 
-Port of `bsed` (`apps/bsed`, which uses `pkg/regex`). The reference is Blood v0.0.23, which itself
-targets `LC_ALL=C` GNU sed 4.9.
+Port of `bsed` (`apps/bsed`, which uses `pkg/regex`) at the pinned commit, translated by `blood2rs`. The reference is
+Blood v0.0.23, which itself targets `LC_ALL=C` GNU sed 4.9. Only `Cargo.toml`, the head of `src/lib.rs`, and `src/bin.rs`
+are written by hand. Each file of Blood is the Rust file of the same name.
 
 ## Blood's design
 
@@ -16,44 +17,6 @@ targets `LC_ALL=C` GNU sed 4.9.
 - `-i` writes a sibling temporary (mode 0600, then the original's mode), syncs it, renames it, and
   syncs the directory.
 
-## Port map
-
-"Same" means the same algorithm and structure in Rust. The reasons for replacements follow below.
-
-| Blood (`apps/bsed`) | Heme (`src`) | State |
-|---|---|---|
-| `main.blood` | `main.rs` | same |
-| `parser.blood`, `types.blood` | `script.rs` | same |
-| `bre/parse.blood`, `bre/translate.blood` | `translate.rs` | same |
-| `bre/compile.blood` | `regex.rs`, the detectors in `translate.rs` | same |
-| `bre/match.blood`: search, captures | `regex.rs` | same; block search added (1) |
-| `bre/match.blood`: replacement, case conversion | `subst.rs` | same |
-| `bre.blood` (`BrePivotPair`, `BreClassPlus`) | `translate.rs` (`Pair`), `regex.rs` (`Run`) | same |
-| `vm.blood`, `vm/addr.blood`, `vm/io.blood` | `vm.rs` | same |
-| `io.blood` | `io.rs`, `sys.rs` | same |
-| `fast.blood` | `fast/mod.rs` | same; block search added (1) |
-| `fast/plan.blood` | `fast/plan.rs` | same, all ten plans |
-| `fast/scan.blood`, `fast/scan/icase_chain.blood` | `fast/chain.rs`, `needle.rs` | search replaced (2) |
-| `fast/scan/translit_filter.blood` | `fast/translit.rs`, `fast/filter.rs`, `fast/slice.rs` | same; tables (3) |
-| `fast/subst.blood` | `fast/subst.rs` | same |
-| `fast/pipeline.blood` | `fast/pipeline.rs` | same |
-| `std.simd` | [`heme-simd`](heme-simd.md), `simd.rs` | 64 bytes at a time |
-| `pkg/regex` | `heme-regex` | same |
-| none | `entry.rs` | C entry point that keeps closed standard streams unusable |
-
-1. A pattern that cannot match a newline is searched over the whole block instead of line by line,
-   unless it has line anchors or a required literal to jump to, which Blood uses in every case. The
-   lines found are the same.
-2. `memchr::memmem` searches for case-sensitive literals. Searches without case use one loop
-   (`needle.rs`) that compares the two rarest bytes at 64 positions at once, like Blood's
-   `fast_icase_find_from`, but without a separate version for each caller.
-3. A `y` that moves more than one run of bytes looks all of them up in a 256-byte table with NEON.
-   Blood does this byte by byte. On x86-64 up to six runs are shifted and the rest goes byte by byte,
-   and in a default build class masks test each range, because SSE2 has no byte shuffle.
-
-`sys.rs` is the seam that Blood's effect layers are: test builds send the standard streams, file names and
-the steps of an in-place edit to a fake.
-
 ## Behaviour kept from Blood
 
 - `D` restarts the script without printing queued `a`/`r` text first.
@@ -66,57 +29,95 @@ the steps of an in-place edit to a fake.
 
 ## Differences
 
-- The temporary of `-i` is called `.NAME.heme-tmp-PID-N`.
-- A standard stream that is closed at start fails when it is used, as in Blood. In Blood a file
-  opened later can take the free number, so `bsed 'w out' t >&-` prints into `out` and
-  `bsed -i 'w /dev/stdout' t >&-` into the edited file, both with status 0. The same happens with
-  `bsed -i 'w /dev/stderr' t 2>&-`. hsed reports a write error
-  and leaves the files alone.
-- With standard input closed, naming `/dev/stdin` gives "Permission denied" instead of "Bad file
-  descriptor". The status is the same.
-- A read error in the middle of an input says `read error on NAME` or just `read error`, depending on
-  whether a whole-buffer plan ran. The two programs do not use plans for exactly the same scripts.
+- The program calls itself `hsed`.
+- The simulated file system of Blood's tests is translated too, so the tests do not touch real files where Blood's do not.
+- Closed standard streams: see "Closed standard streams" in `heme-rt.md`.
 
 ## Test map
 
-All 47 of Blood's tests are ported, one Rust test each, with the same inputs and expectations.
+| Upstream | Rust | Tests |
+| --- | --- | --- |
+| `bsed_tests.blood` | `tests/bsed.rs` | 42 |
+| `posix_tests.blood` | `tests/posix.rs` | 5 |
 
-| Blood | Tests | Rust (`src/tests`) | Ported |
-|---|---|---|---|
-| `bsed_tests.blood` | 42 | `cli.rs` 3, `language.rs` 16, `fast.rs` 5, `files.rs` 4, `in_place.rs` 8, `seeded.rs` 6, tables in `tables.rs` | 42 |
-| `posix_tests.blood` | 5 | `posix.rs` | 5 |
-
-Parts of these tests that differ:
-
-- The program is called `hsed`, and its temporaries `.heme-tmp-`.
-- Files are real ones in a temporary directory instead of Blood's file system in memory.
-- Blood's power-cut test runs on its simulated disk. `disk.rs` replays the recorded steps of the edit up
-  to every point, with the last changes to names lost and unsynced text missing.
-- The seeded tests go through 16 fixed seeds with a generator of their own, so the inputs are not the ones
-  Blood's runner draws.
-- Left out: a file system that does not know a file's mode (`stat` always does here), and the error for an
-  invalid number of a `w` file, which is a plain index into a `Vec` and panics instead.
+47 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test
 
 ## Checks
 
-- `conformance/cases/hsed.toml`: 898 cases, taken from the tables in Blood's tests plus command
-  line, file, `w`/`r`/`R`, in-place, NUL and non-UTF-8 cases.
-- `crates/heme-sed/tests/cli.rs`: pipes, permissions, links, failures, and plan/VM agreement over
-  inputs larger than one block.
-- Random scripts and inputs were compared with `bsed` during development.
+- `conformance/cases/hsed.toml`: 898 of 898 cases agree with the recorded answers and with `bsed` run beside it (macOS ARM64).
+- `tests/cli.rs`: pipes, permissions, links, failures, and inputs larger than one block. 11 tests, from the first port.
+- Random scripts, options and inputs, and random regular expressions, against `bsed` with the release build: 13,000 runs, 0 differences in the output,
+  the status, or the files. 6 of them end in neither program and say nothing.
+
+How the translation was compared with Blood, on macOS ARM64. Every line gives what was compared and what was not.
+
+| Check | Compared | Not compared |
+| --- | --- | --- |
+| Intermediate code (LLVM IR of Blood, MIR of Rust): calls, constants, widths, checks for overflow and bounds | 337 functions, 0 differences | `main`, read by hand |
+| The same: arguments of calls | 900 calls, 0 differences | the value of 1,141 of 2,333 arguments is not known there |
+| Source against source: names and numbers in each argument of each call (`args.py`) | 2,062 of 2,588 calls, 0 differences | 526: 394 have at most one argument, 132 were read by hand or have arguments that cannot be exchanged |
+| Source against source: conditions (`conds.py`) | 338 functions, 0 differences | 0 |
+| SIMD operations, value by value with Blood | 14 kinds | x86-64 is only read, not run |
+
+In a copy with two arguments exchanged, `args.py` noticed 200 of 200. In 39 functions of both crates the
+number of single operations differs; each was read, and each has a reason in how Blood or Rust puts a library call in place.
 
 ## Performance
 
-CPU time and peak memory with `benchmarks/run.py`, ten runs on a loaded Apple M-series Mac, 600,000 lines.
+476 combinations of options, scripts and inputs against `bsed`, five runs each on a loaded Apple M-series Mac (load about 326), with the release profile of this
+repository. Every output was the same. Instructions do not depend on the load as much as time does; the times are not publishable.
 
-| Workload | `bsed` | `hsed` |
-|---|---|---|
-| `literal-global` | 13.5 ms, 4 MiB | 7.8 ms, 3 MiB |
-| `regex-captures` (pivot byte) | 15.8 ms, 4 MiB | 16.2 ms, 3 MiB |
-| `regex-captures-general` (Pike VM) | 919 ms, 5 MiB | 805 ms, 3 MiB |
-| `filter` | 32.1 ms, 3 MiB | 21.0 ms, 3 MiB |
-| `general-path` | 40.7 ms, 4 MiB | 27.0 ms, 3 MiB |
+| `hsed` / `bsed` | Geometric mean | Median | Largest |
+| --- | --- | --- | --- |
+| Instructions | 0.91 | 0.93 | 1.32 |
+| Peak memory | 0.90 | 0.89 | 1.35 |
 
-`regex-captures-general` and `filter` spend their time in the Pike VM of `heme-regex`, as Blood does.
-Candidate for later work: at commit `8a8676a`, on `regex-automata`, hsed took 188 ms and 7.4 ms of CPU for
-them (release build, same log and machine under load, least user plus system time of seven runs).
+37 combinations need more than 1.10 times the instructions, and 1 more than 1.20 times the memory (`long s longer`, 7.7 against 10.4 MiB). The reasons are only partly known:
+starting takes about a million instructions more, which stands out in the short ones, and some bounds are checked twice. The next versions of the translator work on both.
+
+| Combination | Instructions, `hsed` / `bsed` | Millions of instructions of `bsed` |
+| --- | --- | --- |
+| `tiny s alt` | 1.32 | 180 |
+| `tiny s bound` | 1.32 | 180 |
+| `tiny s chain icase` | 1.24 | 441 |
+| `short y` | 1.21 | 62 |
+| `wide y` | 1.20 | 51 |
+| `tiny y one` | 1.20 | 52 |
+| `wide y case` | 1.20 | 51 |
+| `short y case` | 1.19 | 61 |
+| `wide y one` | 1.19 | 51 |
+| `wide s newline` | 1.19 | 44 |
+| `tiny y` | 1.19 | 53 |
+| `long s newline` | 1.18 | 44 |
+| `short s newline` | 1.18 | 52 |
+| `long y one` | 1.18 | 51 |
+| `short y one` | 1.18 | 62 |
+| `long trim both` | 1.17 | 205 |
+| `tiny s newline` | 1.17 | 44 |
+| `long y` | 1.17 | 52 |
+| `long y case` | 1.17 | 52 |
+| `wide trim both` | 1.17 | 419 |
+| `tiny y case` | 1.16 | 53 |
+| `short d num` | 1.16 | 48 |
+| `binary` | 1.16 | 35 |
+| `long q` | 1.15 | 41 |
+| `short trim both` | 1.15 | 469 |
+| `tiny d num` | 1.15 | 42 |
+| `wide d num` | 1.14 | 41 |
+| `tiny N` | 1.14 | 67 |
+| `pad trim` | 1.14 | 505 |
+| `long p num` | 1.13 | 41 |
+| `long s anchor $` | 1.13 | 91 |
+| `long s ws$` | 1.12 | 72 |
+| `wide q` | 1.12 | 19 |
+| `long s anchor ^` | 1.12 | 93 |
+| `tiny trim both` | 1.11 | 845 |
+| `long d num` | 1.11 | 43 |
+| `long p range` | 1.11 | 51 |
+
+Input that is almost only non-ASCII text was not measured with this version. `hsd`, which shares the engine, needed up to 1.22 times the instructions of
+Blood there.
+
+The first port was faster than Blood on three of these workloads, because it had other algorithms there: `filter` 0.12,
+`general-path` 0.60, and `regex-captures-general` 0.19 times Blood's instructions. The translation gives that up on
+purpose. These are candidates for improvement after the translation; the first port is at the tag `before-conversion`.

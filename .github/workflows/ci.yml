@@ -67,7 +67,10 @@ jobs:
         env:
           RUSTFLAGS: -C target-cpu=x86-64-v3
           CARGO_TARGET_DIR: target/v3
-        run: cargo nextest run -p heme-simd -p heme-wc --locked --profile ci
+        run: cargo nextest run -p heme-simd -p heme-wc -p heme-regex -p heme-rt --locked --profile ci
+      # Code that must not compile: only doc tests can say so.
+      - run: cargo test --doc -p heme-rt --locked
+        if: matrix.part == 'rest'
   # The release build shares nothing with the tests.
   conformance:
     strategy:

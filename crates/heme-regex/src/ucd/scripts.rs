@@ -1,14 +1,4 @@
-//! Pinned Unicode 16.0.0 script (`Scripts.txt`) and `Script_Extensions` (`ScriptExtensions.txt`)
-//! tables for `regex`, plus the name and alias index every `\p{..}` lookup resolves through.
-//! The binary property tables themselves live in `ucd/unicode16_props.blood`.
-//!
-//! Every one of Unicode 16.0.0's 170 registered scripts is here, each as its UAX #44 long name,
-//! its ISO 15924 code, one `Script` table, and one `Script_Extensions` table (the script's own
-//! table plus every `ScriptExtensions.txt` row that lists it, reusing that table when it lists
-//! none). Reuses the exact 5-bit base-64 delta-varint encoding (`ucd_var_u`,
-//! `ucd_decode_ranges`) and `UCD_SPACE` constant from `pkg/regex/ucd/ucd.blood` with zero
-//! duplication of General Categories. Every table holds strictly sorted, maximally merged
-//! inclusive scalar ranges (`<= 0x10FFFF`, excluding surrogates `0xD800..=0xDFFF`).
+//! `pkg/regex/ucd/scripts.blood`.
 use crate::*;
 
 // ---------------------------------------------------------------------------
@@ -18,15 +8,13 @@ use crate::*;
 pub(crate) const UCD_SC_LATIN: &str = "b2P6Pp10F05M1U1aEh14Xq6f16q1535C1f2b2/7rB0D0GCn4160R0Hi1xw2VcvUf33c2211017LDqPk11813wYJ6Wa1P6Pfb251j118fWv1U65";
 
 /// UCD 16.0.0 script `Greek` (36 ranges, 518 scalars).
-pub(crate) const UCD_SC_GREEK: &str =
-    "qR3122310401012101J1+1EFgj64s1444u20aAL252f125271010101U2u11E1D251I2218h90+rc10WoLo2H0/cu1f2";
+pub(crate) const UCD_SC_GREEK: &str = "qR3122310401012101J1+1EFgj64s1444u20aAL252f125271010101U2u11E1D251I2218h90+rc10WoLo2H0/cu1f2";
 
 /// UCD 16.0.0 script `Cyrillic` (10 ranges, 508 scalars).
 pub(crate) const UCD_SC_CYRILLIC: &str = "aa1e42i5qW5Aa50m20hd4VacU/2oYL1aqy1Z1b10";
 
 /// UCD 16.0.0 script `Han` (22 ranges, 99030 scalars).
-pub(crate) const UCD_SC_HAN: &str =
-    "auBP1y2Cv6p1010P8E3eU/n6a2/pKaiMnB2j3iiT1C1oae1/wj1a1zb46Z62bu5Eqj7FnJcn2ZGcp1kW45/c4";
+pub(crate) const UCD_SC_HAN: &str = "auBP1y2Cv6p1010P8E3eU/n6a2/pKaiMnB2j3iiT1C1oae1/wj1a1zb46Z62bu5Eqj7FnJcn2ZGcp1kW45/c4";
 
 /// UCD 16.0.0 script `Hiragana` (6 ranges, 381 scalars).
 pub(crate) const UCD_SC_HIRAGANA: &str = "bcCv262bX/2+8I0T2nfG0";
@@ -65,8 +53,7 @@ pub(crate) const UCD_SC_TAMIL: &str = "cY2115321331101131323B4432132060EKf+e2r1D
 pub(crate) const UCD_SC_COMMON: &str = "0a2Q5Qo11E14N0V0bEg1542Ju30906010ZJ060E030a10Y40eG0b41zg10vC3c90pp12h21l6110ng10D073151220fOB2w21A3A1EHa1/1f112251Q1Gj124zKMAL/Sa8tJ2V1i3aGZ2sCK101OF743X2130W21t4Fa1f190q1/1Vq2p10y2h5ao6/1aiMb1g32f59u70a50lC0E1soK1q69Mc11I13t401VQ5QAA0n11a2616A4c824m138q2Ct1m1e7Qeno13YW3z76tDY4t3Y1v7Ag12Z13G817T4Y1v6JCJCw29Oh4u21g2112021231B10161a21327161R131410361tA2d92r1rd5d2m2Y1cMl14d3CE2E1E1e1An5y1P11Dl14871E5W4xU4G3C3w34+26B40FB4x1896h18T2B41+1tACD2C395x17E2A687s41f3habO0U/2";
 
 /// UCD 16.0.0 script `Inherited` (29 ranges, 657 scalars).
-pub(crate) const UCD_SC_INHERITED: &str =
-    "aOp3v81eEAQ0aN3Xk4UbG21C16406031g6/1mG1c6a1zz33l31flt1FGDpU0c70Wc40e+o1n12MaH2H726U3sWlOp7";
+pub(crate) const UCD_SC_INHERITED: &str = "aOp3v81eEAQ0aN3Xk4UbG21C16406031g6/1mG1c6a1zz33l31flt1FGDpU0c70Wc40e+o1n12MaH2H726U3sWlOp7";
 
 /// UCD 16.0.0 script `Adlam` (3 ranges, 88 scalars).
 pub(crate) const UCD_SC_ADLAM: &str = "aiW3l24941";
@@ -165,8 +152,7 @@ pub(crate) const UCD_SC_ELBASAN: &str = "aib2h1";
 pub(crate) const UCD_SC_ELYMAIC: &str = "a/d2M";
 
 /// UCD 16.0.0 script `Ethiopic` (36 ranges, 523 scalars).
-pub(crate) const UCD_SC_ETHIOPIC: &str =
-    "aq4i2132610132i1132a1132610132E1y1132c22V3Pgp6M9616161616161616cjV525259616rfp2613111E";
+pub(crate) const UCD_SC_ETHIOPIC: &str = "aq4i2132610132i1132a1132610132E1y1132c22V3Pgp6M9616161616161616cjV525259616rfp2613111E";
 
 /// UCD 16.0.0 script `Garay` (3 ranges, 69 scalars).
 pub(crate) const UCD_SC_GARAY: &str = "akd2f13S81";
@@ -541,8 +527,7 @@ pub(crate) const UCD_SCX_LATIN: &str = "b2P6Pp10C0205M1U1aE30A01210901064RE1110C
 pub(crate) const UCD_SCX_GREEK: &str = "x50iI1201010A0o1020k172310401012101J1+1EFgj64s1444u22+9L252f125271010101U2u11E1D251I2218+20i60+rc10WoLo2H0/cu1f2";
 
 /// UCD 16.0.0 script `Cyrillic` Script_Extensions (18 ranges, 521 scalars).
-pub(crate) const UCD_SCX_CYRILLIC: &str =
-    "YL0d221010102050o7p9qW5Aa50m20/30h/3Vd20Y/T/2oYL1aqy1Z1b10";
+pub(crate) const UCD_SCX_CYRILLIC: &str = "YL0d221010102050o7p9qW5Aa50m20/30h/3Vd20Y/T/2oYL1aqy1Z1b10";
 
 /// UCD 16.0.0 script `Han` Script_Extensions (42 ranges, 99338 scalars).
 pub(crate) const UCD_SCX_HAN: &str = "x50ioBP1y2Cv6QF121C1C1C2068X50u4Fa1f190q1h1y1q1FBt10y2OA4a3U1/n6a2/pKay17ypKnB2j3lR1W84YdS1C1oXOH+w71on3/wj1a1zb46Z62bu5Eqj7FnJcn2ZGcp1kW45/c4";
@@ -551,12 +536,10 @@ pub(crate) const UCD_SCX_HAN: &str = "x50ioBP1y2Cv6QF121C1C1C2068X50u4Fa1f190q1h
 pub(crate) const UCD_SCX_HIRAGANA: &str = "baC2491CG510413v227W21ikt11W84A0n11bdm1+8I0T2nfG0";
 
 /// UCD 16.0.0 script `Katakana` Script_Extensions (22 ranges, 375 scalars).
-pub(crate) const UCD_SCX_KATAKANA: &str =
-    "fO0T0ZgB2491CG51041X233/2q7Fq6o11x2nxs11W8+1qcm13161110/82s10E3";
+pub(crate) const UCD_SCX_KATAKANA: &str = "fO0T0ZgB2491CG51041X233/2q7Fq6o11x2nxs11W8+1qcm13161110/82s10E3";
 
 /// UCD 16.0.0 script `Hangul` Script_Extensions (21 ranges, 11775 scalars).
-pub(crate) const UCD_SCX_HANGUL: &str =
-    "ai4/7bq72491CE260d60v1Z2r3Ub2UbxTSdKdZACM4q1js91W84W1U35252522";
+pub(crate) const UCD_SCX_HANGUL: &str = "ai4/7bq72491CE260d60v1Z2r3Ub2UbxTSdKdZACM4q1js91W84W1U35252522";
 
 /// UCD 16.0.0 script `Arabic` Script_Extensions (55 ranges, 1421 scalars).
 pub(crate) const UCD_SCX_ARABIC: &str = "aq141w61b1q2p1q7U115k21SpW50rp30oit1s3GYD2v170a1Fq341g4dVReX2Ud22x13ayx131Q1110201913101060401010121110201010101011102316131310191G52141Gu11";
@@ -577,19 +560,16 @@ pub(crate) const UCD_SCX_ARMENIAN: &str = "iO0iHf12r122dmZ14";
 pub(crate) const UCD_SCX_GEORGIAN: &str = "x50rg10wy2f110502p1qY2k122WS0ff3f11050d80";
 
 /// UCD 16.0.0 script `Bengali` Script_Extensions (27 ranges, 114 scalars).
-pub(crate) const UCD_SCX_BENGALI: &str =
-    "YL0uu11H1Q317212L1610332821238041142Orw401021108080204022z/c10";
+pub(crate) const UCD_SCX_BENGALI: &str = "YL0uu11H1Q317212L1610332821238041142Orw401021108080204022z/c10";
 
 /// UCD 16.0.0 script `Tamil` Script_Extensions (25 ranges, 133 scalars).
-pub(crate) const UCD_SCX_TAMIL: &str =
-    "rk21H1YG115321331101131323B4432132060EK/g40yad10nqQ010x11de3r1D0";
+pub(crate) const UCD_SCX_TAMIL: &str = "rk21H1YG115321331101131323B4432132060EK/g40yad10nqQ010x11de3r1D0";
 
 /// UCD 16.0.0 script `Common` Script_Extensions (159 ranges, 8585 scalars).
 pub(crate) const UCD_SCX_COMMON: &str = "0a2Q5Qo11B1114N0V0bE2191030181015542J+306010ZJ0x60eG0Yk10vC3hb4B2a11U1911161A3A1EHa1/1f112251Q1Gj124zKMAL/Sa8tJ2V1i3aGM1N2913101PcD030D0D0L0rGNV0r1EC3b595/2V0ao6/1iiMPg32qU0E1evK9MK2B1I13t401VQ5Q5/3616A4sCCt1m1dqs1z76tDY4t3Y1v7Ag12Z13G817T4Y1v6JCJCw2R6h4u21g2112021231B10161a21327161R131410361tA2d92r1rd5d2m2Y1cMl14d3CE2E1E1e1An5y1P11Dl148N5W4xU4G3C3w34+26B40FB4x1896h18T2B41+1tACD2C395x17E2A687s41f3habO0U/2";
 
 /// UCD 16.0.0 script `Inherited` Script_Extensions (28 ranges, 558 scalars).
-pub(crate) const UCD_SCX_INHERITED: &str =
-    "pO0201B1136202F111H1413qp11Xk4UtNv11014mG1c6Vqix1FGDpU0cit1n12MaH2H726U3sWlOp7";
+pub(crate) const UCD_SCX_INHERITED: &str = "pO0201B1136202F111H1413qp11Xk4UtNv11014mG1c6Vqix1FGDpU0cit1n12MaH2H726U3sWlOp7";
 
 /// UCD 16.0.0 script `Adlam` Script_Extensions (7 ranges, 92 scalars).
 pub(crate) const UCD_SCX_ADLAM: &str = "/q10a10oq60rp30+vo3l24941";
@@ -637,8 +617,7 @@ pub(crate) const UCD_SCX_DUPLOYAN: &str = "x50pI110O1xyA0dod3k35C387927";
 pub(crate) const UCD_SCX_ELBASAN: &str = "x50nI0Wpa2h1";
 
 /// UCD 16.0.0 script `Ethiopic` Script_Extensions (37 ranges, 524 scalars).
-pub(crate) const UCD_SCX_ETHIOPIC: &str =
-    "oO0rx3i2132610132i1132a1132610132E1y1132c22V3Pgp6M9616161616161616cjV525259616rfp2613111E";
+pub(crate) const UCD_SCX_ETHIOPIC: &str = "oO0rx3i2132610132i1132a1132610132E1y1132c22V3Pgp6M9616161616161616cjV525259616rfp2613111E";
 
 /// UCD 16.0.0 script `Garay` Script_Extensions (6 ranges, 72 scalars).
 pub(crate) const UCD_SCX_GARAY: &str = "mq10E030azb2f13S81";
@@ -650,8 +629,7 @@ pub(crate) const UCD_SCX_GLAGOLITIC: &str = "x50lI010+B020b80rX20+W30fZ2/2dF0lbU
 pub(crate) const UCD_SCX_GOTHIC: &str = "x50mI120i10+//1Q";
 
 /// UCD 16.0.0 script `Grantha` Script_Extensions (25 ranges, 116 scalars).
-pub(crate) const UCD_SCX_GRANTHA: &str =
-    "rk21H1aKDYg4011U231wV0pqY1317212L1611141921222060562634Xc3110";
+pub(crate) const UCD_SCX_GRANTHA: &str = "rk21H1aKDYg4011U231wV0pqY1317212L1611141921222060562634Xc3110";
 
 /// UCD 16.0.0 script `Gujarati` Script_Extensions (17 ranges, 105 scalars).
 pub(crate) const UCD_SCX_GUJARATI: &str = "rk21H1X8218121L16111429121220F32B76qjh19";
@@ -844,1558 +822,28 @@ pub(crate) const UCD_SCX_YI: &str = "baC15927/60eyRme13w1WuM4";
 
 /// One registered Unicode 16.0.0 script: UAX #44 long name, ISO 15924 code, the `Script`
 /// table, and the `Script_Extensions` table (the same `const str` when it lists none).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct ScriptRow {
-    pub(crate) long: &'static str,
-    pub(crate) code: &'static str,
-    pub(crate) table: &'static str,
-    pub(crate) scx: &'static str,
+pub(crate) long: &'static str,
+pub(crate) code: &'static str,
+pub(crate) table: &'static str,
+pub(crate) scx: &'static str,
 }
 
 /// Every Unicode 16.0.0 script in `SCRIPT_NAMES` order, plus the two deprecated UCD aliases
 /// `rg` still accepts (`Qaac` for Coptic, `Qaai` for Inherited).
-pub(crate) static UCD_SCRIPTS: [ScriptRow; 172] = [
-    ScriptRow {
-        long: "Latin",
-        code: "Latn",
-        table: UCD_SC_LATIN,
-        scx: UCD_SCX_LATIN,
-    },
-    ScriptRow {
-        long: "Greek",
-        code: "Grek",
-        table: UCD_SC_GREEK,
-        scx: UCD_SCX_GREEK,
-    },
-    ScriptRow {
-        long: "Cyrillic",
-        code: "Cyrl",
-        table: UCD_SC_CYRILLIC,
-        scx: UCD_SCX_CYRILLIC,
-    },
-    ScriptRow {
-        long: "Han",
-        code: "Hani",
-        table: UCD_SC_HAN,
-        scx: UCD_SCX_HAN,
-    },
-    ScriptRow {
-        long: "Hiragana",
-        code: "Hira",
-        table: UCD_SC_HIRAGANA,
-        scx: UCD_SCX_HIRAGANA,
-    },
-    ScriptRow {
-        long: "Katakana",
-        code: "Kana",
-        table: UCD_SC_KATAKANA,
-        scx: UCD_SCX_KATAKANA,
-    },
-    ScriptRow {
-        long: "Hangul",
-        code: "Hang",
-        table: UCD_SC_HANGUL,
-        scx: UCD_SCX_HANGUL,
-    },
-    ScriptRow {
-        long: "Arabic",
-        code: "Arab",
-        table: UCD_SC_ARABIC,
-        scx: UCD_SCX_ARABIC,
-    },
-    ScriptRow {
-        long: "Hebrew",
-        code: "Hebr",
-        table: UCD_SC_HEBREW,
-        scx: UCD_SCX_HEBREW,
-    },
-    ScriptRow {
-        long: "Devanagari",
-        code: "Deva",
-        table: UCD_SC_DEVANAGARI,
-        scx: UCD_SCX_DEVANAGARI,
-    },
-    ScriptRow {
-        long: "Thai",
-        code: "Thai",
-        table: UCD_SC_THAI,
-        scx: UCD_SCX_THAI,
-    },
-    ScriptRow {
-        long: "Armenian",
-        code: "Armn",
-        table: UCD_SC_ARMENIAN,
-        scx: UCD_SCX_ARMENIAN,
-    },
-    ScriptRow {
-        long: "Georgian",
-        code: "Geor",
-        table: UCD_SC_GEORGIAN,
-        scx: UCD_SCX_GEORGIAN,
-    },
-    ScriptRow {
-        long: "Bengali",
-        code: "Beng",
-        table: UCD_SC_BENGALI,
-        scx: UCD_SCX_BENGALI,
-    },
-    ScriptRow {
-        long: "Tamil",
-        code: "Taml",
-        table: UCD_SC_TAMIL,
-        scx: UCD_SCX_TAMIL,
-    },
-    ScriptRow {
-        long: "Common",
-        code: "Zyyy",
-        table: UCD_SC_COMMON,
-        scx: UCD_SCX_COMMON,
-    },
-    ScriptRow {
-        long: "Inherited",
-        code: "Zinh",
-        table: UCD_SC_INHERITED,
-        scx: UCD_SCX_INHERITED,
-    },
-    ScriptRow {
-        long: "Adlam",
-        code: "Adlm",
-        table: UCD_SC_ADLAM,
-        scx: UCD_SCX_ADLAM,
-    },
-    ScriptRow {
-        long: "Ahom",
-        code: "Ahom",
-        table: UCD_SC_AHOM,
-        scx: UCD_SC_AHOM,
-    },
-    ScriptRow {
-        long: "Anatolian_Hieroglyphs",
-        code: "Hluw",
-        table: UCD_SC_ANATOLIAN_HIEROGLYPHS,
-        scx: UCD_SC_ANATOLIAN_HIEROGLYPHS,
-    },
-    ScriptRow {
-        long: "Avestan",
-        code: "Avst",
-        table: UCD_SC_AVESTAN,
-        scx: UCD_SCX_AVESTAN,
-    },
-    ScriptRow {
-        long: "Balinese",
-        code: "Bali",
-        table: UCD_SC_BALINESE,
-        scx: UCD_SC_BALINESE,
-    },
-    ScriptRow {
-        long: "Bamum",
-        code: "Bamu",
-        table: UCD_SC_BAMUM,
-        scx: UCD_SC_BAMUM,
-    },
-    ScriptRow {
-        long: "Bassa_Vah",
-        code: "Bass",
-        table: UCD_SC_BASSA_VAH,
-        scx: UCD_SC_BASSA_VAH,
-    },
-    ScriptRow {
-        long: "Batak",
-        code: "Batk",
-        table: UCD_SC_BATAK,
-        scx: UCD_SC_BATAK,
-    },
-    ScriptRow {
-        long: "Bhaiksuki",
-        code: "Bhks",
-        table: UCD_SC_BHAIKSUKI,
-        scx: UCD_SC_BHAIKSUKI,
-    },
-    ScriptRow {
-        long: "Bopomofo",
-        code: "Bopo",
-        table: UCD_SC_BOPOMOFO,
-        scx: UCD_SCX_BOPOMOFO,
-    },
-    ScriptRow {
-        long: "Brahmi",
-        code: "Brah",
-        table: UCD_SC_BRAHMI,
-        scx: UCD_SC_BRAHMI,
-    },
-    ScriptRow {
-        long: "Braille",
-        code: "Brai",
-        table: UCD_SC_BRAILLE,
-        scx: UCD_SC_BRAILLE,
-    },
-    ScriptRow {
-        long: "Buginese",
-        code: "Bugi",
-        table: UCD_SC_BUGINESE,
-        scx: UCD_SCX_BUGINESE,
-    },
-    ScriptRow {
-        long: "Buhid",
-        code: "Buhd",
-        table: UCD_SC_BUHID,
-        scx: UCD_SCX_BUHID,
-    },
-    ScriptRow {
-        long: "Canadian_Aboriginal",
-        code: "Cans",
-        table: UCD_SC_CANADIAN_ABORIGINAL,
-        scx: UCD_SC_CANADIAN_ABORIGINAL,
-    },
-    ScriptRow {
-        long: "Carian",
-        code: "Cari",
-        table: UCD_SC_CARIAN,
-        scx: UCD_SCX_CARIAN,
-    },
-    ScriptRow {
-        long: "Caucasian_Albanian",
-        code: "Aghb",
-        table: UCD_SC_CAUCASIAN_ALBANIAN,
-        scx: UCD_SCX_CAUCASIAN_ALBANIAN,
-    },
-    ScriptRow {
-        long: "Chakma",
-        code: "Cakm",
-        table: UCD_SC_CHAKMA,
-        scx: UCD_SCX_CHAKMA,
-    },
-    ScriptRow {
-        long: "Cham",
-        code: "Cham",
-        table: UCD_SC_CHAM,
-        scx: UCD_SC_CHAM,
-    },
-    ScriptRow {
-        long: "Cherokee",
-        code: "Cher",
-        table: UCD_SC_CHEROKEE,
-        scx: UCD_SCX_CHEROKEE,
-    },
-    ScriptRow {
-        long: "Chorasmian",
-        code: "Chrs",
-        table: UCD_SC_CHORASMIAN,
-        scx: UCD_SC_CHORASMIAN,
-    },
-    ScriptRow {
-        long: "Coptic",
-        code: "Copt",
-        table: UCD_SC_COPTIC,
-        scx: UCD_SCX_COPTIC,
-    },
-    ScriptRow {
-        long: "Cuneiform",
-        code: "Xsux",
-        table: UCD_SC_CUNEIFORM,
-        scx: UCD_SC_CUNEIFORM,
-    },
-    ScriptRow {
-        long: "Cypriot",
-        code: "Cprt",
-        table: UCD_SC_CYPRIOT,
-        scx: UCD_SCX_CYPRIOT,
-    },
-    ScriptRow {
-        long: "Cypro_Minoan",
-        code: "Cpmn",
-        table: UCD_SC_CYPRO_MINOAN,
-        scx: UCD_SCX_CYPRO_MINOAN,
-    },
-    ScriptRow {
-        long: "Deseret",
-        code: "Dsrt",
-        table: UCD_SC_DESERET,
-        scx: UCD_SC_DESERET,
-    },
-    ScriptRow {
-        long: "Dives_Akuru",
-        code: "Diak",
-        table: UCD_SC_DIVES_AKURU,
-        scx: UCD_SC_DIVES_AKURU,
-    },
-    ScriptRow {
-        long: "Dogra",
-        code: "Dogr",
-        table: UCD_SC_DOGRA,
-        scx: UCD_SCX_DOGRA,
-    },
-    ScriptRow {
-        long: "Duployan",
-        code: "Dupl",
-        table: UCD_SC_DUPLOYAN,
-        scx: UCD_SCX_DUPLOYAN,
-    },
-    ScriptRow {
-        long: "Egyptian_Hieroglyphs",
-        code: "Egyp",
-        table: UCD_SC_EGYPTIAN_HIEROGLYPHS,
-        scx: UCD_SC_EGYPTIAN_HIEROGLYPHS,
-    },
-    ScriptRow {
-        long: "Elbasan",
-        code: "Elba",
-        table: UCD_SC_ELBASAN,
-        scx: UCD_SCX_ELBASAN,
-    },
-    ScriptRow {
-        long: "Elymaic",
-        code: "Elym",
-        table: UCD_SC_ELYMAIC,
-        scx: UCD_SC_ELYMAIC,
-    },
-    ScriptRow {
-        long: "Ethiopic",
-        code: "Ethi",
-        table: UCD_SC_ETHIOPIC,
-        scx: UCD_SCX_ETHIOPIC,
-    },
-    ScriptRow {
-        long: "Garay",
-        code: "Gara",
-        table: UCD_SC_GARAY,
-        scx: UCD_SCX_GARAY,
-    },
-    ScriptRow {
-        long: "Glagolitic",
-        code: "Glag",
-        table: UCD_SC_GLAGOLITIC,
-        scx: UCD_SCX_GLAGOLITIC,
-    },
-    ScriptRow {
-        long: "Gothic",
-        code: "Goth",
-        table: UCD_SC_GOTHIC,
-        scx: UCD_SCX_GOTHIC,
-    },
-    ScriptRow {
-        long: "Grantha",
-        code: "Gran",
-        table: UCD_SC_GRANTHA,
-        scx: UCD_SCX_GRANTHA,
-    },
-    ScriptRow {
-        long: "Gujarati",
-        code: "Gujr",
-        table: UCD_SC_GUJARATI,
-        scx: UCD_SCX_GUJARATI,
-    },
-    ScriptRow {
-        long: "Gunjala_Gondi",
-        code: "Gong",
-        table: UCD_SC_GUNJALA_GONDI,
-        scx: UCD_SCX_GUNJALA_GONDI,
-    },
-    ScriptRow {
-        long: "Gurmukhi",
-        code: "Guru",
-        table: UCD_SC_GURMUKHI,
-        scx: UCD_SCX_GURMUKHI,
-    },
-    ScriptRow {
-        long: "Gurung_Khema",
-        code: "Gukh",
-        table: UCD_SC_GURUNG_KHEMA,
-        scx: UCD_SCX_GURUNG_KHEMA,
-    },
-    ScriptRow {
-        long: "Hanifi_Rohingya",
-        code: "Rohg",
-        table: UCD_SC_HANIFI_ROHINGYA,
-        scx: UCD_SCX_HANIFI_ROHINGYA,
-    },
-    ScriptRow {
-        long: "Hanunoo",
-        code: "Hano",
-        table: UCD_SC_HANUNOO,
-        scx: UCD_SCX_HANUNOO,
-    },
-    ScriptRow {
-        long: "Hatran",
-        code: "Hatr",
-        table: UCD_SC_HATRAN,
-        scx: UCD_SC_HATRAN,
-    },
-    ScriptRow {
-        long: "Imperial_Aramaic",
-        code: "Armi",
-        table: UCD_SC_IMPERIAL_ARAMAIC,
-        scx: UCD_SC_IMPERIAL_ARAMAIC,
-    },
-    ScriptRow {
-        long: "Inscriptional_Pahlavi",
-        code: "Phli",
-        table: UCD_SC_INSCRIPTIONAL_PAHLAVI,
-        scx: UCD_SC_INSCRIPTIONAL_PAHLAVI,
-    },
-    ScriptRow {
-        long: "Inscriptional_Parthian",
-        code: "Prti",
-        table: UCD_SC_INSCRIPTIONAL_PARTHIAN,
-        scx: UCD_SC_INSCRIPTIONAL_PARTHIAN,
-    },
-    ScriptRow {
-        long: "Javanese",
-        code: "Java",
-        table: UCD_SC_JAVANESE,
-        scx: UCD_SCX_JAVANESE,
-    },
-    ScriptRow {
-        long: "Kaithi",
-        code: "Kthi",
-        table: UCD_SC_KAITHI,
-        scx: UCD_SCX_KAITHI,
-    },
-    ScriptRow {
-        long: "Kannada",
-        code: "Knda",
-        table: UCD_SC_KANNADA,
-        scx: UCD_SCX_KANNADA,
-    },
-    ScriptRow {
-        long: "Kawi",
-        code: "Kawi",
-        table: UCD_SC_KAWI,
-        scx: UCD_SC_KAWI,
-    },
-    ScriptRow {
-        long: "Kayah_Li",
-        code: "Kali",
-        table: UCD_SC_KAYAH_LI,
-        scx: UCD_SCX_KAYAH_LI,
-    },
-    ScriptRow {
-        long: "Kharoshthi",
-        code: "Khar",
-        table: UCD_SC_KHAROSHTHI,
-        scx: UCD_SC_KHAROSHTHI,
-    },
-    ScriptRow {
-        long: "Khitan_Small_Script",
-        code: "Kits",
-        table: UCD_SC_KHITAN_SMALL_SCRIPT,
-        scx: UCD_SC_KHITAN_SMALL_SCRIPT,
-    },
-    ScriptRow {
-        long: "Khmer",
-        code: "Khmr",
-        table: UCD_SC_KHMER,
-        scx: UCD_SC_KHMER,
-    },
-    ScriptRow {
-        long: "Khojki",
-        code: "Khoj",
-        table: UCD_SC_KHOJKI,
-        scx: UCD_SCX_KHOJKI,
-    },
-    ScriptRow {
-        long: "Khudawadi",
-        code: "Sind",
-        table: UCD_SC_KHUDAWADI,
-        scx: UCD_SCX_KHUDAWADI,
-    },
-    ScriptRow {
-        long: "Kirat_Rai",
-        code: "Krai",
-        table: UCD_SC_KIRAT_RAI,
-        scx: UCD_SC_KIRAT_RAI,
-    },
-    ScriptRow {
-        long: "Lao",
-        code: "Laoo",
-        table: UCD_SC_LAO,
-        scx: UCD_SC_LAO,
-    },
-    ScriptRow {
-        long: "Lepcha",
-        code: "Lepc",
-        table: UCD_SC_LEPCHA,
-        scx: UCD_SC_LEPCHA,
-    },
-    ScriptRow {
-        long: "Limbu",
-        code: "Limb",
-        table: UCD_SC_LIMBU,
-        scx: UCD_SCX_LIMBU,
-    },
-    ScriptRow {
-        long: "Linear_A",
-        code: "Lina",
-        table: UCD_SC_LINEAR_A,
-        scx: UCD_SCX_LINEAR_A,
-    },
-    ScriptRow {
-        long: "Linear_B",
-        code: "Linb",
-        table: UCD_SC_LINEAR_B,
-        scx: UCD_SCX_LINEAR_B,
-    },
-    ScriptRow {
-        long: "Lisu",
-        code: "Lisu",
-        table: UCD_SC_LISU,
-        scx: UCD_SCX_LISU,
-    },
-    ScriptRow {
-        long: "Lycian",
-        code: "Lyci",
-        table: UCD_SC_LYCIAN,
-        scx: UCD_SCX_LYCIAN,
-    },
-    ScriptRow {
-        long: "Lydian",
-        code: "Lydi",
-        table: UCD_SC_LYDIAN,
-        scx: UCD_SCX_LYDIAN,
-    },
-    ScriptRow {
-        long: "Mahajani",
-        code: "Mahj",
-        table: UCD_SC_MAHAJANI,
-        scx: UCD_SCX_MAHAJANI,
-    },
-    ScriptRow {
-        long: "Makasar",
-        code: "Maka",
-        table: UCD_SC_MAKASAR,
-        scx: UCD_SC_MAKASAR,
-    },
-    ScriptRow {
-        long: "Malayalam",
-        code: "Mlym",
-        table: UCD_SC_MALAYALAM,
-        scx: UCD_SCX_MALAYALAM,
-    },
-    ScriptRow {
-        long: "Mandaic",
-        code: "Mand",
-        table: UCD_SC_MANDAIC,
-        scx: UCD_SCX_MANDAIC,
-    },
-    ScriptRow {
-        long: "Manichaean",
-        code: "Mani",
-        table: UCD_SC_MANICHAEAN,
-        scx: UCD_SCX_MANICHAEAN,
-    },
-    ScriptRow {
-        long: "Marchen",
-        code: "Marc",
-        table: UCD_SC_MARCHEN,
-        scx: UCD_SC_MARCHEN,
-    },
-    ScriptRow {
-        long: "Masaram_Gondi",
-        code: "Gonm",
-        table: UCD_SC_MASARAM_GONDI,
-        scx: UCD_SCX_MASARAM_GONDI,
-    },
-    ScriptRow {
-        long: "Medefaidrin",
-        code: "Medf",
-        table: UCD_SC_MEDEFAIDRIN,
-        scx: UCD_SC_MEDEFAIDRIN,
-    },
-    ScriptRow {
-        long: "Meetei_Mayek",
-        code: "Mtei",
-        table: UCD_SC_MEETEI_MAYEK,
-        scx: UCD_SC_MEETEI_MAYEK,
-    },
-    ScriptRow {
-        long: "Mende_Kikakui",
-        code: "Mend",
-        table: UCD_SC_MENDE_KIKAKUI,
-        scx: UCD_SC_MENDE_KIKAKUI,
-    },
-    ScriptRow {
-        long: "Meroitic_Cursive",
-        code: "Merc",
-        table: UCD_SC_MEROITIC_CURSIVE,
-        scx: UCD_SC_MEROITIC_CURSIVE,
-    },
-    ScriptRow {
-        long: "Meroitic_Hieroglyphs",
-        code: "Mero",
-        table: UCD_SC_MEROITIC_HIEROGLYPHS,
-        scx: UCD_SCX_MEROITIC_HIEROGLYPHS,
-    },
-    ScriptRow {
-        long: "Miao",
-        code: "Plrd",
-        table: UCD_SC_MIAO,
-        scx: UCD_SC_MIAO,
-    },
-    ScriptRow {
-        long: "Modi",
-        code: "Modi",
-        table: UCD_SC_MODI,
-        scx: UCD_SCX_MODI,
-    },
-    ScriptRow {
-        long: "Mongolian",
-        code: "Mong",
-        table: UCD_SC_MONGOLIAN,
-        scx: UCD_SCX_MONGOLIAN,
-    },
-    ScriptRow {
-        long: "Mro",
-        code: "Mroo",
-        table: UCD_SC_MRO,
-        scx: UCD_SC_MRO,
-    },
-    ScriptRow {
-        long: "Multani",
-        code: "Mult",
-        table: UCD_SC_MULTANI,
-        scx: UCD_SCX_MULTANI,
-    },
-    ScriptRow {
-        long: "Myanmar",
-        code: "Mymr",
-        table: UCD_SC_MYANMAR,
-        scx: UCD_SCX_MYANMAR,
-    },
-    ScriptRow {
-        long: "Nabataean",
-        code: "Nbat",
-        table: UCD_SC_NABATAEAN,
-        scx: UCD_SC_NABATAEAN,
-    },
-    ScriptRow {
-        long: "Nag_Mundari",
-        code: "Nagm",
-        table: UCD_SC_NAG_MUNDARI,
-        scx: UCD_SC_NAG_MUNDARI,
-    },
-    ScriptRow {
-        long: "Nandinagari",
-        code: "Nand",
-        table: UCD_SC_NANDINAGARI,
-        scx: UCD_SCX_NANDINAGARI,
-    },
-    ScriptRow {
-        long: "New_Tai_Lue",
-        code: "Talu",
-        table: UCD_SC_NEW_TAI_LUE,
-        scx: UCD_SC_NEW_TAI_LUE,
-    },
-    ScriptRow {
-        long: "Newa",
-        code: "Newa",
-        table: UCD_SC_NEWA,
-        scx: UCD_SC_NEWA,
-    },
-    ScriptRow {
-        long: "Nko",
-        code: "Nkoo",
-        table: UCD_SC_NKO,
-        scx: UCD_SCX_NKO,
-    },
-    ScriptRow {
-        long: "Nushu",
-        code: "Nshu",
-        table: UCD_SC_NUSHU,
-        scx: UCD_SC_NUSHU,
-    },
-    ScriptRow {
-        long: "Nyiakeng_Puachue_Hmong",
-        code: "Hmnp",
-        table: UCD_SC_NYIAKENG_PUACHUE_HMONG,
-        scx: UCD_SC_NYIAKENG_PUACHUE_HMONG,
-    },
-    ScriptRow {
-        long: "Ogham",
-        code: "Ogam",
-        table: UCD_SC_OGHAM,
-        scx: UCD_SC_OGHAM,
-    },
-    ScriptRow {
-        long: "Ol_Chiki",
-        code: "Olck",
-        table: UCD_SC_OL_CHIKI,
-        scx: UCD_SC_OL_CHIKI,
-    },
-    ScriptRow {
-        long: "Ol_Onal",
-        code: "Onao",
-        table: UCD_SC_OL_ONAL,
-        scx: UCD_SCX_OL_ONAL,
-    },
-    ScriptRow {
-        long: "Old_Hungarian",
-        code: "Hung",
-        table: UCD_SC_OLD_HUNGARIAN,
-        scx: UCD_SCX_OLD_HUNGARIAN,
-    },
-    ScriptRow {
-        long: "Old_Italic",
-        code: "Ital",
-        table: UCD_SC_OLD_ITALIC,
-        scx: UCD_SC_OLD_ITALIC,
-    },
-    ScriptRow {
-        long: "Old_North_Arabian",
-        code: "Narb",
-        table: UCD_SC_OLD_NORTH_ARABIAN,
-        scx: UCD_SC_OLD_NORTH_ARABIAN,
-    },
-    ScriptRow {
-        long: "Old_Permic",
-        code: "Perm",
-        table: UCD_SC_OLD_PERMIC,
-        scx: UCD_SCX_OLD_PERMIC,
-    },
-    ScriptRow {
-        long: "Old_Persian",
-        code: "Xpeo",
-        table: UCD_SC_OLD_PERSIAN,
-        scx: UCD_SC_OLD_PERSIAN,
-    },
-    ScriptRow {
-        long: "Old_Sogdian",
-        code: "Sogo",
-        table: UCD_SC_OLD_SOGDIAN,
-        scx: UCD_SC_OLD_SOGDIAN,
-    },
-    ScriptRow {
-        long: "Old_South_Arabian",
-        code: "Sarb",
-        table: UCD_SC_OLD_SOUTH_ARABIAN,
-        scx: UCD_SC_OLD_SOUTH_ARABIAN,
-    },
-    ScriptRow {
-        long: "Old_Turkic",
-        code: "Orkh",
-        table: UCD_SC_OLD_TURKIC,
-        scx: UCD_SCX_OLD_TURKIC,
-    },
-    ScriptRow {
-        long: "Old_Uyghur",
-        code: "Ougr",
-        table: UCD_SC_OLD_UYGHUR,
-        scx: UCD_SCX_OLD_UYGHUR,
-    },
-    ScriptRow {
-        long: "Oriya",
-        code: "Orya",
-        table: UCD_SC_ORIYA,
-        scx: UCD_SCX_ORIYA,
-    },
-    ScriptRow {
-        long: "Osage",
-        code: "Osge",
-        table: UCD_SC_OSAGE,
-        scx: UCD_SCX_OSAGE,
-    },
-    ScriptRow {
-        long: "Osmanya",
-        code: "Osma",
-        table: UCD_SC_OSMANYA,
-        scx: UCD_SC_OSMANYA,
-    },
-    ScriptRow {
-        long: "Pahawh_Hmong",
-        code: "Hmng",
-        table: UCD_SC_PAHAWH_HMONG,
-        scx: UCD_SC_PAHAWH_HMONG,
-    },
-    ScriptRow {
-        long: "Palmyrene",
-        code: "Palm",
-        table: UCD_SC_PALMYRENE,
-        scx: UCD_SC_PALMYRENE,
-    },
-    ScriptRow {
-        long: "Pau_Cin_Hau",
-        code: "Pauc",
-        table: UCD_SC_PAU_CIN_HAU,
-        scx: UCD_SC_PAU_CIN_HAU,
-    },
-    ScriptRow {
-        long: "Phags_Pa",
-        code: "Phag",
-        table: UCD_SC_PHAGS_PA,
-        scx: UCD_SCX_PHAGS_PA,
-    },
-    ScriptRow {
-        long: "Phoenician",
-        code: "Phnx",
-        table: UCD_SC_PHOENICIAN,
-        scx: UCD_SC_PHOENICIAN,
-    },
-    ScriptRow {
-        long: "Psalter_Pahlavi",
-        code: "Phlp",
-        table: UCD_SC_PSALTER_PAHLAVI,
-        scx: UCD_SCX_PSALTER_PAHLAVI,
-    },
-    ScriptRow {
-        long: "Rejang",
-        code: "Rjng",
-        table: UCD_SC_REJANG,
-        scx: UCD_SC_REJANG,
-    },
-    ScriptRow {
-        long: "Runic",
-        code: "Runr",
-        table: UCD_SC_RUNIC,
-        scx: UCD_SCX_RUNIC,
-    },
-    ScriptRow {
-        long: "Samaritan",
-        code: "Samr",
-        table: UCD_SC_SAMARITAN,
-        scx: UCD_SCX_SAMARITAN,
-    },
-    ScriptRow {
-        long: "Saurashtra",
-        code: "Saur",
-        table: UCD_SC_SAURASHTRA,
-        scx: UCD_SC_SAURASHTRA,
-    },
-    ScriptRow {
-        long: "Sharada",
-        code: "Shrd",
-        table: UCD_SC_SHARADA,
-        scx: UCD_SCX_SHARADA,
-    },
-    ScriptRow {
-        long: "Shavian",
-        code: "Shaw",
-        table: UCD_SC_SHAVIAN,
-        scx: UCD_SCX_SHAVIAN,
-    },
-    ScriptRow {
-        long: "Siddham",
-        code: "Sidd",
-        table: UCD_SC_SIDDHAM,
-        scx: UCD_SC_SIDDHAM,
-    },
-    ScriptRow {
-        long: "SignWriting",
-        code: "Sgnw",
-        table: UCD_SC_SIGNWRITING,
-        scx: UCD_SC_SIGNWRITING,
-    },
-    ScriptRow {
-        long: "Sinhala",
-        code: "Sinh",
-        table: UCD_SC_SINHALA,
-        scx: UCD_SCX_SINHALA,
-    },
-    ScriptRow {
-        long: "Sogdian",
-        code: "Sogd",
-        table: UCD_SC_SOGDIAN,
-        scx: UCD_SCX_SOGDIAN,
-    },
-    ScriptRow {
-        long: "Sora_Sompeng",
-        code: "Sora",
-        table: UCD_SC_SORA_SOMPENG,
-        scx: UCD_SC_SORA_SOMPENG,
-    },
-    ScriptRow {
-        long: "Soyombo",
-        code: "Soyo",
-        table: UCD_SC_SOYOMBO,
-        scx: UCD_SC_SOYOMBO,
-    },
-    ScriptRow {
-        long: "Sundanese",
-        code: "Sund",
-        table: UCD_SC_SUNDANESE,
-        scx: UCD_SC_SUNDANESE,
-    },
-    ScriptRow {
-        long: "Sunuwar",
-        code: "Sunu",
-        table: UCD_SC_SUNUWAR,
-        scx: UCD_SCX_SUNUWAR,
-    },
-    ScriptRow {
-        long: "Syloti_Nagri",
-        code: "Sylo",
-        table: UCD_SC_SYLOTI_NAGRI,
-        scx: UCD_SCX_SYLOTI_NAGRI,
-    },
-    ScriptRow {
-        long: "Syriac",
-        code: "Syrc",
-        table: UCD_SC_SYRIAC,
-        scx: UCD_SCX_SYRIAC,
-    },
-    ScriptRow {
-        long: "Tagalog",
-        code: "Tglg",
-        table: UCD_SC_TAGALOG,
-        scx: UCD_SCX_TAGALOG,
-    },
-    ScriptRow {
-        long: "Tagbanwa",
-        code: "Tagb",
-        table: UCD_SC_TAGBANWA,
-        scx: UCD_SCX_TAGBANWA,
-    },
-    ScriptRow {
-        long: "Tai_Le",
-        code: "Tale",
-        table: UCD_SC_TAI_LE,
-        scx: UCD_SCX_TAI_LE,
-    },
-    ScriptRow {
-        long: "Tai_Tham",
-        code: "Lana",
-        table: UCD_SC_TAI_THAM,
-        scx: UCD_SC_TAI_THAM,
-    },
-    ScriptRow {
-        long: "Tai_Viet",
-        code: "Tavt",
-        table: UCD_SC_TAI_VIET,
-        scx: UCD_SC_TAI_VIET,
-    },
-    ScriptRow {
-        long: "Takri",
-        code: "Takr",
-        table: UCD_SC_TAKRI,
-        scx: UCD_SCX_TAKRI,
-    },
-    ScriptRow {
-        long: "Tangsa",
-        code: "Tnsa",
-        table: UCD_SC_TANGSA,
-        scx: UCD_SC_TANGSA,
-    },
-    ScriptRow {
-        long: "Tangut",
-        code: "Tang",
-        table: UCD_SC_TANGUT,
-        scx: UCD_SCX_TANGUT,
-    },
-    ScriptRow {
-        long: "Telugu",
-        code: "Telu",
-        table: UCD_SC_TELUGU,
-        scx: UCD_SCX_TELUGU,
-    },
-    ScriptRow {
-        long: "Thaana",
-        code: "Thaa",
-        table: UCD_SC_THAANA,
-        scx: UCD_SCX_THAANA,
-    },
-    ScriptRow {
-        long: "Tibetan",
-        code: "Tibt",
-        table: UCD_SC_TIBETAN,
-        scx: UCD_SCX_TIBETAN,
-    },
-    ScriptRow {
-        long: "Tifinagh",
-        code: "Tfng",
-        table: UCD_SC_TIFINAGH,
-        scx: UCD_SCX_TIFINAGH,
-    },
-    ScriptRow {
-        long: "Tirhuta",
-        code: "Tirh",
-        table: UCD_SC_TIRHUTA,
-        scx: UCD_SCX_TIRHUTA,
-    },
-    ScriptRow {
-        long: "Todhri",
-        code: "Todr",
-        table: UCD_SC_TODHRI,
-        scx: UCD_SCX_TODHRI,
-    },
-    ScriptRow {
-        long: "Toto",
-        code: "Toto",
-        table: UCD_SC_TOTO,
-        scx: UCD_SCX_TOTO,
-    },
-    ScriptRow {
-        long: "Tulu_Tigalari",
-        code: "Tutg",
-        table: UCD_SC_TULU_TIGALARI,
-        scx: UCD_SCX_TULU_TIGALARI,
-    },
-    ScriptRow {
-        long: "Ugaritic",
-        code: "Ugar",
-        table: UCD_SC_UGARITIC,
-        scx: UCD_SC_UGARITIC,
-    },
-    ScriptRow {
-        long: "Vai",
-        code: "Vaii",
-        table: UCD_SC_VAI,
-        scx: UCD_SC_VAI,
-    },
-    ScriptRow {
-        long: "Vithkuqi",
-        code: "Vith",
-        table: UCD_SC_VITHKUQI,
-        scx: UCD_SC_VITHKUQI,
-    },
-    ScriptRow {
-        long: "Wancho",
-        code: "Wcho",
-        table: UCD_SC_WANCHO,
-        scx: UCD_SC_WANCHO,
-    },
-    ScriptRow {
-        long: "Warang_Citi",
-        code: "Wara",
-        table: UCD_SC_WARANG_CITI,
-        scx: UCD_SC_WARANG_CITI,
-    },
-    ScriptRow {
-        long: "Yezidi",
-        code: "Yezi",
-        table: UCD_SC_YEZIDI,
-        scx: UCD_SCX_YEZIDI,
-    },
-    ScriptRow {
-        long: "Yi",
-        code: "Yiii",
-        table: UCD_SC_YI,
-        scx: UCD_SCX_YI,
-    },
-    ScriptRow {
-        long: "Zanabazar_Square",
-        code: "Zanb",
-        table: UCD_SC_ZANABAZAR_SQUARE,
-        scx: UCD_SC_ZANABAZAR_SQUARE,
-    },
-    ScriptRow {
-        long: "Qaac",
-        code: "Copt",
-        table: UCD_SC_COPTIC,
-        scx: UCD_SCX_COPTIC,
-    },
-    ScriptRow {
-        long: "Qaai",
-        code: "Zinh",
-        table: UCD_SC_INHERITED,
-        scx: UCD_SCX_INHERITED,
-    },
-];
+pub(crate) const UCD_SCRIPTS: [ScriptRow; 172] = [ScriptRow { long: "Latin", code: "Latn", table: UCD_SC_LATIN, scx: UCD_SCX_LATIN }, ScriptRow { long: "Greek", code: "Grek", table: UCD_SC_GREEK, scx: UCD_SCX_GREEK }, ScriptRow { long: "Cyrillic", code: "Cyrl", table: UCD_SC_CYRILLIC, scx: UCD_SCX_CYRILLIC }, ScriptRow { long: "Han", code: "Hani", table: UCD_SC_HAN, scx: UCD_SCX_HAN }, ScriptRow { long: "Hiragana", code: "Hira", table: UCD_SC_HIRAGANA, scx: UCD_SCX_HIRAGANA }, ScriptRow { long: "Katakana", code: "Kana", table: UCD_SC_KATAKANA, scx: UCD_SCX_KATAKANA }, ScriptRow { long: "Hangul", code: "Hang", table: UCD_SC_HANGUL, scx: UCD_SCX_HANGUL }, ScriptRow { long: "Arabic", code: "Arab", table: UCD_SC_ARABIC, scx: UCD_SCX_ARABIC }, ScriptRow { long: "Hebrew", code: "Hebr", table: UCD_SC_HEBREW, scx: UCD_SCX_HEBREW }, ScriptRow { long: "Devanagari", code: "Deva", table: UCD_SC_DEVANAGARI, scx: UCD_SCX_DEVANAGARI }, ScriptRow { long: "Thai", code: "Thai", table: UCD_SC_THAI, scx: UCD_SCX_THAI }, ScriptRow { long: "Armenian", code: "Armn", table: UCD_SC_ARMENIAN, scx: UCD_SCX_ARMENIAN }, ScriptRow { long: "Georgian", code: "Geor", table: UCD_SC_GEORGIAN, scx: UCD_SCX_GEORGIAN }, ScriptRow { long: "Bengali", code: "Beng", table: UCD_SC_BENGALI, scx: UCD_SCX_BENGALI }, ScriptRow { long: "Tamil", code: "Taml", table: UCD_SC_TAMIL, scx: UCD_SCX_TAMIL }, ScriptRow { long: "Common", code: "Zyyy", table: UCD_SC_COMMON, scx: UCD_SCX_COMMON }, ScriptRow { long: "Inherited", code: "Zinh", table: UCD_SC_INHERITED, scx: UCD_SCX_INHERITED }, ScriptRow { long: "Adlam", code: "Adlm", table: UCD_SC_ADLAM, scx: UCD_SCX_ADLAM }, ScriptRow { long: "Ahom", code: "Ahom", table: UCD_SC_AHOM, scx: UCD_SC_AHOM }, ScriptRow { long: "Anatolian_Hieroglyphs", code: "Hluw", table: UCD_SC_ANATOLIAN_HIEROGLYPHS, scx: UCD_SC_ANATOLIAN_HIEROGLYPHS }, ScriptRow { long: "Avestan", code: "Avst", table: UCD_SC_AVESTAN, scx: UCD_SCX_AVESTAN }, ScriptRow { long: "Balinese", code: "Bali", table: UCD_SC_BALINESE, scx: UCD_SC_BALINESE }, ScriptRow { long: "Bamum", code: "Bamu", table: UCD_SC_BAMUM, scx: UCD_SC_BAMUM }, ScriptRow { long: "Bassa_Vah", code: "Bass", table: UCD_SC_BASSA_VAH, scx: UCD_SC_BASSA_VAH }, ScriptRow { long: "Batak", code: "Batk", table: UCD_SC_BATAK, scx: UCD_SC_BATAK }, ScriptRow { long: "Bhaiksuki", code: "Bhks", table: UCD_SC_BHAIKSUKI, scx: UCD_SC_BHAIKSUKI }, ScriptRow { long: "Bopomofo", code: "Bopo", table: UCD_SC_BOPOMOFO, scx: UCD_SCX_BOPOMOFO }, ScriptRow { long: "Brahmi", code: "Brah", table: UCD_SC_BRAHMI, scx: UCD_SC_BRAHMI }, ScriptRow { long: "Braille", code: "Brai", table: UCD_SC_BRAILLE, scx: UCD_SC_BRAILLE }, ScriptRow { long: "Buginese", code: "Bugi", table: UCD_SC_BUGINESE, scx: UCD_SCX_BUGINESE }, ScriptRow { long: "Buhid", code: "Buhd", table: UCD_SC_BUHID, scx: UCD_SCX_BUHID }, ScriptRow { long: "Canadian_Aboriginal", code: "Cans", table: UCD_SC_CANADIAN_ABORIGINAL, scx: UCD_SC_CANADIAN_ABORIGINAL }, ScriptRow { long: "Carian", code: "Cari", table: UCD_SC_CARIAN, scx: UCD_SCX_CARIAN }, ScriptRow { long: "Caucasian_Albanian", code: "Aghb", table: UCD_SC_CAUCASIAN_ALBANIAN, scx: UCD_SCX_CAUCASIAN_ALBANIAN }, ScriptRow { long: "Chakma", code: "Cakm", table: UCD_SC_CHAKMA, scx: UCD_SCX_CHAKMA }, ScriptRow { long: "Cham", code: "Cham", table: UCD_SC_CHAM, scx: UCD_SC_CHAM }, ScriptRow { long: "Cherokee", code: "Cher", table: UCD_SC_CHEROKEE, scx: UCD_SCX_CHEROKEE }, ScriptRow { long: "Chorasmian", code: "Chrs", table: UCD_SC_CHORASMIAN, scx: UCD_SC_CHORASMIAN }, ScriptRow { long: "Coptic", code: "Copt", table: UCD_SC_COPTIC, scx: UCD_SCX_COPTIC }, ScriptRow { long: "Cuneiform", code: "Xsux", table: UCD_SC_CUNEIFORM, scx: UCD_SC_CUNEIFORM }, ScriptRow { long: "Cypriot", code: "Cprt", table: UCD_SC_CYPRIOT, scx: UCD_SCX_CYPRIOT }, ScriptRow { long: "Cypro_Minoan", code: "Cpmn", table: UCD_SC_CYPRO_MINOAN, scx: UCD_SCX_CYPRO_MINOAN }, ScriptRow { long: "Deseret", code: "Dsrt", table: UCD_SC_DESERET, scx: UCD_SC_DESERET }, ScriptRow { long: "Dives_Akuru", code: "Diak", table: UCD_SC_DIVES_AKURU, scx: UCD_SC_DIVES_AKURU }, ScriptRow { long: "Dogra", code: "Dogr", table: UCD_SC_DOGRA, scx: UCD_SCX_DOGRA }, ScriptRow { long: "Duployan", code: "Dupl", table: UCD_SC_DUPLOYAN, scx: UCD_SCX_DUPLOYAN }, ScriptRow { long: "Egyptian_Hieroglyphs", code: "Egyp", table: UCD_SC_EGYPTIAN_HIEROGLYPHS, scx: UCD_SC_EGYPTIAN_HIEROGLYPHS }, ScriptRow { long: "Elbasan", code: "Elba", table: UCD_SC_ELBASAN, scx: UCD_SCX_ELBASAN }, ScriptRow { long: "Elymaic", code: "Elym", table: UCD_SC_ELYMAIC, scx: UCD_SC_ELYMAIC }, ScriptRow { long: "Ethiopic", code: "Ethi", table: UCD_SC_ETHIOPIC, scx: UCD_SCX_ETHIOPIC }, ScriptRow { long: "Garay", code: "Gara", table: UCD_SC_GARAY, scx: UCD_SCX_GARAY }, ScriptRow { long: "Glagolitic", code: "Glag", table: UCD_SC_GLAGOLITIC, scx: UCD_SCX_GLAGOLITIC }, ScriptRow { long: "Gothic", code: "Goth", table: UCD_SC_GOTHIC, scx: UCD_SCX_GOTHIC }, ScriptRow { long: "Grantha", code: "Gran", table: UCD_SC_GRANTHA, scx: UCD_SCX_GRANTHA }, ScriptRow { long: "Gujarati", code: "Gujr", table: UCD_SC_GUJARATI, scx: UCD_SCX_GUJARATI }, ScriptRow { long: "Gunjala_Gondi", code: "Gong", table: UCD_SC_GUNJALA_GONDI, scx: UCD_SCX_GUNJALA_GONDI }, ScriptRow { long: "Gurmukhi", code: "Guru", table: UCD_SC_GURMUKHI, scx: UCD_SCX_GURMUKHI }, ScriptRow { long: "Gurung_Khema", code: "Gukh", table: UCD_SC_GURUNG_KHEMA, scx: UCD_SCX_GURUNG_KHEMA }, ScriptRow { long: "Hanifi_Rohingya", code: "Rohg", table: UCD_SC_HANIFI_ROHINGYA, scx: UCD_SCX_HANIFI_ROHINGYA }, ScriptRow { long: "Hanunoo", code: "Hano", table: UCD_SC_HANUNOO, scx: UCD_SCX_HANUNOO }, ScriptRow { long: "Hatran", code: "Hatr", table: UCD_SC_HATRAN, scx: UCD_SC_HATRAN }, ScriptRow { long: "Imperial_Aramaic", code: "Armi", table: UCD_SC_IMPERIAL_ARAMAIC, scx: UCD_SC_IMPERIAL_ARAMAIC }, ScriptRow { long: "Inscriptional_Pahlavi", code: "Phli", table: UCD_SC_INSCRIPTIONAL_PAHLAVI, scx: UCD_SC_INSCRIPTIONAL_PAHLAVI }, ScriptRow { long: "Inscriptional_Parthian", code: "Prti", table: UCD_SC_INSCRIPTIONAL_PARTHIAN, scx: UCD_SC_INSCRIPTIONAL_PARTHIAN }, ScriptRow { long: "Javanese", code: "Java", table: UCD_SC_JAVANESE, scx: UCD_SCX_JAVANESE }, ScriptRow { long: "Kaithi", code: "Kthi", table: UCD_SC_KAITHI, scx: UCD_SCX_KAITHI }, ScriptRow { long: "Kannada", code: "Knda", table: UCD_SC_KANNADA, scx: UCD_SCX_KANNADA }, ScriptRow { long: "Kawi", code: "Kawi", table: UCD_SC_KAWI, scx: UCD_SC_KAWI }, ScriptRow { long: "Kayah_Li", code: "Kali", table: UCD_SC_KAYAH_LI, scx: UCD_SCX_KAYAH_LI }, ScriptRow { long: "Kharoshthi", code: "Khar", table: UCD_SC_KHAROSHTHI, scx: UCD_SC_KHAROSHTHI }, ScriptRow { long: "Khitan_Small_Script", code: "Kits", table: UCD_SC_KHITAN_SMALL_SCRIPT, scx: UCD_SC_KHITAN_SMALL_SCRIPT }, ScriptRow { long: "Khmer", code: "Khmr", table: UCD_SC_KHMER, scx: UCD_SC_KHMER }, ScriptRow { long: "Khojki", code: "Khoj", table: UCD_SC_KHOJKI, scx: UCD_SCX_KHOJKI }, ScriptRow { long: "Khudawadi", code: "Sind", table: UCD_SC_KHUDAWADI, scx: UCD_SCX_KHUDAWADI }, ScriptRow { long: "Kirat_Rai", code: "Krai", table: UCD_SC_KIRAT_RAI, scx: UCD_SC_KIRAT_RAI }, ScriptRow { long: "Lao", code: "Laoo", table: UCD_SC_LAO, scx: UCD_SC_LAO }, ScriptRow { long: "Lepcha", code: "Lepc", table: UCD_SC_LEPCHA, scx: UCD_SC_LEPCHA }, ScriptRow { long: "Limbu", code: "Limb", table: UCD_SC_LIMBU, scx: UCD_SCX_LIMBU }, ScriptRow { long: "Linear_A", code: "Lina", table: UCD_SC_LINEAR_A, scx: UCD_SCX_LINEAR_A }, ScriptRow { long: "Linear_B", code: "Linb", table: UCD_SC_LINEAR_B, scx: UCD_SCX_LINEAR_B }, ScriptRow { long: "Lisu", code: "Lisu", table: UCD_SC_LISU, scx: UCD_SCX_LISU }, ScriptRow { long: "Lycian", code: "Lyci", table: UCD_SC_LYCIAN, scx: UCD_SCX_LYCIAN }, ScriptRow { long: "Lydian", code: "Lydi", table: UCD_SC_LYDIAN, scx: UCD_SCX_LYDIAN }, ScriptRow { long: "Mahajani", code: "Mahj", table: UCD_SC_MAHAJANI, scx: UCD_SCX_MAHAJANI }, ScriptRow { long: "Makasar", code: "Maka", table: UCD_SC_MAKASAR, scx: UCD_SC_MAKASAR }, ScriptRow { long: "Malayalam", code: "Mlym", table: UCD_SC_MALAYALAM, scx: UCD_SCX_MALAYALAM }, ScriptRow { long: "Mandaic", code: "Mand", table: UCD_SC_MANDAIC, scx: UCD_SCX_MANDAIC }, ScriptRow { long: "Manichaean", code: "Mani", table: UCD_SC_MANICHAEAN, scx: UCD_SCX_MANICHAEAN }, ScriptRow { long: "Marchen", code: "Marc", table: UCD_SC_MARCHEN, scx: UCD_SC_MARCHEN }, ScriptRow { long: "Masaram_Gondi", code: "Gonm", table: UCD_SC_MASARAM_GONDI, scx: UCD_SCX_MASARAM_GONDI }, ScriptRow { long: "Medefaidrin", code: "Medf", table: UCD_SC_MEDEFAIDRIN, scx: UCD_SC_MEDEFAIDRIN }, ScriptRow { long: "Meetei_Mayek", code: "Mtei", table: UCD_SC_MEETEI_MAYEK, scx: UCD_SC_MEETEI_MAYEK }, ScriptRow { long: "Mende_Kikakui", code: "Mend", table: UCD_SC_MENDE_KIKAKUI, scx: UCD_SC_MENDE_KIKAKUI }, ScriptRow { long: "Meroitic_Cursive", code: "Merc", table: UCD_SC_MEROITIC_CURSIVE, scx: UCD_SC_MEROITIC_CURSIVE }, ScriptRow { long: "Meroitic_Hieroglyphs", code: "Mero", table: UCD_SC_MEROITIC_HIEROGLYPHS, scx: UCD_SCX_MEROITIC_HIEROGLYPHS }, ScriptRow { long: "Miao", code: "Plrd", table: UCD_SC_MIAO, scx: UCD_SC_MIAO }, ScriptRow { long: "Modi", code: "Modi", table: UCD_SC_MODI, scx: UCD_SCX_MODI }, ScriptRow { long: "Mongolian", code: "Mong", table: UCD_SC_MONGOLIAN, scx: UCD_SCX_MONGOLIAN }, ScriptRow { long: "Mro", code: "Mroo", table: UCD_SC_MRO, scx: UCD_SC_MRO }, ScriptRow { long: "Multani", code: "Mult", table: UCD_SC_MULTANI, scx: UCD_SCX_MULTANI }, ScriptRow { long: "Myanmar", code: "Mymr", table: UCD_SC_MYANMAR, scx: UCD_SCX_MYANMAR }, ScriptRow { long: "Nabataean", code: "Nbat", table: UCD_SC_NABATAEAN, scx: UCD_SC_NABATAEAN }, ScriptRow { long: "Nag_Mundari", code: "Nagm", table: UCD_SC_NAG_MUNDARI, scx: UCD_SC_NAG_MUNDARI }, ScriptRow { long: "Nandinagari", code: "Nand", table: UCD_SC_NANDINAGARI, scx: UCD_SCX_NANDINAGARI }, ScriptRow { long: "New_Tai_Lue", code: "Talu", table: UCD_SC_NEW_TAI_LUE, scx: UCD_SC_NEW_TAI_LUE }, ScriptRow { long: "Newa", code: "Newa", table: UCD_SC_NEWA, scx: UCD_SC_NEWA }, ScriptRow { long: "Nko", code: "Nkoo", table: UCD_SC_NKO, scx: UCD_SCX_NKO }, ScriptRow { long: "Nushu", code: "Nshu", table: UCD_SC_NUSHU, scx: UCD_SC_NUSHU }, ScriptRow { long: "Nyiakeng_Puachue_Hmong", code: "Hmnp", table: UCD_SC_NYIAKENG_PUACHUE_HMONG, scx: UCD_SC_NYIAKENG_PUACHUE_HMONG }, ScriptRow { long: "Ogham", code: "Ogam", table: UCD_SC_OGHAM, scx: UCD_SC_OGHAM }, ScriptRow { long: "Ol_Chiki", code: "Olck", table: UCD_SC_OL_CHIKI, scx: UCD_SC_OL_CHIKI }, ScriptRow { long: "Ol_Onal", code: "Onao", table: UCD_SC_OL_ONAL, scx: UCD_SCX_OL_ONAL }, ScriptRow { long: "Old_Hungarian", code: "Hung", table: UCD_SC_OLD_HUNGARIAN, scx: UCD_SCX_OLD_HUNGARIAN }, ScriptRow { long: "Old_Italic", code: "Ital", table: UCD_SC_OLD_ITALIC, scx: UCD_SC_OLD_ITALIC }, ScriptRow { long: "Old_North_Arabian", code: "Narb", table: UCD_SC_OLD_NORTH_ARABIAN, scx: UCD_SC_OLD_NORTH_ARABIAN }, ScriptRow { long: "Old_Permic", code: "Perm", table: UCD_SC_OLD_PERMIC, scx: UCD_SCX_OLD_PERMIC }, ScriptRow { long: "Old_Persian", code: "Xpeo", table: UCD_SC_OLD_PERSIAN, scx: UCD_SC_OLD_PERSIAN }, ScriptRow { long: "Old_Sogdian", code: "Sogo", table: UCD_SC_OLD_SOGDIAN, scx: UCD_SC_OLD_SOGDIAN }, ScriptRow { long: "Old_South_Arabian", code: "Sarb", table: UCD_SC_OLD_SOUTH_ARABIAN, scx: UCD_SC_OLD_SOUTH_ARABIAN }, ScriptRow { long: "Old_Turkic", code: "Orkh", table: UCD_SC_OLD_TURKIC, scx: UCD_SCX_OLD_TURKIC }, ScriptRow { long: "Old_Uyghur", code: "Ougr", table: UCD_SC_OLD_UYGHUR, scx: UCD_SCX_OLD_UYGHUR }, ScriptRow { long: "Oriya", code: "Orya", table: UCD_SC_ORIYA, scx: UCD_SCX_ORIYA }, ScriptRow { long: "Osage", code: "Osge", table: UCD_SC_OSAGE, scx: UCD_SCX_OSAGE }, ScriptRow { long: "Osmanya", code: "Osma", table: UCD_SC_OSMANYA, scx: UCD_SC_OSMANYA }, ScriptRow { long: "Pahawh_Hmong", code: "Hmng", table: UCD_SC_PAHAWH_HMONG, scx: UCD_SC_PAHAWH_HMONG }, ScriptRow { long: "Palmyrene", code: "Palm", table: UCD_SC_PALMYRENE, scx: UCD_SC_PALMYRENE }, ScriptRow { long: "Pau_Cin_Hau", code: "Pauc", table: UCD_SC_PAU_CIN_HAU, scx: UCD_SC_PAU_CIN_HAU }, ScriptRow { long: "Phags_Pa", code: "Phag", table: UCD_SC_PHAGS_PA, scx: UCD_SCX_PHAGS_PA }, ScriptRow { long: "Phoenician", code: "Phnx", table: UCD_SC_PHOENICIAN, scx: UCD_SC_PHOENICIAN }, ScriptRow { long: "Psalter_Pahlavi", code: "Phlp", table: UCD_SC_PSALTER_PAHLAVI, scx: UCD_SCX_PSALTER_PAHLAVI }, ScriptRow { long: "Rejang", code: "Rjng", table: UCD_SC_REJANG, scx: UCD_SC_REJANG }, ScriptRow { long: "Runic", code: "Runr", table: UCD_SC_RUNIC, scx: UCD_SCX_RUNIC }, ScriptRow { long: "Samaritan", code: "Samr", table: UCD_SC_SAMARITAN, scx: UCD_SCX_SAMARITAN }, ScriptRow { long: "Saurashtra", code: "Saur", table: UCD_SC_SAURASHTRA, scx: UCD_SC_SAURASHTRA }, ScriptRow { long: "Sharada", code: "Shrd", table: UCD_SC_SHARADA, scx: UCD_SCX_SHARADA }, ScriptRow { long: "Shavian", code: "Shaw", table: UCD_SC_SHAVIAN, scx: UCD_SCX_SHAVIAN }, ScriptRow { long: "Siddham", code: "Sidd", table: UCD_SC_SIDDHAM, scx: UCD_SC_SIDDHAM }, ScriptRow { long: "SignWriting", code: "Sgnw", table: UCD_SC_SIGNWRITING, scx: UCD_SC_SIGNWRITING }, ScriptRow { long: "Sinhala", code: "Sinh", table: UCD_SC_SINHALA, scx: UCD_SCX_SINHALA }, ScriptRow { long: "Sogdian", code: "Sogd", table: UCD_SC_SOGDIAN, scx: UCD_SCX_SOGDIAN }, ScriptRow { long: "Sora_Sompeng", code: "Sora", table: UCD_SC_SORA_SOMPENG, scx: UCD_SC_SORA_SOMPENG }, ScriptRow { long: "Soyombo", code: "Soyo", table: UCD_SC_SOYOMBO, scx: UCD_SC_SOYOMBO }, ScriptRow { long: "Sundanese", code: "Sund", table: UCD_SC_SUNDANESE, scx: UCD_SC_SUNDANESE }, ScriptRow { long: "Sunuwar", code: "Sunu", table: UCD_SC_SUNUWAR, scx: UCD_SCX_SUNUWAR }, ScriptRow { long: "Syloti_Nagri", code: "Sylo", table: UCD_SC_SYLOTI_NAGRI, scx: UCD_SCX_SYLOTI_NAGRI }, ScriptRow { long: "Syriac", code: "Syrc", table: UCD_SC_SYRIAC, scx: UCD_SCX_SYRIAC }, ScriptRow { long: "Tagalog", code: "Tglg", table: UCD_SC_TAGALOG, scx: UCD_SCX_TAGALOG }, ScriptRow { long: "Tagbanwa", code: "Tagb", table: UCD_SC_TAGBANWA, scx: UCD_SCX_TAGBANWA }, ScriptRow { long: "Tai_Le", code: "Tale", table: UCD_SC_TAI_LE, scx: UCD_SCX_TAI_LE }, ScriptRow { long: "Tai_Tham", code: "Lana", table: UCD_SC_TAI_THAM, scx: UCD_SC_TAI_THAM }, ScriptRow { long: "Tai_Viet", code: "Tavt", table: UCD_SC_TAI_VIET, scx: UCD_SC_TAI_VIET }, ScriptRow { long: "Takri", code: "Takr", table: UCD_SC_TAKRI, scx: UCD_SCX_TAKRI }, ScriptRow { long: "Tangsa", code: "Tnsa", table: UCD_SC_TANGSA, scx: UCD_SC_TANGSA }, ScriptRow { long: "Tangut", code: "Tang", table: UCD_SC_TANGUT, scx: UCD_SCX_TANGUT }, ScriptRow { long: "Telugu", code: "Telu", table: UCD_SC_TELUGU, scx: UCD_SCX_TELUGU }, ScriptRow { long: "Thaana", code: "Thaa", table: UCD_SC_THAANA, scx: UCD_SCX_THAANA }, ScriptRow { long: "Tibetan", code: "Tibt", table: UCD_SC_TIBETAN, scx: UCD_SCX_TIBETAN }, ScriptRow { long: "Tifinagh", code: "Tfng", table: UCD_SC_TIFINAGH, scx: UCD_SCX_TIFINAGH }, ScriptRow { long: "Tirhuta", code: "Tirh", table: UCD_SC_TIRHUTA, scx: UCD_SCX_TIRHUTA }, ScriptRow { long: "Todhri", code: "Todr", table: UCD_SC_TODHRI, scx: UCD_SCX_TODHRI }, ScriptRow { long: "Toto", code: "Toto", table: UCD_SC_TOTO, scx: UCD_SCX_TOTO }, ScriptRow { long: "Tulu_Tigalari", code: "Tutg", table: UCD_SC_TULU_TIGALARI, scx: UCD_SCX_TULU_TIGALARI }, ScriptRow { long: "Ugaritic", code: "Ugar", table: UCD_SC_UGARITIC, scx: UCD_SC_UGARITIC }, ScriptRow { long: "Vai", code: "Vaii", table: UCD_SC_VAI, scx: UCD_SC_VAI }, ScriptRow { long: "Vithkuqi", code: "Vith", table: UCD_SC_VITHKUQI, scx: UCD_SC_VITHKUQI }, ScriptRow { long: "Wancho", code: "Wcho", table: UCD_SC_WANCHO, scx: UCD_SC_WANCHO }, ScriptRow { long: "Warang_Citi", code: "Wara", table: UCD_SC_WARANG_CITI, scx: UCD_SC_WARANG_CITI }, ScriptRow { long: "Yezidi", code: "Yezi", table: UCD_SC_YEZIDI, scx: UCD_SCX_YEZIDI }, ScriptRow { long: "Yi", code: "Yiii", table: UCD_SC_YI, scx: UCD_SCX_YI }, ScriptRow { long: "Zanabazar_Square", code: "Zanb", table: UCD_SC_ZANABAZAR_SQUARE, scx: UCD_SC_ZANABAZAR_SQUARE }, ScriptRow { long: "Qaac", code: "Copt", table: UCD_SC_COPTIC, scx: UCD_SCX_COPTIC }, ScriptRow { long: "Qaai", code: "Zinh", table: UCD_SC_INHERITED, scx: UCD_SCX_INHERITED }];
 
 /// Normalized UAX #44 LM3 alias paired with its delta-varint `const str` table.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct ScriptAlias {
-    pub(crate) alias: &'static str,
-    pub(crate) table: &'static str,
+pub(crate) alias: &'static str,
+pub(crate) table: &'static str,
 }
 
 /// Every UCD 16.0.0 binary property name and UAX #44 alias `\p{..}` accepts, plus the
 /// derived `ASCII`, `Any` and `Assigned` sets and the `\p{space}` alias of `UCD_SPACE`.
-pub(crate) static UCD_BINARY_ALIASES: [ScriptAlias; 124] = [
-    ScriptAlias {
-        alias: "ahex",
-        table: UCD_BP_ASCII_HEX_DIGIT,
-    },
-    ScriptAlias {
-        alias: "alpha",
-        table: UCD_BP_ALPHABETIC,
-    },
-    ScriptAlias {
-        alias: "alphabetic",
-        table: UCD_BP_ALPHABETIC,
-    },
-    ScriptAlias {
-        alias: "any",
-        table: UCD_BP_ANY,
-    },
-    ScriptAlias {
-        alias: "ascii",
-        table: UCD_BP_ASCII,
-    },
-    ScriptAlias {
-        alias: "asciihexdigit",
-        table: UCD_BP_ASCII_HEX_DIGIT,
-    },
-    ScriptAlias {
-        alias: "assigned",
-        table: UCD_BP_ASSIGNED,
-    },
-    ScriptAlias {
-        alias: "bidic",
-        table: UCD_BP_BIDI_CONTROL,
-    },
-    ScriptAlias {
-        alias: "bidicontrol",
-        table: UCD_BP_BIDI_CONTROL,
-    },
-    ScriptAlias {
-        alias: "bidim",
-        table: UCD_BP_BIDI_MIRRORED,
-    },
-    ScriptAlias {
-        alias: "bidimirrored",
-        table: UCD_BP_BIDI_MIRRORED,
-    },
-    ScriptAlias {
-        alias: "cased",
-        table: UCD_BP_CASED,
-    },
-    ScriptAlias {
-        alias: "caseignorable",
-        table: UCD_BP_CASE_IGNORABLE,
-    },
-    ScriptAlias {
-        alias: "changeswhencasefolded",
-        table: UCD_BP_CHANGES_WHEN_CASEFOLDED,
-    },
-    ScriptAlias {
-        alias: "changeswhencasemapped",
-        table: UCD_BP_CHANGES_WHEN_CASEMAPPED,
-    },
-    ScriptAlias {
-        alias: "changeswhenlowercased",
-        table: UCD_BP_CHANGES_WHEN_LOWERCASED,
-    },
-    ScriptAlias {
-        alias: "changeswhentitlecased",
-        table: UCD_BP_CHANGES_WHEN_TITLECASED,
-    },
-    ScriptAlias {
-        alias: "changeswhenuppercased",
-        table: UCD_BP_CHANGES_WHEN_UPPERCASED,
-    },
-    ScriptAlias {
-        alias: "ci",
-        table: UCD_BP_CASE_IGNORABLE,
-    },
-    ScriptAlias {
-        alias: "cwcf",
-        table: UCD_BP_CHANGES_WHEN_CASEFOLDED,
-    },
-    ScriptAlias {
-        alias: "cwcm",
-        table: UCD_BP_CHANGES_WHEN_CASEMAPPED,
-    },
-    ScriptAlias {
-        alias: "cwl",
-        table: UCD_BP_CHANGES_WHEN_LOWERCASED,
-    },
-    ScriptAlias {
-        alias: "cwt",
-        table: UCD_BP_CHANGES_WHEN_TITLECASED,
-    },
-    ScriptAlias {
-        alias: "cwu",
-        table: UCD_BP_CHANGES_WHEN_UPPERCASED,
-    },
-    ScriptAlias {
-        alias: "dash",
-        table: UCD_BP_DASH,
-    },
-    ScriptAlias {
-        alias: "defaultignorablecodepoint",
-        table: UCD_BP_DEFAULT_IGNORABLE_CODE_POINT,
-    },
-    ScriptAlias {
-        alias: "dep",
-        table: UCD_BP_DEPRECATED,
-    },
-    ScriptAlias {
-        alias: "deprecated",
-        table: UCD_BP_DEPRECATED,
-    },
-    ScriptAlias {
-        alias: "di",
-        table: UCD_BP_DEFAULT_IGNORABLE_CODE_POINT,
-    },
-    ScriptAlias {
-        alias: "dia",
-        table: UCD_BP_DIACRITIC,
-    },
-    ScriptAlias {
-        alias: "diacritic",
-        table: UCD_BP_DIACRITIC,
-    },
-    ScriptAlias {
-        alias: "ebase",
-        table: UCD_BP_EMOJI_MODIFIER_BASE,
-    },
-    ScriptAlias {
-        alias: "ecomp",
-        table: UCD_BP_EMOJI_COMPONENT,
-    },
-    ScriptAlias {
-        alias: "emod",
-        table: UCD_BP_EMOJI_MODIFIER,
-    },
-    ScriptAlias {
-        alias: "emoji",
-        table: UCD_BP_EMOJI,
-    },
-    ScriptAlias {
-        alias: "emojicomponent",
-        table: UCD_BP_EMOJI_COMPONENT,
-    },
-    ScriptAlias {
-        alias: "emojimodifier",
-        table: UCD_BP_EMOJI_MODIFIER,
-    },
-    ScriptAlias {
-        alias: "emojimodifierbase",
-        table: UCD_BP_EMOJI_MODIFIER_BASE,
-    },
-    ScriptAlias {
-        alias: "emojipresentation",
-        table: UCD_BP_EMOJI_PRESENTATION,
-    },
-    ScriptAlias {
-        alias: "epres",
-        table: UCD_BP_EMOJI_PRESENTATION,
-    },
-    ScriptAlias {
-        alias: "ext",
-        table: UCD_BP_EXTENDER,
-    },
-    ScriptAlias {
-        alias: "extendedpictographic",
-        table: UCD_BP_EXTENDED_PICTOGRAPHIC,
-    },
-    ScriptAlias {
-        alias: "extender",
-        table: UCD_BP_EXTENDER,
-    },
-    ScriptAlias {
-        alias: "extpict",
-        table: UCD_BP_EXTENDED_PICTOGRAPHIC,
-    },
-    ScriptAlias {
-        alias: "graphemebase",
-        table: UCD_BP_GRAPHEME_BASE,
-    },
-    ScriptAlias {
-        alias: "graphemeextend",
-        table: UCD_BP_GRAPHEME_EXTEND,
-    },
-    ScriptAlias {
-        alias: "graphemelink",
-        table: UCD_BP_GRAPHEME_LINK,
-    },
-    ScriptAlias {
-        alias: "grbase",
-        table: UCD_BP_GRAPHEME_BASE,
-    },
-    ScriptAlias {
-        alias: "grext",
-        table: UCD_BP_GRAPHEME_EXTEND,
-    },
-    ScriptAlias {
-        alias: "grlink",
-        table: UCD_BP_GRAPHEME_LINK,
-    },
-    ScriptAlias {
-        alias: "hex",
-        table: UCD_BP_HEX_DIGIT,
-    },
-    ScriptAlias {
-        alias: "hexdigit",
-        table: UCD_BP_HEX_DIGIT,
-    },
-    ScriptAlias {
-        alias: "hyphen",
-        table: UCD_BP_HYPHEN,
-    },
-    ScriptAlias {
-        alias: "idc",
-        table: UCD_BP_ID_CONTINUE,
-    },
-    ScriptAlias {
-        alias: "idcompatmathcontinue",
-        table: UCD_BP_ID_COMPAT_MATH_CONTINUE,
-    },
-    ScriptAlias {
-        alias: "idcompatmathstart",
-        table: UCD_BP_ID_COMPAT_MATH_START,
-    },
-    ScriptAlias {
-        alias: "idcontinue",
-        table: UCD_BP_ID_CONTINUE,
-    },
-    ScriptAlias {
-        alias: "ideo",
-        table: UCD_BP_IDEOGRAPHIC,
-    },
-    ScriptAlias {
-        alias: "ideographic",
-        table: UCD_BP_IDEOGRAPHIC,
-    },
-    ScriptAlias {
-        alias: "ids",
-        table: UCD_BP_ID_START,
-    },
-    ScriptAlias {
-        alias: "idsb",
-        table: UCD_BP_IDS_BINARY_OPERATOR,
-    },
-    ScriptAlias {
-        alias: "idsbinaryoperator",
-        table: UCD_BP_IDS_BINARY_OPERATOR,
-    },
-    ScriptAlias {
-        alias: "idst",
-        table: UCD_BP_IDS_TRINARY_OPERATOR,
-    },
-    ScriptAlias {
-        alias: "idstart",
-        table: UCD_BP_ID_START,
-    },
-    ScriptAlias {
-        alias: "idstrinaryoperator",
-        table: UCD_BP_IDS_TRINARY_OPERATOR,
-    },
-    ScriptAlias {
-        alias: "idsu",
-        table: UCD_BP_IDS_UNARY_OPERATOR,
-    },
-    ScriptAlias {
-        alias: "idsunaryoperator",
-        table: UCD_BP_IDS_UNARY_OPERATOR,
-    },
-    ScriptAlias {
-        alias: "joinc",
-        table: UCD_BP_JOIN_CONTROL,
-    },
-    ScriptAlias {
-        alias: "joincontrol",
-        table: UCD_BP_JOIN_CONTROL,
-    },
-    ScriptAlias {
-        alias: "loe",
-        table: UCD_BP_LOGICAL_ORDER_EXCEPTION,
-    },
-    ScriptAlias {
-        alias: "logicalorderexception",
-        table: UCD_BP_LOGICAL_ORDER_EXCEPTION,
-    },
-    ScriptAlias {
-        alias: "lower",
-        table: UCD_BP_LOWERCASE,
-    },
-    ScriptAlias {
-        alias: "lowercase",
-        table: UCD_BP_LOWERCASE,
-    },
-    ScriptAlias {
-        alias: "math",
-        table: UCD_BP_MATH,
-    },
-    ScriptAlias {
-        alias: "mcm",
-        table: UCD_BP_MODIFIER_COMBINING_MARK,
-    },
-    ScriptAlias {
-        alias: "modifiercombiningmark",
-        table: UCD_BP_MODIFIER_COMBINING_MARK,
-    },
-    ScriptAlias {
-        alias: "nchar",
-        table: UCD_BP_NONCHARACTER_CODE_POINT,
-    },
-    ScriptAlias {
-        alias: "noncharactercodepoint",
-        table: UCD_BP_NONCHARACTER_CODE_POINT,
-    },
-    ScriptAlias {
-        alias: "oalpha",
-        table: UCD_BP_OTHER_ALPHABETIC,
-    },
-    ScriptAlias {
-        alias: "odi",
-        table: UCD_BP_OTHER_DEFAULT_IGNORABLE_CODE_POINT,
-    },
-    ScriptAlias {
-        alias: "ogrext",
-        table: UCD_BP_OTHER_GRAPHEME_EXTEND,
-    },
-    ScriptAlias {
-        alias: "oidc",
-        table: UCD_BP_OTHER_ID_CONTINUE,
-    },
-    ScriptAlias {
-        alias: "oids",
-        table: UCD_BP_OTHER_ID_START,
-    },
-    ScriptAlias {
-        alias: "olower",
-        table: UCD_BP_OTHER_LOWERCASE,
-    },
-    ScriptAlias {
-        alias: "omath",
-        table: UCD_BP_OTHER_MATH,
-    },
-    ScriptAlias {
-        alias: "otheralphabetic",
-        table: UCD_BP_OTHER_ALPHABETIC,
-    },
-    ScriptAlias {
-        alias: "otherdefaultignorablecodepoint",
-        table: UCD_BP_OTHER_DEFAULT_IGNORABLE_CODE_POINT,
-    },
-    ScriptAlias {
-        alias: "othergraphemeextend",
-        table: UCD_BP_OTHER_GRAPHEME_EXTEND,
-    },
-    ScriptAlias {
-        alias: "otheridcontinue",
-        table: UCD_BP_OTHER_ID_CONTINUE,
-    },
-    ScriptAlias {
-        alias: "otheridstart",
-        table: UCD_BP_OTHER_ID_START,
-    },
-    ScriptAlias {
-        alias: "otherlowercase",
-        table: UCD_BP_OTHER_LOWERCASE,
-    },
-    ScriptAlias {
-        alias: "othermath",
-        table: UCD_BP_OTHER_MATH,
-    },
-    ScriptAlias {
-        alias: "otheruppercase",
-        table: UCD_BP_OTHER_UPPERCASE,
-    },
-    ScriptAlias {
-        alias: "oupper",
-        table: UCD_BP_OTHER_UPPERCASE,
-    },
-    ScriptAlias {
-        alias: "patsyn",
-        table: UCD_BP_PATTERN_SYNTAX,
-    },
-    ScriptAlias {
-        alias: "patternsyntax",
-        table: UCD_BP_PATTERN_SYNTAX,
-    },
-    ScriptAlias {
-        alias: "patternwhitespace",
-        table: UCD_BP_PATTERN_WHITE_SPACE,
-    },
-    ScriptAlias {
-        alias: "patws",
-        table: UCD_BP_PATTERN_WHITE_SPACE,
-    },
-    ScriptAlias {
-        alias: "pcm",
-        table: UCD_BP_PREPENDED_CONCATENATION_MARK,
-    },
-    ScriptAlias {
-        alias: "prependedconcatenationmark",
-        table: UCD_BP_PREPENDED_CONCATENATION_MARK,
-    },
-    ScriptAlias {
-        alias: "qmark",
-        table: UCD_BP_QUOTATION_MARK,
-    },
-    ScriptAlias {
-        alias: "quotationmark",
-        table: UCD_BP_QUOTATION_MARK,
-    },
-    ScriptAlias {
-        alias: "radical",
-        table: UCD_BP_RADICAL,
-    },
-    ScriptAlias {
-        alias: "regionalindicator",
-        table: UCD_BP_REGIONAL_INDICATOR,
-    },
-    ScriptAlias {
-        alias: "ri",
-        table: UCD_BP_REGIONAL_INDICATOR,
-    },
-    ScriptAlias {
-        alias: "sd",
-        table: UCD_BP_SOFT_DOTTED,
-    },
-    ScriptAlias {
-        alias: "sentenceterminal",
-        table: UCD_BP_SENTENCE_TERMINAL,
-    },
-    ScriptAlias {
-        alias: "softdotted",
-        table: UCD_BP_SOFT_DOTTED,
-    },
-    ScriptAlias {
-        alias: "space",
-        table: UCD_SPACE,
-    },
-    ScriptAlias {
-        alias: "sterm",
-        table: UCD_BP_SENTENCE_TERMINAL,
-    },
-    ScriptAlias {
-        alias: "term",
-        table: UCD_BP_TERMINAL_PUNCTUATION,
-    },
-    ScriptAlias {
-        alias: "terminalpunctuation",
-        table: UCD_BP_TERMINAL_PUNCTUATION,
-    },
-    ScriptAlias {
-        alias: "uideo",
-        table: UCD_BP_UNIFIED_IDEOGRAPH,
-    },
-    ScriptAlias {
-        alias: "unifiedideograph",
-        table: UCD_BP_UNIFIED_IDEOGRAPH,
-    },
-    ScriptAlias {
-        alias: "upper",
-        table: UCD_BP_UPPERCASE,
-    },
-    ScriptAlias {
-        alias: "uppercase",
-        table: UCD_BP_UPPERCASE,
-    },
-    ScriptAlias {
-        alias: "variationselector",
-        table: UCD_BP_VARIATION_SELECTOR,
-    },
-    ScriptAlias {
-        alias: "vs",
-        table: UCD_BP_VARIATION_SELECTOR,
-    },
-    ScriptAlias {
-        alias: "whitespace",
-        table: UCD_SPACE,
-    },
-    ScriptAlias {
-        alias: "wspace",
-        table: UCD_SPACE,
-    },
-    ScriptAlias {
-        alias: "xidc",
-        table: UCD_BP_XID_CONTINUE,
-    },
-    ScriptAlias {
-        alias: "xidcontinue",
-        table: UCD_BP_XID_CONTINUE,
-    },
-    ScriptAlias {
-        alias: "xids",
-        table: UCD_BP_XID_START,
-    },
-    ScriptAlias {
-        alias: "xidstart",
-        table: UCD_BP_XID_START,
-    },
-];
+pub(crate) const UCD_BINARY_ALIASES: [ScriptAlias; 124] = [ScriptAlias { alias: "ahex", table: UCD_BP_ASCII_HEX_DIGIT }, ScriptAlias { alias: "alpha", table: UCD_BP_ALPHABETIC }, ScriptAlias { alias: "alphabetic", table: UCD_BP_ALPHABETIC }, ScriptAlias { alias: "any", table: UCD_BP_ANY }, ScriptAlias { alias: "ascii", table: UCD_BP_ASCII }, ScriptAlias { alias: "asciihexdigit", table: UCD_BP_ASCII_HEX_DIGIT }, ScriptAlias { alias: "assigned", table: UCD_BP_ASSIGNED }, ScriptAlias { alias: "bidic", table: UCD_BP_BIDI_CONTROL }, ScriptAlias { alias: "bidicontrol", table: UCD_BP_BIDI_CONTROL }, ScriptAlias { alias: "bidim", table: UCD_BP_BIDI_MIRRORED }, ScriptAlias { alias: "bidimirrored", table: UCD_BP_BIDI_MIRRORED }, ScriptAlias { alias: "cased", table: UCD_BP_CASED }, ScriptAlias { alias: "caseignorable", table: UCD_BP_CASE_IGNORABLE }, ScriptAlias { alias: "changeswhencasefolded", table: UCD_BP_CHANGES_WHEN_CASEFOLDED }, ScriptAlias { alias: "changeswhencasemapped", table: UCD_BP_CHANGES_WHEN_CASEMAPPED }, ScriptAlias { alias: "changeswhenlowercased", table: UCD_BP_CHANGES_WHEN_LOWERCASED }, ScriptAlias { alias: "changeswhentitlecased", table: UCD_BP_CHANGES_WHEN_TITLECASED }, ScriptAlias { alias: "changeswhenuppercased", table: UCD_BP_CHANGES_WHEN_UPPERCASED }, ScriptAlias { alias: "ci", table: UCD_BP_CASE_IGNORABLE }, ScriptAlias { alias: "cwcf", table: UCD_BP_CHANGES_WHEN_CASEFOLDED }, ScriptAlias { alias: "cwcm", table: UCD_BP_CHANGES_WHEN_CASEMAPPED }, ScriptAlias { alias: "cwl", table: UCD_BP_CHANGES_WHEN_LOWERCASED }, ScriptAlias { alias: "cwt", table: UCD_BP_CHANGES_WHEN_TITLECASED }, ScriptAlias { alias: "cwu", table: UCD_BP_CHANGES_WHEN_UPPERCASED }, ScriptAlias { alias: "dash", table: UCD_BP_DASH }, ScriptAlias { alias: "defaultignorablecodepoint", table: UCD_BP_DEFAULT_IGNORABLE_CODE_POINT }, ScriptAlias { alias: "dep", table: UCD_BP_DEPRECATED }, ScriptAlias { alias: "deprecated", table: UCD_BP_DEPRECATED }, ScriptAlias { alias: "di", table: UCD_BP_DEFAULT_IGNORABLE_CODE_POINT }, ScriptAlias { alias: "dia", table: UCD_BP_DIACRITIC }, ScriptAlias { alias: "diacritic", table: UCD_BP_DIACRITIC }, ScriptAlias { alias: "ebase", table: UCD_BP_EMOJI_MODIFIER_BASE }, ScriptAlias { alias: "ecomp", table: UCD_BP_EMOJI_COMPONENT }, ScriptAlias { alias: "emod", table: UCD_BP_EMOJI_MODIFIER }, ScriptAlias { alias: "emoji", table: UCD_BP_EMOJI }, ScriptAlias { alias: "emojicomponent", table: UCD_BP_EMOJI_COMPONENT }, ScriptAlias { alias: "emojimodifier", table: UCD_BP_EMOJI_MODIFIER }, ScriptAlias { alias: "emojimodifierbase", table: UCD_BP_EMOJI_MODIFIER_BASE }, ScriptAlias { alias: "emojipresentation", table: UCD_BP_EMOJI_PRESENTATION }, ScriptAlias { alias: "epres", table: UCD_BP_EMOJI_PRESENTATION }, ScriptAlias { alias: "ext", table: UCD_BP_EXTENDER }, ScriptAlias { alias: "extendedpictographic", table: UCD_BP_EXTENDED_PICTOGRAPHIC }, ScriptAlias { alias: "extender", table: UCD_BP_EXTENDER }, ScriptAlias { alias: "extpict", table: UCD_BP_EXTENDED_PICTOGRAPHIC }, ScriptAlias { alias: "graphemebase", table: UCD_BP_GRAPHEME_BASE }, ScriptAlias { alias: "graphemeextend", table: UCD_BP_GRAPHEME_EXTEND }, ScriptAlias { alias: "graphemelink", table: UCD_BP_GRAPHEME_LINK }, ScriptAlias { alias: "grbase", table: UCD_BP_GRAPHEME_BASE }, ScriptAlias { alias: "grext", table: UCD_BP_GRAPHEME_EXTEND }, ScriptAlias { alias: "grlink", table: UCD_BP_GRAPHEME_LINK }, ScriptAlias { alias: "hex", table: UCD_BP_HEX_DIGIT }, ScriptAlias { alias: "hexdigit", table: UCD_BP_HEX_DIGIT }, ScriptAlias { alias: "hyphen", table: UCD_BP_HYPHEN }, ScriptAlias { alias: "idc", table: UCD_BP_ID_CONTINUE }, ScriptAlias { alias: "idcompatmathcontinue", table: UCD_BP_ID_COMPAT_MATH_CONTINUE }, ScriptAlias { alias: "idcompatmathstart", table: UCD_BP_ID_COMPAT_MATH_START }, ScriptAlias { alias: "idcontinue", table: UCD_BP_ID_CONTINUE }, ScriptAlias { alias: "ideo", table: UCD_BP_IDEOGRAPHIC }, ScriptAlias { alias: "ideographic", table: UCD_BP_IDEOGRAPHIC }, ScriptAlias { alias: "ids", table: UCD_BP_ID_START }, ScriptAlias { alias: "idsb", table: UCD_BP_IDS_BINARY_OPERATOR }, ScriptAlias { alias: "idsbinaryoperator", table: UCD_BP_IDS_BINARY_OPERATOR }, ScriptAlias { alias: "idst", table: UCD_BP_IDS_TRINARY_OPERATOR }, ScriptAlias { alias: "idstart", table: UCD_BP_ID_START }, ScriptAlias { alias: "idstrinaryoperator", table: UCD_BP_IDS_TRINARY_OPERATOR }, ScriptAlias { alias: "idsu", table: UCD_BP_IDS_UNARY_OPERATOR }, ScriptAlias { alias: "idsunaryoperator", table: UCD_BP_IDS_UNARY_OPERATOR }, ScriptAlias { alias: "joinc", table: UCD_BP_JOIN_CONTROL }, ScriptAlias { alias: "joincontrol", table: UCD_BP_JOIN_CONTROL }, ScriptAlias { alias: "loe", table: UCD_BP_LOGICAL_ORDER_EXCEPTION }, ScriptAlias { alias: "logicalorderexception", table: UCD_BP_LOGICAL_ORDER_EXCEPTION }, ScriptAlias { alias: "lower", table: UCD_BP_LOWERCASE }, ScriptAlias { alias: "lowercase", table: UCD_BP_LOWERCASE }, ScriptAlias { alias: "math", table: UCD_BP_MATH }, ScriptAlias { alias: "mcm", table: UCD_BP_MODIFIER_COMBINING_MARK }, ScriptAlias { alias: "modifiercombiningmark", table: UCD_BP_MODIFIER_COMBINING_MARK }, ScriptAlias { alias: "nchar", table: UCD_BP_NONCHARACTER_CODE_POINT }, ScriptAlias { alias: "noncharactercodepoint", table: UCD_BP_NONCHARACTER_CODE_POINT }, ScriptAlias { alias: "oalpha", table: UCD_BP_OTHER_ALPHABETIC }, ScriptAlias { alias: "odi", table: UCD_BP_OTHER_DEFAULT_IGNORABLE_CODE_POINT }, ScriptAlias { alias: "ogrext", table: UCD_BP_OTHER_GRAPHEME_EXTEND }, ScriptAlias { alias: "oidc", table: UCD_BP_OTHER_ID_CONTINUE }, ScriptAlias { alias: "oids", table: UCD_BP_OTHER_ID_START }, ScriptAlias { alias: "olower", table: UCD_BP_OTHER_LOWERCASE }, ScriptAlias { alias: "omath", table: UCD_BP_OTHER_MATH }, ScriptAlias { alias: "otheralphabetic", table: UCD_BP_OTHER_ALPHABETIC }, ScriptAlias { alias: "otherdefaultignorablecodepoint", table: UCD_BP_OTHER_DEFAULT_IGNORABLE_CODE_POINT }, ScriptAlias { alias: "othergraphemeextend", table: UCD_BP_OTHER_GRAPHEME_EXTEND }, ScriptAlias { alias: "otheridcontinue", table: UCD_BP_OTHER_ID_CONTINUE }, ScriptAlias { alias: "otheridstart", table: UCD_BP_OTHER_ID_START }, ScriptAlias { alias: "otherlowercase", table: UCD_BP_OTHER_LOWERCASE }, ScriptAlias { alias: "othermath", table: UCD_BP_OTHER_MATH }, ScriptAlias { alias: "otheruppercase", table: UCD_BP_OTHER_UPPERCASE }, ScriptAlias { alias: "oupper", table: UCD_BP_OTHER_UPPERCASE }, ScriptAlias { alias: "patsyn", table: UCD_BP_PATTERN_SYNTAX }, ScriptAlias { alias: "patternsyntax", table: UCD_BP_PATTERN_SYNTAX }, ScriptAlias { alias: "patternwhitespace", table: UCD_BP_PATTERN_WHITE_SPACE }, ScriptAlias { alias: "patws", table: UCD_BP_PATTERN_WHITE_SPACE }, ScriptAlias { alias: "pcm", table: UCD_BP_PREPENDED_CONCATENATION_MARK }, ScriptAlias { alias: "prependedconcatenationmark", table: UCD_BP_PREPENDED_CONCATENATION_MARK }, ScriptAlias { alias: "qmark", table: UCD_BP_QUOTATION_MARK }, ScriptAlias { alias: "quotationmark", table: UCD_BP_QUOTATION_MARK }, ScriptAlias { alias: "radical", table: UCD_BP_RADICAL }, ScriptAlias { alias: "regionalindicator", table: UCD_BP_REGIONAL_INDICATOR }, ScriptAlias { alias: "ri", table: UCD_BP_REGIONAL_INDICATOR }, ScriptAlias { alias: "sd", table: UCD_BP_SOFT_DOTTED }, ScriptAlias { alias: "sentenceterminal", table: UCD_BP_SENTENCE_TERMINAL }, ScriptAlias { alias: "softdotted", table: UCD_BP_SOFT_DOTTED }, ScriptAlias { alias: "space", table: UCD_SPACE }, ScriptAlias { alias: "sterm", table: UCD_BP_SENTENCE_TERMINAL }, ScriptAlias { alias: "term", table: UCD_BP_TERMINAL_PUNCTUATION }, ScriptAlias { alias: "terminalpunctuation", table: UCD_BP_TERMINAL_PUNCTUATION }, ScriptAlias { alias: "uideo", table: UCD_BP_UNIFIED_IDEOGRAPH }, ScriptAlias { alias: "unifiedideograph", table: UCD_BP_UNIFIED_IDEOGRAPH }, ScriptAlias { alias: "upper", table: UCD_BP_UPPERCASE }, ScriptAlias { alias: "uppercase", table: UCD_BP_UPPERCASE }, ScriptAlias { alias: "variationselector", table: UCD_BP_VARIATION_SELECTOR }, ScriptAlias { alias: "vs", table: UCD_BP_VARIATION_SELECTOR }, ScriptAlias { alias: "whitespace", table: UCD_SPACE }, ScriptAlias { alias: "wspace", table: UCD_SPACE }, ScriptAlias { alias: "xidc", table: UCD_BP_XID_CONTINUE }, ScriptAlias { alias: "xidcontinue", table: UCD_BP_XID_CONTINUE }, ScriptAlias { alias: "xids", table: UCD_BP_XID_START }, ScriptAlias { alias: "xidstart", table: UCD_BP_XID_START }];
 
 // Binary property tables (`Alphabetic`, `ID_Start`, `Emoji`, ...) live in
 // `pkg/regex/ucd/unicode16_props.blood`; `UCD_BINARY_ALIASES` above names them.
@@ -2409,8 +857,7 @@ pub(crate) const UCD_PCRE_PRINT: &str = "a1+2b1xM2546101J1mC1f12r1221w18Q45BR1q7
 /// UAX #29 `Grapheme_Cluster_Break` tables for PCRE2 `\X`.
 pub(crate) const UCD_GCB_PREPEND: &str = "aq15x60r10aC1q20ld10oXa20F0u71nG0nl1010y70j25YL0XD0";
 
-pub(crate) const UCD_GCB_CONTROL: &str =
-    "09111H/2a1D0ol10rp40Y/1021O6r1Fpux10q7BubDFadc13pg57fulOVa3/3q7pq3";
+pub(crate) const UCD_GCB_CONTROL: &str = "09111H/2a1D0ol10rp40Y/1021O6r1Fpux10q7BubDFadc13pg57fulOVa3/3q7pq3";
 
 pub(crate) const UCD_GCB_EXTEND: &str = "aOp3t86h8m110111110i2Aq1KG0f36252113d10UQX2AW1890O3181214l12X18k1N1Vx1010474036A1T0W1010238090A1Q021z1041412230U130B1z10441140K1M510W1011138072A1U0X1010C090i1030x1012521371B1T0W102110321371B1S1z1110238090A1T0i2040221080r2026C7c3028B6j21R01010x1D14115A1d190g33151121P142G3D02160F0/L2sT3S2T1U1a2116802A90n1210v31c10w32419062X6120W10161010276920q1Ur13q1942g18C1a1325y10113014y1721y421C16406031g6/1mG0d6a1+/22n40a3VkH5j31uoT319a11q21q803040P150x41QHD0g17PA10m12q10232120e10d252121C080p10t1012215110k1180o702040qzJ0bNFGFoB1ZI0c70v44gu121153i1240f51ZH3b24Z91p23g2Ar13X30w1Ej1021A2r132170Z12e1417+10C1u18108320/22236020Z4037L1z111010C090E634d20251020124210E1v272210N0r202510201111l70236111R1v272011k301027f30102314d8811v70A340q432140a19i1523809522o1C11wC61510s2L261111W3530111610i213010XA1B1u1452N0fh506EigBB32ao24X16ya10/13r20B1lfJ1bt4n12M+G4358726U3u42XZ1w14r180E0M41Eqk161G261114e30a56xB0Z13YF3+71aN6n36qv24abdO/2a4p7";
 
@@ -2418,538 +865,283 @@ pub(crate) const UCD_GCB_SPACINGMARK: &str = "di20x10228311s11X116121w10W12c20W1
 
 /// Canonical UAX #44 names of all 170 Unicode 16.0.0 scripts followed by the 67 binary
 /// properties this package pins.
-pub static SCRIPT_NAMES: [&str; 237] = [
-    "Latin",
-    "Greek",
-    "Cyrillic",
-    "Han",
-    "Hiragana",
-    "Katakana",
-    "Hangul",
-    "Arabic",
-    "Hebrew",
-    "Devanagari",
-    "Thai",
-    "Armenian",
-    "Georgian",
-    "Bengali",
-    "Tamil",
-    "Common",
-    "Inherited",
-    "Adlam",
-    "Ahom",
-    "Anatolian_Hieroglyphs",
-    "Avestan",
-    "Balinese",
-    "Bamum",
-    "Bassa_Vah",
-    "Batak",
-    "Bhaiksuki",
-    "Bopomofo",
-    "Brahmi",
-    "Braille",
-    "Buginese",
-    "Buhid",
-    "Canadian_Aboriginal",
-    "Carian",
-    "Caucasian_Albanian",
-    "Chakma",
-    "Cham",
-    "Cherokee",
-    "Chorasmian",
-    "Coptic",
-    "Cuneiform",
-    "Cypriot",
-    "Cypro_Minoan",
-    "Deseret",
-    "Dives_Akuru",
-    "Dogra",
-    "Duployan",
-    "Egyptian_Hieroglyphs",
-    "Elbasan",
-    "Elymaic",
-    "Ethiopic",
-    "Garay",
-    "Glagolitic",
-    "Gothic",
-    "Grantha",
-    "Gujarati",
-    "Gunjala_Gondi",
-    "Gurmukhi",
-    "Gurung_Khema",
-    "Hanifi_Rohingya",
-    "Hanunoo",
-    "Hatran",
-    "Imperial_Aramaic",
-    "Inscriptional_Pahlavi",
-    "Inscriptional_Parthian",
-    "Javanese",
-    "Kaithi",
-    "Kannada",
-    "Kawi",
-    "Kayah_Li",
-    "Kharoshthi",
-    "Khitan_Small_Script",
-    "Khmer",
-    "Khojki",
-    "Khudawadi",
-    "Kirat_Rai",
-    "Lao",
-    "Lepcha",
-    "Limbu",
-    "Linear_A",
-    "Linear_B",
-    "Lisu",
-    "Lycian",
-    "Lydian",
-    "Mahajani",
-    "Makasar",
-    "Malayalam",
-    "Mandaic",
-    "Manichaean",
-    "Marchen",
-    "Masaram_Gondi",
-    "Medefaidrin",
-    "Meetei_Mayek",
-    "Mende_Kikakui",
-    "Meroitic_Cursive",
-    "Meroitic_Hieroglyphs",
-    "Miao",
-    "Modi",
-    "Mongolian",
-    "Mro",
-    "Multani",
-    "Myanmar",
-    "Nabataean",
-    "Nag_Mundari",
-    "Nandinagari",
-    "New_Tai_Lue",
-    "Newa",
-    "Nko",
-    "Nushu",
-    "Nyiakeng_Puachue_Hmong",
-    "Ogham",
-    "Ol_Chiki",
-    "Ol_Onal",
-    "Old_Hungarian",
-    "Old_Italic",
-    "Old_North_Arabian",
-    "Old_Permic",
-    "Old_Persian",
-    "Old_Sogdian",
-    "Old_South_Arabian",
-    "Old_Turkic",
-    "Old_Uyghur",
-    "Oriya",
-    "Osage",
-    "Osmanya",
-    "Pahawh_Hmong",
-    "Palmyrene",
-    "Pau_Cin_Hau",
-    "Phags_Pa",
-    "Phoenician",
-    "Psalter_Pahlavi",
-    "Rejang",
-    "Runic",
-    "Samaritan",
-    "Saurashtra",
-    "Sharada",
-    "Shavian",
-    "Siddham",
-    "SignWriting",
-    "Sinhala",
-    "Sogdian",
-    "Sora_Sompeng",
-    "Soyombo",
-    "Sundanese",
-    "Sunuwar",
-    "Syloti_Nagri",
-    "Syriac",
-    "Tagalog",
-    "Tagbanwa",
-    "Tai_Le",
-    "Tai_Tham",
-    "Tai_Viet",
-    "Takri",
-    "Tangsa",
-    "Tangut",
-    "Telugu",
-    "Thaana",
-    "Tibetan",
-    "Tifinagh",
-    "Tirhuta",
-    "Todhri",
-    "Toto",
-    "Tulu_Tigalari",
-    "Ugaritic",
-    "Vai",
-    "Vithkuqi",
-    "Wancho",
-    "Warang_Citi",
-    "Yezidi",
-    "Yi",
-    "Zanabazar_Square",
-    "ASCII",
-    "ASCII_Hex_Digit",
-    "Hex_Digit",
-    "White_Space",
-    "Alphabetic",
-    "Lowercase",
-    "Uppercase",
-    "Any",
-    "Assigned",
-    "Emoji",
-    "Emoji_Presentation",
-    "Emoji_Modifier",
-    "Emoji_Modifier_Base",
-    "Emoji_Component",
-    "Extended_Pictographic",
-    "Bidi_Control",
-    "Bidi_Mirrored",
-    "Case_Ignorable",
-    "Cased",
-    "Changes_When_Casefolded",
-    "Changes_When_Casemapped",
-    "Changes_When_Lowercased",
-    "Changes_When_Titlecased",
-    "Changes_When_Uppercased",
-    "Dash",
-    "Default_Ignorable_Code_Point",
-    "Deprecated",
-    "Diacritic",
-    "Extender",
-    "Grapheme_Base",
-    "Grapheme_Extend",
-    "Grapheme_Link",
-    "Hyphen",
-    "IDS_Binary_Operator",
-    "IDS_Trinary_Operator",
-    "IDS_Unary_Operator",
-    "ID_Compat_Math_Continue",
-    "ID_Compat_Math_Start",
-    "ID_Continue",
-    "ID_Start",
-    "Ideographic",
-    "Join_Control",
-    "Logical_Order_Exception",
-    "Math",
-    "Modifier_Combining_Mark",
-    "Noncharacter_Code_Point",
-    "Other_Alphabetic",
-    "Other_Default_Ignorable_Code_Point",
-    "Other_Grapheme_Extend",
-    "Other_ID_Continue",
-    "Other_ID_Start",
-    "Other_Lowercase",
-    "Other_Math",
-    "Other_Uppercase",
-    "Pattern_Syntax",
-    "Pattern_White_Space",
-    "Prepended_Concatenation_Mark",
-    "Quotation_Mark",
-    "Radical",
-    "Regional_Indicator",
-    "Sentence_Terminal",
-    "Soft_Dotted",
-    "Terminal_Punctuation",
-    "Unified_Ideograph",
-    "Variation_Selector",
-    "XID_Continue",
-    "XID_Start",
-];
+pub const SCRIPT_NAMES: [&str; 237] = ["Latin", "Greek", "Cyrillic", "Han", "Hiragana", "Katakana", "Hangul", "Arabic", "Hebrew", "Devanagari", "Thai", "Armenian", "Georgian", "Bengali", "Tamil", "Common", "Inherited", "Adlam", "Ahom", "Anatolian_Hieroglyphs", "Avestan", "Balinese", "Bamum", "Bassa_Vah", "Batak", "Bhaiksuki", "Bopomofo", "Brahmi", "Braille", "Buginese", "Buhid", "Canadian_Aboriginal", "Carian", "Caucasian_Albanian", "Chakma", "Cham", "Cherokee", "Chorasmian", "Coptic", "Cuneiform", "Cypriot", "Cypro_Minoan", "Deseret", "Dives_Akuru", "Dogra", "Duployan", "Egyptian_Hieroglyphs", "Elbasan", "Elymaic", "Ethiopic", "Garay", "Glagolitic", "Gothic", "Grantha", "Gujarati", "Gunjala_Gondi", "Gurmukhi", "Gurung_Khema", "Hanifi_Rohingya", "Hanunoo", "Hatran", "Imperial_Aramaic", "Inscriptional_Pahlavi", "Inscriptional_Parthian", "Javanese", "Kaithi", "Kannada", "Kawi", "Kayah_Li", "Kharoshthi", "Khitan_Small_Script", "Khmer", "Khojki", "Khudawadi", "Kirat_Rai", "Lao", "Lepcha", "Limbu", "Linear_A", "Linear_B", "Lisu", "Lycian", "Lydian", "Mahajani", "Makasar", "Malayalam", "Mandaic", "Manichaean", "Marchen", "Masaram_Gondi", "Medefaidrin", "Meetei_Mayek", "Mende_Kikakui", "Meroitic_Cursive", "Meroitic_Hieroglyphs", "Miao", "Modi", "Mongolian", "Mro", "Multani", "Myanmar", "Nabataean", "Nag_Mundari", "Nandinagari", "New_Tai_Lue", "Newa", "Nko", "Nushu", "Nyiakeng_Puachue_Hmong", "Ogham", "Ol_Chiki", "Ol_Onal", "Old_Hungarian", "Old_Italic", "Old_North_Arabian", "Old_Permic", "Old_Persian", "Old_Sogdian", "Old_South_Arabian", "Old_Turkic", "Old_Uyghur", "Oriya", "Osage", "Osmanya", "Pahawh_Hmong", "Palmyrene", "Pau_Cin_Hau", "Phags_Pa", "Phoenician", "Psalter_Pahlavi", "Rejang", "Runic", "Samaritan", "Saurashtra", "Sharada", "Shavian", "Siddham", "SignWriting", "Sinhala", "Sogdian", "Sora_Sompeng", "Soyombo", "Sundanese", "Sunuwar", "Syloti_Nagri", "Syriac", "Tagalog", "Tagbanwa", "Tai_Le", "Tai_Tham", "Tai_Viet", "Takri", "Tangsa", "Tangut", "Telugu", "Thaana", "Tibetan", "Tifinagh", "Tirhuta", "Todhri", "Toto", "Tulu_Tigalari", "Ugaritic", "Vai", "Vithkuqi", "Wancho", "Warang_Citi", "Yezidi", "Yi", "Zanabazar_Square", "ASCII", "ASCII_Hex_Digit", "Hex_Digit", "White_Space", "Alphabetic", "Lowercase", "Uppercase", "Any", "Assigned", "Emoji", "Emoji_Presentation", "Emoji_Modifier", "Emoji_Modifier_Base", "Emoji_Component", "Extended_Pictographic", "Bidi_Control", "Bidi_Mirrored", "Case_Ignorable", "Cased", "Changes_When_Casefolded", "Changes_When_Casemapped", "Changes_When_Lowercased", "Changes_When_Titlecased", "Changes_When_Uppercased", "Dash", "Default_Ignorable_Code_Point", "Deprecated", "Diacritic", "Extender", "Grapheme_Base", "Grapheme_Extend", "Grapheme_Link", "Hyphen", "IDS_Binary_Operator", "IDS_Trinary_Operator", "IDS_Unary_Operator", "ID_Compat_Math_Continue", "ID_Compat_Math_Start", "ID_Continue", "ID_Start", "Ideographic", "Join_Control", "Logical_Order_Exception", "Math", "Modifier_Combining_Mark", "Noncharacter_Code_Point", "Other_Alphabetic", "Other_Default_Ignorable_Code_Point", "Other_Grapheme_Extend", "Other_ID_Continue", "Other_ID_Start", "Other_Lowercase", "Other_Math", "Other_Uppercase", "Pattern_Syntax", "Pattern_White_Space", "Prepended_Concatenation_Mark", "Quotation_Mark", "Radical", "Regional_Indicator", "Sentence_Terminal", "Soft_Dotted", "Terminal_Punctuation", "Unified_Ideograph", "Variation_Selector", "XID_Continue", "XID_Start"];
 
 /// Whether ASCII byte `b` is ignored by UAX #44 LM3 loose property-name matching (`_`, `-`, ` `).
 #[inline]
 pub(crate) fn ucd_sc_skip(b: u8) -> bool {
-    b == b'_' || b == b'-' || b == b' '
+b == b'_' || b == b'-' || b == b' '
 }
 
 /// ASCII lowercase folding for one byte; non-ASCII bytes are returned unchanged.
 #[inline]
 pub(crate) fn ucd_sc_lower(b: u8) -> u8 {
-    if b.is_ascii_uppercase() { b + 32 } else { b }
+if b >= b'A' && b <= b'Z' {
+b + 32
+} else {
+b
+}
 }
 
 /// Normalize a Unicode property name per UAX #44 LM3: fold ASCII uppercase to lowercase and drop
 /// `_`, `-`, and ASCII space (` `). Non-ASCII UTF-8 scalars are preserved verbatim.
-pub fn normalize_prop_name(raw: &str) -> String {
-    let mut out = String::new();
-    let mut at: usize = 0;
-    while at < raw.len() {
-        let b = raw.as_bytes()[at];
-        if b < 128 {
-            if !ucd_sc_skip(b) {
-                out.push(ascii_lower(b) as char);
-            }
-            at += 1;
-        } else {
-            let step = scalar_len(b);
-            let end: usize = if at + step <= raw.len() {
-                at + step
-            } else {
-                raw.len()
-            };
-            out.push_str(&raw[at..end]);
-            at = end;
-        }
-    }
-    out
+pub fn normalize_prop_name(raw: &str) -> Str {
+let mut out: Str = Str::new();
+let mut at: u64 = 0;
+while at < raw.len() as u64 {
+let b: u8 = raw.as_bytes()[at as usize];
+if b < 128 {
+if !ucd_sc_skip(b) {
+rt::text::push_byte(&mut out, b.to_ascii_lowercase());
+}
+at = at + 1;
+} else {
+let step: u64 = rt::text::scalar_len(b);
+let end: u64 = if at + step <= raw.len() as u64 {
+at + step
+} else {
+raw.len() as u64
+};
+out.push_str(&raw[at as usize..end as usize]);
+at = end;
+}
+}
+out
 }
 
 /// Zero-allocation comparison of `raw[start..end]` (under LM3 normalization) against a canonical
 /// (mixed-case) script name or ISO 15924 code, folding both sides.
-pub(crate) fn ucd_sc_eq_norm(raw: &str, start: usize, end: usize, norm: &str) -> bool {
-    let mut i = start;
-    let mut j: usize = 0;
-    while i < end || j < norm.len() {
-        if i < end && ucd_sc_skip(raw.as_bytes()[i]) {
-            i += 1;
-            continue;
-        }
-        if j < norm.len() && ucd_sc_skip(norm.as_bytes()[j]) {
-            j += 1;
-            continue;
-        }
-        if i >= end || j >= norm.len() {
-            return false;
-        }
-        if ucd_sc_lower(raw.as_bytes()[i]) != ucd_sc_lower(norm.as_bytes()[j]) {
-            return false;
-        }
-        i += 1;
-        j += 1;
-    }
-    true
+pub(crate) fn ucd_sc_eq_norm(raw: &str, start: u64, end: u64, norm: &str) -> bool {
+let mut i: u64 = start;
+let mut j: u64 = 0;
+while i < end || j < norm.len() as u64 {
+if i < end && ucd_sc_skip(raw.as_bytes()[i as usize]) {
+i = i + 1;
+continue;
+}
+if j < norm.len() as u64 && ucd_sc_skip(norm.as_bytes()[j as usize]) {
+j = j + 1;
+continue;
+}
+if i >= end || j >= norm.len() as u64 {
+return false;
+}
+if ucd_sc_lower(raw.as_bytes()[i as usize]) != ucd_sc_lower(norm.as_bytes()[j as usize]) {
+return false;
+}
+i = i + 1;
+j = j + 1;
+}
+true
 }
 
 /// Zero-allocation comparison of an already-normalized (lowercase, separator-free) `norm` against a
 /// canonical script name or ISO 15924 code.
 pub(crate) fn ucd_sc_eq_canon(norm: &str, canon: &str) -> bool {
-    let mut j: usize = 0;
-    for i in 0..norm.len() {
-        while j < canon.len() && ucd_sc_skip(canon.as_bytes()[j]) {
-            j += 1;
-        }
-        if j >= canon.len() {
-            return false;
-        }
-        if norm.as_bytes()[i] != ucd_sc_lower(canon.as_bytes()[j]) {
-            return false;
-        }
-        j += 1;
-    }
-    while j < canon.len() && ucd_sc_skip(canon.as_bytes()[j]) {
-        j += 1;
-    }
-    j == canon.len()
+let mut j: u64 = 0;
+for i in 0..norm.len() as u64 {
+while j < canon.len() as u64 && ucd_sc_skip(canon.as_bytes()[j as usize]) {
+j = j + 1;
+}
+if j >= canon.len() as u64 {
+return false;
+}
+if norm.as_bytes()[i as usize] != ucd_sc_lower(canon.as_bytes()[j as usize]) {
+return false;
+}
+j = j + 1;
+}
+while j < canon.len() as u64 && ucd_sc_skip(canon.as_bytes()[j as usize]) {
+j = j + 1;
+}
+j == canon.len() as u64
 }
 
 /// Raw byte offset just past a loose UAX #44 `Is` property-name prefix (`\p{IsGreek}`,
 /// `\p{IsLatin}`, `\p{IsAlphabetic}`), or `0` when `raw` has none: `Is` must be the first two
 /// significant bytes and at least one significant byte must follow, so `\p{Is}` stays unknown.
 /// A `key=` / `key:` query never carries the prefix.
-pub fn is_prefix_len(raw: &str) -> usize {
-    let mut seen: usize = 0;
-    let mut after_s: usize = 0;
-    let mut rest: usize = 0;
-    for i in 0..raw.len() {
-        let b = raw.as_bytes()[i];
-        if b == b'=' || b == b':' {
-            return 0;
-        }
-        if ucd_sc_skip(b) {
-            continue;
-        }
-        if seen == 0 {
-            if ucd_sc_lower(b) != 105 {
-                return 0;
-            }
-        } else if seen == 1 {
-            if ucd_sc_lower(b) != 115 {
-                return 0;
-            }
-            after_s = i + 1;
-        } else {
-            rest += 1;
-        }
-        seen += 1;
-    }
-    if seen >= 3 && rest > 0 { after_s } else { 0 }
+pub fn is_prefix_len(raw: &str) -> u64 {
+let mut seen: u64 = 0;
+let mut after_s: u64 = 0;
+let mut rest: u64 = 0;
+for i in 0..raw.len() as u64 {
+let b: u8 = raw.as_bytes()[i as usize];
+if b == b'=' || b == b':' {
+return 0;
+}
+if ucd_sc_skip(b) {
+continue;
+}
+if seen == 0 {
+if ucd_sc_lower(b) != 105 {
+return 0;
+}
+} else if seen == 1 {
+if ucd_sc_lower(b) != 115 {
+return 0;
+}
+after_s = i + 1;
+} else {
+rest = rest + 1;
+}
+seen = seen + 1;
+}
+if seen >= 3 && rest > 0 {
+after_s
+} else {
+0
+}
 }
 
 /// First `=` or `:` byte offset in `raw`, or `raw.len` when absent.
-pub(crate) fn ucd_sc_sep(raw: &str) -> usize {
-    for i in 0..raw.len() {
-        let b = raw.as_bytes()[i];
-        if b == b'=' || b == b':' {
-            return i;
-        }
-    }
-    raw.len()
+pub(crate) fn ucd_sc_sep(raw: &str) -> u64 {
+for i in 0..raw.len() as u64 {
+let b: u8 = raw.as_bytes()[i as usize];
+if b == b'=' || b == b':' {
+return i;
+}
+}
+raw.len() as u64
 }
 
 /// `Script` table named by `raw[start..end]` (long name or ISO 15924 code, any case or spacing).
-pub(crate) fn ucd_sc_find_script(raw: &str, start: usize, end: usize) -> Option<String> {
-    for i in 0..UCD_SCRIPTS.len() {
-        let row = &UCD_SCRIPTS[i];
-        if ucd_sc_eq_norm(raw, start, end, row.long) || ucd_sc_eq_norm(raw, start, end, row.code) {
-            return Some(row.table.to_string());
-        }
-    }
-    None
+pub(crate) fn ucd_sc_find_script(raw: &str, start: u64, end: u64) -> Option<Str> {
+for i in 0..UCD_SCRIPTS.len() as u64 {
+let row = &UCD_SCRIPTS[i as usize];
+if ucd_sc_eq_norm(raw, start, end, row.long) || ucd_sc_eq_norm(raw, start, end, row.code) {
+return Some(Str::from(&*row.table));
+}
+}
+None
 }
 
-pub(crate) fn ucd_sc_find_binary(raw: &str, start: usize, end: usize) -> Option<String> {
-    for i in 0..UCD_BINARY_ALIASES.len() {
-        if ucd_sc_eq_norm(raw, start, end, UCD_BINARY_ALIASES[i].alias) {
-            return Some(UCD_BINARY_ALIASES[i].table.to_string());
-        }
-    }
-    None
+pub(crate) fn ucd_sc_find_binary(raw: &str, start: u64, end: u64) -> Option<Str> {
+for i in 0..UCD_BINARY_ALIASES.len() as u64 {
+if ucd_sc_eq_norm(raw, start, end, UCD_BINARY_ALIASES[i as usize].alias) {
+return Some(Str::from(&*UCD_BINARY_ALIASES[i as usize].table));
+}
+}
+None
 }
 
 /// Resolve a raw property name (with optional `sc=` / `Script=` or `sc:` / `Script:` prefix) to
 /// its encoded `const str` table without allocating. Prefixed queries match only `Script` values.
-pub(crate) fn ucd_sc_resolve(raw: &str) -> Option<String> {
-    let sep = ucd_sc_sep(raw);
-    if sep < raw.len() {
-        if !ucd_sc_eq_norm(raw, 0, sep, "sc") && !ucd_sc_eq_norm(raw, 0, sep, "script") {
-            return None;
-        }
-        return ucd_sc_find_script(raw, sep + 1, raw.len());
-    }
-    match ucd_sc_find_script(raw, 0, raw.len()) {
-        Some(value) => Some(value),
-        None => ucd_sc_find_binary(raw, 0, raw.len()),
-    }
+pub(crate) fn ucd_sc_resolve(raw: &str) -> Option<Str> {
+let sep: u64 = ucd_sc_sep(raw);
+if sep < raw.len() as u64 {
+if !ucd_sc_eq_norm(raw, 0, sep, "sc") && !ucd_sc_eq_norm(raw, 0, sep, "script") {
+return None;
+}
+return ucd_sc_find_script(raw, sep + 1, raw.len() as u64);
+}
+match ucd_sc_find_script(raw, 0, raw.len() as u64) {
+Some(value) => Some(value),
+None => ucd_sc_find_binary(raw, 0, raw.len() as u64),
+}
 }
 
 /// Decode a delta-varint table into flat packed inclusive `[lo0, hi0, lo1, hi1, ...]` `u32` ranges.
 pub(crate) fn ucd_sc_decode_u32(s: &str) -> Vec<u32> {
-    let mut out: Vec<u32> = Vec::new();
-    let mut at: usize = 0;
-    let mut prev: usize = 0;
-    while at < s.len() {
-        let gap = ucd_var_u(s, &mut at);
-        let span = ucd_var_u(s, &mut at);
-        let lo = prev.wrapping_add(gap);
-        let hi = lo.wrapping_add(span);
-        out.push(lo as u32);
-        out.push(hi as u32);
-        prev = hi.wrapping_add(1);
-    }
-    out
+let mut out: Vec<u32> = Vec::new();
+let mut at: u64 = 0;
+let mut prev: u64 = 0;
+while at < s.len() as u64 {
+let gap: u64 = ucd_var_u(s, &mut at);
+let span: u64 = ucd_var_u(s, &mut at);
+let lo: u64 = prev.wrapping_add(gap);
+let hi: u64 = lo.wrapping_add(span);
+out.push(lo as u32);
+out.push(hi as u32);
+prev = hi.wrapping_add(1);
+}
+out
 }
 
 /// 16-way checkpointed scalar membership check against an encoded delta-varint table `s`
 /// (same convention as `regex.ucd.is_word`). Zero-allocation and BIR-VM compatible.
-pub(crate) fn ucd_sc_contains_chk(
-    s: &str,
-    c: u32,
-    chk_cp: &[u32; 16],
-    chk_off: &[u16; 16],
-) -> bool {
-    let mut k: usize = 0;
-    for j in 1..16 {
-        if chk_cp[j] <= c {
-            k = j;
-        } else {
-            break;
-        }
-    }
-    let target = c as usize;
-    let mut prev = chk_cp[k] as usize;
-    let mut at = chk_off[k] as usize;
-    while at < s.len() {
-        let gap = ucd_var_u(s, &mut at);
-        let span = ucd_var_u(s, &mut at);
-        let lo = prev.wrapping_add(gap);
-        if target < lo {
-            return false;
-        }
-        let hi = lo.wrapping_add(span);
-        if target <= hi {
-            return true;
-        }
-        prev = hi.wrapping_add(1);
-    }
-    false
+pub(crate) fn ucd_sc_contains_chk(s: &str, c: u32, chk_cp: [u32; 16], chk_off: [u16; 16]) -> bool {
+let mut k: u64 = 0;
+for j in 1u64..16 {
+if chk_cp[j as usize] <= c {
+k = j;
+} else {
+break;
+}
+}
+let target: u64 = c as u64;
+let mut prev: u64 = chk_cp[k as usize] as u64;
+let mut at: u64 = chk_off[k as usize] as u64;
+while at < s.len() as u64 {
+let gap: u64 = ucd_var_u(s, &mut at);
+let span: u64 = ucd_var_u(s, &mut at);
+let lo: u64 = prev.wrapping_add(gap);
+if target < lo {
+return false;
+}
+let hi: u64 = lo.wrapping_add(span);
+if target <= hi {
+return true;
+}
+prev = hi.wrapping_add(1);
+}
+false
 }
 
 /// 16-way checkpoint tables (pre-range `prev` codepoint and byte offset) for large GCB/InCB tables,
 /// indexed identically to `UCD_WORD_CHK_CP` / `UCD_WORD_CHK_OFF` (`idx = (k * n) // 16`).
-pub(crate) static UCD_GCB_EXTEND_CHK_CP: [u32; 16] = [
-    0, 2094, 2642, 3077, 3536, 4159, 6451, 7220, 43053, 43714, 69510, 70379, 70846, 72152, 73110,
-    119180,
-];
+pub(crate) const UCD_GCB_EXTEND_CHK_CP: [u32; 16] = [0, 2094, 2642, 3077, 3536, 4159, 6451, 7220, 43053, 43714, 69510, 70379, 70846, 72152, 73110, 119180];
 
-pub(crate) static UCD_GCB_EXTEND_CHK_OFF: [u16; 16] = [
-    0, 57, 111, 161, 213, 265, 320, 375, 440, 494, 561, 617, 669, 722, 777, 842,
-];
+pub(crate) const UCD_GCB_EXTEND_CHK_OFF: [u16; 16] = [0, 57, 111, 161, 213, 265, 320, 375, 440, 494, 561, 617, 669, 722, 777, 842];
 
-pub(crate) static UCD_GCB_SPACINGMARK_CHK_CP: [u32; 16] = [
-    0, 2509, 2893, 3269, 3572, 6086, 6917, 7222, 43452, 44011, 70019, 70473, 70842, 71231, 72003,
-    72882,
-];
+pub(crate) const UCD_GCB_SPACINGMARK_CHK_CP: [u32; 16] = [0, 2509, 2893, 3269, 3572, 6086, 6917, 7222, 43452, 44011, 70019, 70473, 70842, 71231, 72003, 72882];
 
-pub(crate) static UCD_GCB_SPACINGMARK_CHK_OFF: [u16; 16] = [
-    0, 23, 49, 74, 96, 124, 148, 170, 199, 222, 246, 270, 293, 313, 337, 362,
-];
+pub(crate) const UCD_GCB_SPACINGMARK_CHK_OFF: [u16; 16] = [0, 23, 49, 74, 96, 124, 148, 170, 199, 222, 246, 270, 293, 313, 337, 362];
 
-pub(crate) static UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_CP: [u32; 16] = [
-    0, 8266, 8988, 9211, 9727, 10003, 10025, 10063, 10146, 11016, 12350, 127280, 127462, 127552,
-    128896, 129168,
-];
+pub(crate) const UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_CP: [u32; 16] = [0, 8266, 8988, 9211, 9727, 10003, 10025, 10063, 10146, 11016, 12350, 127280, 127462, 127552, 128896, 129168];
 
-pub(crate) static UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_OFF: [u16; 16] = [
-    0, 11, 24, 36, 49, 61, 71, 81, 92, 102, 115, 130, 142, 152, 168, 182,
-];
+pub(crate) const UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_OFF: [u16; 16] = [0, 11, 24, 36, 49, 61, 71, 81, 92, 102, 115, 130, 142, 152, 168, 182];
 
-pub(crate) static UCD_INCB_EXTEND_CHK_CP: [u32; 16] = [
-    0, 2094, 2674, 3145, 3552, 4213, 6684, 7393, 43250, 43767, 69634, 70461, 70849, 72156, 73110,
-    119180,
-];
+pub(crate) const UCD_INCB_EXTEND_CHK_CP: [u32; 16] = [0, 2094, 2674, 3145, 3552, 4213, 6684, 7393, 43250, 43767, 69634, 70461, 70849, 72156, 73110, 119180];
 
-pub(crate) static UCD_INCB_EXTEND_CHK_OFF: [u16; 16] = [
-    0, 57, 109, 160, 209, 261, 317, 372, 435, 489, 554, 612, 661, 714, 767, 832,
-];
+pub(crate) const UCD_INCB_EXTEND_CHK_OFF: [u16; 16] = [0, 57, 109, 160, 209, 261, 317, 372, 435, 489, 554, 612, 661, 714, 767, 832];
 
 /// Zero-allocation scalar membership check against an encoded delta-varint table `s`.
 pub(crate) fn ucd_sc_contains(s: &str, c: u32) -> bool {
-    let target = c as usize;
-    let mut at: usize = 0;
-    let mut prev: usize = 0;
-    while at < s.len() {
-        let gap = ucd_var_u(s, &mut at);
-        let span = ucd_var_u(s, &mut at);
-        let lo = prev.wrapping_add(gap);
-        if target < lo {
-            return false;
-        }
-        let hi = lo.wrapping_add(span);
-        if target <= hi {
-            return true;
-        }
-        prev = hi.wrapping_add(1);
-    }
-    false
+let target: u64 = c as u64;
+let mut at: u64 = 0;
+let mut prev: u64 = 0;
+while at < s.len() as u64 {
+let gap: u64 = ucd_var_u(s, &mut at);
+let span: u64 = ucd_var_u(s, &mut at);
+let lo: u64 = prev.wrapping_add(gap);
+if target < lo {
+return false;
+}
+let hi: u64 = lo.wrapping_add(span);
+if target <= hi {
+return true;
+}
+prev = hi.wrapping_add(1);
+}
+false
 }
 
 /// Zero-allocation lookup of the 5-bit varint `const str` table for an already-normalized script
 /// or binary property name/alias (see `normalize_prop_name`). `const`/BIR-VM compatible.
-pub fn script_table(norm_name: &str) -> Option<String> {
-    for i in 0..UCD_SCRIPTS.len() {
-        let row = &UCD_SCRIPTS[i];
-        if ucd_sc_eq_canon(norm_name, row.long) || ucd_sc_eq_canon(norm_name, row.code) {
-            return Some(row.table.to_string());
-        }
-    }
-    for i in 0..UCD_BINARY_ALIASES.len() {
-        if norm_name == UCD_BINARY_ALIASES[i].alias {
-            return Some(UCD_BINARY_ALIASES[i].table.to_string());
-        }
-    }
-    None
+pub fn script_table(norm_name: &str) -> Option<Str> {
+for i in 0..UCD_SCRIPTS.len() as u64 {
+let row = &UCD_SCRIPTS[i as usize];
+if ucd_sc_eq_canon(norm_name, row.long) || ucd_sc_eq_canon(norm_name, row.code) {
+return Some(Str::from(&*row.table));
+}
+}
+for i in 0..UCD_BINARY_ALIASES.len() as u64 {
+if norm_name == UCD_BINARY_ALIASES[i as usize].alias {
+return Some(Str::from(&*UCD_BINARY_ALIASES[i as usize].table));
+}
+}
+None
 }
 
 /// Flat packed inclusive `[lo0, hi0, lo1, hi1, ...]` Unicode 16.0.0 scalar ranges for an
@@ -2958,85 +1150,101 @@ pub fn script_table(norm_name: &str) -> Option<String> {
 /// Returns owned `buf<u32>` because the ranges are decoded at runtime into a fresh buffer;
 /// call `script_table` or `in_script` for zero-allocation lookup.
 pub fn script_ranges(norm_name: &str) -> Option<Vec<u32>> {
-    script_table(norm_name).map(|value| ucd_sc_decode_u32(&value))
+match script_table(norm_name) {
+Some(value) => Some(ucd_sc_decode_u32(&value)),
+None => None,
+}
 }
 
 /// Half-open `[lo, hi)` `regex.Chars` ranges for an already-normalized script or binary property
 /// name/alias, matching `general_ranges`/`word_ranges`/`digit_ranges`/`space_ranges`.
 pub fn script_chars(norm_name: &str) -> Option<Vec<Chars>> {
-    script_table(norm_name).map(|value| ucd_decode_ranges(&value))
+match script_table(norm_name) {
+Some(value) => Some(ucd_decode_ranges(&value)),
+None => None,
+}
 }
 
 /// Flat packed inclusive `[lo0, hi0, ...]` `u32` ranges for a raw property name (case, `_`, `-`,
 /// and space insensitive), stripping an optional `sc=` / `Script=` (or `sc:` / `Script:`) prefix.
 /// Prefixed queries resolve only `Script` values (e.g. `sc=ASCII` returns `None`).
 pub fn lookup_script(raw_name: &str) -> Option<Vec<u32>> {
-    ucd_sc_resolve(raw_name).map(|value| ucd_sc_decode_u32(&value))
+match ucd_sc_resolve(raw_name) {
+Some(value) => Some(ucd_sc_decode_u32(&value)),
+None => None,
+}
 }
 
 /// Half-open `[lo, hi)` `regex.Chars` ranges for a raw property name (with optional `sc=` /
 /// `Script=` prefix), ready for `regex_parse` character-set wiring.
 pub fn lookup_script_chars(raw_name: &str) -> Option<Vec<Chars>> {
-    ucd_sc_resolve(raw_name).map(|value| ucd_decode_ranges(&value))
+match ucd_sc_resolve(raw_name) {
+Some(value) => Some(ucd_decode_ranges(&value)),
+None => None,
+}
 }
 
 /// Whether `raw_name` names a built-in script or binary property (handles `sc=` / `Script=`).
 /// Pure and zero-allocation.
 pub fn has_script(raw_name: &str) -> bool {
-    ucd_sc_resolve(raw_name).is_some()
+matches!(ucd_sc_resolve(raw_name), Some(_))
 }
 
 /// `Script_Extensions` table named by `raw[start..end]` (long name or ISO 15924 code).
-pub(crate) fn ucd_sc_find_scx(raw: &str, start: usize, end: usize) -> Option<String> {
-    for i in 0..UCD_SCRIPTS.len() {
-        let row = &UCD_SCRIPTS[i];
-        if ucd_sc_eq_norm(raw, start, end, row.long) || ucd_sc_eq_norm(raw, start, end, row.code) {
-            return Some(row.scx.to_string());
-        }
-    }
-    None
+pub(crate) fn ucd_sc_find_scx(raw: &str, start: u64, end: u64) -> Option<Str> {
+for i in 0..UCD_SCRIPTS.len() as u64 {
+let row = &UCD_SCRIPTS[i as usize];
+if ucd_sc_eq_norm(raw, start, end, row.long) || ucd_sc_eq_norm(raw, start, end, row.code) {
+return Some(Str::from(&*row.scx));
+}
+}
+None
 }
 
 /// Resolve a raw property name to its `Script_Extensions` table: a bare script name or an
 /// explicit `scx=` / `Script_Extensions=` prefix. `sc=` / `Script=` and binary properties
 /// deliberately return `None` so the caller keeps the plain `Script` set.
-pub(crate) fn ucd_scx_resolve(raw: &str) -> Option<String> {
-    let sep = ucd_sc_sep(raw);
-    if sep < raw.len() {
-        if !ucd_sc_eq_norm(raw, 0, sep, "scx") && !ucd_sc_eq_norm(raw, 0, sep, "scriptextensions") {
-            return None;
-        }
-        return ucd_sc_find_scx(raw, sep + 1, raw.len());
-    }
-    ucd_sc_find_scx(raw, 0, raw.len())
+pub(crate) fn ucd_scx_resolve(raw: &str) -> Option<Str> {
+let sep: u64 = ucd_sc_sep(raw);
+if sep < raw.len() as u64 {
+if !ucd_sc_eq_norm(raw, 0, sep, "scx") && !ucd_sc_eq_norm(raw, 0, sep, "scriptextensions") {
+return None;
+}
+return ucd_sc_find_scx(raw, sep + 1, raw.len() as u64);
+}
+ucd_sc_find_scx(raw, 0, raw.len() as u64)
 }
 
 /// Half-open `[lo, hi)` `regex.Chars` ranges for a raw `Script_Extensions` name (bare script or
 /// `scx=` / `Script_Extensions=`), ready for `regex_parse`'s PCRE2 script handling.
 pub fn lookup_script_ext_chars(raw_name: &str) -> Option<Vec<Chars>> {
-    ucd_scx_resolve(raw_name).map(|value| ucd_decode_ranges(&value))
+match ucd_scx_resolve(raw_name) {
+Some(value) => Some(ucd_decode_ranges(&value)),
+None => None,
+}
 }
 
 /// Whether `raw_name` names a script with a `Script_Extensions` set. Pure and zero-allocation.
 pub fn has_script_ext(raw_name: &str) -> bool {
-    ucd_scx_resolve(raw_name).is_some()
+matches!(ucd_scx_resolve(raw_name), Some(_))
 }
 
 /// Half-open `[lo, hi)` `regex.Chars` ranges for a *prefixed* `Script_Extensions` name only
 /// (`scx=` / `Script_Extensions=`). The default engine keeps a bare `\p{Greek}` meaning
 /// `Script` (like Rust's `regex`), so it resolves bare names through
-/// `lookup_script_chars` and reaches this for the explicit prefix.
+/// [[lookup_script_chars]] and reaches this for the explicit prefix.
 pub fn lookup_prefixed_script_ext_chars(raw_name: &str) -> Option<Vec<Chars>> {
-    let sep = ucd_sc_sep(raw_name);
-    if sep >= raw_name.len() {
-        return None;
-    }
-    if !ucd_sc_eq_norm(raw_name, 0, sep, "scx")
-        && !ucd_sc_eq_norm(raw_name, 0, sep, "scriptextensions")
-    {
-        return None;
-    }
-    ucd_sc_find_scx(raw_name, sep + 1, raw_name.len()).map(|value| ucd_decode_ranges(&value))
+let sep: u64 = ucd_sc_sep(raw_name);
+if sep >= raw_name.len() as u64 {
+return None;
+}
+if !ucd_sc_eq_norm(raw_name, 0, sep, "scx") && !ucd_sc_eq_norm(raw_name, 0, sep, "scriptextensions") {
+return None;
+}
+match ucd_sc_find_scx(raw_name, sep + 1, raw_name.len() as u64) {
+Some(value) => Some(ucd_decode_ranges(&value)),
+None => None,
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -3049,176 +1257,152 @@ pub(crate) const UCD_AGE: &str = "0vF00330Z000730050060H30260A70D80y200430160o10
 
 /// The pinned versions in `UCD_AGE` id order, as both spellings `regex-syntax` accepts: the UCD
 /// long value (`"3.0"`) and its short alias (`"V3_0"`, which LM3 folding turns into `"v30"`).
-pub(crate) static UCD_AGE_ALIASES: [&str; 54] = [
-    "1.1", "v11", "2.0", "v20", "2.1", "v21", "3.0", "v30", "3.1", "v31", "3.2", "v32", "4.0",
-    "v40", "4.1", "v41", "5.0", "v50", "5.1", "v51", "5.2", "v52", "6.0", "v60", "6.1", "v61",
-    "6.2", "v62", "6.3", "v63", "7.0", "v70", "8.0", "v80", "9.0", "v90", "10.0", "v100", "11.0",
-    "v110", "12.0", "v120", "12.1", "v121", "13.0", "v130", "14.0", "v140", "15.0", "v150", "15.1",
-    "v151", "16.0", "v160",
-];
+pub(crate) const UCD_AGE_ALIASES: [&str; 54] = ["1.1", "v11", "2.0", "v20", "2.1", "v21", "3.0", "v30", "3.1", "v31", "3.2", "v32", "4.0", "v40", "4.1", "v41", "5.0", "v50", "5.1", "v51", "5.2", "v52", "6.0", "v60", "6.1", "v61", "6.2", "v62", "6.3", "v63", "7.0", "v70", "8.0", "v80", "9.0", "v90", "10.0", "v100", "11.0", "v110", "12.0", "v120", "12.1", "v121", "13.0", "v130", "14.0", "v140", "15.0", "v150", "15.1", "v151", "16.0", "v160"];
 
 /// Whether `raw[start..end]` spells `alias` under UAX #44 LM3 loose matching: ASCII case folds,
 /// and `_`, `-` and space drop, while `.` and a leading `v` stay significant. So `3.0`, `V3_0`
 /// and `v30` name 3.0, while `30`, `11`, `v3.0`, `3v0` and `1.2.0` name nothing (`rg` rejects
 /// those too).
-pub(crate) fn ucd_age_eq(raw: &str, start: usize, end: usize, alias: &str) -> bool {
-    let mut i = start;
-    let mut j: usize = 0;
-    while i < end {
-        let b = raw.as_bytes()[i];
-        i += 1;
-        if ucd_sc_skip(b) {
-            continue;
-        }
-        if j >= alias.len() || ucd_sc_lower(b) != alias.as_bytes()[j] {
-            return false;
-        }
-        j += 1;
-    }
-    j == alias.len()
+pub(crate) fn ucd_age_eq(raw: &str, start: u64, end: u64, alias: &str) -> bool {
+let mut i: u64 = start;
+let mut j: u64 = 0;
+while i < end {
+let b: u8 = raw.as_bytes()[i as usize];
+i = i + 1;
+if ucd_sc_skip(b) {
+continue;
+}
+if j >= alias.len() as u64 || ucd_sc_lower(b) != alias.as_bytes()[j as usize] {
+return false;
+}
+j = j + 1;
+}
+j == alias.len() as u64
 }
 
 /// Half-open `[lo, hi)` ranges of every scalar assigned in `\p{Age=raw_name}`'s version or an
 /// earlier one, or `None` when `raw_name` is not an `age=` query naming a pinned version.
 pub fn lookup_age_chars(raw_name: &str) -> Option<Vec<Chars>> {
-    let sep = ucd_sc_sep(raw_name);
-    if sep >= raw_name.len() {
-        return None;
-    }
-    if !ucd_sc_eq_norm(raw_name, 0, sep, "age") {
-        return None;
-    }
-    let mut want: usize = 0;
-    for i in 0..UCD_AGE_ALIASES.len() {
-        if ucd_age_eq(raw_name, sep + 1, raw_name.len(), UCD_AGE_ALIASES[i]) {
-            want = (i / 2) + 1;
-            break;
-        }
-    }
-    if want == 0 {
-        return None;
-    }
-    let mut out: Vec<Chars> = Vec::new();
-    let mut at: usize = 0;
-    let mut prev: usize = 0;
-    while at < UCD_AGE.len() {
-        let gap = ucd_var_u(UCD_AGE, &mut at);
-        let span = ucd_var_u(UCD_AGE, &mut at);
-        let id = (ucd_vdigit(UCD_AGE.as_bytes()[at]) >> 1) + 1;
-        at += 1;
-        let lo = prev + gap;
-        let hi = lo + span + 1;
-        if id <= want {
-            // Cumulative sets join neighbours: a version's last range ends exactly where the next
-            // version's first range begins, so extend the previous range instead of a touching one.
-            let n = out.len();
-            if n > 0 && out[n - 1].hi == lo {
-                out[n - 1] = Chars {
-                    lo: out[n - 1].lo,
-                    hi,
-                };
-            } else {
-                out.push(Chars { lo, hi });
-            }
-        }
-        prev = hi;
-    }
-    Some(out)
+let sep: u64 = ucd_sc_sep(raw_name);
+if sep >= raw_name.len() as u64 {
+return None;
+}
+if !ucd_sc_eq_norm(raw_name, 0, sep, "age") {
+return None;
+}
+let mut want: u64 = 0;
+for i in 0..UCD_AGE_ALIASES.len() as u64 {
+if ucd_age_eq(raw_name, sep + 1, raw_name.len() as u64, UCD_AGE_ALIASES[i as usize]) {
+want = (i / 2) + 1;
+break;
+}
+}
+if want == 0 {
+return None;
+}
+let mut out: Vec<Chars> = Vec::new();
+let mut at: u64 = 0;
+let mut prev: u64 = 0;
+while at < UCD_AGE.len() as u64 {
+let gap: u64 = ucd_var_u(UCD_AGE, &mut at);
+let span: u64 = ucd_var_u(UCD_AGE, &mut at);
+let id: u64 = (ucd_vdigit(UCD_AGE.as_bytes()[at as usize]) >> 1) + 1;
+at = at + 1;
+let lo: u64 = prev + gap;
+let hi: u64 = lo + span + 1;
+if id <= want {
+// Cumulative sets join neighbours: a version's last range ends exactly where the next
+// version's first range begins, so extend the previous range instead of a touching one.
+let n: u64 = out.len() as u64;
+if n > 0 && out[(n - 1) as usize].hi == lo {
+out[(n - 1) as usize] = Chars { lo: out[(n - 1) as usize].lo, hi };
+} else {
+out.push(Chars { lo, hi });
+}
+}
+prev = hi;
+}
+Some(out)
 }
 
 /// Whether Unicode scalar `c` belongs to the script or binary property `raw_name` (`false` when
 /// `raw_name` is unknown or `c` is a surrogate / past `0x10FFFF`). Pure and zero-allocation.
 pub fn in_script(raw_name: &str, c: u32) -> bool {
-    match ucd_sc_resolve(raw_name) {
-        Some(value) => ucd_sc_contains(&value, c),
-        None => false,
-    }
+match ucd_sc_resolve(raw_name) {
+Some(value) => ucd_sc_contains(&value, c),
+None => false,
+}
 }
 
 /// Half-open sorted ranges for UCD `Hex_Digit` (used by PCRE2 UCP `[[:xdigit:]]`).
 pub fn hex_digit_ranges() -> Vec<Chars> {
-    ucd_decode_ranges(UCD_BP_HEX_DIGIT)
+ucd_decode_ranges(UCD_BP_HEX_DIGIT)
 }
 
 /// Half-open sorted ranges for PCRE2 UCP `[[:graph:]]`.
 pub fn pcre_graph_ranges() -> Vec<Chars> {
-    ucd_decode_ranges(UCD_PCRE_GRAPH)
+ucd_decode_ranges(UCD_PCRE_GRAPH)
 }
 
 /// Half-open sorted ranges for PCRE2 UCP `[[:print:]]`.
 pub fn pcre_print_ranges() -> Vec<Chars> {
-    ucd_decode_ranges(UCD_PCRE_PRINT)
+ucd_decode_ranges(UCD_PCRE_PRINT)
 }
 
 /// UAX #29 `Grapheme_Cluster_Break` classification (`0`=Other, `1`=CR, `2`=LF, `3`=Control,
 /// `4`=ZWJ, `5`=RI, `6`=Extend, `7`=SpacingMark, `8`=Prepend, `9`=L, `10`=V, `11`=T,
 /// `12`=LV, `13`=LVT, `14`=ExtPict).
 pub fn gcb_kind(c: u32) -> u8 {
-    if c == 13 {
-        return 1;
-    }
-    if c == 10 {
-        return 2;
-    }
-    if c < 32 || c == 127 {
-        return 3;
-    }
-    if c < 128 {
-        return 0;
-    }
-    if c == 0x200D {
-        return 4;
-    }
-    if (0x1F1E6..=0x1F1FF).contains(&c) {
-        return 5;
-    }
-    if (0x1100..=0x115F).contains(&c) || (0xA960..=0xA97C).contains(&c) {
-        return 9;
-    }
-    if (0x1160..=0x11A7).contains(&c) || (0xD7B0..=0xD7C6).contains(&c) {
-        return 10;
-    }
-    if (0x11A8..=0x11FF).contains(&c) || (0xD7CB..=0xD7FB).contains(&c) {
-        return 11;
-    }
-    if (0xAC00..=0xD7A3).contains(&c) {
-        return if (c - 0xAC00).is_multiple_of(28) {
-            12
-        } else {
-            13
-        };
-    }
-    if ucd_sc_contains_chk(
-        UCD_GCB_EXTEND,
-        c,
-        &UCD_GCB_EXTEND_CHK_CP,
-        &UCD_GCB_EXTEND_CHK_OFF,
-    ) {
-        return 6;
-    }
-    if ucd_sc_contains_chk(
-        UCD_GCB_SPACINGMARK,
-        c,
-        &UCD_GCB_SPACINGMARK_CHK_CP,
-        &UCD_GCB_SPACINGMARK_CHK_OFF,
-    ) {
-        return 7;
-    }
-    if ucd_sc_contains(UCD_GCB_CONTROL, c) {
-        return 3;
-    }
-    if ucd_sc_contains(UCD_GCB_PREPEND, c) {
-        return 8;
-    }
-    if ucd_sc_contains_chk(
-        UCD_BP_EXTENDED_PICTOGRAPHIC,
-        c,
-        &UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_CP,
-        &UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_OFF,
-    ) {
-        return 14;
-    }
-    0
+if c == 13 {
+return 1;
+}
+if c == 10 {
+return 2;
+}
+if c < 32 || c == 127 {
+return 3;
+}
+if c < 128 {
+return 0;
+}
+if c == 0x200D {
+return 4;
+}
+if c >= 0x1F1E6 && c <= 0x1F1FF {
+return 5;
+}
+if (c >= 0x1100 && c <= 0x115F) || (c >= 0xA960 && c <= 0xA97C) {
+return 9;
+}
+if (c >= 0x1160 && c <= 0x11A7) || (c >= 0xD7B0 && c <= 0xD7C6) {
+return 10;
+}
+if (c >= 0x11A8 && c <= 0x11FF) || (c >= 0xD7CB && c <= 0xD7FB) {
+return 11;
+}
+if c >= 0xAC00 && c <= 0xD7A3 {
+return if ((c - 0xAC00) % 28) == 0 {
+12
+} else {
+13
+};
+}
+if ucd_sc_contains_chk(UCD_GCB_EXTEND, c, UCD_GCB_EXTEND_CHK_CP, UCD_GCB_EXTEND_CHK_OFF) {
+return 6;
+}
+if ucd_sc_contains_chk(UCD_GCB_SPACINGMARK, c, UCD_GCB_SPACINGMARK_CHK_CP, UCD_GCB_SPACINGMARK_CHK_OFF) {
+return 7;
+}
+if ucd_sc_contains(UCD_GCB_CONTROL, c) {
+return 3;
+}
+if ucd_sc_contains(UCD_GCB_PREPEND, c) {
+return 8;
+}
+if ucd_sc_contains_chk(UCD_BP_EXTENDED_PICTOGRAPHIC, c, UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_CP, UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_OFF) {
+return 14;
+}
+0
 }
 
 // ---------------------------------------------------------------------------
@@ -3227,8 +1411,7 @@ pub fn gcb_kind(c: u32) -> u8 {
 // property: only UAX #29 rule GB9c in `pcre_grapheme_end` reads these values.
 // ---------------------------------------------------------------------------
 /// UCD 16.0.0 `InCB=Consonant` (26 ranges, 240 scalars): the consonants a virama joins.
-pub(crate) const UCD_INCB_CONSONANT: &str =
-    "vi2e1U7O7LJ161033c1110G1d5J161114/10RJ161114c1110H0d5J1FU2W5f1";
+pub(crate) const UCD_INCB_CONSONANT: &str = "vi2e1U7O7LJ161033c1110G1d5J161114/10RJ161114c1110H0d5J1FU2W5f1";
 
 /// UCD 16.0.0 `InCB=Linker` (6 ranges, 6 scalars): the viramas that link two consonants.
 pub(crate) const UCD_INCB_LINKER: &str = "nk20/30/70/30/70/70";
@@ -3243,23 +1426,18 @@ pub(crate) const UCD_INCB_EXTEND: &str = "aOp3t86h8m110111110i2Aq1KG0f36252113d1
 /// in one grapheme cluster, so `\u{0915}\u{094D}\u{0937}` is a single `\X` even though it is
 /// three scalars.
 pub fn incb_kind(c: u32) -> u8 {
-    // No `InCB` value lies below U+0300: every ASCII scalar answers without a table walk.
-    if c < 0x300 {
-        return 0;
-    }
-    if ucd_sc_contains(UCD_INCB_CONSONANT, c) {
-        return 1;
-    }
-    if ucd_sc_contains(UCD_INCB_LINKER, c) {
-        return 2;
-    }
-    if ucd_sc_contains_chk(
-        UCD_INCB_EXTEND,
-        c,
-        &UCD_INCB_EXTEND_CHK_CP,
-        &UCD_INCB_EXTEND_CHK_OFF,
-    ) {
-        return 3;
-    }
-    0
+// No `InCB` value lies below U+0300: every ASCII scalar answers without a table walk.
+if c < 0x300 {
+return 0;
+}
+if ucd_sc_contains(UCD_INCB_CONSONANT, c) {
+return 1;
+}
+if ucd_sc_contains(UCD_INCB_LINKER, c) {
+return 2;
+}
+if ucd_sc_contains_chk(UCD_INCB_EXTEND, c, UCD_INCB_EXTEND_CHK_CP, UCD_INCB_EXTEND_CHK_OFF) {
+return 3;
+}
+0
 }

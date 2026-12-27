@@ -1,14 +1,18 @@
 [package]
 name = "heme-regex"
-description = "Rust port of Blood's pkg/regex"
+description = "Blood's pkg/regex, translated"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+# The comments are Blood's, with examples in Blood.
+[lib]
+doctest = false
+
 [dependencies]
-heme-simd = { path = "../heme-simd", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
 
 [lints]
 workspace = true

@@ -1,477 +1,287 @@
-//! Tests for `Matcher.find_bytes_at`, `Matcher.is_match_bytes_at`, `Matcher.find_all_bytes_into`,
-//! `Matcher.find_bytes_at_scratch`, `Matcher.find_all_bytes_into_scratch`, and `Scratch`.
-use super::*;
+//! `pkg/regex/regex_offset_sink_tests.blood`.
 use crate::*;
+#[allow(unused_imports)]
+use crate::tests_aho::*;
+#[allow(unused_imports)]
+use crate::tests_compile_options::*;
+#[allow(unused_imports)]
+use crate::tests_fast_lit::*;
+#[allow(unused_imports)]
+use crate::tests_l2_regex_fast::*;
+#[allow(unused_imports)]
+use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pike_perf::*;
+#[allow(unused_imports)]
+use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_regex_literal::*;
+#[allow(unused_imports)]
+use crate::tests_regex_pcre::*;
+#[allow(unused_imports)]
+use crate::tests_regex_pike::*;
+#[allow(unused_imports)]
+use crate::tests_regex_prefilter::*;
+#[allow(unused_imports)]
+use crate::tests_regex_run::*;
+#[allow(unused_imports)]
+use crate::tests_regex_teddy::*;
+#[allow(unused_imports)]
+use crate::tests_regex::*;
+#[allow(unused_imports)]
+use crate::tests_ucd_scripts::*;
+#[allow(unused_imports)]
+use crate::tests_unicode16_props::*;
+#[allow(unused_imports)]
+use crate::tests_v014_parity::*;
+#[allow(unused_imports)]
+use crate::tests_v015_regex_parity::*;
+#[allow(unused_imports)]
+use crate::tests_v016_bytes::*;
+#[allow(unused_imports)]
+use crate::tests_v016_pcre_regex::*;
+#[allow(unused_imports)]
+use crate::tests_v017_issue250::*;
+#[allow(unused_imports)]
+use crate::tests_v018_regex_fix::*;
 
-pub(crate) fn os_span_eq(got: Option<Span>, lo: usize, hi: usize) -> bool {
-    (if let Some(Span { lo: a, hi: b }) = got
-        && a == lo
-        && b == hi
-    {
-        true
-    } else {
-        false
-    })
+pub(crate) fn os_span_eq(got: Option<Span>, lo: u64, hi: u64) -> bool {
+matches!(got, Some(Span { lo: a, hi: b }) if a == lo && b == hi)
 }
 
-pub(crate) fn os_spans_eq(a: &[Span], b: &[Span]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    for i in 0..a.len() {
-        let x = a[i];
-        let y = b[i];
-        if x.lo != y.lo || x.hi != y.hi {
-            return false;
-        }
-    }
-    true
+pub(crate) fn os_spans_eq(a: &Vec<Span>, b: &Vec<Span>) -> bool {
+if a.len() != b.len() {
+return false;
+}
+for i in 0..a.len() as u64 {
+let x: Span = a[i as usize];
+let y: Span = b[i as usize];
+if x.lo != y.lo || x.hi != y.hi {
+return false;
+}
+}
+true
 }
 
 pub(crate) fn os_assert_is_match_parity(m: &Matcher, hay: &[u8]) {
-    let mut from: usize = 0;
-    while from <= hay.len() + 2 {
-        let found: Option<Span> = m.find_bytes_at(hay, from);
-        assert_eq!(m.is_match_bytes_at(hay, from), found.is_some());
-        from += 1;
-    }
+let mut from: u64 = 0;
+while from <= hay.len() as u64 + 2 {
+let found: Option<Span> = m.find_bytes_at(hay, from);
+assert!(m.is_match_bytes_at(hay, from) == matches!(found, Some(_)));
+from = from + 1;
+}
 }
 
 #[test]
 fn find_bytes_at_and_is_match_bytes_at_preserve_start_end_anchors_across_offsets() {
-    let m_hat = Matcher::compile("^foo", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_hat.find_bytes_at("foofoo".as_bytes(), 0),
-        0,
-        3
-    ));
-    assert!(m_hat.is_match_bytes_at("foofoo".as_bytes(), 0));
-    assert!(m_hat.find_bytes_at("foofoo".as_bytes(), 1).is_none());
-    assert!(m_hat.find_bytes_at("foofoo".as_bytes(), 3).is_none());
-    assert!(m_hat.find_bytes_at("foofoo".as_bytes(), 6).is_none());
-    assert!(m_hat.find_bytes_at("foofoo".as_bytes(), 7).is_none());
-    assert!(m_hat.find_bytes_at("xfoo".as_bytes(), 1).is_none());
-    os_assert_is_match_parity(&m_hat, "foofoo".as_bytes());
-    let m_bare_hat = Matcher::compile("^", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(m_bare_hat.find_bytes_at("".as_bytes(), 0), 0, 0));
-    assert!(m_bare_hat.find_bytes_at("".as_bytes(), 1).is_none());
-    assert!(os_span_eq(
-        m_bare_hat.find_bytes_at("abc".as_bytes(), 0),
-        0,
-        0
-    ));
-    assert!(m_bare_hat.find_bytes_at("abc".as_bytes(), 1).is_none());
-    assert!(m_bare_hat.find_bytes_at("abc".as_bytes(), 3).is_none());
-    assert!(m_bare_hat.find_bytes_at("abc".as_bytes(), 4).is_none());
-    os_assert_is_match_parity(&m_bare_hat, "abc".as_bytes());
-    let m_dollar = Matcher::compile("foo$", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_dollar.find_bytes_at("foo foo".as_bytes(), 0),
-        4,
-        7
-    ));
-    assert!(os_span_eq(
-        m_dollar.find_bytes_at("foo foo".as_bytes(), 1),
-        4,
-        7
-    ));
-    assert!(os_span_eq(
-        m_dollar.find_bytes_at("foo foo".as_bytes(), 4),
-        4,
-        7
-    ));
-    assert!(m_dollar.find_bytes_at("foo foo".as_bytes(), 5).is_none());
-    assert!(m_dollar.find_bytes_at("foo foo".as_bytes(), 7).is_none());
-    assert!(m_dollar.find_bytes_at("foo foo".as_bytes(), 8).is_none());
-    os_assert_is_match_parity(&m_dollar, "foo foo".as_bytes());
-    let m_bare_dollar = Matcher::compile("$", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_bare_dollar.find_bytes_at("".as_bytes(), 0),
-        0,
-        0
-    ));
-    assert!(m_bare_dollar.find_bytes_at("".as_bytes(), 1).is_none());
-    assert!(os_span_eq(
-        m_bare_dollar.find_bytes_at("abc".as_bytes(), 0),
-        3,
-        3
-    ));
-    assert!(os_span_eq(
-        m_bare_dollar.find_bytes_at("abc".as_bytes(), 2),
-        3,
-        3
-    ));
-    assert!(os_span_eq(
-        m_bare_dollar.find_bytes_at("abc".as_bytes(), 3),
-        3,
-        3
-    ));
-    assert!(m_bare_dollar.find_bytes_at("abc".as_bytes(), 4).is_none());
-    os_assert_is_match_parity(&m_bare_dollar, "abc".as_bytes());
-    let m_mix = Matcher::compile("^foo|bar", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_mix.find_bytes_at("foo foo bar".as_bytes(), 0),
-        0,
-        3
-    ));
-    assert!(os_span_eq(
-        m_mix.find_bytes_at("foo foo bar".as_bytes(), 1),
-        8,
-        11
-    ));
-    assert!(os_span_eq(
-        m_mix.find_bytes_at("foo foo bar".as_bytes(), 4),
-        8,
-        11
-    ));
-    assert!(m_mix.find_bytes_at("foo foo bar".as_bytes(), 9).is_none());
-    os_assert_is_match_parity(&m_mix, "foo foo bar".as_bytes());
-    let m_ml = Matcher::compile("(?m)^foo", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_ml.find_bytes_at("foo\nfoo".as_bytes(), 0),
-        0,
-        3
-    ));
-    assert!(os_span_eq(
-        m_ml.find_bytes_at("foo\nfoo".as_bytes(), 1),
-        4,
-        7
-    ));
-    assert!(os_span_eq(
-        m_ml.find_bytes_at("foo\nfoo".as_bytes(), 4),
-        4,
-        7
-    ));
-    assert!(m_ml.find_bytes_at("foo\nfoo".as_bytes(), 5).is_none());
-    os_assert_is_match_parity(&m_ml, "foo\nfoo".as_bytes());
+rt::testing::check(|| {
+let m_hat: Matcher = Matcher::compile("^foo", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_hat.find_bytes_at(b"foofoo", 0), 0, 3));
+assert!(m_hat.is_match_bytes_at(b"foofoo", 0));
+assert!(matches!(m_hat.find_bytes_at(b"foofoo", 1), None));
+assert!(matches!(m_hat.find_bytes_at(b"foofoo", 3), None));
+assert!(matches!(m_hat.find_bytes_at(b"foofoo", 6), None));
+assert!(matches!(m_hat.find_bytes_at(b"foofoo", 7), None));
+assert!(matches!(m_hat.find_bytes_at(b"xfoo", 1), None));
+os_assert_is_match_parity(&m_hat, b"foofoo");
+let m_bare_hat: Matcher = Matcher::compile("^", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_bare_hat.find_bytes_at(b"", 0), 0, 0));
+assert!(matches!(m_bare_hat.find_bytes_at(b"", 1), None));
+assert!(os_span_eq(m_bare_hat.find_bytes_at(b"abc", 0), 0, 0));
+assert!(matches!(m_bare_hat.find_bytes_at(b"abc", 1), None));
+assert!(matches!(m_bare_hat.find_bytes_at(b"abc", 3), None));
+assert!(matches!(m_bare_hat.find_bytes_at(b"abc", 4), None));
+os_assert_is_match_parity(&m_bare_hat, b"abc");
+let m_dollar: Matcher = Matcher::compile("foo$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_dollar.find_bytes_at(b"foo foo", 0), 4, 7));
+assert!(os_span_eq(m_dollar.find_bytes_at(b"foo foo", 1), 4, 7));
+assert!(os_span_eq(m_dollar.find_bytes_at(b"foo foo", 4), 4, 7));
+assert!(matches!(m_dollar.find_bytes_at(b"foo foo", 5), None));
+assert!(matches!(m_dollar.find_bytes_at(b"foo foo", 7), None));
+assert!(matches!(m_dollar.find_bytes_at(b"foo foo", 8), None));
+os_assert_is_match_parity(&m_dollar, b"foo foo");
+let m_bare_dollar: Matcher = Matcher::compile("$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_bare_dollar.find_bytes_at(b"", 0), 0, 0));
+assert!(matches!(m_bare_dollar.find_bytes_at(b"", 1), None));
+assert!(os_span_eq(m_bare_dollar.find_bytes_at(b"abc", 0), 3, 3));
+assert!(os_span_eq(m_bare_dollar.find_bytes_at(b"abc", 2), 3, 3));
+assert!(os_span_eq(m_bare_dollar.find_bytes_at(b"abc", 3), 3, 3));
+assert!(matches!(m_bare_dollar.find_bytes_at(b"abc", 4), None));
+os_assert_is_match_parity(&m_bare_dollar, b"abc");
+let m_mix: Matcher = Matcher::compile("^foo|bar", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_mix.find_bytes_at(b"foo foo bar", 0), 0, 3));
+assert!(os_span_eq(m_mix.find_bytes_at(b"foo foo bar", 1), 8, 11));
+assert!(os_span_eq(m_mix.find_bytes_at(b"foo foo bar", 4), 8, 11));
+assert!(matches!(m_mix.find_bytes_at(b"foo foo bar", 9), None));
+os_assert_is_match_parity(&m_mix, b"foo foo bar");
+let m_ml: Matcher = Matcher::compile("(?m)^foo", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_ml.find_bytes_at(b"foo\nfoo", 0), 0, 3));
+assert!(os_span_eq(m_ml.find_bytes_at(b"foo\nfoo", 1), 4, 7));
+assert!(os_span_eq(m_ml.find_bytes_at(b"foo\nfoo", 4), 4, 7));
+assert!(matches!(m_ml.find_bytes_at(b"foo\nfoo", 5), None));
+os_assert_is_match_parity(&m_ml, b"foo\nfoo");
+Ok(())
+});
 }
 
 #[test]
 fn find_bytes_at_preserves_word_boundary_context_before_nonzero_offsets() {
-    let m_wb_foo = Matcher::compile("\\bfoo", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_wb_foo.find_bytes_at("xfoo foo".as_bytes(), 0),
-        5,
-        8
-    ));
-    assert!(os_span_eq(
-        m_wb_foo.find_bytes_at("xfoo foo".as_bytes(), 1),
-        5,
-        8
-    ));
-    assert!(os_span_eq(
-        m_wb_foo.find_bytes_at("xfoo foo".as_bytes(), 5),
-        5,
-        8
-    ));
-    assert!(m_wb_foo.find_bytes_at("xfoo foo".as_bytes(), 6).is_none());
-    assert!(m_wb_foo.find_bytes_at("xfoo".as_bytes(), 1).is_none());
-    assert!(os_span_eq(
-        m_wb_foo.find_bytes_at("foobar foo".as_bytes(), 0),
-        0,
-        3
-    ));
-    assert!(os_span_eq(
-        m_wb_foo.find_bytes_at("foobar foo".as_bytes(), 3),
-        7,
-        10
-    ));
-    assert!(os_span_eq(
-        m_wb_foo.find_bytes_at("foobar foo".as_bytes(), 7),
-        7,
-        10
-    ));
-    os_assert_is_match_parity(&m_wb_foo, "xfoo foo".as_bytes());
-    let m_wb_end = Matcher::compile("foo\\b", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_wb_end.find_bytes_at("foobar foo".as_bytes(), 0),
-        7,
-        10
-    ));
-    assert!(os_span_eq(
-        m_wb_end.find_bytes_at("foobar foo".as_bytes(), 3),
-        7,
-        10
-    ));
-    os_assert_is_match_parity(&m_wb_end, "foobar foo".as_bytes());
-    let m_wb = Matcher::compile("\\b", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(m_wb.find_bytes_at("foo".as_bytes(), 0), 0, 0));
-    assert!(os_span_eq(m_wb.find_bytes_at("foo".as_bytes(), 1), 3, 3));
-    assert!(os_span_eq(m_wb.find_bytes_at("foo".as_bytes(), 3), 3, 3));
-    assert!(m_wb.find_bytes_at("foo".as_bytes(), 4).is_none());
-    assert!(m_wb.find_bytes_at("foo ".as_bytes(), 4).is_none());
-    assert!(m_wb.find_bytes_at("".as_bytes(), 0).is_none());
-    os_assert_is_match_parity(&m_wb, "foo".as_bytes());
-    let m_nwb_foo = Matcher::compile("\\Bfoo", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(
-        m_nwb_foo.find_bytes_at("afoo foo bfoo".as_bytes(), 0),
-        1,
-        4
-    ));
-    assert!(os_span_eq(
-        m_nwb_foo.find_bytes_at("afoo foo bfoo".as_bytes(), 1),
-        1,
-        4
-    ));
-    assert!(os_span_eq(
-        m_nwb_foo.find_bytes_at("afoo foo bfoo".as_bytes(), 2),
-        10,
-        13
-    ));
-    assert!(os_span_eq(
-        m_nwb_foo.find_bytes_at("afoo foo bfoo".as_bytes(), 5),
-        10,
-        13
-    ));
-    assert!(os_span_eq(
-        m_nwb_foo.find_bytes_at("afoo foo bfoo".as_bytes(), 10),
-        10,
-        13
-    ));
-    assert!(
-        m_nwb_foo
-            .find_bytes_at("afoo foo bfoo".as_bytes(), 11)
-            .is_none()
-    );
-    os_assert_is_match_parity(&m_nwb_foo, "afoo foo bfoo".as_bytes());
-    let m_nwb = Matcher::compile("\\B", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(m_nwb.find_bytes_at("foo".as_bytes(), 0), 1, 1));
-    assert!(os_span_eq(m_nwb.find_bytes_at("foo".as_bytes(), 1), 1, 1));
-    assert!(os_span_eq(m_nwb.find_bytes_at("foo".as_bytes(), 2), 2, 2));
-    assert!(m_nwb.find_bytes_at("foo".as_bytes(), 3).is_none());
-    assert!(os_span_eq(m_nwb.find_bytes_at("café".as_bytes(), 1), 1, 1));
-    assert!(os_span_eq(m_nwb.find_bytes_at("café".as_bytes(), 3), 3, 3));
-    assert!(m_nwb.find_bytes_at("café".as_bytes(), 5).is_none());
-    os_assert_is_match_parity(&m_nwb, "café".as_bytes());
-    // Byte-mode (`(?-u)`) treats invalid UTF-8 bytes as non-word boundaries.
-    let m_raw = Matcher::from_parsed(
-        &parse_runtime("(?s-u)\\bfoo").unwrap(),
-        CompileOptions {
-            budget: BudgetMode::Runtime,
-            ..CompileOptions::default()
-        },
-    )
-    .unwrap();
-    assert!(os_span_eq(
-        m_raw.find_bytes_at(b"\xfffoo xfoo foo", 0),
-        1,
-        4
-    ));
-    assert!(os_span_eq(
-        m_raw.find_bytes_at(b"\xfffoo xfoo foo", 1),
-        1,
-        4
-    ));
-    assert!(os_span_eq(
-        m_raw.find_bytes_at(b"\xfffoo xfoo foo", 4),
-        10,
-        13
-    ));
-    assert!(os_span_eq(
-        m_raw.find_bytes_at(b"\xfffoo xfoo foo", 6),
-        10,
-        13
-    ));
-    assert!(m_raw.find_bytes_at(b"\xfffoo xfoo foo", 14).is_none());
-    os_assert_is_match_parity(&m_raw, b"\xfffoo xfoo foo");
+rt::testing::check(|| {
+let m_wb_foo: Matcher = Matcher::compile("\\bfoo", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_wb_foo.find_bytes_at(b"xfoo foo", 0), 5, 8));
+assert!(os_span_eq(m_wb_foo.find_bytes_at(b"xfoo foo", 1), 5, 8));
+assert!(os_span_eq(m_wb_foo.find_bytes_at(b"xfoo foo", 5), 5, 8));
+assert!(matches!(m_wb_foo.find_bytes_at(b"xfoo foo", 6), None));
+assert!(matches!(m_wb_foo.find_bytes_at(b"xfoo", 1), None));
+assert!(os_span_eq(m_wb_foo.find_bytes_at(b"foobar foo", 0), 0, 3));
+assert!(os_span_eq(m_wb_foo.find_bytes_at(b"foobar foo", 3), 7, 10));
+assert!(os_span_eq(m_wb_foo.find_bytes_at(b"foobar foo", 7), 7, 10));
+os_assert_is_match_parity(&m_wb_foo, b"xfoo foo");
+let m_wb_end: Matcher = Matcher::compile("foo\\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_wb_end.find_bytes_at(b"foobar foo", 0), 7, 10));
+assert!(os_span_eq(m_wb_end.find_bytes_at(b"foobar foo", 3), 7, 10));
+os_assert_is_match_parity(&m_wb_end, b"foobar foo");
+let m_wb: Matcher = Matcher::compile("\\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_wb.find_bytes_at(b"foo", 0), 0, 0));
+assert!(os_span_eq(m_wb.find_bytes_at(b"foo", 1), 3, 3));
+assert!(os_span_eq(m_wb.find_bytes_at(b"foo", 3), 3, 3));
+assert!(matches!(m_wb.find_bytes_at(b"foo", 4), None));
+assert!(matches!(m_wb.find_bytes_at(b"foo ", 4), None));
+assert!(matches!(m_wb.find_bytes_at(b"", 0), None));
+os_assert_is_match_parity(&m_wb, b"foo");
+let m_nwb_foo: Matcher = Matcher::compile("\\Bfoo", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_nwb_foo.find_bytes_at(b"afoo foo bfoo", 0), 1, 4));
+assert!(os_span_eq(m_nwb_foo.find_bytes_at(b"afoo foo bfoo", 1), 1, 4));
+assert!(os_span_eq(m_nwb_foo.find_bytes_at(b"afoo foo bfoo", 2), 10, 13));
+assert!(os_span_eq(m_nwb_foo.find_bytes_at(b"afoo foo bfoo", 5), 10, 13));
+assert!(os_span_eq(m_nwb_foo.find_bytes_at(b"afoo foo bfoo", 10), 10, 13));
+assert!(matches!(m_nwb_foo.find_bytes_at(b"afoo foo bfoo", 11), None));
+os_assert_is_match_parity(&m_nwb_foo, b"afoo foo bfoo");
+let m_nwb: Matcher = Matcher::compile("\\B", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_nwb.find_bytes_at(b"foo", 0), 1, 1));
+assert!(os_span_eq(m_nwb.find_bytes_at(b"foo", 1), 1, 1));
+assert!(os_span_eq(m_nwb.find_bytes_at(b"foo", 2), 2, 2));
+assert!(matches!(m_nwb.find_bytes_at(b"foo", 3), None));
+assert!(os_span_eq(m_nwb.find_bytes_at("café".as_bytes(), 1), 1, 1));
+assert!(os_span_eq(m_nwb.find_bytes_at("café".as_bytes(), 3), 3, 3));
+assert!(matches!(m_nwb.find_bytes_at("café".as_bytes(), 5), None));
+os_assert_is_match_parity(&m_nwb, "café".as_bytes());
+// Byte-mode (`(?-u)`) treats invalid UTF-8 bytes as non-word boundaries.
+let m_raw: Matcher = Matcher::from_parsed(&parse_runtime("(?s-u)\\bfoo")?, CompileOptions { budget: BudgetMode::Runtime, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_raw.find_bytes_at(b"\xfffoo xfoo foo", 0), 1, 4));
+assert!(os_span_eq(m_raw.find_bytes_at(b"\xfffoo xfoo foo", 1), 1, 4));
+assert!(os_span_eq(m_raw.find_bytes_at(b"\xfffoo xfoo foo", 4), 10, 13));
+assert!(os_span_eq(m_raw.find_bytes_at(b"\xfffoo xfoo foo", 6), 10, 13));
+assert!(matches!(m_raw.find_bytes_at(b"\xfffoo xfoo foo", 14), None));
+os_assert_is_match_parity(&m_raw, b"\xfffoo xfoo foo");
+Ok(())
+});
 }
 
 #[test]
 fn find_bytes_at_handles_empty_matches_multi_byte_utf_8_and_all_fast_path_dispatchers() {
-    let m_empty = Matcher::compile("", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(m_empty.find_bytes_at("ab".as_bytes(), 0), 0, 0));
-    assert!(os_span_eq(m_empty.find_bytes_at("ab".as_bytes(), 1), 1, 1));
-    assert!(os_span_eq(m_empty.find_bytes_at("ab".as_bytes(), 2), 2, 2));
-    assert!(m_empty.find_bytes_at("ab".as_bytes(), 3).is_none());
-    assert!(os_span_eq(
-        m_empty.find_bytes_at("é漢😀".as_bytes(), 1),
-        2,
-        2
-    ));
-    assert!(os_span_eq(
-        m_empty.find_bytes_at("é漢😀".as_bytes(), 3),
-        5,
-        5
-    ));
-    assert!(os_span_eq(
-        m_empty.find_bytes_at("é漢😀".as_bytes(), 6),
-        9,
-        9
-    ));
-    assert!(os_span_eq(
-        m_empty.find_bytes_at("é漢😀".as_bytes(), 9),
-        9,
-        9
-    ));
-    assert!(m_empty.find_bytes_at("é漢😀".as_bytes(), 10).is_none());
-    let m_astar = Matcher::compile("a*", CompileOptions::default()).unwrap();
-    assert!(os_span_eq(m_astar.find_bytes_at("baa".as_bytes(), 1), 1, 3));
-    assert!(os_span_eq(m_astar.find_bytes_at("baa".as_bytes(), 3), 3, 3));
-    assert!(m_astar.find_bytes_at("baa".as_bytes(), 4).is_none());
-    // Mid-scalar `from` snaps up to next scalar boundary while keeping prior Unicode word context.
-    let m_word = Matcher::compile("\\b\\w+\\b", CompileOptions::default()).unwrap();
-    assert!(m_word.find_bytes_at("ſervice".as_bytes(), 1).is_none());
-    assert!(!m_word.is_match_bytes_at("ſervice".as_bytes(), 1));
-    assert!(os_span_eq(
-        m_word.find_bytes_at("ſervice ok".as_bytes(), 1),
-        9,
-        11
-    ));
-    assert!(os_span_eq(
-        m_word.find_bytes_at("😀abc".as_bytes(), 2),
-        4,
-        7
-    ));
-    // Exact-lead, fold-lead, skip, Teddy, counted run, lazy Pike.
-    os_assert_is_match_parity(
-        &Matcher::compile("needle", CompileOptions::default()).unwrap(),
-        "xxneedleyy".as_bytes(),
-    );
-    os_assert_is_match_parity(
-        &Matcher::compile("(?i)needle", CompileOptions::default()).unwrap(),
-        "xxNeEdLeyy".as_bytes(),
-    );
-    os_assert_is_match_parity(
-        &Matcher::compile("a[0-9]+b", CompileOptions::default()).unwrap(),
-        "zz a12b qq a3b".as_bytes(),
-    );
-    os_assert_is_match_parity(
-        &Matcher::compile("alpha|beta|gamma", CompileOptions::default()).unwrap(),
-        "xx beta yy gamma".as_bytes(),
-    );
-    os_assert_is_match_parity(
-        &Matcher::compile("a{20}", CompileOptions::default()).unwrap(),
-        "xxaaaaaaaaaaaaaaaaaaaayy".as_bytes(),
-    );
-    os_assert_is_match_parity(
-        &Matcher::compile("a+?", CompileOptions::default()).unwrap(),
-        "bbaabb".as_bytes(),
-    );
+rt::testing::check(|| {
+let m_empty: Matcher = Matcher::compile("", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_empty.find_bytes_at(b"ab", 0), 0, 0));
+assert!(os_span_eq(m_empty.find_bytes_at(b"ab", 1), 1, 1));
+assert!(os_span_eq(m_empty.find_bytes_at(b"ab", 2), 2, 2));
+assert!(matches!(m_empty.find_bytes_at(b"ab", 3), None));
+assert!(os_span_eq(m_empty.find_bytes_at("é漢😀".as_bytes(), 1), 2, 2));
+assert!(os_span_eq(m_empty.find_bytes_at("é漢😀".as_bytes(), 3), 5, 5));
+assert!(os_span_eq(m_empty.find_bytes_at("é漢😀".as_bytes(), 6), 9, 9));
+assert!(os_span_eq(m_empty.find_bytes_at("é漢😀".as_bytes(), 9), 9, 9));
+assert!(matches!(m_empty.find_bytes_at("é漢😀".as_bytes(), 10), None));
+let m_astar: Matcher = Matcher::compile("a*", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(os_span_eq(m_astar.find_bytes_at(b"baa", 1), 1, 3));
+assert!(os_span_eq(m_astar.find_bytes_at(b"baa", 3), 3, 3));
+assert!(matches!(m_astar.find_bytes_at(b"baa", 4), None));
+// Mid-scalar `from` snaps up to next scalar boundary while keeping prior Unicode word context.
+let m_word: Matcher = Matcher::compile("\\b\\w+\\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(m_word.find_bytes_at("ſervice".as_bytes(), 1), None));
+assert!(!m_word.is_match_bytes_at("ſervice".as_bytes(), 1));
+assert!(os_span_eq(m_word.find_bytes_at("ſervice ok".as_bytes(), 1), 9, 11));
+assert!(os_span_eq(m_word.find_bytes_at("😀abc".as_bytes(), 2), 4, 7));
+// Exact-lead, fold-lead, skip, Teddy, counted run, lazy Pike.
+os_assert_is_match_parity(&Matcher::compile("needle", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, b"xxneedleyy");
+os_assert_is_match_parity(&Matcher::compile("(?i)needle", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, b"xxNeEdLeyy");
+os_assert_is_match_parity(&Matcher::compile("a[0-9]+b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, b"zz a12b qq a3b");
+os_assert_is_match_parity(&Matcher::compile("alpha|beta|gamma", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, b"xx beta yy gamma");
+os_assert_is_match_parity(&Matcher::compile("a{20}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, b"xxaaaaaaaaaaaaaaaaaaaayy");
+os_assert_is_match_parity(&Matcher::compile("a+?", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, b"bbaabb");
+Ok(())
+});
 }
 
-pub(crate) fn os_warm_find_all_into(m: &Matcher, hay: &[u8], out: &mut Vec<Span>) -> usize {
-    heap_budget(0, || {
-        out.clear();
-        m.find_all_bytes_into(hay, out);
-        out.len()
-    })
+pub(crate) fn os_warm_find_all_into(m: &Matcher, hay: &[u8], out: &mut Vec<Span>) -> u64 {
+let _budget = AllocBudget::new(0);
+out.clear();
+m.find_all_bytes_into(hay, out);
+out.len() as u64
 }
 
-pub(crate) fn os_warm_find_all_into_scratch(
-    m: &Matcher,
-    hay: &[u8],
-    sc: &mut Scratch,
-    out: &mut Vec<Span>,
-) -> usize {
-    heap_budget(0, || {
-        out.clear();
-        m.find_all_bytes_into_scratch(hay, sc, out);
-        out.len()
-    })
+pub(crate) fn os_warm_find_all_into_scratch(m: &Matcher, hay: &[u8], sc: &mut Scratch, out: &mut Vec<Span>) -> u64 {
+let _budget = AllocBudget::new(0);
+out.clear();
+m.find_all_bytes_into_scratch(hay, sc, out);
+out.len() as u64
 }
 
-pub(crate) fn os_warm_find_at_scratch(
-    m: &Matcher,
-    hay: &[u8],
-    from: usize,
-    sc: &mut Scratch,
-) -> bool {
-    heap_budget(0, || m.find_bytes_at_scratch(hay, from, sc).is_some())
+pub(crate) fn os_warm_find_at_scratch(m: &Matcher, hay: &[u8], from: u64, sc: &mut Scratch) -> bool {
+let _budget = AllocBudget::new(0);
+matches!(m.find_bytes_at_scratch(hay, from, sc), Some(_))
 }
 
 #[test]
 fn find_all_bytes_into_matches_find_all_bytes_appends_and_allocates_zero_on_warm_reuse() {
-    let pats: [String; 8] = [
-        "foo".to_string(),
-        "(?i)foo".to_string(),
-        "[a-z]+[0-9]+".to_string(),
-        "\\bfoo\\b".to_string(),
-        "alpha|beta|gamma".to_string(),
-        "(?m)^foo".to_string(),
-        "a*?".to_string(),
-        String::new(),
-    ];
-    let hays: [String; 4] = [
-        String::new(),
-        "foo xfoo foo bar1 baz22".to_string(),
-        "foo\nbar\nfoo".to_string(),
-        "alpha é beta".to_string(),
-    ];
-    let mut sink: Vec<Span> = Vec::new();
-    let mut sc = Scratch::new();
-    for pi in 0..8 {
-        let m = Matcher::compile(&pats[pi], CompileOptions::default()).unwrap();
-        for hi in 0..4 {
-            let want = find_all_bytes(&m, hays[hi].as_bytes());
-            sink.clear();
-            m.find_all_bytes_into(hays[hi].as_bytes(), &mut sink);
-            assert!(os_spans_eq(&sink, &want));
-            sink.clear();
-            m.find_all_bytes_into_scratch(hays[hi].as_bytes(), &mut sc, &mut sink);
-            assert!(os_spans_eq(&sink, &want));
-        }
-    }
-    // Appends without clearing until caller calls `clear()`.
-    let m_lit = Matcher::compile("ab", CompileOptions::default()).unwrap();
-    let mut acc: Vec<Span> = Vec::new();
-    m_lit.find_all_bytes_into("abab".as_bytes(), &mut acc);
-    m_lit.find_all_bytes_into("xab".as_bytes(), &mut acc);
-    assert!(acc.len() == 3 && acc[2].lo == 1 && acc[2].hi == 3);
-    // Warm flat-DFA and exact-lead calls run with zero heap allocations.
-    let m_dfa = Matcher::compile("[a-z]+[0-9]+", CompileOptions::default()).unwrap();
-    let m_wb = Matcher::compile("\\bfoo\\b", CompileOptions::default()).unwrap();
-    let mut warm: Vec<Span> = Vec::new();
-    let line = "a1 b22 c333 d4444 e55555".to_string();
-    m_dfa.find_all_bytes_into(line.as_bytes(), &mut warm);
-    assert_eq!(warm.len(), 5);
-    assert_eq!(
-        os_warm_find_all_into(&m_dfa, "x9 y88 z777".as_bytes(), &mut warm),
-        3
-    );
-    assert_eq!(
-        os_warm_find_all_into(&m_dfa, "no matches here".as_bytes(), &mut warm),
-        0
-    );
-    assert_eq!(
-        os_warm_find_all_into(&m_wb, "foo xfoo foo".as_bytes(), &mut warm),
-        2
-    );
-    assert_eq!(
-        os_warm_find_all_into(&m_lit, "ab ab ab".as_bytes(), &mut warm),
-        3
-    );
-    // Warm Pike-routed calls (multiline, lazy, Unicode `\B` on non-ASCII) run with zero heap allocs via Scratch.
-    let m_ml = Matcher::compile("(?m)^foo", CompileOptions::default()).unwrap();
-    let mut sc_ml = m_ml.scratch();
-    m_ml.find_all_bytes_into_scratch("foo\nfoo\nfoo".as_bytes(), &mut sc_ml, &mut warm);
-    assert_eq!(
-        os_warm_find_all_into_scratch(&m_ml, "foo\nbar\nfoo".as_bytes(), &mut sc_ml, &mut warm),
-        2
-    );
-    assert!(os_warm_find_at_scratch(
-        &m_ml,
-        "foo\nbar\nfoo".as_bytes(),
-        1,
-        &mut sc_ml
-    ));
-    assert!(!os_warm_find_at_scratch(
-        &m_ml,
-        "foo\nbar\nfoo".as_bytes(),
-        9,
-        &mut sc_ml
-    ));
-    let m_lazy = Matcher::compile("a+?", CompileOptions::default()).unwrap();
-    let mut sc_lazy = m_lazy.scratch();
-    m_lazy.find_all_bytes_into_scratch("aaaa".as_bytes(), &mut sc_lazy, &mut warm);
-    assert_eq!(
-        os_warm_find_all_into_scratch(&m_lazy, "baab".as_bytes(), &mut sc_lazy, &mut warm),
-        2
-    );
-    let m_nwb = Matcher::compile("\\B", CompileOptions::default()).unwrap();
-    let mut sc_nwb = m_nwb.scratch();
-    m_nwb.find_all_bytes_into_scratch("café".as_bytes(), &mut sc_nwb, &mut warm);
-    assert_eq!(
-        os_warm_find_all_into_scratch(&m_nwb, "café".as_bytes(), &mut sc_nwb, &mut warm),
-        3
-    );
+rt::testing::check(|| {
+let pats: [Str; 8] = [Str::lit("foo"), Str::lit("(?i)foo"), Str::lit("[a-z]+[0-9]+"), Str::lit("\\bfoo\\b"), Str::lit("alpha|beta|gamma"), Str::lit("(?m)^foo"), Str::lit("a*?"), Str::new()];
+let hays: [Str; 4] = [Str::new(), Str::lit("foo xfoo foo bar1 baz22"), Str::lit("foo\nbar\nfoo"), Str::lit("alpha é beta")];
+let mut sink: Vec<Span> = Vec::new();
+let mut sc: Scratch = Scratch::new();
+for pi in 0..8u64 {
+let m: Matcher = Matcher::compile(&pats[pi as usize], CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+for hi in 0..4u64 {
+let want: Vec<Span> = find_all_bytes(&m, hays[hi as usize].as_bytes());
+sink.clear();
+m.find_all_bytes_into(hays[hi as usize].as_bytes(), &mut sink);
+assert!(os_spans_eq(&sink, &want));
+sink.clear();
+m.find_all_bytes_into_scratch(hays[hi as usize].as_bytes(), &mut sc, &mut sink);
+assert!(os_spans_eq(&sink, &want));
+}
+}
+// Appends without clearing until caller calls `clear()`.
+let m_lit: Matcher = Matcher::compile("ab", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let mut acc: Vec<Span> = Vec::new();
+m_lit.find_all_bytes_into(b"abab", &mut acc);
+m_lit.find_all_bytes_into(b"xab", &mut acc);
+assert!(acc.len() == 3 && acc[2].lo == 1 && acc[2].hi == 3);
+// Warm flat-DFA and exact-lead calls run with zero heap allocations.
+let m_dfa: Matcher = Matcher::compile("[a-z]+[0-9]+", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let m_wb: Matcher = Matcher::compile("\\bfoo\\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let mut warm: Vec<Span> = Vec::new();
+let line: Str = Str::lit("a1 b22 c333 d4444 e55555");
+m_dfa.find_all_bytes_into(line.as_bytes(), &mut warm);
+assert_eq!(warm.len() as u64, 5);
+assert_eq!(os_warm_find_all_into(&m_dfa, b"x9 y88 z777", &mut warm), 3);
+assert_eq!(os_warm_find_all_into(&m_dfa, b"no matches here", &mut warm), 0);
+assert_eq!(os_warm_find_all_into(&m_wb, b"foo xfoo foo", &mut warm), 2);
+assert_eq!(os_warm_find_all_into(&m_lit, b"ab ab ab", &mut warm), 3);
+// Warm Pike-routed calls (multiline, lazy, Unicode `\B` on non-ASCII) run with zero heap allocs via Scratch.
+let m_ml: Matcher = Matcher::compile("(?m)^foo", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let mut sc_ml: Scratch = m_ml.scratch();
+m_ml.find_all_bytes_into_scratch(b"foo\nfoo\nfoo", &mut sc_ml, &mut warm);
+assert_eq!(os_warm_find_all_into_scratch(&m_ml, b"foo\nbar\nfoo", &mut sc_ml, &mut warm), 2);
+assert!(os_warm_find_at_scratch(&m_ml, b"foo\nbar\nfoo", 1, &mut sc_ml));
+assert!(!os_warm_find_at_scratch(&m_ml, b"foo\nbar\nfoo", 9, &mut sc_ml));
+let m_lazy: Matcher = Matcher::compile("a+?", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let mut sc_lazy: Scratch = m_lazy.scratch();
+m_lazy.find_all_bytes_into_scratch(b"aaaa", &mut sc_lazy, &mut warm);
+assert_eq!(os_warm_find_all_into_scratch(&m_lazy, b"baab", &mut sc_lazy, &mut warm), 2);
+let m_nwb: Matcher = Matcher::compile("\\B", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let mut sc_nwb: Scratch = m_nwb.scratch();
+m_nwb.find_all_bytes_into_scratch("café".as_bytes(), &mut sc_nwb, &mut warm);
+assert_eq!(os_warm_find_all_into_scratch(&m_nwb, "café".as_bytes(), &mut sc_nwb, &mut warm), 3);
+Ok(())
+});
 }

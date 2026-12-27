@@ -1,155 +1,155 @@
-//! One inclusive code-point range in a UCD property file. Surrogates are code points too.
+//! `pkg/regex/ucd/ucd.blood`.
 use crate::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Range {
-    pub lo: usize,
-    pub hi: usize,
-    pub property: String,
+pub lo: u64,
+pub hi: u64,
+pub property: Str,
 }
 
-pub(crate) fn ucd_spaces(s: &[u8], start: usize, end: usize) -> usize {
-    let mut at = start;
-    for i in start..end {
-        if s[i] != 32 && s[i] != 9 && s[i] != 13 {
-            break;
-        }
-        at = i + 1;
-    }
-    at
+pub(crate) fn ucd_spaces(s: &[u8], start: u64, end: u64) -> u64 {
+let mut at: u64 = start;
+for i in start..end {
+if s[i as usize] != 32 && s[i as usize] != 9 && s[i as usize] != 13 {
+break;
+}
+at = i + 1;
+}
+at
 }
 
-pub(crate) fn ucd_point(s: &[u8], at: &mut usize, end: usize) -> Result<usize, Malformed> {
-    let start = *at;
-    let mut p: usize = 0;
-    for i in start..end {
-        let digit = digit_value(s[i]);
-        if digit >= 16 {
-            break;
-        }
-        p = p * 16 + digit as usize;
-        if p > 1114111 {
-            return Err(Malformed { at: i });
-        }
-        *at = i + 1;
-    }
-    if *at == start {
-        return Err(Malformed { at: *at });
-    }
-    Ok(p)
+pub(crate) fn ucd_point(s: &[u8], at: &mut u64, end: u64) -> Result<u64, Malformed> {
+let start: u64 = *at;
+let mut p: u64 = 0;
+for i in start..end {
+let digit: u8 = rt::num::digit_value(s[i as usize]);
+if digit >= 16 {
+break;
+}
+p = p * 16 + digit as u64;
+if p > 1114111 {
+return Err(Malformed { at: i });
+}
+*at = i + 1;
+}
+if *at == start {
+return Err(Malformed { at: *at });
+}
+Ok(p)
 }
 
 /// One `CaseFolding.txt` simple mapping: `plain` and `folded` are one letter in either case, and
 /// `folded` is the lowercase form both fold to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Fold {
-    pub plain: usize,
-    pub folded: usize,
+pub plain: u64,
+pub folded: u64,
 }
 
 /// Parse the `C` and `S` records of `CaseFolding.txt`, the simple foldings that map one scalar to
 /// one scalar. `F` (a full mapping, like `ß` to `ss`, or a second scalar like `0069 0307`) and `T`
 /// (Turkic) are not simple foldings and are skipped, so `ß` folds to itself.
 pub fn folds(s: &[u8]) -> Result<Vec<Fold>, Malformed> {
-    let mut folds: Vec<Fold> = Vec::new();
-    let mut line: usize = 0;
-    for _n in 0..s.len() {
-        if line >= s.len() {
-            break;
-        }
-        let end = find_byte(s, line, s.len(), 10);
-        let mut at = ucd_spaces(s, line, end);
-        line = end + 1;
-        if at == end || s[at] == 35 {
-            continue;
-        }
-        let plain = ucd_point(s, &mut at, end)?;
-        at = ucd_spaces(s, at, end);
-        if at >= end || s[at] != 59 {
-            return Err(Malformed { at });
-        }
-        let status = ucd_spaces(s, at + 1, end);
-        if status >= end {
-            return Err(Malformed { at: status });
-        }
-        at = ucd_spaces(s, status + 1, end);
-        if at >= end || s[at] != 59 {
-            return Err(Malformed { at });
-        }
-        let st = s[status];
-        if st == 70 || st == 84 {
-            continue;
-        }
-        if st != 67 && st != 83 {
-            return Err(Malformed { at: status });
-        }
-        at = ucd_spaces(s, at + 1, end);
-        if at >= end {
-            return Err(Malformed { at });
-        }
-        let folded = ucd_point(s, &mut at, end)?;
-        at = ucd_spaces(s, at, end);
-        if at < end && s[at] == 59 {
-            at = ucd_spaces(s, at + 1, end);
-        }
-        if at < end && s[at] != 35 {
-            return Err(Malformed { at });
-        }
-        if folded != plain {
-            folds.push(Fold { plain, folded });
-        }
-    }
-    Ok(folds)
+let mut folds: Vec<Fold> = Vec::new();
+let mut line: u64 = 0;
+for _n in 0..s.len() as u64 {
+if line >= s.len() as u64 {
+break;
+}
+let end: u64 = rt::bytes::find_byte(s, line, s.len() as u64, 10);
+let mut at: u64 = ucd_spaces(s, line, end);
+line = end + 1;
+if at == end || s[at as usize] == 35 {
+continue;
+}
+let plain: u64 = ucd_point(s, &mut at, end)?;
+at = ucd_spaces(s, at, end);
+if at >= end || s[at as usize] != 59 {
+return Err(Malformed { at });
+}
+let status: u64 = ucd_spaces(s, at + 1, end);
+if status >= end {
+return Err(Malformed { at: status });
+}
+at = ucd_spaces(s, status + 1, end);
+if at >= end || s[at as usize] != 59 {
+return Err(Malformed { at });
+}
+let st: u8 = s[status as usize];
+if st == 70 || st == 84 {
+continue;
+}
+if st != 67 && st != 83 {
+return Err(Malformed { at: status });
+}
+at = ucd_spaces(s, at + 1, end);
+if at >= end {
+return Err(Malformed { at });
+}
+let folded: u64 = ucd_point(s, &mut at, end)?;
+at = ucd_spaces(s, at, end);
+if at < end && s[at as usize] == 59 {
+at = ucd_spaces(s, at + 1, end);
+}
+if at < end && s[at as usize] != 35 {
+return Err(Malformed { at });
+}
+if folded != plain {
+folds.push(Fold { plain, folded });
+}
+}
+Ok(folds)
 }
 
 /// Parse `HEX[..HEX] ; property` records from a UCD range file, skipping blank lines and
 /// `#` comments. Reject reversed ranges, missing fields and extra columns at their byte offset.
 pub fn ranges(s: &[u8]) -> Result<Vec<Range>, Malformed> {
-    let mut rows: Vec<Range> = Vec::new();
-    let mut line: usize = 0;
-    for _n in 0..s.len() {
-        if line >= s.len() {
-            break;
-        }
-        let end = find_byte(s, line, s.len(), 10);
-        let mut at = ucd_spaces(s, line, end);
-        line = end + 1;
-        if at == end || s[at] == 35 {
-            continue;
-        }
-        let lo = ucd_point(s, &mut at, end)?;
-        let mut hi = lo;
-        if at + 1 < end && s[at] == 46 && s[at + 1] == 46 {
-            at += 2;
-            hi = ucd_point(s, &mut at, end)?;
-            if hi < lo {
-                return Err(Malformed { at });
-            }
-        }
-        at = ucd_spaces(s, at, end);
-        if at >= end || s[at] != 59 {
-            return Err(Malformed { at });
-        }
-        let start = ucd_spaces(s, at + 1, end);
-        at = start;
-        for i in start..end {
-            let b = s[i];
-            if !(is_ascii_alpha(b) || is_ascii_digit(b) || b == 95) {
-                break;
-            }
-            at = i + 1;
-        }
-        if at == start {
-            return Err(Malformed { at });
-        }
-        let property = to_str(&s[start..at])?;
-        at = ucd_spaces(s, at, end);
-        if at < end && s[at] != 35 {
-            return Err(Malformed { at });
-        }
-        rows.push(Range { lo, hi, property });
-    }
-    Ok(rows)
+let mut rows: Vec<Range> = Vec::new();
+let mut line: u64 = 0;
+for _n in 0..s.len() as u64 {
+if line >= s.len() as u64 {
+break;
+}
+let end: u64 = rt::bytes::find_byte(s, line, s.len() as u64, 10);
+let mut at: u64 = ucd_spaces(s, line, end);
+line = end + 1;
+if at == end || s[at as usize] == 35 {
+continue;
+}
+let lo: u64 = ucd_point(s, &mut at, end)?;
+let mut hi: u64 = lo;
+if at + 1 < end && s[at as usize] == 46 && s[(at + 1) as usize] == 46 {
+at += 2;
+hi = ucd_point(s, &mut at, end)?;
+if hi < lo {
+return Err(Malformed { at });
+}
+}
+at = ucd_spaces(s, at, end);
+if at >= end || s[at as usize] != 59 {
+return Err(Malformed { at });
+}
+let start: u64 = ucd_spaces(s, at + 1, end);
+at = start;
+for i in start..end {
+let b: u8 = s[i as usize];
+if !(b.is_ascii_alphabetic() || b.is_ascii_digit() || b == 95) {
+break;
+}
+at = i + 1;
+}
+if at == start {
+return Err(Malformed { at });
+}
+let property: Str = bytes_to_str(&s[start as usize..at as usize])?;
+at = ucd_spaces(s, at, end);
+if at < end && s[at as usize] != 35 {
+return Err(Malformed { at });
+}
+rows.push(Range { lo, hi, property });
+}
+Ok(rows)
 }
 
 // ---------------------------------------------------------------------------
@@ -161,76 +161,71 @@ pub fn ranges(s: &[u8]) -> Result<Vec<Range>, Malformed> {
 // ---------------------------------------------------------------------------
 /// Decoded digit and continuation flag packed as `(val << 1) | cont`.
 #[inline]
-pub(crate) fn ucd_vdigit(b: u8) -> usize {
-    if b.is_ascii_digit() {
-        ((b as usize).wrapping_sub(48)) << 1
-    } else if (b'A'..=86).contains(&b) {
-        ((b as usize).wrapping_sub(55)) << 1
-    } else if b.is_ascii_lowercase() {
-        (((b as usize).wrapping_sub(97)) << 1) | 1
-    } else if (87..=b'Z').contains(&b) {
-        (((b as usize).wrapping_sub(61)) << 1) | 1
-    } else if b == b'+' {
-        (30 << 1) | 1
-    } else {
-        (31 << 1) | 1
-    }
+pub(crate) fn ucd_vdigit(b: u8) -> u64 {
+if b >= b'0' && b <= b'9' {
+(b as u64).wrapping_sub(48) << 1
+} else if b >= b'A' && b <= 86 {
+(b as u64).wrapping_sub(55) << 1
+} else if b >= b'a' && b <= b'z' {
+((b as u64).wrapping_sub(97) << 1) | 1
+} else if b >= 87 && b <= b'Z' {
+((b as u64).wrapping_sub(61) << 1) | 1
+} else if b == b'+' {
+(30u64 << 1) | 1
+} else {
+(31u64 << 1) | 1
+}
 }
 
 /// Read one unsigned 5-bit varint from `s` starting at `at`.
 #[inline]
-pub(crate) fn ucd_var_u(s: &str, at: &mut usize) -> usize {
-    let mut val: usize = 0;
-    let mut shift: usize = 0;
-    loop {
-        let raw = ucd_vdigit(s.as_bytes()[*at]);
-        *at = (*at).wrapping_add(1);
-        val |= (raw >> 1).wrapping_shl(shift as u32);
-        if (raw & 1) == 0 {
-            break val;
-        }
-        shift = shift.wrapping_add(5);
-    }
+pub(crate) fn ucd_var_u(s: &str, at: &mut u64) -> u64 {
+let mut val: u64 = 0;
+let mut shift: u64 = 0;
+loop {
+let raw: u64 = ucd_vdigit(s.as_bytes()[*at as usize]);
+*at = (*at).wrapping_add(1);
+val = val | (raw >> 1).wrapping_shl(shift as u32);
+if (raw & 1) == 0 {
+break val;
+}
+shift = shift.wrapping_add(5);
+}
 }
 
 /// Read one zigzag-encoded signed delta from `s` starting at `at`.
 #[inline]
-pub(crate) fn ucd_var_s(s: &str, at: &mut usize) -> i64 {
-    let z = ucd_var_u(s, at);
-    if (z & 1) == 0 {
-        (z >> 1) as i64
-    } else {
-        0i64.wrapping_sub((z >> 1).wrapping_add(1) as i64)
-    }
+pub(crate) fn ucd_var_s(s: &str, at: &mut u64) -> i64 {
+let z: u64 = ucd_var_u(s, at);
+if (z & 1) == 0 {
+(z >> 1) as i64
+} else {
+0i64.wrapping_sub((z >> 1).wrapping_add(1) as i64)
+}
 }
 
 /// Decode delta-encoded inclusive `(lo, hi)` ranges into half-open `regex.Chars`.
 pub(crate) fn ucd_decode_ranges(s: &str) -> Vec<Chars> {
-    let mut out: Vec<Chars> = Vec::new();
-    let mut at: usize = 0;
-    let mut prev: usize = 0;
-    while at < s.len() {
-        let gap = ucd_var_u(s, &mut at);
-        let span = ucd_var_u(s, &mut at);
-        let lo = prev + gap;
-        let hi = lo + span;
-        out.push(Chars { lo, hi: hi + 1 });
-        prev = hi + 1;
-    }
-    out
+let mut out: Vec<Chars> = Vec::new();
+let mut at: u64 = 0;
+let mut prev: u64 = 0;
+while at < s.len() as u64 {
+let gap: u64 = ucd_var_u(s, &mut at);
+let span: u64 = ucd_var_u(s, &mut at);
+let lo: u64 = prev + gap;
+let hi: u64 = lo + span;
+out.push(Chars { lo, hi: hi + 1 });
+prev = hi + 1;
+}
+out
 }
 
 /// UCD 16.0.0 UTS #18 Perl word (`L | M | Nd | Nl | Pc | Other_Alphabetic | Join_Control`, 796 ranges).
 pub(crate) const UCD_WORD: &str = "q197P401Pp10A0405M1U1jE4BE47010Hu31123106012101J1s21k41m51f1206i18m1101111108Q43TA5j24f317291I20GW12e3Ev140202n1IR4A5N158k21a4291I17212L1610332821238041142BA0102215412L16111111201441223073107FB218121L16111429121220F329961217212L1611142821227241142910G115321331101131323B4432132060E9GC121M1F2812137112202329G317121M19142812137161132912CC121s11214537429A5121H3N181026304510176921Dz15E19h1110141N101M2410161923a10N169B01010491d14J1H1d190z1j26n22f110502k11mA132610132i1132a1132610132E1y1132c222a1FGv2253lJ2G1P5k23A7L9LBJCC1211Ct2304129b121A6y27k15f2AU1B4BAh124Bl14P69g1R4+11S2A69D08Ur1m239H8Ct3Cx1893q12A5k122G21g15vG252f125271010101U2u11610321633254C5216F1r11J0S0D0GCt1a1H040291034601010131A235440Hi1nPt1wy1e768Cf110502x170FN96161616161616161Vp10vE2PE14244v221221z2135k11Z2HVq1FaG/n6a2muLd2n12m83RKs1191s3f182g32c2211017Lv140Jt1Cf2A96N301q12d1CS3a2EA6U1w19D296M3i2O22F24A5252596161k11D6W311296dZACM4q1ei8nB2j3g16C45B1C141011111l3b1kBI/12v1i1B4FGF31O2a141g4J97P401PBy235252522d1B1P1I111E2Dc1W3f2u1i40c4S3q1F0VVDT5k15T2d14714k1Z4296d14d14h18t1CA1E16111A1E16113t1Cw99LA7O51j118f25201l111302MAM9Ub2I11ALAPg2x161a231157121S2240a1S3Sd171TPv1ALAIDHo3i2x1s1Ds1Dh1896f1341MW7j11131G2x1a1A08a1VLk1KRM9g2VF9X170DO796u119438d1209e2431C10d1H1e163+1610131E197W1596317212L1611141921222060562634B910201f11910201317D1Tk25943Uf21089g5v128N5c1a230B9g1y1796JSQ2E4966z5W1f3j2L72027111T1128C9g272n12711R+1808j230Ii2h6a1F9681m118F9OT2L1Dj26111l13011188965111e1111579w9M9G1i134DAv20p2zSg3o3Hd6ms2a3Fpb1GLAWY35gIzv6z1gw1yH7U196o2196T24Bw193C99K5IqDm139g6/1a4k24y17Ga2111B1Ex/58vg1j19hx8316111c9F0T220E38lCei2k35C387931rc49gGn12M+G4358726U3u42XDu21g2112021231B10161a21327161R131410361tA2O1O1U1O1U1O1U1O1U1O172r1aGw14r180E0M41Eqc1U65v661G2611145Z1b10q3m13D2940bAUHz1wEj1w6k1fF613111E1e6B6j1l249gf131Q1110201913101060401010121110201010101011102316131310191G52141GuJP6P6Pgt29ga1/wj1a1zb46Z62bu5Eqj7FnJcn2ZGcp1kW45/c4qkxLp7";
 
-pub(crate) static UCD_WORD_CHK_CP: [u32; 16] = [
-    0, 2140, 2788, 3252, 3898, 6170, 8206, 12687, 55292, 66518, 68498, 70458, 72162, 92910, 120004,
-    125125,
-];
+pub(crate) const UCD_WORD_CHK_CP: [u32; 16] = [0, 2140, 2788, 3252, 3898, 6170, 8206, 12687, 55292, 66518, 68498, 70458, 72162, 92910, 120004, 125125];
 
-pub(crate) static UCD_WORD_CHK_OFF: [u16; 16] = [
-    0, 114, 216, 316, 420, 536, 653, 770, 898, 1020, 1138, 1260, 1375, 1505, 1635, 1756,
-];
+pub(crate) const UCD_WORD_CHK_OFF: [u16; 16] = [0, 114, 216, 316, 420, 536, 653, 770, 898, 1020, 1138, 1260, 1375, 1505, 1635, 1756];
 
 /// UCD 16.0.0 `Nd` decimal numbers (71 ranges).
 pub(crate) const UCD_DIGIT: &str = "q19gr19g49g69YC9w39w39w39w39w39w39w39w39w39a39w39g29w89g29gW19g19m99a49g5969w59w29g4969goc19gL9g19g69M9w29wC9wyK9gm19ge2969YO9a49Y19q49w89wA9w39wB9g396Jm29gD9g39wK9w29w79g29gD9woG9gj29w29g49wG9wXN9uw2r1ak29gD9wF9x79vQ9wu49";
@@ -247,690 +242,378 @@ pub(crate) const UCD_GC: &str = "0VP00M02H00J02H00D00E00H00I00H00C01H09801H02I01
 /// Whether `c` is a Unicode Perl word scalar (`\w` in default Unicode mode, matching `ripgrep`).
 /// Pure, zero-allocation: inline check for ASCII, 16-way checkpointed scan of `UCD_WORD` above 127.
 pub fn is_word(c: u32) -> bool {
-    if c < 128 {
-        return (48..=57).contains(&c)
-            || (65..=90).contains(&c)
-            || (97..=122).contains(&c)
-            || c == 95;
-    }
-    let mut k: usize = 0;
-    for j in 1..16 {
-        if UCD_WORD_CHK_CP[j] <= c {
-            k = j;
-        } else {
-            break;
-        }
-    }
-    let target = c as usize;
-    let mut prev = UCD_WORD_CHK_CP[k] as usize;
-    let mut at = UCD_WORD_CHK_OFF[k] as usize;
-    while at < UCD_WORD.len() {
-        let gap = ucd_var_u(UCD_WORD, &mut at);
-        let span = ucd_var_u(UCD_WORD, &mut at);
-        let lo = prev + gap;
-        if target < lo {
-            return false;
-        }
-        let hi = lo + span;
-        if target <= hi {
-            return true;
-        }
-        prev = hi + 1;
-    }
-    false
+if c < 128 {
+return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+}
+let mut k: u64 = 0;
+for j in 1u64..16 {
+if UCD_WORD_CHK_CP[j as usize] <= c {
+k = j;
+} else {
+break;
+}
+}
+let target: u64 = c as u64;
+let mut prev: u64 = UCD_WORD_CHK_CP[k as usize] as u64;
+let mut at: u64 = UCD_WORD_CHK_OFF[k as usize] as u64;
+while at < UCD_WORD.len() as u64 {
+let gap: u64 = ucd_var_u(UCD_WORD, &mut at);
+let span: u64 = ucd_var_u(UCD_WORD, &mut at);
+let lo: u64 = prev + gap;
+if target < lo {
+return false;
+}
+let hi: u64 = lo + span;
+if target <= hi {
+return true;
+}
+prev = hi + 1;
+}
+false
 }
 
 /// Half-open sorted ranges for UCD 16.0.0 Unicode `\w`.
 pub fn word_ranges() -> Vec<Chars> {
-    ucd_decode_ranges(UCD_WORD)
+ucd_decode_ranges(UCD_WORD)
 }
 
 /// Half-open sorted ranges for UCD 16.0.0 Unicode `\d` (`Nd`).
 pub fn digit_ranges() -> Vec<Chars> {
-    ucd_decode_ranges(UCD_DIGIT)
+ucd_decode_ranges(UCD_DIGIT)
 }
 
 /// Half-open sorted ranges for UCD 16.0.0 Unicode `\s` (`White_Space`).
 pub fn space_ranges() -> Vec<Chars> {
-    ucd_decode_ranges(UCD_SPACE)
+ucd_decode_ranges(UCD_SPACE)
 }
 
 /// All UCD 16.0.0 simple (`C`/`S`) case-folding pairs.
 pub fn simple_folds() -> Vec<Fold> {
-    let mut out: Vec<Fold> = Vec::new();
-    let mut at: usize = 0;
-    let mut prev: usize = 0;
-    while at < UCD_FOLD.len() {
-        let gap = ucd_var_u(UCD_FOLD, &mut at);
-        let meta = ucd_var_u(UCD_FOLD, &mut at);
-        let delta = ucd_var_s(UCD_FOLD, &mut at);
-        let p0 = prev + gap;
-        let count = (meta >> 1) + 1;
-        let step = (meta & 1) + 1;
-        for k in 0..count {
-            let plain = p0 + k * step;
-            let folded = (plain as i64 + delta) as usize;
-            out.push(Fold { plain, folded });
-        }
-        prev = p0;
-    }
-    out
+let mut out: Vec<Fold> = Vec::new();
+let mut at: u64 = 0;
+let mut prev: u64 = 0;
+while at < UCD_FOLD.len() as u64 {
+let gap: u64 = ucd_var_u(UCD_FOLD, &mut at);
+let meta: u64 = ucd_var_u(UCD_FOLD, &mut at);
+let delta: i64 = ucd_var_s(UCD_FOLD, &mut at);
+let p0: u64 = prev + gap;
+let count: u64 = (meta >> 1) + 1;
+let step: u64 = (meta & 1) + 1;
+for k in 0..count {
+let plain: u64 = p0 + k * step;
+let folded: u64 = (plain as i64 + delta) as u64;
+out.push(Fold { plain, folded });
+}
+prev = p0;
+}
+out
 }
 
 /// Bitmask over the 29 non-`Cn` categories in `UCD_GC`, plus bit 29 for `Cn` (unassigned).
 /// Returns `0` for any name that is not a Unicode general category (e.g. script names).
 #[inline]
-pub(crate) fn ucd_gc_mask(name: &str) -> usize {
-    if name.len() == 1 {
-        let c = name.as_bytes()[0];
-        if c == 76 {
-            return 0x0000_001F;
-        }
-        // L: 0..4
-        if c == 77 {
-            return 0x0000_00E0;
-        }
-        // M: 5..7
-        if c == 78 {
-            return 0x0000_0700;
-        }
-        // N: 8..10
-        if c == 80 {
-            return 0x0003_F800;
-        }
-        // P: 11..17
-        if c == 83 {
-            return 0x003C_0000;
-        }
-        // S: 18..21
-        if c == b'Z' {
-            return 0x01C0_0000;
-        }
-        // Z: 22..24
-        if c == 67 {
-            return 0x3E00_0000;
-        }
-        // C: 25..29 (incl. Cn)
-        return 0;
-    }
-    if name.len() != 2 {
-        return 0;
-    }
-    let a = name.as_bytes()[0];
-    let b = name.as_bytes()[1];
-    if a == 76 {
-        if b == 117 {
-            1 << 0
-        } else if b == 108 {
-            1 << 1
-        } else if b == 116 {
-            1 << 2
-        } else if b == 109 {
-            1 << 3
-        } else if b == 111 {
-            1 << 4
-        } else if b == 67 || b == 38 {
-            0x0000_0007
-        } else {
-            0
-        }
-    } else if a == 77 {
-        if b == 110 {
-            1 << 5
-        } else if b == 99 {
-            1 << 6
-        } else if b == 101 {
-            1 << 7
-        } else {
-            0
-        }
-    } else if a == 78 {
-        if b == 100 {
-            1 << 8
-        } else if b == 108 {
-            1 << 9
-        } else if b == 111 {
-            1 << 10
-        } else {
-            0
-        }
-    } else if a == 80 {
-        if b == 99 {
-            1 << 11
-        } else if b == 100 {
-            1 << 12
-        } else if b == 115 {
-            1 << 13
-        } else if b == 101 {
-            1 << 14
-        } else if b == 105 {
-            1 << 15
-        } else if b == b'f' {
-            1 << 16
-        } else if b == 111 {
-            1 << 17
-        } else {
-            0
-        }
-    } else if a == 83 {
-        if b == 109 {
-            1 << 18
-        } else if b == 99 {
-            1 << 19
-        } else if b == 107 {
-            1 << 20
-        } else if b == 111 {
-            1 << 21
-        } else {
-            0
-        }
-    } else if a == 90 {
-        if b == 115 {
-            1 << 22
-        } else if b == 108 {
-            1 << 23
-        } else if b == 112 {
-            1 << 24
-        } else {
-            0
-        }
-    } else if a == 67 {
-        if b == 99 {
-            1 << 25
-        } else if b == b'f' {
-            1 << 26
-        } else if b == 115 {
-            1 << 27
-        } else if b == 111 {
-            1 << 28
-        } else if b == 110 {
-            1 << 29
-        } else {
-            0
-        }
-    } else {
-        0
-    }
+pub(crate) fn ucd_gc_mask(name: &str) -> u64 {
+if name.len() == 1 {
+let c: u8 = name.as_bytes()[0];
+if c == 76 {
+return 0x0000_001F;
+} // L: 0..4
+if c == 77 {
+return 0x0000_00E0;
+} // M: 5..7
+if c == 78 {
+return 0x0000_0700;
+} // N: 8..10
+if c == 80 {
+return 0x0003_F800;
+} // P: 11..17
+if c == 83 {
+return 0x003C_0000;
+} // S: 18..21
+if c == b'Z' {
+return 0x01C0_0000;
+} // Z: 22..24
+if c == 67 {
+return 0x3E00_0000;
+} // C: 25..29 (incl. Cn)
+return 0;
+}
+if name.len() != 2 {
+return 0;
+}
+let a: u8 = name.as_bytes()[0];
+let b: u8 = name.as_bytes()[1];
+if a == 76 {
+if b == 117 {
+1u64 << 0
+} else if b == 108 {
+1u64 << 1
+} else if b == 116 {
+1u64 << 2
+} else if b == 109 {
+1u64 << 3
+} else if b == 111 {
+1u64 << 4
+} else if b == 67 || b == 38 {
+0x0000_0007
+} else {
+0
+}
+} else if a == 77 {
+if b == 110 {
+1u64 << 5
+} else if b == 99 {
+1u64 << 6
+} else if b == 101 {
+1u64 << 7
+} else {
+0
+}
+} else if a == 78 {
+if b == 100 {
+1u64 << 8
+} else if b == 108 {
+1u64 << 9
+} else if b == 111 {
+1u64 << 10
+} else {
+0
+}
+} else if a == 80 {
+if b == 99 {
+1u64 << 11
+} else if b == 100 {
+1u64 << 12
+} else if b == 115 {
+1u64 << 13
+} else if b == 101 {
+1u64 << 14
+} else if b == 105 {
+1u64 << 15
+} else if b == b'f' {
+1u64 << 16
+} else if b == 111 {
+1u64 << 17
+} else {
+0
+}
+} else if a == 83 {
+if b == 109 {
+1u64 << 18
+} else if b == 99 {
+1u64 << 19
+} else if b == 107 {
+1u64 << 20
+} else if b == 111 {
+1u64 << 21
+} else {
+0
+}
+} else if a == 90 {
+if b == 115 {
+1u64 << 22
+} else if b == 108 {
+1u64 << 23
+} else if b == 112 {
+1u64 << 24
+} else {
+0
+}
+} else if a == 67 {
+if b == 99 {
+1u64 << 25
+} else if b == b'f' {
+1u64 << 26
+} else if b == 115 {
+1u64 << 27
+} else if b == 111 {
+1u64 << 28
+} else if b == 110 {
+1u64 << 29
+} else {
+0
+}
+} else {
+0
+}
 }
 
 /// Append `[lo, hi)` onto `out`, merging with the trailing range when contiguous.
 #[inline]
-pub(crate) fn ucd_push_range(out: &mut Vec<Chars>, lo: usize, hi: usize) {
-    let n = out.len();
-    if n > 0 && lo <= out[n.wrapping_sub(1)].hi {
-        let last = out[n.wrapping_sub(1)];
-        out[n.wrapping_sub(1)] = Chars {
-            lo: last.lo,
-            hi: if hi > last.hi { hi } else { last.hi },
-        };
-    } else if lo < hi {
-        out.push(Chars { lo, hi });
-    }
+pub(crate) fn ucd_push_range(out: &mut Vec<Chars>, lo: u64, hi: u64) {
+let n: u64 = out.len() as u64;
+if n > 0 && lo <= out[n.wrapping_sub(1) as usize].hi {
+let last: Chars = out[n.wrapping_sub(1) as usize];
+out[n.wrapping_sub(1) as usize] = Chars { lo: last.lo, hi: if hi > last.hi {
+hi
+} else {
+last.hi
+} };
+} else if lo < hi {
+out.push(Chars { lo, hi });
+}
 }
 
 /// Half-open sorted ranges for Unicode 16.0.0 general category `name` (`L`, `Lu`, `Nd`, `Cn`, …),
 /// or empty when `name` is not a general category (scripts and derived properties are refused).
 pub fn general_ranges(name: &str) -> Vec<Chars> {
-    let mask = ucd_gc_mask(name);
-    let mut out: Vec<Chars> = Vec::new();
-    if mask == 0 {
-        return out;
-    }
-    let want_cn = (mask & (1 << 29)) != 0;
-    let mut at: usize = 0;
-    let mut prev: usize = 0;
-    while at < UCD_GC.len() {
-        let gap = ucd_var_u(UCD_GC, &mut at);
-        let span = ucd_var_u(UCD_GC, &mut at);
-        let cid = ucd_vdigit(UCD_GC.as_bytes()[at]) >> 1;
-        at += 1;
-        let lo = prev + gap;
-        let hi = lo + span + 1;
-        if want_cn && lo > prev {
-            ucd_push_range(&mut out, prev, lo);
-        }
-        if (mask & (1 << cid)) != 0 {
-            ucd_push_range(&mut out, lo, hi);
-        }
-        prev = hi;
-    }
-    if want_cn && prev < 1114112 {
-        ucd_push_range(&mut out, prev, 1114112);
-    }
-    out
+let mask: u64 = ucd_gc_mask(name);
+let mut out: Vec<Chars> = Vec::new();
+if mask == 0 {
+return out;
+}
+let want_cn: bool = (mask & (1u64 << 29)) != 0;
+let mut at: u64 = 0;
+let mut prev: u64 = 0;
+while at < UCD_GC.len() as u64 {
+let gap: u64 = ucd_var_u(UCD_GC, &mut at);
+let span: u64 = ucd_var_u(UCD_GC, &mut at);
+let cid: u64 = ucd_vdigit(UCD_GC.as_bytes()[at as usize]) >> 1;
+at = at + 1;
+let lo: u64 = prev + gap;
+let hi: u64 = lo + span + 1;
+if want_cn && lo > prev {
+ucd_push_range(&mut out, prev, lo);
+}
+if (mask & (1u64 << cid)) != 0 {
+ucd_push_range(&mut out, lo, hi);
+}
+prev = hi;
+}
+if want_cn && prev < 1114112 {
+ucd_push_range(&mut out, prev, 1114112);
+}
+out
 }
 
 /// Bitmask over the 29 non-`Cn` categories in `UCD_GC`, plus bit 29 for `Cn` (unassigned),
 /// or `0` when `name` is not a Unicode general category.
-pub fn gc_mask(name: &str) -> usize {
-    ucd_gc_mask(name)
+pub fn gc_mask(name: &str) -> u64 {
+ucd_gc_mask(name)
 }
 
 /// General-category bit masks for codes named directly outside `ucd`: uppercase and titlecase
 /// letters (smart case) and UTF-16 surrogates (`Cs`).
-pub const GC_LU: usize = 1 << 0;
+pub const GC_LU: u64 = 1u64 << 0;
 
-pub const GC_LT: usize = 1 << 2;
+pub const GC_LT: u64 = 1u64 << 2;
 
-pub const GC_CS: usize = 1 << 27;
+pub const GC_CS: u64 = 1u64 << 27;
 
 /// PCRE2's case-loose general-category codes (UAX #44 LM3): `raw` is normalized first (case
 /// folded, `_`/`-`/space dropped), so one or two remaining letters resolve while `gc=Lu`,
 /// `Is_Lu` and `Uppercase_Letter` do not. PCRE2 accepts exactly this spelling and no long name.
-pub fn gc_mask_fold(raw: &str) -> usize {
-    let norm = normalize_prop_name(raw);
-    if norm.is_empty() || norm.len() > 2 {
-        return 0;
-    }
-    let first = norm.as_bytes()[0];
-    if first >= 128 {
-        return 0;
-    }
-    let up0: u8 = if (97..=122).contains(&first) {
-        first - 32
-    } else {
-        first
-    };
-    let mut cand = String::new();
-    cand.push(up0 as char);
-    if norm.len() == 1 {
-        return ucd_gc_mask(&cand);
-    }
-    let second = norm.as_bytes()[1];
-    if second >= 128 {
-        return 0;
-    }
-    if up0 == 76 && second == 99 {
-        return ucd_gc_mask("LC");
-    }
-    cand.push(second as char);
-    ucd_gc_mask(&cand)
+pub fn gc_mask_fold(raw: &str) -> u64 {
+let norm: Str = normalize_prop_name(raw);
+if norm.is_empty() || norm.len() > 2 {
+return 0;
+}
+let first: u8 = norm.as_bytes()[0];
+if first >= 128 {
+return 0;
+}
+let up0: u8 = if first >= 97 && first <= 122 {
+first - 32
+} else {
+first
+};
+let mut cand: Str = Str::new();
+rt::text::push_byte(&mut cand, up0);
+if norm.len() == 1 {
+return ucd_gc_mask(&cand);
+}
+let second: u8 = norm.as_bytes()[1];
+if second >= 128 {
+return 0;
+}
+if up0 == 76 && second == 99 {
+return ucd_gc_mask("LC");
+}
+rt::text::push_byte(&mut cand, second);
+ucd_gc_mask(&cand)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct GcLongAlias {
-    pub(crate) alias: &'static str,
-    pub(crate) mask: usize,
+pub(crate) alias: &'static str,
+pub(crate) mask: u64,
 }
 
-pub(crate) static UCD_GC_LONG_ALIASES: [GcLongAlias; 74] = [
-    GcLongAlias {
-        alias: "l",
-        mask: 0x0000_001F,
-    },
-    GcLongAlias {
-        alias: "letter",
-        mask: 0x0000_001F,
-    },
-    GcLongAlias {
-        alias: "lc",
-        mask: 0x0000_0007,
-    },
-    GcLongAlias {
-        alias: "l&",
-        mask: 0x0000_0007,
-    },
-    GcLongAlias {
-        alias: "casedletter",
-        mask: 0x0000_0007,
-    },
-    GcLongAlias {
-        alias: "lu",
-        mask: 1 << 0,
-    },
-    GcLongAlias {
-        alias: "uppercaseletter",
-        mask: 1 << 0,
-    },
-    GcLongAlias {
-        alias: "ll",
-        mask: 1 << 1,
-    },
-    GcLongAlias {
-        alias: "lowercaseletter",
-        mask: 1 << 1,
-    },
-    GcLongAlias {
-        alias: "lt",
-        mask: 1 << 2,
-    },
-    GcLongAlias {
-        alias: "titlecaseletter",
-        mask: 1 << 2,
-    },
-    GcLongAlias {
-        alias: "lm",
-        mask: 1 << 3,
-    },
-    GcLongAlias {
-        alias: "modifierletter",
-        mask: 1 << 3,
-    },
-    GcLongAlias {
-        alias: "lo",
-        mask: 1 << 4,
-    },
-    GcLongAlias {
-        alias: "otherletter",
-        mask: 1 << 4,
-    },
-    GcLongAlias {
-        alias: "m",
-        mask: 0x0000_00E0,
-    },
-    GcLongAlias {
-        alias: "mark",
-        mask: 0x0000_00E0,
-    },
-    GcLongAlias {
-        alias: "combiningmark",
-        mask: 0x0000_00E0,
-    },
-    GcLongAlias {
-        alias: "mn",
-        mask: 1 << 5,
-    },
-    GcLongAlias {
-        alias: "nonspacingmark",
-        mask: 1 << 5,
-    },
-    GcLongAlias {
-        alias: "mc",
-        mask: 1 << 6,
-    },
-    GcLongAlias {
-        alias: "spacingmark",
-        mask: 1 << 6,
-    },
-    GcLongAlias {
-        alias: "me",
-        mask: 1 << 7,
-    },
-    GcLongAlias {
-        alias: "enclosingmark",
-        mask: 1 << 7,
-    },
-    GcLongAlias {
-        alias: "n",
-        mask: 0x0000_0700,
-    },
-    GcLongAlias {
-        alias: "number",
-        mask: 0x0000_0700,
-    },
-    GcLongAlias {
-        alias: "nd",
-        mask: 1 << 8,
-    },
-    GcLongAlias {
-        alias: "decimalnumber",
-        mask: 1 << 8,
-    },
-    GcLongAlias {
-        alias: "digit",
-        mask: 1 << 8,
-    },
-    GcLongAlias {
-        alias: "nl",
-        mask: 1 << 9,
-    },
-    GcLongAlias {
-        alias: "letternumber",
-        mask: 1 << 9,
-    },
-    GcLongAlias {
-        alias: "no",
-        mask: 1 << 10,
-    },
-    GcLongAlias {
-        alias: "othernumber",
-        mask: 1 << 10,
-    },
-    GcLongAlias {
-        alias: "p",
-        mask: 0x0003_F800,
-    },
-    GcLongAlias {
-        alias: "punctuation",
-        mask: 0x0003_F800,
-    },
-    GcLongAlias {
-        alias: "punct",
-        mask: 0x0003_F800,
-    },
-    GcLongAlias {
-        alias: "pc",
-        mask: 1 << 11,
-    },
-    GcLongAlias {
-        alias: "connectorpunctuation",
-        mask: 1 << 11,
-    },
-    GcLongAlias {
-        alias: "pd",
-        mask: 1 << 12,
-    },
-    GcLongAlias {
-        alias: "dashpunctuation",
-        mask: 1 << 12,
-    },
-    GcLongAlias {
-        alias: "ps",
-        mask: 1 << 13,
-    },
-    GcLongAlias {
-        alias: "openpunctuation",
-        mask: 1 << 13,
-    },
-    GcLongAlias {
-        alias: "pe",
-        mask: 1 << 14,
-    },
-    GcLongAlias {
-        alias: "closepunctuation",
-        mask: 1 << 14,
-    },
-    GcLongAlias {
-        alias: "pi",
-        mask: 1 << 15,
-    },
-    GcLongAlias {
-        alias: "initialpunctuation",
-        mask: 1 << 15,
-    },
-    GcLongAlias {
-        alias: "pf",
-        mask: 1 << 16,
-    },
-    GcLongAlias {
-        alias: "finalpunctuation",
-        mask: 1 << 16,
-    },
-    GcLongAlias {
-        alias: "po",
-        mask: 1 << 17,
-    },
-    GcLongAlias {
-        alias: "otherpunctuation",
-        mask: 1 << 17,
-    },
-    GcLongAlias {
-        alias: "s",
-        mask: 0x003C_0000,
-    },
-    GcLongAlias {
-        alias: "symbol",
-        mask: 0x003C_0000,
-    },
-    GcLongAlias {
-        alias: "sm",
-        mask: 1 << 18,
-    },
-    GcLongAlias {
-        alias: "mathsymbol",
-        mask: 1 << 18,
-    },
-    GcLongAlias {
-        alias: "sc",
-        mask: 1 << 19,
-    },
-    GcLongAlias {
-        alias: "currencysymbol",
-        mask: 1 << 19,
-    },
-    GcLongAlias {
-        alias: "sk",
-        mask: 1 << 20,
-    },
-    GcLongAlias {
-        alias: "modifiersymbol",
-        mask: 1 << 20,
-    },
-    GcLongAlias {
-        alias: "so",
-        mask: 1 << 21,
-    },
-    GcLongAlias {
-        alias: "othersymbol",
-        mask: 1 << 21,
-    },
-    GcLongAlias {
-        alias: "z",
-        mask: 0x01C0_0000,
-    },
-    GcLongAlias {
-        alias: "separator",
-        mask: 0x01C0_0000,
-    },
-    GcLongAlias {
-        alias: "zs",
-        mask: 1 << 22,
-    },
-    GcLongAlias {
-        alias: "spaceseparator",
-        mask: 1 << 22,
-    },
-    GcLongAlias {
-        alias: "zl",
-        mask: 1 << 23,
-    },
-    GcLongAlias {
-        alias: "lineseparator",
-        mask: 1 << 23,
-    },
-    GcLongAlias {
-        alias: "zp",
-        mask: 1 << 24,
-    },
-    GcLongAlias {
-        alias: "paragraphseparator",
-        mask: 1 << 24,
-    },
-    GcLongAlias {
-        alias: "c",
-        mask: 0x3E00_0000,
-    },
-    GcLongAlias {
-        alias: "other",
-        mask: 0x3E00_0000,
-    },
-    GcLongAlias {
-        alias: "cc",
-        mask: 1 << 25,
-    },
-    GcLongAlias {
-        alias: "control",
-        mask: 1 << 25,
-    },
-    GcLongAlias {
-        alias: "cntrl",
-        mask: 1 << 25,
-    },
-    GcLongAlias {
-        alias: "cf",
-        mask: 1 << 26,
-    },
-];
+pub(crate) const UCD_GC_LONG_ALIASES: [GcLongAlias; 74] = [GcLongAlias { alias: "l", mask: 0x0000_001F }, GcLongAlias { alias: "letter", mask: 0x0000_001F }, GcLongAlias { alias: "lc", mask: 0x0000_0007 }, GcLongAlias { alias: "l&", mask: 0x0000_0007 }, GcLongAlias { alias: "casedletter", mask: 0x0000_0007 }, GcLongAlias { alias: "lu", mask: 1u64 << 0 }, GcLongAlias { alias: "uppercaseletter", mask: 1u64 << 0 }, GcLongAlias { alias: "ll", mask: 1u64 << 1 }, GcLongAlias { alias: "lowercaseletter", mask: 1u64 << 1 }, GcLongAlias { alias: "lt", mask: 1u64 << 2 }, GcLongAlias { alias: "titlecaseletter", mask: 1u64 << 2 }, GcLongAlias { alias: "lm", mask: 1u64 << 3 }, GcLongAlias { alias: "modifierletter", mask: 1u64 << 3 }, GcLongAlias { alias: "lo", mask: 1u64 << 4 }, GcLongAlias { alias: "otherletter", mask: 1u64 << 4 }, GcLongAlias { alias: "m", mask: 0x0000_00E0 }, GcLongAlias { alias: "mark", mask: 0x0000_00E0 }, GcLongAlias { alias: "combiningmark", mask: 0x0000_00E0 }, GcLongAlias { alias: "mn", mask: 1u64 << 5 }, GcLongAlias { alias: "nonspacingmark", mask: 1u64 << 5 }, GcLongAlias { alias: "mc", mask: 1u64 << 6 }, GcLongAlias { alias: "spacingmark", mask: 1u64 << 6 }, GcLongAlias { alias: "me", mask: 1u64 << 7 }, GcLongAlias { alias: "enclosingmark", mask: 1u64 << 7 }, GcLongAlias { alias: "n", mask: 0x0000_0700 }, GcLongAlias { alias: "number", mask: 0x0000_0700 }, GcLongAlias { alias: "nd", mask: 1u64 << 8 }, GcLongAlias { alias: "decimalnumber", mask: 1u64 << 8 }, GcLongAlias { alias: "digit", mask: 1u64 << 8 }, GcLongAlias { alias: "nl", mask: 1u64 << 9 }, GcLongAlias { alias: "letternumber", mask: 1u64 << 9 }, GcLongAlias { alias: "no", mask: 1u64 << 10 }, GcLongAlias { alias: "othernumber", mask: 1u64 << 10 }, GcLongAlias { alias: "p", mask: 0x0003_F800 }, GcLongAlias { alias: "punctuation", mask: 0x0003_F800 }, GcLongAlias { alias: "punct", mask: 0x0003_F800 }, GcLongAlias { alias: "pc", mask: 1u64 << 11 }, GcLongAlias { alias: "connectorpunctuation", mask: 1u64 << 11 }, GcLongAlias { alias: "pd", mask: 1u64 << 12 }, GcLongAlias { alias: "dashpunctuation", mask: 1u64 << 12 }, GcLongAlias { alias: "ps", mask: 1u64 << 13 }, GcLongAlias { alias: "openpunctuation", mask: 1u64 << 13 }, GcLongAlias { alias: "pe", mask: 1u64 << 14 }, GcLongAlias { alias: "closepunctuation", mask: 1u64 << 14 }, GcLongAlias { alias: "pi", mask: 1u64 << 15 }, GcLongAlias { alias: "initialpunctuation", mask: 1u64 << 15 }, GcLongAlias { alias: "pf", mask: 1u64 << 16 }, GcLongAlias { alias: "finalpunctuation", mask: 1u64 << 16 }, GcLongAlias { alias: "po", mask: 1u64 << 17 }, GcLongAlias { alias: "otherpunctuation", mask: 1u64 << 17 }, GcLongAlias { alias: "s", mask: 0x003C_0000 }, GcLongAlias { alias: "symbol", mask: 0x003C_0000 }, GcLongAlias { alias: "sm", mask: 1u64 << 18 }, GcLongAlias { alias: "mathsymbol", mask: 1u64 << 18 }, GcLongAlias { alias: "sc", mask: 1u64 << 19 }, GcLongAlias { alias: "currencysymbol", mask: 1u64 << 19 }, GcLongAlias { alias: "sk", mask: 1u64 << 20 }, GcLongAlias { alias: "modifiersymbol", mask: 1u64 << 20 }, GcLongAlias { alias: "so", mask: 1u64 << 21 }, GcLongAlias { alias: "othersymbol", mask: 1u64 << 21 }, GcLongAlias { alias: "z", mask: 0x01C0_0000 }, GcLongAlias { alias: "separator", mask: 0x01C0_0000 }, GcLongAlias { alias: "zs", mask: 1u64 << 22 }, GcLongAlias { alias: "spaceseparator", mask: 1u64 << 22 }, GcLongAlias { alias: "zl", mask: 1u64 << 23 }, GcLongAlias { alias: "lineseparator", mask: 1u64 << 23 }, GcLongAlias { alias: "zp", mask: 1u64 << 24 }, GcLongAlias { alias: "paragraphseparator", mask: 1u64 << 24 }, GcLongAlias { alias: "c", mask: 0x3E00_0000 }, GcLongAlias { alias: "other", mask: 0x3E00_0000 }, GcLongAlias { alias: "cc", mask: 1u64 << 25 }, GcLongAlias { alias: "control", mask: 1u64 << 25 }, GcLongAlias { alias: "cntrl", mask: 1u64 << 25 }, GcLongAlias { alias: "cf", mask: 1u64 << 26 }];
 
 /// Resolve UAX #44 long or `gc=`/`General_Category=` General_Category names (used by default engine).
-pub fn gc_mask_long(raw: &str) -> usize {
-    let sep = ucd_sc_sep(raw);
-    let mut start: usize = 0;
-    if sep < raw.len() {
-        if !ucd_sc_eq_norm(raw, 0, sep, "gc") && !ucd_sc_eq_norm(raw, 0, sep, "generalcategory") {
-            return 0;
-        }
-        start = sep + 1;
-    }
-    for i in 0..UCD_GC_LONG_ALIASES.len() {
-        if ucd_sc_eq_norm(raw, start, raw.len(), UCD_GC_LONG_ALIASES[i].alias) {
-            return UCD_GC_LONG_ALIASES[i].mask;
-        }
-    }
-    if ucd_sc_eq_norm(raw, start, raw.len(), "format") {
-        return 1 << 26;
-    }
-    if ucd_sc_eq_norm(raw, start, raw.len(), "cs")
-        || ucd_sc_eq_norm(raw, start, raw.len(), "surrogate")
-    {
-        return 1 << 27;
-    }
-    if ucd_sc_eq_norm(raw, start, raw.len(), "co")
-        || ucd_sc_eq_norm(raw, start, raw.len(), "privateuse")
-    {
-        return 1 << 28;
-    }
-    if ucd_sc_eq_norm(raw, start, raw.len(), "cn")
-        || ucd_sc_eq_norm(raw, start, raw.len(), "unassigned")
-    {
-        return 1 << 29;
-    }
-    0
+pub fn gc_mask_long(raw: &str) -> u64 {
+let sep: u64 = ucd_sc_sep(raw);
+let mut start: u64 = 0;
+if sep < raw.len() as u64 {
+if !ucd_sc_eq_norm(raw, 0, sep, "gc") && !ucd_sc_eq_norm(raw, 0, sep, "generalcategory") {
+return 0;
+}
+start = sep + 1;
+}
+for i in 0..UCD_GC_LONG_ALIASES.len() as u64 {
+if ucd_sc_eq_norm(raw, start, raw.len() as u64, UCD_GC_LONG_ALIASES[i as usize].alias) {
+return UCD_GC_LONG_ALIASES[i as usize].mask;
+}
+}
+if ucd_sc_eq_norm(raw, start, raw.len() as u64, "format") {
+return 1u64 << 26;
+}
+if ucd_sc_eq_norm(raw, start, raw.len() as u64, "cs") || ucd_sc_eq_norm(raw, start, raw.len() as u64, "surrogate") {
+return 1u64 << 27;
+}
+if ucd_sc_eq_norm(raw, start, raw.len() as u64, "co") || ucd_sc_eq_norm(raw, start, raw.len() as u64, "privateuse") {
+return 1u64 << 28;
+}
+if ucd_sc_eq_norm(raw, start, raw.len() as u64, "cn") || ucd_sc_eq_norm(raw, start, raw.len() as u64, "unassigned") {
+return 1u64 << 29;
+}
+0
 }
 
 /// Decode all 3,368 non-`Cn` ranges of `UCD_GC` once into packed `lo | (hi << 21) | (cid << 42)`
 /// words (`0 <= lo < hi <= 0x110000 < 2^21`, `0 <= cid < 29 < 2^5`).
-pub fn decode_gc() -> Vec<usize> {
-    let mut out: Vec<usize> = Vec::new();
-    let mut at: usize = 0;
-    let mut prev: usize = 0;
-    while at < UCD_GC.len() {
-        let gap = ucd_var_u(UCD_GC, &mut at);
-        let span = ucd_var_u(UCD_GC, &mut at);
-        let cid = ucd_vdigit(UCD_GC.as_bytes()[at]) >> 1;
-        at = at.wrapping_add(1);
-        let lo = prev.wrapping_add(gap);
-        let hi = lo.wrapping_add(span).wrapping_add(1);
-        out.push(lo | (hi << 21) | (cid << 42));
-        prev = hi;
-    }
-    out
+pub fn decode_gc() -> Vec<u64> {
+let mut out: Vec<u64> = Vec::new();
+let mut at: u64 = 0;
+let mut prev: u64 = 0;
+while at < UCD_GC.len() as u64 {
+let gap: u64 = ucd_var_u(UCD_GC, &mut at);
+let span: u64 = ucd_var_u(UCD_GC, &mut at);
+let cid: u64 = ucd_vdigit(UCD_GC.as_bytes()[at as usize]) >> 1;
+at = at.wrapping_add(1);
+let lo: u64 = prev.wrapping_add(gap);
+let hi: u64 = lo.wrapping_add(span).wrapping_add(1);
+out.push(lo | (hi << 21) | (cid << 42));
+prev = hi;
+}
+out
 }
 
 /// Extract half-open sorted merged ranges matching `mask` from a table produced by `decode_gc`.
-pub fn general_ranges_from(table: &[usize], mask: usize) -> Vec<Chars> {
-    let mut out: Vec<Chars> = Vec::new();
-    if mask == 0 {
-        return out;
-    }
-    let want_cn = (mask & (1 << 29)) != 0;
-    let cp_mask = (1usize << 21).wrapping_sub(1);
-    let mut prev: usize = 0;
-    for i in 0..table.len() {
-        let entry = table[i];
-        let lo = entry & cp_mask;
-        let hi = (entry >> 21) & cp_mask;
-        let cid = (entry >> 42) & 31;
-        if want_cn && lo > prev {
-            ucd_push_range(&mut out, prev, lo);
-        }
-        if (mask & 1usize.wrapping_shl(cid as u32)) != 0 {
-            ucd_push_range(&mut out, lo, hi);
-        }
-        prev = hi;
-    }
-    if want_cn && prev < 1114112 {
-        ucd_push_range(&mut out, prev, 1114112);
-    }
-    out
+pub fn general_ranges_from(table: &[u64], mask: u64) -> Vec<Chars> {
+let mut out: Vec<Chars> = Vec::new();
+if mask == 0 {
+return out;
+}
+let want_cn: bool = (mask & (1u64 << 29)) != 0;
+let cp_mask: u64 = (1u64 << 21).wrapping_sub(1);
+let mut prev: u64 = 0;
+for i in 0..table.len() as u64 {
+let entry: u64 = table[i as usize];
+let lo: u64 = entry & cp_mask;
+let hi: u64 = (entry >> 21) & cp_mask;
+let cid: u64 = (entry >> 42) & 31;
+if want_cn && lo > prev {
+ucd_push_range(&mut out, prev, lo);
+}
+if (mask & 1u64.wrapping_shl(cid as u32)) != 0 {
+ucd_push_range(&mut out, lo, hi);
+}
+prev = hi;
+}
+if want_cn && prev < 1114112 {
+ucd_push_range(&mut out, prev, 1114112);
+}
+out
 }

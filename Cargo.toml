@@ -34,6 +34,15 @@ overflow-checks = true
 [profile.release.package.heme-regex]
 overflow-checks = true
 
+[profile.release.package.heme-regex-v1]
+overflow-checks = true
+
+[profile.release.package.heme-rt]
+overflow-checks = true
+
+[profile.release.package.heme-sed]
+overflow-checks = true
+
 # These crates have tests that move tens of megabytes or have a time limit. Overflow checks and debug
 # assertions stay on.
 [profile.dev.package.heme-sqlite-engine]
@@ -43,6 +52,12 @@ opt-level = 1
 opt-level = 1
 
 [profile.dev.package.heme-regex]
+opt-level = 1
+
+[profile.dev.package.heme-regex-v1]
+opt-level = 1
+
+[profile.dev.package.heme-rt]
 opt-level = 1
 
 [profile.dev.package.heme-toml]
