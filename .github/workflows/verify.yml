@@ -1,0 +1,74 @@
+# Runs what a branch `verify/NAME` asks for in `.verify/jobs.json`, on as many machines as it wants. For work that is not
+# ready for main. See "Checking on CI" in conformance/README.md.
+name: Verify
+on:
+  push:
+    branches: ["verify/**"]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  RUST: 1.100.1
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: jobs
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          systems = {"linux": "ubuntu-latest", "linux-arm": "ubuntu-24.04-arm", "macos": "macos-latest"}
+          jobs = [{"name": f"{j['name']} ({s})", "id": f"{j['name']}-{s}", "os": systems[s], "run": j["run"],
+                   "blood": j.get("blood", False), "nightly": j.get("nightly", ""), "minutes": j.get("minutes", 60)}
+                  for j in json.load(open(".verify/jobs.json")) for s in j.get("on", list(systems))]
+          print("jobs=" + json.dumps({"include": jobs}))
+          PY
+  run:
+    needs: plan
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes }}
+    env:
+      HEME_BLOOD_BIN: ${{ github.workspace }}/.blood/bin
+      # As in ci.yml: short waits take much longer on the shared macOS machines.
+      HEME_TEST_TIME_SCALE: ${{ matrix.os == 'macos-latest' && '8' || '1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt && rustup default "$RUST"
+      - if: matrix.nightly != ''
+        env: { NIGHTLY: "${{ matrix.nightly }}" }
+        run: rustup toolchain install "$NIGHTLY" --profile minimal --component miri,rust-src
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with: { tool: nextest }
+      # The same key as in upstream.yml, so that Blood is seldom built.
+      - if: matrix.blood
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .blood/bin
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('conformance/upstream.toml', 'scripts/build-blood.sh') }}-
+      - if: matrix.blood
+        run: scripts/build-blood.sh .blood
+      - name: Run
+        env: { COMMAND: "${{ matrix.run }}" }
+        run: mkdir -p .verify/out && bash -euo pipefail -c "$COMMAND"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.id }}
+          path: .verify/out
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

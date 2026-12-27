@@ -20,3 +20,20 @@ target/release/heme-conformance --record hwc   # rewrite the golden from the Blo
 - Goldens are recorded with Blood v0.0.23 on macOS ARM64. Put OS-dependent cases in Rust integration tests.
 
 The pinned upstream is described in `upstream.toml`.
+
+## Checking on CI
+
+Work that is not ready for `main` can use the machines of GitHub: push a branch `verify/NAME` with a file `.verify/jobs.json`.
+[verify.yml](../.github/workflows/verify.yml) runs each entry on Linux x86-64, Linux ARM64 and macOS ARM64, all at once.
+
+```json
+[
+  { "name": "tests", "run": "cargo nextest run -p heme-sed --profile ci" },
+  { "name": "live", "blood": true, "run": "cargo build --release -p heme-sed -p heme-conformance && target/release/heme-conformance --live hsed" },
+  { "name": "miri", "on": ["linux"], "nightly": "nightly", "minutes": 120, "run": "cargo +nightly miri test -p heme-alloc" }
+]
+```
+
+`on` picks from `linux`, `linux-arm` and `macos`. `blood` provides the pinned Blood tools in `$HEME_BLOOD_BIN`. Files in `.verify/out` are kept
+for seven days. These machines are shared and have no counter of instructions, so never take measurements there. Delete the branch
+afterwards, and never merge `.verify/`.
