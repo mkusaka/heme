@@ -102,8 +102,9 @@ Replacements in `rt`:
 | Blood `std` | Rust |
 |---|---|
 | Decimal float parser | `str::parse`. Blood documents the same grammar and rounding. |
-| `std.bytes.find`, `fmt_f64_fixed` | translated from Blood, in `src/rt/find.rs` and `src/rt/fixed.rs` |
-| Searches for one, two or three bytes or for non-ASCII bytes | one loop over the shared crate `heme-simd`. Blood changes the block size with the length |
+| Searches and comparison of bytes (`find`, `find_byte` to `find_byte3`, `find_non_ascii`, `mask64`, `common_prefix_len`, `cmp`) | translated from Blood, in `src/rt/find.rs` |
+| `fmt_f64_fixed`, `write_i64`, `write_decimal`, `decimal_len` | translated from Blood, in `src/rt/fixed.rs` and `src/rt/decimal.rs` |
+| `Bytes.push_u64`, `Bytes.push_i64` | the same digits, written on the stack and then appended. Blood writes them into the spare part of the buffer, which needs `unsafe` here |
 | Mathematical functions | the shared crate `heme-math` |
 | `str` for column labels and short spellings | `compact_str::CompactString`. It has the size of `String` and keeps 24 bytes inside; Blood keeps 23. Chosen over `smol_str` because the code edits these strings. |
 | The address of an allocated box, which tells connections apart | a counter |
@@ -303,6 +304,12 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 - The two `wal_concurrency` tests with a second task use a thread.
 - `size_of::<ExprNode>()` may be at most 72. Blood asserts exactly 72, which is its own layout. The test guards against growth, and Rust packs the node into 56.
 - Tests that call `sqlite3` first ask for stock defaults (`persist_wal` 0, `auto_vacuum` 0, schema format 4), because vendor builds change them.
+- `src/rt/std_tests.rs` holds nine tests of Blood's `std` for these functions. The other ten that name one of them also test functions that the engine does not have, and are not ported here:
+  - `whole-slice searches and counts ...` and `the earliest hit wins ...` (`count_byte`, `find_any2`, `find_byte_opt`)
+  - `find, rfind, rfind_byte, find_pair_offsets, find_byte3, and trims ...` and the seeded test of the same functions (`rfind`, `trim_ascii`)
+  - `find_non_ascii, is_ascii, to_str_ascii, and validate_utf8 ...` (`is_ascii`, `to_str_ascii`)
+  - `find_byte_in ...` (`std.text.find_byte_in`)
+  - `write_decimal, write_i64, push_u64, and push_i64 ...`, `push_u64, decimal_len, and write_decimal ...`, `push_u64, push_i64, and write_decimal ...` and `push_u64 and push_i64 match exact boundaries ...` (`push_u64` and `push_i64` of `str`)
 - `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, a script answer allocates nothing per row, more columns do not allocate more, and names of 22 to 26 bytes behave alike. `stock_sqlite.rs` holds the `sqlite3` settings.
 
 <!-- tests:begin -->

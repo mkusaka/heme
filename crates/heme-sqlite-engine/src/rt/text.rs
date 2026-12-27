@@ -1,29 +1,10 @@
 //! Text formatting and byte scanning.
 
+pub use super::decimal::write_i64;
 pub use super::find::find as find_seq;
+pub use super::find::{find_byte2, find_byte3, find_non_ascii, mask64};
 pub use super::fixed::fmt_f64_fixed;
-use super::simd::search;
 use super::{Bytes, Malformed};
-use heme_simd::U8x64;
-
-/// Write `x` in decimal at `at`, answering the end offset.
-#[inline]
-pub fn write_i64(out: &mut [u8], at: u64, x: i64) -> u64 {
-    let mut at = at as usize;
-    if x < 0 {
-        out[at] = b'-';
-        at += 1;
-    }
-    let mut mag = x.unsigned_abs();
-    let end = at + super::num::decimal_len(mag) as usize;
-    let mut i = end;
-    while i > at {
-        i -= 1;
-        out[i] = b'0' + (mag % 10) as u8;
-        mag /= 10;
-    }
-    end as u64
-}
 
 /// Append the UTF-8 form of `c`, or U+FFFD when it is no scalar value.
 pub fn push_scalar(out: &mut Bytes, c: u32) -> u64 {
@@ -95,30 +76,6 @@ pub fn write_spare(out: &mut Bytes, n: u64, mut f: impl FnMut(&mut SpareWriter<'
     let at = out.len();
     f(&mut SpareWriter(out));
     (out.len() - at) as u64
-}
-
-/// The first byte at or above 0x80 in `d[from..to]`, or `to`.
-#[inline]
-pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
-    search!(d, from, to, v => v.high(), c => c >= 0x80)
-}
-
-/// The first `a` or `b` in `d[from..to]`, or `to`.
-#[inline]
-pub fn find_byte2(d: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
-    search!(d, from, to, v => v.eq(a) | v.eq(b), c => c == a || c == b)
-}
-
-/// The first `a`, `b` or `c` in `d[from..to]`, or `to`.
-#[inline]
-pub fn find_byte3(d: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
-    search!(d, from, to, v => v.eq(a) | v.eq(b) | v.eq(c), x => x == a || x == b || x == c)
-}
-
-/// Bit `i` set where `d[at + i]` is `c`, for 64 bytes.
-#[inline]
-pub fn mask64(d: &[u8], at: u64, c: u8) -> u64 {
-    U8x64::load(d, at as usize).eq(c).bitmask()
 }
 
 /// The JSON escape of `c`, or `None` when it stands for itself.

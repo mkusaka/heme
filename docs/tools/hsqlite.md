@@ -151,15 +151,15 @@ CPU time, peak RSS and instructions; the shell is the system's `sqlite3` 3.54. m
 | insert-select-memory | 45 ms / 5 MiB / 482 M | 89 ms / 36 MiB / 1,342 M | 77 ms / 38 MiB / 1,180 M |
 | join-rowid | 101 ms / 11 MiB / 453 M | 73 ms / 16 MiB / 470 M | 65 ms / 12 MiB / 407 M |
 | window-row-number | 437 ms / 11 MiB / 2,929 M | 305 ms / 202 MiB / 2,434 M | 227 ms / 195 MiB / 1,944 M |
-| union-except | 38 ms / 12 MiB / 395 M | 421 ms / 107 MiB / 2,736 M | 244 ms / 120 MiB / 1,710 M |
+| union-except | 38 ms / 12 MiB / 395 M | 421 ms / 107 MiB / 2,736 M | 244 ms / 120 MiB / 1,736 M |
 | long-text-functions | 160 ms / 12 MiB / 1,972 M | 600 ms / 16 MiB / 6,571 M | 220 ms / 12 MiB / 2,810 M |
-| fts5-build-and-match | 23 ms / 5 MiB / 240 M | 269 ms / 15 MiB / 3,957 M | 215 ms / 13 MiB / 3,103 M |
+| fts5-build-and-match | 23 ms / 5 MiB / 240 M | 269 ms / 15 MiB / 3,957 M | 215 ms / 12 MiB / 3,201 M |
 | wal-update-all | 92 ms / 21 MiB / 842 M | 705 ms / 30 MiB / 9,150 M | 533 ms / 23 MiB / 6,982 M |
 | repeated-join | 881 ms / 8 MiB / 7,004 M | 1,603 ms / 38 MiB / 7,048 M | 1,409 ms / 29 MiB / 5,622 M |
 
 C SQLite is still much faster at some work, for Blood and Heme alike: 6 times at updating all rows in WAL mode, 6 times at `UNION`, 9 times at building an FTS5 index. It also needs less memory for sorting and windows. Blood and Heme are faster at grouping and at printing many rows.
 
-The row for long text is from a later build, which searches text as Blood does; it is the only one of these whose instructions changed by more than 1%.
+Later builds search and compare text as Blood does. The row for long text and the instructions for `UNION` and FTS5 are from them; the instructions of the other rows changed by less than 1%.
 
 Before that change, over 75 workloads (reads, writes, WAL, FTS5, window functions, JSON, long text; median of 3 runs), the geometric mean relative to Blood was 0.84 for CPU time, 0.85 for instructions and 0.78 for peak RSS. The answers are the same. Heme is not better everywhere:
 

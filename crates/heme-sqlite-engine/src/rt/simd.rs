@@ -154,52 +154,6 @@ impl Mul for U32x8 {
     }
 }
 
-/// The first place in `$d[$from..$to]` where the lanes `$v` hit, or `$to`. `$c` is the same
-/// test for one byte.
-macro_rules! search {
-    ($d:expr, $from:expr, $to:expr, $v:ident => $hit:expr, $c:ident => $one:expr) => {{
-        let d: &[u8] = &$d[..$to as usize];
-        let mut i = $from as usize;
-        // Finding a near hit costs less than setting up the vectors.
-        let near = d.len().min(i.saturating_add(8));
-        loop {
-            if i >= near {
-                break;
-            }
-            let $c = d[i];
-            if $one {
-                return i as u64;
-            }
-            i += 1;
-        }
-        while d.len() - i >= 64 {
-            let $v = heme_simd::U8x64::load(d, i);
-            let hit = $hit;
-            if hit.any() {
-                return i as u64 + u64::from(hit.bitmask().trailing_zeros());
-            }
-            i += 64;
-        }
-        while d.len() - i >= 16 {
-            let $v = heme_simd::U8x16::load(d, i);
-            let hit = $hit.bitmask();
-            if hit != 0 {
-                return i as u64 + u64::from(hit.trailing_zeros());
-            }
-            i += 16;
-        }
-        while i < d.len() {
-            let $c = d[i];
-            if $one {
-                break;
-            }
-            i += 1;
-        }
-        i as u64
-    }};
-}
-pub(crate) use search;
-
 #[cfg(test)]
 mod tests {
     use super::*;

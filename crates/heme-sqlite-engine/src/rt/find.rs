@@ -1,7 +1,105 @@
-//! `std.bytes.find` of Blood, the search for a run of bytes, and what it calls. Translated from
-//! `std/bytes/ops.blood`.
+//! The searches of Blood's `std.bytes` and what they call. Translated from `std/bytes/ops.blood`.
 use super::bytes::{load_u32_le, load_u64_le};
 use heme_simd::{M8x16, M8x32, U8x16, U8x32};
+
+/// Total out-of-line SIMD/scalar common-prefix scan: used by [[std.bytes.common_prefix_len]]
+/// when `min(a.len, b.len) > 16` and the opening 8 bytes already matched, and by [[eq_long]]
+/// (which uses it for equal-length slices of any length).
+fn common_prefix_len_long(a: &[u8], b: &[u8]) -> u64 {
+    let n: u64 = if a.len() < b.len() {
+        a.len() as u64
+    } else {
+        b.len() as u64
+    };
+    let sa = &a[..n as usize];
+    let sb = &b[..n as usize];
+    let mut at: u64 = 0;
+    if sa.len() as u64 == n && sb.len() as u64 == n {
+        if n >= 256 {
+            let limit256: u64 = n.wrapping_sub(256);
+            while at <= limit256 {
+                let e0: M8x32 = U8x32::load(sa, at as usize).eq(U8x32::load(sb, at as usize))
+                    & U8x32::load(sa, at.wrapping_add(32) as usize)
+                        .eq(U8x32::load(sb, at.wrapping_add(32) as usize));
+                let e1: M8x32 = U8x32::load(sa, at.wrapping_add(64) as usize)
+                    .eq(U8x32::load(sb, at.wrapping_add(64) as usize))
+                    & U8x32::load(sa, at.wrapping_add(96) as usize)
+                        .eq(U8x32::load(sb, at.wrapping_add(96) as usize));
+                let e2: M8x32 = U8x32::load(sa, at.wrapping_add(128) as usize)
+                    .eq(U8x32::load(sb, at.wrapping_add(128) as usize))
+                    & U8x32::load(sa, at.wrapping_add(160) as usize)
+                        .eq(U8x32::load(sb, at.wrapping_add(160) as usize));
+                let e3: M8x32 = U8x32::load(sa, at.wrapping_add(192) as usize)
+                    .eq(U8x32::load(sb, at.wrapping_add(192) as usize))
+                    & U8x32::load(sa, at.wrapping_add(224) as usize)
+                        .eq(U8x32::load(sb, at.wrapping_add(224) as usize));
+                if ((e0 & e1) & (e2 & e3)).bitmask() != 0xffff_ffff {
+                    break;
+                }
+                at = at.wrapping_add(256);
+            }
+        }
+        if n >= 128 {
+            let limit: u64 = n.wrapping_sub(128);
+            while at <= limit {
+                let e0: M8x32 = U8x32::load(sa, at as usize).eq(U8x32::load(sb, at as usize))
+                    & U8x32::load(sa, at.wrapping_add(32) as usize)
+                        .eq(U8x32::load(sb, at.wrapping_add(32) as usize));
+                let e1: M8x32 = U8x32::load(sa, at.wrapping_add(64) as usize)
+                    .eq(U8x32::load(sb, at.wrapping_add(64) as usize))
+                    & U8x32::load(sa, at.wrapping_add(96) as usize)
+                        .eq(U8x32::load(sb, at.wrapping_add(96) as usize));
+                if (e0 & e1).bitmask() != 0xffff_ffff {
+                    break;
+                }
+                at = at.wrapping_add(128);
+            }
+        }
+        if n >= 32 {
+            let lim32: u64 = n.wrapping_sub(32);
+            while at <= lim32 {
+                let diff: u32 =
+                    (!U8x32::load(sa, at as usize).eq(U8x32::load(sb, at as usize))).bitmask();
+                if diff != 0 {
+                    return at.wrapping_add(diff.trailing_zeros() as u32 as u64);
+                }
+                at = at.wrapping_add(32);
+            }
+        }
+        if n >= 16 && at <= n.wrapping_sub(16) {
+            let diff: u32 =
+                (!U8x16::load(sa, at as usize).eq(U8x16::load(sb, at as usize))).bitmask();
+            if diff != 0 {
+                return at.wrapping_add(diff.trailing_zeros() as u32 as u64);
+            }
+            at = at.wrapping_add(16);
+        }
+        if at < n && n >= 16 {
+            let tail: u64 = n.wrapping_sub(16);
+            let diff: u32 =
+                (!U8x16::load(sa, tail as usize).eq(U8x16::load(sb, tail as usize))).bitmask();
+            if diff != 0 {
+                return tail.wrapping_add(diff.trailing_zeros() as u32 as u64);
+            }
+        } else {
+            for i in at..n {
+                if sa[i as usize] != sb[i as usize] {
+                    return i;
+                }
+            }
+        }
+    }
+    n
+}
+
+/// Out-of-line single-byte wrapper so [[std.bytes.find]] stays compact at multi-byte call sites.
+fn find_byte_one(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
+    if from <= to && to <= buf.len() as u64 {
+        find_byte(buf, from, to, needle)
+    } else {
+        to
+    }
+}
 
 /// [[std.bytes.find]] for needles of length `2..=3` or `>= 9` over `sub`.
 fn find_pair_slice(sub: &[u8], needle: &[u8]) -> u64 {
@@ -24,7 +122,7 @@ fn find_pair_slice(sub: &[u8], needle: &[u8]) -> u64 {
         if starts >= 128 {
             let limit128: u64 = starts.wrapping_sub(128);
             while at <= limit128 {
-                let (hit_at, lo, hi) = scan_pair128(a, b, at, starts, c1, c2);
+                let (hit_at, lo, hi): (u64, u64, u64) = scan_pair128(a, b, at, starts, c1, c2);
                 at = hit_at;
                 if (lo | hi) == 0 {
                     break;
@@ -75,15 +173,6 @@ fn find_pair_slice(sub: &[u8], needle: &[u8]) -> u64 {
     n
 }
 
-/// Out-of-line single-byte wrapper so [[std.bytes.find]] stays compact at multi-byte call sites.
-fn find_byte_one(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
-    if from <= to && to <= buf.len() as u64 {
-        find_byte(buf, from, to, needle)
-    } else {
-        to
-    }
-}
-
 /// [[std.bytes.find]] for `4..=8`-byte needles verified by two overlapping `u32` words. Scans
 /// 128-byte (4x32-lane) then 32-byte SIMD pair blocks with branchless low/high 64-byte hit
 /// selection. When a false positive occurs within [[PAIR_SWAP_GAP]] bytes of the start or the
@@ -126,7 +215,7 @@ fn find_pair_u32(
         if starts >= 128 {
             let limit128: u64 = starts.wrapping_sub(128);
             while at <= limit128 {
-                let (hit_at, lo, hi) = scan_pair128(a, b, at, starts, c1, c2);
+                let (hit_at, lo, hi): (u64, u64, u64) = scan_pair128(a, b, at, starts, c1, c2);
                 at = hit_at;
                 if (lo | hi) == 0 {
                     break;
@@ -212,20 +301,6 @@ fn find_pair_u32(
     }
 }
 
-/// Overlapping final 32-byte probe of `buf[0..to]` after the earlier probe missed
-/// (`33 <= to - from <= 48` via [[find_simd_prefix]], `32..=128` tails via [[std.bytes.find_byte]]).
-#[inline(always)]
-fn find_last32(buf: &[u8], to: u64, a: u8, b: u8, c: u8) -> u64 {
-    if to >= 32 && to <= buf.len() as u64 {
-        let tail: u64 = to.wrapping_sub(32);
-        let m: u32 = match32_any(U8x32::load(buf, tail as usize), a, b, c).bitmask();
-        if m != 0 {
-            return tail.wrapping_add(m.trailing_zeros() as u32 as u64);
-        }
-    }
-    to
-}
-
 /// Inline scalar scan for single-needle ranges shorter than 16 bytes.
 #[inline]
 fn find_byte_near(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
@@ -236,20 +311,6 @@ fn find_byte_near(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
             return i;
         }
         i = i.wrapping_add(1);
-    }
-    to
-}
-
-/// Overlapping final 16-byte probe of `buf[0..to]` after the earlier 16-byte probe missed:
-/// `16..=32` tails via [[find_simd_prefix]] and `16..=31` tails via [[std.bytes.find_byte]].
-#[inline(always)]
-fn find_last16(buf: &[u8], to: u64, a: u8, b: u8, c: u8) -> u64 {
-    if to >= 16 && to <= buf.len() as u64 {
-        let tail: u64 = to.wrapping_sub(16);
-        let m: u32 = match16_any(U8x16::load(buf, tail as usize), a, b, c).bitmask();
-        if m != 0 {
-            return tail.wrapping_add(m.trailing_zeros() as u32 as u64);
-        }
     }
     to
 }
@@ -279,10 +340,85 @@ fn find_byte_wide(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
     }
 }
 
+/// Overlapping final 16-byte probe of `buf[0..to]` after the earlier 16-byte probe missed:
+/// `16..=32` tails via [[find_simd_prefix]] and `16..=31` tails via [[std.bytes.find_byte]].
+#[inline(always)]
+fn find_last16(buf: &[u8], to: u64, a: u8, b: u8, c: u8) -> u64 {
+    if to >= 16 && to <= buf.len() as u64 {
+        let tail: u64 = to.wrapping_sub(16);
+        let m: u32 = match16_any(U8x16::load(buf, tail as usize), a, b, c).bitmask();
+        if m != 0 {
+            return tail.wrapping_add(m.trailing_zeros() as u32 as u64);
+        }
+    }
+    to
+}
+
+/// Overlapping final 32-byte probe of `buf[0..to]` after the earlier probe missed
+/// (`33 <= to - from <= 48` via [[find_simd_prefix]], `32..=128` tails via [[std.bytes.find_byte]]).
+#[inline(always)]
+fn find_last32(buf: &[u8], to: u64, a: u8, b: u8, c: u8) -> u64 {
+    if to >= 32 && to <= buf.len() as u64 {
+        let tail: u64 = to.wrapping_sub(32);
+        let m: u32 = match32_any(U8x32::load(buf, tail as usize), a, b, c).bitmask();
+        if m != 0 {
+            return tail.wrapping_add(m.trailing_zeros() as u32 as u64);
+        }
+    }
+    to
+}
+
 /// 16-byte match mask where `v[i]` is `a`, `b` or `c`.
 #[inline(always)]
 fn match16_any(v: U8x16, a: u8, b: u8, c: u8) -> M8x16 {
     v.eq(U8x16::splat(a)) | v.eq(U8x16::splat(b)) | v.eq(U8x16::splat(c))
+}
+
+/// Bytes covered inline before handing off to the out-of-line 256-byte skip loop.
+/// [[std.bytes.find_byte2]] and [[std.bytes.find_byte3]] use `FIND_MID_LIMIT`
+/// (`16 + 8*32 = 272`): a 16-byte probe plus eight 2x16-byte OR-reduced steps in
+/// [[find_mid_rest]]. [[std.bytes.find_byte]] uses `FIND_BYTE_MID_LIMIT` (`96 + 6*32 = 288`):
+/// three inline 32-byte probes plus six full 2x16-byte steps in [[find_mid_rest]], with no
+/// trailing 16-byte step.
+const FIND_MID_LIMIT: u64 = 272;
+
+#[cold]
+fn find_byte2_far(sub: &[u8], from: u64, a: u8, b: u8) -> u64 {
+    find_far(sub, from, a, b, b)
+}
+
+/// Specialized non-`@inline` entrypoints so LLVM optimizes 2- and 3-needle SWAR searches separately
+/// without duplicating [[find_words]].
+fn find_byte2_near(buf: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
+    find_words(buf, from, to, a, b, b)
+}
+
+/// Inline 16/32/48-byte and [[find_mid_rest]] SIMD prefix ladder shared by
+/// [[std.bytes.find_byte2]] and [[std.bytes.find_byte3]] over `buf[from..mid_to]` (where
+/// `mid_to <= buf.len()` and `mid_to - from >= 16`).
+#[inline(always)]
+fn find_simd_prefix(buf: &[u8], from: u64, mid_to: u64, a: u8, b: u8, c: u8) -> u64 {
+    assert!(from <= mid_to && mid_to.wrapping_sub(from) >= 16 && mid_to <= buf.len() as u64);
+    let rem: u64 = mid_to.wrapping_sub(from);
+    let b0: u32 = match16_any(U8x16::load(buf, from as usize), a, b, c).bitmask();
+    if b0 != 0 {
+        from.wrapping_add(b0.trailing_zeros() as u32 as u64)
+    } else if rem <= 32 {
+        find_last16(buf, mid_to, a, b, c)
+    } else if rem <= 48 {
+        find_last32(buf, mid_to, a, b, c)
+    } else {
+        find_mid_rest(&buf[..mid_to as usize], from.wrapping_add(16), a, b, c)
+    }
+}
+
+#[cold]
+fn find_byte3_far(sub: &[u8], from: u64, a: u8, b: u8, c: u8) -> u64 {
+    find_far(sub, from, a, b, c)
+}
+
+fn find_byte3_near(buf: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
+    find_words(buf, from, to, a, b, c)
 }
 
 /// How common each byte is in ordinary text, 0 the rarest. [[std.bytes.find]] scans for the two
@@ -305,18 +441,6 @@ const BYTE_RANK: [u8; 256] = [
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255,
 ];
-
-#[inline(always)]
-fn pair_eq32(a: &[u8], b: &[u8], at: u64, c1: u8, c2: u8) -> M8x32 {
-    assert!(
-        at <= a.len() as u64
-            && (a.len() as u64).wrapping_sub(at) >= 32
-            && at <= b.len() as u64
-            && (b.len() as u64).wrapping_sub(at) >= 32
-    );
-    U8x32::load(a, at as usize).eq(U8x32::splat(c1))
-        & U8x32::load(b, at as usize).eq(U8x32::splat(c2))
-}
 
 #[inline]
 fn holds_at(buf: &[u8], at: u64, needle: &[u8]) -> bool {
@@ -353,6 +477,18 @@ fn holds_at(buf: &[u8], at: u64, needle: &[u8]) -> bool {
     }
 }
 
+#[inline(always)]
+fn pair_eq32(a: &[u8], b: &[u8], at: u64, c1: u8, c2: u8) -> M8x32 {
+    assert!(
+        at <= a.len() as u64
+            && (a.len() as u64).wrapping_sub(at) >= 32
+            && at <= b.len() as u64
+            && (b.len() as u64).wrapping_sub(at) >= 32
+    );
+    U8x32::load(a, at as usize).eq(U8x32::splat(c1))
+        & U8x32::load(b, at as usize).eq(U8x32::splat(c2))
+}
+
 /// Scans 128-byte blocks of `a`/`b` (`a.len == b.len == starts`) starting at `at0` for the first
 /// block containing a `(c1, c2)` pair match, returning `(hit_at, lo, hi)` with `(lo | hi) != 0`,
 /// or `(next_at, 0, 0)` once fewer than 128 starts remain.
@@ -377,6 +513,13 @@ fn scan_pair128(a: &[u8], b: &[u8], at0: u64, starts: u64, c1: u8, c2: u8) -> (u
     (at, 0, 0)
 }
 
+/// Byte spacing below which a false positive triggers rotating a mismatching needle byte into
+/// the scanned pair in [[find_pair_u32]].
+const PAIR_SWAP_GAP: u64 = 512;
+
+/// Maximum false-positive pair rotations per [[find_pair_u32]] call.
+const PAIR_SWAP_MAX: u64 = 2;
+
 /// Byte `k` (`0 <= k < tail + 4`) extracted from overlapping little-endian words `w0` (`0..4`)
 /// and `w1` (`tail..tail + 4`) of a `4..=8`-byte needle.
 #[inline]
@@ -388,25 +531,12 @@ fn u32_pair_byte(w0: u32, w1: u32, tail: u64, k: u64) -> u8 {
     }
 }
 
-/// Maximum false-positive pair rotations per [[find_pair_u32]] call.
-const PAIR_SWAP_MAX: u64 = 2;
-
-/// Byte spacing below which a false positive triggers rotating a mismatching needle byte into
-/// the scanned pair in [[find_pair_u32]].
-const PAIR_SWAP_GAP: u64 = 512;
-
-/// 32-byte match mask where `v[i]` is `a`, `b` or `c`.
-#[inline(always)]
-fn match32_any(v: U8x32, a: u8, b: u8, c: u8) -> M8x32 {
-    v.eq(U8x32::splat(a)) | v.eq(U8x32::splat(b)) | v.eq(U8x32::splat(c))
-}
+const FIND_BYTE_MID_LIMIT: u64 = 288;
 
 #[cold]
 fn find_byte_far(sub: &[u8], from: u64, needle: u8) -> u64 {
     find_far(sub, from, needle, needle, needle)
 }
-
-const FIND_BYTE_MID_LIMIT: u64 = 288;
 
 /// Inline prefix scan over `sub = buf[0..mid_to]` starting at `at0` after earlier inline
 /// probe(s): runs 2x16-byte OR-reduced chunks via literal `n - 32u64` so the bounds checker
@@ -429,6 +559,12 @@ fn find_mid_rest(sub: &[u8], at0: u64, a: u8, b: u8, c: u8) -> u64 {
         return find_tail16(sub, at, a, b, c);
     }
     n
+}
+
+/// 32-byte match mask where `v[i]` is `a`, `b` or `c`.
+#[inline(always)]
+fn match32_any(v: U8x32, a: u8, b: u8, c: u8) -> M8x32 {
+    v.eq(U8x32::splat(a)) | v.eq(U8x32::splat(b)) | v.eq(U8x32::splat(c))
 }
 
 /// Out-of-line search past [[FIND_BYTE_MID_LIMIT]] (288) for [[std.bytes.find_byte]] and past
@@ -501,6 +637,60 @@ fn find_far(sub: &[u8], from: u64, a: u8, b: u8, c: u8) -> u64 {
     n
 }
 
+/// The first `a`, `b` or `c` in a range shorter than 16 bytes, or `to`: up to two overlapping
+/// 8-byte SWAR words for `8..=15`, and a byte loop below 8.
+#[inline(always)]
+fn find_words(buf: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
+    if from >= to || to > buf.len() as u64 {
+        return to;
+    }
+    let n: u64 = to.wrapping_sub(from);
+    let sub = &buf[from as usize..to as usize];
+    if sub.len() as u64 == n {
+        if n >= 8 {
+            let pat_a: u64 = (a as u64).wrapping_mul(0x0101_0101_0101_0101);
+            let pat_b: u64 = (b as u64).wrapping_mul(0x0101_0101_0101_0101);
+            let pat_c: u64 = (c as u64).wrapping_mul(0x0101_0101_0101_0101);
+            let w0: u64 = load_u64_le(sub, 0);
+            let m0: u64 =
+                matching_lanes(w0, pat_a) | matching_lanes(w0, pat_b) | matching_lanes(w0, pat_c);
+            if m0 != 0 {
+                return from.wrapping_add(first_lane(m0));
+            }
+            let tail: u64 = n.wrapping_sub(8);
+            if tail > 0 {
+                let w1: u64 = load_u64_le(sub, tail);
+                let m1: u64 = matching_lanes(w1, pat_a)
+                    | matching_lanes(w1, pat_b)
+                    | matching_lanes(w1, pat_c);
+                if m1 != 0 {
+                    return from.wrapping_add(tail).wrapping_add(first_lane(m1));
+                }
+            }
+            return to;
+        }
+        for i in 0..n {
+            let ch: u8 = sub[i as usize];
+            if ch == a || ch == b || ch == c {
+                return from.wrapping_add(i);
+            }
+        }
+    }
+    to
+}
+
+/// Earliest set lane across two adjacent 16-byte masks starting at `at`, assuming at least one hit.
+#[inline(always)]
+fn find_first32(at: u64, m0: M8x16, m1: M8x16) -> u64 {
+    let lo: u32 = m0.bitmask();
+    if lo != 0 {
+        at.wrapping_add(lo.trailing_zeros() as u32 as u64)
+    } else {
+        at.wrapping_add(16)
+            .wrapping_add(m1.bitmask().trailing_zeros() as u32 as u64)
+    }
+}
+
 /// Finishes the remaining `sub[at..sub.len]` (at most 63 bytes) using 16-byte loads and one
 /// overlapping 16-byte tail load when `sub.len >= 16`.
 #[inline(always)]
@@ -529,16 +719,52 @@ fn find_tail16(sub: &[u8], at0: u64, a: u8, b: u8, c: u8) -> u64 {
     n
 }
 
-/// Earliest set lane across two adjacent 16-byte masks starting at `at`, assuming at least one hit.
+/// Which byte of `bits` (its low set bit per matching lane, bit 7 of each byte) matched first.
+fn first_lane(bits: u64) -> u64 {
+    bits.trailing_zeros() as u64 >> 3
+}
+
+/// The low set high-bit marks the first matching byte; borrows can also mark later lanes.
+fn matching_lanes(word: u64, pat: u64) -> u64 {
+    let x: u64 = word ^ pat;
+    x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080
+}
+
+/// Number of consecutive equal bytes starting at offset zero, up to the shorter length.
 #[inline(always)]
-fn find_first32(at: u64, m0: M8x16, m1: M8x16) -> u64 {
-    let lo: u32 = m0.bitmask();
-    if lo != 0 {
-        at.wrapping_add(lo.trailing_zeros() as u32 as u64)
+pub fn common_prefix_len(a: &[u8], b: &[u8]) -> u64 {
+    let n: u64 = if a.len() < b.len() {
+        a.len() as u64
     } else {
-        at.wrapping_add(16)
-            .wrapping_add(m1.bitmask().trailing_zeros() as u32 as u64)
+        b.len() as u64
+    };
+    if n >= 8 {
+        let x0: u64 = load_u64_le(a, 0) ^ load_u64_le(b, 0);
+        if x0 != 0 {
+            return x0.trailing_zeros() as u64 >> 3u64;
+        }
+        if n <= 16 {
+            let off: u64 = n.wrapping_sub(8);
+            let x1: u64 = load_u64_le(a, off) ^ load_u64_le(b, off);
+            return if x1 != 0 {
+                off.wrapping_add(x1.trailing_zeros() as u64 >> 3u64)
+            } else {
+                n
+            };
+        }
+        return common_prefix_len_long(a, b);
     }
+    if n == 0 || a[0] != b[0] {
+        return 0;
+    }
+    let mut i: u64 = 1;
+    while i < n {
+        if a[i as usize] != b[i as usize] {
+            return i;
+        }
+        i = i.wrapping_add(1);
+    }
+    n
 }
 
 /// The offset of the first `needle` in `buf[from..to]`, or `to` when there is none; an empty
@@ -550,7 +776,7 @@ fn find_first32(at: u64, m0: M8x16, m1: M8x16) -> u64 {
 #[inline]
 pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
     assert!(from <= to && to <= buf.len() as u64);
-    let result = (|| -> u64 {
+    let result__ = (|| -> u64 {
         let m: u64 = needle.len() as u64;
         if m == 0 {
             from
@@ -580,9 +806,9 @@ pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
             from.wrapping_add(find_pair_slice(&buf[from as usize..to as usize], needle))
         }
     })();
-    let r = result;
+    let r = result__;
     assert!(r >= from && r <= to);
-    result
+    result__
 }
 
 /// The offset of the first `needle` in `buf[from..to]`, or `to` when there is none. Under 16
@@ -595,9 +821,9 @@ pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
 /// deferring `.bitmask()` until a hit on 16-lane masks to avoid wide-mask scalarization on NEON;
 /// and [[find_byte_far]] for 256-byte (8x32) skips when `to - from > FIND_BYTE_MID_LIMIT`).
 #[inline(always)]
-fn find_byte(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
+pub fn find_byte(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
     assert!(from <= to && to <= buf.len() as u64);
-    let result = (|| -> u64 {
+    let result__ = (|| -> u64 {
         let rem: u64 = to.wrapping_sub(from);
         if rem < 16 {
             find_byte_near(buf, from, to, needle)
@@ -641,9 +867,160 @@ fn find_byte(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
             }
         }
     })();
-    let r = result;
+    let r = result__;
     assert!(r >= from && r <= to);
-    result
+    result__
+}
+
+/// The first of either needle in `buf[from..to]`, or `to`.
+#[inline]
+pub fn find_byte2(buf: &[u8], from: u64, to: u64, a: u8, b: u8) -> u64 {
+    assert!(from <= to && to <= buf.len() as u64);
+    let result__ = (|| -> u64 {
+        let rem: u64 = to.wrapping_sub(from);
+        if rem < 16 {
+            find_byte2_near(buf, from, to, a, b)
+        } else {
+            let mid_to: u64 = if rem > FIND_MID_LIMIT {
+                from.wrapping_add(FIND_MID_LIMIT)
+            } else {
+                to
+            };
+            let r: u64 = find_simd_prefix(buf, from, mid_to, a, b, b);
+            if r == mid_to && mid_to < to {
+                find_byte2_far(&buf[..to as usize], mid_to, a, b)
+            } else {
+                r
+            }
+        }
+    })();
+    let r = result__;
+    assert!(r >= from && r <= to);
+    result__
+}
+
+/// The offset of the first `a`, `b` or `c` in `buf[from..to]`, or `to` when there is none:
+/// shares [[find_simd_prefix]] with [[std.bytes.find_byte2]], with [[find_byte3_near]] under 16
+/// bytes and [[find_byte3_far]] past `FIND_MID_LIMIT`.
+#[inline]
+pub fn find_byte3(buf: &[u8], from: u64, to: u64, a: u8, b: u8, c: u8) -> u64 {
+    assert!(from <= to && to <= buf.len() as u64);
+    let result__ = (|| -> u64 {
+        let rem: u64 = to.wrapping_sub(from);
+        if rem < 16 {
+            find_byte3_near(buf, from, to, a, b, c)
+        } else {
+            let mid_to: u64 = if rem > FIND_MID_LIMIT {
+                from.wrapping_add(FIND_MID_LIMIT)
+            } else {
+                to
+            };
+            let r: u64 = find_simd_prefix(buf, from, mid_to, a, b, c);
+            if r == mid_to && mid_to < to {
+                find_byte3_far(&buf[..to as usize], mid_to, a, b, c)
+            } else {
+                r
+            }
+        }
+    })();
+    let r = result__;
+    assert!(r >= from && r <= to);
+    result__
+}
+
+/// The offset of the first byte in `d[from..to]` that is not ASCII (`>= 128u8`), or `to`
+/// when every byte is ASCII. Skips 256 bytes a step by OR-reducing eight 32-byte SIMD loads,
+/// then 32-byte and 16-byte SIMD masks, an 8-byte SWAR word, and single bytes, so a step costs a
+/// hit, not a byte. Never reads past `to`.
+pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
+    assert!(from <= to && to <= d.len() as u64);
+    let result__ = (|| -> u64 {
+        let n: u64 = to.wrapping_sub(from);
+        let sub = &d[from as usize..to as usize];
+        let mut at: u64 = 0;
+        if sub.len() as u64 == n {
+            if n >= 256 {
+                let limit256: u64 = n.wrapping_sub(256);
+                while at <= limit256 {
+                    let v0: U8x32 = U8x32::load(sub, at as usize)
+                        | U8x32::load(sub, at.wrapping_add(32) as usize);
+                    let v1: U8x32 = U8x32::load(sub, at.wrapping_add(64) as usize)
+                        | U8x32::load(sub, at.wrapping_add(96) as usize);
+                    let v2: U8x32 = U8x32::load(sub, at.wrapping_add(128) as usize)
+                        | U8x32::load(sub, at.wrapping_add(160) as usize);
+                    let v3: U8x32 = U8x32::load(sub, at.wrapping_add(192) as usize)
+                        | U8x32::load(sub, at.wrapping_add(224) as usize);
+                    let hi: U8x32 = (v0 | v1) | (v2 | v3);
+                    if hi.ge(U8x32::splat(128u8)).bitmask() != 0 {
+                        break;
+                    }
+                    at = at.wrapping_add(256);
+                }
+                if at == n {
+                    return to;
+                }
+            }
+            if n >= 64 {
+                let limit64: u64 = n.wrapping_sub(64);
+                while at <= limit64 {
+                    let m0: u32 = U8x32::load(sub, at as usize)
+                        .ge(U8x32::splat(128u8))
+                        .bitmask();
+                    let m1: u32 = U8x32::load(sub, at.wrapping_add(32) as usize)
+                        .ge(U8x32::splat(128u8))
+                        .bitmask();
+                    let m: u64 = m0 as u64 | ((m1 as u64) << 32u64);
+                    if m != 0 {
+                        return from
+                            .wrapping_add(at)
+                            .wrapping_add(m.trailing_zeros() as u64);
+                    }
+                    at = at.wrapping_add(64);
+                }
+                if at == n {
+                    return to;
+                }
+            }
+            if n >= 32 && at <= n.wrapping_sub(32) {
+                let m: u32 = U8x32::load(sub, at as usize)
+                    .ge(U8x32::splat(128u8))
+                    .bitmask();
+                if m != 0 {
+                    return from
+                        .wrapping_add(at)
+                        .wrapping_add(m.trailing_zeros() as u32 as u64);
+                }
+                at = at.wrapping_add(32);
+            }
+            if n >= 16 && at <= n.wrapping_sub(16) {
+                let m: u32 = U8x16::load(sub, at as usize)
+                    .ge(U8x16::splat(128u8))
+                    .bitmask();
+                if m != 0 {
+                    return from
+                        .wrapping_add(at)
+                        .wrapping_add(m.trailing_zeros() as u32 as u64);
+                }
+                at = at.wrapping_add(16);
+            }
+            if n >= 8 && at <= n.wrapping_sub(8) {
+                let h: u64 = load_u64_le(sub, at) & 0x8080_8080_8080_8080;
+                if h != 0 {
+                    return from
+                        .wrapping_add(at)
+                        .wrapping_add(h.trailing_zeros() as u64 >> 3u64);
+                }
+                at = at.wrapping_add(8);
+            }
+            while at < n && sub[at as usize] < 128 {
+                at = at.wrapping_add(1);
+            }
+        }
+        from.wrapping_add(at)
+    })();
+    let r = result__;
+    assert!(r >= from && r <= to);
+    result__
 }
 
 /// Two distinct offsets `(k1, k2)` into `needle` for [[std.bytes.find]]: `k1` is its rarest byte
@@ -652,7 +1029,7 @@ fn find_byte(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
 /// probe the same byte twice. When every byte in `needle` is equal (e.g. `"aaaa"`), `k2` pairs
 /// with the far end.
 #[inline(always)]
-fn find_pair_offsets(needle: &[u8]) -> (u64, u64) {
+pub fn find_pair_offsets(needle: &[u8]) -> (u64, u64) {
     assert!(needle.len() >= 2);
     let n: u64 = needle.len() as u64;
     let mut k1: u64 = 0;
@@ -678,6 +1055,16 @@ fn find_pair_offsets(needle: &[u8]) -> (u64, u64) {
         k2 = n.wrapping_sub(1);
     }
     (k1, k2)
+}
+
+/// Bit `i` set where `d[at + i]` is `c`, for the 64 bytes at `at` (two 32-byte SIMD loads).
+#[inline]
+pub fn mask64(d: &[u8], at: u64, c: u8) -> u64 {
+    assert!(at <= d.len() as u64 && (d.len() as u64).wrapping_sub(at) >= 64);
+    let w = &d[at as usize..at.wrapping_add(64) as usize];
+    let m0: u32 = U8x32::load(w, 0).eq(U8x32::splat(c)).bitmask();
+    let m1: u32 = U8x32::load(w, 32).eq(U8x32::splat(c)).bitmask();
+    m0 as u64 | ((m1 as u64) << 32u64)
 }
 
 /// `x` with its lowest set bit cleared (`blsr`); 0 stays 0, and needs no `@overflow(wrap)`.

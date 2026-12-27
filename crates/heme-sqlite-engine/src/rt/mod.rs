@@ -4,6 +4,7 @@
 //! stores take a slice plus an offset, and file calls take a raw descriptor.
 
 pub mod bytes;
+mod decimal;
 mod find;
 mod fixed;
 pub mod fs;
@@ -18,6 +19,8 @@ pub mod shm;
 #[cfg(test)]
 pub mod sim;
 pub mod simd;
+#[cfg(test)]
+mod std_tests;
 #[cfg(test)]
 pub mod tape;
 #[cfg(test)]

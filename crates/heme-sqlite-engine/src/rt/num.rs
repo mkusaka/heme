@@ -4,18 +4,13 @@
 //! `str::parse` stands in for it.
 
 use super::ParseError;
+pub use super::decimal::decimal_len;
 use std::num::IntErrorKind;
 
 /// The high 64 bits of a 128-bit product.
 #[inline(always)]
 pub fn mul_hi(a: u64, b: u64) -> u64 {
     ((u128::from(a) * u128::from(b)) >> 64) as u64
-}
-
-/// How many decimal digits spell `x`; zero takes one.
-#[inline]
-pub fn decimal_len(x: u64) -> u64 {
-    u64::from(x.checked_ilog10().unwrap_or(0)) + 1
 }
 
 impl From<std::num::ParseIntError> for ParseError {

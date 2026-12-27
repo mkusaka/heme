@@ -1,6 +1,7 @@
 //! Byte-slice helpers with `u64` offsets.
 
-use super::simd::search;
+pub use super::decimal::{push_i64_text, push_u64_text};
+pub use super::find::{common_prefix_len, find_byte};
 use super::{Malformed, NotFound};
 use std::cmp::Ordering;
 
@@ -96,7 +97,13 @@ pub fn copy_within<T: Copy>(b: &mut [T], dst: u64, src: u64, n: u64) {
 
 #[inline]
 pub fn cmp_bytes(a: &[u8], b: &[u8]) -> Ordering {
-    a.cmp(b)
+    // `std.bytes.cmp` of Blood.
+    let i = common_prefix_len(a, b);
+    if i == a.len() as u64 || i == b.len() as u64 {
+        (a.len() as u64).cmp(&(b.len() as u64))
+    } else {
+        a[i as usize].cmp(&b[i as usize])
+    }
 }
 
 /// Append `src`, growing the way Blood's buffers grow.
@@ -130,60 +137,8 @@ pub fn push_counted(b: &mut Vec<u8>, src: &[u8]) {
     b.extend_from_slice(src);
 }
 
-/// The first `needle` in `b[from..to]`, or `to`.
-#[inline]
-pub fn find_byte(b: &[u8], from: u64, to: u64, needle: u8) -> u64 {
-    search!(b, from, to, v => v.eq(needle), c => c == needle)
-}
-
-/// How many leading bytes `a` and `b` share.
-#[inline]
-pub fn common_prefix_len(a: &[u8], b: &[u8]) -> u64 {
-    let n = a.len().min(b.len());
-    let mut i = 0;
-    while i + 8 <= n {
-        let x = load_u64_le(a, i as u64) ^ load_u64_le(b, i as u64);
-        if x != 0 {
-            return i as u64 + u64::from(x.trailing_zeros() >> 3);
-        }
-        i += 8;
-    }
-    while i < n && a[i] == b[i] {
-        i += 1;
-    }
-    i as u64
-}
-
 pub fn bytes_to_str(b: &[u8]) -> Result<String, Malformed> {
     std::str::from_utf8(b)
         .map(str::to_string)
         .map_err(|_| Malformed)
-}
-
-/// Append `x` in decimal.
-pub fn push_u64_text(b: &mut Vec<u8>, x: u64) {
-    if b.capacity() == 0 {
-        // A small vector grows in steps of 8, 16 and 32 bytes, and most numbers go into new ones.
-        b.reserve(32);
-    }
-    let mut buf = [0u8; 20];
-    let mut at = buf.len();
-    let mut x = x;
-    loop {
-        at -= 1;
-        buf[at] = b'0' + (x % 10) as u8;
-        x /= 10;
-        if x == 0 {
-            break;
-        }
-    }
-    b.extend_from_slice(&buf[at..]);
-}
-
-/// Append `x` in decimal.
-pub fn push_i64_text(b: &mut Vec<u8>, x: i64) {
-    if x < 0 {
-        b.push(b'-');
-    }
-    push_u64_text(b, x.unsigned_abs());
 }

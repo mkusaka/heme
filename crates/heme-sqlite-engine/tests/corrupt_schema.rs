@@ -561,13 +561,19 @@ fn searches_in_repeated_bytes_end_soon() {
     assert!(start.elapsed().as_secs() < 30);
 }
 
+/// All text that a statement computes counts towards one limit of 64 MiB. Here that is `n` bytes
+/// for the blob, `2n` in hexadecimal, `2n + 2` for the format, and `2n + 11` for the result, in
+/// which `%F` became `-4713-11-24`. So these are the largest format that fits and the smallest that does
+/// not, and only the result of `strftime` is too much.
 #[test]
 fn a_format_that_grows_past_the_limit_is_refused() {
-    // Each `%F` becomes ten bytes, 80 MB in all.
-    let format = "replace(hex(zeroblob(8000000)),'00','%F')";
-    let result = answer(&format!("SELECT length(strftime({format},0))"));
+    let fits = 9_586_978;
+    let format = |n: u64| format!("hex(zeroblob({n}))||'%F'");
+    let result = answer(&format!("SELECT length(strftime({},0))", format(fits)));
+    assert_eq!(result, ok("19173967\n"));
+    let result = answer(&format!("SELECT length(strftime({},0))", format(fits + 1)));
     assert!(matches!(result, Err(Error::ResourceLimit)), "{result:?}");
     // The rest of the format still decides whether it is one.
-    let result = answer(&format!("SELECT strftime({format}||'%q',0) IS NULL"));
-    assert_eq!(result, ok("1\n"));
+    let sql = format!("SELECT strftime({}||'%q',0) IS NULL", format(fits + 1));
+    assert_eq!(answer(&sql), ok("1\n"));
 }
