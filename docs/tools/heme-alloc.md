@@ -54,12 +54,12 @@ Only those for which a measurement shows a gain. Multiples of Blood on macOS 27 
 | Program | Cases | Instructions, `Heap` | Instructions, `SmallHeap` | Peak memory, `Heap` | Peak memory, `SmallHeap` | Uses |
 |---|---|---|---|---|---|---|
 | `hjq` | 714 | 1.043 | 0.946 | 0.859 | 0.877 | `SmallHeap` |
-| `hsqlite` | 127 | 0.86 | 0.83 | 0.77 | 0.86 | `SmallHeap` |
+| `hsqlite` | 261 | 0.854 | 0.821 | 0.769 | 0.857 | `SmallHeap` |
 | `htoml` | 410 | 0.905 | 0.910 | 0.934 | 0.982 | `Heap` |
 
 `hsqlite` uses `SmallHeap`. `hjq` will when its translated version replaces the present one; until then it uses `Heap`.
 
-In `hsqlite`, `json_object` with `json_extract` went from 1.13 to 0.84 and `printf` from 1.12 to 0.83. The largest increase of memory is 12 MiB, from 131 to 143.
+In `hsqlite`, `json_object` with `json_extract` went from 0.97 to 0.79 and `printf` from 0.92 to 0.77. The largest increase of memory is 12 MiB, from 131 to 143.
 
 With `Heap`, 261 of the 714 cases of `hjq` need more than 1.10 times the instructions of Blood. With `SmallHeap` 20 do. The figures of `hjq` for `SmallHeap` are of a build that uses `PushGrown` (see below), those for `Heap` of one without it.
 

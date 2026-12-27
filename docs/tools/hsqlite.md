@@ -7,7 +7,7 @@ Port of Blood's `bsqlite`: runs a SQL script on a SQLite 3 database file or in m
 
 There is no C code in the program, and building it needs no C compiler. Only the tests build C SQLite, to act as another process.
 
-Memory comes from [`heme-alloc`](heme-alloc.md), which has the rules of Blood's runtime for large blocks.
+Memory comes from `SmallHeap` of [`heme-alloc`](heme-alloc.md): Blood's allocator for small blocks, and the rules of its runtime for large ones.
 
 ## What it does
 
@@ -70,6 +70,42 @@ These fail with `unsupported SQLite feature`:
 These fail with a syntax error: `UPDATE ... FROM`, `DELETE ... ORDER BY ... LIMIT`, `WITH ... INSERT`, and the dot commands of the `sqlite3` shell.
 
 A transaction in WAL mode is refused when the log would exceed 262,144 pages (1 GiB with 4 KiB pages).
+
+## Functions of Blood's std and what stands for them
+
+Every function of the engine that has a fast path, vectors, or a capacity was compared with its source, 580 in all, and so was each function of Blood's std that the engine calls. One difference in speed is left: when `SecureMap` grows, Blood reserves room for its keys, values and hashes at once, and the engine lets the three vectors grow by themselves. What is not translated from Blood is listed here, with the instructions of the function by itself relative to Blood's (macOS ARM64, `SmallHeap`, the same calls on the same inputs, least of 5 runs).
+
+| Blood | Rust | Instructions | Same behavior |
+|---|---|---:|---|
+| `Vec.sort_by`, `slice.sort_by` | `slice::sort_by` | 0.08 to 0.21 | Both are stable. See below for the comparisons |
+| `slice.sort_unstable_by`, `sort_unstable` of a struct | the same names | 0.23 to 0.40 | See below |
+| `slice.copy_within` | the same name | 0.06 to 0.59 | yes |
+| `slice.to_vec`, `Vec.filled` | `to_vec`, `vec![x; n]` | 0.60 to 0.81, 0.45 to 0.58 | yes |
+| `Vec.push` | the same name | 0.73 to 0.92 | The capacity differs: Rust doubles, Blood fills the size class of the block |
+| `Vec.push_bytes` | `extend_from_slice` | 0.72 to 1.13 | as above |
+| `text.ascii_lower_str` | `str::to_ascii_lowercase` | 0.61 | yes: ASCII only |
+| `text.trim` | `trim_ascii` | not measured | Both remove space, tab, line feed, form feed and carriage return. `str::trim` also removes U+000B, U+0085, U+00A0, U+3000 and others |
+| `f64.round`, `trunc`, `floor`, `ceil`, `abs`, `copysign`, `sqrt` | the same names | not measured | yes, also for halves and for zeros with a sign |
+| Integer to `f64` and back | `as` | not measured | The engine checks the range before each conversion, as Blood does |
+
+Translated from Blood, by itself: reading integers 0.94 (`i64`), 0.90 (`u64`), 0.98 (hexadecimal), and decimals 0.91; checked text 0.76 (short) and 0.94 (500 bytes and more); sorting `u64` 0.81 to 0.99, and in place 0.73 to 1.23; copying 1 to 4,096 bytes 0.68 to 0.81; appending to a buffer 0.55 to 0.65. Doubling the quotes of a name needs 1.30; it happens once for a statement that changes the schema.
+
+### The comparisons that are sorted with
+
+Rust's sorts may stop the program if a comparison contradicts itself. Blood's do not. Every comparison that the engine passes to a sort is a total order:
+
+| Sorted | Comparison | Why it is total |
+|---|---|---|
+| Integers, page numbers, tokens, row numbers, group keys | integers or bytes, field by field | |
+| Rows for `ORDER BY` and windows | `compare_owned_term`, then the number of the row | NULL, numbers, text, blobs, in this order. NaN counts as NULL. An integer and a real are compared without rounding |
+| Rows for `UNION`, `INTERSECT`, `EXCEPT` | `compare_owned` | As above without NaN: what reads or computes a real makes NaN NULL |
+| Text with `NOCASE` or `RTRIM` | `compare_text` | Lexicographic after ASCII letters are folded, up to the first NUL and then by length; or after the spaces at the end are left out |
+| Records of a new index | `compare_split`, then the number of the record | An error counts as equal, which would not be total. The records are made by the engine just before, so there is none |
+| With a collation of the user | none | The statement is refused before anything is sorted |
+
+Items that compare as equal cannot be told apart in a result where the sort is not stable: each such comparison ends with the number of the row, or the keys are distinct.
+
+`every_comparison_of_values_that_a_sort_uses_is_a_total_order` checks the laws of an order on every three of over 100 values: limits of integers, integers that `f64` cannot hold, infinities, NaN, NUL bytes, and text that is equal only without case or trailing spaces. 340 comparisons with Blood sort 20 tables of such values, with NaN written into the file, and compare the indexes over them byte by byte.
 
 ## Differences from Blood
 
@@ -135,6 +171,8 @@ Compared with the Blood binary and with `sqlite3` 3.54, on macOS ARM64. Output, 
 | Random scripts in memory | 5,000 | none |
 | Files left behind by a killed process | 800 | none |
 | Locks held by other processes, and damaged or unusual files | 296 | none |
+| Statements with 18 characters that some programs take for white space, at every gap and around numbers and arguments | 7,290 | none |
+| Sorts and indexes over values that are hard to compare | 340 | none |
 | Statements on a table with a million rows | 20 | none |
 
 Six mixes of concurrent writers (Blood, Heme, `sqlite3`) lost no change. With an earlier build, of 1,320 random queries, two gave another answer than `sqlite3`; Blood gives the same as Heme for both.
@@ -161,19 +199,17 @@ C SQLite is still much faster at some work, for Blood and Heme alike: 6 times at
 
 Later builds search and compare text as Blood does. The row for long text and the instructions for `UNION` and FTS5 are from them; the instructions of the other rows changed by less than 1%.
 
-Before that change, over 75 workloads (reads, writes, WAL, FTS5, window functions, JSON, long text; median of 3 runs), the geometric mean relative to Blood was 0.84 for CPU time, 0.85 for instructions and 0.78 for peak RSS. The answers are the same. Heme is not better everywhere:
+A comparison on macOS has 261 cases: reads, writes, WAL, FTS5, window functions, JSON, long text, errors, and 134 of them with text that is not ASCII (median of 5 runs). The answers, the errors and the bytes of the files are the same. The geometric means relative to Blood are 0.82 for instructions, 0.83 for CPU time and 0.86 for peak RSS.
 
-- Up to 6% more instructions: `printf`, `group_concat`, `GLOB` and sorting of long text.
-- Up to 13% more memory: `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and subqueries that look up many rows.
+- **No case needs over 1.03 times the instructions.** The highest is `GLOB` on long text.
+- **Memory:** up to 17% more than Blood for subqueries that look up many rows, `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and upserts.
 
-A later comparison on macOS has 127 cases. The geometric mean relative to Blood is 0.86 for instructions and 0.77 for peak RSS, and the answers are the same. Three cases need over 10% more instructions: `json_object` with `json_extract` (1.13) and `printf` (1.12), which make many small allocations, and a 4 MB script that holds only comments (1.24).
+A script that repeats a statement does not grow without end. Peak memory footprint in MB, for one statement and for 64, the lower of two runs. The last column is the engine with `heme_alloc::Heap`, which does not keep small blocks:
 
-A script that repeats a statement does not grow. Peak memory footprint in MB, for one statement and for 64:
-
-| Statement | Blood | Heme | Heme without `heme-alloc` |
+| Statement | Blood | Heme | Heme with `Heap` |
 |---|---|---|---|
-| `IN (SELECT ...)` | 34, 38 | 39, 52 | 31, 477 |
-| Join | 28, 32 | 23, 28 | 17, 456 |
-| `UNION` | 45, 46 | 49, 51 | 39, 511 |
-| `ORDER BY` | 24, 28 | 17, 22 | 15, 280 |
-| Window function | 36, 44 | 33, 52 | 32, 301 |
+| `IN (SELECT ...)` | 35, 40 | 42, 54 | 40, 49 |
+| Join | 29, 34 | 25, 30 | 24, 30 |
+| `UNION` | 46, 49 | 53, 55 | 51, 54 |
+| `ORDER BY` | 23, 30 | 19, 24 | 18, 23 |
+| Window function | 33, 43 | 34, 53 | 34, 55 |

@@ -97,16 +97,21 @@ Blood traps on integer overflow. Rust does so only with `overflow-checks`, so th
 overflow-checks = true
 ```
 
+Blood passes a large structure by reference without saying so. In Rust, a `Copy` structure of that size is copied for each call. The tables of decoded fields, row views, index plans and scans (208 to 648 bytes) are therefore passed as `&`.
+
 Replacements in `rt`:
 
 | Blood `std` | Rust |
 |---|---|
-| Decimal float parser | `str::parse`. Blood documents the same grammar and rounding. |
+| Reading integers and decimals (`std.num`) | translated from Blood, in `src/rt/int.rs` and `src/rt/float.rs` |
+| Check of UTF-8, equality of bytes with and without case, JSON strings, radix sorts, `copy_bytes` | translated from Blood, in `src/rt/utf8.rs`, `eq.rs`, `json.rs`, `sort.rs` and `copy.rs` |
+| Growth of `Bytes` | the trait `BytesExt`: 64 bytes at first, then twice as much |
 | Searches and comparison of bytes (`find`, `find_byte` to `find_byte3`, `find_non_ascii`, `mask64`, `common_prefix_len`, `cmp`) | translated from Blood, in `src/rt/find.rs` |
 | `fmt_f64_fixed`, `write_i64`, `write_decimal`, `decimal_len` | translated from Blood, in `src/rt/fixed.rs` and `src/rt/decimal.rs` |
-| `Bytes.push_u64`, `Bytes.push_i64` | the same digits, written on the stack and then appended. Blood writes them into the spare part of the buffer, which needs `unsafe` here |
+| `Bytes.push_u64`, `Bytes.push_i64` | the digits go to their place in the buffer, as in Blood. The place is first filled with zeros, which avoids `unsafe` |
 | Mathematical functions | the shared crate `heme-math` |
 | `str` for column labels and short spellings | `compact_str::CompactString`. It has the size of `String` and keeps 24 bytes inside; Blood keeps 23. Chosen over `smol_str` because the code edits these strings. |
+| Sorts with a comparison, and the rest of what is not translated | functions of Rust's library, with measurements in [hsqlite](hsqlite.md#functions-of-bloods-std-and-what-stands-for-them) |
 | The address of an allocated box, which tells connections apart | a counter |
 | Read-write shared map registry | `Arc` and `Weak` around one mapping |
 
@@ -310,7 +315,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
   - `find_non_ascii, is_ascii, to_str_ascii, and validate_utf8 ...` (`is_ascii`, `to_str_ascii`)
   - `find_byte_in ...` (`std.text.find_byte_in`)
   - `write_decimal, write_i64, push_u64, and push_i64 ...`, `push_u64, decimal_len, and write_decimal ...`, `push_u64, push_i64, and write_decimal ...` and `push_u64 and push_i64 match exact boundaries ...` (`push_u64` and `push_i64` of `str`)
-- `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, a script answer allocates nothing per row, more columns do not allocate more, and names of 22 to 26 bytes behave alike. `stock_sqlite.rs` holds the `sqlite3` settings.
+- `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, a script answer allocates nothing per row, more columns do not allocate more, names of 22 to 26 bytes behave alike, and every comparison that a sort uses is a total order. `stock_sqlite.rs` holds the `sqlite3` settings.
 
 <!-- tests:begin -->
 | Blood test file | Tests | Unit | Rust file | Ported | Not ported |
@@ -429,7 +434,9 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | **total** | **1683** | | | **1582** | 39 out of scope |
 <!-- tests:end -->
 
-### Tests not ported yet
+### Tests that are not ported
+
+58 of these need the C interface of `pkg/bsqlite` (`ffi*`, `cabi/`). They stay out: `hsqlite` is a command, and exports no C functions. What the commands reach of the same code is tested through the other tests.
 
 <!-- pending:begin -->
 | Test | Blocked by |

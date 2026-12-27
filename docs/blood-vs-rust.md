@@ -115,6 +115,8 @@ writing it (`(len < n || at > len - n) && (at > len || len - at < n)`) lost the 
 
 `#[inline(always)]` on this one function, and a small struct passed by reference instead of by copy: **217 M**, below Blood **[main]**.
 
+A closure is a function of its own, and `#[inline(always)]` on the function around it does not reach it. The converter wrapped bodies with a condition on their result into closures. `find_byte` in the SQL engine thus cost a call for each search, with its arguments in memory: a script of comments 1.24 → 0.98 **[main]**.
+
 The same again in the search for text that is not ASCII: the function that finds the length of a UTF-8 character is `@inline` in Blood and
 stayed a call in Rust, once for each character. `hsd` with `語.` on 3 MB of such text: 1.21 times became 1.09 **[converted]**. The input
 showed where to look: without a single match the search was just as slow, and on ASCII text it was faster than Blood.
@@ -169,7 +171,8 @@ Nothing in the source shows this, because it is what `push` and `str` mean in ea
 | `Vec` doubles from what it has; Blood goes to the next power of two and fills its size class | `htoml`: 29 of 410 cases above 1.20 in memory | `push` with Blood's growth: 0 cases |
 | `reserve(1)` gives a new list room for 4 items; Blood gives 1 | SQL rows, one list each: the main part of the difference in memory | `reserve_exact` |
 | A block that grows is copied whole, with the part that was never used | `htoml` on lock files: 1.92 times the memory | Copy only the items |
-| Small blocks go to `malloc` and `free` each time. Blood's code asks for many, since they are cheap there; a faithful port of that code is slower than a careless one | `hjq`: worst cases 1.38 to 1.46. SQL engine: `printf` 1.13, scanning JSON 1.13 | Blood's allocator for small blocks: 0.98 to 1.19; 0.83 and 0.84 **[not adopted yet]** |
+| Small blocks go to `malloc` and `free` each time. Blood's code asks for many, since they are cheap there; a faithful port of that code is slower than a careless one | `hjq`: worst cases 1.38 to 1.46. SQL engine: `printf` 1.13, scanning JSON 1.13 | Blood's allocator for small blocks: 0.98 to 1.19 **[converted]**; 0.83 and 0.84 **[main]** |
+| A `Vec<u8>` starts with what the first piece needs, Blood's `Bytes` with 64 bytes. A text of two pieces is allocated twice | SQL: `a \|\| b` on columns 1.11 to 1.19 | Blood's growth: 0.84 to 0.89 |
 | Every short string is a block | `hsed`: 47 of 476 cases above 1.10 | Text of up to 23 bytes inside the value: 40 cases |
 | Zeroed lists are written at once | `hsort -nu`: 1.27 times the memory | Ask for zeroed pages; no case is above 1.14 since |
 
@@ -180,6 +183,8 @@ Both languages move values. The converter has to decide whether a value is still
 - `hbat --hyperlink`: a fixed text was cloned for every byte of output. 1.6 → 0.97.
 - `hjq`, `add` over strings: the text so far was copied for each item, because a later variable had the same name.
 - `hdu`: the whole tree was copied when the interactive screen opened and closed.
+
+- SQL engine: a table of decoded fields, 648 bytes, was `Copy` and went by value to 28 functions, some of them once for each row. Blood passes such structures by reference without saying so. `ORDER BY` without a limit: 1.10 to 1.23 → 0.90 to 0.96. The lint `clippy::large_types_passed_by_value` finds them, if `avoid-breaking-exported-api` is off; it named 253 places. After the parameters were changed by a script, the compiler's own suggestions repaired the calls **[main]**.
 
 No test and no type check can see this. We wrote a program that lists every copy in the Rust that has no `.clone()` in the Blood source.
 
@@ -194,9 +199,15 @@ The largest gaps that remained were in places we had called "the same".
 | New threads for every batch in `hgrep` | 15.7 billion instructions, Blood 12.7 | 12.5 with threads that stay |
 | Rows of `hdiff -y` written one at a time | 1.4 times the CPU time | Whole blocks of 256 KiB, as Blood |
 | Our own code to read an environment variable | Starting children: 5.31 | 1.09 **[converted]** |
+| JSON strings in SQL, checked one byte at a time; Blood checks 16, 32 or 128 | `json_quote` on long text 2.32, `json_object` 2.48 | 0.93 and 1.15, 0.89 and 0.86 with Blood's allocator **[main]** |
+| `std::str::from_utf8` in `LIKE` | `LIKE '%москва%'` on long text 1.32 | 0.91 **[main]** |
+| An insert into the hash map searched twice; Blood settles most with one look at eight slots | not measured alone | Blood's `put` and `get` **[main]** |
+| Rust's `parse`, `sort_unstable` and `replace` | alone 1.58 to 2.37, up to 1.96, and 2.74 | 0.90 to 0.98, 0.73 to 1.23, and 1.30 with Blood's allocator **[main]** |
 | `HashMap` for heading ids in `hmd` | 22 MiB, Blood 16 MiB | 15 MiB with the layout of `std.Map` **[main]** |
 
 "It has the same output" and "it is the same algorithm" are different claims. Tests check only the first.
+
+**How to find the rest.** For the SQL engine we translated Blood's source again with the converter and compared each function with ours, token by token, without what is only notation. Of 580 functions with a fast path, vectors, or a capacity, 416 were equal at once. Reading the others showed 91 that differ only in notation, 33 with the same steps in another form, and 40 that lacked something, nearly always the growth of a buffer. Nearly all that was missing was in functions of the standard library, where a call to Rust's library had looked like a harmless replacement. Such a comparison does not see types or copies; those need a search of their own. It also missed one thing in a part that had been written by hand from the start, the room that the hash map reserves when it grows; we found it later, with the converter's version of that file beside ours.
 
 ### How we found the causes
 
@@ -378,7 +389,6 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 - **A check that compared nothing reports no differences.** Print how many items were compared.
 
 ## Open questions
-- Comments in SQL scripts (1.24): about 80 instructions too many for each.
 - How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
 - Everything about time: no measurement on an idle machine yet.
 - System calls on macOS, and page faults on both systems.
@@ -411,11 +421,13 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-27 | Text that is not ASCII is slow in a regex search because of one call for each character, not because of repeated UTF-8 checks | hsd, ten pairs of input and pattern, median of 5 runs, start-up taken off; disassembly **[converted]** |
 | 2026-12-27 | Half of the functions that a small Rust program looks up at the start serve backtraces. Ten stubs remove them, and two tools start with fewer instructions than Blood | Counts of symbols and instructions, macOS and Linux ARM64; 681 conformance cases and 1,600 random cases of htoml and hwc without a difference **[converted]** |
 | 2026-12-28 | Math functions are a trap without a compiler message. Blood computes `sin`, `exp`, `log` and `pow` itself; the translation called those of the system. The last digit differed, and the sign of `log(-1)` on x86-64. Thousands of random comparisons on macOS had missed it, because none aimed at math; the first run on Linux x86-64 found it. The first port does not have the mistake, since it uses `heme-math` | `hawk`: 40 of 40 runs differ with 17 digits on macOS; `hjq`: 30 of 32 **[converted, repaired]** |
-| 2026-12-28 | Short single functions can be 1.5 to 4.5 times as slow while the whole query is faster than Blood. Measure the functions alone | SQL engine: integer parsing 1.58 to 2.37 alone, 0.82 in a query **[being repaired]** |
+| 2026-12-28 | Short single functions can be 1.5 to 4.5 times as slow while the whole query is faster than Blood. Measure the functions alone | SQL engine: integer parsing 1.58 to 2.37 alone, 0.82 in a query **[main, translated since: 0.90 to 0.98 alone]** |
 | 2026-12-28 | A repair without effect may not be in the program at all | hjq, check of depth: 27 cases, 9 runs each, geometric mean 0.911 to 0.882 once it was really compiled **[converted]** |
 | 2026-12-28 | Wiping memory with one `write_volatile` for each byte costs 20 times as much as filling the block and telling the compiler, with an empty `asm!` block, that it is read | `Bytes.zeroize` of 300 to 363 bytes: 3,884 against 193 instructions for one call, macOS ARM64 **[converted]** |
 | 2026-12-28 | To write a short text into the free part of a `Vec` without `unsafe`, lengthen the list by a fixed number of zeroes, write there, and cut it. This is cheaper than an array on the stack that is then appended | `push_u64` 160 to 136 and `push_i64` 164 to 118 instructions for one call **[converted]** |
 | 2026-12-28 | A plain translation is not slower everywhere. Of 15 patterns of calls to functions of `std.bytes.Bytes`, 10 took fewer or as many instructions as those written by hand for Rust, 5 took 1.3 to 6.6 times as many. Measure each function alone | 2 million calls each, least of 3 runs; same bytes **[converted]** |
 | 2026-12-28 | The translated hash map needs 0.65 to 0.95 times the instructions of Blood's and as much memory (0.92 to 1.04) | Nine patterns of use, median of 5 runs, macOS ARM64; all 74 upstream tests on three systems **[converted]** |
 | 2026-12-28 | A program that streams from a pipe may write more or less before it stops at broken input, from one run to the next, in Blood as in Rust. A comparison has to accept that one output begins with the other | bmd and hmd, the same document sent slowly: 5,046 bytes in 19 of 20 runs, none in one, both programs |
-| 2026-12-28 | A function of the same name in Rust's library may do something else: `str::trim` also removes U+00A0 and U+3000, `{:?}` of a float takes the odd digit where two shortest numbers are equally near, `f64::max` does not say which zero it returns. The first port had two of these mistakes, too. Compare with inputs made for the difference, since random ones miss it | `datetime(1577836800, '<U+00A0>unixepoch')` in SQL: a date instead of NULL; 857 of 45,000 floats of `htoml` chosen near such ties **[main, repaired in htoml, hdu, hbench, hfd and hgrep; hsqlite follows]** |
+| 2026-12-28 | A function of the same name in Rust's library may do something else: `str::trim` also removes U+00A0 and U+3000, `{:?}` of a float takes the odd digit where two shortest numbers are equally near, `f64::max` does not say which zero it returns. The first port had two of these mistakes, too. Compare with inputs made for the difference, since random ones miss it | `datetime(1577836800, '<U+00A0>unixepoch')` in SQL: a date instead of NULL; 857 of 45,000 floats of `htoml` chosen near such ties **[main, repaired in htoml, hdu, hbench, hfd, hgrep and hsqlite]** |
+| 2026-12-28 | Keep a sort of Rust's library only if every comparison passed to it is a total order. Rust's may stop the program where one contradicts itself, Blood's does not. They need 0.09 to 0.40 times the instructions of Blood's, but plain integers are mostly faster with Blood's radix sort | SQL engine: all comparisons read, the laws checked on every three of over 100 values, 340 sorts and indexes over NaN and other hard values equal to Blood **[main]** |
+| 2026-12-28 | Two programs that measure in one directory give wild numbers and false differences | 18 of 261 cases of hsqlite "differed", Blood's own counts changed up to 100 times; none in a directory of its own |
