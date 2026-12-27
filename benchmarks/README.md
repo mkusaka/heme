@@ -9,6 +9,13 @@ export HEME_BLOOD_BIN=$PWD/.blood/bin
 python3 benchmarks/run.py hwc --out results.json
 ```
 
+To publish, measure all tools with a clean working tree and let `summary.py` write [RESULTS.md](RESULTS.md) and the table in the README of the repository. Never edit either by hand. It leaves the times out if the machine was busy.
+
+```sh
+python3 benchmarks/run.py hgrep hfd hdu hjq hawk hcsv hdiff hsort htoml hpm hbat hfzf hhash hloc hsd hmd hsed hsqlite hwc hbench --out results.json
+python3 benchmarks/summary.py results.json
+```
+
 Workloads live in `workloads/<binary>.toml`:
 
 ```toml
@@ -25,5 +32,6 @@ compare = "trim"                       # exact (default) / trim / sort / none
 
 - A workload where Blood exits with 2 or more is a failure, because it would time an error. Set `exit = true` if that is intended.
 - A workload where Heme and Blood differ is recorded as a failure and not measured. If only the original differs, it is left out and the row says so.
+- Instructions of child processes are not counted. An original that needs a shell must replace it: `sh -c "exec fzf ... < file"`.
 - Keep results where Heme is slower. Take publishable measurements on an otherwise idle machine; never publish CI numbers.
 - System call counts, cold-cache runs, and multi-core scaling are not covered yet.

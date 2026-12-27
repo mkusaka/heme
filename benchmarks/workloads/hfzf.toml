@@ -13,7 +13,7 @@ python3 -I gen.py
 [[workload]]
 name = "fuzzy"
 args = ["srvhandler", "paths"]
-original = ["sh", "-c", "fzf --filter=srvhandler < paths"]
+original = ["sh", "-c", "exec fzf --filter=srvhandler < paths"]
 compare = "none"
 reason = "fzf ranks by other weights"
 
@@ -24,7 +24,7 @@ args = ["--score", "--limit", "100", "cfgts", "paths"]
 [[workload]]
 name = "terms"
 args = ["^src 'test' .rs$ !vendor | md", "paths"]
-original = ["sh", "-c", '''fzf --filter="^src 'test' .rs$ !vendor | md" < paths''']
+original = ["sh", "-c", '''exec fzf --filter="^src 'test' .rs$ !vendor | md" < paths''']
 compare = "none"
 reason = "fzf ranks by other weights"
 
