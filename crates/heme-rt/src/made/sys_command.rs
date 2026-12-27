@@ -5,7 +5,6 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/sys.blood
-#[cfg(test)]
 impl Command {
     /// Builds a Windows `cmd.exe` shell command (`"<comspec>" /d /s /c "<raw>"`) whose command
     /// string is passed verbatim inside `/s`'s outer quotes without MSVCRT `\"` escaping, while

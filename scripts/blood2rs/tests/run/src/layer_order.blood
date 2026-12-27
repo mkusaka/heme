@@ -1,0 +1,20 @@
+namespace runcases
+
+/// A layer of the machine calls no service of the program, so it makes no difference whether others are put in front of it before
+/// or after. That is why `main` need not provide it.
+fn own_path() -> str needs { std.sys.Process } { std.sys.Process.self_path() ?? "failed" }
+fn covered_later() -> str needs { std.sys.Process } {
+    provide { std.sys.SystemProcess } { provide { std.sys.MemFs } { own_path() } }
+}
+fn covered_before() -> str needs { std.sys.Process } {
+    provide { std.sys.MemFs } { provide { std.sys.SystemProcess } { own_path() } }
+}
+fn not_covered() -> str needs { std.sys.Process } {
+    provide { std.sys.SystemProcess } { own_path() }
+}
+
+pub fn case_layer_order(mut r: Rec) needs { std.sys.Stdio, std.sys.Process } {
+    if r.on() { r.put("${not_covered().len() > 1} ${not_covered() == "failed"}") }
+    if r.on() { r.put("${covered_later() == not_covered()}") }
+    if r.on() { r.put("${covered_before() == not_covered()}") }
+}

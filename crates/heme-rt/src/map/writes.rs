@@ -27,10 +27,10 @@ pub(super) fn probe_str_finish(v: U8x16, g2: u64, ms: u32, mixed: u64) -> SeekSt
     if (ms & ms.wrapping_sub(1)) != 0 {
         return SeekStrHome::Slow(mixed);
     }
-    let free = ctrl_empty16(v);
+    let free: u32 = ctrl_empty16(v);
     if free != 0 {
         SeekStrHome::EmptyGroup {
-            slot: (g2 << 3) | (free.trailing_zeros() & 15) as u64,
+            slot: (g2 << 3) | (free.trailing_zeros() as u32 & 15) as u64,
             mixed,
         }
     } else {
@@ -48,26 +48,26 @@ pub(super) fn probe_str_finish(v: U8x16, g2: u64, ms: u32, mixed: u64) -> SeekSt
 pub(super) fn probe_str_home(
     ctrl: &Vec<u64>,
     idx: &Vec<u32>,
-    keys: &Vec<crate::Str>,
+    keys: &Vec<Str>,
     key: &str,
 ) -> SeekStrHome {
-    let nw = ctrl.len() as u64;
+    let nw: u64 = ctrl.len() as u64;
     let kb = key.as_bytes();
-    let n = kb.len() as u64;
+    let n: u64 = kb.len() as u64;
     if nw < 2 || n > 16 {
         return SeekStrHome::Cold;
     }
     if n >= 8 {
-        let k0 = bytes::load_u64_le(kb, 0);
-        let k1 = bytes::load_u64_le(kb, n.wrapping_sub(8));
-        let mixed = swar_mix(hash_short8(k0, k1, n));
+        let k0: u64 = bytes::load_u64_le(kb, 0);
+        let k1: u64 = bytes::load_u64_le(kb, n.wrapping_sub(8));
+        let mixed: u64 = swar_mix(hash_short8(k0, k1, n));
         let g2: u64 = mixed & nw.wrapping_sub(2);
-        let v = ctrl_load16(ctrl, g2);
-        let ms = ctrl_match16(v, swar_h2(mixed) as u8);
+        let v: U8x16 = ctrl_load16(ctrl, g2);
+        let ms: u32 = ctrl_match16(v, swar_h2(mixed) as u8);
         if ms != 0 {
             let s: u64 = (g2 << 3) | (ms.trailing_zeros() as u32 & 15) as u64;
             if s < idx.len() as u64 {
-                let e0 = idx[s as usize] as u64;
+                let e0: u64 = idx[s as usize] as u64;
                 if e0 < keys.len() as u64 {
                     let cand = &keys[e0 as usize];
                     let cb = cand.as_bytes();
@@ -84,16 +84,16 @@ pub(super) fn probe_str_home(
         return probe_str_finish(v, g2, ms, mixed);
     }
     if n >= 4 {
-        let w0 = bytes::load_u32_le(kb, 0);
-        let w1 = bytes::load_u32_le(kb, n.wrapping_sub(4));
-        let mixed = swar_mix(hash_short4(w0, w1, n));
+        let w0: u32 = bytes::load_u32_le(kb, 0);
+        let w1: u32 = bytes::load_u32_le(kb, n.wrapping_sub(4));
+        let mixed: u64 = swar_mix(hash_short4(w0, w1, n));
         let g2: u64 = mixed & nw.wrapping_sub(2);
-        let v = ctrl_load16(ctrl, g2);
-        let ms = ctrl_match16(v, swar_h2(mixed) as u8);
+        let v: U8x16 = ctrl_load16(ctrl, g2);
+        let ms: u32 = ctrl_match16(v, swar_h2(mixed) as u8);
         if ms != 0 {
             let s: u64 = (g2 << 3) | (ms.trailing_zeros() as u32 & 15) as u64;
             if s < idx.len() as u64 {
-                let e0 = idx[s as usize] as u64;
+                let e0: u64 = idx[s as usize] as u64;
                 if e0 < keys.len() as u64 {
                     let cand = &keys[e0 as usize];
                     let cb = cand.as_bytes();
@@ -110,20 +110,20 @@ pub(super) fn probe_str_home(
         return probe_str_finish(v, g2, ms, mixed);
     }
     if n > 0 {
-        let packed = hash_short1_3(
+        let packed: u64 = hash_short1_3(
             kb[0],
             kb[(n >> 1) as usize],
             kb[n.wrapping_sub(1) as usize],
             n,
         );
-        let mixed = swar_mix(packed);
+        let mixed: u64 = swar_mix(packed);
         let g2: u64 = mixed & nw.wrapping_sub(2);
-        let v = ctrl_load16(ctrl, g2);
-        let ms = ctrl_match16(v, swar_h2(mixed) as u8);
+        let v: U8x16 = ctrl_load16(ctrl, g2);
+        let ms: u32 = ctrl_match16(v, swar_h2(mixed) as u8);
         if ms != 0 {
             let s: u64 = (g2 << 3) | (ms.trailing_zeros() as u32 & 15) as u64;
             if s < idx.len() as u64 {
-                let e0 = idx[s as usize] as u64;
+                let e0: u64 = idx[s as usize] as u64;
                 if e0 < keys.len() as u64 {
                     let cand = &keys[e0 as usize];
                     let cb = cand.as_bytes();
@@ -142,12 +142,12 @@ pub(super) fn probe_str_home(
         }
         return probe_str_finish(v, g2, ms, mixed);
     }
-    let v0 = ctrl_load16(ctrl, 0);
-    let ms0 = ctrl_match16(v0, 0);
+    let v0: U8x16 = ctrl_load16(ctrl, 0);
+    let ms0: u32 = ctrl_match16(v0, 0);
     if ms0 != 0 {
-        let s0 = (ms0.trailing_zeros() as u32 & 15) as u64;
+        let s0: u64 = (ms0.trailing_zeros() as u32 & 15) as u64;
         if s0 < idx.len() as u64 {
-            let e0 = idx[s0 as usize] as u64;
+            let e0: u64 = idx[s0 as usize] as u64;
             if e0 < keys.len() as u64 && keys[e0 as usize].is_empty() {
                 return SeekStrHome::Hit(e0);
             }
@@ -160,7 +160,7 @@ pub(super) fn probe_str_home(
 #[inline]
 pub(super) fn home_first_entry(ctrl: &Vec<u64>, idx: &Vec<u32>, nw: u64, mixed: u64) -> u64 {
     let g2: u64 = mixed & nw.wrapping_sub(2);
-    let ms = ctrl_match16(ctrl_load16(ctrl, g2), swar_h2(mixed) as u8);
+    let ms: u32 = ctrl_match16(ctrl_load16(ctrl, g2), swar_h2(mixed) as u8);
     if ms != 0 {
         let s: u64 = (g2 << 3).wrapping_add(ms.trailing_zeros() as u32 as u64);
         if s < idx.len() as u64 {
@@ -179,7 +179,7 @@ pub(super) fn home_first_entry(ctrl: &Vec<u64>, idx: &Vec<u32>, nw: u64, mixed: 
 pub(super) fn map_str_eq_slow(a: &str, b: &str) -> bool {
     let ab = a.as_bytes();
     let bb = b.as_bytes();
-    let n = ab.len() as u64;
+    let n: u64 = ab.len() as u64;
     if n != bb.len() as u64 {
         false
     } else if n >= 8 {
@@ -214,9 +214,9 @@ pub(super) fn map_str_eq_slow(a: &str, b: &str) -> bool {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct StrKeyMatch;
+pub(super) struct StrKeyMatch {}
 
-impl MapKeyMatch<crate::Str, str> for StrKeyMatch {
+impl MapKeyMatch<Str, str> for StrKeyMatch {
     #[inline]
     fn skip_first(&self) -> bool {
         true
@@ -226,7 +226,7 @@ impl MapKeyMatch<crate::Str, str> for StrKeyMatch {
         false
     }
     #[inline]
-    fn eq_key(&self, a: &crate::Str, b: &str) -> bool {
+    fn eq_key(&self, a: &Str, b: &str) -> bool {
         map_str_eq_slow(a, b)
     }
 }
@@ -237,8 +237,8 @@ impl MapKeyMatch<crate::Str, str> for StrKeyMatch {
 /// are reached after an upstream home-group probe ([[probe_str_home]] or
 /// [[probe_str_cold_home]]) already checked and rejected the home group's first `h2` match when
 /// present, so `step2 == 0` clears the lowest set match bit.
-pub(super) fn map_probe_slot_str<V>(m: &Map<crate::Str, V>, key: &str, mixed: u64) -> MapSlot {
-    map_probe_with::<crate::Str, V, str, StrKeyMatch>(m, key, mixed, &StrKeyMatch)
+pub(super) fn map_probe_slot_str<V>(m: &Map<Str, V>, key: &str, mixed: u64) -> MapSlot {
+    map_probe_with::<Str, V, str, StrKeyMatch>(m, key, mixed, &StrKeyMatch {})
 }
 
 /// The first free (`0x80`) table slot across all 16 lanes of `key`'s home SIMD group when
@@ -249,7 +249,7 @@ pub(super) fn map_str_home_slot(ctrl: &Vec<u64>, growth_left: u64, mixed: u64, n
         return NO_ENTRY;
     }
     let g2: u64 = mixed & nw.wrapping_sub(2);
-    let free = ctrl_empty16(ctrl_load16(ctrl, g2));
+    let free: u32 = ctrl_empty16(ctrl_load16(ctrl, g2));
     if free != 0 {
         (g2 << 3).wrapping_add(free.trailing_zeros() as u32 as u64)
     } else {
@@ -261,15 +261,15 @@ pub(super) fn map_str_home_slot(ctrl: &Vec<u64>, growth_left: u64, mixed: u64, n
 /// proved `key` is absent from its home group and located a free `0x80` lane `slot`.
 #[cold]
 pub(super) fn ensure_str_miss_v<V>(
-    m: &mut Map<crate::Str, V>,
+    m: &mut Map<Str, V>,
     key: &str,
     val: V,
     slot: u64,
     mixed: u64,
 ) -> u64 {
     if m.growth_left as i64 > 0 {
-        let owned = crate::Str::from(key);
-        return map_commit_home::<crate::Str, V>(m, slot, mixed, owned, val);
+        let owned: Str = rt::owned(&key);
+        return map_commit_home::<Str, V>(m, slot, mixed, owned, val);
     }
     ensure_str_slow_v::<V>(m, key, val, mixed)
 }
@@ -301,19 +301,19 @@ pub(super) enum ColdStrHome {
 pub(super) fn probe_str_cold_home(
     ctrl: &Vec<u64>,
     idx: &Vec<u32>,
-    keys: &Vec<crate::Str>,
+    keys: &Vec<Str>,
     growth_left: u64,
     key_limit: u64,
     key: &str,
 ) -> ColdStrHome {
-    let mixed = swar_mix(hash_bytes(key));
-    let nw = ctrl.len() as u64;
+    let mixed: u64 = swar_mix(hash_bytes(key));
+    let nw: u64 = ctrl.len() as u64;
     if nw < 2 {
         return ColdStrHome::Init(mixed);
     }
-    let e0 = home_first_entry(ctrl, idx, nw, mixed);
+    let e0: u64 = home_first_entry(ctrl, idx, nw, mixed);
     if e0 == NO_ENTRY {
-        let slot = map_str_home_slot(ctrl, growth_left, mixed, nw);
+        let slot: u64 = map_str_home_slot(ctrl, growth_left, mixed, nw);
         if slot != NO_ENTRY {
             return ColdStrHome::Empty { slot, mixed };
         }
@@ -331,7 +331,7 @@ pub(super) fn probe_str_cold_home(
 /// [[probe_str_cold_home]] returns [[ColdStrHome.Slow]] (collision, out-of-bounds or out-of-limit
 /// index, full 16-lane home group, exhausted `growth_left`, or table-wide `TOMB_BIT`).
 #[cold]
-pub(super) fn ensure_str_cold_v<V>(m: &mut Map<crate::Str, V>, key: &str, val: V) -> u64 {
+pub(super) fn ensure_str_cold_v<V>(m: &mut Map<Str, V>, key: &str, val: V) -> u64 {
     match probe_str_cold_home(
         &m.ctrl,
         &m.idx,
@@ -341,13 +341,13 @@ pub(super) fn ensure_str_cold_v<V>(m: &mut Map<crate::Str, V>, key: &str, val: V
         key,
     ) {
         ColdStrHome::Init(mixed) => {
-            let owned = crate::Str::from(key);
-            map_init_first::<crate::Str, V>(m, owned, val, mixed);
+            let owned: Str = rt::owned(&key);
+            map_init_first::<Str, V>(m, owned, val, mixed);
             0
         }
         ColdStrHome::Empty { slot, mixed } => {
-            let owned = crate::Str::from(key);
-            map_commit_home::<crate::Str, V>(m, slot, mixed, owned, val)
+            let owned: Str = rt::owned(&key);
+            map_commit_home::<Str, V>(m, slot, mixed, owned, val)
         }
         ColdStrHome::Hit(index) => index,
         ColdStrHome::Slow(mixed) => ensure_str_slow_v::<V>(m, key, val, mixed),
@@ -358,7 +358,7 @@ pub(super) fn ensure_str_cold_v<V>(m: &mut Map<crate::Str, V>, key: &str, val: V
 /// proven misses inline via [[probe_str_home]], falling back to `@cold` [[seek_str_slow]] only on
 /// >16B keys, multi-match `h2` collisions, or full/tombstoned home groups.
 #[inline(always)]
-pub(super) fn seek_str<V>(m: &Map<crate::Str, V>, key: &str) -> u64 {
+pub(super) fn seek_str<V>(m: &Map<Str, V>, key: &str) -> u64 {
     match probe_str_home(&m.ctrl, &m.idx, &m.keys, key) {
         SeekStrHome::Hit(index) => index,
         SeekStrHome::EmptyGroup { .. } => NO_ENTRY,
@@ -380,32 +380,32 @@ pub(super) fn seek_str<V>(m: &Map<crate::Str, V>, key: &str) -> u64 {
 pub(super) fn seek_str_slow(
     ctrl: &Vec<u64>,
     idx: &Vec<u32>,
-    keys: &Vec<crate::Str>,
+    keys: &Vec<Str>,
     key: &str,
     mixed_in: u64,
 ) -> u64 {
-    let nw = ctrl.len() as u64;
+    let nw: u64 = ctrl.len() as u64;
     if nw < 2 {
         return NO_ENTRY;
     }
-    let idx_len = idx.len() as u64;
-    let keys_len = keys.len() as u64;
+    let idx_len: u64 = idx.len() as u64;
+    let keys_len: u64 = keys.len() as u64;
     if idx_len == 0 || keys_len == 0 {
         return NO_ENTRY;
     }
-    let skip0 = key.len() <= 16;
+    let skip0: bool = key.len() <= 16;
     let mixed: u64 = if skip0 {
         mixed_in
     } else {
         swar_mix(hash_bytes(key))
     };
     let nmask: u64 = nw.wrapping_sub(2);
-    let h2 = swar_h2(mixed) as u8;
+    let h2: u8 = swar_h2(mixed) as u8;
     {
         let (mut g2, mut step2): (u64, u64) = (mixed & nmask, 0);
         loop {
-            let v = ctrl_load16(ctrl, g2);
-            let raw_ms = ctrl_match16(v, h2);
+            let v: U8x16 = ctrl_load16(ctrl, g2);
+            let raw_ms: u32 = ctrl_match16(v, h2);
             let mut ms: u32 = if step2 == 0 && skip0 {
                 raw_ms & raw_ms.wrapping_sub(1)
             } else {
@@ -416,7 +416,7 @@ pub(super) fn seek_str_slow(
                 if s >= idx_len {
                     return NO_ENTRY;
                 }
-                let e = idx[s as usize] as u64;
+                let e: u64 = idx[s as usize] as u64;
                 if e < keys_len && map_str_eq_slow(&keys[e as usize], key) {
                     return e;
                 }
@@ -438,16 +438,11 @@ pub(super) fn seek_str_slow(
 /// inline home-group check misses): probes and places in one call through [[map_probe_slot_str]]
 /// and [[map_place_vacant]], so a hit returns with zero key clone and zero allocation.
 #[cold]
-pub(super) fn ensure_str_slow_v<V>(
-    m: &mut Map<crate::Str, V>,
-    key: &str,
-    val: V,
-    mixed: u64,
-) -> u64 {
-    let nw = m.ctrl.len() as u64;
+pub(super) fn ensure_str_slow_v<V>(m: &mut Map<Str, V>, key: &str, val: V, mixed: u64) -> u64 {
+    let nw: u64 = m.ctrl.len() as u64;
     if nw < 2 {
-        let owned = crate::Str::from(key);
-        map_init_first::<crate::Str, V>(m, owned, val, mixed);
+        let owned: Str = rt::owned(&key);
+        map_init_first::<Str, V>(m, owned, val, mixed);
         return 0;
     }
     match map_probe_slot_str::<V>(m, key, mixed) {
@@ -457,15 +452,7 @@ pub(super) fn ensure_str_slow_v<V>(
             tag,
             group,
             rehash,
-        } => map_place_vacant::<crate::Str, V>(
-            m,
-            slot,
-            tag,
-            group,
-            rehash,
-            crate::Str::from(key),
-            val,
-        ),
+        } => map_place_vacant::<Str, V>(m, slot, tag, group, rehash, rt::owned(&key), val),
     }
 }
 
@@ -480,7 +467,7 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// Sets the value at `key` using a borrowed `view str`: zero string clone on hit, allocates an
     /// owned `str` key only on a miss. Kept unannotated so `index_of_str_opt` + `insert_str_view`
     /// caller loops do not inline a second `probe_str_home` copy onto their hot hit path.
@@ -502,7 +489,7 @@ impl<V> Map<crate::Str, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     #[cold]
     pub(super) fn insert_str_view_cold(&mut self, key: &str, val: V) {
         match probe_str_cold_home(
@@ -514,12 +501,12 @@ impl<V> Map<crate::Str, V> {
             key,
         ) {
             ColdStrHome::Init(mixed) => {
-                let owned = crate::Str::from(key);
-                map_init_first::<crate::Str, V>(self, owned, val, mixed);
+                let owned: Str = rt::owned(&key);
+                map_init_first::<Str, V>(self, owned, val, mixed);
             }
             ColdStrHome::Empty { slot, mixed } => {
-                let owned = crate::Str::from(key);
-                let _ = map_commit_home::<crate::Str, V>(self, slot, mixed, owned, val);
+                let owned: Str = rt::owned(&key);
+                let _ = map_commit_home::<Str, V>(self, slot, mixed, owned, val);
             }
             ColdStrHome::Hit(index) => self.values[index as usize] = val,
             ColdStrHome::Slow(mixed) => Map::insert_str_view_slow(self, key, val, mixed),
@@ -527,7 +514,7 @@ impl<V> Map<crate::Str, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// [[std.Map.insert_str_view]] once [[probe_str_home]] proved `key` is absent from its home group
     /// and located a free `0x80` lane `slot`: places straight into `slot` when `TOMB_BIT` is clear and
     /// `growth_left > 0`, and otherwise probes overflow groups in [[std.Map.insert_str_view_slow]] so
@@ -535,15 +522,15 @@ impl<V> Map<crate::Str, V> {
     #[cold]
     pub(super) fn insert_str_view_miss(&mut self, key: &str, val: V, slot: u64, mixed: u64) {
         if self.growth_left as i64 > 0 {
-            let owned = crate::Str::from(key);
-            let _ = map_commit_home::<crate::Str, V>(self, slot, mixed, owned, val);
+            let owned: Str = rt::owned(&key);
+            let _ = map_commit_home::<Str, V>(self, slot, mixed, owned, val);
             return;
         }
         Map::insert_str_view_slow(self, key, val, mixed);
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     #[cold]
     pub(super) fn insert_str_view_slow(&mut self, key: &str, val: V, mixed: u64) {
         match map_probe_slot_str::<V>(self, key, mixed) {
@@ -554,9 +541,8 @@ impl<V> Map<crate::Str, V> {
                 group,
                 rehash,
             } => {
-                let owned = crate::Str::from(key);
-                let _ =
-                    map_place_vacant::<crate::Str, V>(self, slot, tag, group, rehash, owned, val);
+                let owned: Str = rt::owned(&key);
+                let _ = map_place_vacant::<Str, V>(self, slot, tag, group, rehash, owned, val);
             }
         }
     }
@@ -576,15 +562,15 @@ impl<K, V> Map<K, V> {
         if self.keys.is_empty() {
             return None;
         }
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         if nw < 2 {
             return None;
         }
-        let mixed = swar_mix(Hash::hash(k));
+        let mixed: u64 = swar_mix(Hash::hash(k));
         let g2: u64 = mixed & nw.wrapping_sub(2);
-        let v0 = ctrl_load16(&self.ctrl, g2);
-        let ms = ctrl_match16(v0, swar_h2(mixed) as u8);
-        let home_grp = if ctrl_empty16(v0) != 0 {
+        let v0: U8x16 = ctrl_load16(&self.ctrl, g2);
+        let ms: u32 = ctrl_match16(v0, swar_h2(mixed) as u8);
+        let home_grp: EraseGroup = if ctrl_empty16(v0) != 0 {
             EraseGroup::HasEmpty
         } else {
             EraseGroup::Full
@@ -612,14 +598,14 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash + Borrow<Q>,
     {
-        let nw = self.ctrl.len() as u64;
-        let mut erase_grp = EraseGroup::Unknown;
-        let hit = if ms != 0 && nw >= 2 {
+        let nw: u64 = self.ctrl.len() as u64;
+        let mut erase_grp: EraseGroup = EraseGroup::Unknown;
+        let hit: MapSlot = if ms != 0 && nw >= 2 {
             let s: u64 =
-                ((mixed & nw.wrapping_sub(2)) << 3).wrapping_add(ms.trailing_zeros() as u64);
+                ((mixed & nw.wrapping_sub(2)) << 3).wrapping_add(ms.trailing_zeros() as u32 as u64);
             if s < self.idx.len() as u64 {
-                let index = self.idx[s as usize];
-                let iu = index as u64;
+                let index: u32 = self.idx[s as usize];
+                let iu: u64 = index as u64;
                 if iu < self.keys.len() as u64 && Hash::same(self.keys[iu as usize].borrow(), k) {
                     erase_grp = home_grp;
                     MapSlot::Occupied {
@@ -641,13 +627,13 @@ impl<K, V> Map<K, V> {
         match hit {
             MapSlot::Vacant { .. } => None,
             MapSlot::Occupied { slot, index } => {
-                let i = index as u64;
+                let i: u64 = index as u64;
                 erase_slot_in::<K, V>(self, slot as u64, erase_grp);
                 let last: u64 = (self.keys.len() as u64).wrapping_sub(1);
-                let out = if i < last {
-                    let moved_hash = self.hash_lo[last as usize];
+                let out: V = if i < last {
+                    let moved_hash: u32 = self.hash_lo[last as usize];
                     reseat::<K, V>(self, moved_hash, last as u32, index);
-                    let tail_k = self.keys.pop().expect("pop of an empty buffer");
+                    let tail_k: K = self.keys.pop().expect("pop of an empty buffer");
                     self.keys[i as usize] = tail_k;
                     let _ = self.hash_lo.pop().expect("pop of an empty buffer");
                     self.hash_lo[i as usize] = moved_hash;

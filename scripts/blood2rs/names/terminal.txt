@@ -1,0 +1,214 @@
+const std.u64.to_u32
+layer std.sys.Env.Test
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+raw std.os.Libc.fcntl
+raw std.os.Libc.ioctl
+raw std.os.Libc.open
+raw std.os.Libc.read
+raw std.os.Libc.write
+raw std.sys.ProcSys._exit
+raw std.sys.ProcSys.kill
+raw std.sys.ProcSys.pipe
+raw std.sys.ProcSys.sigmask
+raw std.sys.ProcSys.signal
+raw std.sys.ProcSys.wait
+raw std.test.TrapChild.alarm
+raw std.test.TrapChild.fork
+std.Map.clear
+std.Map.get_cloned_str
+std.Map.insert
+std.Map.lookup_str
+std.Map.new
+std.Set.contains
+std.Set.insert
+std.Set.new
+std.Vec.drop_front
+std.Vec.view_span
+std.bytes.Bytes.into_str_lossy
+std.bytes.Bytes.push_hex
+std.bytes.Bytes.push_scalar
+std.bytes.Bytes.push_u64
+std.bytes.decode_utf8_at
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.find_byte3
+std.bytes.utf8_step
+std.enc.HEX_VALUES
+std.hash.FNV_BASIS
+std.hash.FNV_PRIME
+std.hash.fnv1a
+std.os.EVFILT_READ
+std.os.EVFILT_SIGNAL
+std.os.EVFILT_TIMER
+std.os.EVFILT_WRITE
+std.os.ExitCleanup.clear
+std.os.ExitCleanup.finish
+std.os.ExitCleanup.register
+std.os.ExitCleanup.step
+std.os.F_GETFL
+std.os.F_SETFL
+std.os.Fd.pread
+std.os.NOTE_ABSOLUTE
+std.os.NOTE_BACKGROUND
+std.os.NOTE_CRITICAL
+std.os.NOTE_LEEWAY
+std.os.NOTE_MACHTIME
+std.os.NOTE_MACH_CONTINUOUS_TIME
+std.os.NOTE_NSECONDS
+std.os.NOTE_SECONDS
+std.os.NOTE_USECONDS
+std.os.O_CREAT
+std.os.O_EXCL
+std.os.O_NONBLOCK
+std.os.O_RDONLY
+std.os.O_RDWR
+std.os.POLLIN
+std.os.POLLOUT
+std.os.SIGCONT
+std.os.SIGINT
+std.os.SIGSTOP
+std.os.SIGTERM
+std.os.SIGTSTP
+std.os.SIGWINCH
+std.os.SIG_DFL
+std.os.SockValue.load_u32_le
+std.os.SockValue.put_u32_le
+std.os.TIOCGWINSZ
+std.os.TermWakeHandle.inert
+std.os.TermWakeHandle.is_valid
+std.os.TermWakeHandle.to_u64
+std.os.close
+std.os.close_quiet
+std.os.current_pid
+std.os.from_raw
+std.os.into_raw
+std.os.open
+std.os.temp_name
+std.os.term_abort
+std.os.term_enter
+std.os.term_exit_abort_enter
+std.os.term_exit_enter_raw
+std.os.term_exit_finish_for
+std.os.term_exit_owns_out_fd
+std.os.term_exit_read_owned_once
+std.os.term_exit_replay_resume
+std.os.term_exit_resume_err
+std.os.term_exit_resume_err_for
+std.os.term_exit_resume_err_for_wait
+std.os.term_exit_set_prop_for
+std.os.term_exit_step_for
+std.os.term_exit_take_resumed
+std.os.term_exit_wait_watch_tty
+std.os.term_exit_write_bounded
+std.os.term_exit_write_owned_once
+std.os.term_leave
+std.os.term_poll
+std.os.term_read_once
+std.os.term_wait
+std.os.term_wait_ex
+std.os.term_wait_ex_for
+std.os.term_wait_for
+std.os.term_wake_close
+std.os.term_wake_open
+std.os.term_win_exit_arm
+std.os.term_win_exit_begin_op
+std.os.term_win_exit_disarm
+std.os.term_win_exit_end_op
+std.os.term_win_exit_set_undo
+std.os.term_win_exit_write_bounded
+std.os.term_winsize
+std.os.term_write_once
+std.os.unlink
+std.perf.buffer_copies
+std.rand.Rng.below
+std.rand.Rng.next
+std.rand.seeded
+std.sync.Atomic.compare_exchange
+std.sync.Atomic.fetch_add
+std.sync.Atomic.load
+std.sync.Atomic.new
+std.sync.Atomic.store
+std.sync.Channel.close
+std.sync.Channel.drain
+std.sync.Channel.into_vec
+std.sync.Channel.new
+std.sync.Channel.recv
+std.sync.Channel.sink
+std.sync.Sink.close
+std.sync.Sink.release
+std.sync.Sink.send
+std.sys.Env.Test.set
+std.sys.Env.Test.unset
+std.sys.Env.var
+std.sys.Fs.list
+std.sys.Fs.read_text
+std.sys.Fs.temp_seed
+std.sys.SIGKILL
+std.sys.SIG_SETMASK
+std.sys.WIN_CP_UTF8
+std.sys.WIN_DISABLE_NEWLINE_AUTO_RETURN
+std.sys.WIN_ENABLE_ECHO_INPUT
+std.sys.WIN_ENABLE_EXTENDED_FLAGS
+std.sys.WIN_ENABLE_LINE_INPUT
+std.sys.WIN_ENABLE_PROCESSED_INPUT
+std.sys.WIN_ENABLE_PROCESSED_OUTPUT
+std.sys.WIN_ENABLE_QUICK_EDIT_MODE
+std.sys.WIN_ENABLE_VIRTUAL_TERMINAL_INPUT
+std.sys.WIN_ENABLE_VIRTUAL_TERMINAL_PROCESSING
+std.sys.WIN_ENABLE_WINDOW_INPUT
+std.sys.WIN_FOCUS_EVENT
+std.sys.WIN_KEY_EVENT
+std.sys.WIN_WINDOW_BUFFER_SIZE_EVENT
+std.sys.WNOHANG
+std.sys.temp_dir
+std.sys.win32_error_to_errno
+std.sys.win_write_handle
+std.text.Char
+std.text.char_width
+std.text.cluster_at
+std.text.cluster_bounded
+std.text.decimal_len
+std.text.decode_char
+std.text.decode_char_bounded
+std.text.find_sub_in
+std.text.from_scalar
+std.text.from_utf8_lossy
+std.text.is_char_boundary
+std.text.lines
+std.text.push_byte
+std.text.scalar_at
+std.text.scalar_len
+std.text.str_width
+std.utf16.is_high_surrogate
+std.utf16.is_low_surrogate
+std.utf16.surrogate_scalar
+type Base64
+type Case
+type ChannelClosed
+type Cluster
+type Decoded
+type DirEntry
+type Errno
+type Fd
+type IoError
+type Malformed
+type Map
+type NotFound
+type Option
+type Os
+type PipePair
+type Result
+type Rng
+type Set
+type SigSet
+type SockValue
+type Span
+type SpawnStatus
+type TermWakeHandle
+type Vec
+type WinConsoleScreenBufferInfo
+type WinInputRecord
+type std.sync.Ordering
+type std.sys.Winsize

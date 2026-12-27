@@ -1,0 +1,15 @@
+std.slice.sort
+std.Vec.sort
+std.slice.sort_by
+std.Vec.sort_by
+std.slice.sort_by_key
+std.Vec.sort_by_key
+std.slice.sort_unstable
+std.Vec.sort_unstable
+std.slice.sort_unstable_by
+std.Vec.sort_unstable_by
+std.slice.sort_f64
+std.slice.sort_f32
+std.slice.sort_f64_stable
+std.slice.sort_f32_stable
+std.test.TempDir.path

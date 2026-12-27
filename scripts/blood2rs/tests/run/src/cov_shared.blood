@@ -1,0 +1,29 @@
+namespace runcases
+
+/// A field that a program shares (`Conf.shared`): every way of writing it, and views that stay while its owner is handed on.
+struct CxRd { buf: std.bytes.Bytes, pos: u64, word: Option<CxWord> }
+struct CxWord { text: str, n: u64 }
+struct CxOwn { rd: CxRd, all: Vec<CxRd>, seen: u64 }
+fn cx_rd(s: str) -> CxRd { let b = std.bytes.Bytes.new(); b.push_str(s); CxRd { buf: move b, pos: 0, word: if s.len() > 3 { .Some(CxWord { text: s.clone(), n: s.len() }) } else { .None } } }
+fn cx_own(s: str) -> CxOwn { CxOwn { rd: cx_rd(s), all: [cx_rd("one"), cx_rd("two")], seen: 0 } }
+fn cx_fill(mut b: std.bytes.Bytes) { b.push_str("+") }
+fn cx_put(mut o: CxOwn) { o.rd.buf.set(0, 'X'); cx_fill(mut o.rd.buf); o.rd.buf.push_byte(']') }
+fn cx_new(mut o: CxOwn, s: str) { let b = std.bytes.Bytes.new(); b.push_str("[;(" ); b.push_str(s); o.rd.buf = move b; o.seen += 1 }
+fn cx_nth(mut o: CxOwn, i: u64) { o.all[i].buf.push_str("#"); o.seen += o.all[i].buf.len() }
+fn cx_take(mut o: CxOwn, v: [u8], mark: str) -> u64 { o.seen += v.len() + mark.len(); o.seen }
+fn cx_direct(mut o: CxOwn) -> u64 { cx_take(mut o, o.rd.buf.view_of(), ")(;'\"") }
+fn cx_slice(mut o: CxOwn) -> u64 { let a = cx_take(mut o, o.rd.buf.view_of()[1..], "'"); a * 100 + cx_take(mut o, o.all[o.rd.pos].buf.view_of(), "\\") }
+fn cx_word_of(o: CxOwn, n: u64) -> u64 { if o.rd.word is .Some(w) && (w.n == 0 || w.n == n) && w.text != "" { w.text.len() } else { 77 } }
+fn cx_show(o: CxOwn) -> str { let s = "${std.text.from_utf8_lossy(o.rd.buf.view_of())} ${o.seen}"; for x in o.all { s.push(" "); s.push(std.text.from_utf8_lossy(x.buf.view_of())) }; s }
+
+pub fn case_cov_shared(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let o = cx_own("abc"); cx_put(mut o); r.put(cx_show(o)) }
+    if r.on() { let o = cx_own(""); cx_put(mut o); r.put(cx_show(o)) }
+    if r.on() { let o = cx_own("abc"); cx_new(mut o, "q"); cx_put(mut o); r.put(cx_show(o)) }
+    if r.on() { let o = cx_own("abc"); cx_nth(mut o, 1); cx_nth(mut o, 1); r.put(cx_show(o)) }
+    if r.on() { let o = cx_own("abc"); cx_nth(mut o, 2); r.put(cx_show(o)) }
+    if r.on() { let o = cx_own("abc"); r.u(cx_direct(mut o)) }
+    if r.on() { let o = cx_own("abcd"); r.u(cx_slice(mut o)); }
+    if r.on() { let o = cx_own(""); r.u(cx_slice(mut o)) }
+    for t in ["abc", "abcd", "abcde"] { if r.on() { r.u(cx_word_of(cx_own(t), 4)) } }
+}

@@ -1,0 +1,42 @@
+namespace runcases
+
+/// Questions about the system mixed with conditions of the program in every place that a condition has.
+fn om_note(mut log: str, t: str, v: bool) -> bool { log.push("$t;"); v }
+fn om_and(mut log: str, ok: bool) -> u64 {
+    if !std.os.windows() && om_note(mut log, "a", ok) { 1 } else if om_note(mut log, "b", !ok) && !std.os.windows() { 2 } else { 3 }
+}
+fn om_or(mut log: str, ok: bool) -> bool { std.os.windows() || om_note(mut log, "c", ok) || !om_note(mut log, "d", ok) }
+fn om_not(ok: bool, n: u64) -> u64 {
+    if !(std.os.windows() || !ok) { return n + 1 }
+    if std.os.windows() { return 99 } else if !ok && n > 2 { return n + 2 }
+    if std.os.target() is .Windows || n == 1 { 50 } else { 60 }
+}
+fn om_flag(mut log: str, n: u64) -> u64 {
+    let eof = false
+    let closed = false
+    let native = !std.os.windows()
+    for i in 0..4 {
+        if i == n { eof = true }
+        if eof { closed = om_note(mut log, "close $i", true) }
+        if native && !eof { let _ = om_note(mut log, "read $i", true) }
+        if !native { break }
+    }
+    assert !std.os.windows() && (closed || n > 3)
+    assert closed == eof || std.os.windows()
+    if eof && !closed { 1 } else if closed { 2 } else { 3 }
+}
+fn om_stop(ok: bool) -> u64 { assert std.os.windows() || ok; assert !std.os.windows(); 7 }
+fn om_loop(n: u64) -> u64 { let k: u64 = 0; while !std.os.windows() && k < n { k += 1; if std.os.windows() { break }; if k == 3 { break } }; k }
+
+pub fn case_os_mixed(mut r: Rec) needs { std.sys.Stdio } {
+    for ok in [true, false] {
+        if r.on() { let log = ""; let x = om_and(mut log, ok); r.put("$x $log") }
+        if r.on() { let log = ""; let x = om_or(mut log, ok); r.put("$x $log") }
+        for n in 0..4 { if r.on() { r.u(om_not(ok, n)) } }
+        if r.on() { r.u(om_stop(ok)) }
+    }
+    for n in 0..6 {
+        if r.on() { let log = ""; let x = om_flag(mut log, n); r.put("$x $log") }
+        if r.on() { r.u(om_loop(n)) }
+    }
+}

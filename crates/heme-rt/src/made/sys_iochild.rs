@@ -305,3 +305,208 @@ impl IoChild {
         )
     }
 }
+
+// std/sys/process/capture.blood
+#[cfg(test)]
+impl IoChild {
+    /// Like [[std.sys.IoChild.read_stderr_some]], waiting at most `timeout_ns` (also bounded by
+    /// `cmd.timeout_ns`). Zero polls once. Fails `IoKind.TimedOut` on timeout (leaving `into`
+    /// unchanged and all pipes open), fails `EINTR` early if the calling task scope is cancelled, and
+    /// returns `0` at EOF. When `stdout` is not open, delegates directly to [[std.sys.read_fd_within]].
+    pub fn read_stderr_within(
+        &mut self,
+        into: &mut Bytes,
+        timeout_ns: u64,
+    ) -> Result<u64, IoError> {
+        rt::io_read_stream(
+            &mut self.poller,
+            &mut self.child,
+            &mut self.win,
+            &mut self.out_bytes,
+            &mut self.err_bytes,
+            &mut self.scratch,
+            &self.program,
+            PipeStream::Stderr,
+            into,
+            Some(timeout_ns),
+        )
+    }
+}
+
+// std/sys/process/capture.blood
+#[cfg(test)]
+impl IoChild {
+    /// Like [[std.sys.IoChild.read_stdout_some]], waiting at most `timeout_ns` (also bounded by
+    /// `cmd.timeout_ns`). Zero polls once. Fails `IoKind.TimedOut` on timeout (leaving `into`
+    /// unchanged and all pipes open), fails `EINTR` early if the calling task scope is cancelled, and
+    /// returns `0` at EOF. When `stderr` is not open, delegates directly to [[std.sys.read_fd_within]].
+    pub fn read_stdout_within(
+        &mut self,
+        into: &mut Bytes,
+        timeout_ns: u64,
+    ) -> Result<u64, IoError> {
+        rt::io_read_stream(
+            &mut self.poller,
+            &mut self.child,
+            &mut self.win,
+            &mut self.out_bytes,
+            &mut self.err_bytes,
+            &mut self.scratch,
+            &self.program,
+            PipeStream::Stdout,
+            into,
+            Some(timeout_ns),
+        )
+    }
+}
+
+// std/sys/process/capture.blood
+#[cfg(test)]
+impl IoChild {
+    /// Streams all of `bytes` into `c`'s `stdin` pipe, interleaving non-blocking drains of any
+    /// captured `stdout`/`stderr` pipes whenever `stdin` fills so bidirectional children never
+    /// deadlock. Retries `EINTR`, fails `IoKind.BrokenPipe` when `stdin` is unpiped, closed, or the
+    /// child closed its read end (without raising `SIGPIPE` on POSIX), fails `IoKind.TimedOut` when
+    /// `cmd.timeout_ns` expires, and fails `EINTR` early if the calling task scope is cancelled.
+    pub fn write_all(&mut self, bytes: &[u8]) -> Result<(), IoError> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let in_fd: i32 = rt::raw_of(self.stdin.write);
+        if in_fd < 0 {
+            return Err(rt::sys::io(IoKind::BrokenPipe, &self.program));
+        }
+        rt::pipe_write_all_nonblock_posix(
+            in_fd,
+            &mut self.child,
+            &mut self.poller,
+            &mut self.events,
+            &mut self.scratch,
+            &self.program,
+            &mut self.out_bytes,
+            &mut self.err_bytes,
+            bytes,
+            true,
+        )
+    }
+}
+
+// std/sys/process/capture.blood
+#[cfg(test)]
+impl IoChild {
+    /// Performs a single non-blocking write attempt to `c`'s `stdin` pipe on POSIX, returning the
+    /// number of bytes accepted (`0` when `bytes` is empty). Retries `EINTR`, fails
+    /// `IoKind.WouldBlock` when the pipe buffer is full, and fails `IoKind.BrokenPipe` when `stdin` is
+    /// unpiped, closed, or its reader exited. On Windows, writes up to one overlapped pipe chunk.
+    pub fn write_some(&mut self, bytes: &[u8]) -> Result<u64, IoError> {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let in_fd: i32 = rt::raw_of(self.stdin.write);
+        if in_fd < 0 {
+            return Err(rt::sys::io(IoKind::BrokenPipe, &self.program));
+        }
+        let tail = &bytes[..rt::os::io_end(0, bytes.len() as u64) as usize];
+        Ok(loop {
+            let res: Result<u64, i32> = match 'try_2: {
+                let rc: i64 = match rt::raw::os::fd_at_sys::write(in_fd, tail) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                Ok(if rc <= 0 {
+                    Err(libc::EPIPE)
+                } else {
+                    Ok(rc as u64)
+                })
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => Err(code),
+            };
+            match res {
+                Ok(step) => break step,
+                Err(code) => {
+                    if code == libc::EINTR {
+                        continue;
+                    } else {
+                        return Err(rt::sys::io_of(code, &self.program));
+                    }
+                }
+            }
+        })
+    }
+}
+
+// std/sys/process/capture.blood
+#[cfg(test)]
+impl IoChild {
+    /// Closes `c`'s `stdin` pipe, drains remaining captured `stdout`/`stderr`, reaps `c`, restores the
+    /// scoped `SIGPIPE` guard, and returns [[std.sys.Output]].
+    pub fn close(self) -> Result<Output, IoError> {
+        let IoChild {
+            guard,
+            mut child,
+            mut stdin,
+            mut poller,
+            events: _,
+            scratch: _,
+            program,
+            mut out_bytes,
+            mut err_bytes,
+            win,
+            sigpipe,
+        } = self;
+        rt::PipeChildGuard::close(guard);
+        let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
+        let sigpipe = &mut *sigpipe_scope;
+        {
+            let started: u64 = child.budget.started;
+            let status: Exit = rt::pipe_close_posix_status(
+                &mut child,
+                &mut stdin,
+                &mut poller,
+                &program,
+                &mut out_bytes,
+                &mut err_bytes,
+            )?;
+            let now: u64 = rt::rt::monotonic_ns();
+            let elapsed_ms: u64 = if now > started {
+                (now - started) / 1_000_000
+            } else {
+                0
+            };
+            Ok(Output {
+                status,
+                stdout: rt::sys::decode_utf8_lossy(&out_bytes),
+                stderr: rt::sys::decode_utf8_lossy(&err_bytes),
+                elapsed_ms,
+                timed_out: false,
+            })
+        }
+    }
+}
+
+// std/sys/process/capture.blood
+#[cfg(test)]
+impl IoChild {
+    /// Polls whether `c` has exited without blocking and without closing `stdin`, `stdout`, or
+    /// `stderr`. Returns `Some(exit)` once the child has exited (caching the exit status so repeated
+    /// calls and the eventual consuming close return the same status), or `None` while still running.
+    pub fn try_wait(&mut self) -> Result<Option<Exit>, IoError> {
+        rt::io_try_wait_posix(&mut self.child)
+    }
+}
+
+// std/sys/process/capture.blood
+#[cfg(test)]
+impl IoChild {
+    /// Kill-on-cancel helper: if the calling task scope is cancelled, aborts and reaps `c` and returns
+    /// `None`; otherwise returns `Some(c)` untouched.
+    pub fn abort_if_cancelled(self) -> Option<IoChild> {
+        if rt::io_scope_cancelled() {
+            rt::IoChild::abort(self);
+            None
+        } else {
+            Some(self)
+        }
+    }
+}

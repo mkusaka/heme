@@ -1,0 +1,13 @@
+const std.u64.to_u16
+const std.u64.to_u32
+std.bytes.Bytes.into_str_lossy
+std.bytes.Bytes.push_hex
+std.bytes.Bytes.push_scalar
+std.bytes.find_byte
+std.enc.HEX_VALUES
+std.text.char_count
+std.text.from_utf8_lossy
+std.text.is_ascii_alnum
+std.text.windows_1252_char
+type Case
+type Option

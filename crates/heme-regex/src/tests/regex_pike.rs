@@ -397,7 +397,7 @@ let p: Pike = pike_unicode("(?<y>\\d{4})-(\\d{2})(?:-(?<d>\\d{2}))?")?;
 let mut w: PikeWork = p.work();
 let hay: Str = Str::lit("2026-12-07");
 let cap: Captures = match captures(&p, &mut w, &hay) {
-Some(value) => value.clone(),
+Some(value) => value,
 None => {
 assert!(false);
 return Ok(());

@@ -1,0 +1,35 @@
+namespace runcases
+
+/// Lengths around the widths of the vector loops, and every place of the hit.
+fn se_data(n: u64, at: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push(if i == at { 'X' } else if i == at + 1 { 'Y' } else { 'a' }) }
+    v
+}
+
+pub fn case_std_search(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 1, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 129] {
+        if r.on() {
+            let t: u64 = 7
+            for at in 0..n + 1 {
+                let d = se_data(n, at)
+                for from in [0u64, 1, n / 2, n] {
+                    if from > n { continue }
+                    t = (t * 31 + std.bytes.find_byte(d, from, n, 'X')) % 1000000007
+                    t = (t * 31 + std.bytes.find_byte2(d, from, n, 'Y', 'X')) % 1000000007
+                    t = (t * 31 + std.bytes.find_byte3(d, from, n, 'q', 'Y', 'X')) % 1000000007
+                    t = (t * 31 + std.bytes.find(d, from, n, "XY")) % 1000000007
+                    t = (t * 31 + std.bytes.find(d, from, n, "aX")) % 1000000007
+                }
+                t = (t * 31 + std.bytes.count_byte(d, 'X') + std.bytes.count_byte(d, 'a')) % 1000000007
+                t = (t * 31 + std.bytes.common_prefix_len(d, se_data(n, n))) % 1000000007
+            }
+            r.u(t)
+        }
+    }
+    let d = se_data(20, 5)
+    if r.on() { r.u(std.bytes.find_byte(d, 21, 20, 'X')) }
+    if r.on() { r.u(std.bytes.find_byte(d, 3, 21, 'X')) }
+    if r.on() { r.u(std.bytes.find_byte(d, 6, 3, 'X')) }
+    if r.on() { r.u(std.bytes.find(d, 0, 20, d)) }
+}

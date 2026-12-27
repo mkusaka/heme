@@ -22,7 +22,7 @@ fn readmap_advise_handles_all_advice_hints_on_mapped_empty_and_in_memory_maps() 
                     Ok(v) => v,
                     Err(e) => break 'defer_2 Err(e.into()),
                 };
-                assert!(from_b.view_of() == b"in-memory-view");
+                assert!(rt::bytes::eq(from_b.view_of(), b"in-memory-view"));
                 let from_v: ReadMap = rt::ReadMap::from_vec(&vec![1, 2, 3, 4]);
                 let end_3__ = 'defer_3: {
                     match rt::mmap_table_tests::advise_all(&from_v) {
@@ -53,7 +53,7 @@ fn readmap_advise_handles_all_advice_hints_on_mapped_empty_and_in_memory_maps() 
                                     Ok(v) => v,
                                     Err(e) => break 'defer_5 Err(e.into()),
                                 };
-                                assert!(small.view_of() == b"hello-madvise");
+                                assert!(rt::bytes::eq(small.view_of(), b"hello-madvise"));
                                 let big_path: Str = rt::path::join(&dir, "big.bin");
                                 let mut payload: Bytes = Bytes::with_capacity(20480);
                                 for i in 0u64..20480 {
@@ -76,7 +76,10 @@ fn readmap_advise_handles_all_advice_hints_on_mapped_empty_and_in_memory_maps() 
                                         Ok(v) => v,
                                         Err(e) => break 'defer_7 Err(e.into()),
                                     };
-                                    assert!(big.len() == 20480 && big.view_of() == &payload);
+                                    assert!(
+                                        big.len() == 20480
+                                            && rt::bytes::eq(big.view_of(), &payload)
+                                    );
                                     Ok(())
                                 };
                                 let _ = rt::ReadMap::close(big);

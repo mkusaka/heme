@@ -1,0 +1,91 @@
+namespace runcases
+
+@derive(Copy, Eq, Show)
+enum Bad { Small, Big { by: u64 }, Text(u8) }
+@derive(Copy, Show)
+struct Late { at: u64 }
+
+fn check(n: u64) -> u64 fails { Bad } {
+    if n < 2 { fail .Small }
+    if n > 5 { fail .Big { by: n - 5 } }
+    if n == 4 { fail Bad.Text(9) }
+    n * 10
+}
+fn twice(n: u64) -> u64 fails { Bad } { check(n)? + check(n + 1)? }
+fn sum_or(n: u64) -> u64 { (check(n) ?? 1) + (check(n + 3) ?? 2) }
+fn handled(n: u64) -> str {
+    try {
+        let x = twice(n)?
+        "ok $x"
+    } catch {
+        Bad.Small => "small",
+        Bad.Big { by } if by > 2 => "far $by",
+        Bad.Big { by } => "big $by",
+        Bad.Text(c) => "text $c",
+    }
+}
+fn translate(n: u64) -> u64 fails { Late } {
+    try { check(n)? } catch { b => fail Late { at: n + 100 } }
+}
+fn as_result(n: u64) -> str {
+    let x = try check(n)
+    match x {
+        .Ok(v) => "ok $v",
+        .Err(e) => "err $e",
+    }
+}
+fn in_loop() -> str {
+    let s = ""
+    for n in 0..8 {
+        let v = try { check(n)? } catch {
+            Bad.Small => continue,
+            Bad.Big { by: 2 } => break,
+            Bad.Big { .. } => 1,
+            Bad.Text(_) => 2,
+        }
+        s.push("$v,")
+    }
+    s
+}
+fn returns_inside(n: u64) -> u64 {
+    let x = try {
+        if n == 0 { return 500 }
+        check(n)?
+    } catch { _ => return 600 }
+    x + 1
+}
+fn opt_q(v: [Option<u64>]) -> Option<u64> {
+    let t: u64 = 0
+    for x in v { t += x? }
+    .Some(t)
+}
+fn let_else(o: Option<u64>) -> u64 {
+    let .Some(x) = o else { return 99 }
+    x + 1
+}
+fn half_done(mut log: str, n: u64) -> u64 fails { Bad } {
+    log.push("a")
+    let x = check(n)?
+    log.push("b")
+    x
+}
+
+pub fn case_fails(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..9 {
+        if r.on() { r.u(sum_or(n)) }
+        if r.on() { r.put(handled(n)) }
+        if r.on() { r.u(try { translate(n)? } catch { e => e.at }) }
+        if r.on() { r.put(as_result(n)) }
+        if r.on() { r.u(returns_inside(n)) }
+        if r.on() {
+            let log = ""
+            let x = half_done(mut log, n) ?? 3
+            r.put("$log $x")
+        }
+    }
+    if r.on() { r.put(in_loop()) }
+    if r.on() { r.u(opt_q([.Some(1), .Some(2)]) ?? 50) }
+    if r.on() { r.u(opt_q([.Some(1), .None]) ?? 50) }
+    if r.on() { r.u(let_else(.Some(1))) }
+    if r.on() { r.u(let_else(.None)) }
+}

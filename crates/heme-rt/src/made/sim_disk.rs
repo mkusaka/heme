@@ -17,3 +17,25 @@ pub fn crash(seed: u64) {
         None => DISK.required("std.sim.Disk").crash(seed),
     }
 }
+pub fn crash_from(t: &mut Tape) {
+    match DISK.active() {
+        Some(layer) => layer.crash_from(t),
+        None => DISK.required("std.sim.Disk").crash_from(t),
+    }
+}
+/// Replaces the fault policy. The operation counts carry on, except that a different
+/// `eintr_mask` restarts its own.
+pub fn faults(f: SimFsFaults) {
+    match DISK.active() {
+        Some(layer) => layer.faults(f),
+        None => DISK.required("std.sim.Disk").faults(f),
+    }
+}
+pub fn faults_from(t: &mut Tape, max_eio_op: u64, max_space: u64) {
+    match DISK.active() {
+        Some(layer) => layer.faults_from(t, max_eio_op, max_space),
+        None => DISK
+            .required("std.sim.Disk")
+            .faults_from(t, max_eio_op, max_space),
+    }
+}

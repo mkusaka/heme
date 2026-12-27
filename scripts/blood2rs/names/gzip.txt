@@ -1,0 +1,26 @@
+const std.u64.leading_zeros
+const std.u64.reverse_bits
+const std.u64.to_u16
+const std.u64.to_u32
+const std.u64.to_u8
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+std.Vec.reserve_u8
+std.bytes.find_byte
+std.hash.crc32
+std.hash.crc32_from
+std.os.BorrowedFd.read
+std.os.close_quiet
+std.os.open
+std.path.join
+std.perf.heap_bytes
+std.sys.Fs.write
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.from_utf8_lossy
+type BorrowedFd
+type Errno
+type Option
+type Result
+type Vec

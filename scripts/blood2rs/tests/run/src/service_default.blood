@@ -1,0 +1,39 @@
+namespace runcases
+
+/// What a service gives for a function that a layer leaves out calls the other functions of that layer, not of the one around it.
+service SdOut {
+    fn put(t: str) -> str
+    fn tag() -> str { "service" }
+    /// Given by the service: through `put`, once directly and once through a function of the program.
+    fn line(t: str) -> str { SdOut.put("${SdOut.tag()}:$t") }
+    fn through(t: str) -> str { sd_helper(t) }
+    fn twice(t: str) -> str { "${SdOut.line(t)}+${SdOut.line(t)}" }
+}
+fn sd_helper(t: str) -> str needs { SdOut } { SdOut.put("helped:$t") }
+layer SdBase: SdOut {
+    fn put(t: str) -> str { "base($t)" }
+    fn tag() -> str { "base" }
+}
+layer SdTop: SdOut { fn put(t: str) -> str { "top($t)" } }
+/// Hands `put` on to the layer around it, and takes the rest from the service.
+layer SdPass: SdOut needs { SdOut } { fn put(t: str) -> str { "pass>${SdOut.put(t)}" } }
+layer SdPassTag: SdOut needs { SdOut } { fn put(t: str) -> str { "tag>${SdOut.line(t)}" } }
+fn sd_all() -> str needs { SdOut } { "${SdOut.line("a")} ${SdOut.through("b")} ${SdOut.twice("c")}" }
+
+/// The value that `errdefer` guards is the result: it is handed out, not copied.
+struct SdErr { at: u64 }
+fn sd_fill(n: u64) -> Vec<u64> fails { SdErr } {
+    let out: Vec<u64> = []
+    errdefer out.clear()
+    for i in 0..4 { if i == n { fail SdErr { at: i } }; out.push(i) }
+    out
+}
+
+pub fn case_service_default(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(provide { SdBase } { sd_all() }) }
+    if r.on() { r.put(provide { SdBase } { provide { SdTop } { sd_all() } }) }
+    if r.on() { r.put(provide { SdBase } { provide { SdPass } { sd_all() } }) }
+    if r.on() { r.put(provide { SdBase } { provide { SdPassTag } { sd_all() } }) }
+    if r.on() { r.put(provide { SdBase } { provide { SdTop } { provide { SdPass } { sd_all() } } }) }
+    for n in 0..6 { if r.on() { r.put(try { "${sd_fill(n)?.len()}" } catch { SdErr { at } => "failed $at" }) } }
+}

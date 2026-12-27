@@ -1,0 +1,36 @@
+namespace runcases
+
+/// A value that is deeper than the stack, taken apart and freed.
+enum Chain { End, Link { rest: Vec<Chain> } }
+fn deep_chain(n: u64) -> Chain {
+    let c = Chain.End
+    for i in 0..n {
+        let one: Vec<Chain> = Vec.new()
+        one.push(std.mem.replace(mut c, Chain.End))
+        c = Chain.Link { rest: move one }
+    }
+    c
+}
+fn depth_of(move c: Chain) -> u64 {
+    let n: u64 = 0
+    let at = move c
+    loop {
+        let next: Chain = match move at {
+            .End => break n,
+            .Link { rest } => rest.pop() ?? Chain.End,
+        }
+        n += 1
+        at = move next
+    }
+}
+fn made_and_dropped(n: u64) -> u64 {
+    let c = deep_chain(n)
+    if c is .Link { .. } { n } else { 0 }
+}
+
+pub fn case_deep_drop(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(depth_of(deep_chain(1000))) }
+    if r.on() { r.u(depth_of(deep_chain(1000000))) }
+    if r.on() { r.u(made_and_dropped(1000)) }
+    if r.on() { r.u(made_and_dropped(1000000)) }
+}

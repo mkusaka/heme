@@ -1,0 +1,229 @@
+layer std.sys.Clock.Live
+layer std.sys.Env.Overlay
+layer std.sys.Env.Test
+layer std.sys.Process.Test
+layer std.sys.Signals.Live
+layer std.sys.Signals.Test
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+layer std.sys.SystemStdio
+layer std.sys.Tty.Live
+raw std.os.Libc.fcntl
+raw std.os.Libc.open_cstr
+raw std.os.Libc.poll
+raw std.os.Libc.read
+raw std.os.Libc.write
+raw std.sys.ProcSys._exit
+raw std.sys.ProcSys.darwin_sigaction
+raw std.sys.ProcSys.kill
+raw std.sys.ProcSys.linux_sigaction
+raw std.sys.ProcSys.pipe
+raw std.sys.ProcSys.pipe2
+raw std.sys.ProcSys.sigmask
+raw std.sys.ProcSys.signal
+raw std.sys.SleepSys.usleep
+raw std.test.TrapChild.alarm
+raw std.test.TrapChild.dup2
+raw std.test.TrapChild.fork
+raw std.test.TrapChild.pipe
+std.ReadMap.close
+std.ReadMap.view_of
+std.bytes.Bytes.push_u64
+std.bytes.count_byte
+std.bytes.decode_utf8_at
+std.bytes.eq
+std.bytes.eq_ignore_ascii_case
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.find_byte3
+std.bytes.find_byte_opt
+std.bytes.parse_u64
+std.bytes.rfind_byte
+std.ffi.CFn.raw
+std.ffi.CNfds.from_u64
+std.ffi.CStr.from_bytes
+std.ffi.CStr.from_str
+std.hash.FNV32_BASIS
+std.hash.FNV32_PRIME
+std.hash.fnv1a32
+std.os.F_GETFL
+std.os.F_SETFD
+std.os.O_CLOEXEC
+std.os.O_NONBLOCK
+std.os.O_RDONLY
+std.os.POLLERR
+std.os.POLLHUP
+std.os.POLLIN
+std.os.SIGCHLD
+std.os.SIGINT
+std.os.SIG_DFL
+std.os.SIG_IGN
+std.os.SIG_UNBLOCK
+std.os.args_bytes
+std.os.fcntl_nonblocking
+std.os.from_raw
+std.os.interrupted
+std.os.into_raw
+std.os.poll_batch
+std.path.OsPath.display_safe
+std.path.OsPath.eq_bytes
+std.path.OsPath.from_bytes
+std.path.OsPath.from_str
+std.path.OsPath.to_str
+std.path.OsPath.view_of
+std.path.join
+std.path.parent
+std.sys.Clock.sleep
+std.sys.ColorMode.is_enabled
+std.sys.Env.Test.set
+std.sys.Env.Test.unset
+std.sys.Env.var
+std.sys.Env.var_bytes
+std.sys.EnvMap.empty_in
+std.sys.EnvMap.entries_bytes
+std.sys.EnvMap.from_in
+std.sys.EnvMap.get
+std.sys.EnvMap.get_bytes
+std.sys.EnvPatch.new
+std.sys.EnvPatch.set
+std.sys.Fs.close_quiet
+std.sys.Fs.exists
+std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_os
+std.sys.Fs.open
+std.sys.Fs.open_os
+std.sys.Fs.read_some
+std.sys.Fs.read_text
+std.sys.Fs.resolve
+std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.write
+std.sys.Fs.write_atomic
+std.sys.Fs.write_atomic_os
+std.sys.PipeChild.abort
+std.sys.PipeChild.close_exit
+std.sys.PipeChild.pid
+std.sys.PipeChild.write_all
+std.sys.Process.ignore_sigpipe
+std.sys.Process.run
+std.sys.RawCommand.new
+std.sys.SIGKILL
+std.sys.SIGPIPE
+std.sys.SIG_BLOCK
+std.sys.Signals.Test.is_watching
+std.sys.Signals.Test.open_count
+std.sys.Signals.close
+std.sys.Signals.open
+std.sys.Signals.poll_fd
+std.sys.Signals.try_recv
+std.sys.Signals.wait
+std.sys.SigpipeGuard.restore
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.set_tty
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.is_tty
+std.sys.Stdio.read_in
+std.sys.Stdio.write_out
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.Tty.winsize
+std.sys.WatchedSpawn.hold
+std.sys.WatchedSpawn.release
+std.sys.arg
+std.sys.close_on_exec
+std.sys.close_quiet
+std.sys.close_raw
+std.sys.command
+std.sys.ignore_sigpipe_scoped
+std.sys.in_dir
+std.sys.inherited_env
+std.sys.io
+std.sys.io_of
+std.sys.peek_child_exit
+std.sys.run_bytes
+std.sys.spawn_stdin
+std.sys.spawn_stdin_raw
+std.sys.which
+std.sys.write_text
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.test.wait_status
+std.text.Char
+std.text.char_width
+std.text.decimal_len
+std.text.find_byte_in
+std.text.parse_u64
+std.text.push_byte
+std.text.repeat
+std.text.replace
+std.text.split
+std.text.split_whitespace
+std.text.trim_view
+type ArgOptions
+type ArgRole
+type Attempt
+type Attrs
+type BorrowedFd
+type BytesOutput
+type CNfds
+type CStr
+type CmdId
+type ColorMode
+type Command
+type DarwinSigaction
+type Decoded
+type EnvCase
+type EnvEntryBytes
+type EnvMap
+type EnvPatch
+type Errno
+type Exit
+type Fd
+type FileKind
+type Header
+type HelpLevel
+type IoError
+type IoKind
+type Kind
+type LinuxSigaction
+type Malformed
+type Matches
+type Nonzero
+type NotFound
+type OpenHow
+type Option
+type OsPath
+type Output
+type Overflow
+type PipeChild
+type PipePair
+type PollBatch
+type RawCommand
+type RawOperand
+type ReadMap
+type Result
+type SigSet
+type Signal
+type SignalWatcher
+type SigpipeGuard
+type SpawnOptions
+type Spec
+type Stat
+type StdinMode
+type Stream
+type TempDir
+type Usage
+type ValueError
+type Vec
+type WatchedSpawn
+type WhichMode
+type Winsize

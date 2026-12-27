@@ -119,7 +119,7 @@ if ((src_fmask >> (i & 63)) & 1) != 0 {
 /// Whether two masked literals have identical bytes and identical per-byte ASCII-fold masks.
 #[inline]
 pub(crate) fn literal_eq_masked(a: &[u8], af: u64, b: &[u8], bf: u64) -> bool {
-a.len() == b.len() && af == bf && a == b
+a.len() == b.len() && af == bf && rt::bytes::eq(a, b)
 }
 
 /// A Pike lead may answer the entire match, so even a zero-width assertion prevents

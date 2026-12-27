@@ -133,14 +133,14 @@ None => false,
 /// The pieces `c` splits `s` into, joined by `|`.
 pub fn pieces(c: &Compiled, s: &str) -> Str {
 let data: Bytes = bytes_of(s);
-let b = &data;
+let b = &data[..];
 let sc: Scanner = scanner(c);
 let mut out: Str = Str::new();
 {
 let mut at: u64 = 0;
 loop {
 if at >= b.len() as u64 {
-break out.clone();
+break out;
 }
 let hi: u64 = end(&sc, b, at);
 if at > 0 {
@@ -203,7 +203,7 @@ pub fn open_prefix(p: &str, s: &str, n: u64) -> Str {
 match pat(p) {
 Some(c) => {
 let data: Bytes = bytes_of(s);
-let all = &data;
+let all = &data[..];
 let b = &all[..n as usize];
 match end_open(&scanner(&c), b, 0) {
 Cut::At(hi) => rt::text(&[&"at:", &hi]),
@@ -843,7 +843,7 @@ match pat("\\s+|[\\s\\S]") {
 Some(c) => {
 let sc: Scanner = scanner(&c);
 let data: Bytes = bytes_of("abc");
-let b = &data;
+let b = &data[..];
 assert_eq!(end(&sc, b, 3), 3);
 assert_eq!(end(&sc, b, 4), 3);
 assert_eq!(end(&sc, b, 100), 3);
@@ -2012,7 +2012,7 @@ let mut out: Vec<Span> = Vec::new();
 let (mut at, mut last_end): (u64, Option<u64>) = (0, None);
 loop {
 if at > s.len() as u64 {
-break rt::clone_vec(&out);
+break out;
 }
 match search_slow(m, s, at) {
 Some(sp) => {
@@ -2041,7 +2041,7 @@ continue;
 };
 }
 },
-None => break rt::clone_vec(&out),
+None => break out,
 }
 }
 }
@@ -2053,7 +2053,7 @@ let mut out: Vec<Span> = Vec::new();
 let (mut at, mut last_end): (u64, Option<u64>) = (0, None);
 loop {
 if at > d.len() as u64 {
-break rt::clone_vec(&out);
+break out;
 }
 match bytes_search_slow(m, d, at) {
 Some(sp) => {
@@ -2070,7 +2070,7 @@ continue;
 };
 }
 },
-None => break rt::clone_vec(&out),
+None => break out,
 }
 }
 }
@@ -3261,7 +3261,7 @@ rt::push_byte(&mut raw, 0x80);
 rt::push_bytes(&mut raw, "alpha_beta_gamma_123 foo ".as_bytes());
 rt::push_byte(&mut raw, 0xc0);
 rt::push_bytes(&mut raw, "a@b.co".as_bytes());
-let d = &raw;
+let d = &raw[..];
 for pi in 0u64..14 {
 let m: Matcher = Matcher::compile(&pats[pi as usize], CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let slow: Option<Span> = bytes_search_slow(&m, d, 0);
@@ -3665,7 +3665,7 @@ rt::push_byte(&mut b, b'7');
 }
 }
 {
-let d = &b;
+let d = &b[..];
 for pi in 0u64..pats.len() as u64 {
 let mut w: PikeWork = ps[pi as usize].work();
 let ma: Vec<Span> = find_all_bytes(&ms[pi as usize], d);
@@ -3936,7 +3936,7 @@ let err: Refused = match 'try_122: {
 let _ = match parse_unicode("[z-a]") { Ok(v) => v, Err(e) => break 'try_122 Err(e) };
 Ok(Refused { from: 0, to: 0, why: Str::new() })
 } { Ok(v) => v, Err(e) => e, };
-let shown: Str = Str::from(format!("{}", err));
+let shown: Str = rt::shown_text(&err);
 let interp: Str = rt::text(&[&err]);
 assert_eq!(&*shown, &*interp);
 assert!(shown.contains("Refused") && shown.contains("in order"));

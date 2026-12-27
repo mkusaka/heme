@@ -1,467 +1,733 @@
-//! 64-bit order-preserving words for every ordering mode.
-use super::Primary;
-use super::version::version_word;
-use crate::cli::{Flags, Mode};
-use crate::compare::{Decimal, fold_word, month, wyhash};
-use crate::general::general;
-use crate::key::{filter, normalize, parse8, with_normalized};
-use crate::simd::dictionary32;
+//! `apps/bsort/radix/keys.blood`.
+use crate::*;
 
-/// First eight bytes of `data[lo..hi]`, big-endian and zero-padded, so that
-/// words order like the bytes. A NUL and the padding look the same.
+/// Returns whether equal packed words `key` prove two records have equal keys under `plan`.
+#[inline]
+pub(crate) fn rdx_key_exact(key: u64, plan: Primary) -> bool {
+let raw: u64 = rdx_reverse(key, plan.spec.flags.reverse);
+match plan.spec.flags.mode {
+SortMode::Byte => plan.no_nul && (plan.all_le8 || (raw & 0xFF) == 0),
+SortMode::Numeric => (raw & 1) == 0,
+SortMode::HumanNumeric => (raw & 1) == 0,
+SortMode::Month => true,
+_ => false,
+}
+}
+
+#[inline]
+pub(crate) fn rdx_span(line: &[u8], plan: Primary) -> &[u8] {
+if plan.whole {
+return if plan.spec.flags.ignore_blanks_start {
+key_skip_leading_blanks(line)
+} else {
+line
+};
+}
+let span = if let Some(sep) = plan.sep && plan.sep_field {
+key_extract_sep_field(line, 0, line.len() as u64, plan.spec.start_field, sep)
+} else {
+key_extract(line, 0, line.len() as u64, plan.spec, plan.sep)
+};
+&line[span.lo as usize..span.hi as usize]
+}
+
+/// The unsigned big-endian prefix orders just like memcmp. Short prefixes are
+/// zero-padded. A genuine NUL and a padding zero can tie; never skip those bytes
+/// when resolving a collision (e.g. "a" vs "a\0").
+/// Cold byte-by-byte fallback for `rdx_bytes_in` when fewer than 8 bytes remain in `data`.
+#[cold]
+pub(crate) fn rdx_bytes_tail(data: &[u8], lo: u64, len: u64) -> u64 {
+let dn: u64 = data.len() as u64;
+if lo >= dn || len == 0 {
+return 0;
+}
+let avail: u64 = dn.wrapping_sub(lo);
+let n: u64 = if len < avail {
+len
+} else {
+avail
+};
+if n >= 8 {
+return load_u64_be(data, lo);
+}
+let mut key: u64 = 0;
+let mut i: u64 = 0;
+while i < n {
+key |= (data[lo.wrapping_add(i) as usize] as u64).wrapping_shl(56u64.wrapping_sub(8u64.wrapping_mul(i)) as u32);
+i = i.wrapping_add(1);
+}
+key
+}
+
+/// Zero-padded big-endian 8-byte prefix of `data[lo..lo + len]` using a single masked
+/// 64-bit load whenever at least 8 bytes remain in `data` (avoids byte loops on short fields).
 #[inline(always)]
-pub fn bytes_word(data: &[u8], lo: usize, hi: usize) -> u64 {
-    let Some(w) = data.get(lo..).and_then(|s| s.first_chunk::<8>()) else {
-        return bytes_tail(data, lo, hi);
-    };
-    let w = u64::from_be_bytes(*w);
-    match hi - lo {
-        0 => 0,
-        n @ 1..8 => w & (u64::MAX << (64 - 8 * n)),
-        _ => w,
-    }
+pub(crate) fn rdx_bytes_in(data: &[u8], lo: u64, len: u64) -> u64 {
+let dn: u64 = data.len() as u64;
+if len == 0 || lo >= dn {
+return 0;
+}
+let avail: u64 = dn.wrapping_sub(lo);
+if avail >= 8 {
+let w: u64 = load_u64_be(data, lo);
+if len >= 8 {
+return w;
+}
+return w & u64::MAX.wrapping_shl(8u64.wrapping_sub(len).wrapping_mul(8) as u32);
+}
+rdx_bytes_tail(data, lo, len)
+}
+
+/// SWAR ASCII lowercase-to-uppercase fold across all 8 bytes of `w` (zero inter-lane carry;
+/// bytes >= 0x80 and non-lowercase bytes remain unchanged).
+#[inline(always)]
+pub(crate) fn rdx_fold_u64(w: u64) -> u64 {
+let low7: u64 = w & 0x7F7F_7F7F_7F7F_7F7F;
+let ge_a: u64 = low7.wrapping_add(0x1F1F_1F1F_1F1F_1F1F);
+let gt_z: u64 = low7.wrapping_add(0x0505_0505_0505_0505);
+let lower_msb: u64 = ge_a & (gt_z ^ 0x8080_8080_8080_8080) & (w ^ u64::MAX) & 0x8080_8080_8080_8080;
+w ^ (lower_msb >> 2u64)
+}
+
+/// Branchless 8-byte key pack at `skip == 0` using a 256-byte filter/fold lookup table
+/// where `0` means dropped and `1..255` is the emitted byte.
+#[inline]
+pub(crate) fn rdx_text_lut_0(s: &[u8], lut: &[u8]) -> u64 {
+if lut.len() < 256 {
+return 0;
+}
+let n: u64 = s.len() as u64;
+let mut key: u64 = 0;
+let mut pos: u64 = 0;
+let mut i: u64 = 0;
+if n >= 8 {
+for j in 0u64..8 {
+let b: u64 = lut[s[j as usize] as u64 as usize] as u64;
+let keep: u64 = if b != 0 {
+1
+} else {
+0
+};
+key = key.wrapping_shl((keep << 3u64) as u32) | b;
+pos = pos.wrapping_add(keep);
+}
+if pos == 8 {
+return key;
+}
+i = 8;
+}
+while i < n {
+let b: u64 = lut[s[i as usize] as u64 as usize] as u64;
+let keep: u64 = if b != 0 {
+1
+} else {
+0
+};
+key = key.wrapping_shl((keep << 3u64) as u32) | b;
+pos = pos.wrapping_add(keep);
+if pos == 8 {
+return key;
+}
+i = i.wrapping_add(1);
+}
+if pos > 0 {
+key.wrapping_shl(8u64.wrapping_sub(pos).wrapping_mul(8) as u32)
+} else {
+0
+}
+}
+
+/// 8-byte key pack at arbitrary `skip` using a 256-byte filter/fold lookup table.
+pub(crate) fn rdx_text_lut(s: &[u8], skip: u64, lut: &[u8]) -> u64 {
+if lut.len() < 256 {
+return 0;
+}
+if skip == 0 {
+return rdx_text_lut_0(s, lut);
+}
+if skip > u64::MAX.wrapping_sub(8) {
+return 0;
+}
+let stop: u64 = skip.wrapping_add(8);
+let n: u64 = s.len() as u64;
+let mut key: u64 = 0;
+let mut pos: u64 = 0;
+let mut i: u64 = 0;
+while i < n {
+let b: u64 = lut[s[i as usize] as u64 as usize] as u64;
+if b != 0 {
+if pos >= skip {
+key = (key << 8u64) | b;
+}
+pos = pos.wrapping_add(1);
+if pos == stop {
+return key;
+}
+}
+i = i.wrapping_add(1);
+}
+if pos > skip {
+key.wrapping_shl(stop.wrapping_sub(pos).wrapping_mul(8) as u32)
+} else {
+0
+}
+}
+
+#[inline]
+pub(crate) fn rdx_bytes(s: &[u8]) -> u64 {
+rdx_bytes_in(s, 0, s.len() as u64)
+}
+
+pub(crate) fn rdx_text(s: &[u8], flags: KeyFlags, skip: u64) -> u64 {
+let n: u64 = s.len() as u64;
+if !flags.dictionary && !flags.ignore_nonprinting {
+if skip >= n {
+return 0;
+}
+let w: u64 = rdx_bytes_in(s, skip, n.wrapping_sub(skip));
+return if flags.ignore_case {
+rdx_fold_u64(w)
+} else {
+w
+};
+}
+if flags.dictionary {
+if flags.ignore_case {
+return rdx_text_lut(s, skip, &KEY_LUT_DICT_FOLD);
+}
+return rdx_text_lut(s, skip, &KEY_LUT_DICT);
+}
+if skip == 0 && n >= 8 {
+let w: u64 = load_u64_be(s, 0);
+if key_is_all_print_u64(w) {
+return if flags.ignore_case {
+rdx_fold_u64(w)
+} else {
+w
+};
+}
+}
+if flags.ignore_case {
+rdx_text_lut(s, skip, std::hint::black_box(&KEY_LUT_PRINT_FOLD))
+} else {
+rdx_text_lut(s, skip, std::hint::black_box(&KEY_LUT_PRINT))
+}
+}
+
+/// Most -n keys fit a single multiply-add scan. Reserve four fractional places
+/// through 14 integer digits, and place an inexact marker in bit 0 (0 = exact
+/// value `(raw - RDX_SIGN) / 20_000`, 1 = truncated/nonzero tail). Because
+/// `RDX_SIGN` is even, `RDX_SIGN +/- ((v << 1) | inexact)` preserves strict
+/// monotonicity for both signs (e.g. `-1.00001 < -1.0000` and `1.0000 < 1.00001`)
+/// while letting ties with bit 0 == 0 skip `cmp_numeric` completely.
+/// Branchless SWAR parser for `1..=8` ASCII digits packed in the low `n` bytes of `w_le`.
+/// Returns `std.u64.MAX` if `n == 0`, `n > 8`, or any of the `n` bytes is outside `'0'..='9'`.
+#[inline(always)]
+pub(crate) fn rdx_parse_u64_1to8(w_le: u64, n: u64) -> u64 {
+if n == 0 || n > 8 {
+return u64::MAX;
+}
+let padded: u64 = if n == 8 {
+w_le
+} else {
+let sh: u64 = 8u64.wrapping_sub(n).wrapping_mul(8);
+w_le.wrapping_shl(sh as u32) | 0x3030_3030_3030_3030u64.wrapping_shr(n.wrapping_mul(8) as u32)
+};
+let lo: u64 = padded & 0x0F0F_0F0F_0F0F_0F0F;
+if (padded & 0xF0F0_F0F0_F0F0_F0F0) != 0x3030_3030_3030_3030 || (lo.wrapping_add(0x0606_0606_0606_0606) & 0x1010_1010_1010_1010) != 0 {
+return u64::MAX;
+}
+let a: u64 = lo.wrapping_mul(2561) >> 8u64;
+let b: u64 = (a & 0x00FF_00FF_00FF_00FF).wrapping_mul(6553601) >> 16u64;
+(b & 0x0000_FFFF_0000_FFFF).wrapping_mul(42949672960001) >> 32u64
+}
+
+/// Always-inline SWAR numeric key packer over `data[lo..hi]` using full `data` slack so
+/// `1..=14`-digit signed/unsigned integers and `1..=7`-int + `1..=8`-frac decimals bypass
+/// scalar digit loops and `@cold rdx_number`.
+#[inline(always)]
+pub(crate) fn rdx_number_fast_at(data: &[u8], lo: u64, hi: u64) -> u64 {
+let dn: u64 = data.len() as u64;
+if lo > hi || hi > dn {
+return RDX_SIGN;
+}
+let n: u64 = hi.wrapping_sub(lo);
+if n == 0 {
+return RDX_SIGN;
+}
+if n <= 16 && dn >= 16 && lo <= dn.wrapping_sub(16) {
+let neg: bool = data[lo as usize] == b'-';
+let i: u64 = if neg {
+lo.wrapping_add(1)
+} else {
+lo
+};
+if i >= hi {
+return RDX_SIGN;
+}
+let rem: u64 = hi.wrapping_sub(i);
+let w0: u64 = load_u64_le(data, i);
+if rem <= 8 {
+let v: u64 = rdx_parse_u64_1to8(w0, rem);
+if v != u64::MAX {
+let mag: u64 = v.wrapping_mul(10_000) << 1u64;
+return if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+};
+}
+} else if rem <= 14 {
+let v0: u64 = rdx_parse_u64_1to8(w0, 8);
+if v0 != u64::MAX {
+let mut v: u64 = v0;
+let mut j: u64 = i.wrapping_add(8);
+let mut ok: bool = true;
+while j < hi {
+let d: u8 = data[j as usize].wrapping_sub(b'0');
+if d > 9 {
+ok = false;
+break;
+}
+v = v.wrapping_mul(10).wrapping_add(d as u64);
+j = j.wrapping_add(1);
+}
+if ok {
+let mag: u64 = v.wrapping_mul(10_000) << 1u64;
+return if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+};
+}
+}
+}
+return rdx_number_dec_at(data, lo, hi, neg, w0);
+}
+rdx_number(&data[lo as usize..hi as usize])
+}
+
+/// Out-of-line SWAR decimal helper for `1..=7` integer digits + `'.'` + `1..=8` fractional digits
+/// (keeps `rdx_number_fast_at` compact so pure-integer callers avoid register spills).
+/// Callers pass `w0 = std.bytes.load_u64_le(data, i)` (where `i = if neg { lo + 1 } else { lo }`);
+/// remains bounds-safe for arbitrary `w0`.
+pub(crate) fn rdx_number_dec_at(data: &[u8], lo: u64, hi: u64, neg: bool, w0: u64) -> u64 {
+let dn: u64 = data.len() as u64;
+if lo > hi || hi > dn || dn < 8 {
+return RDX_SIGN;
+}
+let i: u64 = if neg {
+lo.wrapping_add(1)
+} else {
+lo
+};
+if i >= hi || i > dn.wrapping_sub(8) {
+return rdx_number(&data[lo as usize..hi as usize]);
+}
+let rem: u64 = hi.wrapping_sub(i);
+let xd: u64 = w0 ^ 0x2E2E_2E2E_2E2E_2E2E;
+let dm: u64 = xd.wrapping_sub(0x0101_0101_0101_0101) & (xd ^ u64::MAX) & 0x8080_8080_8080_8080;
+if dm != 0 {
+let dp: u64 = dm.trailing_zeros() as u64 >> 3u64;
+if dp > 0 && dp < rem {
+let iv: u64 = rdx_parse_u64_1to8(w0, dp);
+let f_lo: u64 = i.wrapping_add(dp).wrapping_add(1);
+let fn_rem: u64 = hi.wrapping_sub(f_lo);
+if iv != u64::MAX && fn_rem >= 1 && fn_rem <= 8 && f_lo <= dn.wrapping_sub(8) {
+let wf: u64 = load_u64_le(data, f_lo);
+if fn_rem <= 4 {
+let fv: u64 = rdx_parse_u64_1to8(wf, fn_rem);
+if fv != u64::MAX {
+let mag: u64 = iv.wrapping_mul(10_000).wrapping_add(fv.wrapping_mul(RDX_POW10_4[fn_rem as usize])) << 1u64;
+return if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+};
+}
+} else {
+let f4: u64 = rdx_parse_u64_1to8(wf, 4);
+if f4 != u64::MAX {
+let t_rem: u64 = fn_rem.wrapping_sub(4);
+let tw: u64 = wf >> 32u64;
+let tsh: u64 = 4u64.wrapping_sub(t_rem).wrapping_mul(8);
+let tpad: u64 = (tw.wrapping_shl(tsh as u32) & 0xFFFF_FFFF) | 0x3030_3030u64.wrapping_shr(t_rem.wrapping_mul(8) as u32);
+let tlo: u64 = tpad & 0x0F0F_0F0F;
+if (tpad & 0xF0F0_F0F0) == 0x3030_3030 && (tlo.wrapping_add(0x0606_0606) & 0x1010_1010) == 0 {
+let inx: u64 = if tlo != 0 {
+1
+} else {
+0
+};
+let mag: u64 = (iv.wrapping_mul(10_000).wrapping_add(f4) << 1u64) | inx;
+return if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+};
+}
+}
+}
+}
+}
+}
+rdx_number(&data[lo as usize..hi as usize])
+}
+
+/// Always-inline fast path for plain signed/unsigned decimal integers of 1..14 bytes
+/// (no leading blanks, no decimal point, no trailing non-digits), delegating all other
+/// numeric strings to `rdx_number`.
+#[inline(always)]
+pub(crate) fn rdx_number_fast(s: &[u8]) -> u64 {
+let n: u64 = s.len() as u64;
+if n > 0 && n <= 14 {
+let neg: bool = s[0] == b'-';
+let mut i: u64 = if neg {
+1
+} else {
+0
+};
+if i < n {
+let mut v: u64 = 0;
+if n.wrapping_sub(i) >= 8 {
+let w: u64 = load_u64_le(s, i);
+let lo: u64 = w & 0x0F0F_0F0F_0F0F_0F0F;
+if (w & 0xF0F0_F0F0_F0F0_F0F0) == 0x3030_3030_3030_3030 && (lo.wrapping_add(0x0606_0606_0606_0606) & 0x1010_1010_1010_1010) == 0 {
+let a: u64 = lo.wrapping_mul(2561) >> 8u64;
+let b: u64 = (a & 0x00FF_00FF_00FF_00FF).wrapping_mul(6553601) >> 16u64;
+v = (b & 0x0000_FFFF_0000_FFFF).wrapping_mul(42949672960001) >> 32u64;
+i = i.wrapping_add(8);
+} else {
+let xd: u64 = w ^ 0x2E2E_2E2E_2E2E_2E2E;
+let dm: u64 = xd.wrapping_sub(0x0101_0101_0101_0101) & (xd ^ u64::MAX) & 0x8080_8080_8080_8080;
+if dm != 0 {
+let dp: u64 = dm.trailing_zeros() as u64 >> 3u64;
+if dp > 0 {
+let iv: u64 = rdx_parse_u64_1to8(w, dp);
+if iv != u64::MAX {
+let mut j: u64 = i.wrapping_add(dp).wrapping_add(1);
+let mut frac: u64 = 0;
+let mut fc: u64 = 0;
+let mut inx: u64 = 0;
+while fc < 4 && j < n && key_is_digit(s[j as usize]) {
+frac = frac.wrapping_mul(10).wrapping_add(s[j as usize].wrapping_sub(b'0') as u64);
+fc = fc.wrapping_add(1);
+j = j.wrapping_add(1);
+}
+while j < n && key_is_digit(s[j as usize]) {
+if s[j as usize] != b'0' {
+inx = 1;
+break;
+}
+j = j.wrapping_add(1);
+}
+let mag: u64 = (iv.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64) | inx;
+return if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+};
+}
+}
+}
+return rdx_number(s);
+}
+}
+let mut ok: bool = true;
+while i < n {
+let d: u8 = s[i as usize].wrapping_sub(b'0');
+if d > 9 {
+ok = false;
+break;
+}
+v = v.wrapping_mul(10).wrapping_add(d as u64);
+i = i.wrapping_add(1);
+}
+if ok {
+let mag: u64 = v.wrapping_mul(10_000) << 1u64;
+return if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+};
+}
+if i < n && s[i as usize] == b'.' {
+let mut j: u64 = i.wrapping_add(1);
+let mut frac: u64 = 0;
+let mut fc: u64 = 0;
+let mut inx: u64 = 0;
+while fc < 4 && j < n && key_is_digit(s[j as usize]) {
+frac = frac.wrapping_mul(10).wrapping_add(s[j as usize].wrapping_sub(b'0') as u64);
+fc = fc.wrapping_add(1);
+j = j.wrapping_add(1);
+}
+while j < n && key_is_digit(s[j as usize]) {
+if s[j as usize] != b'0' {
+inx = 1;
+break;
+}
+j = j.wrapping_add(1);
+}
+let mag: u64 = (v.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64) | inx;
+return if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+};
+}
+}
+}
+rdx_number(s)
 }
 
 #[cold]
-fn bytes_tail(data: &[u8], lo: usize, hi: usize) -> u64 {
-    let mut w = [0; 8];
-    let n = hi.saturating_sub(lo).min(8);
-    w[..n].copy_from_slice(&data[lo..lo + n]);
-    u64::from_be_bytes(w)
+pub(crate) fn rdx_number(s: &[u8]) -> u64 {
+let n: u64 = s.len() as u64;
+let mut i: u64 = 0;
+while i < n && key_is_blank(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+let neg: bool = i < n && s[i as usize] == b'-';
+if neg {
+i = i.wrapping_add(1);
+}
+while i < n && s[i as usize] == b'0' {
+i = i.wrapping_add(1);
+}
+let start: u64 = i;
+let end: u64 = rdx_min(n, i.wrapping_add(14));
+let mut v: u64 = 0;
+while i < end && key_is_digit(s[i as usize]) {
+v = v.wrapping_mul(10).wrapping_add(s[i as usize].wrapping_sub(b'0') as u64);
+i = i.wrapping_add(1);
+}
+let mag: u64 = if i < n && key_is_digit(s[i as usize]) {
+while i < n && key_is_digit(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+let extra: u64 = i.wrapping_sub(start).wrapping_sub(14);
+if extra >= 16_384 {
+0x7FFF_FFFF_FFFF_FFFF
+} else {
+(1_000_000_000_000_000_000u64.wrapping_add((extra << 47u64)).wrapping_add(v) << 1u64) | 1
+}
+} else {
+let mut frac: u64 = 0;
+let mut fc: u64 = 0;
+let mut inexact: u64 = 0;
+if i < n && s[i as usize] == b'.' {
+i = i.wrapping_add(1);
+while fc < 4 && i < n && key_is_digit(s[i as usize]) {
+frac = frac.wrapping_mul(10).wrapping_add(s[i as usize].wrapping_sub(b'0') as u64);
+fc = fc.wrapping_add(1);
+i = i.wrapping_add(1);
+}
+while i < n && key_is_digit(s[i as usize]) {
+if s[i as usize] != b'0' {
+inexact = 1;
+break;
+}
+i = i.wrapping_add(1);
+}
+}
+(v.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64) | inexact
+};
+if neg {
+RDX_SIGN.wrapping_sub(mag)
+} else {
+RDX_SIGN.wrapping_add(mag)
+}
 }
 
-/// Eight bytes that a filter table keeps, after the first `skip` of them.
-#[inline]
-pub fn filtered_word(s: &[u8], table: &[u8; 256], skip: usize) -> u64 {
-    if skip == 0 {
-        return first_filtered(s, table);
-    }
-    let stop = skip + 8;
-    let (mut word, mut kept) = (0u64, 0);
-    for b in s {
-        let b = table[usize::from(*b)];
-        if b != 0 {
-            if kept >= skip {
-                word = word << 8 | u64::from(b);
-            }
-            kept += 1;
-            if kept == stop {
-                return word;
-            }
-        }
-    }
-    if kept > skip {
-        word << (8 * (stop - kept))
-    } else {
-        0
-    }
-}
-
-/// The first word, without branches: dropped bytes neither shift nor count.
-#[inline]
-fn first_filtered(s: &[u8], table: &[u8; 256]) -> u64 {
-    let (mut word, mut kept) = (0u64, 0);
-    for b in s {
-        let b = table[usize::from(*b)];
-        let keep = u32::from(b != 0);
-        word = (word << (8 * keep)) | u64::from(b);
-        kept += keep;
-        if kept == 8 {
-            return word;
-        }
-    }
-    if kept > 0 {
-        word << (8 * (8 - kept))
-    } else {
-        0
-    }
-}
-
-/// `text_word` with `-d` for `data[lo..hi]`, which picks the first kept bytes
-/// through a mask where 32 bytes can be read.
-#[inline(always)]
-pub fn dictionary_word(data: &[u8], lo: usize, hi: usize, f: Flags) -> u64 {
-    let slow = || filtered_word(&data[lo..hi], filter(f), 0);
-    let Some(block) = data[lo..].first_chunk::<32>() else {
-        return slow();
-    };
-    let len = hi - lo;
-    let mut mask = dictionary32(block);
-    if len < 32 {
-        mask &= (1 << len) - 1;
-    }
-    let word = if mask & 0xFF == 0xFF {
-        u64::from_be_bytes(*block.first_chunk().expect("32 bytes"))
-    } else {
-        let (mut word, mut kept) = (0u64, 0);
-        while mask != 0 && kept < 8 {
-            word = word << 8 | u64::from(block[mask.trailing_zeros() as usize]);
-            kept += 1;
-            mask &= mask - 1;
-        }
-        match kept {
-            8 => word,
-            _ if len > 32 => return slow(),
-            0 => 0,
-            _ => word << (64 - 8 * kept),
-        }
-    };
-    if f.fold { fold_word(word) } else { word }
-}
-
-/// Eight bytes that are all kept by `-i`.
-#[inline(always)]
-pub fn all_printable(w: u64) -> bool {
-    const HIGH: u64 = 0x8080_8080_8080_8080;
-    let below = w.wrapping_sub(0x2020_2020_2020_2020);
-    let delete = w.wrapping_add(0x0101_0101_0101_0101);
-    (w | below | delete) & HIGH == 0
-}
-
-/// Byte-mode word after `skip` normalized bytes.
-#[inline]
-pub fn text_word(s: &[u8], f: Flags, skip: usize) -> u64 {
-    let fold = |w| if f.fold { fold_word(w) } else { w };
-    if !f.filters() {
-        return fold(bytes_word(s, skip.min(s.len()), s.len()));
-    }
-    if !f.dictionary
-        && skip == 0
-        && let Some(w) = s.first_chunk().map(|w| u64::from_be_bytes(*w))
-        && all_printable(w)
-    {
-        return fold(w);
-    }
-    filtered_word(s, filter(f), skip)
-}
-
-pub const SIGN: u64 = 1 << 63;
-const POW10: [u64; 5] = [10_000, 1_000, 100, 10, 1];
-
-fn signed(neg: bool, mag: u64) -> u64 {
-    if neg { SIGN - mag } else { SIGN + mag }
-}
-
-/// `-n` word of `data[lo..hi]`: 14 integer and 4 fraction digits of fixed point
-/// around `SIGN`. Bit 0 marks a truncated magnitude, so equal even words are
-/// exactly equal numbers. Reads past `hi` where `data` allows it.
-#[inline(always)]
-pub fn number_word(data: &[u8], lo: usize, hi: usize) -> u64 {
-    if lo == hi {
-        return SIGN;
-    }
-    let neg = data[lo] == b'-';
-    let at = lo + usize::from(neg);
-    if hi - lo <= 16
-        && at < hi
-        && let Some(wide) = data[at..].first_chunk::<16>()
-    {
-        let [a, b] =
-            [0, 8].map(|i| u64::from_le_bytes(wide[i..i + 8].try_into().expect("8 bytes")));
-        let n = hi - at;
-        if n <= 8 {
-            if let Some(v) = parse8(a, n) {
-                return signed(neg, v * 20_000);
-            }
-        } else if n <= 14
-            && let (Some(head), Some(tail)) = (parse8(a, 8), parse8(b, n - 8))
-        {
-            const SCALE: [u64; 7] = [1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
-            return signed(neg, (head * SCALE[n - 8] + tail) * 20_000);
-        }
-        if let Some(mag) = decimal(a, &data[at..hi], data, at) {
-            return signed(neg, mag);
-        }
-    }
-    number_slow(&data[lo..hi])
-}
-
-/// `D.F` with 1..=7 integer and 1..=8 fraction digits. `a` holds the first
-/// eight bytes at `at`.
-#[inline]
-fn decimal(a: u64, s: &[u8], data: &[u8], at: usize) -> Option<u64> {
-    let x = a ^ 0x2E2E_2E2E_2E2E_2E2E;
-    let dots = x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080;
-    let point = dots.trailing_zeros() as usize / 8;
-    if point == 0 || point >= s.len().min(8) {
-        return None;
-    }
-    let int = parse8(a, point)?;
-    let digits = s.len() - point - 1;
-    let frac = u64::from_le_bytes(*data[at + point + 1..].first_chunk()?);
-    if !(1..=8).contains(&digits) {
-        return None;
-    }
-    let head = parse8(frac, digits.min(4))?;
-    let more = digits > 4 && parse8(frac >> 32, digits - 4)? != 0;
-    Some(((int * 10_000 + head * POW10[digits.min(4)]) << 1) | u64::from(more))
-}
-
-/// The magnitude in units of 1/20000, or how many integer digits are too many.
-fn magnitude(d: &Decimal, int_digits: usize) -> Result<u64, usize> {
-    let number = |s: &[u8]| s.iter().fold(0u64, |n, c| n * 10 + u64::from(c - b'0'));
-    if d.int.len() > int_digits {
-        return Err(d.int.len() - int_digits);
-    }
-    let head = &d.frac[..d.frac.len().min(4)];
-    let frac = number(head) * POW10[head.len()];
-    Ok(((number(d.int) * 10_000 + frac) << 1) | u64::from(d.frac.len() > 4))
-}
-
-/// Longer numbers order by their length, then by their first digits.
-fn long_magnitude(d: &Decimal, int_digits: usize, extra: usize, base: u64, shift: u32) -> u64 {
-    let head = d.int[..int_digits].iter();
-    let head = head.fold(0, |n, c| n * 10 + u64::from(c - b'0'));
-    ((base + ((extra as u64) << shift) + head) << 1) | 1
-}
-
+/// Single-pass order-preserving 64-bit radix key for `-h` (human numeric).
+/// Top 5 bits store `unit_order + 10` (`0..=20`); bottom 59 bits store signed fixed-point
+/// magnitude centered at `RDX_HUM_MID` with bit 0 marking inexactness (`0` = exact equality
+/// of unit, sign, and up to 13 integer + 4 fractional digits).
+/// Cold full-width fallback for `rdx_human_key` (leading blanks, leading zeros, or `> 8` digits).
 #[cold]
-pub fn number_slow(s: &[u8]) -> u64 {
-    let d = Decimal::parse(s);
-    let mag = magnitude(&d, 14).unwrap_or_else(|extra| {
-        if extra >= 1 << 14 {
-            SIGN - 1
-        } else {
-            long_magnitude(&d, 14, extra, 1_000_000_000_000_000_000, 47)
-        }
-    });
-    signed(d.neg, mag)
+pub(crate) fn rdx_human_key_slow(s: &[u8], fold: bool) -> u64 {
+let n: u64 = s.len() as u64;
+let mut i: u64 = 0;
+while i < n && key_is_blank(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+let neg: bool = i < n && s[i as usize] == b'-';
+if neg {
+i = i.wrapping_add(1);
+}
+while i < n && s[i as usize] == b'0' {
+i = i.wrapping_add(1);
+}
+let start: u64 = i;
+let end: u64 = if start.wrapping_add(13) < n {
+start.wrapping_add(13)
+} else {
+n
+};
+let mut v: u64 = 0;
+while i < end {
+let d: u8 = s[i as usize].wrapping_sub(b'0');
+if d > 9 {
+break;
+}
+v = v.wrapping_mul(10).wrapping_add(d as u64);
+i = i.wrapping_add(1);
+}
+let mut mag: u64 = 0;
+let mut nonzero: bool = i > start;
+if i < n && key_is_digit(s[i as usize]) {
+while i < n && key_is_digit(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+let extra: u64 = i.wrapping_sub(start).wrapping_sub(13);
+if i < n && s[i as usize] == b'.' {
+i = i.wrapping_add(1);
+while i < n && key_is_digit(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+}
+mag = if extra >= 2048 {
+RDX_HUM_MID.wrapping_sub(1)
+} else {
+(100_000_000_000_000_000u64.wrapping_add((extra << 44u64)).wrapping_add(v) << 1u64) | 1
+};
+} else {
+let mut frac: u64 = 0;
+let mut fc: u64 = 0;
+let mut inexact: u64 = 0;
+if i < n && s[i as usize] == b'.' {
+i = i.wrapping_add(1);
+while fc < 4 && i < n {
+let d: u8 = s[i as usize].wrapping_sub(b'0');
+if d > 9 {
+break;
+}
+if d != 0 {
+nonzero = true;
+}
+frac = frac.wrapping_mul(10).wrapping_add(d as u64);
+fc = fc.wrapping_add(1);
+i = i.wrapping_add(1);
+}
+while i < n {
+let c: u8 = s[i as usize];
+if c.wrapping_sub(b'0') > 9 {
+break;
+}
+if c != b'0' {
+nonzero = true;
+inexact = 1;
+}
+i = i.wrapping_add(1);
+}
+}
+mag = (v.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64) | inexact;
+}
+if !nonzero {
+return (10u64 << 59u64) | RDX_HUM_MID;
+}
+let u_raw: u64 = if i < n {
+if fold {
+CMP_UNIT_LUT_FOLD[s[i as usize] as u64 as usize] as u64
+} else {
+CMP_UNIT_LUT[s[i as usize] as u64 as usize] as u64
+}
+} else {
+0
+};
+let u_bucket: u64 = if neg {
+10u64.wrapping_sub(u_raw)
+} else {
+10u64.wrapping_add(u_raw)
+};
+let low: u64 = if neg {
+RDX_HUM_MID.wrapping_sub(mag)
+} else {
+RDX_HUM_MID.wrapping_add(mag)
+};
+(u_bucket << 59u64) | low
 }
 
-/// Middle of the magnitude part of a `-h` word.
-const HUMAN_MID: u64 = 1 << 58;
-
-/// `-h` word: the signed unit in the top five bits, then a magnitude.
-#[inline]
-pub fn human_word(s: &[u8], fold: bool) -> u64 {
-    let (neg, digits) = match s {
-        [b'-', rest @ ..] => (true, rest),
-        _ => (false, s),
-    };
-    // Up to eight digits, up to four decimals, and at most a unit after them.
-    let run = |s: &[u8], max: usize| {
-        let n = s
-            .iter()
-            .take(max + 1)
-            .take_while(|c| c.is_ascii_digit())
-            .count();
-        (n <= max).then_some(n)
-    };
-    if matches!(digits.first(), Some(b'1'..=b'9'))
-        && let Some(n) = run(digits, 8)
-    {
-        let value = |s: &[u8]| s.iter().fold(0, |v, c| v * 10 + u64::from(c - b'0'));
-        let (int, mut rest) = digits.split_at(n);
-        let mut mag = value(int) * 10_000;
-        let mut fits = true;
-        if let [b'.', tail @ ..] = rest {
-            match run(tail, 4) {
-                Some(n) => {
-                    mag += value(&tail[..n]) * POW10[n];
-                    rest = &tail[n..];
-                }
-                None => fits = false,
-            }
-        }
-        if fits {
-            return human_parts(neg, Decimal::unit_order(rest.first(), fold), mag << 1);
-        }
-    }
-    human_slow(s, fold)
+/// Always-inline fast path for common `-h` strings (`1..=8` leading digits, optional `.` and
+/// `<= 4` fractional digits, optional 1-byte unit suffix), delegating everything else to `rdx_human_key_slow`.
+#[inline(always)]
+pub(crate) fn rdx_human_key(s: &[u8], fold: bool) -> u64 {
+let n: u64 = s.len() as u64;
+if n == 0 {
+return (10u64 << 59u64) | RDX_HUM_MID;
 }
-
-fn human_parts(neg: bool, unit: u64, mag: u64) -> u64 {
-    let unit = if neg { 10 - unit } else { 10 + unit };
-    let low = if neg {
-        HUMAN_MID - mag
-    } else {
-        HUMAN_MID + mag
-    };
-    (unit << 59) + low
+let neg: bool = s[0] == b'-';
+let mut i: u64 = if neg {
+1
+} else {
+0
+};
+if i >= n {
+return (10u64 << 59u64) | RDX_HUM_MID;
 }
-
-pub fn human_slow(s: &[u8], fold: bool) -> u64 {
-    let d = Decimal::parse(s);
-    let mag = magnitude(&d, 13).unwrap_or_else(|extra| {
-        if extra >= 1 << 11 {
-            HUMAN_MID - 1
-        } else {
-            long_magnitude(&d, 13, extra, 100_000_000_000_000_000, 44)
-        }
-    });
-    human_parts(d.neg, u64::from(d.unit(fold).unsigned_abs()), mag)
+let c0: u8 = s[i as usize];
+if c0 <= b'0' || c0 > b'9' {
+return rdx_human_key_slow(s, fold);
 }
-
-/// `-M` with the bytes that a last resort would compare: a 4-bit month, then
-/// the case of its letters and seven more bytes.
-#[inline]
-pub fn month_tie_word(data: &[u8], lo: usize, hi: usize) -> u64 {
-    let raw = bytes_word(data, lo, hi);
-    let m = u64::from(month(&data[lo..hi]));
-    if m == 0 {
-        return raw >> 4;
-    }
-    if hi - lo >= 3 && raw >> 56 > 32 {
-        let case = (raw >> 61 & 1) << 2 | (raw >> 53 & 1) << 1 | raw >> 45 & 1;
-        let tail = bytes_word(data, lo + 3, hi) >> 8;
-        return m << 60 | 1 << 59 | case << 56 | tail;
-    }
-    // Leading blanks sort before every letter.
-    m << 60 | raw >> 5
+let mut v: u64 = c0.wrapping_sub(b'0') as u64;
+i = i.wrapping_add(1);
+let ilim: u64 = if i.wrapping_add(7) < n {
+i.wrapping_add(7)
+} else {
+n
+};
+while i < ilim {
+let d: u8 = s[i as usize].wrapping_sub(b'0');
+if d > 9 {
+break;
 }
-
-/// The word of an extracted field after `skip` bytes, for any mode. Different
-/// words prove the order of two fields; see `Primary::exact` for equal ones.
-pub fn pack(s: &[u8], f: Flags, seed: u64, skip: usize, scratch: &mut Vec<u8>) -> u64 {
-    let word = match f.mode {
-        Mode::Byte => text_word(s, f, skip),
-        Mode::Numeric => number_word(s, 0, s.len()),
-        Mode::General => general(s).0,
-        Mode::Human => human_word(s, f.fold),
-        Mode::Version if f.modified() => {
-            normalize(s, f, scratch);
-            version_word(scratch, skip).0
-        }
-        Mode::Version => version_word(s, skip).0,
-        Mode::Month => u64::from(month(s)),
-        Mode::Random if f.modified() => with_normalized(s, f, |s| wyhash(s, seed)),
-        Mode::Random => wyhash(s, seed),
-    };
-    if f.reverse { !word } else { word }
+v = v.wrapping_mul(10).wrapping_add(d as u64);
+i = i.wrapping_add(1);
 }
-
-impl Primary {
-    /// Whether equal words prove that two keys compare equal.
-    #[inline]
-    pub fn exact(&self, word: u64) -> bool {
-        let f = self.key.flags;
-        let word = word ^ self.reversal();
-        match f.mode {
-            Mode::Byte => self.no_nul && (self.all_le8 || word & 0xFF == 0),
-            Mode::Numeric | Mode::Human => word & 1 == 0,
-            Mode::Month => true,
-            Mode::General | Mode::Version | Mode::Random => false,
-        }
-    }
+if i < n && key_is_digit(s[i as usize]) {
+return rdx_human_key_slow(s, fold);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::compare::cmp_field;
-    use proptest::prelude::*;
-    use std::cmp::Ordering;
-
-    /// Fields dense in the bytes the comparators treat specially.
-    fn field() -> impl Strategy<Value = Vec<u8>> {
-        let byte = prop::sample::select(&b" \t\n\0-+.0011239~aAbBkKMGeExz_\x7f\x80\xff"[..]);
-        prop::collection::vec(byte, 0..24)
-    }
-
-    /// Mostly well-formed numbers, to reach the wide parsers.
-    fn number() -> impl Strategy<Value = Vec<u8>> {
-        "-?[0-9]{1,15}(\\.[0-9]{0,9})?[KMG]?".prop_map(String::into_bytes)
-    }
-
-    const MODES: [Mode; 7] = [
-        Mode::Byte,
-        Mode::Numeric,
-        Mode::General,
-        Mode::Human,
-        Mode::Version,
-        Mode::Month,
-        Mode::Random,
-    ];
-
-    fn check(a: &[u8], b: &[u8], f: Flags, skip: usize) -> Result<(), TestCaseError> {
-        let scratch = &mut Vec::new();
-        let (wa, wb) = (pack(a, f, 1, skip, scratch), pack(b, f, 1, skip, scratch));
-        let order = cmp_field(a, b, f, 1);
-        if wa != wb {
-            prop_assert_eq!(wa.cmp(&wb), order);
-        }
-        let plan = Primary {
-            no_nul: f.filters() || !a.contains(&0) && !b.contains(&0),
-            ..Primary::for_tests(f)
-        };
-        if wa == wb && plan.exact(wa) {
-            prop_assert_eq!(order, Ordering::Equal);
-        }
-        Ok(())
-    }
-
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(20_000))]
-
-        #[test]
-        fn words_never_contradict_the_comparator(
-            a in field(), b in field(), mode in 0..7usize, bits in 0..16u8,
-        ) {
-            let f = Flags {
-                mode: MODES[mode],
-                fold: bits & 1 != 0,
-                dictionary: bits & 2 != 0,
-                printable: bits & 4 != 0,
-                reverse: bits & 8 != 0,
-                ..Flags::default()
-            };
-            check(&a, &b, f, 0)?;
-        }
-
-        #[test]
-        fn comparators_are_transitive(a in field(), b in field(), c in field(), mode in 1..6usize) {
-            let f = Flags { mode: MODES[mode], ..Flags::default() };
-            let cmp = |x: &[u8], y: &[u8]| cmp_field(x, y, f, 1);
-            prop_assert_eq!(cmp(&a, &b), cmp(&b, &a).reverse());
-            if cmp(&a, &b).is_le() && cmp(&b, &c).is_le() {
-                prop_assert!(cmp(&a, &c).is_le());
-            }
-        }
-
-        #[test]
-        fn later_words_continue_the_first(a in field(), b in field(), version: bool, bits in 0..4u8) {
-            let f = Flags {
-                mode: if version { Mode::Version } else { Mode::Byte },
-                fold: bits & 1 != 0,
-                printable: bits & 2 != 0,
-                ..Flags::default()
-            };
-            let scratch = &mut Vec::new();
-            if pack(&a, f, 1, 0, scratch) == pack(&b, f, 1, 0, scratch) {
-                check(&a, &b, f, 8)?;
-            }
-        }
-
-        #[test]
-        fn short_forms_agree_with_the_general_one(a in number(), pad in 0..20usize) {
-            let wide = [&a[..], &vec![b'7'; pad]].concat();
-            prop_assert_eq!(number_word(&wide, 0, a.len()), number_slow(&a));
-            for b in [&b"12.5K"[..], b"-3", b"99999999.9999"] {
-                let f = Flags { mode: Mode::Human, ..Flags::default() };
-                check(&a, b, f, 0)?;
-            }
-        }
-    }
-
-    #[test]
-    fn long_numbers_keep_their_order() {
-        let n = |s: &str| number_word(s.as_bytes(), 0, s.len());
-        assert!(n("99999999999999") < n("100000000000000"));
-        assert!(n("-100000000000000") < n("-99999999999999"));
-        assert!(n("1") < n("1.00001") && n("1.0000") == n("1"));
-        assert!(n(&"9".repeat(16_000)) < n(&"9".repeat(20_000)));
-    }
-
-    #[test]
-    fn month_words_order_like_month_then_bytes() {
-        let lines: [&[u8]; 9] = [
-            b"", b"foo", b"zz", b" jan", b"JAN", b"Jan", b"jan", b"jan 1", b" feb",
-        ];
-        for (i, a) in lines.iter().enumerate() {
-            for b in &lines[i + 1..] {
-                let (x, y) = (month_tie_word(a, 0, a.len()), month_tie_word(b, 0, b.len()));
-                assert!(x < y, "{a:?} {b:?}");
-            }
-        }
-    }
+let mut frac: u64 = 0;
+let mut fc: u64 = 0;
+if i < n && s[i as usize] == b'.' {
+i = i.wrapping_add(1);
+let flim: u64 = if i.wrapping_add(4) < n {
+i.wrapping_add(4)
+} else {
+n
+};
+while i < flim {
+let d: u8 = s[i as usize].wrapping_sub(b'0');
+if d > 9 {
+break;
+}
+frac = frac.wrapping_mul(10).wrapping_add(d as u64);
+fc = fc.wrapping_add(1);
+i = i.wrapping_add(1);
+}
+if i < n && key_is_digit(s[i as usize]) {
+return rdx_human_key_slow(s, fold);
+}
+}
+let u_raw: u64 = if i < n {
+if fold {
+CMP_UNIT_LUT_FOLD[s[i as usize] as u64 as usize] as u64
+} else {
+CMP_UNIT_LUT[s[i as usize] as u64 as usize] as u64
+}
+} else {
+0
+};
+let u_bucket: u64 = if neg {
+10u64.wrapping_sub(u_raw)
+} else {
+10u64.wrapping_add(u_raw)
+};
+let mag: u64 = v.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64;
+let low: u64 = if neg {
+RDX_HUM_MID.wrapping_sub(mag)
+} else {
+RDX_HUM_MID.wrapping_add(mag)
+};
+(u_bucket << 59u64) | low
 }

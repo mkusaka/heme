@@ -1,305 +1,475 @@
-//! `-V` words: eight-byte windows of GNU `filevercmp`'s first pass.
+//! `apps/bsort/radix/version.blood`.
+use crate::*;
 
-/// 5 for `~`, the letter itself, 0 for digits, and at least 128 for the rest.
-const CODES: [u8; 256] = {
-    let mut codes = [255; 256];
-    let mut c = 0;
-    while c < 127 {
-        let b = c as u8;
-        codes[c] = match b {
-            b'0'..=b'9' => 0,
-            b'~' => 5,
-            _ if b.is_ascii_alphabetic() => b,
-            _ => 128 + b,
-        };
-        c += 1;
-    }
-    codes
+/// Builds the 256-byte code table for `rdx_version_ext`: `5` for `'~'`, `c` for ASCII letters,
+/// `0` for ASCII digits (handled separately), and `128 + min(c, 127)` for all other bytes.
+pub(crate) const fn rdx_build_ver_code() -> [u8; 256] {
+let mut lut: [u8; 256] = [0u8; 256];
+let mut i_next__: u64 = 0u64;
+while i_next__ < 256 {
+let i = i_next__;
+i_next__ += 1;
+
+let c: u8 = i as u8;
+if key_is_digit(c) {
+lut[i as usize] = 0;
+} else if c == b'~' {
+lut[i as usize] = 5;
+} else if key_is_alpha(c) {
+lut[i as usize] = c;
+} else if c < 127 {
+lut[i as usize] = 128u8.wrapping_add(c);
+} else {
+lut[i as usize] = 255;
+}
+}
+lut
+}
+
+pub(crate) const RDX_VER_CODE: [u8; 256] = rdx_build_ver_code();
+
+/// One window of GNU filevercmp's first pass plus `has_more` (`true` when additional
+/// prefix bytes remain past `skip + 8`). Checks trailing extension runs directly from
+/// `i` instead of rescanning from `0`.
+pub(crate) fn rdx_version_ext(s: &[u8], skip: u64) -> (u64, bool) {
+let n_in: u64 = s.len() as u64;
+if n_in == 0 {
+return (0, false);
+}
+let mut key: u64 = 0;
+let mut pos: u64 = 0;
+let mut i: u64 = 0;
+if s[0] == b'.' {
+if n_in == 1 {
+return (1u64 << 56u64, false);
+}
+if n_in == 2 && s[1] == b'.' {
+return (2u64 << 56u64, false);
+}
+if skip == 0 {
+key = 3;
+}
+pos = 1;
+i = 1;
+}
+if skip > u64::MAX.wrapping_sub(8) {
+return (0x0606_0606_0606_0606, false);
+}
+rdx_version_ext_inner(s, skip, key, i, pos)
+}
+
+/// Shared window-packing loop for `rdx_version_0`, `rdx_version_ext`, and `rdx_version_ext_from`.
+/// Callers must guarantee `start_i <= s.len()` and `skip <= std.u64.MAX - 8`.
+#[inline(always)]
+pub(crate) fn rdx_version_ext_inner(s: &[u8], skip: u64, key_init: u64, start_i: u64, start_pos: u64) -> (u64, bool) {
+let stop: u64 = skip.wrapping_add(8);
+let mut key: u64 = key_init;
+let mut pos: u64 = start_pos;
+let mut i: u64 = start_i;
+let mut n: u64 = s.len() as u64;
+let mut checked_to: u64 = start_i;
+let mut saturated: bool = false;
+let mut pending_hi: bool = false;
+// Phase 1: fast-skip emitted positions strictly below `skip` without packing `key`.
+while pos < skip && i < n {
+let c: u8 = s[i as usize];
+let code_u8: u8 = RDX_VER_CODE[c as u64 as usize];
+if code_u8 > 0 && code_u8 < 128 {
+pos = pos.wrapping_add(1);
+i = i.wrapping_add(1);
+} else if code_u8 == 0 {
+if c == b'0' {
+while i < n && s[i as usize] == b'0' {
+i = i.wrapping_add(1);
+}
+}
+let digits: u64 = i;
+while i < n && key_is_digit(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+let len: u64 = i.wrapping_sub(digits);
+pos = pos.wrapping_add(1);
+if len >= 58 {
+saturated = true;
+break;
+}
+let pairs: u64 = len.wrapping_add(1) >> 1u64;
+let need_skip: u64 = skip.wrapping_sub(pos);
+if pairs <= need_skip {
+pos = pos.wrapping_add(pairs);
+} else {
+pos = skip;
+let mut j: u64 = digits.wrapping_add((need_skip << 1u64));
+while j < i && pos < stop {
+let mut pair: u64 = s[j as usize].wrapping_sub(b'0') as u64;
+j = j.wrapping_add(1);
+if j < i {
+pair = pair.wrapping_mul(10).wrapping_add(s[j as usize].wrapping_sub(b'0') as u64);
+j = j.wrapping_add(1);
+}
+key = (key << 8u64) | pair;
+pos = pos.wrapping_add(1);
+}
+if j < i {
+i = j;
+}
+}
+} else {
+if code_u8 == 174 && i >= checked_to && i.wrapping_add(1) < n {
+let nc: u8 = RDX_VER_CODE[s[i.wrapping_add(1) as usize] as u64 as usize];
+if nc > 0 && nc < 128 {
+let mut k: u64 = i;
+while k.wrapping_add(1) < n && s[k as usize] == b'.' && RDX_VER_CODE[s[k.wrapping_add(1) as usize] as u64 as usize] > 0 && RDX_VER_CODE[s[k.wrapping_add(1) as usize] as u64 as usize] < 128 {
+k = k.wrapping_add(2);
+while k < n && RDX_VER_CODE[s[k as usize] as u64 as usize] < 128 {
+k = k.wrapping_add(1);
+}
+}
+if k == n {
+n = i;
+break;
+}
+checked_to = k;
+}
+}
+pos = pos.wrapping_add(1);
+if code_u8 == 255 {
+if pos == skip {
+key = c as u64;
+}
+pos = pos.wrapping_add(1);
+}
+i = i.wrapping_add(1);
+}
+}
+// Phase 2: pack `skip..stop` directly without per-byte `pos >= skip` checks.
+if !saturated {
+while pos < stop && i < n {
+let c: u8 = s[i as usize];
+let code_u8: u8 = RDX_VER_CODE[c as u64 as usize];
+if code_u8 > 0 && code_u8 < 128 {
+key = (key << 8u64) | code_u8 as u64;
+pos = pos.wrapping_add(1);
+i = i.wrapping_add(1);
+} else if code_u8 == 0 {
+if c == b'0' {
+while i < n && s[i as usize] == b'0' {
+i = i.wrapping_add(1);
+}
+}
+let digits: u64 = i;
+while i < n && key_is_digit(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+let len: u64 = i.wrapping_sub(digits);
+key = (key << 8u64) | 6u64.wrapping_add(rdx_min(len, 58));
+pos = pos.wrapping_add(1);
+if len >= 58 {
+saturated = true;
+break;
+}
+if len == 0 {
+continue;
+}
+if len <= 2 {
+if pos < stop {
+let pair: u64 = if len == 1 {
+s[digits as usize].wrapping_sub(b'0') as u64
+} else {
+(s[digits as usize].wrapping_sub(b'0') as u64).wrapping_mul(10).wrapping_add(s[digits.wrapping_add(1) as usize].wrapping_sub(b'0') as u64)
 };
-
-/// The end of a name acts like endless runs of empty numbers.
-const END: u64 = 6;
-const ENDS: u64 = 0x0606_0606_0606_0606;
-/// Longer digit runs share one length code and end the word.
-const LONGEST: usize = 58;
-
-/// `~` and letters.
-fn is_word(c: Option<&u8>) -> bool {
-    c.is_some_and(|c| (1..128).contains(&CODES[usize::from(*c)]))
+key = (key << 8u64) | pair;
+pos = pos.wrapping_add(1);
+} else {
+i = digits;
+}
+continue;
+}
+let mut j: u64 = digits;
+while j < i && pos < stop {
+let mut pair: u64 = s[j as usize].wrapping_sub(b'0') as u64;
+j = j.wrapping_add(1);
+if j < i {
+pair = pair.wrapping_mul(10).wrapping_add(s[j as usize].wrapping_sub(b'0') as u64);
+j = j.wrapping_add(1);
+}
+key = (key << 8u64) | pair;
+pos = pos.wrapping_add(1);
+}
+if j < i {
+i = j;
+}
+} else {
+if code_u8 == 174 && i >= checked_to && i.wrapping_add(1) < n {
+let nc: u8 = RDX_VER_CODE[s[i.wrapping_add(1) as usize] as u64 as usize];
+if nc > 0 && nc < 128 {
+let mut k: u64 = i;
+while k.wrapping_add(1) < n && s[k as usize] == b'.' && RDX_VER_CODE[s[k.wrapping_add(1) as usize] as u64 as usize] > 0 && RDX_VER_CODE[s[k.wrapping_add(1) as usize] as u64 as usize] < 128 {
+k = k.wrapping_add(2);
+while k < n && RDX_VER_CODE[s[k as usize] as u64 as usize] < 128 {
+k = k.wrapping_add(1);
+}
+}
+if k == n {
+n = i;
+break;
+}
+checked_to = k;
+}
+}
+let code: u64 = code_u8 as u64;
+key = (key << 8u64) | code;
+pos = pos.wrapping_add(1);
+if code == 255 {
+if pos < stop {
+key = (key << 8u64) | c as u64;
+pos = pos.wrapping_add(1);
+} else {
+pending_hi = true;
+}
+}
+i = i.wrapping_add(1);
+}
+}
+}
+let has_more: bool = (!saturated && i < n) || pending_hi;
+if pos < skip {
+pos = skip;
+}
+let rem: u64 = stop.wrapping_sub(pos);
+if rem >= 8 {
+key = 0x0606_0606_0606_0606;
+} else if rem > 0 {
+let sh: u64 = rem.wrapping_mul(8);
+key = key.wrapping_shl(sh as u32) | 0x0606_0606_0606_0606u64.wrapping_shr(64u64.wrapping_sub(sh) as u32);
+}
+(key, has_more)
 }
 
-/// The word at `skip`, and whether the name continues after it. A digit run
-/// gives its significant length and its digits in pairs. The suffix is left
-/// out: only the exact comparator may order names by it.
-#[inline(always)]
-pub fn version_word(s: &[u8], skip: usize) -> (u64, bool) {
-    match s {
-        [] => (0, false),
-        b"." => (1 << 56, false),
-        b".." => (2 << 56, false),
-        [b'.', ..] => window(
-            s,
-            skip,
-            if skip == 0 { 3 } else { 0 },
-            Anchor { at: 1, pos: 1 },
-        ),
-        _ => window(s, skip, 0, Anchor::default()),
-    }
+/// One window of GNU filevercmp's first pass. A digit run emits its significant
+/// length followed by digit pairs. End-of-name behaves like infinitely many
+/// zero runs: `a0` ties `a`, and `a0~` still precedes it. Tildes precede both.
+/// Suffixes are intentionally absent: only the exact second pass may order them.
+/// `skip == 0` entry point of `rdx_version_ext` returning only the packed 64-bit word.
+pub(crate) fn rdx_version_0(s: &[u8]) -> u64 {
+let n_in: u64 = s.len() as u64;
+if n_in == 0 {
+return 0;
+}
+let mut key: u64 = 0;
+let mut pos: u64 = 0;
+let mut i: u64 = 0;
+if s[0] == b'.' {
+if n_in == 1 {
+return 1u64 << 56u64;
+}
+if n_in == 2 && s[1] == b'.' {
+return 2u64 << 56u64;
+}
+key = 3;
+pos = 1;
+i = 1;
+}
+let (k, _) = rdx_version_ext_inner(s, 0, key, i, pos);
+k
 }
 
-/// `version_word` that resumes at a place found by `anchor` in a name with the
-/// same start.
-pub fn version_word_from(s: &[u8], skip: usize, from: Anchor) -> (u64, bool) {
-    if from.at == 0 || from.at > s.len() || from.pos > skip {
-        return version_word(s, skip);
-    }
-    window(s, skip, 0, from)
+/// Computes a safe token-boundary anchor `(anchor_i, anchor_pos)` with `anchor_pos <= skip`
+/// inside non-dotfile `s`: any string `t` matching `s[0..anchor_i]` (and, when `anchor_i > 0`
+/// and `s[anchor_i - 1] == '.'`, having a non-suffix byte `t[anchor_i]`) produces the exact
+/// same `anchor_pos` leading version-key bytes. Returns `(0, 0)` when no safe anchor exists.
+pub(crate) fn rdx_version_anchor(s: &[u8], skip: u64) -> (u64, u64) {
+let n: u64 = s.len() as u64;
+if n < 2 || skip == 0 || s[0] == b'.' {
+return (0, 0);
+}
+let mut i: u64 = 0;
+let mut pos: u64 = 0;
+let mut checked_to: u64 = 0;
+let mut best_i: u64 = 0;
+let mut best_pos: u64 = 0;
+while pos < skip && i < n {
+let c: u8 = s[i as usize];
+let code_u8: u8 = RDX_VER_CODE[c as u64 as usize];
+if code_u8 == 0 {
+if c == b'0' {
+while i < n && s[i as usize] == b'0' {
+i = i.wrapping_add(1);
+}
+}
+let digits: u64 = i;
+while i < n && key_is_digit(s[i as usize]) {
+i = i.wrapping_add(1);
+}
+let len: u64 = i.wrapping_sub(digits);
+pos = pos.wrapping_add(1);
+if len >= 58 {
+break;
+}
+pos = pos.wrapping_add(len.wrapping_add(1) >> 1u64);
+if pos <= skip && i > checked_to && i < n {
+best_i = i;
+best_pos = pos;
+}
+} else {
+if code_u8 == 174 && i >= checked_to && i.wrapping_add(1) < n {
+let nc: u8 = RDX_VER_CODE[s[i.wrapping_add(1) as usize] as u64 as usize];
+if nc > 0 && nc < 128 {
+let mut k: u64 = i;
+while k.wrapping_add(1) < n && s[k as usize] == b'.' && RDX_VER_CODE[s[k.wrapping_add(1) as usize] as u64 as usize] > 0 && RDX_VER_CODE[s[k.wrapping_add(1) as usize] as u64 as usize] < 128 {
+k = k.wrapping_add(2);
+while k < n && RDX_VER_CODE[s[k as usize] as u64 as usize] < 128 {
+k = k.wrapping_add(1);
+}
+}
+if k == n {
+break;
+}
+checked_to = k;
+}
+}
+pos = pos.wrapping_add(1);
+if code_u8 == 255 {
+pos = pos.wrapping_add(1);
+}
+i = i.wrapping_add(1);
+if pos <= skip && i > checked_to && code_u8 != 255 {
+best_i = i;
+best_pos = pos;
+}
+}
+}
+(best_i, best_pos)
 }
 
-/// The two digits `s[j..end]` starts with, or its last one, as one code.
-#[inline(always)]
-fn pair(s: &[u8], j: usize, end: usize) -> u64 {
-    let first = u64::from(s[j] - b'0');
-    if j + 1 < end {
-        first * 10 + u64::from(s[j + 1] - b'0')
-    } else {
-        first
-    }
+/// Resumes `rdx_version_ext` from a validated safe anchor `(start_i, start_pos)` with
+/// `start_i <= s.len()` and `start_pos <= skip` (falls back to `rdx_version_ext` otherwise).
+pub(crate) fn rdx_version_ext_from(s: &[u8], skip: u64, start_i: u64, start_pos: u64) -> (u64, bool) {
+let n_in: u64 = s.len() as u64;
+if start_i == 0 || start_i > n_in || start_pos > skip || skip > u64::MAX.wrapping_sub(8) {
+return rdx_version_ext(s, skip);
+}
+rdx_version_ext_inner(s, skip, 0, start_i, start_pos)
 }
 
-/// Packs codes `skip..skip + 8`, given that code `from.pos` is that of
-/// `s[from.at]`.
-#[inline(always)]
-fn window(s: &[u8], skip: usize, mut word: u64, from: Anchor) -> (u64, bool) {
-    let Some(stop) = skip.checked_add(8) else {
-        return (ENDS, false);
-    };
-    let (mut i, mut pos, mut n, mut checked) = (from.at, from.pos, s.len(), from.at);
-    let (mut saturated, mut split) = (false, false);
-    // Codes below `skip` are only counted.
-    while pos < skip && i < n {
-        let c = s[i];
-        match CODES[usize::from(c)] {
-            1..128 => {
-                pos += 1;
-                i += 1;
-            }
-            0 => {
-                let first;
-                (first, i) = number(s, i, n);
-                let pairs = (i - first).div_ceil(2);
-                pos += 1;
-                if i - first >= LONGEST {
-                    saturated = true;
-                    break;
-                }
-                if pairs <= skip - pos {
-                    pos += pairs;
-                } else {
-                    let mut j = first + (skip - pos) * 2;
-                    pos = skip;
-                    while j < i && pos < stop {
-                        word = word << 8 | pair(s, j, i);
-                        j += 2;
-                        pos += 1;
-                    }
-                    i = i.min(j);
-                }
-            }
-            code => {
-                if c == b'.' && i >= checked && is_word(s.get(i + 1)) {
-                    checked = after_suffixes(s, i);
-                    if checked == s.len() {
-                        n = i;
-                        break;
-                    }
-                }
-                pos += 1;
-                if code == 255 {
-                    if pos == skip {
-                        word = u64::from(c);
-                    }
-                    pos += 1;
-                }
-                i += 1;
-            }
-        }
-    }
-    while !saturated && pos < stop && i < n {
-        let c = s[i];
-        match CODES[usize::from(c)] {
-            code @ 1..128 => {
-                word = word << 8 | u64::from(code);
-                pos += 1;
-                i += 1;
-            }
-            0 => {
-                let first;
-                (first, i) = number(s, i, n);
-                let len = i - first;
-                word = word << 8 | (END + len.min(LONGEST) as u64);
-                pos += 1;
-                saturated = len >= LONGEST;
-                let mut j = first;
-                while !saturated && j < i && pos < stop {
-                    word = word << 8 | pair(s, j, i);
-                    j += 2;
-                    pos += 1;
-                }
-                if !saturated {
-                    i = i.min(j);
-                }
-            }
-            code => {
-                if c == b'.' && i >= checked && is_word(s.get(i + 1)) {
-                    checked = after_suffixes(s, i);
-                    if checked == s.len() {
-                        n = i;
-                        break;
-                    }
-                }
-                word = word << 8 | u64::from(code);
-                pos += 1;
-                // Bytes above 126 share a code and are told apart after it.
-                if code == 255 {
-                    if pos < stop {
-                        word = word << 8 | u64::from(c);
-                        pos += 1;
-                    } else {
-                        split = true;
-                    }
-                }
-                i += 1;
-            }
-        }
-    }
-    let more = !saturated && i < n || split;
-    let rest = 8 * (stop - pos.max(skip)) as u32;
-    let word = match rest {
-        0 => word,
-        64 => ENDS,
-        _ => word << rest | ENDS >> (64 - rest),
-    };
-    (word, more)
+#[inline]
+pub(crate) fn rdx_version(s: &[u8], skip: u64) -> u64 {
+if skip == 0 {
+return rdx_version_0(s);
+}
+let (k, _) = rdx_version_ext(s, skip);
+k
 }
 
-/// Start of the significant digits and end of the digit run at `i`.
-#[inline(always)]
-fn number(s: &[u8], mut i: usize, n: usize) -> (usize, usize) {
-    while i < n && s[i] == b'0' {
-        i += 1;
-    }
-    let first = i;
-    while i < n && s[i].is_ascii_digit() {
-        i += 1;
-    }
-    (first, i)
+#[inline]
+pub(crate) fn rdx_reverse(k: u64, reverse: bool) -> u64 {
+if reverse {
+k ^ u64::MAX
+} else {
+k
+}
 }
 
-/// The end of the run `(\.[A-Za-z~][A-Za-z0-9~]*)*` at `at`.
-fn after_suffixes(s: &[u8], mut at: usize) -> usize {
-    while s.get(at) == Some(&b'.') && is_word(s.get(at + 1)) {
-        at += 2;
-        while s.get(at).is_some_and(|c| CODES[usize::from(*c)] < 128) {
-            at += 1;
-        }
-    }
-    at
+pub(crate) fn rdx_pack(s: &[u8], flags: KeyFlags, seed: u64, skip: u64, filter_buf: &mut Bytes) -> u64 {
+let key: u64 = match flags.mode {
+SortMode::Byte => rdx_text(s, flags, skip),
+SortMode::Numeric => rdx_number_fast(s),
+SortMode::GeneralNumeric => cmp_general_key(s).hi,
+SortMode::HumanNumeric => rdx_human_key(s, flags.ignore_case),
+SortMode::Version => {
+if types_has_text_mods(flags) {
+let _ = cmp_transform_into(s, flags, filter_buf);
+rdx_version(filter_buf, skip)
+} else {
+rdx_version(s, skip)
+}
+},
+SortMode::Month => cmp_month_val(s) as u64,
+SortMode::Random => {
+if types_has_text_mods(flags) {
+cmp_filtered_hash(s, flags, seed)
+} else {
+rt::hash::wyhash(s, seed)
+}
+},
+};
+rdx_reverse(key, flags.reverse)
 }
 
-/// A place in a name where packing may resume: byte `at` has code number `pos`.
-/// Zero means the start.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct Anchor {
-    pub at: usize,
-    pub pos: usize,
+#[inline]
+pub(crate) fn rdx_key(s: &[u8], plan: Primary, filter_buf: &mut Bytes) -> u64 {
+if plan.plain {
+return rdx_reverse(rdx_bytes(s), plan.spec.flags.reverse);
+}
+rdx_pack(rdx_span(s, plan), plan.spec.flags, plan.seed, 0, filter_buf)
 }
 
-/// The last place in `s` before code `skip` that any name with the same bytes
-/// before it shares. After a `.`, the next byte must not start a suffix; after a
-/// digit, it must not be a digit.
-pub fn anchor(s: &[u8], skip: usize) -> Anchor {
-    let mut best = Anchor::default();
-    if s.len() < 2 || skip == 0 || s[0] == b'.' {
-        return best;
-    }
-    let (mut i, mut pos, mut checked) = (0, 0, 0);
-    while pos < skip && i < s.len() {
-        let c = s[i];
-        let code = CODES[usize::from(c)];
-        if code == 0 {
-            let first;
-            (first, i) = number(s, i, s.len());
-            if i - first >= LONGEST {
-                break;
-            }
-            pos += 1 + (i - first).div_ceil(2);
-            if pos <= skip && i > checked && i < s.len() {
-                best = Anchor { at: i, pos };
-            }
-            continue;
-        }
-        if c == b'.' && i >= checked && is_word(s.get(i + 1)) {
-            checked = after_suffixes(s, i);
-            if checked == s.len() {
-                break;
-            }
-        }
-        pos += 1 + usize::from(code == 255);
-        i += 1;
-        if pos <= skip && i > checked && code != 255 {
-            best = Anchor { at: i, pos };
-        }
-    }
-    best
+/// A stripe starts as a delimiter-aligned slice of the input. After transposing
+/// local histograms it covers a contiguous *key* interval instead. No key can
+/// straddle two destination stripes, so they can be finished independently.
+#[derive(Debug)]
+pub(crate) struct Stripe {
+pub(crate) rows: Vec<LineRec>,
+pub(crate) ends: Vec<u64>,
+pub(crate) min: u64,
+pub(crate) max: u64,
+pub(crate) has_nul: bool,
+pub(crate) all_le8: bool,
 }
 
-/// Packs names that mostly start like the first one, whose start is then
-/// scanned only once.
-pub struct Resumer<'a> {
-    start: &'a [u8],
-    from: Anchor,
+pub(crate) fn rdx_empty() -> Stripe {
+Stripe { rows: Vec::new(), ends: Vec::new(), min: u64::MAX, max: 0, has_nul: true, all_le8: false }
 }
 
-impl<'a> Resumer<'a> {
-    pub fn new(first: &'a [u8], skip: usize) -> Resumer<'a> {
-        let from = anchor(first, skip);
-        let start = &first[..from.at];
-        Resumer { start, from }
-    }
-
-    #[inline(always)]
-    pub fn word(&self, s: &[u8], skip: usize) -> (u64, bool) {
-        let shared = match self.start.last() {
-            None => false,
-            Some(last) => {
-                same_start(s, self.start)
-                    && s.get(self.start.len()).is_none_or(|next| match last {
-                        b'.' => !is_word(Some(next)),
-                        b'0'..=b'9' => !next.is_ascii_digit(),
-                        _ => true,
-                    })
-            }
-        };
-        if shared {
-            version_word_from(s, skip, self.from)
-        } else {
-            version_word(s, skip)
-        }
-    }
+/// Allocates `count` empty stripes initialized through `rdx_empty`.
+pub(crate) fn rdx_empty_stripes(count: u64) -> Vec<Stripe> {
+let mut out: Vec<Stripe> = Vec::with_capacity(count as usize);
+for _i in 0..count {
+out.push(rdx_empty());
+}
+out
 }
 
-/// `s.starts_with(start)` without a call for up to 16 bytes.
-#[inline(always)]
-pub fn same_start(s: &[u8], start: &[u8]) -> bool {
-    let n = start.len();
-    if s.len() < n {
-        return false;
-    }
-    let same = |a: &[u8], b: &[u8]| a.first_chunk::<8>() == b.first_chunk::<8>();
-    if (8..=16).contains(&n) {
-        same(s, start) && same(&s[n - 8..], &start[n - 8..])
-    } else {
-        s[..n] == *start
-    }
+/// Exact sizing matters on both short records and inputs with a long first
+/// record. Reuse `std.bytes.count_byte`'s vectorized lane accumulator.
+#[inline]
+pub(crate) fn rdx_count(data: &[u8], delim: u8) -> u64 {
+if data.is_empty() {
+return 0;
+}
+let n = rt::bytes::count_byte(data, delim);
+if data[data.len() - 1] == delim {
+n
+} else {
+n + 1
+}
+}
+
+/// Estimates record count from four 4 KiB windows (with 12.5% headroom, exact for
+/// `<= 64 KiB`, clamped to `data.len()`) to skip a redundant full-file delimiter scan
+/// only when `rdx_can_skip_count` holds.
+pub(crate) fn rdx_estimate_lines(data: &[u8], delim: u8) -> u64 {
+let dn: u64 = data.len() as u64;
+if dn <= 65_536 {
+return rdx_count(data, delim);
+}
+let span: u64 = dn.wrapping_sub(4096);
+let step: u64 = span / 3;
+let hits: u64 = rt::bytes::count_byte(&data[..4096], delim).wrapping_add(rt::bytes::count_byte(&data[step as usize..step.wrapping_add(4096) as usize], delim)).wrapping_add(rt::bytes::count_byte(&data[step.wrapping_mul(2) as usize..step.wrapping_mul(2).wrapping_add(4096) as usize], delim)).wrapping_add(rt::bytes::count_byte(&data[span as usize..dn as usize], delim));
+if hits == 0 {
+return 256;
+}
+let est: u64 = hits.wrapping_mul((dn >> 14u64)).wrapping_add((hits.wrapping_mul((dn & 16_383)) >> 14u64));
+let e8: u64 = est.wrapping_add((est >> 3u64));
+if e8 < est || e8 > dn.wrapping_sub(128) {
+dn
+} else {
+e8.wrapping_add(128)
+}
+}
+
+#[inline]
+pub(crate) fn rdx_record(data: &[u8], lo: u64, hi: u64, plan: Primary, filter_buf: &mut Bytes) -> LineRec {
+let key = rdx_key(&data[lo as usize..hi as usize], plan, filter_buf);
+LineRec { key, off: lo as u32, len: hi.wrapping_sub(lo) as u32 }
 }

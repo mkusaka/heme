@@ -1,0 +1,25 @@
+namespace runcases
+
+@derive(Copy, Eq, Show)
+struct ShowPt { x: i64, y: f64 }
+@derive(Show)
+struct ShowUnit {}
+
+pub fn case_show_text(mut r: Rec) needs { std.sys.Stdio } {
+    let v: Vec<u64> = [1, 2]
+    let w: Vec<str> = ["a", "q\"\n"]
+    let o: Option<u64> = .Some(3)
+    let n: Option<u64> = .None
+    let s: Option<str> = .Some("t")
+    let t: (u64, str) = (1, "z")
+    if r.on() { r.put("$v") }
+    if r.on() { r.put("$w") }
+    if r.on() { r.put("$o") }
+    if r.on() { r.put("$n") }
+    if r.on() { r.put("$s") }
+    if r.on() { r.put("$t") }
+    if r.on() { r.put("${ShowPt { x: -1, y: 2.0 }}") }
+    if r.on() { r.put("${ShowUnit {}}") }
+    if r.on() { r.put("${std.Ordering.Less}") }
+    if r.on() { let e: Vec<u64> = []; r.put("$e") }
+}

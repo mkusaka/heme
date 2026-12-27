@@ -7,3 +7,8 @@ pub fn from_scalar(c: u32) -> crate::Str {
         .unwrap_or(char::REPLACEMENT_CHARACTER)
         .into()
 }
+
+/// The byte at `i`.
+pub fn byte(s: &str, i: u64) -> u8 {
+    s.as_bytes()[i as usize]
+}

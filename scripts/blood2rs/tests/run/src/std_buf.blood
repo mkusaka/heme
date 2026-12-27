@@ -1,0 +1,28 @@
+namespace runcases
+
+fn sb() -> buf<u64> {
+    let b = std.buf.new<u64>()
+    std.buf.push(mut b, 4)
+    std.buf.push(mut b, 5)
+    std.buf.push(mut b, 6)
+    b
+}
+fn sb_text(b: buf<u64>) -> str {
+    let s = ""
+    for i in 0..std.buf.len(b) { let x = std.buf.get(b, i); s.push("$x,") }
+    s
+}
+
+pub fn case_std_buf(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let b = sb(); let x = std.buf.pop(mut b); r.put("$x ${sb_text(b)}") }
+    if r.on() { let b = std.buf.new<u64>(); r.u(std.buf.pop(mut b)) }
+    for i in 0..5 {
+        if r.on() { r.u(std.buf.get(sb(), i)) }
+        if r.on() { let b = sb(); std.buf.set(mut b, i, 1); r.put(sb_text(b)) }
+        if r.on() { let b = sb(); std.buf.swap(mut b, 0, i); r.put(sb_text(b)) }
+        if r.on() { let b = sb(); std.buf.truncate(mut b, i); r.put(sb_text(b)) }
+        if r.on() { let b = sb(); r.u(std.buf.slice(b, i, 3).len()) }
+    }
+    if r.on() { r.put(sb_text(std.buf.filled<u64>(2, 9))) }
+    if r.on() { let b = sb(); let m = std.buf.slice_mut(mut b, 1, 3); m[1] = 0; r.put(sb_text(b)) }
+}

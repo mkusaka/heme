@@ -1,233 +1,403 @@
-//! The zsh script: one `_arguments` function for each command.
-use super::{
-    Hint, comment, escaped, function, is_many, option_word, push_new, quoted, value_words,
-};
-use crate::spec::{Arg, Role, Spec};
-use crate::text::first_line;
+//! `std/cli/complete/zsh.blood`.
+use crate::*;
 
-/// A name or description, in which `[`, `]` and `:` mean something.
-fn description(text: &str) -> String {
-    escaped(text, "\\:[]")
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ZshRepeat {
+    Once,
+    Many,
 }
 
-/// A word in a list of values.
-fn word(text: &str) -> String {
-    escaped(text, "\\ \t'\"`()[]:;&|<>*?#!~{}=$")
-}
-
-/// Every name of an option with what `_arguments` needs before it: `*` when it can be repeated,
-/// or else the names that it rules out.
-fn each_name(names: &[String], many: bool, render: impl Fn(&str, &str) -> String) -> String {
-    let safe: Vec<String> = names.iter().map(|n| description(n)).collect();
-    let prefix = if many {
-        "*".into()
+/// `_arguments` excludes the other spellings of a single-use option by their bare names.
+/// Repeatable options need `*` on each spelling and no mutual exclusion.
+pub(crate) fn zsh_group(
+    names: &Vec<Str>,
+    repeat: ZshRepeat,
+    mut render: impl FnMut(&str, &str) -> Str,
+) -> Str {
+    let safe = names
+        .iter()
+        .map(|name| cmpl_zdesc(name))
+        .collect::<Vec<_>>();
+    let prefix_own__;
+    let prefix: &str = if matches!(repeat, ZshRepeat::Many) {
+        "*"
     } else if safe.len() > 1 {
-        format!("({})", safe.join(" "))
+        prefix_own__ = rt::text(&[&"(", &rt::text::join(&safe, " "), &")"]);
+        &*prefix_own__
     } else {
-        String::new()
+        ""
     };
-    let names = names.iter().zip(&safe);
-    let names = names.map(|(name, safe)| render(name, &format!("{prefix}{safe}")));
-    names.collect::<Vec<String>>().join(" ")
-}
-
-fn flags(names: &[String], many: bool, help: &str) -> String {
-    each_name(names, many, |_, spec| quoted(&format!("{spec}[{help}]")))
-}
-
-fn value_name(a: &Arg) -> &str {
-    if a.a.value_name.is_empty() {
-        &a.field
-    } else {
-        &a.a.value_name
-    }
-}
-
-/// `:name:action`
-fn action(a: &Arg) -> String {
-    let action = match Hint::of(a) {
-        Hint::Words(words) => {
-            let words: Vec<String> = words.iter().map(|w| word(w)).collect();
-            format!("({})", words.join(" "))
+    let mut out: Str = Str::new();
+    for i in 0..safe.len() as u64 {
+        if i > 0 {
+            out.push_str(" ");
         }
-        Hint::Dirs => "_files -/".into(),
-        Hint::Nothing => String::new(),
-        Hint::Auto | Hint::Files => "_files".into(),
-    };
-    format!(":{}:{action}", description(value_name(a)))
+        out.push_str(&render(
+            &names[i as usize],
+            &rt::text(&[&prefix, &safe[i as usize]]),
+        ));
+    }
+    out
 }
 
-/// An operand at a position from 1, or any with 0.
-fn operand(a: &Arg, index: usize) -> String {
-    let at = if index == 0 || is_many(a) {
-        "*".into()
-    } else {
-        index.to_string()
-    };
-    quoted(&format!("{at}{}", action(a)))
+pub(crate) fn zsh_flags(names: &Vec<Str>, repeat: ZshRepeat, desc: &str) -> Str {
+    zsh_group(names, repeat, |_, spec| {
+        cmpl_squote(&rt::text(&[&spec, &"[", &desc, &"]"]))
+    })
 }
 
-/// The operands up to the first one that can be repeated.
-fn operands(args: &[&Arg], first: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    for (i, a) in args.iter().enumerate() {
-        out.push(operand(a, first + i));
-        if is_many(a) {
-            break;
+/// The zsh `:(a b c)` action list for `words`, each word escaped by [[cli.cmpl_zword]].
+pub(crate) fn zsh_words(words: &Vec<Str>) -> Str {
+    let mut out: Str = Str::new();
+    for i in 0..words.len() as u64 {
+        if i > 0 {
+            out.push_str(" ");
+        }
+        out.push_str(&cmpl_zword(&words[i as usize]));
+    }
+    out
+}
+
+/// Every zsh spelling for `a` in order (`-s`, `--long`, then aliases), de-duplicated.
+pub(crate) fn zsh_spellings(short: &Option<Str>, long: &str, aliases: &Vec<Str>) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::with_capacity(aliases.len() + 2);
+    if let Some(value) = short {
+        cmpl_push(&mut out, &rt::text(&[&"-", &value]));
+    }
+    cmpl_push(&mut out, &rt::text(&[&"--", &long]));
+    for alias in aliases.iter() {
+        if is_exact_alias(alias) {
+            cmpl_push(&mut out, alias);
+        } else {
+            cmpl_push(&mut out, &rt::text(&[&"--", &alias]));
         }
     }
     out
 }
 
-fn option(a: &Arg) -> String {
-    let help = description(first_line(&a.a.help));
-    let mut names = Vec::new();
-    if let Some(s) = a.short() {
-        push_new(&mut names, format!("-{s}"));
+/// The escaped `:metavar:action` suffix for an option or positional hint in zsh `_arguments`.
+pub(crate) fn zsh_action(a: &Arg) -> Str {
+    let mv = if !a.value_name.is_empty() {
+        cmpl_zdesc(&a.value_name)
+    } else {
+        cmpl_zdesc(&a.field)
+    };
+    let hint = cmpl_hint(a);
+    if matches!(hint.kind, CompleteKind::Words) {
+        rt::text(&[&":", &mv, &":(", &zsh_words(&hint.words), &")"])
+    } else if matches!(hint.kind, CompleteKind::Dirs) {
+        rt::text(&[&":", &mv, &":_files -/"])
+    } else if matches!(hint.kind, CompleteKind::None) {
+        rt::text(&[&":", &mv, &":"])
+    } else {
+        rt::text(&[&":", &mv, &":_files"])
     }
-    push_new(&mut names, format!("--{}", a.a.long));
-    for alias in &a.a.aliases {
-        push_new(&mut names, option_word(alias));
-    }
-    if a.a.role != Role::Option {
-        return flags(&names, a.a.role == Role::Count, &help);
-    }
-    let values = action(a).repeat(a.arity());
-    let optional = value_words(a) == 0;
-    each_name(&names, is_many(a) || a.a.last_wins, |name, spec| {
-        let long = name.strip_prefix("--").is_some_and(|n| a.has_long(n));
-        let short = name.strip_prefix('-').is_some_and(|n| a.short() == Some(n));
-        if !optional {
-            let mark = match (long, short) {
-                (true, _) => "=",
-                (_, true) => "+",
-                _ => "",
-            };
-            quoted(&format!("{spec}{mark}[{help}]{values}"))
-        } else if long {
-            quoted(&format!("{spec}=-[{help}]:{values}"))
-        } else if !short {
-            quoted(&format!("{spec}[{help}]"))
-        } else if a.arity() == 1 {
-            quoted(&format!("{spec}-[{help}]:{values}"))
-        } else {
-            // Zsh waits for the later values even after a bare `-s`, so only `-sVALUE` has them.
-            let bare = quoted(&format!("{spec}[{help}]"));
-            let full = quoted(&format!("!{spec}-[{help}]{values}"));
-            format!("{bare} {full}")
-        }
-    })
 }
 
-impl Spec {
-    fn zsh_name(&self, cmd: usize) -> String {
-        let name = function(&self.cmds[0].name);
-        if cmd == 0 {
-            name
-        } else {
-            format!("{name}_{cmd}")
+/// One single-quoted zsh `_arguments` positional spec at 1-based `index` (`0` or `Kind.Many` uses
+/// `*`).
+pub(crate) fn zsh_pos_spec(a: &Arg, index: u64) -> Str {
+    let prefix_own__;
+    let prefix: &str = if index == 0 || repeats(a.kind) {
+        "*"
+    } else {
+        prefix_own__ = rt::text(&[&index]);
+        &*prefix_own__
+    };
+    cmpl_squote(&rt::text(&[&prefix, &zsh_action(a)]))
+}
+
+/// Synthesizes a single-quoted zsh `_arguments` spec for whichever halves of a built-in flag pair
+/// (`-h`/`--help` or `-V`/`--version`) are not yet declared.
+pub(crate) fn zsh_builtin_spec(
+    short_flag: &str,
+    has_short: bool,
+    long_flag: &str,
+    has_long: bool,
+    label: &str,
+) -> Str {
+    let mut names: Vec<Str> = Vec::new();
+    if !has_short {
+        names.push(rt::owned(&short_flag));
+    }
+    if !has_long {
+        names.push(rt::owned(&long_flag));
+    }
+    zsh_flags(&names, ZshRepeat::Once, &cmpl_zdesc(label))
+}
+
+pub(crate) fn zsh_spec(a: &Arg) -> Str {
+    let desc = cmpl_zdesc(&first_line(&a.help));
+    match &a.form {
+        ArgForm::Positional => zsh_pos_spec(a, 0),
+        ArgForm::Flag {
+            short,
+            long,
+            aliases,
+            count,
+            ..
+        } => {
+            let repeat: ZshRepeat = if *count {
+                ZshRepeat::Many
+            } else {
+                ZshRepeat::Once
+            };
+            zsh_flags(&zsh_spellings(short, long, aliases), repeat, &desc)
+        }
+        ArgForm::Option {
+            short,
+            long,
+            aliases,
+            last_wins,
+            ..
+        } => {
+            let names = zsh_spellings(short, long, aliases);
+            let optional = cmpl_option_arity(a) == 0;
+            let arity = arg_arity(a);
+            let values = rt::text::repeat(&zsh_action(a), arity);
+            let repeat: ZshRepeat = if repeats(a.kind) || *last_wins {
+                ZshRepeat::Many
+            } else {
+                ZshRepeat::Once
+            };
+            zsh_group(&names, repeat, |name, spec| {
+                let long_form = name.starts_with("--") && long_is(a, &name[2..]);
+                let short_form = name.starts_with("-") && short_is(a, &name[1..]);
+                if !optional {
+                    let marker: &str = if long_form {
+                        "="
+                    } else if short_form {
+                        "+"
+                    } else {
+                        ""
+                    };
+                    cmpl_squote(&rt::text(&[&spec, &marker, &"[", &desc, &"]", &values]))
+                } else if long_form {
+                    cmpl_squote(&rt::text(&[&spec, &"=-[", &desc, &"]:", &values]))
+                } else if !short_form {
+                    cmpl_squote(&rt::text(&[&spec, &"[", &desc, &"]"]))
+                } else if arity == 1 {
+                    cmpl_squote(&rt::text(&[&spec, &"-[", &desc, &"]:", &values]))
+                } else {
+                    // Zsh consumes later slots even on a bare short. Hide the attached form
+                    // from listings with `!` so only an inline value opens those slots.
+                    rt::text(&[
+                        &cmpl_squote(&rt::text(&[&spec, &"[", &desc, &"]"])),
+                        &" ",
+                        &cmpl_squote(&rt::text(&[&"!", &spec, &"-[", &desc, &"]", &values])),
+                    ])
+                }
+            })
         }
     }
+}
 
-    fn zsh_command(&self, cmd: usize) -> String {
-        let kids: Vec<usize> = self.children(cmd).collect();
-        let positionals = self.chain_positionals(cmd);
-        let mut out = format!("{}() {{\n", self.zsh_name(cmd));
-        if !kids.is_empty() {
-            out += "    local curcontext=\"$curcontext\" state line\n";
-            out += "    local -a commands\n    commands=(\n";
-            for k in &kids {
-                let c = &self.cmds[*k];
-                for name in std::iter::once(&c.name).chain(&c.aliases) {
-                    let entry = format!("{}:{}", description(name), first_line(&c.help));
-                    out += &format!("        {}\n", quoted(&entry));
-                }
-            }
-            out += "    )\n";
-        }
-
-        let args = self.chain_args(cmd);
-        let named = args.iter().filter(|a| !a.is_positional());
-        let mut specs: Vec<String> = named.map(|a| option(a)).collect();
-        let help = self.builtin_words(cmd, "h", "help");
-        if !help.is_empty() {
-            specs.push(flags(&help, false, "Print help"));
-        }
-        if cmd == 0 && !self.version.is_empty() {
-            let version = self.builtin_words(cmd, "V", "version");
-            if !version.is_empty() {
-                specs.push(flags(&version, false, "Print version"));
-            }
-        }
-        if !kids.is_empty() {
-            specs.push("'1:command:->command'".into());
-        }
-        if !kids.is_empty() || positionals.is_empty() {
-            specs.push("'*::arg:->args'".into());
-        } else {
-            specs.extend(operands(&positionals, 1));
-        }
-        out += "    _arguments -C \\\n        ";
-        out += &specs.join(" \\\n        ");
-        out.push('\n');
-        if !kids.is_empty() {
-            out += &self.zsh_children(cmd, &kids, &positionals);
-        }
-        out + "}\n"
+/// The zsh helper function name for command `cmd`: the program's `_<prog>_complete` at root, and
+/// `_<prog>_complete_<cmd>` for each nested command (safe for any Unicode or unusual name).
+pub(crate) fn zsh_cmd_fn_name(prog: &str, cmd: u64) -> Str {
+    let base: Str = cmpl_ident(prog);
+    if cmd == 0 {
+        base
+    } else {
+        rt::text(&[&base, &"_", &cmd])
     }
+}
 
-    fn zsh_children(&self, cmd: usize, kids: &[usize], positionals: &[&Arg]) -> String {
-        let label = quoted(&format!("{} command", self.full_name(cmd)));
-        let mut out = String::from("    case $state in\n        command)\n");
-        out += &format!("            _describe -t commands {label} commands\n");
-        if let Some(first) = positionals.first() {
-            match Hint::of(first) {
-                Hint::Words(words) => {
-                    let words = words
-                        .iter()
-                        .map(|w| format!(" {}", quoted(&description(w))));
-                    let words: String = words.collect();
-                    let name = quoted(value_name(first));
-                    out += "            local -a pos_words\n";
-                    out += &format!("            pos_words=({words} )\n");
-                    out += &format!("            _describe -t arguments {name} pos_words\n");
-                }
-                Hint::Dirs => out += "            _files -/\n",
-                Hint::Files => out += "            _files\n",
-                Hint::Auto | Hint::Nothing => {}
+/// One zsh completion function for command `cmd` (including its `default_child` chain),
+/// recursively delegating to its children at any nesting depth and matching both primary names
+/// and command aliases.
+pub(crate) fn zsh_cmd_func(s: &Spec, cmd: u64) -> Str {
+    let prog = &s.cmds[0].name;
+    let fn_name: Str = zsh_cmd_fn_name(prog, cmd);
+    let mut out: Str = rt::text(&[&fn_name, &"() {\n"]);
+    let mut kids: Vec<u64> = Vec::new();
+    for i in 1..s.cmds.len() as u64 {
+        if s.cmds[i as usize].parent == cmd && !s.cmds[i as usize].is_default {
+            kids.push(i);
+        }
+    }
+    if !kids.is_empty() {
+        out.push_str("    local curcontext=\"$curcontext\" state line\n");
+        out.push_str("    local -a commands\n");
+        out.push_str("    commands=(\n");
+        for &k in kids.iter() {
+            let help_line: Str = first_line(&s.cmds[k as usize].help);
+            let mut entry: Str = cmpl_zdesc(&s.cmds[k as usize].name);
+            entry.push_str(":");
+            entry.push_str(&help_line);
+            out.push_str(&rt::text(&[&"        ", &cmpl_squote(&entry), &"\n"]));
+            for alias in s.cmds[k as usize].aliases.iter() {
+                let mut aentry: Str = cmpl_zdesc(alias);
+                aentry.push_str(":");
+                aentry.push_str(&help_line);
+                out.push_str(&rt::text(&[&"        ", &cmpl_squote(&aentry), &"\n"]));
             }
         }
-        out += "            ;;\n        args)\n            case $words[1] in\n";
-        for k in kids {
-            let c = &self.cmds[*k];
-            let names = std::iter::once(&c.name).chain(&c.aliases);
-            let names: Vec<String> = names.map(|n| quoted(n)).collect();
-            out += &format!(
-                "                {})\n                    {}\n                    ;;\n",
-                names.join("|"),
-                self.zsh_name(*k)
-            );
+        out.push_str("    )\n");
+    }
+    let mut arg_specs: Vec<Str> = Vec::new();
+    let mut pos_args: Vec<u64> = Vec::new();
+    let chain: Vec<u64> = cmd_default_chain(s, cmd);
+    for &scope in chain.iter() {
+        for idx in 0..s.args.len() as u64 {
+            let a = &s.args[idx as usize];
+            if a.cmd == scope {
+                match a.form {
+                    ArgForm::Positional => pos_args.push(idx),
+                    ArgForm::Flag { .. } | ArgForm::Option { .. } => arg_specs.push(zsh_spec(a)),
+                }
+            }
         }
-        let rest = match positionals {
-            [] => Vec::new(),
-            [first, ..] if is_many(first) => vec![operand(first, 0)],
-            [_, rest @ ..] => operands(rest, 1),
+    }
+    let help_spec: Str = zsh_builtin_spec(
+        "-h",
+        declared_above(s, cmd, "h", OptKind::Short),
+        "--help",
+        declared_above(s, cmd, "help", OptKind::Long),
+        "Print help",
+    );
+    if !help_spec.is_empty() {
+        arg_specs.push(help_spec);
+    }
+    if cmd == 0 && !s.version.is_empty() {
+        let ver_spec: Str = zsh_builtin_spec(
+            "-V",
+            declared_above(s, cmd, "V", OptKind::Short),
+            "--version",
+            declared_above(s, cmd, "version", OptKind::Long),
+            "Print version",
+        );
+        if !ver_spec.is_empty() {
+            arg_specs.push(ver_spec);
+        }
+    }
+    if !kids.is_empty() {
+        arg_specs.push(Str::lit("'1:command:->command'"));
+        arg_specs.push(Str::lit("'*::arg:->args'"));
+    } else if !pos_args.is_empty() {
+        for pi in 0..pos_args.len() as u64 {
+            let a = &s.args[pos_args[pi as usize] as usize];
+            arg_specs.push(zsh_pos_spec(a, pi + 1));
+            if matches!(a.kind, Kind::Many) {
+                break;
+            }
+        }
+    } else {
+        arg_specs.push(Str::lit("'*::arg:->args'"));
+    }
+    out.push_str("    _arguments -C \\\n");
+    for si in 0..arg_specs.len() as u64 {
+        if si + 1 < arg_specs.len() as u64 {
+            out.push_str(&rt::text(&[&"        ", &arg_specs[si as usize], &" \\\n"]));
+        } else {
+            out.push_str(&rt::text(&[&"        ", &arg_specs[si as usize], &"\n"]));
+        }
+    }
+    if !kids.is_empty() {
+        let label: Str = if cmd == 0 {
+            rt::text(&[&prog, &" command"])
+        } else {
+            rt::text(&[&cmd_path(s, cmd), &" command"])
         };
-        if !rest.is_empty() {
-            let rest = rest.join(" ");
-            out += &format!(
-                "                *)\n                    _arguments {rest}\n                    ;;\n"
-            );
+        out.push_str("    case $state in\n");
+        out.push_str("        command)\n");
+        out.push_str(&rt::text(&[
+            &"            _describe -t commands ",
+            &cmpl_squote(&label),
+            &" commands\n",
+        ]));
+        if !pos_args.is_empty() {
+            let first_pos = &s.args[pos_args[0] as usize];
+            let first_hint: ArgHint = cmpl_hint(first_pos);
+            if matches!(first_hint.kind, CompleteKind::Words) {
+                let mv: &str = if !first_pos.value_name.is_empty() {
+                    &first_pos.value_name
+                } else {
+                    &first_pos.field
+                };
+                out.push_str("            local -a pos_words\n");
+                out.push_str("            pos_words=(");
+                for w in first_hint.words.iter() {
+                    out.push_str(&rt::text(&[&" ", &cmpl_squote(&cmpl_zdesc(w))]));
+                }
+                out.push_str(" )\n");
+                out.push_str(&rt::text(&[
+                    &"            _describe -t arguments ",
+                    &cmpl_squote(mv),
+                    &" pos_words\n",
+                ]));
+            } else if matches!(first_hint.kind, CompleteKind::Dirs) {
+                out.push_str("            _files -/\n");
+            } else if matches!(first_hint.kind, CompleteKind::Files) {
+                out.push_str("            _files\n");
+            }
         }
-        out + "            esac\n            ;;\n    esac\n"
+        out.push_str("            ;;\n");
+        out.push_str("        args)\n");
+        out.push_str("            case $words[1] in\n");
+        for &k in kids.iter() {
+            out.push_str("                ");
+            out.push_str(&cmpl_squote(&s.cmds[k as usize].name));
+            for alias in s.cmds[k as usize].aliases.iter() {
+                out.push_str("|");
+                out.push_str(&cmpl_squote(alias));
+            }
+            out.push_str(")\n");
+            out.push_str(&rt::text(&[
+                &"                    ",
+                &zsh_cmd_fn_name(prog, k),
+                &"\n",
+            ]));
+            out.push_str("                    ;;\n");
+        }
+        if !pos_args.is_empty() {
+            let mut rest_specs: Vec<Str> = Vec::new();
+            if matches!(s.args[pos_args[0] as usize].kind, Kind::Many) {
+                rest_specs.push(zsh_pos_spec(&s.args[pos_args[0] as usize], 0));
+            } else if pos_args.len() > 1 {
+                for pi in 1..pos_args.len() as u64 {
+                    let a = &s.args[pos_args[pi as usize] as usize];
+                    rest_specs.push(zsh_pos_spec(a, pi));
+                    if matches!(a.kind, Kind::Many) {
+                        break;
+                    }
+                }
+            }
+            if !rest_specs.is_empty() {
+                out.push_str("                *)\n");
+                out.push_str("                    _arguments");
+                for rs in rest_specs.iter() {
+                    out.push_str(&rt::text(&[&" ", &rs]));
+                }
+                out.push_str("\n");
+                out.push_str("                    ;;\n");
+            }
+        }
+        out.push_str("            esac\n");
+        out.push_str("            ;;\n");
+        out.push_str("    esac\n");
     }
+    out.push_str("}\n");
+    out
+}
 
-    pub(super) fn zsh(&self) -> String {
-        let name = comment(&self.cmds[0].name);
-        let commands: String = self.named_commands().map(|c| self.zsh_command(c)).collect();
-        let function = self.zsh_name(0);
-        format!(
-            "#compdef {name}\n# zsh completion for {name} -- generated by std.cli; edit the spec, not this file.\n{commands}{function} \"$@\"\n"
-        )
+/// The zsh script for `s`: one `_arguments` function per non-default command at every depth, with
+/// command and flag aliases, ending by invoking the root function.
+pub(crate) fn zsh_script(s: &Spec) -> Str {
+    let prog = &s.cmds[0].name;
+    let fn_name: Str = cmpl_ident(prog);
+    let mut out: Str = rt::text(&[
+        &"#compdef ",
+        &cmpl_comment(prog),
+        &"\n# zsh completion for ",
+        &cmpl_comment(prog),
+        &" -- generated by std.cli; edit the spec, not this file.\n",
+    ]);
+    for i in 0..s.cmds.len() as u64 {
+        if !s.cmds[i as usize].is_default {
+            out.push_str(&zsh_cmd_func(s, i));
+        }
     }
+    out.push_str(&rt::text(&[&fn_name, &" \"$@\"\n"]));
+    out
 }

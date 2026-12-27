@@ -1,0 +1,46 @@
+namespace runcases
+
+fn show_bytes(d: [u8]) -> str {
+    let s = ""
+    for b in d { s.push("$b ") }
+    s
+}
+fn built() -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(1)
+    b.push_str("hé")
+    b.push_bytes([250, 251])
+    b.push_u64(18446744073709551615)
+    b.push_i64(-9223372036854775808)
+    b
+}
+fn words() -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(4)
+    b.push_u16_le(0x1234)
+    b.push_u16_be(0x1234)
+    b.push_u32_le(0x12345678)
+    b.push_u32_be(0x12345678)
+    b.push_u64_le(0x123456789abcdef0)
+    b.push_u64_be(0x123456789abcdef0)
+    b
+}
+fn edited() -> std.bytes.Bytes {
+    let b = built()
+    b.truncate(6)
+    b.resize(9, 7)
+    b.consume(2)
+    b
+}
+
+pub fn case_bytes_ops(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(show_bytes(built().view_of())) }
+    if r.on() { r.put(show_bytes(words().view_of())) }
+    if r.on() { r.put(show_bytes(edited().view_of())) }
+    if r.on() { r.put(show_bytes(built().view_of()[1..4])) }
+    if r.on() { r.put(show_bytes(built().view_of()[4..3])) }
+    if r.on() { r.put(show_bytes(built().view_of()[0..400])) }
+    if r.on() { r.put(built().to_str() ?? "bad") }
+    if r.on() { r.put(std.text.from_utf8_lossy(built().view_of())) }
+    if r.on() { let b = edited(); b.clear(); r.u(b.len()) }
+    if r.on() { r.put(show_bytes(b"a\n\x00\xff")) }
+}

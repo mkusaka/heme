@@ -1116,7 +1116,7 @@ let mut tmp: Vec<u64> = Vec::with_capacity(n as usize);
 for i in 0..n {
 tmp.push(out[i as usize]);
 }
-tmp.sort_unstable();
+rt::vec_::sort_u64(&mut tmp);
 for i in 0..n {
 out[i as usize] = tmp[i as usize];
 }

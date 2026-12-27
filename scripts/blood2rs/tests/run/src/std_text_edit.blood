@@ -1,0 +1,32 @@
+namespace runcases
+
+fn te_scalar(c: u32) -> str {
+    let s = "<"
+    std.text.push_scalar(mut s, c)
+    s.push(">")
+    s
+}
+fn te_utf8(d: [u8]) -> str { try { std.text.from_utf8_slice(d)? } catch { std.Malformed { at } => "bad at $at" } }
+
+pub fn case_std_text_edit(mut r: Rec) needs { std.sys.Stdio } {
+    for c in [0x41u32, 0xe9, 0x3042, 0x1f600, 0xd800, 0xdfff, 0x10ffff, 0x110000] {
+        if r.on() { r.put(te_scalar(c)) }
+        if r.on() { r.put(std.text.from_scalar(c)) }
+    }
+    for b in [65u8, 127, 128, 255] {
+        if r.on() { let s = "q"; s.push_byte(b); r.put(s) }
+    }
+    if r.on() { r.put(te_utf8(b"ok")) }
+    if r.on() { r.put(te_utf8(b"ab\xff")) }
+    if r.on() { r.put(te_utf8(b"\xe3\x81")) }
+    if r.on() { r.put(te_utf8(b"\xc0\x80")) }
+    if r.on() { r.put(te_utf8(b"abc\xed\xa0\x80")) }
+    if r.on() { r.put(te_utf8(b"\xf4\x90\x80\x80")) }
+    if r.on() { r.put(std.text.from_utf8_lossy(b"a\xffb\xe3\x81c\xf0\x9f\x98")) }
+    if r.on() { r.put(std.text.from_utf8_lossy(b"\xc0\x80\xed\xa0\x80")) }
+    if r.on() { let s = "x"; std.text.push_u64(mut s, 18446744073709551615); std.text.push_i64(mut s, -9223372036854775808); std.text.push_bool(mut s, true); r.put(s) }
+    if r.on() { let s = "abc"; std.text.clear(mut s); s.push("z"); r.put(s) }
+    if r.on() { r.u(std.text.skip_bytes("aab", 0, |c| c == 'a')) }
+    if r.on() { r.u(std.text.rskip_bytes("baa", 3, |c| c == 'a')) }
+    if r.on() { let t = "bca"; r.put("${std.text.find_byte_from(t, 0, |c| c == 'a') ?? 9} ${std.text.find_byte_from(t, 0, |c| c == 'z') ?? 9}") }
+}

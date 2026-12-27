@@ -1,0 +1,35 @@
+namespace runcases
+
+fn find_it(v: [str], k: str) -> Option<u64> {
+    for i in 0..v.len() { if v[i] == k { return .Some(i) } }
+    .None
+}
+fn chain(o: Option<u64>, p: Option<u64>) -> u64 { o ?? p ?? 7 }
+fn take_it(mut o: Option<str>) -> str {
+    let t = std.mem.replace(mut o, .None)
+    match move t {
+        .Some(s) => s,
+        .None => "empty",
+    }
+}
+fn both_some(a: Option<u64>, b: Option<str>) -> str { if a is .Some(x) && b is .Some(y) && x > 1 { "$x$y" } else { "no" } }
+fn walk_opt(o: Option<Option<u64>>) -> u64 {
+    match o {
+        .Some(.Some(n)) => n,
+        .Some(.None) => 1,
+        .None => 0,
+    }
+}
+
+pub fn case_options(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put("${find_it(["a", "b"], "b")} ${find_it(["a"], "b")}") }
+    if r.on() { r.u(chain(.None, .Some(2))) }
+    if r.on() { r.u(chain(.Some(1), .Some(2))) }
+    if r.on() { r.u(chain(.None, .None)) }
+    if r.on() { let o: Option<str> = .Some("x"); let a = take_it(mut o); let b = take_it(mut o); r.put("$a $b") }
+    if r.on() { r.put(both_some(.Some(2), .Some("k"))) }
+    if r.on() { r.put(both_some(.Some(1), .Some("k"))) }
+    if r.on() { r.put(both_some(.Some(3), .None)) }
+    if r.on() { r.u(walk_opt(.Some(.Some(5))) * 100 + walk_opt(.Some(.None)) * 10 + walk_opt(.None)) }
+    if r.on() { let o: Option<u64> = .Some(4); r.put("${o.map({ move x => x * 2 })} ${o.unwrap_or(1)} ${o.is_some()} ${o.is_none()} ${o == .Some(4)}") }
+}

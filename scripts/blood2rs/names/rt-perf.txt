@@ -1,0 +1,5 @@
+type CLoadAvg
+type CRusage
+type PerfEventAttr
+type PerfScaledCount
+type ProcStatusBuf

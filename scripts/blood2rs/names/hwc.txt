@@ -1,0 +1,129 @@
+const std.bytes.repeat_lut16_to_32
+const std.text.char_width
+const std.u64.to_u32
+const std.u64.to_u8
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+raw std.os.Libc.fcntl
+std.MmapTable.close
+std.MmapTable.lookup_u64
+std.MmapTable.open_file
+std.MmapTable.open_map
+std.MmapTableBuilder.add_u64
+std.MmapTableBuilder.finish
+std.MmapTableBuilder.new
+std.bytes.Bytes.push_u64
+std.bytes.Bytes.read_at
+std.bytes.count_byte
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.find_non_ascii
+std.bytes.is_ascii
+std.bytes.repeat_lut16_to_32
+std.bytes.utf8_rewind_incomplete
+std.os.AT_FDCWD
+std.os.DirFd.close_quiet
+std.os.DirFd.from_raw
+std.os.DirFd.fstatat_bytes
+std.os.DirFd.into_raw
+std.os.DirFd.is_linux_kernfs
+std.os.DirFd.open_at_bytes
+std.os.DirFd.open_dir
+std.os.DirFd.unlink_at_bytes
+std.os.Fd.fstat
+std.os.Fd.lseek
+std.os.O_CREAT
+std.os.O_RDONLY
+std.os.O_TRUNC
+std.os.O_WRONLY
+std.os.SEEK_CUR
+std.os.SEEK_END
+std.os.SEEK_SET
+std.os.args_bytes
+std.os.close_quiet
+std.os.cpu_count
+std.os.fchmod
+std.os.from_raw
+std.os.into_raw
+std.os.mmap_ro
+std.os.open
+std.os.remove_all
+std.os.temp_dir
+std.os.write_all
+std.path.OsPath.eq_bytes
+std.path.OsPath.from_bytes
+std.path.OsPath.from_str
+std.path.OsPath.to_str_lossy
+std.path.OsPath.view_of
+std.path.join
+std.sys.Env.var
+std.sys.Fs.make_dir_all
+std.sys.Fs.open
+std.sys.Fs.read_some
+std.sys.Fs.stat_fd
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.MAX_FILE_LEN
+std.sys.Process.ignore_sigpipe
+std.sys.Process.run_status
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.stderr_bytes
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_in
+std.sys.Stdio.write_err_bytes
+std.sys.Stdio.write_out
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.arg
+std.sys.close_quiet
+std.sys.command
+std.sys.io_of
+std.sys.stat_blocks
+std.sys.stat_meta
+std.sys.write_text
+std.tasks.par_map
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.Char
+std.text.char_width
+std.text.decimal_len
+std.text.from_utf8_lossy
+std.text.push_byte
+type ArgOptions
+type ArgRole
+type Attrs
+type CStat
+type CmdId
+type Command
+type DirFd
+type Errno
+type Exit
+type Fd
+type FileKind
+type Header
+type IoError
+type IoKind
+type Malformed
+type Matches
+type MmapTable
+type MmapTableBuilder
+type OpenHow
+type Option
+type OsPath
+type Output
+type ReadMap
+type Result
+type Shell
+type Spec
+type Stat
+type TempDir
+type Usage
+type UsageKind
+type Vec

@@ -107,6 +107,22 @@ fn unicode_18_gb9c_joins_linker_extend_consonant_and_breaks_across_zwnj_after_li
 // std/unicode_tests.blood
 #[test]
 #[cfg(test)]
+fn unicode_cluster_in_and_str_width_range_keep_full_width_when_vs16_crosses_limit() {
+    rt::testing::check(|| {
+        let hash_vs16: Str = Str::lit("#\u{FE0F}");
+        let c: Cluster = rt::text::cluster_in(&hash_vs16, 0, 1);
+        assert!(c.end == 1 && c.width == 2);
+        assert_eq!(rt::text::str_width_range(&hash_vs16, 0, 1), 2);
+        let run_vs16: Str = Str::lit("1234567#\u{FE0F}");
+        assert_eq!(rt::text::str_width_range(&run_vs16, 0, 8), 9);
+        assert_eq!(rt::text::str_width_range("ab\u{6F22}", 0, 2), 2);
+        Ok(())
+    });
+}
+
+// std/unicode_tests.blood
+#[test]
+#[cfg(test)]
 fn unicode_table_boundaries_and_cross_ascii_case_folding() {
     rt::testing::check(|| {
         assert_eq!(rt::text::char_width(rt::text::Char(0xD7FF)), 1);
@@ -313,6 +329,59 @@ fn cluster_bounded_and_decode_char_bounded_never_read_bytes_past_mid_codepoint_l
 // std/unicode_tests.blood
 #[test]
 #[cfg(test)]
+fn char_start_before_walks_backward_across_1_to_4_byte_utf_8_scalar_boundaries() {
+    rt::testing::check(|| {
+        let s: Str = Str::lit(
+            "a\u{007F}\u{0080}\u{07FF}\u{0800}\u{D7FF}\u{E000}\u{FFFF}\u{10000}\u{10FFFF}",
+        );
+        assert_eq!(s.len() as u64, 26);
+        assert_eq!(rt::text::char_start_before(&s, 26), 22);
+        assert_eq!(rt::text::char_start_before(&s, 22), 18);
+        assert_eq!(rt::text::char_start_before(&s, 18), 15);
+        assert_eq!(rt::text::char_start_before(&s, 15), 12);
+        assert_eq!(rt::text::char_start_before(&s, 12), 9);
+        assert_eq!(rt::text::char_start_before(&s, 9), 6);
+        assert_eq!(rt::text::char_start_before(&s, 6), 4);
+        assert_eq!(rt::text::char_start_before(&s, 4), 2);
+        assert_eq!(rt::text::char_start_before(&s, 2), 1);
+        assert_eq!(rt::text::char_start_before(&s, 1), 0);
+        Ok(())
+    });
+}
+
+// std/unicode_tests.blood
+#[test]
+#[cfg(test)]
+fn char_start_before_traps_requires_violation_at_zero_past_end_or_mid_scalar() {
+    rt::testing::check(|| {
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let _ = rt::text::char_start_before("", 0);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let _ = rt::text::char_start_before("a", 0);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let _ = rt::text::char_start_before("a", 2);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let _ = rt::text::char_start_before("é", 1);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let _ = rt::text::char_start_before("€", 1);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let _ = rt::text::char_start_before("€", 2);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let _ = rt::text::char_start_before("😀", 2);
+        });
+        Ok(())
+    });
+}
+
+// std/unicode_tests.blood
+#[test]
+#[cfg(test)]
 fn unicode_grapheme_width_and_case_fold_queries_perform_zero_heap_allocations() {
     rt::testing::check(|| {
         let mut long_s: Str = Str::with_capacity(64);
@@ -491,6 +560,115 @@ fn unicode_char_traps_on_surrogates_and_out_of_range_code_points() {
                 let _ = rt::text::Char(bad);
             });
         }
+        Ok(())
+    });
+}
+
+// std/unicode_tests.blood
+#[test]
+#[cfg(test)]
+fn next_grapheme_bytes_and_prev_grapheme_bytes_match_str_walkers_across_valid_utf_8_and_const_eval()
+{
+    rt::testing::check(|| {
+        assert!((*rt::NGB_ASCII) == 1 && (*rt::NGB_CRLF) == 2 && (*rt::NGB_COMB) == 3);
+        assert!((*rt::NGB_BYTES_BAD) == 1 && (*rt::NGB_BYTES_OOB) == 1);
+        assert!((*rt::PGB_CRLF) == 1 && (*rt::PGB_BYTES_BAD) == 1);
+        let empty: &[u8] = &[];
+        assert_eq!(rt::text::next_grapheme_bytes(empty, 0), 0);
+        assert_eq!(rt::text::next_grapheme_bytes(empty, 1), 0);
+        assert_eq!(rt::text::next_grapheme_bytes(empty, u64::MAX), 0);
+        assert_eq!(rt::text::prev_grapheme_bytes(empty, 0), 0);
+        assert_eq!(rt::text::prev_grapheme_bytes(empty, 1), 0);
+        assert_eq!(rt::text::prev_grapheme_bytes(empty, u64::MAX), 0);
+        let samples: [Str; 26] = [
+            Str::new(),
+            Str::lit("a"),
+            Str::lit("hello world"),
+            Str::lit("\u{0000}\t\u{007F}"),
+            Str::lit("\r\n"),
+            Str::lit("\r"),
+            Str::lit("\n"),
+            Str::lit("a\r\nb\r\r\n\n\r"),
+            Str::lit("\r\u{0301}"),
+            Str::lit("\n\u{0301}"),
+            Str::lit("e\u{0301}"),
+            Str::lit("a\u{0301}\u{0302}z"),
+            Str::lit("\u{1F469}\u{200D}\u{1F680}"),
+            Str::lit("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}x"),
+            Str::lit("\u{1F1FA}"),
+            Str::lit("\u{1F1FA}\u{1F1F8}"),
+            Str::lit("\u{1F1FA}\u{1F1F8}\u{1F1EF}"),
+            Str::lit("\u{1F1FA}\u{1F1F8}\u{1F1EF}\u{1F1F5}"),
+            Str::lit("\u{1100}\u{1161}\u{11A8}"),
+            Str::lit("\u{AC00}\u{11A8}"),
+            Str::lit("\u{0915}\u{094D}\u{0937}"),
+            Str::lit("\u{0915}\u{093C}\u{094D}\u{200D}\u{0915}\u{0915}\u{094D}\u{200C}\u{0915}"),
+            Str::lit("\u{0600}a\u{0600}\u{6F22}\u{0600}\r"),
+            Str::lit("#\u{FE0F}#\u{FE0F}\u{20E3}\u{2764}\u{FE0F}"),
+            Str::lit("\u{FFFD}\u{FFFD}\u{0301}"),
+            Str::lit(
+                "a\u{0301}\u{0302}\u{0303}\u{0304}\u{0305}\u{0306}\u{0307}\u{0308}\u{0309}\u{030A}\u{030B}\u{030C}z",
+            ),
+        ];
+        for s in samples.iter() {
+            rt::assert_grapheme_bytes_parity_zero_alloc(s);
+        }
+        Ok(())
+    });
+}
+
+// std/unicode_tests.blood
+#[test]
+#[cfg(test)]
+fn next_grapheme_bytes_and_prev_grapheme_bytes_isolate_every_malformed_utf_8_byte() {
+    rt::testing::check(|| {
+        // Lone continuation and invalid lead bytes.
+        // Lone continuation and invalid lead bytes.
+        rt::assert_grapheme_bytes_clusters(&[0x80], &[1]);
+        rt::assert_grapheme_bytes_clusters(&[0x80, 0xBF], &[1, 2]);
+        rt::assert_grapheme_bytes_clusters(&[0xFF], &[1]);
+        rt::assert_grapheme_bytes_clusters(&[0xC0, 0xC1, 0xF5, 0xFF], &[1, 2, 3, 4]);
+        // Truncated 2-, 3-, and 4-byte sequences at EOF, before ASCII, before combining mark, and before ZWJ.
+        // Truncated 2-, 3-, and 4-byte sequences at EOF, before ASCII, before combining mark, and before ZWJ.
+        rt::assert_grapheme_bytes_clusters(&[0xC3], &[1]);
+        rt::assert_grapheme_bytes_clusters(&[0xC3, 0x61], &[1, 2]);
+        rt::assert_grapheme_bytes_clusters(&[0xC3, 0xCC, 0x81], &[1, 3]);
+        rt::assert_grapheme_bytes_clusters(&[0xE2, 0x82], &[1, 2]);
+        rt::assert_grapheme_bytes_clusters(&[0xE2, 0x82, 0x61], &[1, 2, 3]);
+        rt::assert_grapheme_bytes_clusters(&[0xE2, 0x82, 0xCC, 0x81], &[1, 2, 4]);
+        rt::assert_grapheme_bytes_clusters(&[0xF0, 0x9F, 0x98], &[1, 2, 3]);
+        rt::assert_grapheme_bytes_clusters(&[0xF0, 0x9F, 0x98, 0x61], &[1, 2, 3, 4]);
+        rt::assert_grapheme_bytes_clusters(&[0xF0, 0x9F, 0x98, 0xCC, 0x81], &[1, 2, 3, 5]);
+        rt::assert_grapheme_bytes_clusters(&[0xF0, 0x9F, 0x80, 0xE2, 0x80, 0x8D], &[1, 2, 3, 6]);
+        // Overlong encodings, UTF-16 surrogates, and > U+10FFFF.
+        // Overlong encodings, UTF-16 surrogates, and > U+10FFFF.
+        rt::assert_grapheme_bytes_clusters(&[0xC0, 0xAF], &[1, 2]);
+        rt::assert_grapheme_bytes_clusters(&[0xE0, 0x80, 0xAF], &[1, 2, 3]);
+        rt::assert_grapheme_bytes_clusters(&[0xF0, 0x80, 0x80, 0xAF], &[1, 2, 3, 4]);
+        rt::assert_grapheme_bytes_clusters(&[0xED, 0xA0, 0x80], &[1, 2, 3]);
+        rt::assert_grapheme_bytes_clusters(&[0xED, 0xBF, 0xBF], &[1, 2, 3]);
+        rt::assert_grapheme_bytes_clusters(&[0xF4, 0x90, 0x80, 0x80], &[1, 2, 3, 4]);
+        // Never merges across or into a neighboring valid grapheme (Extend, CRLF, Prepend, RI).
+        // Never merges across or into a neighboring valid grapheme (Extend, CRLF, Prepend, RI).
+        rt::assert_grapheme_bytes_clusters(&[0x65, 0xCC, 0x81, 0xFF], &[3, 4]);
+        rt::assert_grapheme_bytes_clusters(&[0x65, 0xFF, 0xCC, 0x81], &[1, 2, 4]);
+        rt::assert_grapheme_bytes_clusters(&[0x0D, 0xFF, 0x0A], &[1, 2, 3]);
+        rt::assert_grapheme_bytes_clusters(&[0xD8, 0x80, 0xFF], &[2, 3]);
+        rt::assert_grapheme_bytes_clusters(
+            &[0xF0, 0x9F, 0x87, 0xBA, 0xFF, 0xF0, 0x9F, 0x87, 0xB8],
+            &[4, 5, 9],
+        );
+        rt::assert_grapheme_bytes_clusters(&[0xC3, 0xA9, 0x80], &[2, 3]);
+        // Validly encoded U+FFFD still participates in UAX #29 (joins Extend), unlike a malformed byte.
+        // Validly encoded U+FFFD still participates in UAX #29 (joins Extend), unlike a malformed byte.
+        rt::assert_grapheme_bytes_clusters(&[0xEF, 0xBF, 0xBD, 0xCC, 0x81], &[5]);
+        rt::assert_grapheme_bytes_clusters(&[0xFF, 0xCC, 0x81], &[1, 3]);
+        // Long run of stray continuation bytes stays bounded and steps 1 byte each way.
+        // Long run of stray continuation bytes stays bounded and steps 1 byte each way.
+        let cont_run: [u8; 64] = [0x80; 64];
+        assert_eq!(rt::text::next_grapheme_bytes(&cont_run, 0), 1);
+        assert_eq!(rt::text::prev_grapheme_bytes(&cont_run, 64), 63);
+        assert_eq!(rt::text::prev_grapheme_bytes(&cont_run, 32), 31);
         Ok(())
     });
 }

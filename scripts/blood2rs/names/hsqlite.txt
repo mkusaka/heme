@@ -1,0 +1,62 @@
+layer std.sim.SimDisk
+layer std.sys.Clock.Fixed
+layer std.sys.Clock.Test
+layer std.sys.Env.Test
+layer std.sys.MemFs
+layer std.sys.SimFs
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemFs
+std.bytes.find_byte
+std.os.args_bytes
+std.os.from_raw
+std.os.into_raw
+std.sim.Disk.faults
+std.sys.Clock.Test.advance
+std.sys.Clock.Test.reading
+std.sys.Clock.Test.set_step
+std.sys.Env.Test.push_arg_bytes
+std.sys.Fs.exists
+std.sys.Fs.list
+std.sys.Fs.make_dir_all
+std.sys.Fs.open
+std.sys.Fs.read
+std.sys.Fs.write
+std.sys.Process.ignore_sigpipe
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdin_left
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_all_bytes
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.close_quiet
+std.sys.temp_dir
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.time.seconds
+type ArgOptions
+type ArgRole
+type Attrs
+type CmdId
+type ErrorStyle
+type Header
+type IoError
+type Kind
+type Malformed
+type Matches
+type OpenHow
+type Option
+type ParseError
+type SimFsFaults
+type Spec
+type Usage
+type UsageKind
+type Vec

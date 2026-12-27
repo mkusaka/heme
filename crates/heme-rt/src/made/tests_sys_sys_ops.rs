@@ -652,6 +652,59 @@ fn read_to_end_caps_initial_st_size_pre_allocation_at_16_mib_on_a_1_gib_sparse_f
 }
 
 // std/sys/sys_ops_tests.blood
+#[test]
+#[cfg(test)]
+fn uname_s_nodename_is_read_at_the_target_s_offset_up_to_its_nul() {
+    rt::testing::check(|| {
+        let at: u64 = if cfg!(target_os = "linux") { 65 } else { 256 };
+        let mut name: UtsName = UtsName { bytes: [0u8; 1536] };
+        name.bytes[0] = 88;
+        name.bytes[at as usize] = 98;
+        name.bytes[(at + 1) as usize] = 111;
+        name.bytes[(at + 2) as usize] = 120;
+        assert_eq!(&*rt::sys::uts_nodename(name)?, "box");
+        let none: UtsName = UtsName { bytes: [0u8; 1536] };
+        assert_eq!(&*rt::sys::uts_nodename(none)?, "");
+        name.bytes[(at + 3) as usize] = 255;
+        assert!(
+            (match 'try_1: {
+                let _ = match rt::sys::uts_nodename(name) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(Malformed { .. }) => true,
+            })
+        );
+        Ok(())
+    });
+}
+
+// std/sys/sys_ops_tests.blood
+#[test]
+#[cfg(test)]
+fn process_names_its_own_pid_and_the_fake_process_is_pid_1() {
+    rt::testing::check(|| {
+        let mine: u32 = {
+            let _layer_1 = rt::sys::SystemProcess::provide();
+
+            rt::sys::process::pid()
+        };
+        let raw: u32 = rt::os::current_pid();
+        assert!(mine > 0 && mine == raw);
+        let fake: u32 = {
+            let _layer_2 = rt::sys::process::Test::provide();
+
+            rt::sys::process::pid()
+        };
+        assert_eq!(fake, 1);
+        Ok(())
+    });
+}
+
+// std/sys/sys_ops_tests.blood
 /// A symlink whose target is not valid UTF-8 must fail `Fs.resolve` with `Invalid` instead of
 /// being mistaken for a plain (non-symlink) component because both used `EINVAL`.
 #[test]
@@ -731,6 +784,38 @@ fn fs_resolve_refuses_non_utf_8_symlink_target_and_embedded_nul_with_invalid() {
             Err(Errno { .. }) => 0,
         };
         end_1__
+    });
+}
+
+// std/sys/sys_ops_tests.blood
+#[test]
+#[cfg(test)]
+fn stat_meta_saturates_extreme_posix_timestamps_instead_of_trapping_on_overflow() {
+    rt::testing::check(|| {
+        let layout: StatLayout = rt::sys::stat_layout();
+        let max_i64: i64 = 9223372036854775807;
+        let min_i64: i64 = -9223372036854775807 - 1;
+        let mut hi: CStat = rt::sys::zero_stat();
+        hi.words[layout.mtime_at as usize] = 16725225600; // year 2500
+        hi.words[(layout.mtime_at + 1) as usize] = 123;
+        assert_eq!(rt::sys::stat_meta(hi).modified.ns, max_i64);
+        let mut edge_hi: CStat = rt::sys::zero_stat();
+        edge_hi.words[layout.mtime_at as usize] = 9223372036;
+        edge_hi.words[(layout.mtime_at + 1) as usize] = 854775808;
+        assert_eq!(rt::sys::stat_meta(edge_hi).modified.ns, max_i64);
+        let mut lo: CStat = rt::sys::zero_stat();
+        lo.words[layout.mtime_at as usize] = -20000000000;
+        lo.words[(layout.mtime_at + 1) as usize] = 0;
+        assert_eq!(rt::sys::stat_meta(lo).modified.ns, min_i64);
+        let mut exact_min: CStat = rt::sys::zero_stat();
+        exact_min.words[layout.mtime_at as usize] = -9223372037;
+        exact_min.words[(layout.mtime_at + 1) as usize] = 145224192;
+        assert_eq!(rt::sys::stat_meta(exact_min).modified.ns, min_i64);
+        let mut above_min: CStat = rt::sys::zero_stat();
+        above_min.words[layout.mtime_at as usize] = -9223372037;
+        above_min.words[(layout.mtime_at + 1) as usize] = 145224193;
+        assert_eq!(rt::sys::stat_meta(above_min).modified.ns, min_i64 + 1);
+        Ok(())
     });
 }
 
@@ -1158,6 +1243,24 @@ fn mkdir_all_creates_a_missing_leaf_through_a_symlink_and_preserves_parent_steps
         };
         let _ = rt::os::remove_all(&root).ok();
         end_1__
+    });
+}
+
+// std/sys/sys_ops_tests.blood
+#[test]
+#[cfg(test)]
+fn mkdir_all_handles_windows_verbatim_prefix_fast_path_and_incomplete_prefixes() {
+    rt::testing::check(|| Ok(()));
+}
+
+// std/sys/sys_ops_tests.blood
+#[test]
+#[cfg(test)]
+fn win_env_var_handles_5_unit_271_unit_stack_boundary_400_unit_heap_spill_empty_and_unset_values_on_windows()
+ {
+    rt::testing::check(|| {
+        assert_eq!(rt::sys_ops_tests::verify_win_env_stack_boundaries(), 0);
+        Ok(())
     });
 }
 

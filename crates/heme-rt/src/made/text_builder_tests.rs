@@ -1,5 +1,6 @@
 //! Translated from `std.text.builder_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::text::*;
 use crate::*;
 use std::sync::{Arc, Mutex};

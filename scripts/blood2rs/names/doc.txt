@@ -1,0 +1,12 @@
+std.Vec.drop_front
+std.bytes.count_byte
+std.hash.mix64
+std.perf.buffer_copies
+std.perf.heap_bytes
+std.text.is_char_boundary
+std.text.next_grapheme
+std.text.prev_grapheme
+std.text.repeat
+type NotFound
+type Option
+type Vec

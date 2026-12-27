@@ -28,7 +28,10 @@ impl<T> Ptr<T> {
 }
 /// `std.ffi.MutPtr`: an address to write to.
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code, reason = "macOS does not use it")]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only calls of Linux read it")
+)]
 pub struct MutPtr(pub(crate) u64);
 impl MutPtr {
     // The translated calls name the type.
@@ -126,6 +129,31 @@ impl crate::Piece for Fd {
     fn put(&self, s: &mut crate::Str) {
         s.push_str(&format!("{self:?}"));
     }
+}
+/// `std.rt.cpu_count`: how many processors this process may use, asked once.
+pub fn cpu_count() -> u64 {
+    static CPUS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *CPUS.get_or_init(|| {
+        affinity_cpus().unwrap_or_else(|| {
+            // SAFETY: a question about the system without pointers.
+            let online = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
+            u64::try_from(online).unwrap_or(1).max(1)
+        })
+    })
+}
+/// The processors that Linux lets this process run on.
+fn affinity_cpus() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut mask = [0u64; 16];
+        // SAFETY: `mask` has the 128 bytes that are announced, and lives through the call.
+        let rc =
+            unsafe { libc::sched_getaffinity(0, size_of_val(&mask), mask.as_mut_ptr().cast()) };
+        let n = mask.iter().map(|w| u64::from(w.count_ones())).sum();
+        (rc == 0 && n > 0).then_some(n)
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
 }
 
 // `std.rt` on addresses, for the table of signals that `std.sys` keeps for the whole process. The
@@ -227,6 +255,13 @@ pub(crate) fn atomic_fetch_or_at<T>(addr: u64, v: u32, o: Ordering) -> u32 {
 pub(crate) fn atomic_fetch_sub_at<T: te::Word>(addr: u64, v: T, o: Ordering) -> T {
     te::atomic_fetch_sub_at(addr, v, o)
 }
+#[cfg(test)]
+pub(crate) fn atomic_fetch_add_at<T: te::Word>(addr: u64, v: T, o: Ordering) -> T {
+    te::atomic_fetch_add_at(addr, v, o)
+}
+/// The check of the order of locks that Blood does when it is asked for. There is none here.
+#[cfg(test)]
+pub(crate) fn lockdep_forbid_waker_under_lock(_kind: u32, _site: u64) {}
 #[inline]
 pub(crate) fn add_sat_u64(a: u64, b: u64) -> u64 {
     a.saturating_add(b)
@@ -285,6 +320,44 @@ fn c_string_at<'a>(addr: u64) -> &'a [u8] {
     // SAFETY: only for an answer of `getenv` right after the call.
     unsafe { std::ffi::CStr::from_ptr(at) }.to_bytes()
 }
+/// A `c".."` of a program.
+pub fn cstr_literal(c: &'static std::ffi::CStr) -> crate::CStr {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire};
+    let addr = c.as_ptr().expose_provenance() as u64;
+    let known = LITERALS.iter().any(|slot| {
+        let was = slot.compare_exchange(0, addr, AcqRel, Acquire);
+        was.map_or_else(|there| there == addr, |_| true)
+    });
+    assert!(known, "too many C strings in the program");
+    crate::CStr::Raw(addr)
+}
+/// The addresses that `cstr_literal` gave out. A table, because the child of a `fork` asks for them.
+static LITERALS: [std::sync::atomic::AtomicU64; 64] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 64];
+
+/// A C string that is never freed, and the one made before it.
+struct Kept {
+    text: std::ffi::CString,
+    next: Option<&'static Kept>,
+}
+static KEPT: std::sync::atomic::AtomicPtr<Kept> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+fn kept() -> Option<&'static Kept> {
+    // SAFETY: the pointer is null or comes from `Box::leak`, and what it points to never changes.
+    unsafe { KEPT.load(std::sync::atomic::Ordering::Acquire).as_ref() }
+}
+/// Whether `c` is a C string that stays until the process ends.
+pub(crate) fn is_kept(c: crate::CStr) -> bool {
+    let crate::CStr::Raw(addr) = c;
+    let literal = |slot: &std::sync::atomic::AtomicU64| {
+        slot.load(std::sync::atomic::Ordering::Acquire) == addr
+    };
+    addr != 0
+        && (LITERALS.iter().any(literal)
+            || std::iter::successors(kept(), |k| k.next)
+                .any(|k| k.text.as_ptr().addr() as u64 == addr))
+}
 pub(crate) fn cstr_bytes(c: crate::CStr) -> Bytes {
     let crate::CStr::Raw(addr) = c;
     c_string_at(addr).to_vec()
@@ -321,12 +394,12 @@ pub(crate) fn env_live_var_bytes(name: &str) -> Option<Bytes> {
         .map(|e| e.value)
 }
 /// The environment as it was at the first call.
-#[allow(dead_code, reason = "only the tests use it")]
+#[cfg(test)]
 fn env_snapshot() -> &'static [crate::EnvEntryBytes] {
     static FIRST: std::sync::OnceLock<Vec<crate::EnvEntryBytes>> = std::sync::OnceLock::new();
     FIRST.get_or_init(env_live_entries_bytes)
 }
-#[allow(dead_code, reason = "only the tests use it")]
+#[cfg(test)]
 pub(crate) fn env_snapshot_entries_bytes() -> Vec<crate::EnvEntryBytes> {
     let copy = |e: &crate::EnvEntryBytes| crate::EnvEntryBytes {
         key: e.key.clone(),
@@ -334,20 +407,18 @@ pub(crate) fn env_snapshot_entries_bytes() -> Vec<crate::EnvEntryBytes> {
     };
     env_snapshot().iter().map(copy).collect()
 }
-#[allow(dead_code, reason = "only the tests use it")]
+#[cfg(test)]
 pub(crate) fn env_snapshot_var_bytes(name: &str) -> Option<Bytes> {
     let entry = env_snapshot().iter().find(|e| e.key == name.as_bytes());
     entry.map(|e| e.value.clone())
 }
-#[allow(dead_code, reason = "only the tests use it")]
+#[cfg(test)]
 pub(crate) fn env_snapshot_var(name: &str) -> Option<crate::Str> {
     crate::bytes_into_str(env_snapshot_var_bytes(name)?).ok()
 }
 /// The `i`th entry of the environment as a text.
 pub(crate) fn env_at(i: u64) -> Option<crate::Str> {
-    let entry = crate::entry::environ()
-        .into_iter()
-        .nth(usize::try_from(i).ok()?)?;
+    let entry = crate::entry::environ_entry(usize::try_from(i).ok()?)?;
     Some(crate::Str::from(String::from_utf8_lossy(&entry).as_ref()))
 }
 
@@ -366,6 +437,10 @@ pub(crate) fn fork_errno_buf_addr(b: &crate::ForkErrnoBuf) -> u64 {
 
 pub(crate) fn fork_u8_slice_ptr(s: &[u8]) -> u64 {
     s.as_ptr().expose_provenance() as u64
+}
+/// The same for a buffer that a call fills.
+pub(crate) fn fork_u8_slice_mut_ptr(s: &mut [u8]) -> u64 {
+    s.as_mut_ptr().expose_provenance() as u64
 }
 pub(crate) fn fork_u64_slice_ptr(s: &[u64]) -> u64 {
     s.as_ptr().expose_provenance() as u64
@@ -411,7 +486,6 @@ pub(crate) fn rt_linux_lib_symbol(library: &str, name: &str) -> Option<u64> {
 }
 
 /// The address of `s`, for a call that follows at once.
-#[allow(dead_code, reason = "only the tests use it")]
 pub(crate) fn physical_path_slice_ptr(s: &mut [u8]) -> u64 {
     s.as_mut_ptr().expose_provenance() as u64
 }
@@ -428,7 +502,6 @@ fn os_mark() -> &'static str {
 /// A word of a command line or an environment as a text. Blood puts the bytes into a `str` as they
 /// are, which must be UTF-8 here. A word that is not becomes a character for each of its bytes, and
 /// a mark. Only a byte below 128 is still that byte, so `/`, `=` and NUL are found as before.
-#[allow(dead_code, reason = "only the tests use it")]
 pub(crate) fn os_word(word: &[u8]) -> crate::Str {
     match std::str::from_utf8(word) {
         Ok(text) => text.into(),
@@ -454,6 +527,15 @@ pub(crate) fn os_shown(word: &str) -> crate::Str {
     }
 }
 
+/// A number that no other thread of the process has while this one runs.
+#[cfg(test)]
+pub(crate) fn sig_raw_tid() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    thread_local! {
+        static MINE: u64 = NEXT.fetch_add(1, Ordering::Relaxed);
+    }
+    MINE.with(|n| *n)
+}
 /// Which sanitizers of Blood's runtime are on. There are none here.
 #[cfg(test)]
 pub(crate) fn rt_sanitize_flags() -> u64 {
@@ -510,29 +592,32 @@ pub(crate) fn block_token_held(token: crate::BlockToken) -> bool {
 pub(crate) fn pool_width() -> u64 {
     crate::pool::width()
 }
-#[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
-pub(crate) fn blocking_width() -> u64 {
-    crate::pool::width()
-}
 /// Blood can run tasks as fibers of one thread. Here each has a thread.
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub(crate) fn fibers_active() -> bool {
     false
 }
 /// A C string that stays until the process ends. Blood keeps it in the arena of the block.
-#[allow(dead_code, reason = "only the tests use it")]
 pub(crate) fn ffi_cstr_arena_bytes(bytes: &[u8]) -> u64 {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire};
     let text = std::ffi::CString::new(bytes).expect("no NUL");
-    text.into_raw().expose_provenance() as u64
+    let addr = text.as_ptr().expose_provenance() as u64;
+    let node = Box::leak(Box::new(Kept { text, next: None }));
+    loop {
+        node.next = kept();
+        let was = node
+            .next
+            .map_or(std::ptr::null_mut(), |k| std::ptr::from_ref(k).cast_mut());
+        let new = std::ptr::from_mut(node);
+        if KEPT.compare_exchange(was, new, AcqRel, Acquire).is_ok() {
+            return addr;
+        }
+    }
 }
-#[allow(dead_code, reason = "only the tests use it")]
 pub(crate) fn ffi_cstr_arena(s: &str) -> u64 {
     ffi_cstr_arena_bytes(s.as_bytes())
 }
 /// Two bits at `shift` of the word at `addr` that remember what `probe` said: 1 or 2.
-#[cfg(test)]
 pub(crate) fn rt_linux_syscall_gate_cached_at(
     addr: u64,
     shift: u32,
@@ -560,7 +645,67 @@ pub(crate) fn rt_linux_syscall_gate_cached_at(
     }
 }
 /// The C string at the start of `bytes`.
-#[cfg(test)]
 pub(crate) fn stack_cpath(bytes: &[u8]) -> RawCPath<'_> {
     RawCPath(CStr::from_bytes_until_nul(bytes).expect("a NUL in the buffer"))
+}
+
+/// `std.rt.ffi_arena_cstr_ptr`. Blood checks here that the arena of the copy is still there.
+pub(crate) fn ffi_arena_cstr_ptr(addr: u64) -> u64 {
+    addr
+}
+
+/// How many counters of this process are open, `PERF_SELF_FDS_CAP` at most.
+static PERF_SELF_FDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const PERF_SELF_FDS_CAP: u32 = 16;
+/// `std.rt.perf_self_fd_try_acquire` (perf.blood).
+pub(crate) fn perf_self_fd_try_acquire(want: u32) -> bool {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire};
+    if want == 0 {
+        return true;
+    }
+    let mut now = PERF_SELF_FDS.load(Acquire);
+    loop {
+        if want > PERF_SELF_FDS_CAP || now > PERF_SELF_FDS_CAP - want {
+            return false;
+        }
+        match PERF_SELF_FDS.compare_exchange(now, now + want, AcqRel, Acquire) {
+            Ok(_) => return true,
+            Err(seen) => now = seen,
+        }
+    }
+}
+/// `std.rt.perf_self_fd_release` (perf.blood).
+pub(crate) fn perf_self_fd_release(count: u32) {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire};
+    let mut now = PERF_SELF_FDS.load(Acquire);
+    while let Err(seen) =
+        PERF_SELF_FDS.compare_exchange(now, now.saturating_sub(count), AcqRel, Acquire)
+    {
+        now = seen;
+    }
+}
+
+#[cfg(test)]
+mod kept_tests {
+    use super::*;
+
+    #[test]
+    fn only_c_strings_that_stay_are_kept() {
+        let made = crate::CStr::Raw(ffi_cstr_arena("some/path"));
+        let more = crate::CStr::Raw(ffi_cstr_arena("other"));
+        assert!(is_kept(made) && is_kept(more));
+        assert!(is_kept(cstr_literal(c"literal")) && is_kept(cstr_literal(c"literal")));
+        let crate::CStr::Raw(addr) = made;
+        assert!(!is_kept(crate::CStr::Raw(addr + 1)));
+        assert!(!is_kept(crate::CStr::Raw(0)));
+        let own = std::ffi::CString::new("own").unwrap();
+        assert!(!is_kept(crate::CStr::Raw(own.as_ptr().addr() as u64)));
+        let open = crate::host::os::libc::open_cstr;
+        assert!(
+            open(cstr_literal(c"/dev/null"), libc::O_RDONLY, 0).is_ok_and(|fd| {
+                // SAFETY: the descriptor was just opened and nothing else uses it.
+                unsafe { libc::close(fd) == 0 }
+            })
+        );
+    }
 }

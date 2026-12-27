@@ -1,0 +1,32 @@
+namespace runcases
+
+fn value(c: u8) -> u8 { c - '0' }
+fn next_of(c: u8) -> u8 { c + 1 }
+fn upper(c: u8) -> u8 { if c >= 'a' && c <= 'z' { c - 32 } else { c } }
+fn parse(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { break }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+fn hex(n: u64) -> str {
+    let s = ""
+    let digits = "0123456789abcdef"
+    let k: u64 = 16
+    while k > 0 { k -= 1; s.push_byte(digits.byte(n >> k * 4 & 15)) }
+    s
+}
+
+pub fn case_u8_text(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(value('7').to_u64()) }
+    if r.on() { r.u(value(' ').to_u64()) }
+    if r.on() { r.u(next_of('~').to_u64()) }
+    if r.on() { r.u(next_of(255).to_u64()) }
+    if r.on() { r.u(upper('q').to_u64()) }
+    if r.on() { r.u(parse("1234x")) }
+    if r.on() { r.u(parse("99999999999999999999")) }
+    if r.on() { r.put(hex(0xdeadbeef00000001)) }
+}

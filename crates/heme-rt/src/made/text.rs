@@ -29,6 +29,102 @@ pub fn ascii_upper_str(s: &str) -> Str {
     rt::ascii_case_str(s, true)
 }
 
+// std/text/case.blood
+pub fn camel_case(name: &str, sep: u8) -> Str {
+    let sb = name.as_bytes();
+    let n0: u64 = sb.len() as u64;
+    if n0 == 0 {
+        return Str::new();
+    }
+    let ascii_sep: bool = sep < 128;
+    // Keep <= 23-byte pure-ASCII outputs (with ASCII `sep`) inline via raw_str_view (which copies
+    // into an owned str, 0 allocs); on non-ASCII or expansion past 23 bytes, copy tmp[0..w] and resume.
+    // Keep <= 23-byte pure-ASCII outputs (with ASCII `sep`) inline via raw_str_view (which copies
+    // into an owned str, 0 allocs); on non-ASCII or expansion past 23 bytes, copy tmp[0..w] and resume.
+    let mut at: u64 = 0;
+    let mut out: Bytes = if ascii_sep && n0 <= 23 {
+        let mut tmp: [u8; 24] = [0u8; 24];
+        let mut w: u64 = 0;
+        while at < n0 {
+            let b: u8 = sb[at as usize];
+            if b == b'_' {
+                if w >= 23 {
+                    break;
+                }
+                tmp[w as usize] = sep;
+                w += 1;
+                at += 1;
+            } else if rt::text::is_ascii_upper(b) {
+                if at != 0 {
+                    if w + 2 > 23 {
+                        break;
+                    }
+                    tmp[w as usize] = sep;
+                    tmp[(w + 1) as usize] = b + 32;
+                    w += 2;
+                    at += 1;
+                } else {
+                    tmp[0] = b + 32;
+                    w = 1;
+                    at = 1;
+                }
+            } else if b < 128 {
+                if w >= 23 {
+                    break;
+                }
+                tmp[w as usize] = b;
+                w += 1;
+                at += 1;
+            } else {
+                break;
+            }
+        }
+        if at == n0 {
+            return Str::from(rt::raw_str_view(&tmp[..w as usize]));
+        }
+        let mut spilled: Bytes = Bytes::with_capacity((n0 * 2 + 8) as usize);
+        rt::push_bytes(&mut spilled, &tmp[..w as usize]);
+        spilled
+    } else {
+        Bytes::with_capacity((n0 + 8) as usize)
+    };
+    while at < n0 {
+        let next: u64 = rt::camel_plain_end(sb, at, n0);
+        if next > at {
+            rt::push_bytes(&mut out, &sb[at as usize..next as usize]);
+            at = next;
+            if at >= n0 {
+                break;
+            }
+        }
+        let b: u8 = sb[at as usize];
+        if b == b'_' {
+            if ascii_sep {
+                rt::push_byte(&mut out, sep);
+            } else {
+                let _ = rt::bytes::bytes_::push_scalar(&mut out, sep as u32);
+            }
+            at = at + 1;
+        } else if rt::text::is_ascii_upper(b) {
+            if at != 0 {
+                if ascii_sep {
+                    rt::push_byte(&mut out, sep);
+                } else {
+                    let _ = rt::bytes::bytes_::push_scalar(&mut out, sep as u32);
+                }
+            }
+            rt::push_byte(&mut out, b + 32);
+            at = at + 1;
+        } else {
+            let d: Decoded = rt::decode_char_lossy(name, at);
+            rt::bytes::bytes_::push_scalar(&mut out, d.c);
+            at = at + d.len;
+        }
+    }
+    let n: u64 = out.len() as u64;
+    rt::text_into_str(out, n)
+}
+
 // std/text/utf8.blood
 /// How many scalars `s` holds. Linear in its length.
 pub fn char_count(s: &str) -> u64 {
@@ -58,10 +154,11 @@ pub fn char_count(s: &str) -> u64 {
                     if i > lim128 {
                         break;
                     }
-                    acc0 = rt::acc_cont32(acc0, U8x32::load(b, i as usize));
-                    acc1 = rt::acc_cont32(acc1, U8x32::load(b, i.wrapping_add(32) as usize));
-                    acc2 = rt::acc_cont32(acc2, U8x32::load(b, i.wrapping_add(64) as usize));
-                    acc3 = rt::acc_cont32(acc3, U8x32::load(b, i.wrapping_add(96) as usize));
+                    let w0_: &[_; 128] = rt::window(b, i);
+                    acc0 = rt::acc_cont32(acc0, U8x32::load(w0_, 0));
+                    acc1 = rt::acc_cont32(acc1, U8x32::load(w0_, 32));
+                    acc2 = rt::acc_cont32(acc2, U8x32::load(w0_, 64));
+                    acc3 = rt::acc_cont32(acc3, U8x32::load(w0_, 96));
                     i = i.wrapping_add(128);
                 }
                 cont = cont.wrapping_add(rt::sum_u8x32((acc0 + acc1) + (acc2 + acc3)));
@@ -76,9 +173,10 @@ pub fn char_count(s: &str) -> u64 {
                 if i > lim64 {
                     break;
                 }
+                let w1_: &[_; 64] = rt::window(b, i);
                 cont = cont.wrapping_add(rt::count_cont_pair32(
-                    U8x32::load(b, i as usize),
-                    U8x32::load(b, i.wrapping_add(32) as usize),
+                    U8x32::load(w1_, 0),
+                    U8x32::load(w1_, 32),
                 ));
                 i = i.wrapping_add(64);
             }
@@ -173,7 +271,7 @@ pub fn char_start_before(s: &str, at: u64) -> u64 {
 /// and format characters except visible-width ones (U+00AD soft hyphen and Arabic/Syriac/Kaithi
 /// prepended format signs, which take 1), 1 for everything else (Ambiguous counts as narrow).
 #[inline]
-pub fn char_width(c: u32) -> u64 {
+pub const fn char_width(c: u32) -> u64 {
     if c >= 32 && c < 127 {
         1
     } else if c < 128 {
@@ -364,6 +462,45 @@ pub fn cmp(a: &str, b: &str) -> Ordering {
     } else {
         Ordering::Equal
     }
+}
+
+// std/text/ops.blood
+/// The widest cell of each column over `rows`, in scalars: the `widths` `push_row` takes.
+pub fn column_widths(rows: &Vec<Vec<Str>>) -> Vec<u64> {
+    let rlen: u64 = rows.len() as u64;
+    let init_cap: u64 = if rlen > 0 { rows[0].len() as u64 } else { 0 };
+    let mut widths: Vec<u64> = Vec::with_capacity(init_cap as usize);
+    for r in 0u64..rlen {
+        let clen: u64 = rows[r as usize].len() as u64;
+        let wlen: u64 = widths.len() as u64;
+        if clen <= wlen {
+            for i in 0u64..clen {
+                let w: u64 = rt::text::char_count(&rows[r as usize][i as usize]);
+                if w > widths[i as usize] {
+                    widths[i as usize] = w;
+                }
+            }
+        } else {
+            for i in 0u64..wlen {
+                let w: u64 = rt::text::char_count(&rows[r as usize][i as usize]);
+                if w > widths[i as usize] {
+                    widths[i as usize] = w;
+                }
+            }
+            for i in wlen..clen {
+                widths.push(rt::text::char_count(&rows[r as usize][i as usize]));
+            }
+        }
+    }
+    widths
+}
+
+// std/text.blood
+pub fn contains(s: &str, needle: &str) -> bool {
+    matches!(
+        rt::text::find_sub_in(s, 0, s.len() as u64, needle),
+        Some(..)
+    )
 }
 
 // std/text.blood
@@ -592,12 +729,11 @@ pub fn eq_fold(a: &str, b: &str) -> bool {
         let va0: U8x16 = U8x16::load(ab, 0);
         let vb0: U8x16 = U8x16::load(bb, 0);
         let hi0: U8x16 = va0 | vb0;
-        if (rt::diff_icase_vec16(va0, vb0) | (hi0 & v80))
+        if !(rt::diff_icase_vec16(va0, vb0) | (hi0 & v80))
             .eq(U8x16::splat(0u8))
-            .bitmask()
-            != 0xffff
+            .all()
         {
-            return hi0.ge(v80).bitmask() != 0 && rt::eq_fold_slow(a, b, 0);
+            return hi0.ge(v80).any() && rt::eq_fold_slow(a, b, 0);
         }
         if min_len == 16 {
             return na == nb;
@@ -607,12 +743,11 @@ pub fn eq_fold(a: &str, b: &str) -> bool {
         let hi1: U8x16 = va1 | vb1;
         if (rt::diff_icase_vec16(va1, vb1) | (hi1 & v80))
             .eq(U8x16::splat(0u8))
-            .bitmask()
-            == 0xffff
+            .all()
         {
             return na == nb;
         }
-        return hi1.ge(v80).bitmask() != 0 && rt::eq_fold_slow(a, b, 16);
+        return hi1.ge(v80).any() && rt::eq_fold_slow(a, b, 16);
     }
     let v80: U8x32 = U8x32::splat(128);
     let st0: u8 = rt::fold_eq32(ab, bb, 0, v80);
@@ -626,17 +761,18 @@ pub fn eq_fold(a: &str, b: &str) -> bool {
     if min_len >= 96 {
         let lim64: u64 = min_len.wrapping_sub(64);
         while i <= lim64 {
-            let va0: U8x32 = U8x32::load(ab, i as usize);
-            let vb0: U8x32 = U8x32::load(bb, i as usize);
-            let va1: U8x32 = U8x32::load(ab, i.wrapping_add(32) as usize);
-            let vb1: U8x32 = U8x32::load(bb, i.wrapping_add(32) as usize);
+            let w2_: &[_; 64] = rt::window(ab, i);
+            let va0: U8x32 = U8x32::load(w2_, 0);
+            let w3_: &[_; 64] = rt::window(bb, i);
+            let vb0: U8x32 = U8x32::load(w3_, 0);
+            let va1: U8x32 = U8x32::load(w2_, 32);
+            let vb1: U8x32 = U8x32::load(w3_, 32);
             let hi: U8x32 = (va0 | vb0) | (va1 | vb1);
-            if ((rt::diff_icase_vec32(va0, vb0) | rt::diff_icase_vec32(va1, vb1)) | (hi & v80))
+            if !((rt::diff_icase_vec32(va0, vb0) | rt::diff_icase_vec32(va1, vb1)) | (hi & v80))
                 .eq(U8x32::splat(0u8))
-                .bitmask()
-                != 0xffff_ffff
+                .all()
             {
-                return hi.ge(v80).bitmask() != 0 && rt::eq_fold_slow(a, b, i);
+                return hi.ge(v80).any() && rt::eq_fold_slow(a, b, i);
             }
             i = i.wrapping_add(64);
         }
@@ -662,6 +798,27 @@ pub fn eq_fold(a: &str, b: &str) -> bool {
 // std/text.blood
 pub fn find(s: &str, needle: &str) -> Result<u64, NotFound> {
     rt::text::find_from(s, needle, 0)
+}
+
+// std/text.blood
+/// First byte offset at or after `from` where `pred` holds, or `None`. Walks UTF-8 bytes, not
+/// Unicode scalars.
+pub fn find_byte_from(s: &str, from: u64, mut pred: impl FnMut(u8) -> bool) -> Option<u64> {
+    {
+        let mut i: u64 = from;
+        loop {
+            if i >= s.len() as u64 {
+                break None;
+            } else if pred(s.as_bytes()[i as usize]) {
+                break Some(i);
+            } else {
+                {
+                    i = i + 1;
+                    continue;
+                };
+            }
+        }
+    }
 }
 
 // std/text/ops.blood
@@ -799,6 +956,73 @@ pub fn floor_char_boundary(s: &str, at: u64) -> u64 {
     }
 }
 
+// std/text/float.blood
+/// `x` as an owned `str` at `f32` width with exactly `decimals` digits after the point: the
+/// `f32` value is widened to `f64` exactly first, so `fmt_f32_fixed(0.1f32, 3)` is `0.100` (the
+/// `f32`'s true value) and the rounding is [[std.text.fmt_f64_fixed]]'s. `decimals` above 18 is
+/// clamped to 18.
+pub fn fmt_f32_fixed(x: f32, decimals: u64) -> Str {
+    let mut out: Str = Str::new();
+    rt::text::push_f32(&mut out, x, rt::fixed_decimals(decimals));
+    out
+}
+
+// std/text/float.blood
+/// `x` as an owned `str` at `f32` width with exactly `decimals` digits after the point, rounding
+/// ties to even: the `f32` value is widened to `f64` exactly first, and the rounding is
+/// [[std.text.fmt_f64_fixed_ties_even]]'s. `decimals` above 18 is clamped to 18.
+pub fn fmt_f32_fixed_ties_even(x: f32, decimals: u64) -> Str {
+    let mut out: Str = Str::new();
+    rt::text::push_f32_ties_even(&mut out, x, rt::fixed_decimals(decimals));
+    out
+}
+
+// std/text/float.blood
+/// `x` as an owned `str` at `f32` width in scientific notation `d.ddde±dd`: the `f32` value is
+/// widened to `f64` exactly first, so `fmt_f32_sci(0.1f32, 2)` is `1.00e-01` (and at `10`
+/// decimals `1.0000000149e-01`, the `f32`'s true value) and the rounding is
+/// [[std.text.fmt_f64_sci]]'s. `decimals` above 18 is clamped to 18.
+pub fn fmt_f32_sci(x: f32, decimals: u64) -> Str {
+    let mut out: Str = Str::new();
+    rt::text::push_f32_sci(&mut out, x, rt::fixed_decimals(decimals));
+    out
+}
+
+// std/text/float.blood
+/// `x` as an owned `str` with exactly `decimals` digits after the point (no point and no digits
+/// when 0), the rounding half away from zero: `fmt_f64_fixed(2.0 / 3.0, 2)` is `0.67`, `-0.0`
+/// keeps its sign, and NaN and the infinities print `NaN`, `inf` and `-inf`. `decimals` above 18
+/// is clamped to 18.
+pub fn fmt_f64_fixed(x: f64, decimals: u64) -> Str {
+    let mut out: Str = Str::new();
+    rt::text::push_f64(&mut out, x, rt::fixed_decimals(decimals));
+    out
+}
+
+// std/text/float.blood
+/// `x` as an owned `str` with exactly `decimals` digits after the point (no point and no digits
+/// when 0), rounding its exact binary64 value with ties to even: `fmt_f64_fixed_ties_even(12.25, 1)`
+/// is `12.2`, `fmt_f64_fixed_ties_even(12.75, 1)` is `12.8`, `-0.0` (and `-0.5` at `0` decimals)
+/// keeps its sign, and NaN and the infinities print `NaN`, `inf` and `-inf`. `decimals` above 18
+/// is clamped to 18.
+pub fn fmt_f64_fixed_ties_even(x: f64, decimals: u64) -> Str {
+    let mut out: Str = Str::new();
+    rt::text::push_f64_ties_even(&mut out, x, rt::fixed_decimals(decimals));
+    out
+}
+
+// std/text/float.blood
+/// `x` as an owned `str` in scientific notation `d.ddde±dd` (no decimal point when 0; lowercase
+/// `e`, explicit `+` or `-` exponent sign, and at least two zero-padded exponent digits),
+/// rounding its exact value half away from zero: `fmt_f64_sci(2.0 / 3.0, 2)` is `6.67e-01`,
+/// `-0.0` keeps its sign (`-0.00e+00`), and NaN and infinities print `NaN`, `inf` and `-inf`.
+/// `decimals` above 18 is clamped to 18.
+pub fn fmt_f64_sci(x: f64, decimals: u64) -> Str {
+    let mut out: Str = Str::new();
+    rt::text::push_f64_sci(&mut out, x, rt::fixed_decimals(decimals));
+    out
+}
+
 // std/text/ops.blood
 /// `x` in lowercase hexadecimal, zero-filled to at least `width` digits, as an owned `str`:
 /// `fmt_hex_u64(31, 4)` is `"001f"`.
@@ -817,6 +1041,54 @@ pub fn fmt_hex_u64_upper(x: u64, width: u64) -> Str {
     out
 }
 
+// std/text/fmt.blood
+/// `x` wrapped in double quotes and escaped as [[std.text.push_quoted]] writes it, as an owned `str`.
+pub fn fmt_quoted(x: &str) -> Str {
+    let n: u64 = x.len() as u64;
+    if n <= 21 {
+        let bs = x.as_bytes();
+        let first: u64 = rt::find_quote_escape_small(bs, n);
+        if first == n {
+            if n == 0 {
+                return Str::lit("\"\"");
+            }
+            let mut tmp: [u8; 24] = [34u8; 24];
+            rt::copy_bytes_range(&mut tmp, 1, bs, 0, n);
+            return Str::from(rt::raw_str_view(&tmp[..n.wrapping_add(2) as usize]));
+        }
+        let mut tmp: [u8; 96] = [0u8; 96];
+        return Str::from(rt::raw_str_view({
+            let end_1__ = rt::quote_small_escaped(bs, n, first, &mut tmp) as usize;
+            &tmp[..end_1__]
+        }));
+    }
+    if n <= 62 {
+        let bs = x.as_bytes();
+        if rt::find_quote_escape(bs, 0, n) == n {
+            let mut tmp: [u8; 64] = [34u8; 64];
+            let mut i: u64 = 0;
+            while i.wrapping_add(16) <= n {
+                U8x16::load(bs, i as usize).store(&mut tmp, i.wrapping_add(1) as usize);
+                i = i.wrapping_add(16);
+            }
+            if i < n {
+                rt::copy_bytes_range(&mut tmp, i.wrapping_add(1), bs, i, n.wrapping_sub(i));
+            }
+            return Str::from(rt::raw_str_view(&tmp[..n.wrapping_add(2) as usize]));
+        }
+    }
+    // Pre-size via `Bytes` rather than `std.text.with_capacity` (whose runtime path reads TLS and
+    // raw memory) so `fmt_quoted` stays deterministic, `const`/VM-evaluable, and single-allocation
+    // on both native and VM lanes.
+    // Pre-size via `Bytes` rather than `std.text.with_capacity` (whose runtime path reads TLS and
+    // raw memory) so `fmt_quoted` stays deterministic, `const`/VM-evaluable, and single-allocation
+    // on both native and VM lanes.
+    let mut out: Bytes = Bytes::with_capacity(n.wrapping_add(2) as usize);
+    rt::write_quoted::<Bytes>(&mut out, x);
+    let len: u64 = out.len() as u64;
+    rt::text_into_str(out, len)
+}
+
 // std/unicode.blood
 /// `c` under simple case folding (CaseFolding.txt statuses C and S): a one-scalar mapping, so
 /// `ß` stays `ß`. Scalars without a folding are themselves.
@@ -829,6 +1101,13 @@ pub fn fold_char(c: u32) -> u32 {
     } else {
         rt::text::Char(rt::case_map(c, 2))
     }
+}
+
+// std/text/bytes.blood
+/// `bs` as text, or `Malformed { at }` at the first byte that is not valid UTF-8. The result
+/// owns its bytes, so later writes to `bs` leave it unchanged.
+pub fn from_utf8(bs: &Vec<u8>) -> Result<Str, Malformed> {
+    bytes_to_str(bs)
 }
 
 // std/text.blood
@@ -915,7 +1194,7 @@ pub fn grapheme_count(s: &str) -> u64 {
             let v0: U8x16 = U8x16::load(d, 0);
             let v1: U8x16 = U8x16::load(d, n.wrapping_sub(16) as usize);
             let v13: U8x16 = U8x16::splat(13);
-            if ((v0 | v1).ge(U8x16::splat(128u8)) | v0.eq(v13) | v1.eq(v13)).bitmask() == 0 {
+            if !((v0 | v1).ge(U8x16::splat(128u8)) | v0.eq(v13) | v1.eq(v13)).any() {
                 return n;
             }
         } else if n >= 8 {
@@ -940,12 +1219,13 @@ pub fn grapheme_count(s: &str) -> u64 {
     if n >= 128 {
         let lim128: u64 = n.wrapping_sub(128);
         while i <= lim128 {
-            let v0: U8x32 = U8x32::load(d, i as usize);
-            let v1: U8x32 = U8x32::load(d, i.wrapping_add(32) as usize);
-            let v2: U8x32 = U8x32::load(d, i.wrapping_add(64) as usize);
-            let v3: U8x32 = U8x32::load(d, i.wrapping_add(96) as usize);
+            let w4_: &[_; 128] = rt::window(d, i);
+            let v0: U8x32 = U8x32::load(w4_, 0);
+            let v1: U8x32 = U8x32::load(w4_, 32);
+            let v2: U8x32 = U8x32::load(w4_, 64);
+            let v3: U8x32 = U8x32::load(w4_, 96);
             let cr: M8x32 = (v0.eq(v13) | v1.eq(v13)) | (v2.eq(v13) | v3.eq(v13));
-            if (((v0 | v1) | (v2 | v3)).ge(U8x32::splat(128u8)) | cr).bitmask() != 0 {
+            if (((v0 | v1) | (v2 | v3)).ge(U8x32::splat(128u8)) | cr).any() {
                 break;
             }
             i = i.wrapping_add(128);
@@ -954,7 +1234,7 @@ pub fn grapheme_count(s: &str) -> u64 {
     let lim32: u64 = n.wrapping_sub(32);
     while i <= lim32 {
         let v: U8x32 = U8x32::load(d, i as usize);
-        if (v.ge(U8x32::splat(128u8)) | v.eq(v13)).bitmask() != 0 {
+        if (v.ge(U8x32::splat(128u8)) | v.eq(v13)).any() {
             break;
         }
         i = i.wrapping_add(32);
@@ -964,7 +1244,7 @@ pub fn grapheme_count(s: &str) -> u64 {
     }
     if i > lim32 {
         let vt: U8x32 = U8x32::load(d, lim32 as usize);
-        if (vt.ge(U8x32::splat(128u8)) | vt.eq(v13)).bitmask() == 0 {
+        if !(vt.ge(U8x32::splat(128u8)) | vt.eq(v13)).any() {
             return n;
         }
     }
@@ -1034,6 +1314,13 @@ pub const fn is_ascii_alnum(b: u8) -> bool {
 }
 
 // std/text/case.blood
+/// ASCII hexadecimal digit (`'0'..'9'`, `'a'..'f'`, or `'A'..'F'`).
+#[inline]
+pub fn is_ascii_hexdigit(b: u8) -> bool {
+    b.is_ascii_digit() || (b >= b'a' && b <= b'f') || (b >= b'A' && b <= b'F')
+}
+
+// std/text/case.blood
 #[inline]
 pub const fn is_ascii_lower(b: u8) -> bool {
     b >= 97 && b <= 122
@@ -1046,11 +1333,23 @@ pub fn is_ascii_space(b: u8) -> bool {
     b == 32 || b == 9 || b == 10 || b == 12 || b == 13
 }
 
+// std/text/case.blood
+#[inline]
+pub const fn is_ascii_upper(b: u8) -> bool {
+    b >= 65 && b <= 90
+}
+
 // std/text/utf8.blood
 /// Whether byte `at` starts a scalar (or is the end of `s`).
 #[inline]
 pub fn is_char_boundary(s: &str, at: u64) -> bool {
     at == s.len() as u64 || at < s.len() as u64 && (s.as_bytes()[at as usize] & 192) != 128
+}
+
+// std/text/ops.blood
+/// Whether `s` has no bytes.
+pub fn is_empty(s: &str) -> bool {
+    s.is_empty()
 }
 
 // std/unicode.blood
@@ -1265,11 +1564,9 @@ pub fn lines(s: &str) -> Vec<Str> {
         let lim: u64 = n.wrapping_sub(64);
         let vnl: U8x32 = U8x32::splat(10);
         while i <= lim {
-            let mut m: u64 = U8x32::load(hay, i as usize).eq(vnl).bitmask() as u64
-                | ((U8x32::load(hay, i.wrapping_add(32) as usize)
-                    .eq(vnl)
-                    .bitmask() as u64)
-                    << 32u64);
+            let w5_: &[_; 64] = rt::window(hay, i);
+            let mut m: u64 = U8x32::load(w5_, 0).eq(vnl).bitmask() as u64
+                | ((U8x32::load(w5_, 32).eq(vnl).bitmask() as u64) << 32u64);
             while m != 0 {
                 let hit: u64 = i.wrapping_add(m.trailing_zeros() as u64);
                 if hit > start {
@@ -1336,8 +1633,9 @@ pub fn lines_views(s: &str) -> Vec<&str> {
     if sb.len() as u64 == n && n >= 64 {
         let lim: u64 = n.wrapping_sub(64);
         while i <= lim {
-            let v0: U8x32 = U8x32::load(sb, i as usize);
-            let v1: U8x32 = U8x32::load(sb, i.wrapping_add(32) as usize);
+            let w6_: &[_; 64] = rt::window(sb, i);
+            let v0: U8x32 = U8x32::load(w6_, 0);
+            let v1: U8x32 = U8x32::load(w6_, 32);
             let mut m: u64 = v0.eq(U8x32::splat(10u8)).bitmask() as u64
                 | ((v1.eq(U8x32::splat(10u8)).bitmask() as u64) << 32u64);
             while m != 0 {
@@ -1428,11 +1726,10 @@ pub fn matches_at(s: &str, at: u64, needle: &str) -> bool {
         rt::matches_long(sub, nb, m)
     } else if m >= 16 {
         let tail: u64 = m.wrapping_sub(16);
-        U8x16::load(sub, 0).eq(U8x16::load(nb, 0)).bitmask() == 0xffff
+        U8x16::load(sub, 0).eq(U8x16::load(nb, 0)).all()
             && U8x16::load(sub, tail as usize)
                 .eq(U8x16::load(nb, tail as usize))
-                .bitmask()
-                == 0xffff
+                .all()
     } else if m >= 8 {
         let tail: u64 = m.wrapping_sub(8);
         ((load_u64_le(sub, 0) ^ load_u64_le(nb, 0))
@@ -1448,6 +1745,33 @@ pub fn matches_at(s: &str, at: u64, needle: &str) -> bool {
             | (sub[(m >> 1u64) as usize] ^ nb[(m >> 1u64) as usize])
             | (sub[m.wrapping_sub(1) as usize] ^ nb[m.wrapping_sub(1) as usize]))
             == 0
+    }
+}
+
+// std/text/split.blood
+/// The piece of `s` from byte `at` up to the next `sep` (or the end), moving `at` past that `sep`.
+/// Fails once every piece is out, so `"a,b"` gives `"a"`, `"b"`, then fails, and `"a,"` gives
+/// `"a"`, `""`. An owned copy: a plain `-> str` result owns its bytes.
+/// Start with `at` at 0:
+///
+/// ```text
+/// let at: u64 = 0;
+/// let first: str = std.text.next_field(line, ",", mut at)?;
+/// ```
+pub fn next_field(s: &str, sep: &str, at: &mut u64) -> Result<Str, NotFound> {
+    assert!(!sep.is_empty());
+    if *at > s.len() as u64 {
+        Err(NotFound {})
+    } else {
+        let start: u64 = *at;
+        let end: u64 =
+            rt::text::find_sub_in(s, start, s.len() as u64, sep).unwrap_or(s.len() as u64);
+        *at = if end == s.len() as u64 {
+            s.len() as u64 + 1
+        } else {
+            end + sep.len() as u64
+        };
+        Ok(Str::from(&s[start as usize..end as usize]))
     }
 }
 
@@ -1490,6 +1814,39 @@ pub fn next_grapheme_bytes(bytes: &[u8], at: u64) -> u64 {
         }
     }
     rt::next_grapheme_bytes_slow(bytes, at, n)
+}
+
+// std/text/split.blood
+/// The bounds `(start, end)` of the first word of `s` at or after byte `at`: a run of bytes
+/// that are not ASCII whitespace. `start == s.len` when no word is left.
+pub fn next_word(s: &str, at: u64) -> (u64, u64) {
+    let start: u64 = rt::text::skip_bytes(s, at, rt::text::is_ascii_space);
+    if start >= s.len() as u64 {
+        (s.len() as u64, s.len() as u64)
+    } else {
+        (
+            start,
+            rt::text::find_byte_from(s, start, rt::text::is_ascii_space).unwrap_or(s.len() as u64),
+        )
+    }
+}
+
+// std/text.blood
+/// `s` as a whole-string decimal `i64`, with an optional leading `+` or `-`: the signed
+/// counterpart of [[std.text.parse_u64]], strict about the whole string the same way. Fails
+/// `Malformed { at }` at the first byte outside the number and `Overflow` past the `i64` range.
+pub fn parse_i64(s: &str) -> Result<i64, rt::OneOf2<Malformed, Overflow>> {
+    rt::num::parse_i64(s)
+}
+
+// std/text.blood
+/// `s` as a whole-string decimal `u64`, with an optional leading `+`: every byte must be part
+/// of the number, so `"80x"`, `""`, `" 80"` and `"-1"` fail rather than parse a prefix.
+/// [[std.bytes.parse_u64]] is the cursor form that stops at the first non-digit and leaves the
+/// rest for its caller. Fails `Malformed { at }` at the first byte outside the number (`s.len`
+/// when it is empty) and `Overflow` past `u64.MAX`.
+pub fn parse_u64(s: &str) -> Result<u64, rt::OneOf2<Malformed, Overflow>> {
+    rt::num::parse_u64(s)
 }
 
 // std/unicode.blood
@@ -1570,12 +1927,190 @@ pub fn push_char(s: &mut Str, c: u32) {
 }
 
 // std/text/float.blood
+/// Appends `x` at `f32` width with exactly `decimals` digits after the point. Every `f32` is an
+/// exact `f64`, so this is [[std.text.push_f64]] on the widened value: the same rounding, sign,
+/// `-0.0`, NaN and infinity forms, bit for bit.
+pub fn push_f32(s: &mut Str, x: f32, decimals: u8) {
+    assert!(decimals <= 18);
+    rt::text::push_f64(s, x as f64, decimals);
+}
+
+// std/text/float.blood
+/// Appends `x` at `f32` width in scientific notation `d.ddde±dd`. Every `f32` is an exact `f64`,
+/// so this is [[std.text.push_f64_sci]] on the widened value: the same rounding, sign, `-0.0`,
+/// NaN and infinity forms, bit for bit.
+pub fn push_f32_sci(s: &mut Str, x: f32, decimals: u8) {
+    assert!(decimals <= 18);
+    rt::text::push_f64_sci(s, x as f64, decimals);
+}
+
+// std/text/float.blood
+/// Appends the shortest decimal that reads back as exactly `x` as an `f32` (one correct
+/// rounding), and of those the nearest, laid out as [[std.text.push_f64_shortest]] lays out an
+/// `f64`: `0.1`, not the `0.10000000149011612` its `f64` widening shows. The digits are
+/// [[zmij32_decimal]]'s, so no candidate is ever formatted and parsed back.
+pub fn push_f32_shortest(s: &mut Str, x: f32) {
+    let bits: u64 = x.to_bits() as u64;
+    let neg: bool = (bits >> 31u64) != 0;
+    let ieee_exp: u64 = (bits >> 23u64) & 0xff;
+    let ieee_mant: u64 = bits & 0x7f_ffff;
+    if ieee_exp == 0xff {
+        if ieee_mant != 0 {
+            s.push_str("NaN");
+        } else if neg {
+            s.push_str("-inf");
+        } else {
+            s.push_str("inf");
+        }
+        return;
+    }
+    if ieee_exp == 0 && ieee_mant == 0 {
+        if neg {
+            s.push_str("-0.0");
+        } else {
+            s.push_str("0.0");
+        }
+        return;
+    }
+    let (d0, d1, klen, e): (u64, u64, u64, i64) = rt::zmij32_digits(ieee_exp, ieee_mant);
+    let (p0, p1, p2, len): (u64, u64, u64, u64) =
+        rt::dbx_layout(d0, d1, 0, klen, e.wrapping_add(klen as i64), 16, 3, false);
+    let (w0, w1, w2, total): (u64, u64, u64, u64) = rt::dbx_sign(neg, p0, p1, p2, len);
+    rt::dbx_push_packed(s, w0, w1, w2, total);
+}
+
+// std/text/float.blood
+/// Appends `x` at `f32` width with exactly `decimals` digits after the point, rounding ties to
+/// even. Every `f32` is an exact `f64`, so this is [[std.text.push_f64_ties_even]] on the widened
+/// value: the same rounding, sign, `-0.0`, NaN and infinity forms, bit for bit.
+pub fn push_f32_ties_even(s: &mut Str, x: f32, decimals: u8) {
+    assert!(decimals <= 18);
+    rt::text::push_f64_ties_even(s, x as f64, decimals);
+}
+
+// std/text/float.blood
+/// Appends `x` with exactly `decimals` digits after the point (none and no point when 0),
+/// rounding its exact value half away from zero: `push_f64(mut s, 2.0 / 3.0, 2)` appends
+/// `0.67`, and `1e300` all 301 digits. NaN appends `NaN` and infinities `inf` or `-inf`.
+pub fn push_f64(s: &mut Str, x: f64, decimals: u8) {
+    assert!(decimals <= 18);
+    rt::push_f64_fixed_impl(s, x, decimals, false, FixedRound::HalfAway);
+}
+
+// std/text/float.blood
+/// Appends `x` in scientific notation `d.ddde±dd` (no decimal point when `decimals` is 0;
+/// lowercase `e`, explicit `+` or `-` exponent sign, and at least two zero-padded exponent
+/// digits), matching C `%.Ne` (in the standard `"C"` locale), Python `f"{x:.Ne}"`, and Go `'e'`
+/// in notation and layout only. Requires `decimals <= 18` and rounds `x`'s exact binary64 value
+/// half away from zero (matching [[std.text.push_f64]]), where Python, Go, and C under default
+/// IEEE-754 rounding round ties to even (C rounding mode and non-finite spelling can vary by
+/// environment/implementation): `push_f64_sci(mut s, 2.5, 0)` appends `3e+00` (the default
+/// ties-to-even formatters give `2e+00`), `push_f64_sci(mut s, 1234.5, 2)` appends `1.23e+03`,
+/// `9.5` with `0` appends `1e+01`, `0.0` with `2` appends `0.00e+00`, and `-0.0` with `2` keeps
+/// its sign (`-0.00e+00`). NaN and infinities append `NaN`, `inf`, or `-inf` (unlike Python `nan`,
+/// typical C `nan`, or Go `+Inf`).
+pub fn push_f64_sci(s: &mut Str, x: f64, decimals: u8) {
+    assert!(decimals <= 18);
+    let bits: u64 = x.to_bits();
+    let neg: bool = (bits >> 63u64) != 0;
+    let ieee_exp: u64 = (bits >> 52u64) & 0x7ff;
+    let ieee_mant: u64 = bits & 0x000f_ffff_ffff_ffff;
+    if ieee_exp == 0x7ff {
+        rt::push_f64_special(s, neg, ieee_mant);
+        return;
+    }
+    let d: u64 = decimals as u64;
+    if ieee_exp == 0 && ieee_mant == 0 {
+        rt::push_sci_formatted(s, neg, 0, d, 0);
+        return;
+    }
+    let is_sub: bool = ieee_exp == 0;
+    let k: i64 = if is_sub {
+        -1074
+    } else {
+        (ieee_exp as i64).wrapping_sub(1075)
+    };
+    let m: u64 = if is_sub {
+        ieee_mant
+    } else {
+        ieee_mant | 0x0010_0000_0000_0000
+    };
+    let lz: u64 = if is_sub { m.leading_zeros() as u64 } else { 11 };
+    let m64: u64 = m.wrapping_shl(lz as u32);
+    let e2: i64 = k.wrapping_add(63).wrapping_sub(lz as i64);
+    let mut exp10: i64 = rt::sci_floor_log10_pow2(e2);
+    let neg_t: i64 = (-1i64).wrapping_sub(exp10);
+    if rt::dbx_floor_log2_pow10(neg_t).wrapping_add(e2) == -1 {
+        let (thi, tlo): (u64, u64) = rt::sci_scale_128(m64, neg_t);
+        if (thi >> 63u64) != 0
+            || (thi == 0x7fff_ffff_ffff_ffff
+                && tlo == u64::MAX
+                && rt::sci_ge_half(m, k, neg_t, 1, 0))
+        {
+            exp10 = exp10.wrapping_add(1);
+        }
+    }
+    let sc: i64 = (d as i64).wrapping_sub(exp10);
+    let q: u64 = if sc > 326 {
+        rt::sci_round_subnormal_big(m, k, sc as u64)
+    } else {
+        let (hi, lo): (u64, u64) = rt::sci_scale_128(m64, sc);
+        let r: u64 = 126i64
+            .wrapping_sub(rt::dbx_floor_log2_pow10(sc))
+            .wrapping_sub(e2) as u64;
+        let q0: u64 = rt::sci_round_128(hi, lo, r);
+        let lo1: u64 = lo.wrapping_add(1);
+        let hi1: u64 = hi.wrapping_add((if lo1 == 0 { 1 } else { 0 }));
+        if q0 == rt::sci_round_128(hi1, lo1, r) {
+            q0
+        } else if rt::sci_ge_half(m, k, sc, q0, 1) {
+            q0.wrapping_add(1)
+        } else {
+            q0
+        }
+    };
+    rt::push_sci_formatted(s, neg, q, d, exp10);
+}
+
+// std/text/float.blood
 /// Appends the shortest decimal that `std.num.parse_f64` reads back as exactly `x`, and of
 /// those the nearest: `0.1`, `100.0`, `0.0001`, `1.5e-7`, `1e16`, `-0.0`. Plain while the point
 /// is within 16 digits left or 4 zeros right of the first digit, else `d.ddde±N`; NaN appends
 /// `NaN` and infinities `inf` or `-inf`. Every finite result is also a JSON number.
 pub fn push_f64_shortest(s: &mut Str, x: f64) {
     rt::push_f64_ryu(s, x, ShortestStyle::PointZero);
+}
+
+// std/text/float.blood
+/// Appends the shortest decimal that reads back as exactly `x`, like [[std.text.push_f64_shortest]],
+/// but without the trailing `.0` of an integral value: `42`, `0`, `-0`, `1000000000000000`.
+/// Fractional and scientific spellings, `NaN`, `inf`, and `-inf` are unchanged, so `1.5e-7`
+/// stays scientific and every finite result still parses back to `x`.
+pub fn push_f64_shortest_compact(s: &mut Str, x: f64) {
+    rt::push_f64_ryu(s, x, ShortestStyle::Compact);
+}
+
+// std/text/float.blood
+/// Appends `x` with exactly `decimals` digits after the point (none and no point when 0),
+/// rounding its exact binary64 value to the nearest digit with ties to even (matching Python's
+/// `format(x, ".nf")`): `push_f64_ties_even(mut s, 12.25, 1)` appends `12.2`, `0.125` with `2`
+/// appends `0.12`, and `12.75` with `1` appends `12.8`. NaN appends `NaN`, infinities append
+/// `inf` or `-inf`, and `-0.0` (as well as negative values that round to zero, such as `-0.5` at
+/// `0` decimals) keeps its leading `-`.
+pub fn push_f64_ties_even(s: &mut Str, x: f64, decimals: u8) {
+    assert!(decimals <= 18);
+    rt::push_f64_fixed_impl(s, x, decimals, false, FixedRound::TiesEven);
+}
+
+// std/text/float.blood
+/// Appends `x` with `decimals` places after the point, then drops the trailing zeros and a point
+/// left with nothing after it: `push_f64_trimmed(mut s, 2.5, 3)` appends `2.5` and `2.0` appends
+/// `2`. The digits are [[std.text.push_f64]]'s rounded ones, so plain fixed-point text comes out
+/// without an exponent; NaN and the infinities hold no point and are appended whole. A negative
+/// value that rounds to zero is `-0`.
+pub fn push_f64_trimmed(s: &mut Str, x: f64, decimals: u8) {
+    assert!(decimals <= 18);
+    rt::push_f64_fixed_impl(s, x, decimals, true, FixedRound::HalfAway);
 }
 
 // std/text/ops.blood
@@ -1643,7 +2178,7 @@ pub fn push_i64(s: &mut Str, x: i64) {
         let len: u64 = dlen.wrapping_add(1);
         s.push_str(rt::raw_str_view(&dst[..len as usize]));
     } else {
-        rt::Piece::put(&(x as u64), s);
+        rt::text::push_u64(s, x as u64);
     }
 }
 
@@ -1756,12 +2291,28 @@ pub fn push_scalar(s: &mut Str, c: u32) {
 }
 
 // std/text/fmt.blood
+/// Appends `x` in decimal with zero Arena or heap allocation: `< 100` slices [[DEC_PAIRS_STR]] at
+/// the call site; larger values call the shared [[push_u64_large]].
+#[inline]
+pub fn push_u64(s: &mut Str, x: u64) {
+    if x < 100 {
+        let p: u64 = x << 1u64;
+        let lo: u64 = if x < 10 { p.wrapping_add(1) } else { p };
+        let table = &rt::DEC_PAIRS_STR;
+        let d = &table[lo as usize..p.wrapping_add(2) as usize];
+        s.push_str(d);
+    } else {
+        rt::push_u64_large(s, x);
+    }
+}
+
+// std/text/fmt.blood
 /// Appends `x` in decimal, left-padded with `fill` to `width` scalars:
 /// `push_u64_pad_start(mut s, 7, 3, Char(48))` appends `007`.
 pub fn push_u64_pad_start(s: &mut Str, x: u64, width: u64, fill: u32) {
     if fill == 48 && width <= 16 {
         if width == 0 || x >= rt::DEC_POW10[width as usize] {
-            rt::Piece::put(&x, s);
+            rt::text::push_u64(s, x);
             return;
         }
         if width <= 8 {
@@ -1776,7 +2327,7 @@ pub fn push_u64_pad_start(s: &mut Str, x: u64, width: u64, fill: u32) {
     }
     let n: u64 = rt::text::decimal_len(x);
     if n >= width {
-        rt::Piece::put(&x, s);
+        rt::text::push_u64(s, x);
     } else if fill < 128 && width <= 39 {
         let mut out: [u8; 40] = [fill as u8; 40];
         let _ = rt::text::write_decimal(&mut out, width.wrapping_sub(n), x);
@@ -1788,11 +2339,30 @@ pub fn push_u64_pad_start(s: &mut Str, x: u64, width: u64, fill: u32) {
         }
     } else if fill < 128 {
         rt::push_ascii_repeat(s, fill as u8, width.wrapping_sub(n));
-        rt::Piece::put(&x, s);
+        rt::text::push_u64(s, x);
     } else {
         let mut digits: Str = Str::new();
-        rt::Piece::put(&x, &mut digits);
+        rt::text::push_u64(&mut digits, x);
         rt::text::push_pad_start(s, &digits, width, fill);
+    }
+}
+
+// std/text.blood
+/// Validates `bytes` as UTF-8 and appends them to `s`, or fails with `std.Malformed { at }` at
+/// the first invalid byte without modifying `s`. Pure and `const`-evaluable: slices up to 46
+/// bytes (two inline SSO chunks) append via [[push_utf8_sso_chunks]] with no temporary heap
+/// string, while longer slices stage through one owned copy (matching [[std.text.from_utf8_slice]]).
+pub fn push_utf8(s: &mut Str, bytes: &[u8]) -> Result<(), Malformed> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    rt::bytes::validate_utf8(bytes)?;
+    if bytes.len() <= 46 {
+        rt::push_utf8_sso_chunks(s, bytes);
+        Ok(())
+    } else {
+        s.push_str(rt::raw_str_view(bytes));
+        Ok(())
     }
 }
 
@@ -1996,6 +2566,25 @@ pub fn rfind(s: &str, needle: &str) -> Result<u64, NotFound> {
     }
 }
 
+// std/text.blood
+/// One past the last byte offset before `to` where `pred` is false, or `0` when every byte before
+/// `to` passes (`to` clamped to `s.len`). Walks UTF-8 bytes, not Unicode scalars.
+pub fn rskip_bytes(s: &str, to: u64, mut pred: impl FnMut(u8) -> bool) -> u64 {
+    let end: u64 = if to < s.len() as u64 {
+        to
+    } else {
+        s.len() as u64
+    };
+    'find_1: {
+        for k in 0..end {
+            if !pred(s.as_bytes()[(end - 1 - k) as usize]) {
+                break 'find_1 end - k;
+            }
+        }
+        0
+    }
+}
+
 // std/text/split.blood
 /// `s` split around its last `sep`. An empty `sep` matches at `s.len`, returning
 /// `Pair { before: s, after: "" }` (mirroring [[std.text.split_once]] via [[std.text.rfind]]).
@@ -2005,10 +2594,8 @@ pub fn rsplit_once(s: &str, sep: &str) -> Result<Pair, NotFound> {
     // Both `s` and `sep` are valid UTF-8, so byte match bounds fall on scalar boundaries.
     // Both `s` and `sep` are valid UTF-8, so byte match bounds fall on scalar boundaries.
     Ok(Pair {
-        before: Str::from(rt::raw_str_view(&sb[..at as usize])),
-        after: Str::from(rt::raw_str_view(
-            &sb[(at + sep.len() as u64) as usize..s.len()],
-        )),
+        before: Str::from(&s[..at as usize]),
+        after: Str::from(&s[(at + sep.len() as u64) as usize..s.len()]),
     })
 }
 
@@ -2062,6 +2649,27 @@ pub fn scalar_len(lead: u8) -> u64 {
     }
 }
 
+// std/text.blood
+/// First byte offset at or after `from` where `pred` is false, or `s.len` when every remaining
+/// byte passes (or `from >= s.len`). Walks UTF-8 bytes, not Unicode scalars.
+pub fn skip_bytes(s: &str, from: u64, mut pred: impl FnMut(u8) -> bool) -> u64 {
+    {
+        let mut i: u64 = from;
+        loop {
+            if i >= s.len() as u64 {
+                break s.len() as u64;
+            } else if !pred(s.as_bytes()[i as usize]) {
+                break i;
+            } else {
+                {
+                    i = i + 1;
+                    continue;
+                };
+            }
+        }
+    }
+}
+
 // std/text/split.blood
 /// The parts of `s` between each `sep`, in order: `n` separators give `n + 1` parts, empty
 /// ones included. An empty `sep` gives `s` alone: `split("a,,b", ",")` is `[a, "", b]`.
@@ -2089,13 +2697,11 @@ pub fn split(s: &str, sep: &str) -> Vec<Str> {
     let mut parts: Vec<Str> = Vec::with_capacity(cap as usize);
     // Both `s` and `sep` are valid UTF-8, so substring match bounds fall on scalar boundaries.
     // Both `s` and `sep` are valid UTF-8, so substring match bounds fall on scalar boundaries.
-    parts.push(Str::from(rt::raw_str_view(&sb[..first as usize])));
+    parts.push(Str::from(&s[..first as usize]));
     let mut start: u64 = first.wrapping_add(sep.len() as u64);
     loop {
         let at: u64 = rt::find_sep_end(s, start, n, sep, false, b);
-        parts.push(Str::from(rt::raw_str_view(
-            &sb[start as usize..at as usize],
-        )));
+        parts.push(Str::from(&s[start as usize..at as usize]));
         if at == n {
             break;
         }
@@ -2112,10 +2718,8 @@ pub fn split_once(s: &str, sep: &str) -> Result<Pair, NotFound> {
     // Both `s` and `sep` are valid UTF-8, so byte match bounds fall on scalar boundaries.
     // Both `s` and `sep` are valid UTF-8, so byte match bounds fall on scalar boundaries.
     Ok(Pair {
-        before: Str::from(rt::raw_str_view(&sb[..at as usize])),
-        after: Str::from(rt::raw_str_view(
-            &sb[(at + sep.len() as u64) as usize..s.len()],
-        )),
+        before: Str::from(&s[..at as usize]),
+        after: Str::from(&s[(at + sep.len() as u64) as usize..s.len()]),
     })
 }
 
@@ -2153,8 +2757,9 @@ pub fn split_views(s: &str, sep: Str) -> Vec<&str> {
             if sb.len() as u64 == n && n >= 64 {
                 let lim: u64 = n.wrapping_sub(64);
                 while i <= lim {
-                    let v0: U8x32 = U8x32::load(sb, i as usize);
-                    let v1: U8x32 = U8x32::load(sb, i.wrapping_add(32) as usize);
+                    let w7_: &[_; 64] = rt::window(sb, i);
+                    let v0: U8x32 = U8x32::load(w7_, 0);
+                    let v1: U8x32 = U8x32::load(w7_, 32);
                     let mut m: u64 = v0.eq(U8x32::splat(b)).bitmask() as u64
                         | ((v1.eq(U8x32::splat(b)).bitmask() as u64) << 32u64);
                     while m != 0 {
@@ -2222,7 +2827,7 @@ pub fn split_whitespace(s: &str) -> Vec<Str> {
                 }
             } else if ws == 0xffff_ffff_ffff_ffff {
                 if in_w {
-                    out.push(Str::from(rt::raw_str_view(&sb[ws_at as usize..i as usize])));
+                    out.push(Str::from(&s[ws_at as usize..i as usize]));
                     in_w = false;
                 }
             } else {
@@ -2231,9 +2836,7 @@ pub fn split_whitespace(s: &str) -> Vec<Str> {
                 while tr != 0 {
                     let pos: u64 = i.wrapping_add(tr.trailing_zeros() as u64);
                     if in_w {
-                        out.push(Str::from(rt::raw_str_view(
-                            &sb[ws_at as usize..pos as usize],
-                        )));
+                        out.push(Str::from(&s[ws_at as usize..pos as usize]));
                         in_w = false;
                     } else {
                         ws_at = pos;
@@ -2248,7 +2851,7 @@ pub fn split_whitespace(s: &str) -> Vec<Str> {
     while i < n {
         if rt::text::is_ascii_space(sb[i as usize]) {
             if in_w {
-                out.push(Str::from(rt::raw_str_view(&sb[ws_at as usize..i as usize])));
+                out.push(Str::from(&s[ws_at as usize..i as usize]));
                 in_w = false;
             }
         } else if !in_w {
@@ -2258,7 +2861,7 @@ pub fn split_whitespace(s: &str) -> Vec<Str> {
         i = i.wrapping_add(1);
     }
     if in_w {
-        out.push(Str::from(rt::raw_str_view(&sb[ws_at as usize..n as usize])));
+        out.push(Str::from(&s[ws_at as usize..n as usize]));
     }
     out
 }
@@ -2331,6 +2934,11 @@ pub fn splitn(s: &str, sep: &str, n: u64) -> Vec<Str> {
     parts
 }
 
+// std/text.blood
+pub fn starts_with(s: &str, prefix: &str) -> bool {
+    rt::text::matches_at(s, 0, prefix)
+}
+
 // std/unicode.blood
 /// The terminal cells `s` takes: the sum of its clusters' `grapheme_width`. Printable ASCII
 /// is one cell a byte; ASCII controls take none.
@@ -2369,7 +2977,7 @@ pub fn str_width_range(s: &str, from: u64, to: u64) -> u64 {
 pub fn strip_prefix(s: &str, prefix: &str) -> Result<Str, NotFound> {
     if s.starts_with(prefix) {
         let sb = s.as_bytes();
-        Ok(Str::from(rt::raw_str_view(&sb[prefix.len()..s.len()])))
+        Ok(Str::from(&s[prefix.len()..s.len()]))
     } else {
         Err(NotFound {})
     }
@@ -2382,7 +2990,7 @@ pub fn strip_prefix(s: &str, prefix: &str) -> Result<Str, NotFound> {
 pub fn strip_suffix(s: &str, suffix: &str) -> Result<Str, NotFound> {
     if s.ends_with(suffix) {
         let sb = s.as_bytes();
-        Ok(Str::from(rt::raw_str_view(&sb[..s.len() - suffix.len()])))
+        Ok(Str::from(&s[..s.len() - suffix.len()]))
     } else {
         Err(NotFound {})
     }
@@ -2413,7 +3021,7 @@ pub fn trim_bytes(s: &str, mut pred: impl FnMut(u8) -> bool) -> Str {
     let sb = s.as_bytes();
     // Both loops above break on `c >= 128`, so `a` and `b` are always scalar boundaries.
     // Both loops above break on `c >= 128`, so `a` and `b` are always scalar boundaries.
-    Str::from(rt::raw_str_view(&sb[a as usize..b as usize]))
+    Str::from(&s[a as usize..b as usize])
 }
 
 // std/text.blood
@@ -2421,7 +3029,14 @@ pub fn trim_bytes(s: &str, mut pred: impl FnMut(u8) -> bool) -> Str {
 /// zero-copy form is [[std.text.trim_end_view]].
 pub fn trim_end(s: &str) -> Str {
     let sb = s.as_bytes();
-    Str::from(rt::raw_str_view(&sb[..rt::ws_end(s, 0) as usize]))
+    Str::from(&s[..rt::ws_end(s, 0) as usize])
+}
+
+// std/text.blood
+/// `s` without trailing ASCII whitespace, as a zero-copy `view str` of `s`, like
+/// [[std.text.trim_start_view]].
+pub fn trim_end_view(s: &str) -> &str {
+    &s[..rt::ws_end(s, 0) as usize]
 }
 
 // std/text/ops.blood
@@ -2510,7 +3125,23 @@ pub fn trim_matches(s: &str, cut: &str) -> Str {
 /// bytes; [[std.text.trim_start_view]] is the zero-copy form.
 pub fn trim_start(s: &str) -> Str {
     let sb = s.as_bytes();
-    Str::from(rt::raw_str_view(&sb[rt::ws_start(s) as usize..s.len()]))
+    Str::from(&s[rt::ws_start(s) as usize..s.len()])
+}
+
+// std/text.blood
+/// `s` without leading ASCII whitespace, as a zero-copy `view str` of `s`: the caller keeps
+/// `s` alive for as long as it reads the view. The owned form is [[std.text.trim_start]].
+pub fn trim_start_view(s: &str) -> &str {
+    &s[rt::ws_start(s) as usize..s.len()]
+}
+
+// std/text.blood
+/// `s` without leading or trailing ASCII whitespace, as a zero-copy `view str` of `s` (16
+/// bytes, `{ ptr, len }`): no byte is copied and no buffer is allocated. The owned form is
+/// [[std.text.trim]].
+pub fn trim_view(s: &str) -> &str {
+    let start: u64 = rt::ws_start(s);
+    &s[start as usize..rt::ws_end(s, start) as usize]
 }
 
 // std/unicode.blood
@@ -2682,59 +3313,9 @@ pub fn write_i64(out: &mut [u8], at: u64, x: i64) -> u64 {
 
 /// `std.text.Ascii`.
 #[inline]
-#[cfg(test)]
 pub const fn Ascii(v: u8) -> u8 {
     assert!(v < 128, "std.text.Ascii");
     v
-}
-
-// std/text/fmt.blood
-/// `x` wrapped in double quotes and escaped as [[std.text.push_quoted]] writes it, as an owned `str`.
-#[cfg(test)]
-pub fn fmt_quoted(x: &str) -> Str {
-    let n: u64 = x.len() as u64;
-    if n <= 21 {
-        let bs = x.as_bytes();
-        let first: u64 = rt::find_quote_escape_small(bs, n);
-        if first == n {
-            if n == 0 {
-                return Str::lit("\"\"");
-            }
-            let mut tmp: [u8; 24] = [34u8; 24];
-            rt::copy_bytes_range(&mut tmp, 1, bs, 0, n);
-            return Str::from(rt::raw_str_view(&tmp[..n.wrapping_add(2) as usize]));
-        }
-        let mut tmp: [u8; 96] = [0u8; 96];
-        return Str::from(rt::raw_str_view({
-            let end_1__ = rt::quote_small_escaped(bs, n, first, &mut tmp) as usize;
-            &tmp[..end_1__]
-        }));
-    }
-    if n <= 62 {
-        let bs = x.as_bytes();
-        if rt::find_quote_escape(bs, 0, n) == n {
-            let mut tmp: [u8; 64] = [34u8; 64];
-            let mut i: u64 = 0;
-            while i.wrapping_add(16) <= n {
-                U8x16::load(bs, i as usize).store(&mut tmp, i.wrapping_add(1) as usize);
-                i = i.wrapping_add(16);
-            }
-            if i < n {
-                rt::copy_bytes_range(&mut tmp, i.wrapping_add(1), bs, i, n.wrapping_sub(i));
-            }
-            return Str::from(rt::raw_str_view(&tmp[..n.wrapping_add(2) as usize]));
-        }
-    }
-    // Pre-size via `Bytes` rather than `std.text.with_capacity` (whose runtime path reads TLS and
-    // raw memory) so `fmt_quoted` stays deterministic, `const`/VM-evaluable, and single-allocation
-    // on both native and VM lanes.
-    // Pre-size via `Bytes` rather than `std.text.with_capacity` (whose runtime path reads TLS and
-    // raw memory) so `fmt_quoted` stays deterministic, `const`/VM-evaluable, and single-allocation
-    // on both native and VM lanes.
-    let mut out: Bytes = Bytes::with_capacity(n.wrapping_add(2) as usize);
-    rt::write_quoted::<Bytes>(&mut out, x);
-    let len: u64 = out.len() as u64;
-    rt::text_into_str(out, len)
 }
 
 // std/text/fmt.blood
@@ -2772,24 +3353,4 @@ pub fn push_quoted(s: &mut Str, x: &str) {
         return;
     }
     rt::write_quoted::<Str>(s, x);
-}
-
-// std/text.blood
-/// Validates `bytes` as UTF-8 and appends them to `s`, or fails with `std.Malformed { at }` at
-/// the first invalid byte without modifying `s`. Pure and `const`-evaluable: slices up to 46
-/// bytes (two inline SSO chunks) append via [[push_utf8_sso_chunks]] with no temporary heap
-/// string, while longer slices stage through one owned copy (matching [[std.text.from_utf8_slice]]).
-#[cfg(test)]
-pub fn push_utf8(s: &mut Str, bytes: &[u8]) -> Result<(), Malformed> {
-    if bytes.is_empty() {
-        return Ok(());
-    }
-    rt::bytes::validate_utf8(bytes)?;
-    if bytes.len() <= 46 {
-        rt::push_utf8_sso_chunks(s, bytes);
-        Ok(())
-    } else {
-        s.push_str(rt::raw_str_view(bytes));
-        Ok(())
-    }
 }

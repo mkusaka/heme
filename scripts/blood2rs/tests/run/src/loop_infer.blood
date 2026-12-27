@@ -1,0 +1,20 @@
+namespace runcases
+
+/// The range takes its type from its use.
+fn infer8(xs: [u8]) -> u8 { let t: u8 = 0; for i in 0..3 { t += xs[i] }; t }
+fn infer32(n: u32) -> u32 { let t: u32 = 0; for i in 0..n { t += i * 70000 }; t }
+fn infer_i32(n: i32) -> i32 { let t: i32 = 0; for i in -n..n { t -= i }; t }
+fn array_iter() -> u64 { let t: u64 = 0; for x in [1u8, 2, 255] { t = t * 256 + x.to_u64() }; t }
+fn with_index(xs: Vec<u16>) -> u64 { let t: u64 = 0; for i in 0..xs.len() { t += i * xs[i].to_u64() }; t }
+fn pairs(xs: Vec<(str, u64)>) -> str { let s = ""; for (k, v) in xs { s.push("$k=$v;") }; s }
+
+pub fn case_loop_infer(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(infer8([1, 2, 3]).to_u64()) }
+    if r.on() { r.u(infer8([100, 100, 100]).to_u64()) }
+    if r.on() { r.u(infer32(300).to_u64()) }
+    if r.on() { r.u(infer32(400).to_u64()) }
+    if r.on() { r.i(infer_i32(4).to_i64()) }
+    if r.on() { r.u(array_iter()) }
+    if r.on() { r.u(with_index([3, 4, 5])) }
+    if r.on() { r.put(pairs([("a", 1), ("b", 2)])) }
+}

@@ -1,0 +1,45 @@
+namespace runcases
+
+@derive(Copy, Eq, Show)
+struct Pt { x: i64 = 3, y: i64 }
+@derive(Eq, Show)
+struct Line { a: Pt, name: str, tags: Vec<str> = [], next: Option<u64> = .None }
+struct Opts { width: u64 = 80, wrap: bool = true, mark: u8 = '*' }
+fn Pt.sum(p: Pt) -> i64 { p.x + p.y }
+fn Pt.shift(mut p: Pt, by: i64) { p.x += by; p.y -= by }
+fn Pt.moved(p: Pt, by: i64) -> Pt {
+    let q = p
+    q.shift(by)
+    q
+}
+fn Pt.origin() -> Pt { Pt { x: 0, y: 0 } }
+fn draw(s: str, o: Opts) -> str { "$s ${o.width} ${o.wrap} ${o.mark}" }
+fn corner(t: (Pt, (u64, str))) -> str {
+    let (p, (n, s)) = t
+    "${p.x} $n $s ${t.0.y} ${t.1.0}"
+}
+fn swap_fields(mut l: Line) {
+    let t = l.a.x
+    l.a.x = l.a.y
+    l.a.y = t
+    l.tags.push(l.name.clone())
+    l.next = .Some(l.tags.len())
+}
+const ORIGIN: Pt = Pt { x: 1, y: 1 }
+
+pub fn case_structs(mut r: Rec) needs { std.sys.Stdio } {
+    let p = Pt { y: 4 }
+    if r.on() { r.i(p.sum()) }
+    if r.on() { let q = p.moved(2); r.put("$p $q") }
+    if r.on() { let q = p; q.x = 50; r.put("${p.x} ${q.x} ${p == q} ${Pt.origin() == Pt { x: 0, y: 0 }}") }
+    if r.on() { r.put(draw("a", width: 5)) }
+    if r.on() { r.put(draw("a", .{ wrap: false, mark: '#' })) }
+    if r.on() { r.put(draw("a", Opts {})) }
+    if r.on() { r.put(corner((p, (8, "s")))) }
+    if r.on() {
+        let l = Line { a: p, name: "n" }
+        swap_fields(mut l)
+        r.put("$l")
+    }
+    if r.on() { let q = ORIGIN; q.x += 1; r.put("$q $ORIGIN") }
+}

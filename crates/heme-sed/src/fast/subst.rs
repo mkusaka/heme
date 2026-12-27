@@ -22,7 +22,7 @@ let nv = needle;
 if !nv.is_empty() && rt::bytes::find_byte(nv, 0, nv.len() as u64, st.sep) == nv.len() as u64 {
 let rv = &prog.substs[sid as usize].plain_repl;
 if !*icase && !prog.substs[sid as usize].global {
-if nv == rv {
+if rt::bytes::eq(nv, rv) {
 fast_end_all(st, data);
 if stage.is_empty() {
 return Ok(FastChunkOut::Passthrough);
@@ -88,7 +88,7 @@ if *is_range && table[st.sep as u64 as usize] == 0 && (st.sep < *range_lo || st.
 let (ok, pi, si) = fast_class_affix(&prog.substs[sid as usize], prog.regexes[rid as usize].num_groups == 1);
 if ok {
 let rn: u64 = prog.substs[sid as usize].repl.len() as u64;
-let pre = if pi < rn {
+let pre: &[u8] = if pi < rn {
 match &prog.substs[sid as usize].repl[pi as usize] {
 ReplPart::Literal(bytes) => bytes,
 _ => &b""[..],
@@ -96,7 +96,7 @@ _ => &b""[..],
 } else {
 &b""[..]
 };
-let suf = if si < rn {
+let suf: &[u8] = if si < rn {
 match &prog.substs[sid as usize].repl[si as usize] {
 ReplPart::Literal(bytes) => bytes,
 _ => &b""[..],
@@ -335,8 +335,9 @@ m = m & all.wrapping_shl(rel as u32);
 #[inline(always)]
 pub(crate) fn fast_range_mask64(data: &[u8], at: u64, lo_v: U8x32, span: u8) -> u64 {
 let w = &data[at as usize..at.wrapping_add(64) as usize];
-let m0: u32 = (U8x32::load(w, 0) - lo_v).le(U8x32::splat(span)).bitmask();
-let m1: u32 = (U8x32::load(w, 32) - lo_v).le(U8x32::splat(span)).bitmask();
+let w0_: &[_; 64] = rt::window(w, 0);
+let m0: u32 = (U8x32::load(w0_, 0) - lo_v).le(U8x32::splat(span)).bitmask();
+let m1: u32 = (U8x32::load(w0_, 32) - lo_v).le(U8x32::splat(span)).bitmask();
 m0 as u64 | ((m1 as u64) << 32u64)
 }
 
@@ -406,11 +407,12 @@ if m == 0 {
 at = at.wrapping_add(64);
 while n.wrapping_sub(at) >= 128 {
 let w = &data[at as usize..at.wrapping_add(128) as usize];
-let z0: M8x32 = (U8x32::load(w, 0) - lo_v).le(U8x32::splat(span));
-let z1: M8x32 = (U8x32::load(w, 32) - lo_v).le(U8x32::splat(span));
-let z2: M8x32 = (U8x32::load(w, 64) - lo_v).le(U8x32::splat(span));
-let z3: M8x32 = (U8x32::load(w, 96) - lo_v).le(U8x32::splat(span));
-if ((z0 | z1) | (z2 | z3)).bitmask() != 0 {
+let w1_: &[_; 128] = rt::window(w, 0);
+let z0: M8x32 = (U8x32::load(w1_, 0) - lo_v).le(U8x32::splat(span));
+let z1: M8x32 = (U8x32::load(w1_, 32) - lo_v).le(U8x32::splat(span));
+let z2: M8x32 = (U8x32::load(w1_, 64) - lo_v).le(U8x32::splat(span));
+let z3: M8x32 = (U8x32::load(w1_, 96) - lo_v).le(U8x32::splat(span));
+if ((z0 | z1) | (z2 | z3)).any() {
 break;
 }
 at = at.wrapping_add(128);
@@ -570,8 +572,9 @@ FastChunkOut::Stage
 #[inline(always)]
 pub(crate) fn fast_ascii_class_mask64(data: &[u8], at: u64, lo_v: U8x32, hi_v: U8x32, mask_f: U8x32, sh4: U8x32) -> u64 {
 let w = &data[at as usize..at.wrapping_add(64) as usize];
-let v0: U8x32 = U8x32::load(w, 0);
-let v1: U8x32 = U8x32::load(w, 32);
+let w2_: &[_; 64] = rt::window(w, 0);
+let v0: U8x32 = U8x32::load(w2_, 0);
+let v1: U8x32 = U8x32::load(w2_, 32);
 let h0: U8x32 = lo_v.swizzle(v0 & mask_f) & hi_v.swizzle(v0 >> sh4);
 let h1: U8x32 = lo_v.swizzle(v1 & mask_f) & hi_v.swizzle(v1 >> sh4);
 let m0: u32 = !h0.eq(U8x32::splat(0u8)).bitmask();

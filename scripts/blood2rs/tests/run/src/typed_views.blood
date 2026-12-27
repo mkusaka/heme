@@ -1,0 +1,25 @@
+namespace runcases
+
+struct TvRd { buf: std.bytes.Bytes, pos: u64 }
+struct TvOwn { rd: TvRd, out: std.bytes.Bytes, seen: u64 }
+fn tv_new(s: str) -> TvOwn { let b = std.bytes.Bytes.new(); b.push_str(s); TvOwn { rd: TvRd { buf: move b, pos: 0 }, out: std.bytes.Bytes.new(), seen: 0 } }
+// Blood lets the view and its owner go together, because the function does not write the buffer. It refuses one that does.
+fn tv_take(mut o: TvOwn, v: [u8], first: u8, n: u64) -> u64 { o.seen += n; o.out.push_bytes(v); o.out.push_byte(first); o.seen }
+fn tv_twice(mut o: TvOwn) -> u64 { let v: [u8] = o.rd.buf.view_of(); let part: [u8] = v[1..3]; let a = tv_take(mut o, part, v[0], v.len()); a + tv_take(mut o, v, v[1], part.len()) }
+// A view that is assigned later, and an optional one.
+fn tv_later(on: bool, b: std.bytes.Bytes) -> u64 { let s: [u8] = ""; if on { s = b.view_of() }; s.len() }
+fn tv_maybe(on: bool, b: std.bytes.Bytes) -> u64 { let o: Option<[u8]> = if on { .Some(b.view_of()) } else { .None }; match o { .Some(x) => x.len(), .None => 99 } }
+fn tv_pair(n: u64) -> (Vec<u8>, u64) { let v: Vec<u8> = []; for i in 0..n { v.push(i.to_u8()) }; (move v, v.len() + 1) }
+@overflow(wrap)
+fn tv_digit(d: u8) -> u8 { '0' + d }
+
+pub fn case_typed_views(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let o = tv_new("abcd"); r.u(tv_twice(mut o)) }
+    if r.on() { let o = tv_new("abcd"); let _ = tv_twice(mut o); r.put(std.text.from_utf8_lossy(o.out.view_of())) }
+    if r.on() { let o = tv_new("abc"); r.u(tv_later(true, o.rd.buf) * 10 + tv_later(false, o.rd.buf)) }
+    if r.on() { let o = tv_new("abc"); r.u(tv_maybe(true, o.rd.buf) * 100 + tv_maybe(false, o.rd.buf)) }
+    if r.on() { let (v, n) = tv_pair(3); r.u(v.len() * 10 + n) }
+    if r.on() { r.u(('0' + 7u8).to_u64()) }
+    if r.on() { r.u(tv_digit(250).to_u64()) }
+    if r.on() { let v: Vec<u8> = std.slice.to_vec("text"); r.u(v.len()) }
+}

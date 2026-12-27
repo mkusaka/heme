@@ -46,8 +46,8 @@ k = k + 1;
 impl RegexFlags {
 pub(crate) fn is_class_plus(self, suffix: &[u8], dialect: RegexDialect) -> bool {
 match dialect {
-RegexDialect::Bre => !self.posix && suffix == b"\\+",
-RegexDialect::Ere => suffix == b"+",
+RegexDialect::Bre => !self.posix && rt::bytes::eq(suffix, b"\\+"),
+RegexDialect::Ere => rt::bytes::eq(suffix, b"+"),
 }
 }
 }
@@ -107,7 +107,7 @@ raw.len() as u64 - 1
 raw.len() as u64
 };
 let suffix = &raw[br.end as usize..end as usize];
-let qk: u8 = if suffix == b"*" {
+let qk: u8 = if rt::bytes::eq(suffix, b"*") {
 1
 } else if flags.is_class_plus(suffix, dialect) {
 2
@@ -510,7 +510,7 @@ Ok(Some(match heme_regex::pike_from_parsed(&end_parsed) { Ok(v) => v, Err(e) => 
 None
 };
 let anchored_start: bool = info.anchored_start;
-let ere_view = &tr.ere;
+let ere_view = &tr.ere[..];
 let mut exact_prefix_lit: bool = false;
 if !flags.multiline && !flags.icase && raw_pat.len() >= 2 && raw_pat[0] == b'^' {
 if let Some(plit) = probe_literal(&raw_pat[1..raw_pat.len()], dialect) {
@@ -533,7 +533,7 @@ detect_anchored_class(raw_pat, dialect, flags)
 let mut pfx_class_lo: u8 = 1;
 let mut pfx_class_hi: u8 = 0;
 let plen: u64 = prefilter.len() as u64;
-if !flags.icase && !flags.multiline && !anchored_start && !tr.anchored_end && tr.groups <= 1 && plen > 0 && raw_pat.len() as u64 > plen && &raw_pat[..plen as usize] == &prefilter {
+if !flags.icase && !flags.multiline && !anchored_start && !tr.anchored_end && tr.groups <= 1 && plen > 0 && raw_pat.len() as u64 > plen && rt::bytes::eq(&raw_pat[..plen as usize], &prefilter) {
 let mut plain_ok: bool = true;
 let mut pi: u64 = 0;
 while pi < plen {

@@ -1,0 +1,58 @@
+layer std.sys.Env.Test
+layer std.sys.Fs.Empty
+layer std.sys.MemFs
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+service std.sys.Env
+service std.sys.Fs
+service std.sys.Process
+service std.sys.Stdio
+std.path.file_name
+std.path.host_flavor
+std.path.join_in
+std.path.OsPath.join_in
+std.path.parent
+std.path.resolve_finish
+std.path.resolve_start_in
+std.sys.Env.Test.clear_args
+std.sys.Env.Test.push_arg
+std.sys.Env.Test.push_arg_bytes
+std.sys.Env.Test.set
+std.sys.Env.Test.set_bytes
+std.sys.Env.Test.set_hostname
+std.sys.Env.Test.unset
+std.sys.Env.Test.var_count
+std.sys.Env.var_non_empty
+std.sys.Fs.write_atomic
+std.sys.Fs.write_atomic_os
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.set_tty
+std.sys.Stdio.Capture.stderr_bytes
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdin_left
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.test.MemFs.create_dir
+std.test.MemFs.exchange
+std.test.MemFs.exists
+std.test.MemFs.list
+std.test.MemFs.make_dir_all
+std.test.MemFs.new
+std.test.MemFs.read
+std.test.MemFs.read_into
+std.test.MemFs.read_link
+std.test.MemFs.read_text
+std.test.MemFs.remove
+std.test.MemFs.remove_tree
+std.test.MemFs.rename
+std.test.MemFs.resolve
+std.test.MemFs.stat
+std.test.MemFs.symlink
+std.test.MemFs.write
+std.test.TempDir.close
+std.test.TempDir.new_in

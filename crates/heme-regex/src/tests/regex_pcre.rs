@@ -1277,7 +1277,7 @@ rt::push_bytes(&mut hay, "padding_0123456789_RARE_ALPHA_NOT_BETA_0123456789\n".a
 }
 let hit_lo: u64 = hay.len() as u64 + 6;
 rt::push_bytes(&mut hay, "alert RARE_ALPHA RARE_BETA done\n".as_bytes());
-let view = &hay;
+let view = &hay[..];
 let cpos: u64 = m.find_buf_candidate_fast(view, 0, false);
 assert!(cpos < view.len() as u64 && cpos <= hit_lo);
 assert!(pcre_span_eq(m.find(view), hit_lo, hit_lo + 10));
@@ -1286,7 +1286,7 @@ let mut miss: Bytes = Bytes::with_capacity(900);
 for _j in 0u64..18 {
 rt::push_bytes(&mut miss, "padding_0123456789_RARE_ALPHA_OTHER_0123456789abc\n".as_bytes());
 }
-let mv = &miss;
+let mv = &miss[..];
 assert_eq!(m.find_buf_candidate_fast(mv, 0, false), mv.len() as u64);
 assert!(!m.is_match(&miss));
 Ok(())

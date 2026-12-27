@@ -1,0 +1,24 @@
+namespace runcases
+
+/// Locals that begin as `false` or `true` next to questions about the system. Only the answers to those are fixed.
+fn ol_set(mut hit: bool, n: u64) { if n > 2 { hit = true } }
+fn ol_scan(xs: Vec<u64>, k: u64) -> str {
+    let unix = std.os.target() is .Linux || std.os.target() is .MacOs
+    let hit = false
+    let all = true
+    let seen = [false, true]
+    for x in xs { ol_set(mut hit, x); if x == k { all = false }; seen[x % 2] = !seen[x % 2] }
+    if !hit { return "no hit" }
+    if unix && all { "all ${seen[0]} ${seen[1]}" } else if unix { "some" } else { "other system" }
+}
+fn ol_plain(xs: Vec<u64>) -> bool { let had = false; for x in xs { if had { return true }; ol_set(mut had, x) }; had }
+fn ol_shadow(n: u64) -> u64 { let win = std.os.windows(); if win { return 1 }; let win = n > 3; if win { 2 } else { 3 } }
+
+pub fn case_os_locals(mut r: Rec) needs { std.sys.Stdio } {
+    for k in 0..5 {
+        if r.on() { r.put(ol_scan([1, 2, 3], k)) }
+        if r.on() { r.put(ol_scan([1, 2], k)) }
+        if r.on() { r.b(ol_plain([k, 1])) }
+        if r.on() { r.u(ol_shadow(k)) }
+    }
+}

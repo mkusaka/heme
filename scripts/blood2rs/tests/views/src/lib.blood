@@ -1,0 +1,35 @@
+namespace views
+
+/// Blood refuses the `bad_` functions as well: each changes the list that a view looks into.
+enum Node { Leaf, Many { items: Vec<u64> } }
+struct Tree { nodes: Vec<Node>, seen: Vec<u64>, steps: u64 }
+fn note(mut t: Tree, x: u64) { t.seen.push(x) }
+fn grow(mut t: Tree) { t.nodes.push(.Leaf) }
+fn deeper(mut t: Tree, n: u64) { if n == 0 { grow(mut t) } else { deeper(mut t, n - 1) } }
+fn fill(mut v: Vec<Node>) { v.push(.Leaf) }
+fn good(mut t: Tree, i: u64) -> u64 {
+    match t.nodes[i] { .Many { items } => { note(mut t, 1); items.len() }, .Leaf => { grow(mut t); 0 } }
+}
+fn bad_call(mut t: Tree, i: u64) -> u64 {
+    match t.nodes[i] { .Many { items } => { grow(mut t); items.len() }, .Leaf => 0 }
+}
+fn bad_deep(mut t: Tree, i: u64) -> u64 {
+    match t.nodes[i] { .Many { items } => { deeper(mut t, 3); items.len() }, .Leaf => 0 }
+}
+fn bad_push(mut t: Tree, i: u64) -> u64 {
+    match t.nodes[i] { .Many { items } => { t.nodes.push(.Leaf); items.len() }, .Leaf => 0 }
+}
+fn bad_field(mut t: Tree, i: u64) -> u64 {
+    match t.nodes[i] { .Many { items } => { fill(mut t.nodes); items.len() }, .Leaf => 0 }
+}
+fn bad_whole(mut t: Tree, i: u64) -> u64 {
+    match t.nodes[i] { .Many { items } => { t = Tree { nodes: [], seen: [], steps: 0 }; items.len() }, .Leaf => 0 }
+}
+fn bad_let(mut t: Tree, i: u64) -> u64 {
+    let n = t.nodes[i]
+    grow(mut t)
+    if n is .Leaf { 0 } else { 1 }
+}
+fn bad_alias(mut t: Tree, i: u64) -> u64 {
+    match t.nodes[i] { .Many { items } => { let part = items[0..1]; grow(mut t); part.len }, .Leaf => 0 }
+}

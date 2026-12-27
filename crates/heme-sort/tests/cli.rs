@@ -40,7 +40,7 @@ fn temporaries(dir: &Path) -> usize {
         .unwrap()
         .filter(|e| {
             let name = e.as_ref().unwrap().file_name();
-            name.to_string_lossy().starts_with(".hsort-tmp")
+            name.to_string_lossy().starts_with(".hsort.heme-tmp")
         })
         .count()
 }
@@ -190,7 +190,7 @@ fn a_closed_pipe_is_an_error_when_sigpipe_is_ignored() {
 }
 
 #[test]
-fn termination_removes_runs_even_while_waiting_for_input() {
+fn termination_removes_runs() {
     for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
         let dir = tempfile::tempdir().unwrap();
         let mut child = hsort(dir.path())
@@ -208,14 +208,17 @@ fn termination_removes_runs_even_while_waiting_for_input() {
         }
         // SAFETY: `kill` takes no pointers, and the child has not been reaped.
         unsafe { libc::kill(child.id() as i32, signal) };
+        // As in bsort, a signal is noticed after the next read. The program may be gone before that.
+        drop(stdin.write_all(b"more\n"));
         assert_eq!(wait(child).signal(), Some(signal));
         drop(stdin);
         assert_eq!(temporaries(dir.path()), 0);
     }
 }
 
+/// bsort handles the signal although its parent had it ignored, and then ends with a status.
 #[test]
-fn ignored_hangups_stay_ignored() {
+fn an_ignored_hangup_ends_the_program_with_a_status() {
     let dir = tempfile::tempdir().unwrap();
     let mut c = hsort(dir.path());
     // SAFETY: `signal` is async-signal-safe.
@@ -233,11 +236,12 @@ fn ignored_hangups_stay_ignored() {
     std::thread::sleep(Duration::from_millis(200));
     // SAFETY: `kill` takes no pointers, and the child has not been reaped.
     unsafe { libc::kill(child.id() as i32, libc::SIGHUP) };
-    child.stdin.take().unwrap().write_all(b"b\na\n").unwrap();
+    // The program may be gone before it reads this.
+    drop(child.stdin.take().unwrap().write_all(b"b\na\n"));
     let out = child.wait_with_output().unwrap();
     assert_eq!(
         (out.status.code(), &out.stdout[..]),
-        (Some(0), &b"a\nb\n"[..])
+        (Some(128 + libc::SIGHUP), &b""[..])
     );
 }
 

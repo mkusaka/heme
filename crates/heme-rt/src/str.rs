@@ -43,7 +43,7 @@ pub const INLINE: usize = 23;
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 #[rustfmt::skip]
-#[allow(dead_code, reason = "every value that the byte may have needs a name, and only some are written")]
+#[allow(dead_code)]
 enum Tag {
     Heap = 0,
     L0 = 0x80, L1, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14, L15, L16, L17, L18, L19,
@@ -341,6 +341,13 @@ impl Str {
             }
         }
     }
+    /// Changes the text as a `String`, which may not get longer.
+    fn edit<T>(&mut self, f: impl FnOnce(&mut String) -> T) -> T {
+        let mut s = String::from(std::mem::take(self));
+        let got = f(&mut s);
+        *self = Str::from(s);
+        got
+    }
     pub fn truncate(&mut self, n: usize) {
         if n >= self.as_str().len() {
             return;
@@ -357,6 +364,15 @@ impl Str {
         let c = self.chars().next_back()?;
         self.truncate(self.as_str().len() - c.len_utf8());
         Some(c)
+    }
+    pub fn remove(&mut self, at: usize) -> char {
+        self.edit(|s| s.remove(at))
+    }
+    pub fn insert(&mut self, at: usize, c: char) {
+        self.edit(|s| s.insert(at, c));
+    }
+    pub fn insert_str(&mut self, at: usize, t: &str) {
+        self.edit(|s| s.insert_str(at, t));
     }
     pub fn into_bytes(self) -> Vec<u8> {
         String::from(self).into_bytes()
@@ -609,10 +625,21 @@ pub trait Piece {
     /// How many bytes it takes, or fewer when that is not known.
     fn size(&self) -> usize;
     fn put(&self, s: &mut Str);
+    /// Whether it always fits into a text without a block, so that nothing has to be asked for first.
+    fn is_short(&self) -> bool {
+        false
+    }
 }
 
 /// `"..${x}.."`: the pieces in one text, for which memory is asked for once.
 pub fn text(pieces: &[&dyn Piece]) -> Str {
+    if let [one] = pieces
+        && one.is_short()
+    {
+        let mut s = Str::new();
+        one.put(&mut s);
+        return s;
+    }
     let mut s = Str::with_capacity(pieces.iter().map(|p| p.size()).sum());
     for p in pieces {
         p.put(&mut s);
@@ -637,6 +664,9 @@ impl Piece for Str {
     }
 }
 impl<T: Piece + ?Sized> Piece for &T {
+    fn is_short(&self) -> bool {
+        (**self).is_short()
+    }
     fn size(&self) -> usize {
         (**self).size()
     }
@@ -645,6 +675,9 @@ impl<T: Piece + ?Sized> Piece for &T {
     }
 }
 impl<T: Piece + ?Sized> Piece for &mut T {
+    fn is_short(&self) -> bool {
+        (**self).is_short()
+    }
     fn size(&self) -> usize {
         (**self).size()
     }
@@ -671,27 +704,19 @@ impl Piece for bool {
 macro_rules! integers {
     ($($t:ty)*) => {$(
         impl Piece for $t {
+            fn is_short(&self) -> bool {
+                true
+            }
             fn size(&self) -> usize {
                 let sign = usize::from(i128::from(*self) < 0);
-                sign + self.unsigned().checked_ilog10().map_or(1, |n| n as usize + 1)
+                sign + crate::text::decimal_len(self.unsigned()) as usize
             }
             fn put(&self, s: &mut Str) {
-                let mut digits = [0; 21];
-                let mut at = digits.len();
-                let mut x = self.unsigned();
-                loop {
-                    at -= 1;
-                    digits[at] = b'0' + (x % 10) as u8;
-                    x /= 10;
-                    if x == 0 {
-                        break;
-                    }
-                }
                 if i128::from(*self) < 0 {
-                    at -= 1;
-                    digits[at] = b'-';
+                    crate::text::push_i64(s, *self as i64);
+                } else {
+                    crate::text::push_u64(s, self.unsigned());
                 }
-                s.push_str(std::str::from_utf8(&digits[at..]).expect("digits"));
             }
         }
     )*};
@@ -811,14 +836,29 @@ impl<T: Piece + ?Sized> std::fmt::Display for Shown<'_, T> {
 pub fn owned(s: &str) -> crate::Str {
     crate::Str::from(s)
 }
+/// The shortest text that reads back as the number. Of two that are equally near, as `40.2` and `40.3` for 40.25 where the numbers are
+/// that far apart, Blood takes the even one and `{:?}` of Rust the other.
 impl Piece for f64 {
     fn size(&self) -> usize {
         0
     }
     fn put(&self, s: &mut Str) {
-        use std::fmt::Write;
-        write!(s, "{self:?}").expect("writing to text cannot fail");
+        crate::made::text::push_f64_shortest(s, *self);
     }
+}
+impl Piece for f32 {
+    fn size(&self) -> usize {
+        0
+    }
+    fn put(&self, s: &mut Str) {
+        crate::made::text::push_f32_shortest(s, *self);
+    }
+}
+/// `std.text.show`.
+pub fn shown_text(x: &(impl Piece + ?Sized)) -> Str {
+    let mut s = Str::new();
+    x.put(&mut s);
+    s
 }
 
 #[cfg(test)]

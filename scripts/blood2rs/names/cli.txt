@@ -1,0 +1,113 @@
+const std.bytes.ByteSet.ascii_ctrl_or
+const std.bytes.ByteSet.of
+const std.bytes.ByteSet.union
+impl std.Json Option
+impl std.Json str
+impl std.Json u64
+layer std.sys.Env.Test
+layer std.sys.Stdio.Capture
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+layer std.sys.SystemStdio
+std.Map.get_cloned
+std.Map.insert
+std.Map.new
+std.Set.contains
+std.Set.insert
+std.Set.is_empty
+std.Set.new
+std.Set.remove
+std.Set.reserve
+std.Set.with_capacity
+std.bytes.ByteSet.ascii_ctrl_or
+std.bytes.ByteSet.find_first
+std.bytes.ByteSet.of
+std.bytes.ByteSet.union
+std.bytes.eq
+std.bytes.find
+std.bytes.find_byte
+std.bytes.is_valid_utf8
+std.bytes.validate_utf8
+std.json.decode
+std.json.encode
+std.json.put
+std.json.skip_value_at
+std.json.skip_ws
+std.json_derive_bad_duplicate
+std.json_derive_bad_in_slot
+std.json_derive_next_field
+std.json_derive_open_object
+std.num.parse_f32_bytes
+std.num.parse_f64
+std.num.parse_i64
+std.num.parse_u64
+std.os.args_bytes
+std.os.remove_all
+std.os.temp_dir
+std.path.OsPath.eq_bytes
+std.path.OsPath.from_bytes
+std.path.OsPath.from_str
+std.path.OsPath.is_dash
+std.path.OsPath.new
+std.path.file_name_view
+std.path.join
+std.sys.ColorMode.parse
+std.sys.Env.Test.clear_args
+std.sys.Env.Test.push_arg
+std.sys.Env.Test.push_arg_bytes
+std.sys.Env.Test.set
+std.sys.Env.Test.unset
+std.sys.Env.var
+std.sys.Fs.write
+std.sys.Fs.write_atomic_os
+std.sys.Process.run
+std.sys.Process.run_status
+std.sys.Process.self_path
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.write_out
+std.sys.arg
+std.sys.command
+std.sys.io
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.damerau_levenshtein
+std.text.decode_char
+std.text.find
+std.text.join
+std.text.next_grapheme
+std.text.push_byte
+std.text.push_u64
+std.text.repeat
+std.text.replace
+std.text.split
+std.text.split_once
+std.text.split_whitespace
+std.text.str_width
+std.text.trim_end
+std.text.trim_start
+std.text.upper
+std.text.words_views
+type Bad
+type ByteSet
+type ColorMode
+type Command
+type Decoded
+type Errno
+type Exit
+type IoError
+type IoKind
+type Malformed
+type Map
+type Nonzero
+type Option
+type OsPath
+type Output
+type Overflow
+type Pair
+type Set
+type TempDir
+type Vec

@@ -1,0 +1,10 @@
+namespace runcases
+
+/// `trim` takes five bytes of ASCII and nothing else.
+pub fn case_str_trim(mut r: Rec) needs { std.sys.Stdio } {
+    for s in ["", " ", " a b ", "\t\n\r a\r\n", "\u{0b}a\u{0b}", " \u{0c}a\u{0c} ", "\u{a0}a\u{a0}", "\u{3000}a\u{3000}", "\u{85}a ", "\u{2028} a", "\u{1c}a\u{1f}", "\u{0}a\u{0}"] {
+        if r.on() { r.put("[${s.trim()}]") }
+        if r.on() { r.put("[${std.text.trim(s)}]") }
+        if r.on() { let t: str = s.trim(); r.u(t.len()) }
+    }
+}

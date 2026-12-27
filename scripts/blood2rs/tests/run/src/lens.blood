@@ -1,0 +1,22 @@
+namespace runcases
+
+fn last(v: Vec<u64>) -> u64 { v[v.len() - 1] }
+fn gap(a: Vec<u64>, b: Vec<u64>) -> u64 { a.len() - b.len() }
+fn mean(v: Vec<u64>) -> u64 { v.fold(0u64, |a: u64, b: u64| -> u64 { a + b }) / v.len() }
+fn mid(v: Vec<u64>) -> u64 { let lo: u64 = 0; let hi = v.len(); v[lo + (hi - lo) / 2] }
+fn huge(v: Vec<u64>) -> u64 { v[v.len() << 60] }
+fn signed_len(v: Vec<u64>) -> i64 { v.len().to_i64() - 5 }
+
+pub fn case_lens(mut r: Rec) needs { std.sys.Stdio } {
+    let e: Vec<u64> = []
+    let v: Vec<u64> = [4, 5, 9]
+    if r.on() { r.u(last(v)) }
+    if r.on() { r.u(last(e)) }
+    if r.on() { r.u(gap(v, e)) }
+    if r.on() { r.u(gap(e, v)) }
+    if r.on() { r.u(mean(v)) }
+    if r.on() { r.u(mean(e)) }
+    if r.on() { r.u(mid(v)) }
+    if r.on() { r.u(huge(v)) }
+    if r.on() { r.i(signed_len(v)) }
+}

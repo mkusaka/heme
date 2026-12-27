@@ -7,16 +7,16 @@ use super::*;
 /// does not hold the entry is corrupt and traps instead of probing forever.
 #[inline]
 pub(super) fn locate_slot<K, V>(m: &Map<K, V>, mixed: u32, entry: u32) -> u64 {
-    let nw = m.ctrl.len() as u64;
+    let nw: u64 = m.ctrl.len() as u64;
     if nw < 2 {
         return located(NO_ENTRY);
     }
-    let ilen = m.idx.len() as u64;
+    let ilen: u64 = m.idx.len() as u64;
     assert!(ilen >= (nw << 3));
     let smask: u64 = ilen.wrapping_sub(1);
     let nmask: u64 = nw.wrapping_sub(2);
-    let m32 = mixed as u64;
-    let h2 = swar_h2(m32) as u8;
+    let m32: u64 = mixed as u64;
+    let h2: u8 = swar_h2(m32) as u8;
     let found: u64 = {
         let (mut g2, mut step2): (u64, u64) = (m32 & nmask, 0);
         loop {
@@ -24,7 +24,7 @@ pub(super) fn locate_slot<K, V>(m: &Map<K, V>, mixed: u32, entry: u32) -> u64 {
                 break NO_ENTRY;
             }
             let base: u64 = g2 << 3;
-            let mut ms = ctrl_match16(ctrl_load16(&m.ctrl, g2), h2);
+            let mut ms: u32 = ctrl_match16(ctrl_load16(&m.ctrl, g2), h2);
             while ms != 0 {
                 let s: u64 = base.wrapping_add(ms.trailing_zeros() as u32 as u64) & smask;
                 if m.idx[s as usize] == entry {
@@ -69,7 +69,7 @@ pub(super) enum EraseGroup {
 /// empty byte (refunding `growth_left` only while `TOMB_BIT` is clear, so tombstones cannot stay
 /// pinned forever under churn), or deleted (`0xFE`) otherwise.
 pub(super) fn erase_slot_in<K, V>(m: &mut Map<K, V>, s: u64, grp: EraseGroup) {
-    let has_empty = match grp {
+    let has_empty: bool = match grp {
         EraseGroup::HasEmpty => true,
         EraseGroup::Full => false,
         EraseGroup::Unknown => ctrl_empty16(ctrl_load16(&m.ctrl, (s >> 4) << 1)) != 0,
@@ -80,12 +80,12 @@ pub(super) fn erase_slot_in<K, V>(m: &mut Map<K, V>, s: u64, grp: EraseGroup) {
         }
         0x80
     } else {
-        m.growth_left |= TOMB_BIT;
+        m.growth_left = m.growth_left | TOMB_BIT;
         0xFE
     };
     let wi: u64 = s >> 3;
     if wi < m.ctrl.len() as u64 {
-        let w = m.ctrl[wi as usize];
+        let w: u64 = m.ctrl[wi as usize];
         let sh: u64 = (s & 7) << 3;
         m.ctrl[wi as usize] = (w & !0xFFu64.wrapping_shl(sh as u32)) | tag.wrapping_shl(sh as u32);
     }
@@ -100,7 +100,7 @@ pub(super) fn erase_slot<K, V>(m: &mut Map<K, V>, s: u64) {
 /// live slot above `i`, so each remaining entry keeps its place with zero copies.
 pub(super) fn shift_at<K: PartialEq + Hash, V>(m: &mut Map<K, V>, slot: u64, i: u64) -> V {
     erase_slot::<K, V>(m, slot);
-    let n = m.keys.len() as u64;
+    let n: u64 = m.keys.len() as u64;
     for j in (i + 1)..n {
         m.keys.swap((j - 1) as usize, j as usize);
         m.values.swap((j - 1) as usize, j as usize);
@@ -108,7 +108,7 @@ pub(super) fn shift_at<K: PartialEq + Hash, V>(m: &mut Map<K, V>, slot: u64, i: 
     }
     let _ = m.keys.pop().expect("pop of an empty buffer");
     let _ = m.hash_lo.pop().expect("pop of an empty buffer");
-    let v = m.values.pop().expect("pop of an empty buffer");
+    let v: V = m.values.pop().expect("pop of an empty buffer");
     let moved: u64 = n - 1 - i;
     if moved == 1 {
         {
@@ -117,13 +117,13 @@ pub(super) fn shift_at<K: PartialEq + Hash, V>(m: &mut Map<K, V>, slot: u64, i: 
         };
     } else if moved > 1 {
         let groups: u64 = m.ctrl.len() as u64 >> 1;
-        let cut = i as u32;
+        let cut: u32 = i as u32;
         for g in 0..groups {
-            let mut occ = ctrl_occ16(ctrl_load16(&m.ctrl, g << 1));
+            let mut occ: u32 = ctrl_occ16(ctrl_load16(&m.ctrl, g << 1));
             let base: u64 = g << 4;
             while occ != 0 {
                 let s: u64 = base + occ.trailing_zeros() as u32 as u64;
-                let e = m.idx[s as usize];
+                let e: u32 = m.idx[s as usize];
                 if e > cut {
                     m.idx[s as usize] = e - 1;
                 }
@@ -142,7 +142,7 @@ pub(super) fn shift_at<K: PartialEq + Hash, V>(m: &mut Map<K, V>, slot: u64, i: 
 /// [[reindex_index]].
 #[cold]
 pub(super) fn reindex<K: PartialEq + Hash, V>(m: &mut Map<K, V>) {
-    let n = m.keys.len() as u64;
+    let n: u64 = m.keys.len() as u64;
     if n == 0 {
         m.ctrl = Vec::new();
         m.idx = Vec::new();
@@ -150,7 +150,7 @@ pub(super) fn reindex<K: PartialEq + Hash, V>(m: &mut Map<K, V>) {
         m.growth_left = 0;
         return;
     }
-    let cap = capacity_for(n);
+    let cap: u64 = capacity_for(n);
     let target: u64 = map_max_load(cap).wrapping_add(1);
     buf_reserve(&mut m.keys, target.wrapping_sub(n));
     buf_reserve(&mut m.values, target.wrapping_sub(n));
@@ -190,7 +190,7 @@ pub(super) fn reindex_index(
     cap: u64,
 ) {
     let hs = hash_lo;
-    let n = hs.len() as u64;
+    let n: u64 = hs.len() as u64;
     let groups: u64 = cap >> 4;
     if groups == 0 {
         *ctrl = Vec::new();
@@ -200,15 +200,15 @@ pub(super) fn reindex_index(
     }
     let nw: u64 = groups << 1;
     let slots: u64 = groups << 4;
-    let reused = ctrl.len() as u64 == nw;
+    let reused: bool = ctrl.len() as u64 == nw;
     if !reused {
         *ctrl = vec![SWAR_HI; nw as usize];
     }
     if idx.len() as u64 != slots {
         *idx = vec![0; slots as usize];
     }
-    let fnw = ctrl.len() as u64;
-    let ilen = idx.len() as u64;
+    let fnw: u64 = ctrl.len() as u64;
+    let ilen: u64 = idx.len() as u64;
     // Reload scale-1 length roots so `prove` keeps `slice_mut` and `cw`/`ix` `Bounds.Proved`
     // (`groups >= 1` guarantees `nw >= 2` and `slots >= 16`). Trap instead of returning after
     // mutating `ctrl`/`idx` without updating `growth_left`, and wipe a reused `ctrl` only after.
@@ -224,10 +224,10 @@ pub(super) fn reindex_index(
     }
     let ix = &mut idx[..ilen as usize];
     for i in 0..n {
-        let mixed = hs[i as usize] as u64;
-        let h2 = swar_h2(mixed);
+        let mixed: u64 = hs[i as usize] as u64;
+        let h2: u64 = swar_h2(mixed);
         let wi0: u64 = mixed & wmask;
-        let w0 = cw[wi0 as usize];
+        let w0: u64 = cw[wi0 as usize];
         let f0: u64 = w0 & SWAR_HI;
         if f0 != 0 {
             let lane: u64 = f0.trailing_zeros() as u64 >> 3;
@@ -235,7 +235,7 @@ pub(super) fn reindex_index(
             ix[((wi0 << 3).wrapping_add(lane) & smask) as usize] = i as u32;
         } else {
             let sib0: u64 = (wi0 ^ 1) & wmask;
-            let ws = cw[sib0 as usize];
+            let ws: u64 = cw[sib0 as usize];
             let fs: u64 = ws & SWAR_HI;
             if fs != 0 {
                 let lane: u64 = fs.trailing_zeros() as u64 >> 3;
@@ -247,7 +247,7 @@ pub(super) fn reindex_index(
                         ((mixed & nmask).wrapping_add(2) & nmask, 2);
                     loop {
                         let g2: u64 = raw & nmask;
-                        let wa = cw[g2 as usize];
+                        let wa: u64 = cw[g2 as usize];
                         let fa: u64 = wa & SWAR_HI;
                         if fa != 0 {
                             let lane: u64 = fa.trailing_zeros() as u64 >> 3;
@@ -256,7 +256,7 @@ pub(super) fn reindex_index(
                             break;
                         }
                         let g2_hi: u64 = g2.wrapping_add(1) & wmask;
-                        let wb = cw[g2_hi as usize];
+                        let wb: u64 = cw[g2_hi as usize];
                         let fb: u64 = wb & SWAR_HI;
                         if fb != 0 {
                             let lane: u64 = fb.trailing_zeros() as u64 >> 3;
@@ -280,8 +280,8 @@ pub(super) fn reindex_index(
 impl<K, V> Map<K, V> {
     /// Runs `f` on every `(key, value)` entry of `m` in entry order, borrowing each without copying.
     #[inline]
-    pub fn for_each<Err>(&self, mut f: impl FnMut(&K, &V) -> Result<(), Err>) -> Result<(), Err> {
-        let n = self.keys.len() as u64;
+    pub fn for_each<E>(&self, mut f: impl FnMut(&K, &V) -> Result<(), E>) -> Result<(), E> {
+        let n: u64 = self.keys.len() as u64;
         assert!(self.values.len() as u64 >= n);
         for i in 0..n {
             f(&self.keys[i as usize], &self.values[i as usize])?;
@@ -292,12 +292,12 @@ impl<K, V> Map<K, V> {
 
 /// Passes disjoint `keys` and `mut values` buffers so `keys.get(i)` stays an in-place place
 /// borrow instead of staging a temporary `buf_get` across `f`.
-pub(super) fn map_for_each_mut_buf<K, V, Err>(
+pub(super) fn map_for_each_mut_buf<E, K, V>(
     keys: &Vec<K>,
     values: &mut Vec<V>,
-    mut f: impl FnMut(&K, &mut V) -> Result<(), Err>,
-) -> Result<(), Err> {
-    let n = keys.len() as u64;
+    mut f: impl FnMut(&K, &mut V) -> Result<(), E>,
+) -> Result<(), E> {
+    let n: u64 = keys.len() as u64;
     for i in 0..n {
         f(&keys[i as usize], &mut values[i as usize])?;
     }
@@ -307,12 +307,8 @@ pub(super) fn map_for_each_mut_buf<K, V, Err>(
 impl<K, V> Map<K, V> {
     /// Runs `f` on every `(key, mut value)` entry of `m` in entry order, borrowing each key and
     /// lending each value in place, so no key or value is cloned and no cached hash goes stale.
-    pub fn for_each_mut<Err>(
-        &mut self,
-        f: impl FnMut(&K, &mut V) -> Result<(), Err>,
-    ) -> Result<(), Err> {
-        map_for_each_mut_buf::<K, V, _>(&self.keys, &mut self.values, f)?;
-        Ok(())
+    pub fn for_each_mut<E>(&mut self, f: impl FnMut(&K, &mut V) -> Result<(), E>) -> Result<(), E> {
+        map_for_each_mut_buf::<_, K, V>(&self.keys, &mut self.values, f)
     }
 }
 
@@ -332,8 +328,8 @@ impl<K, V> Map<K, V> {
         K: Clone,
         V: Clone,
     {
-        let n = self.keys.len() as u64;
-        let mut out = Vec::with_capacity(n as usize);
+        let n: u64 = self.keys.len() as u64;
+        let mut out: Vec<(K, V)> = Vec::with_capacity(n as usize);
         for i in 0..n {
             out.push((
                 self.keys[i as usize].clone(),
@@ -348,10 +344,11 @@ impl<K, V> Map<K, V> {
     /// Consumes `m` and moves every `(key, value)` pair out in entry order, so neither `K` nor `V`
     /// needs `Clone`: the pops come off the tail and one `reverse` restores entry order.
     pub fn into_entries(mut self) -> Vec<(K, V)> {
-        let n = self.keys.len() as u64;
-        let mut out = Vec::with_capacity(n as usize);
-        while let Some(k) = self.keys.pop() {
-            let v = self.values.pop().expect("pop of an empty buffer");
+        let n: u64 = self.keys.len() as u64;
+        let mut out: Vec<(K, V)> = Vec::with_capacity(n as usize);
+        while !self.keys.is_empty() {
+            let k: K = self.keys.pop().expect("pop of an empty buffer");
+            let v: V = self.values.pop().expect("pop of an empty buffer");
             out.push((k, v));
         }
         out.reverse();
@@ -361,10 +358,10 @@ impl<K, V> Map<K, V> {
 
 /// Compacts `m` in place according to `kept` (`1` = keep, `0` = drop) using cached `hash_lo`.
 pub(super) fn map_apply_kept<K, V>(m: &mut Map<K, V>, kept: &Vec<u8>) {
-    let n = m.keys.len() as u64;
+    let n: u64 = m.keys.len() as u64;
     for i in 0..n {
         if kept[i as usize] == 0 {
-            let s = {
+            let s: u64 = {
                 let mixed = m.hash_lo[i as usize];
                 locate_slot::<K, V>(m, mixed, i as u32)
             };
@@ -378,7 +375,7 @@ pub(super) fn map_apply_kept<K, V>(m: &mut Map<K, V>, kept: &Vec<u8>) {
                 m.keys.swap(w as usize, i as usize);
                 m.values.swap(w as usize, i as usize);
                 m.hash_lo.swap(w as usize, i as usize);
-                let mixed = m.hash_lo[w as usize];
+                let mixed: u32 = m.hash_lo[w as usize];
                 reseat::<K, V>(m, mixed, i as u32, w as u32);
             }
             w += 1;
@@ -399,18 +396,15 @@ impl<K, V> Map<K, V> {
     /// slot is erased from its cached `hash_lo` word and a survivor that moves is reseated the same
     /// way, so the table is repaired in place with one small allocation and no rebuild.
     #[inline]
-    pub fn retain<Err>(
-        &mut self,
-        mut keep: impl FnMut(&K, &V) -> Result<bool, Err>,
-    ) -> Result<(), Err>
+    pub fn retain<E>(&mut self, mut keep: impl FnMut(&K, &V) -> Result<bool, E>) -> Result<(), E>
     where
         K: PartialEq + Hash,
     {
-        let n = self.keys.len() as u64;
+        let n: u64 = self.keys.len() as u64;
         if n == 0 {
             return Ok(());
         }
-        let mut kept = vec![0; n as usize];
+        let mut kept: Vec<u8> = vec![0; n as usize];
         for i in 0..n {
             if keep(&self.keys[i as usize], &self.values[i as usize])? {
                 kept[i as usize] = 1;
@@ -424,11 +418,11 @@ impl<K, V> Map<K, V> {
 impl<K, V> Map<K, V> {
     /// The value at `k`, first inserting `make()` there when `k` has none (`make` runs only then):
     /// `std.Map.get_or_insert_with<str, u64>(mut counts, w, || -> u64 { 0 })`.
-    pub fn get_or_insert_with<Err>(
+    pub fn get_or_insert_with<E>(
         &mut self,
         k: K,
-        mut make: impl FnMut() -> Result<V, Err>,
-    ) -> Result<V, Err>
+        mut make: impl FnMut() -> Result<V, E>,
+    ) -> Result<V, E>
     where
         K: PartialEq + Hash,
         V: Clone,
@@ -441,7 +435,7 @@ impl<K, V> Map<K, V> {
                 group,
                 rehash,
             } => {
-                let v = make()?;
+                let v: V = make()?;
                 let _ = map_place_vacant::<K, V>(self, slot, tag, group, rehash, k, v.clone());
                 Ok(v)
             }
@@ -453,18 +447,18 @@ impl<K, V> Map<K, V> {
     /// Updates the value at `k` in place with `update` when present, or inserts `make()` when
     /// absent, in a single probe with no key rehash and no `Clone` requirement on `V`.
     /// Returns the entry index of `k` so callers can keep reading or mutating without probing again.
-    pub fn update_or_insert<Err>(
+    pub fn update_or_insert<E>(
         &mut self,
         k: K,
-        mut make: impl FnMut() -> Result<V, Err>,
-        mut update: impl FnMut(&mut V) -> Result<(), Err>,
-    ) -> Result<u64, Err>
+        mut make: impl FnMut() -> Result<V, E>,
+        mut update: impl FnMut(&mut V) -> Result<(), E>,
+    ) -> Result<u64, E>
     where
         K: PartialEq + Hash,
     {
         match map_probe_slot::<K, V, _>(self, &k) {
             MapSlot::Occupied { index, .. } => {
-                let i = index as u64;
+                let i: u64 = index as u64;
                 update(&mut self.values[i as usize])?;
                 Ok(i)
             }
@@ -474,7 +468,7 @@ impl<K, V> Map<K, V> {
                 group,
                 rehash,
             } => {
-                let v = make()?;
+                let v: V = make()?;
                 Ok(map_place_vacant::<K, V>(
                     self, slot, tag, group, rehash, k, v,
                 ))
@@ -483,17 +477,17 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// Updates the value at borrowed `key` in a `Map<str, V>` in place with `update` when present,
     /// or inserts `make()` (cloning `key` into an owned `str` only on a miss) when absent, in a
     /// single probe with zero heap allocations on hit and no `Clone` requirement on `V`.
     /// Returns the entry index of `key`.
-    pub fn update_or_insert_str<Err>(
+    pub fn update_or_insert_str<E>(
         &mut self,
         key: &str,
-        mut make: impl FnMut() -> Result<V, Err>,
-        mut update: impl FnMut(&mut V) -> Result<(), Err>,
-    ) -> Result<u64, Err> {
+        mut make: impl FnMut() -> Result<V, E>,
+        mut update: impl FnMut(&mut V) -> Result<(), E>,
+    ) -> Result<u64, E> {
         match probe_str_home(&self.ctrl, &self.idx, &self.keys, key) {
             SeekStrHome::Hit(index) => {
                 update(&mut self.values[index as usize])?;
@@ -501,35 +495,31 @@ impl<V> Map<crate::Str, V> {
             }
             SeekStrHome::EmptyGroup { slot, mixed } => {
                 if self.growth_left as i64 > 0 {
-                    let v = make()?;
-                    let owned = crate::Str::from(key);
-                    return Ok(map_commit_home::<crate::Str, V>(
-                        self, slot, mixed, owned, v,
-                    ));
+                    let v: V = make()?;
+                    let owned: Str = rt::owned(&key);
+                    return Ok(map_commit_home::<Str, V>(self, slot, mixed, owned, v));
                 }
-                Ok(update_or_insert_str_slow::<V, _>(
-                    self, key, mixed, make, update,
-                )?)
+                update_or_insert_str_slow::<_, V>(self, key, mixed, make, &mut update)
             }
-            SeekStrHome::Slow(mixed) => Ok(update_or_insert_str_slow::<V, _>(
-                self, key, mixed, make, update,
-            )?),
-            SeekStrHome::Cold => Ok(update_or_insert_str_cold::<V, _>(self, key, make, update)?),
+            SeekStrHome::Slow(mixed) => {
+                update_or_insert_str_slow::<_, V>(self, key, mixed, make, &mut update)
+            }
+            SeekStrHome::Cold => update_or_insert_str_cold::<_, V>(self, key, make, &mut update),
         }
     }
 }
 
 #[cold]
-pub(super) fn update_or_insert_str_slow<V, Err>(
-    m: &mut Map<crate::Str, V>,
+pub(super) fn update_or_insert_str_slow<E, V>(
+    m: &mut Map<Str, V>,
     key: &str,
     mixed: u64,
-    mut make: impl FnMut() -> Result<V, Err>,
-    mut update: impl FnMut(&mut V) -> Result<(), Err>,
-) -> Result<u64, Err> {
+    mut make: impl FnMut() -> Result<V, E>,
+    mut update: impl FnMut(&mut V) -> Result<(), E>,
+) -> Result<u64, E> {
     match map_probe_slot_str::<V>(m, key, mixed) {
         MapSlot::Occupied { index, .. } => {
-            let i = index as u64;
+            let i: u64 = index as u64;
             update(&mut m.values[i as usize])?;
             Ok(i)
         }
@@ -539,9 +529,9 @@ pub(super) fn update_or_insert_str_slow<V, Err>(
             group,
             rehash,
         } => {
-            let v = make()?;
-            let owned = crate::Str::from(key);
-            Ok(map_place_vacant::<crate::Str, V>(
+            let v: V = make()?;
+            let owned: Str = rt::owned(&key);
+            Ok(map_place_vacant::<Str, V>(
                 m, slot, tag, group, rehash, owned, v,
             ))
         }
@@ -549,12 +539,12 @@ pub(super) fn update_or_insert_str_slow<V, Err>(
 }
 
 #[cold]
-pub(super) fn update_or_insert_str_cold<V, Err>(
-    m: &mut Map<crate::Str, V>,
+pub(super) fn update_or_insert_str_cold<E, V>(
+    m: &mut Map<Str, V>,
     key: &str,
-    mut make: impl FnMut() -> Result<V, Err>,
-    mut update: impl FnMut(&mut V) -> Result<(), Err>,
-) -> Result<u64, Err> {
+    mut make: impl FnMut() -> Result<V, E>,
+    mut update: impl FnMut(&mut V) -> Result<(), E>,
+) -> Result<u64, E> {
     match probe_str_cold_home(
         &m.ctrl,
         &m.idx,
@@ -564,23 +554,23 @@ pub(super) fn update_or_insert_str_cold<V, Err>(
         key,
     ) {
         ColdStrHome::Init(mixed) => {
-            let v = make()?;
-            let owned = crate::Str::from(key);
-            map_init_first::<crate::Str, V>(m, owned, v, mixed);
+            let v: V = make()?;
+            let owned: Str = rt::owned(&key);
+            map_init_first::<Str, V>(m, owned, v, mixed);
             Ok(0)
         }
         ColdStrHome::Empty { slot, mixed } => {
-            let v = make()?;
-            let owned = crate::Str::from(key);
-            Ok(map_commit_home::<crate::Str, V>(m, slot, mixed, owned, v))
+            let v: V = make()?;
+            let owned: Str = rt::owned(&key);
+            Ok(map_commit_home::<Str, V>(m, slot, mixed, owned, v))
         }
         ColdStrHome::Hit(index) => {
             update(&mut m.values[index as usize])?;
             Ok(index)
         }
-        ColdStrHome::Slow(mixed) => Ok(update_or_insert_str_slow::<V, _>(
-            m, key, mixed, make, update,
-        )?),
+        ColdStrHome::Slow(mixed) => {
+            update_or_insert_str_slow::<_, V>(m, key, mixed, make, &mut update)
+        }
     }
 }
 
@@ -588,15 +578,15 @@ impl<K, V> Map<K, V> {
     /// Runs `f` on the value at `k` lent as `mut` in place when `k` is present, without cloning
     /// the key or value or rehashing. Returns `true` when `k` was found and updated, or `false`
     /// when `k` is absent.
-    pub fn modify<Err, Q: ?Sized + PartialEq + Hash>(
+    pub fn modify<E, Q: ?Sized + PartialEq + Hash>(
         &mut self,
         k: &Q,
-        mut f: impl FnMut(&mut V) -> Result<(), Err>,
-    ) -> Result<bool, Err>
+        mut f: impl FnMut(&mut V) -> Result<(), E>,
+    ) -> Result<bool, E>
     where
         K: PartialEq + Hash + Borrow<Q>,
     {
-        let i = seek::<K, V, _>(self, k);
+        let i: u64 = seek::<K, V, _>(self, k);
         if i == NO_ENTRY {
             return Ok(false);
         }
@@ -610,17 +600,17 @@ impl<K, V> Map<K, V> {
 impl<K: PartialEq + Hash, V: PartialEq> PartialEq for Map<K, V> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        let n = self.keys.len() as u64;
+        let n: u64 = self.keys.len() as u64;
         if n != other.keys.len() as u64 {
             return false;
         }
         for i in 0..n {
-            if Hash::same(&self.keys[i as usize], &other.keys[i as usize]) {
+            if self.keys[i as usize] == other.keys[i as usize] {
                 if !(self.values[i as usize] == other.values[i as usize]) {
                     return false;
                 }
             } else {
-                let bi = seek::<K, V, _>(other, &self.keys[i as usize]);
+                let bi: u64 = seek::<K, V, _>(other, &self.keys[i as usize]);
                 if bi == NO_ENTRY || !(self.values[i as usize] == other.values[bi as usize]) {
                     return false;
                 }
@@ -633,26 +623,36 @@ impl<K: PartialEq + Hash, V: PartialEq> Eq for Map<K, V> {}
 
 /// Prints the entries in entry order as a Blood map literal (`[k: v, ...]`, or `[]` when empty),
 /// each key and value through its own `Show`, so `@derive(std.Show)` takes a `Map` field.
-impl<K: std::fmt::Display, V: std::fmt::Display> std::fmt::Display for Map<K, V> {
-    fn fmt(&self, s: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        s.write_str("[")?;
-        let n = self.keys.len() as u64;
+impl<K: std::fmt::Display + Piece, V: std::fmt::Display + Piece> std::fmt::Display for Map<K, V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = Str::new();
+        s.push_str("[");
+        let n: u64 = self.keys.len() as u64;
         for i in 0..n {
             if i > 0 {
-                s.write_str(", ")?;
+                s.push_str(", ");
             }
-            std::fmt::Display::fmt(&self.keys[i as usize], s)?;
-            s.write_str(": ")?;
-            std::fmt::Display::fmt(&self.values[i as usize], s)?;
+            Piece::put(&self.keys[i as usize], &mut s);
+            s.push_str(": ");
+            Piece::put(&self.values[i as usize], &mut s);
         }
-        s.write_str("]")
+        s.push_str("]");
+        f.write_str(&s)
+    }
+}
+impl<K: std::fmt::Display + Piece, V: std::fmt::Display + Piece> rt::Piece for Map<K, V> {
+    fn size(&self) -> usize {
+        0
+    }
+    fn put(&self, s: &mut Str) {
+        s.push_str(&self.to_string());
     }
 }
 
 /// A set of items: a `Map` with no values.
 #[derive(Clone, Debug)]
 pub struct Set<T> {
-    pub(super) map: Map<T, ()>,
+    pub(crate) map: Map<T, ()>,
 }
 
 impl<T> Set<T> {
@@ -734,7 +734,7 @@ impl<T> Set<T> {
     }
 }
 
-impl Set<crate::Str> {
+impl Set<Str> {
     /// Whether `s` contains `key`, probed by borrowed `view str` with zero allocations.
     #[inline]
     pub fn contains_str(&self, key: &str) -> bool {
@@ -742,7 +742,7 @@ impl Set<crate::Str> {
     }
 }
 
-impl Set<crate::Str> {
+impl Set<Str> {
     /// Whether `s` contains `key`, probed by borrowed `[u8]` with zero allocations; non-UTF-8 byte
     /// slices safely return `false`.
     #[inline]
@@ -758,19 +758,19 @@ impl<T> Set<T> {
     where
         T: PartialEq + Hash,
     {
-        let before = self.map.keys.len() as u64;
+        let before: u64 = self.map.keys.len() as u64;
         self.map.insert(x, ());
         self.map.keys.len() as u64 > before
     }
 }
 
-impl Set<crate::Str> {
+impl Set<Str> {
     /// Adds `key` last using a borrowed `view str`; whether it was new (an item already there keeps
     /// its place). Single probe: zero string clone and zero heap allocations on hit; allocates an
     /// owned `str` key only on a miss, matching [[std.Map.insert_str_view]].
     #[inline]
     pub fn insert_str_view(&mut self, key: &str) -> bool {
-        let before = self.map.keys.len() as u64;
+        let before: u64 = self.map.keys.len() as u64;
         self.map.ensure_str(key, ()) == before
     }
 }
@@ -817,8 +817,8 @@ impl<T> Set<T> {
 impl<T> Set<T> {
     /// Runs `f` on every item of `s` in entry order, borrowing each without copying.
     #[inline]
-    pub fn for_each<Err>(&self, mut f: impl FnMut(&T) -> Result<(), Err>) -> Result<(), Err> {
-        let n = self.map.keys.len() as u64;
+    pub fn for_each<E>(&self, mut f: impl FnMut(&T) -> Result<(), E>) -> Result<(), E> {
+        let n: u64 = self.map.keys.len() as u64;
         for i in 0..n {
             f(&self.map.keys[i as usize])?;
         }
@@ -829,15 +829,15 @@ impl<T> Set<T> {
 impl<T> Set<T> {
     /// Keeps the items `keep` accepts and drops the rest in place; if `keep` fails, `s` is untouched.
     #[inline]
-    pub fn retain<Err>(&mut self, mut keep: impl FnMut(&T) -> Result<bool, Err>) -> Result<(), Err>
+    pub fn retain<E>(&mut self, mut keep: impl FnMut(&T) -> Result<bool, E>) -> Result<(), E>
     where
         T: PartialEq + Hash,
     {
-        let n = self.map.keys.len() as u64;
+        let n: u64 = self.map.keys.len() as u64;
         if n == 0 {
             return Ok(());
         }
-        let mut kept = vec![0; n as usize];
+        let mut kept: Vec<u8> = vec![0; n as usize];
         for i in 0..n {
             if keep(&self.map.keys[i as usize])? {
                 kept[i as usize] = 1;
@@ -853,12 +853,12 @@ impl<T> Set<T> {
 impl<T: PartialEq + Hash> PartialEq for Set<T> {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        let n = self.map.keys.len() as u64;
+        let n: u64 = self.map.keys.len() as u64;
         if n != other.map.keys.len() as u64 {
             return false;
         }
         for i in 0..n {
-            if !Hash::same(&self.map.keys[i as usize], &other.map.keys[i as usize])
+            if !(self.map.keys[i as usize] == other.map.keys[i as usize])
                 && seek::<T, (), _>(&other.map, &self.map.keys[i as usize]) == NO_ENTRY
             {
                 return false;
@@ -871,16 +871,18 @@ impl<T: PartialEq + Hash> Eq for Set<T> {}
 
 /// Prints the items in entry order as a Blood set literal (`[a, b]`, or `[]` when empty),
 /// each through its own `Show`, so `@derive(std.Show)` takes a `Set` field.
-impl<T: std::fmt::Display> std::fmt::Display for Set<T> {
-    fn fmt(&self, s: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        s.write_str("[")?;
-        let n = self.map.keys.len() as u64;
+impl<T: std::fmt::Display + Piece> std::fmt::Display for Set<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = Str::new();
+        s.push_str("[");
+        let n: u64 = self.map.keys.len() as u64;
         for i in 0..n {
             if i > 0 {
-                s.write_str(", ")?;
+                s.push_str(", ");
             }
-            std::fmt::Display::fmt(&self.map.keys[i as usize], s)?;
+            Piece::put(&self.map.keys[i as usize], &mut s);
         }
-        s.write_str("]")
+        s.push_str("]");
+        f.write_str(&s)
     }
 }

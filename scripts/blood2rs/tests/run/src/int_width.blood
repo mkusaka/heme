@@ -1,0 +1,54 @@
+namespace runcases
+
+/// The type of an expression comes from its operands, not from where the result goes.
+fn sum8(a: u8, b: u8) -> u64 { (a + b).to_u64() }
+fn wide8(a: u8, b: u8) -> u64 { a.to_u64() + b.to_u64() }
+fn shift8(a: u8) -> u64 { (a << 4).to_u64() }
+fn shift_wide(a: u8) -> u64 { a.to_u64() << 4 }
+fn sub_index(xs: [u8], i: u64) -> u8 { xs[i - 1] }
+fn neg_step(a: u64, d: i64) -> u64 { (a.to_i64() + d).to_u64() }
+fn half(a: i64) -> i64 { a / 2 }
+fn halfs(a: i64) -> i64 { a >> 1 }
+fn prec(a: u64, b: u64) -> u64 { a + b << 1 & 0xff | 1 ^ b }
+fn prec2(a: u64, b: u64) -> bool { a & 3 == b & 3 && a | 1 != b }
+fn cmp_neg(a: i32, b: i32) -> bool { a < -b }
+@overflow(wrap)
+fn hash(s: str) -> u32 { let h: u32 = 2166136261; for i in 0..s.len() { h = (h ^ s.byte(i).to_u32()) * 16777619 }; h }
+@overflow(wrap)
+fn mix(x: u64) -> u64 { let z = x + 0x9e3779b97f4a7c15; z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9; z ^ (z >> 27) }
+@overflow(wrap)
+fn wrap_closure(xs: Vec<u8>) -> u8 { xs.fold(200u8, |a: u8, b: u8| -> u8 { a + b }) }
+@overflow(wrap)
+fn wrap_index(xs: [u64], i: u64) -> u64 { xs[i - 1] + xs[i + 0] }
+@overflow(wrap)
+fn wrap_calls_trap(a: u8, b: u8) -> u64 { sum8(a, b) }
+fn lit_min() -> i64 { -9223372036854775808 }
+fn radix() -> u64 { 0xff + 0b101 + 0o17 + 1_000 }
+
+pub fn case_int_width(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(sum8(200, 55)) }
+    if r.on() { r.u(sum8(200, 56)) }
+    if r.on() { r.u(wide8(200, 56)) }
+    if r.on() { r.u(shift8(0x7f)) }
+    if r.on() { r.u(shift_wide(0x7f)) }
+    if r.on() { r.u(sub_index([5, 6], 2).to_u64()) }
+    if r.on() { r.u(sub_index([5, 6], 0).to_u64()) }
+    if r.on() { r.u(sub_index([5, 6], 3).to_u64()) }
+    if r.on() { r.u(neg_step(3, -5)) }
+    if r.on() { r.i(half(-7)) }
+    if r.on() { r.i(halfs(-7)) }
+    for a in 0..6 { for b in 0..6 {
+        if r.on() { r.u(prec(a, b)) }
+        if r.on() { r.b(prec2(a, b)) }
+    } }
+    if r.on() { r.b(cmp_neg(-5, 4)) }
+    if r.on() { r.b(cmp_neg(1, -2147483648)) }
+    if r.on() { r.u(hash("hello").to_u64()) }
+    if r.on() { r.u(mix(12345)) }
+    if r.on() { r.u(wrap_closure([100, 200, 7]).to_u64()) }
+    if r.on() { r.u(wrap_index([18446744073709551615, 2], 1)) }
+    if r.on() { r.u(wrap_index([18446744073709551615, 2], 0)) }
+    if r.on() { r.u(wrap_calls_trap(200, 100)) }
+    if r.on() { r.i(lit_min()) }
+    if r.on() { r.u(radix()) }
+}

@@ -128,7 +128,7 @@ align_utf8_ceil_slow(d, from)
 }
 
 /// Byte width of the UTF-8 scalar at `d[at..]`, or 0 when ill-formed.
-#[inline]
+#[inline(always)]
 pub(crate) fn match_utf8(d: &[u8], at: u64) -> u64 {
 let b: u8 = d[at as usize];
 if b < 128 {

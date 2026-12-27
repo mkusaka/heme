@@ -93,20 +93,22 @@ pub fn copy_within<T: Copy>(b: &mut [T], dst: u64, src: u64, n: u64) {
 }
 
 /// The text of `b`, or the place of the first byte that is not UTF-8.
+///
+/// `validate_utf8` alone decides what becomes text, here and in `bytes_into_str` and `raw_str_view`. The tests
+/// `validate_utf8_is_std_*` in `tests/utf8.rs` hold it against `std`.
 pub fn bytes_to_str(b: &[u8]) -> Result<crate::Str, Malformed> {
     validate_utf8(b)?;
-    // SAFETY: `validate_utf8` has just accepted all of `b`. Its tests hold it against the ranges of
-    // RFC 3629, all pairs of neighboring bytes, and the check of one sequence at a time.
+    // SAFETY: `validate_utf8` in the line above has accepted all of `b`.
     Ok(crate::Str::from(unsafe {
-        crate::intrinsics::raw_str_view_unchecked(b)
+        crate::raw_str_view_unchecked(b)
     }))
 }
 /// [`bytes_to_str`] without a copy.
 pub fn bytes_into_str(b: Vec<u8>) -> Result<crate::Str, Malformed> {
     validate_utf8(&b)?;
-    debug_assert!(std::str::from_utf8(&b).is_ok());
-    // SAFETY: as in `bytes_to_str`.
-    Ok(crate::Str::from(unsafe { String::from_utf8_unchecked(b) }))
+    let len = b.len() as u64;
+    // SAFETY: `validate_utf8` above has accepted all of `b`.
+    Ok(unsafe { crate::text_into_str_unchecked(b, len) })
 }
 /// `Bytes.push_byte`, with the growth of [`bytes_reserve`].
 #[inline(always)]
@@ -136,7 +138,7 @@ pub fn bytes_reserve(b: &mut Vec<u8>, spare: u64) {
         while next < want {
             next *= 2;
         }
-        b.reserve_exact(next - b.len());
+        crate::map::regrow(b, next);
     }
 }
 
@@ -206,6 +208,114 @@ pub fn clone_vec<T: Clone>(v: &[T]) -> Vec<T> {
     let mut copy = Vec::with_capacity(room);
     copy.extend_from_slice(v);
     copy
+}
+
+/// The `N` items from `at` on, with one check for all of them: see `window.py` of the converter. Vector loads inside of it
+/// need none.
+#[inline(always)]
+#[track_caller]
+pub fn window<T, const N: usize>(s: &[T], at: u64) -> &[T; N] {
+    match s.get(at as usize..).and_then(|rest| rest.first_chunk()) {
+        Some(part) => part,
+        None => outside(at, N, s.len()),
+    }
+}
+
+/// `d` from `a` on and from `b` on, both as long as the shorter, for a loop that reads at two starts in each round.
+/// Never stops: a start past the end gives an empty slice.
+#[inline(always)]
+pub fn starts(d: &[u8], a: u64, b: u64) -> (&[u8], &[u8]) {
+    let (x, y) = (&d[d.len().min(a as usize)..], &d[d.len().min(b as usize)..]);
+    let n = x.len().min(y.len());
+    (&x[..n], &y[..n])
+}
+
+/// The `N` bytes of `d` at `at + start`, for a round of such a loop. `from` is what `starts` gave for `start`; what is not
+/// in there is taken where the source says.
+#[inline(always)]
+#[track_caller]
+pub fn round<'a, const N: usize>(from: &'a [u8], at: u64, d: &'a [u8], start: u64) -> &'a [u8; N] {
+    match from.get(at as usize..).and_then(|x| x.first_chunk()) {
+        Some(x) => x,
+        None => rare(d, at.wrapping_add(start)),
+    }
+}
+
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn rare<const N: usize>(d: &[u8], at: u64) -> &[u8; N] {
+    window(d, at)
+}
+
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn outside(at: u64, want: usize, len: usize) -> ! {
+    panic!("range {at}..+{want} out of bounds for a slice of length {len}")
+}
+
+/// `std.slice.eq` for bytes: whether `a` and `b` hold the same.
+#[inline(always)]
+pub fn eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    match a.len() {
+        n if n != b.len() => false,
+        0 => true,
+        1 => a[0] == b[0],
+        _ => slice_eq_nonempty(a, b),
+    }
+}
+
+/// The body behind the short cases, for items of one byte. The loops over single items in Blood are vectors when they run.
+fn slice_eq_nonempty(a: &[u8], b: &[u8]) -> bool {
+    use crate::{U8x16, U8x32};
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while n - i >= 128 {
+        let (x, y): (&[u8; 128], &[u8; 128]) = (window(a, i as u64), window(b, i as u64));
+        let same = |at| U8x32::load(x, at).eq(U8x32::load(y, at));
+        if !((same(0) & same(32)) & (same(64) & same(96))).all() {
+            return false;
+        }
+        i += 128;
+    }
+    while n - i >= 32 {
+        if !U8x32::load(a, i).eq(U8x32::load(b, i)).all() {
+            return false;
+        }
+        i += 32;
+    }
+    if n - i >= 16 {
+        if !U8x16::load(a, i).eq(U8x16::load(b, i)).all() {
+            return false;
+        }
+        i += 16;
+    }
+    if n - i >= 8 {
+        if a[i..].first_chunk::<8>() != b[i..].first_chunk() {
+            return false;
+        }
+        i += 8;
+    }
+    if n - i >= 4 {
+        if a[i..].first_chunk::<4>() != b[i..].first_chunk() {
+            return false;
+        }
+        i += 4;
+    }
+    (i..n).all(|j| a[j] == b[j])
+}
+
+/// sums below it cannot overflow and loops up to it need fewer checks.
+#[inline(always)]
+pub fn len<T>(s: &[T]) -> u64 {
+    let n = s.len();
+    // SAFETY: no slice is larger than `isize::MAX` bytes, and this only looks at items that take room.
+    unsafe { std::hint::assert_unchecked(size_of::<T>() == 0 || n <= isize::MAX as usize) };
+    n as u64
 }
 
 #[cfg(test)]

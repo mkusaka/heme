@@ -42,3 +42,7 @@ pub fn expect_trap_msg(want: &str, f: impl FnOnce()) {
     });
     assert!(m.as_deref().unwrap_or("").contains(want), "{m:?}");
 }
+
+/// Keeps the trait `Piece` out of scope.
+#[allow(dead_code)]
+pub struct NoPiece;

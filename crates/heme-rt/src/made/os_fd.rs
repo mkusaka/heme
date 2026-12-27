@@ -32,4 +32,9 @@ impl Fd {
 }
 
 // std/os/fd.blood
-impl Fd {}
+impl Fd {
+    /// Borrows `f` as a non-owning [[std.os.BorrowedFd]] without consuming or dismantling `f`.
+    pub fn borrow(self) -> BorrowedFd {
+        rt::os::wrap_borrowed_fd(self.raw)
+    }
+}

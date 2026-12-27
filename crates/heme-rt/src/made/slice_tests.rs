@@ -1,5 +1,6 @@
 //! Translated from `std.slice_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -80,7 +81,8 @@ pub(crate) fn check_cw_u64(n: u64, at: u64, from: u64, cnt: u64) {
             o[i as usize]
         };
         if g[i as usize] != want {
-            panic!(
+            assert!(
+                false,
                 "{}",
                 rt::text(&[
                     &"cw(", &n, &",", &at, &",", &from, &",", &cnt, &")[", &i, &"]"
@@ -134,7 +136,8 @@ pub(crate) fn check_rot_u64(n: u64, a: u64, m: u64, b: u64) {
             i
         };
         if got[i as usize] != want {
-            panic!(
+            assert!(
+                false,
                 "{}",
                 rt::text(&[
                     &"rot(",
@@ -193,6 +196,19 @@ pub(crate) fn chunks_mut_0(xs: &mut [u64], k: u64, want_chunks: u64, want_last: 
         len_ok,
         seen,
     }
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const CMP_BOUND_LENS: [u64; 11] = [0, 1, 15, 16, 17, 31, 32, 33, 64, 65, 66];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn json_eq_linear(a: &Value, b: &Value) -> bool {
+    let _steps = rt::steps::StepBudget::new(1_000_000);
+    a == b
 }
 
 // std/slice_tests.blood
@@ -311,6 +327,33 @@ pub const HASH_WORD_LENS: [u64; 19] = [
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub const COPY_WITHIN_TRAPS: [(u64, u64, u64, u64); 9] = [
+    (5, 6, 0, 0),
+    (5, 0, 6, 0),
+    (5, 3, 0, 3),
+    (5, 0, 3, 3),
+    (5, u64::MAX, 0, 1),
+    (5, 0, u64::MAX, 1),
+    (5, 1, 0, u64::MAX),
+    (0, 0, 0, 1),
+    (0, 1, 0, 0),
+];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const ROTATE_TRAPS: [(u64, u64, u64, u64); 6] = [
+    (10, 5, 2, 5),
+    (10, 1, 5, 3),
+    (10, 0, 2, 11),
+    (10, 100, 100, 200),
+    (10, 5, 5, 2),
+    (0, 0, 0, 1),
+];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub(crate) fn lin_drop(tok: LinTok) -> u64 {
     let LinTok { id } = tok;
     id
@@ -345,6 +388,167 @@ pub(crate) fn lin_vec(a: u64, b: u64, c: u64, d: u64) -> Vec<LinTok> {
 
 // std/slice_tests.blood
 #[cfg(test)]
+// ── Constant boundary and vector tables ──────────────────────────────────────────────────────────
+#[cfg(test)]
+pub const DET_TAGGED: [DetShape; 6] = [
+    DetShape::Const,
+    DetShape::Desc,
+    DetShape::Asc,
+    DetShape::ZipEnds,
+    DetShape::DescQuads,
+    DetShape::SwappedBlocks,
+];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const I64_SORT_POOL: [i64; 7] = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const TAGGED_LARGE_SIZES: [u64; 7] = [100, 128, 200, 255, 256, 257, 512];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn check_tagged_str_vec(vs: &mut Vec<TaggedStr>) {
+    rt::slice_tests::sort_vec(vs, AllocMode::ZeroAlloc);
+    for i in 0..vs.len() as u64 {
+        assert!(
+            (i == 0
+                || vs[(i - 1) as usize].key < vs[i as usize].key
+                || (vs[(i - 1) as usize].key == vs[i as usize].key
+                    && vs[(i - 1) as usize].tag < vs[i as usize].tag))
+        );
+        assert_eq!(
+            &*vs[i as usize].payload,
+            &*rt::text(&[&"owned_payload_prefix_exceeds_sso_", &vs[i as usize].tag])
+        );
+    }
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn check_tagged_u32_det(n: u64, shape: DetShape) {
+    let mut v = (0..n)
+        .map(|i| TaggedU32 {
+            key: rt::slice_tests::gen_det_key(shape, n, i) as u32,
+            tag: i as u32,
+        })
+        .collect::<Vec<_>>();
+    rt::slice_tests::check_tagged_u32_vec(
+        &mut v,
+        rt::slice_tests::det_shape_alloc(n, shape),
+        &rt::text(&[&"u32 n=", &n, &" s=", &shape]),
+    );
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn sort_vec<T: Ord>(v: &mut Vec<T>, mode: AllocMode) {
+    rt::slice_tests::run_vec(v, mode, |s| rt::slice::sort(s));
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const RAND_TAGGED: [RandShape; 2] = [RandShape::Pick4, RandShape::Pick64K];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn assert_eq_vec<T: PartialEq>(got: &[T], want: &Vec<T>, label: &str) {
+    if got.len() != want.len() {
+        assert!(
+            false,
+            "{}",
+            rt::text(&[
+                &label,
+                &": len ",
+                &(got.len() as u64),
+                &" != ",
+                &(want.len() as u64)
+            ])
+        );
+    }
+    for i in 0..got.len() as u64 {
+        if !(got[i as usize] == want[i as usize]) {
+            assert!(false, "{}", rt::text(&[&label, &": mismatch at ", &i]));
+        }
+    }
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn assert_stable_kt(keys: &[u64], tags: &[u64], label: &str) {
+    rt::slice_tests::assert_perm(tags, keys.len() as u64, label);
+    for i in 1..keys.len() as u64 {
+        if !(keys[(i - 1) as usize] < keys[i as usize]
+            || (keys[(i - 1) as usize] == keys[i as usize]
+                && tags[(i - 1) as usize] < tags[i as usize]))
+        {
+            assert!(
+                false,
+                "{}",
+                rt::text(&[&label, &": stability broken at ", &i])
+            );
+        }
+    }
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn check_tagged_u32_rand(n: u64, shape: RandShape, t: &mut Tape) {
+    let mut st = rt::slice_tests::sub_tape(t);
+    let mut v = (0..n)
+        .map(|i| TaggedU32 {
+            key: rt::slice_tests::gen_rand_key(shape, &mut st) as u32,
+            tag: i as u32,
+        })
+        .collect::<Vec<_>>();
+    rt::slice_tests::check_tagged_u32_vec(
+        &mut v,
+        (if n <= 256 {
+            AllocMode::ZeroAlloc
+        } else {
+            AllocMode::AtMostOne
+        }),
+        &rt::text(&[&"u32 n=", &n, &" s=", &shape]),
+    );
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const DET_WIDE: [DetShape; 5] = [
+    DetShape::Asc,
+    DetShape::Desc,
+    DetShape::Const,
+    DetShape::OrganPipe,
+    DetShape::Sawtooth,
+];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn check_stable_pair64_det(n: u64, shape: DetShape) {
+    let mut v = (0..n)
+        .map(|i| Pair64 {
+            key: rt::slice_tests::gen_det_key(shape, n, i),
+            tag: i,
+        })
+        .collect::<Vec<_>>();
+    rt::slice_tests::sort_vec(&mut v, rt::slice_tests::det_shape_alloc(n, shape));
+    rt::slice_tests::assert_pairs_stable(&v, &rt::text(&[&"pair64 n=", &n, &" s=", &shape]));
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
 #[cfg(test)]
 pub const RAND_WIDE: [RandShape; 3] = [RandShape::Bits, RandShape::Pick3, RandShape::Word];
 
@@ -373,6 +577,11 @@ pub(crate) fn check_stable_pair64_rand(n: u64, shape: RandShape, t: &mut Tape) {
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub const DET_ASC_DESC: [DetShape; 2] = [DetShape::Asc, DetShape::Desc];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub const PAIR_BOUNDARY_SIZES: [u64; 4] = [16383, 16384, 16385, 16896];
 
 // std/slice_tests.blood
@@ -383,17 +592,12 @@ pub const PAIR_LARGE_SIZES: [u64; 2] = [4096, 65536];
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub const WIDE64_RAND_MODES: [Wide64RandMode; 2] = [Wide64RandMode::Pick128, Wide64RandMode::Pick4];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
 pub const WIDE64_STABLE_SIZES: [u64; 7] = [257, 258, 259, 511, 512, 513, 1025];
 
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn check_wide64_stable(ws: &mut Vec<Wide64>, label: &str) {
+pub(crate) fn check_wide64_stable(ws: &mut Vec<rt::slice_tests::Wide64>, label: &str) {
     rt::slice_tests::sort_vec(ws, AllocMode::ExactOne);
     let n = ws.len() as u64;
     let ks = (0..n).map(|i| ws[i as usize].key).collect::<Vec<_>>();
@@ -410,13 +614,6 @@ pub(crate) fn check_wide64_stable(ws: &mut Vec<Wide64>, label: &str) {
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn sub_tape(t: &mut Tape) -> Tape {
-    Tape::fresh(rt::slice_tests::word(t))
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
 pub(crate) fn wide64_pad(i: u64) -> [u64; 6] {
     [i, i + 1, i + 2, i + 3, i + 4, i + 5]
 }
@@ -424,49 +621,57 @@ pub(crate) fn wide64_pad(i: u64) -> [u64; 6] {
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub const ADV_SHAPES: [AdvShape; 6] = [
-    AdvShape::Asc,
-    AdvShape::Desc,
-    AdvShape::Const,
-    AdvShape::OrganPipe,
-    AdvShape::AntiQsort,
-    AdvShape::TwoExtremes,
+pub const WIDE64_RAND_MODES: [Wide64RandMode; 2] = [Wide64RandMode::Pick128, Wide64RandMode::Pick4];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn sub_tape(t: &mut Tape) -> Tape {
+    Tape::fresh(rt::slice_tests::word(t))
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const FWD_U32_SIZES: [u64; 7] = [2, 16, 33, 64, 100, 255, 256];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const PAIR_RAND_MODES: [PairRandMode; 2] = [PairRandMode::Pick64, PairRandMode::Pick5];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const PAIR_SORT_BY_SIZES: [u64; 16] = [
+    1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 36, 64, 255, 256, 257, 512,
 ];
 
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub const DET_1K: [DetShape; 4] = [
-    DetShape::Asc,
-    DetShape::Desc,
-    DetShape::Const,
-    DetShape::OrganPipe,
-];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const DET_UNSTABLE: [DetShape; 2] = [DetShape::Mod7, DetShape::OrganPipe];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn assert_eq_vec<T: PartialEq>(got: &[T], want: &Vec<T>, label: &str) {
-    if got.len() != want.len() {
-        panic!(
-            "{}",
-            rt::text(&[
-                &label,
-                &": len ",
-                &(got.len() as u64),
-                &" != ",
-                &(want.len() as u64)
-            ])
-        );
-    }
-    for i in 0..got.len() as u64 {
-        if !(got[i as usize] == want[i as usize]) {
-            panic!("{}", rt::text(&[&label, &": mismatch at ", &i]));
+pub(crate) fn assert_pairs_stable(xs: &[Pair64], label: &str) {
+    let n = xs.len() as u64;
+    let mut seen: Vec<u8> = vec![0; n as usize];
+    for i in 0..n {
+        let g = xs[i as usize].tag;
+        if g >= n || seen[g as usize] != 0 {
+            assert!(
+                false,
+                "{}",
+                rt::text(&[&label, &": bad tag ", &g, &" at ", &i])
+            );
+        }
+        seen[g as usize] = 1;
+        if i > 0
+            && !(xs[(i - 1) as usize].key < xs[i as usize].key
+                || (xs[(i - 1) as usize].key == xs[i as usize].key && xs[(i - 1) as usize].tag < g))
+        {
+            assert!(
+                false,
+                "{}",
+                rt::text(&[&label, &": stability broken at ", &i])
+            );
         }
     }
 }
@@ -474,10 +679,161 @@ pub(crate) fn assert_eq_vec<T: PartialEq>(got: &[T], want: &Vec<T>, label: &str)
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn check_u_matches<T: Ord + PartialEq + Clone>(v: &mut Vec<T>, label: &str) {
-    let want = rt::slice_tests::ref_sort(v);
-    rt::slice_tests::sort_unstable_vec(v);
-    rt::slice_tests::assert_eq_vec(v, &want, label);
+pub(crate) fn fwd_sort_by<E, T>(
+    s: &mut [T],
+    mut cmp: impl FnMut(&T, &T) -> Result<Ordering, E>,
+) -> Result<(), E> {
+    rt::slice::sort_by(s, &mut cmp)
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn run_slice<T>(xs: &mut [T], mode: AllocMode, mut f: impl FnMut(&mut [T])) {
+    match mode {
+        AllocMode::ZeroAlloc => rt::slice_tests::budget_slice_0(xs, &mut f),
+        AllocMode::AtMostOne => rt::slice_tests::budget_slice_1(xs, &mut f),
+        AllocMode::ExactOne => {
+            let h0 = heap_allocs();
+            rt::slice_tests::budget_slice_1(xs, &mut f);
+            assert_eq!(heap_allocs(), h0 + 1);
+        }
+    }
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn run_vec<T>(v: &mut Vec<T>, mode: AllocMode, mut f: impl FnMut(&mut [T])) {
+    let n = v.len() as u64;
+    let s = &mut v[..n as usize];
+    rt::slice_tests::run_slice(s, mode, &mut f);
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn assert_perm(tags: &[u64], n: u64, label: &str) {
+    if tags.len() as u64 != n {
+        assert!(
+            false,
+            "{}",
+            rt::text(&[&label, &": tag len ", &(tags.len() as u64), &" != ", &n])
+        );
+    }
+    let mut seen: Vec<u8> = vec![0; n as usize];
+    for i in 0..n {
+        let g = tags[i as usize];
+        if g >= n || seen[g as usize] != 0 {
+            assert!(
+                false,
+                "{}",
+                rt::text(&[&label, &": bad tag ", &g, &" at ", &i])
+            );
+        }
+        seen[g as usize] = 1;
+    }
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn assert_wide144_fields(w: &Wide144, want_key: u64) {
+    assert_eq!(w.key, want_key);
+    for p in 0..w.pad.len() as u64 {
+        assert_eq!(w.pad[p as usize], w.tag);
+    }
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const RUN_CMP_CASES: [(u64, RunKind); 4] = [
+    (1000, RunKind::Asc),
+    (1000, RunKind::Desc),
+    (1000, RunKind::Const),
+    (10_000, RunKind::Asc),
+];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn sort_cmps_0<T: Ord>(xs: &mut [T]) -> u64 {
+    let _budget = AllocBudget::new(0);
+    let mut c = 0u64;
+    rt::sure(rt::slice::sort_unstable_by(
+        xs,
+        |a, b| -> Result<_, std::convert::Infallible> {
+            c += 1;
+            Ok(a.cmp(b))
+        },
+    ));
+    c
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn to_vec_u64_1(xs: &[u64]) -> Vec<u64> {
+    let _budget = AllocBudget::new(1);
+    xs.to_vec()
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn to_vec_empty_u64_zero_alloc(xs: &[u64]) -> Vec<u64> {
+    let _budget = AllocBudget::new(0);
+    xs.to_vec()
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn to_vec_empty_u8_zero_alloc(xs: &[u8]) -> Vec<u8> {
+    let _budget = AllocBudget::new(0);
+    xs.to_vec()
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const TO_VEC_CONST_BYTES: [u8; 7] = [11, 22, 33, 44, 55, 66, 77];
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn to_vec_generic_copy<T: Copy>(xs: &[T]) -> Vec<T> {
+    xs.to_vec()
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn to_vec_generic_clone<T: Clone>(xs: &[T]) -> Vec<T> {
+    xs.to_vec()
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn check_tagged_u32_vec(v: &mut Vec<TaggedU32>, alloc: AllocMode, label: &str) {
+    rt::slice_tests::sort_vec(v, alloc);
+    let n = v.len() as u64;
+    let ks = (0..n).map(|i| v[i as usize].key as u64).collect::<Vec<_>>();
+    let ts = (0..n).map(|i| v[i as usize].tag as u64).collect::<Vec<_>>();
+    rt::slice_tests::assert_stable_kt(&ks, &ts, label);
+}
+
+// std/slice_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn det_shape_alloc(n: u64, shape: DetShape) -> AllocMode {
+    if n <= 256 || matches!(shape, DetShape::Asc | DetShape::Desc | DetShape::Const) {
+        AllocMode::ZeroAlloc
+    } else {
+        AllocMode::AtMostOne
+    }
 }
 
 // std/slice_tests.blood
@@ -513,20 +869,6 @@ pub(crate) fn gen_det_key(shape: DetShape, n: u64, i: u64) -> u64 {
 
 // std/slice_tests.blood
 #[cfg(test)]
-#[cfg(test)]
-pub(crate) fn run_vec<T>(v: &mut Vec<T>, mode: AllocMode, mut f: impl FnMut(&mut [T])) {
-    let n = v.len() as u64;
-    let s = &mut v[..n as usize];
-    rt::slice_tests::run_slice(s, mode, &mut f);
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const RAND_UNSTABLE: [RandShape; 2] = [RandShape::Word, RandShape::Pick5];
-
-// std/slice_tests.blood
-#[cfg(test)]
 /// Draws one key from `t` for randomized distribution shapes.
 #[cfg(test)]
 pub(crate) fn gen_rand_key(shape: RandShape, t: &mut Tape) -> u64 {
@@ -549,166 +891,7 @@ pub(crate) fn gen_rand_key(shape: RandShape, t: &mut Tape) -> u64 {
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn assert_perm(tags: &[u64], n: u64, label: &str) {
-    if tags.len() as u64 != n {
-        panic!(
-            "{}",
-            rt::text(&[&label, &": tag len ", &(tags.len() as u64), &" != ", &n])
-        );
-    }
-    let mut seen: Vec<u8> = vec![0; n as usize];
-    for i in 0..n {
-        let g = tags[i as usize];
-        if g >= n || seen[g as usize] != 0 {
-            panic!("{}", rt::text(&[&label, &": bad tag ", &g, &" at ", &i]));
-        }
-        seen[g as usize] = 1;
-    }
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const STR_DOMAINS: [KeyDomain; 4] = [
-    KeyDomain::Pick2,
-    KeyDomain::Pick8,
-    KeyDomain::Pick64,
-    KeyDomain::Full,
-];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn draw_key(domain: KeyDomain, t: &mut Tape) -> u64 {
-    match domain {
-        KeyDomain::Pick2 => t.pick(2),
-        KeyDomain::Pick3 => t.pick(3),
-        KeyDomain::Pick8 => t.pick(8),
-        KeyDomain::Pick16 => t.pick(16),
-        KeyDomain::Pick64 => t.pick(64),
-        KeyDomain::Full => rt::slice_tests::word(t),
-    }
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const BULK_SHAPES: [BulkShape; 2] = [BulkShape::Full, BulkShape::Mod1000];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const SMALL_NET_SIZES: [u64; 26] = [
-    0, 1, 2, 3, 4, 8, 9, 16, 17, 24, 25, 32, 33, 40, 41, 48, 49, 56, 57, 63, 64, 65, 128, 255, 256,
-    257,
-];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const U64_DET_MODES: [U64DetMode; 8] = [
-    U64DetMode::Asc,
-    U64DetMode::Desc,
-    U64DetMode::DescTriples,
-    U64DetMode::Const,
-    U64DetMode::AltExtremes,
-    U64DetMode::DescHighPairs,
-    U64DetMode::ClusteredHigh,
-    U64DetMode::MidMaxOutlier,
-];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const U64_RADIX_SIZES: [u64; 26] = [
-    0, 1, 2, 3, 4, 7, 15, 31, 63, 64, 65, 128, 255, 256, 257, 512, 1023, 1024, 1025, 2048, 4095,
-    4096, 4097, 8192, 16384, 16385,
-];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn run_slice<T>(xs: &mut [T], mode: AllocMode, mut f: impl FnMut(&mut [T])) {
-    match mode {
-        AllocMode::ZeroAlloc => rt::slice_tests::budget_slice_0(xs, &mut f),
-        AllocMode::AtMostOne => rt::slice_tests::budget_slice_1(xs, &mut f),
-        AllocMode::ExactOne => {
-            let h0 = heap_allocs();
-            rt::slice_tests::budget_slice_1(xs, &mut f);
-            assert_eq!(heap_allocs(), h0 + 1);
-        }
-    }
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const U64_RAND_MODES: [U64RandMode; 4] = [
-    U64RandMode::Pick17,
-    U64RandMode::HiPrefix8,
-    U64RandMode::HiPrefix32,
-    U64RandMode::Full,
-];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub const TO_VEC_CONST_BYTES: [u8; 7] = [11, 22, 33, 44, 55, 66, 77];
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn assert_pairs_stable(xs: &[Pair64], label: &str) {
-    let n = xs.len() as u64;
-    let mut seen: Vec<u8> = vec![0; n as usize];
-    for i in 0..n {
-        let g = xs[i as usize].tag;
-        if g >= n || seen[g as usize] != 0 {
-            panic!("{}", rt::text(&[&label, &": bad tag ", &g, &" at ", &i]));
-        }
-        seen[g as usize] = 1;
-        if i > 0
-            && !(xs[(i - 1) as usize].key < xs[i as usize].key
-                || (xs[(i - 1) as usize].key == xs[i as usize].key && xs[(i - 1) as usize].tag < g))
-        {
-            panic!("{}", rt::text(&[&label, &": stability broken at ", &i]));
-        }
-    }
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn sort_vec<T: Ord>(v: &mut Vec<T>, mode: AllocMode) {
-    rt::slice_tests::run_vec(v, mode, |s| s.sort());
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn assert_stable_kt(keys: &[u64], tags: &[u64], label: &str) {
-    rt::slice_tests::assert_perm(tags, keys.len() as u64, label);
-    for i in 1..keys.len() as u64 {
-        if !(keys[(i - 1) as usize] < keys[i as usize]
-            || (keys[(i - 1) as usize] == keys[i as usize]
-                && tags[(i - 1) as usize] < tags[i as usize]))
-        {
-            panic!("{}", rt::text(&[&label, &": stability broken at ", &i]));
-        }
-    }
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn sort_unstable_vec<T: Ord>(v: &mut Vec<T>) {
-    rt::slice_tests::run_vec(v, AllocMode::ZeroAlloc, |s| s.sort_unstable());
-}
-
-// std/slice_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn budget_slice_0<T>(xs: &mut [T], mut f: impl FnMut(&mut [T])) {
+pub(crate) fn budget_slice_0<T>(xs: &mut [T], f: impl FnOnce(&mut [T])) {
     let _budget = AllocBudget::new(0);
     f(xs);
 }
@@ -716,7 +899,16 @@ pub(crate) fn budget_slice_0<T>(xs: &mut [T], mut f: impl FnMut(&mut [T])) {
 // std/slice_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn budget_slice_1<T>(xs: &mut [T], mut f: impl FnMut(&mut [T])) {
+pub(crate) fn budget_slice_1<T>(xs: &mut [T], f: impl FnOnce(&mut [T])) {
     let _budget = AllocBudget::new(1);
     f(xs);
+}
+
+// std/slice_tests.blood
+#[derive(Clone, Copy, Debug)]
+#[cfg(test)]
+pub struct Wide64 {
+    pub key: u64,
+    pub tag: u64,
+    pub pad: [u64; 6],
 }

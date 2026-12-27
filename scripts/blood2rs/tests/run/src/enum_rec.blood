@@ -1,0 +1,30 @@
+namespace runcases
+
+enum Tree { Leaf, Num(i64), Node { l: Tree, r: Tree }, Name { text: str, at: u64 } }
+fn weight(t: Tree) -> i64 {
+    match t {
+        .Leaf => 1,
+        .Num(n) if n < 0 => 0,
+        .Num(n) => n,
+        .Node { l, r } => weight(l) * 10 + weight(r),
+        .Name { text, at: 3 } => text.len().to_i64() + 1000,
+        .Name { text, .. } => text.len().to_i64(),
+    }
+}
+fn rename(t: Tree) -> str {
+    let c = match t {
+        .Name { text, at } => Tree.Name { text: "$text!", at: at + 1 },
+        _ => Tree.Leaf,
+    }
+    if c is .Name { text, at } && at > 1 { "$text $at" } else { "-" }
+}
+
+pub fn case_enum_rec(mut r: Rec) needs { std.sys.Stdio } {
+    let t = Tree.Node { l: Tree.Num(-4), r: Tree.Node { l: Tree.Num(6), r: Tree.Leaf } }
+    if r.on() { r.i(weight(t)) }
+    if r.on() { r.i(weight(Tree.Name { text: "abc", at: 3 })) }
+    if r.on() { r.i(weight(Tree.Name { text: "abc", at: 4 })) }
+    if r.on() { r.put(rename(Tree.Name { text: "x", at: 1 })) }
+    if r.on() { r.put(rename(Tree.Name { text: "x", at: 0 })) }
+    if r.on() { r.put(rename(Tree.Leaf)) }
+}

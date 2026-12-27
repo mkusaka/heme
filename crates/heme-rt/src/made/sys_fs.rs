@@ -10,8 +10,7 @@ use std::sync::{Arc, Mutex};
 pub struct Empty;
 impl Empty {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 impl Fs for Empty {
@@ -751,6 +750,53 @@ pub fn create_dir(path: &str) -> Result<(), IoError> {
 }
 
 // std/sys/fs.blood
+/// The metadata of the entry at `path` itself, never of what a symbolic link points to: a link
+/// answers `kind = FileKind.Symlink`, which is how `needs { std.sys.Fs }` code tells a link from
+/// its target. Every layer's [[std.sys.Fs.stat]] already answers the `lstat` shape, so this is
+/// the same call under the name that promises it, reachable without `std.os.Libc` or any FFI.
+pub fn lstat(path: &str) -> Result<Stat, IoError> {
+    rt::sys::fs::stat(path)
+}
+
+// std/sys/fs.blood
+/// Opens lossless `OsPath` `path` as `how` asks (permission bits `0644` when creating a file),
+/// routing strictly through the active [[std.sys.Fs]] layer with zero direct `Libc` bypass.
+pub fn open_os(path: &OsPath, how: OpenHow) -> Result<Fd, IoError> {
+    rt::sys::fs::open_mode_os(path, how, 420)
+}
+
+// std/sys/fs.blood
+/// Reads the whole file at lossless `OsPath` `path` through [[std.sys.Fs.read_into_os]].
+pub fn read_os(path: &OsPath) -> Result<Vec<u8>, IoError> {
+    let mut b: Bytes = Bytes::new();
+    rt::sys::fs::read_into_os(path, &mut b)?;
+    Ok(b)
+}
+
+// std/sys/fs.blood
+/// Reads the regular file at `path` (following symbolic links) into one `Bytes` when its byte
+/// length is at most `max_bytes`, routing strictly through [[std.sys.Fs]]. Opens `path` with
+/// [[std.sys.OpenHow.ReadNonBlock]] once (so a writerless FIFO never hangs on `open`), checks
+/// `Fs.stat_fd` on the open descriptor (failing `IsDir` for a directory and `Invalid` for a FIFO,
+/// socket, device or other non-regular entry), refuses `st.len > max_bytes` with `Invalid` before
+/// allocating a read buffer, and reads bounded ranges + a 1-byte EOF probe through `Fs.read_at` so
+/// small files never pay `READ_SPARE` over-allocation while concurrent growth past `max_bytes` is
+/// still caught. Use [[std.sys.Fs.read_regular_bounded_nofollow]] to refuse a symbolic link at the
+/// final path component.
+pub fn read_regular_bounded(path: &str, max_bytes: u64) -> Result<Bytes, IoError> {
+    rt::fs_read_regular_bounded(path, max_bytes, OpenHow::ReadNonBlock)
+}
+
+// std/sys/fs.blood
+/// Reads and UTF-8 validates the whole file at lossless `OsPath` `path` through
+/// [[std.sys.Fs.read_into_os]], transferring the read buffer without copying.
+pub fn read_text_os(path: &OsPath) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+    let mut b: Bytes = Bytes::new();
+    rt::sys::fs::read_into_os(path, &mut b).map_err(rt::OneOf2::A)?;
+    Ok(rt::bytes_into_str(b).map_err(rt::OneOf2::B)?)
+}
+
+// std/sys/fs.blood
 /// Atomically replaces `path` with `bytes` through [[std.sys.Fs]]: creates a sibling temp file
 /// (`OpenHow.CreateNew` / `O_EXCL`, mode `0644` masked by `umask`) seeded via
 /// [[std.sys.Fs.temp_seed]], writes all of `bytes`, closes it, and renames it over `path`
@@ -784,195 +830,9 @@ pub fn write_atomic_os(path: &OsPath, bytes: &[u8]) -> Result<(), IoError> {
 }
 
 // std/sys/fs.blood
-/// Reads and UTF-8 validates the whole file at lossless `OsPath` `path` through
-/// [[std.sys.Fs.read_into_os]], transferring the read buffer without copying.
-#[cfg(test)]
-pub fn read_text_os(path: &OsPath) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
-    let mut b: Bytes = Bytes::new();
-    rt::sys::fs::read_into_os(path, &mut b).map_err(rt::OneOf2::A)?;
-    Ok(rt::bytes_into_str(b).map_err(rt::OneOf2::B)?)
-}
-
-// std/sys/fs.blood
-/// The metadata of the entry at `path` itself, never of what a symbolic link points to: a link
-/// answers `kind = FileKind.Symlink`, which is how `needs { std.sys.Fs }` code tells a link from
-/// its target. Every layer's [[std.sys.Fs.stat]] already answers the `lstat` shape, so this is
-/// the same call under the name that promises it, reachable without `std.os.Libc` or any FFI.
-#[cfg(test)]
-pub fn lstat(path: &str) -> Result<Stat, IoError> {
-    rt::sys::fs::stat(path)
-}
-
-// std/sys/fs.blood
-/// Copies the file at `from` to `to` through [[std.sys.Fs]] with default [[std.sys.CopyOptions]]
-/// (`Replace` + `Preserve`), returning the byte count copied.
-#[cfg(test)]
-pub fn copy_file(from: &str, to: &str) -> Result<u64, IoError> {
-    rt::sys::fs::copy_file_with(
-        from,
-        to,
-        CopyOptions {
-            overwrite: CopyOverwrite::Replace,
-            mode: CopyMode::Preserve,
-        },
-    )
-}
-
-// std/sys/fs/lock.blood
-/// Acquires a blocking lock of `kind` on the sibling sentinel for `path`.
-///
-/// Virtual layers whose [[std.sys.Fs.lock]] does not wait (such as [[std.sys.SimFs]] and
-/// [[std.sys.MemFs]]) propagate `IoKind.WouldBlock` on contention.
-#[cfg(test)]
-pub fn lock_path(path: &str, kind: Kind) -> Result<Lock, IoError> {
-    let sentinel = rt::Lock::sentinel_path(path)?;
-    let fd = rt::Lock::open_sentinel(&sentinel)?;
-    let end_1__ = 'defer_1: {
-        if let Err(error) = rt::sys::fs::lock(fd, kind.blocking_mode()) {
-            break 'defer_1 Err(error.with_path(&sentinel));
-        }
-        Ok(Lock { fd })
-    };
-    if end_1__.is_err() {
-        rt::sys::fs::close_quiet(fd);
-    }
-    end_1__
-}
-
-// std/sys/fs.blood
-/// Durably replaces `path` with `bytes`: an exclusive sibling temp seeded by
-/// [[std.sys.Fs.temp_seed]], `write_all`, a file flush as `mode` asks ([[std.sys.Fs.sync]]),
-/// **close before rename** so Windows renames a closed handle, the atomic rename, and finally a
-/// parent-directory flush ([[std.sys.Fs.sync_dir_os]]). Any failure before the rename removes the
-/// temp; a failed directory flush leaves the new file in place, never unlinks a published name.
-/// With [[std.sys.SystemFs]] on POSIX, the new file gets mode `0644`, less the umask, and
-/// [[std.os.save_atomic]] keeps an existing regular file's `0777` bits instead.
-///
-/// Like [[std.sys.Fs.write_atomic]], it delegates to [[std.sys.AtomicFile]], so a wrapping `Fs`
-/// layer intercepts its path-based calls through [[std.sys.Fs.open_mode_os]],
-/// [[std.sys.Fs.rename_os]], [[std.sys.Fs.remove_os]], [[std.sys.Fs.stat_os]] (on a trailing
-/// separator), and [[std.sys.Fs.sync_dir_os]] rather than `open`, `rename`, `remove`, or `stat`.
-#[cfg(test)]
-pub fn write_durable(path: &str, bytes: &[u8], mode: SyncMode) -> Result<(), IoError> {
-    rt::fs_write_staged_os(&rt::OsPath::from_str(path), bytes, Some(mode))
-}
-
-// std/sys/fs.blood
-/// Reads exactly `len` bytes at file offset `at` (`pread`), answering a failure instead of a
-/// short buffer: fewer bytes than asked means the file ended, reported as
-/// `IoKind.UnexpectedEof`, while a real `EIO` keeps its own kind. An out-of-range or
-/// overflowing `(at, len)` fails `IoKind.Invalid` like [[std.sys.Fs.read_at]] and
-/// [[std.sys.Fs.write_at]], so an untrusted offset is an error, not a `requires` trap; the
-/// descriptor's own offset is not read or moved.
-#[cfg(test)]
-pub fn read_exact_at(fd: Fd, at: u64, len: u64) -> Result<Vec<u8>, IoError> {
-    if len > rt::sys::MAX_FILE_LEN || at > rt::sys::MAX_FILE_LEN - len {
-        return Err(rt::sys::io(IoKind::Invalid, ""));
-    }
-    let mut out: Bytes = Bytes::new();
-    let mut got: u64 = 0;
-    while got < len {
-        let want: u64 = len - got;
-        let n: u64 = rt::sys::fs::read_at(fd, at + got, want, &mut out)?;
-        if n > want {
-            return Err(rt::sys::io(IoKind::Invalid, ""));
-        }
-        if n == 0 {
-            return Err(rt::sys::io(IoKind::UnexpectedEof, ""));
-        }
-        got += n;
-    }
-    Ok(out)
-}
-
-// std/sys/fs.blood
-/// Holds advisory lock `mode` on `path` (opened `ReadWriteCreateNoFollow`, so a lock file may be
-/// new without following a trailing symlink, and verified via [[std.sys.Fs.stat_fd]] to be a
-/// regular file before locking) for exactly the call to `f`: the lock is taken before `f` runs
-/// and released by `defer` on every exit, including a failing `f`, before the descriptor is
-/// closed. Answers what `f` answers. The lock file stays where it is.
-#[inline]
-#[cfg(test)]
-pub fn with_lock<E, R>(
-    path: &str,
-    mode: FlockMode,
-    mut f: impl FnMut() -> Result<R, E>,
-) -> Result<R, rt::OneOf2<E, IoError>> {
-    let fd: Fd =
-        rt::sys::fs::open(path, OpenHow::ReadWriteCreateNoFollow).map_err(rt::OneOf2::B)?;
-    let acquired: Option<IoError> = match 'try_1: {
-        let st: Stat = match rt::sys::fs::stat_fd(fd) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e.with_path(path)),
-        };
-        if !matches!(st.kind, FileKind::File) {
-            let kind: IoKind = if matches!(st.kind, FileKind::Dir) {
-                IoKind::IsDir
-            } else {
-                IoKind::Invalid
-            };
-            break 'try_1 Err(rt::sys::io(kind, path));
-        }
-        match rt::sys::fs::lock(fd, mode) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(e) => Some(e.clone()),
-    };
-    if let Some(e) = &acquired {
-        rt::sys::fs::close_quiet(fd);
-        return Err(rt::OneOf2::B(e.clone()));
-    }
-    let _fd_guard = Scoped::new(fd, rt::sys::fs::close_quiet);
-    let end_2__ = 'defer_2: {
-        Ok(match f() {
-            Ok(v) => v,
-            Err(e) => break 'defer_2 Err(rt::OneOf2::A(e)),
-        })
-    };
-    let _ = rt::sys::fs::lock(fd, FlockMode::Unlock);
-    end_2__
-}
-
-// std/sys/fs.blood
-/// Lossless `OsPath` form of [[std.sys.Fs.write_durable]], preserving non-UTF-8 names while
-/// reporting `path.display_safe()` in failures.
-#[cfg(test)]
-pub fn write_durable_os(path: &OsPath, bytes: &[u8], mode: SyncMode) -> Result<(), IoError> {
-    rt::fs_write_staged_os(path, bytes, Some(mode))
-}
-
-// std/sys/fs.blood
-/// Reads the regular file at `path` (following symbolic links) into one `Bytes` when its byte
-/// length is at most `max_bytes`, routing strictly through [[std.sys.Fs]]. Opens `path` with
-/// [[std.sys.OpenHow.ReadNonBlock]] once (so a writerless FIFO never hangs on `open`), checks
-/// `Fs.stat_fd` on the open descriptor (failing `IsDir` for a directory and `Invalid` for a FIFO,
-/// socket, device or other non-regular entry), refuses `st.len > max_bytes` with `Invalid` before
-/// allocating a read buffer, and reads bounded ranges + a 1-byte EOF probe through `Fs.read_at` so
-/// small files never pay `READ_SPARE` over-allocation while concurrent growth past `max_bytes` is
-/// still caught. Use [[std.sys.Fs.read_regular_bounded_nofollow]] to refuse a symbolic link at the
-/// final path component.
-#[cfg(test)]
-pub fn read_regular_bounded(path: &str, max_bytes: u64) -> Result<Bytes, IoError> {
-    rt::fs_read_regular_bounded(path, max_bytes, OpenHow::ReadNonBlock)
-}
-
-// std/sys/fs.blood
-/// Opens lossless `OsPath` `path` as `how` asks (permission bits `0644` when creating a file),
-/// routing strictly through the active [[std.sys.Fs]] layer with zero direct `Libc` bypass.
-#[cfg(test)]
-pub fn open_os(path: &OsPath, how: OpenHow) -> Result<Fd, IoError> {
-    rt::sys::fs::open_mode_os(path, how, 420)
-}
-
-// std/sys/fs.blood
 /// Reads the regular file already open as `fd`, from offset zero, with the same file-kind,
 /// allocation and growth bounds as [[std.sys.Fs.read_regular_bounded]]. The descriptor's own
 /// offset is unchanged; callers can use the same descriptor for identity and contents.
-#[cfg(test)]
 pub fn read_regular_bounded_fd(fd: Fd, max_bytes: u64) -> Result<Bytes, IoError> {
     let st: Stat = rt::sys::fs::stat_fd(fd)?;
     if !matches!(st.kind, FileKind::File) {
@@ -1050,6 +910,148 @@ pub fn read_regular_bounded_fd(fd: Fd, max_bytes: u64) -> Result<Bytes, IoError>
         total += n;
     }
     Ok(out)
+}
+
+// std/sys/fs.blood
+/// Copies the file at `from` to `to` through [[std.sys.Fs]] with default [[std.sys.CopyOptions]]
+/// (`Replace` + `Preserve`), returning the byte count copied.
+#[cfg(test)]
+pub fn copy_file(from: &str, to: &str) -> Result<u64, IoError> {
+    rt::sys::fs::copy_file_with(
+        from,
+        to,
+        CopyOptions {
+            overwrite: CopyOverwrite::Replace,
+            mode: CopyMode::Preserve,
+        },
+    )
+}
+
+// std/sys/fs.blood
+/// Durably replaces `path` with `bytes`: an exclusive sibling temp seeded by
+/// [[std.sys.Fs.temp_seed]], `write_all`, a file flush as `mode` asks ([[std.sys.Fs.sync]]),
+/// **close before rename** so Windows renames a closed handle, the atomic rename, and finally a
+/// parent-directory flush ([[std.sys.Fs.sync_dir_os]]). Any failure before the rename removes the
+/// temp; a failed directory flush leaves the new file in place, never unlinks a published name.
+/// With [[std.sys.SystemFs]] on POSIX, the new file gets mode `0644`, less the umask, and
+/// [[std.os.save_atomic]] keeps an existing regular file's `0777` bits instead.
+///
+/// Like [[std.sys.Fs.write_atomic]], it delegates to [[std.sys.AtomicFile]], so a wrapping `Fs`
+/// layer intercepts its path-based calls through [[std.sys.Fs.open_mode_os]],
+/// [[std.sys.Fs.rename_os]], [[std.sys.Fs.remove_os]], [[std.sys.Fs.stat_os]] (on a trailing
+/// separator), and [[std.sys.Fs.sync_dir_os]] rather than `open`, `rename`, `remove`, or `stat`.
+#[cfg(test)]
+pub fn write_durable(path: &str, bytes: &[u8], mode: SyncMode) -> Result<(), IoError> {
+    rt::fs_write_staged_os(&rt::OsPath::from_str(path), bytes, Some(mode))
+}
+
+// std/sys/fs/lock.blood
+/// Acquires a blocking lock of `kind` on the sibling sentinel for `path`.
+///
+/// Virtual layers whose [[std.sys.Fs.lock]] does not wait (such as [[std.sys.SimFs]] and
+/// [[std.sys.MemFs]]) propagate `IoKind.WouldBlock` on contention.
+#[cfg(test)]
+pub fn lock_path(path: &str, kind: Kind) -> Result<Lock, IoError> {
+    let sentinel = rt::Lock::sentinel_path(path)?;
+    let fd = rt::Lock::open_sentinel(&sentinel)?;
+    let end_1__ = 'defer_1: {
+        if let Err(error) = rt::sys::fs::lock(fd, kind.blocking_mode()) {
+            break 'defer_1 Err(error.with_path(&sentinel));
+        }
+        Ok(Lock { fd })
+    };
+    if end_1__.is_err() {
+        rt::sys::fs::close_quiet(fd);
+    }
+    end_1__
+}
+
+// std/sys/fs.blood
+/// Reads exactly `len` bytes at file offset `at` (`pread`), answering a failure instead of a
+/// short buffer: fewer bytes than asked means the file ended, reported as
+/// `IoKind.UnexpectedEof`, while a real `EIO` keeps its own kind. An out-of-range or
+/// overflowing `(at, len)` fails `IoKind.Invalid` like [[std.sys.Fs.read_at]] and
+/// [[std.sys.Fs.write_at]], so an untrusted offset is an error, not a `requires` trap; the
+/// descriptor's own offset is not read or moved.
+#[cfg(test)]
+pub fn read_exact_at(fd: Fd, at: u64, len: u64) -> Result<Vec<u8>, IoError> {
+    if len > rt::sys::MAX_FILE_LEN || at > rt::sys::MAX_FILE_LEN - len {
+        return Err(rt::sys::io(IoKind::Invalid, ""));
+    }
+    let mut out: Bytes = Bytes::new();
+    let mut got: u64 = 0;
+    while got < len {
+        let want: u64 = len - got;
+        let n: u64 = rt::sys::fs::read_at(fd, at + got, want, &mut out)?;
+        if n > want {
+            return Err(rt::sys::io(IoKind::Invalid, ""));
+        }
+        if n == 0 {
+            return Err(rt::sys::io(IoKind::UnexpectedEof, ""));
+        }
+        got += n;
+    }
+    Ok(out)
+}
+
+// std/sys/fs.blood
+/// Holds advisory lock `mode` on `path` (opened `ReadWriteCreateNoFollow`, so a lock file may be
+/// new without following a trailing symlink, and verified via [[std.sys.Fs.stat_fd]] to be a
+/// regular file before locking) for exactly the call to `f`: the lock is taken before `f` runs
+/// and released by `defer` on every exit, including a failing `f`, before the descriptor is
+/// closed. Answers what `f` answers. The lock file stays where it is.
+#[inline]
+#[cfg(test)]
+pub fn with_lock<E, R>(
+    path: &str,
+    mode: FlockMode,
+    f: impl FnOnce() -> Result<R, E>,
+) -> Result<R, rt::OneOf2<E, IoError>> {
+    let fd: Fd =
+        rt::sys::fs::open(path, OpenHow::ReadWriteCreateNoFollow).map_err(rt::OneOf2::B)?;
+    let acquired: Option<IoError> = match 'try_1: {
+        let st: Stat = match rt::sys::fs::stat_fd(fd) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e.with_path(path)),
+        };
+        if !matches!(st.kind, FileKind::File) {
+            let kind: IoKind = if matches!(st.kind, FileKind::Dir) {
+                IoKind::IsDir
+            } else {
+                IoKind::Invalid
+            };
+            break 'try_1 Err(rt::sys::io(kind, path));
+        }
+        match rt::sys::fs::lock(fd, mode) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(None)
+    } {
+        Ok(v) => v,
+        Err(e) => Some(e.clone()),
+    };
+    if let Some(e) = &acquired {
+        rt::sys::fs::close_quiet(fd);
+        return Err(rt::OneOf2::B(e.clone()));
+    }
+    let _fd_guard = Scoped::new(fd, rt::sys::fs::close_quiet);
+    let end_2__ = 'defer_2: {
+        Ok(match f() {
+            Ok(v) => v,
+            Err(e) => break 'defer_2 Err(rt::OneOf2::A(e)),
+        })
+    };
+    let _ = rt::sys::fs::lock(fd, FlockMode::Unlock);
+    end_2__
+}
+
+// std/sys/fs.blood
+/// Lossless `OsPath` form of [[std.sys.Fs.write_durable]], preserving non-UTF-8 names while
+/// reporting `path.display_safe()` in failures.
+#[cfg(test)]
+pub fn write_durable_os(path: &OsPath, bytes: &[u8], mode: SyncMode) -> Result<(), IoError> {
+    rt::fs_write_staged_os(path, bytes, Some(mode))
 }
 
 // std/sys/fs.blood
@@ -1153,13 +1155,4 @@ pub fn try_lock_path(path: &str, kind: Kind) -> Result<Option<Lock>, IoError> {
 #[cfg(test)]
 pub fn create_dir_os(path: &OsPath) -> Result<(), IoError> {
     rt::sys::fs::create_dir_mode_os(path, 511)
-}
-
-// std/sys/fs.blood
-/// Reads the whole file at lossless `OsPath` `path` through [[std.sys.Fs.read_into_os]].
-#[cfg(test)]
-pub fn read_os(path: &OsPath) -> Result<Vec<u8>, IoError> {
-    let mut b: Bytes = Bytes::new();
-    rt::sys::fs::read_into_os(path, &mut b)?;
-    Ok(b)
 }

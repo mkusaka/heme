@@ -1,0 +1,12 @@
+namespace runcases
+
+fn plain_c(v: [u64]) -> Vec<u64> { [x * 2 for x in v] }
+fn guarded(v: [u64]) -> Vec<u64> { [x + 1 for x in v if x % 2 == 1] }
+fn ranged(n: u64) -> Vec<u64> { [i * i for i in 0..n] }
+
+pub fn case_compr(mut r: Rec) needs { std.sys.Stdio } {
+    let v: Vec<u64> = [1, 2, 3, 5]
+    if r.on() { r.list(plain_c(v)) }
+    if r.on() { r.list(guarded(v)) }
+    if r.on() { r.list(ranged(5)) }
+}

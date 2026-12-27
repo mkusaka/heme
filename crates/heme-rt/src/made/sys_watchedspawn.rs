@@ -59,15 +59,15 @@ impl WatchedSpawn {
 impl WatchedSpawn {
     /// Spends `held` and unlocks the signal table [[std.sys.WatchedSpawn.hold]] locked.
     pub fn release(self) {
-        match &self {
+        match self {
             WatchedSpawn {
                 tbl,
                 sigdef,
                 unblock,
             } => {
-                let _ = *sigdef;
-                let _ = *unblock;
-                rt::sys::sig_table_unlock(*tbl);
+                let _ = sigdef;
+                let _ = unblock;
+                rt::sys::sig_table_unlock(tbl);
             }
         }
     }

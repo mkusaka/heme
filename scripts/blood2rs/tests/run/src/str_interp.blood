@@ -1,0 +1,23 @@
+namespace runcases
+
+struct User { name: str, age: u8 }
+@derive(Copy, Eq, Show)
+enum Tint { Red, Mix { a: u8, b: i64 }, Pair(u8, bool) }
+@derive(Show)
+struct Shown { n: u64, s: str, t: Tint, o: Option<u8> }
+
+pub fn case_str_interp(mut r: Rec) needs { std.sys.Stdio } {
+    let u = User { name: "Ann", age: 7 }
+    let n: i32 = -5
+    if r.on() { r.put("${u.name} is ${u.age}, $n and $$5 {x} \\ \"q\" ${u.age + 1}") }
+    if r.on() { r.put(r#"raw $n ${n} {} \n "q""#) }
+    if r.on() { r.put("${if n < 0 { "neg" } else { "pos" }}") }
+    if r.on() { r.put("a\tb\x41\u{e9}") }
+    if r.on() { r.put("${true} ${1.5f64} ${"in"}") }
+    if r.on() { r.put("${Tint.Red}") }
+    if r.on() { r.put("${Tint.Mix { a: 1, b: -2 }}") }
+    if r.on() { r.put("${Tint.Pair(3, true)}") }
+    if r.on() { r.put("${Shown { n: 1, s: "q\"\n", t: Tint.Red, o: .Some(4) }}") }
+    if r.on() { r.put(std.text.show("tab\tq\"")) }
+    if r.on() { let v: Vec<u64> = [1, 2]; r.put("$v") }
+}

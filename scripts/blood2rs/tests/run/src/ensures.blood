@@ -1,0 +1,37 @@
+namespace runcases
+
+/// What a function promises is checked at each of its good ends, and only there.
+struct EnBag { items: Vec<u64>, seen: u64 }
+fn en_plain(n: u64) -> u64 ensures { v => v < 10 } { let v = n * 3; let w = v; w }
+fn en_early(n: u64) -> u64 ensures { v => v < 10 } {
+    if n == 3 { return 30 }
+    if n == 4 { return 4 }
+    n + 5
+}
+fn en_loop(n: u64) -> u64 ensures { v => v != 6 } {
+    let sum: u64 = 0
+    for i in 0..10 { if i == n { break }; if i == 1 { continue }; sum += i }
+    sum
+}
+fn en_fails(n: u64) -> u64 fails { Stop } ensures { v => v < 8 } {
+    let x = maybe(n, 1)?
+    if x == 2 { fail Stop { at: 22 } }
+    x * 2
+}
+fn en_text(n: u64) -> str ensures { s => s.len() < 4 } { if n == 0 { "" } else { "return? $n" } }
+fn en_change(mut b: EnBag, n: u64) -> u64 ensures { v => v == b.items.len() && b.seen > 0 } {
+    b.items.push(n)
+    if n > 1 { b.seen += 1 }
+    b.items.len()
+}
+
+pub fn case_ensures(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 3, 4, 5] {
+        if r.on() { r.u(en_plain(n)) }
+        if r.on() { r.u(en_early(n)) }
+        if r.on() { r.u(en_loop(n)) }
+        if r.on() { r.put(en_text(n)) }
+    }
+    for n in 0..6 { if r.on() { r.put(try { "${en_fails(n)?}" } catch { Stop { at } => "stop $at" }) } }
+    for n in 0..4 { if r.on() { let b = EnBag { items: [7], seen: 0 }; r.u(en_change(mut b, n)); } }
+}

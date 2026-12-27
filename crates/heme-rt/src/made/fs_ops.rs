@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 /// already-existing real directory with a single `lstat`. Rejects paths containing embedded NUL
 /// with `EINVAL`. Paths with no parent to create (`"file.txt"`, `"./file.txt"`, `"/"`, `""`,
 /// `"C:\\top.txt"`, `"C:\\"`) are a no-op.
-#[cfg(test)]
 pub fn ensure_parent(path: &str) -> Result<(), Errno> {
     if rt::text::find_byte_in(path, 0, path.len() as u64, 0) < path.len() as u64 {
         return Err(Errno { code: libc::EINVAL });
@@ -34,7 +33,6 @@ pub fn ensure_parent(path: &str) -> Result<(), Errno> {
 // std/fs_ops.blood
 /// Atomically writes `bytes` to `path` via a sibling `O_EXCL` temp file, flush, and rename
 /// (`std.os.save_atomic`), so readers see either the old contents or the complete new contents.
-#[cfg(test)]
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), Errno> {
     rt::os::save_atomic(path, bytes)
 }
@@ -118,8 +116,8 @@ pub(crate) fn walk_entries(root: &str, skipped: &mut Vec<Str>) -> Result<Vec<Wal
                         None
                     }
                 };
-                let mut entries: Vec<DirEntry> = match &listed {
-                    Some(value) => rt::clone_vec(value),
+                let mut entries: Vec<DirEntry> = match listed {
+                    Some(value) => value,
                     None => Vec::new(),
                 };
                 let n: u64 = entries.len() as u64;
@@ -230,7 +228,12 @@ pub(crate) fn walk_skippable(kind: IoKind) -> bool {
 #[cfg(test)]
 pub(crate) fn walk_sort(v: &mut Vec<DirEntry>) {
     if !rt::fs_ops::entries_sorted(v) {
-        v.sort_by(|a: &DirEntry, b: &DirEntry| a.name.cmp(&b.name));
+        rt::sure(rt::vec_::sort_by(
+            v,
+            |a: &DirEntry, b: &DirEntry| -> Result<_, std::convert::Infallible> {
+                Ok(a.name.cmp(&b.name))
+            },
+        ));
     }
 }
 

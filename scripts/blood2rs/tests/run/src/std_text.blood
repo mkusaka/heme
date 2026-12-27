@@ -1,0 +1,32 @@
+namespace runcases
+
+fn tx_words() -> Vec<str> { ["", "a", "ab", "abab", "aXbXXc", "\u{3bb}x\u{3bb}", "  a b \t\n", "\u{a0}q\u{3000}", "a\u{1F600}b", "XXXX", "Straße"] }
+fn tx_needles() -> Vec<str> { ["", "a", "ab", "X", "XX", "\u{3bb}", " ", "zz"] }
+
+pub fn case_std_text(mut r: Rec) needs { std.sys.Stdio } {
+    let ws = tx_words()
+    let ns = tx_needles()
+    for s in ws {
+        for n in ns {
+            if r.on() { r.u(std.text.count(s, n)) }
+            if r.on() { r.u(std.text.find(s, n) ?? 999) }
+            if r.on() { r.u(std.text.rfind(s, n) ?? 999) }
+            if r.on() { r.u(std.text.find_from(s, n, 1) ?? 999) }
+            if r.on() { r.put("[${std.text.strip_prefix(s, n) ?? "no"}]") }
+            if r.on() { r.put("[${std.text.strip_suffix(s, n) ?? "no"}]") }
+            if r.on() { r.put("[${std.text.replace(s, n, "<>")}]") }
+            if r.on() { r.put("[${std.text.join(s.split(n), "|")}]") }
+            if r.on() { r.b(std.text.matches_at(s, 1, n)) }
+            if r.on() { r.i(match std.text.cmp(s, n) { .Less => -1, .Equal => 0, .Greater => 1 }) }
+        }
+        if r.on() { r.put("[${std.text.trim(s)}]") }
+        if r.on() { r.put("[${std.text.trim_start(s)}]") }
+        if r.on() { r.put("[${std.text.trim_end(s)}]") }
+        if r.on() { r.put("[${std.text.concat(s, s)}]") }
+        if r.on() { r.put("[${std.text.repeat(s, 0)}]") }
+        if r.on() { r.put("[${std.text.repeat(s, 2)}]") }
+        if r.on() { r.put("[${std.text.ascii_lower_str(s)}]") }
+        if r.on() { r.put("[${std.text.ascii_upper_str(s)}]") }
+        if r.on() { r.u(std.text.char_count(s)) }
+    }
+}

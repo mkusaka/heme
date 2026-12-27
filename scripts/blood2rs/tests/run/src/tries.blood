@@ -1,0 +1,56 @@
+namespace runcases
+
+/// Ways out of a `try` block, and what a `catch` arm may do.
+@derive(Copy)
+enum TryBad { Low, High { by: u64 } }
+fn tr(n: u64) -> u64 fails { TryBad } {
+    if n == 0 { fail TryBad.Low }
+    if n > 9 { fail TryBad.High { by: n - 9 } }
+    n
+}
+fn guard_arm(n: u64) -> u64 {
+    try { tr(n)? } catch {
+        TryBad.High { by } if by > 2 => 100 + by,
+        TryBad.High { by } => 200 + by,
+        TryBad.Low => 1,
+    }
+}
+fn return_out(n: u64) -> u64 {
+    let x = try {
+        if n == 5 { return 555 }
+        tr(n)?
+    } catch { _ => 0 }
+    x + 1
+}
+fn break_out(n: u64) -> u64 {
+    let t: u64 = 0
+    for i in 0..12 {
+        try {
+            if i == n { break }
+            if i == 2 { continue }
+            t += tr(i)?
+        } catch { _ => t += 1000 }
+        t += 100000
+    }
+    t
+}
+fn assigned(n: u64) -> u64 {
+    let t: u64 = 5
+    try { t = 6; t = tr(n)?; t += 1 } catch { _ => t += 10 }
+    t
+}
+fn lazy(mut log: str, a: Option<u64>, b: u64) -> u64 { a ?? noted(mut log, b) }
+fn noted(mut log: str, b: u64) -> u64 { log.push("n"); b }
+fn fail_or(n: u64) -> u64 fails { TryBad } { let x = (try tr(n)) is .Ok(v) && v > 3; if x { 4 } else { tr(n)? } }
+
+pub fn case_tries(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 1, 5, 10, 11, 12, 20] {
+        if r.on() { r.u(guard_arm(n)) }
+        if r.on() { r.u(return_out(n)) }
+        if r.on() { r.u(break_out(n)) }
+        if r.on() { r.u(assigned(n)) }
+        if r.on() { r.u(fail_or(n) ?? 77) }
+    }
+    if r.on() { let l = ""; let x = lazy(mut l, .Some(1), 2); r.put("$l $x") }
+    if r.on() { let l = ""; let x = lazy(mut l, .None, 2); r.put("$l $x") }
+}

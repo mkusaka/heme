@@ -35,6 +35,21 @@ fn lower_and_upper_reuse_the_ascii_prefix_buffer_across_utf_8_transitions_and_gr
 // std/text/case_tests.blood
 #[test]
 #[cfg(test)]
+fn is_ascii_hexdigit_matches_all_256_bytes() {
+    rt::testing::check(|| {
+        for i in 0u64..256 {
+            let b: u8 = i as u8;
+            let want: bool =
+                (b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'f') || (b >= b'A' && b <= b'F');
+            assert!(rt::text::is_ascii_hexdigit(b) == want);
+        }
+        Ok(())
+    });
+}
+
+// std/text/case_tests.blood
+#[test]
+#[cfg(test)]
 fn find_fold_from_covers_16_and_32_byte_simd_boundaries_and_non_alpha_neighbors() {
     rt::testing::check(|| {
         let lens: [u64; 10] = [15, 16, 17, 24, 31, 32, 33, 47, 48, 49];
@@ -144,6 +159,190 @@ fn sso_text_transforms_allocate_zero_heap_blocks_and_64b_simd_paths_match_edge_c
         let mut padded: Str = Str::new();
         rt::text::push_pad_start(&mut padded, "x", 70, rt::text::Char(45));
         assert_eq!(&*padded, &*rt::text(&[&rt::text::repeat("-", 69), &"x"]));
+        Ok(())
+    });
+}
+
+// std/text/case_tests.blood
+#[test]
+#[cfg(test)]
+fn text_lower_upper_and_ascii_lower_str_sso_23_byte_boundaries_and_utf_8_fallback() {
+    rt::testing::check(|| {
+        // 15, 16, 23, and 24-byte ASCII strings straddling both u8x16 (16B) and SSO (23B) thresholds.
+        // 15, 16, 23, and 24-byte ASCII strings straddling both u8x16 (16B) and SSO (23B) thresholds.
+        assert!(rt::text::lower("A") == "a" && rt::text::upper("a") == "A");
+        assert_eq!(&*rt::text::lower("0123456789ABCDE"), "0123456789abcde");
+        assert_eq!(&*rt::text::lower("0123456789ABCDEF"), "0123456789abcdef");
+        assert_eq!(
+            &*rt::text::lower("X-Custom-Header-Key-123"),
+            "x-custom-header-key-123"
+        );
+        assert_eq!(
+            &*rt::text::lower("X-Custom-Header-Key-1234"),
+            "x-custom-header-key-1234"
+        );
+        assert_eq!(&*rt::text::upper("0123456789abcde"), "0123456789ABCDE");
+        assert_eq!(&*rt::text::upper("0123456789abcdef"), "0123456789ABCDEF");
+        assert_eq!(
+            &*rt::text::upper("x-custom-header-key-123"),
+            "X-CUSTOM-HEADER-KEY-123"
+        );
+        assert_eq!(
+            &*rt::text::upper("x-custom-header-key-1234"),
+            "X-CUSTOM-HEADER-KEY-1234"
+        );
+        assert_eq!(&*rt::text::ascii_lower_str("A"), "a");
+        assert_eq!(
+            &*rt::text::ascii_lower_str("0123456789ABCDE"),
+            "0123456789abcde"
+        );
+        assert_eq!(
+            &*rt::text::ascii_lower_str("0123456789ABCDEF"),
+            "0123456789abcdef"
+        );
+        assert_eq!(
+            &*rt::text::ascii_lower_str("X-Custom-Header-Key-123"),
+            "x-custom-header-key-123"
+        );
+        assert_eq!(
+            &*rt::text::ascii_lower_str("X-Custom-Header-Key-1234"),
+            "x-custom-header-key-1234"
+        );
+        // Non-ASCII <= 23 bytes: map_case falls back cleanly; ascii_lower_str keeps non-ASCII bytes intact.
+        // Non-ASCII <= 23 bytes: map_case falls back cleanly; ascii_lower_str keeps non-ASCII bytes intact.
+        assert_eq!(&*rt::text::lower("0123456789ABCDEFÉ"), "0123456789abcdefé");
+        assert_eq!(&*rt::text::upper("0123456789abcdefé"), "0123456789ABCDEFÉ");
+        assert_eq!(
+            &*rt::text::ascii_lower_str("0123456789ABCDEFÉ"),
+            "0123456789abcdefÉ"
+        );
+        assert_eq!(&*rt::text::ascii_lower_str("CAFÉ"), "cafÉ");
+        assert_eq!(
+            &*rt::text::lower("0123456789ABCDEF\u{023A}\u{023A}"),
+            "0123456789abcdef\u{2C65}\u{2C65}"
+        );
+        // Zero heap allocations on <= 23-byte pure-ASCII lower/upper and <= 23-byte ascii_lower_str.
+        // Zero heap allocations on <= 23-byte pure-ASCII lower/upper and <= 23-byte ascii_lower_str.
+        rt::text_case_tests::check_short_case_zero_alloc();
+        Ok(())
+    });
+}
+
+// std/text/case_tests.blood
+#[test]
+#[cfg(test)]
+fn text_camel_case_23_byte_sso_fast_path_expansion_spillover_and_non_ascii_sep_input() {
+    rt::testing::check(|| {
+        assert_eq!(&*rt::text::camel_case("ByteSlice", b'_'), "byte_slice");
+        assert_eq!(&*rt::text::camel_case("DeckLive", b'-'), "deck-live");
+        assert_eq!(
+            &*rt::text::camel_case("already_snake", b'-'),
+            "already-snake"
+        );
+        assert_eq!(&*rt::text::camel_case("A", b'_'), "a");
+        // Exact 23-byte plain (no-expansion) fit and 24-byte else-branch boundary.
+        // Exact 23-byte plain (no-expansion) fit and 24-byte else-branch boundary.
+        assert_eq!(
+            &*rt::text::camel_case("abcdefghijklmnopqrstuvw", b'_'),
+            "abcdefghijklmnopqrstuvw"
+        );
+        assert_eq!(
+            &*rt::text::camel_case("abcdefghijklmnopqrstuvwx", b'_'),
+            "abcdefghijklmnopqrstuvwx"
+        );
+        // Expands from 12 to 23 bytes (fits SSO) vs 13 to 25 bytes (spills to heap Bytes).
+        // Expands from 12 to 23 bytes (fits SSO) vs 13 to 25 bytes (spills to heap Bytes).
+        assert_eq!(
+            &*rt::text::camel_case("ABCDEFGHIJKL", b'_'),
+            "a_b_c_d_e_f_g_h_i_j_k_l"
+        );
+        assert_eq!(
+            &*rt::text::camel_case("ABCDEFGHIJKLM", b'_'),
+            "a_b_c_d_e_f_g_h_i_j_k_l_m"
+        );
+        // Expands past 23 on trailing uppercase (w=22 + 2 > 23), trailing lowercase (w=23), and trailing underscore (w=23).
+        // Expands past 23 on trailing uppercase (w=22 + 2 > 23), trailing lowercase (w=23), and trailing underscore (w=23).
+        assert_eq!(
+            &*rt::text::camel_case("0123456789012345678901A", b'_'),
+            "0123456789012345678901_a"
+        );
+        assert_eq!(
+            &*rt::text::camel_case("ABCDEFGHIJKLx", b'_'),
+            "a_b_c_d_e_f_g_h_i_j_k_lx"
+        );
+        assert_eq!(
+            &*rt::text::camel_case("ABCDEFGHIJKL_", b'-'),
+            "a-b-c-d-e-f-g-h-i-j-k-l-"
+        );
+        // Acronyms, leading underscore, and double underscores on fast path (<= 23B) and padded > 23B fallback.
+        // Acronyms, leading underscore, and double underscores on fast path (<= 23B) and padded > 23B fallback.
+        assert_eq!(&*rt::text::camel_case("HTTPServer", b'_'), "h_t_t_p_server");
+        assert_eq!(
+            &*rt::text::camel_case("HTTPServer_01234567890123", b'_'),
+            "h_t_t_p_server_01234567890123"
+        );
+        assert_eq!(&*rt::text::camel_case("_Foo__Bar", b'-'), "--foo---bar");
+        assert_eq!(
+            &*rt::text::camel_case("_Foo__Bar_012345678901234", b'-'),
+            "--foo---bar-012345678901234"
+        );
+        // Non-ASCII separator (>= 128) encodes as UTF-8 scalar U+00B7 (two bytes) via fallback.
+        // Non-ASCII separator (>= 128) encodes as UTF-8 scalar U+00B7 (two bytes) via fallback.
+        assert_eq!(&*rt::text::camel_case("FooBar", 0xb7), "foo\u{00B7}bar");
+        // Non-ASCII input spills cleanly.
+        // Non-ASCII input spills cleanly.
+        assert_eq!(&*rt::text::camel_case("CaféName", b'_'), "café_name");
+        // Zero heap allocations on <= 23-byte ASCII outputs.
+        // Zero heap allocations on <= 23-byte ASCII outputs.
+        let (r1, r2, r3) = rt::text_case_tests::camel_case_inline_zero_alloc();
+        // Intervening call reuses stack frame to confirm r1..r3 are owned inline copies.
+        // Intervening call reuses stack frame to confirm r1..r3 are owned inline copies.
+        let _clobber: Str = rt::text::camel_case("ABCDEFGHIJKLM", b'_');
+        assert!(
+            r1 == "byte_slice"
+                && r2 == "a_b_c_d_e_f_g_h_i_j_k_l"
+                && r3 == "abcdefghijklmnopqrstuvw"
+        );
+        Ok(())
+    });
+}
+
+// std/text/case_tests.blood
+#[test]
+#[cfg(test)]
+fn std_text_join_23_byte_sso_stack_path_for_empty_and_multi_byte_separators() {
+    rt::testing::check(|| {
+        let emp: Vec<Str> = Vec::new();
+        let one: Vec<Str> = vec![Str::lit("only")];
+        let blanks: Vec<Str> = vec![Str::new(), Str::new(), Str::new()];
+        assert_eq!(&*rt::text::join(&emp, "::"), "");
+        assert_eq!(&*rt::text::join(&one, "::"), "only");
+        assert_eq!(&*rt::text::join(&blanks, ""), "");
+        assert_eq!(&*rt::text::join(&blanks, "::"), "::::");
+        let p2: Vec<Str> = vec![Str::lit("std"), Str::lit("text")];
+        let p4: Vec<Str> = vec![
+            Str::lit("a"),
+            Str::lit("bb"),
+            Str::lit("ccc"),
+            Str::lit("dd"),
+        ];
+        let p23: Vec<Str> = vec![Str::lit("0123456789"), Str::lit("01234567890")]; // 10 + 2 + 11 = 23 B
+        let p24: Vec<Str> = vec![Str::lit("0123456789"), Str::lit("012345678901")]; // 10 + 2 + 12 = 24 B
+        let pu: Vec<Str> = vec![Str::lit("café"), Str::lit("thé")]; // 5 + 4 + 4 = 13 B UTF-8
+        assert_eq!(&*rt::text::join(&p2, "::"), "std::text");
+        assert_eq!(&*rt::text::join(&p4, ""), "abbcccdd");
+        assert_eq!(&*rt::text::join(&p4, ", "), "a, bb, ccc, dd");
+        assert_eq!(&*rt::text::join(&p23, "::"), "0123456789::01234567890");
+        assert_eq!(&*rt::text::join(&p24, "::"), "0123456789::012345678901");
+        assert_eq!(&*rt::text::join(&pu, " -> "), "café -> thé");
+        let (r1, r2, r3, r4) = rt::text_case_tests::join_inline_zero_alloc(&p2, &p4, &p23);
+        let _clobber: Str = rt::text::join(&p24, " :: ");
+        assert!(
+            r1 == "std::text"
+                && r2 == "abbcccdd"
+                && r3 == "a, bb, ccc, dd"
+                && r4 == "0123456789::01234567890"
+        );
         Ok(())
     });
 }

@@ -1,0 +1,163 @@
+layer std.sim.SimDisk
+layer std.sys.Env.Test
+layer std.sys.MemFs
+layer std.sys.SimFs
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+layer std.sys.SystemStdio
+std.Map.get_cloned
+std.Map.insert
+std.Map.new
+std.Vec.index_of
+std.bytes.Bytes.into_str_lossy
+std.bytes.Bytes.push_u64
+std.bytes.Bytes.to_str_ascii
+std.bytes.SpareWriter.push_bytes
+std.bytes.count_byte
+std.bytes.eq
+std.bytes.find
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.mask64
+std.bytes.repeat_lut16_to_32
+std.enc.hex_digit_lower
+std.enc.hex_nibble
+std.os.O_RDONLY
+std.os.args_bytes
+std.os.close_quiet
+std.os.fchmod
+std.os.from_raw
+std.os.into_raw
+std.os.lstat
+std.os.open
+std.os.temp_name
+std.path.OsPath.display_safe
+std.path.OsPath.from_str
+std.path.OsPath.to_str_lossy
+std.path.file_name_in
+std.path.host_flavor
+std.path.is_sep_in
+std.path.join
+std.path.parent_in
+std.sim.CutSweep.baseline
+std.sim.CutSweep.edges
+std.sim.CutSweep.first_bad
+std.sim.CutSweep.passed
+std.sim.Disk.crash
+std.sim.sim_fs_cut_sweep
+std.slice.binary_search_by
+std.sync.Shared.release_mutex
+std.sys.Env.Test.set
+std.sys.Env.var
+std.sys.Fs.allow_native_child_mutations
+std.sys.Fs.close
+std.sys.Fs.close_quiet
+std.sys.Fs.copy_file_with
+std.sys.Fs.create_dir
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exchange
+std.sys.Fs.exists
+std.sys.Fs.exists_os
+std.sys.Fs.link_os
+std.sys.Fs.list
+std.sys.Fs.list_lossless
+std.sys.Fs.lock
+std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
+std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.native_fd
+std.sys.Fs.native_watch_token
+std.sys.Fs.open
+std.sys.Fs.open_mode_os
+std.sys.Fs.read
+std.sys.Fs.read_at
+std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_link
+std.sys.Fs.read_some
+std.sys.Fs.read_some_max
+std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_os
+std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
+std.sys.Fs.resolve
+std.sys.Fs.set_times
+std.sys.Fs.set_times_fd
+std.sys.Fs.set_times_nofollow
+std.sys.Fs.size
+std.sys.Fs.stat
+std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.symlink
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.temp_seed
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.Fs.write_at
+std.sys.Fs.write_os
+std.sys.IoError.with_path
+std.sys.IoKind.message
+std.sys.Process.ignore_sigpipe
+std.sys.Process.run_status
+std.sys.READ_SPARE
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_all_bytes
+std.sys.Stdio.read_in
+std.sys.Stdio.write_err_bytes
+std.sys.Stdio.write_out
+std.sys.arg
+std.sys.command
+std.sys.io
+std.sys.io_of
+std.sys.stat_mode
+std.sys.write_text
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.from_utf8_lossy
+std.text.push_u64
+std.text.repeat
+std.u64.clear_lowest
+type CopyOptions
+type DirEntry
+type DirListing
+type Errno
+type Exit
+type Fd
+type FileKind
+type FileTime
+type FlockMode
+type IoError
+type IoKind
+type Malformed
+type Map
+type NativeFileFd
+type NativeWatchToken
+type NotFound
+type OpenHow
+type Option
+type OsPath
+type PathFlavor
+type ReadMap
+type Result
+type SharedReadMap
+type SpareWriter
+type Stat
+type SyncMode
+type Tape
+type Vec

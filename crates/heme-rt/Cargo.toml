@@ -8,7 +8,10 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+crc32fast = "1"
 heme-alloc = { path = "../heme-alloc", version = "0.1.0" }
+heme-blake3 = { path = "../heme-blake3", version = "0.1.0" }
+heme-math = { path = "../heme-math", version = "0.1.0" }
 heme-simd = { path = "../heme-simd", version = "0.1.0" }
 libc = "0.2"
 

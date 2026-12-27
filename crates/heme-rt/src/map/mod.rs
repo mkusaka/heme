@@ -5,7 +5,8 @@
 //! takes a key `K` to look up, these take any borrowed form of it, so a `Map<String, V>` is asked
 //! with a `&str`. A closure that cannot fail has the error [`Never`]: `ok(m.retain::<Never>(..))`.
 // As in Blood, the tables are passed as lists.
-#![allow(clippy::ptr_arg)]
+// The translation keeps the shape of the source, as in `made`.
+#![allow(clippy::style, clippy::complexity, clippy::perf, unused_parens)]
 mod buf;
 mod core;
 mod hash;

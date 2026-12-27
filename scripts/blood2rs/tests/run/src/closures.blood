@@ -1,0 +1,31 @@
+namespace runcases
+
+fn apply(x: u64, f: u64 -> u64) -> u64 { f(f(x)) }
+fn times(n: u64, f: |u64| -> ()) { for i in 0..n { f(i) } }
+fn both(a: u8, b: u8, f: |u8, u8| -> u8) -> u8 { f(a, b) }
+fn edit_with(mut v: Vec<u64>, f: |mut Vec<u64>| -> ()) { f(mut v) }
+fn double(x: u64) -> u64 { x * 2 }
+
+pub fn case_closures(mut r: Rec) needs { std.sys.Stdio } {
+    let k: u64 = 3
+    if r.on() { r.u(apply(5, |x| x * k)) }
+    if r.on() { r.u(apply(5, { x => x + k })) }
+    if r.on() { r.u(apply(5, double)) }
+    if r.on() {
+        let sum: u64 = 0
+        times(5, |i: u64| { sum += i * k })
+        r.u(sum)
+    }
+    if r.on() { r.u(both(200, 55, |a, b| a + b).to_u64()) }
+    if r.on() { r.u(both(200, 56, |a, b| a + b).to_u64()) }
+    if r.on() {
+        let v: Vec<u64> = [1]
+        edit_with(mut v, |mut w: Vec<u64>| { w.push(k); w[0] = 9 })
+        r.list(v)
+    }
+    if r.on() {
+        // `return` in a closure leaves the closure alone.
+        let n = apply(1, |x: u64| -> u64 { if x > 3 { return 100 }; x + 4 })
+        r.u(n)
+    }
+}

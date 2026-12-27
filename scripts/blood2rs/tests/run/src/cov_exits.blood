@@ -1,0 +1,58 @@
+namespace runcases
+
+/// Ends of functions and blocks: `return f()?`, errors of two kinds passed on to three, `??` with `return`, `try` around `Some`,
+/// and `defer` of one call that takes its value.
+@derive(Copy, Show)
+struct CwOne { at: u64 }
+@derive(Copy, Show)
+struct CwTwo { at: u64 }
+@derive(Copy, Show)
+struct CwSix { at: u64 }
+fn cw_one(n: u64) -> u64 fails { CwOne } { if n == 1 { fail CwOne { at: n } }; n * 10 }
+fn cw_two(n: u64) -> u64 fails { CwOne, CwTwo } { if n == 2 { fail CwTwo { at: n } }; cw_one(n)? + 1 }
+fn cw_text(n: u64) -> str fails { CwOne } { if n == 1 { fail CwOne { at: 5 } }; "text $n" }
+/// `return` of a call that fails in the same way.
+fn cw_return(n: u64) -> u64 fails { CwOne } {
+    if n < 5 { return cw_one(n)? }
+    n
+}
+fn cw_return_text(n: u64) -> str fails { CwOne } {
+    if n < 5 { return cw_text(n)? }
+    "far"
+}
+/// Two kinds of errors go into a function that has three.
+fn cw_three(n: u64) -> u64 fails { CwOne, CwSix, CwTwo } {
+    let a = cw_two(n)?
+    if n == 6 { fail CwSix { at: a } }
+    a + cw_two(n + 1)?
+}
+fn cw_told(n: u64) -> str {
+    let v = cw_three(n) catch {
+        CwOne { at } => return "one $at",
+        CwTwo { at } => return "two $at",
+        CwSix { at } => return "six $at",
+    }
+    "ok $v"
+}
+fn cw_some(n: u64) -> Option<u64> { try { .Some(cw_one(n)?) } catch { _ => .None } }
+fn cw_some_text(n: u64) -> Option<str> {
+    let r: Option<str> = try { .Some(cw_text(n)?) } catch { CwOne { at: _ } => .None }
+    r
+}
+fn cw_or_return(o: Option<u64>) -> u64 { let v = o ?? return 99; v + 1 }
+fn cw_res_or_return(n: u64) -> u64 { let v = cw_one(n) ?? return 77; v + 2 }
+fn cw_or_fail(o: Option<u64>, n: u64) -> u64 fails { CwOne } { let v = o ?? cw_one(n)?; v + 3 }
+
+struct CwLog { text: str }
+struct CwHandle { name: str, n: u64 }
+@derive(Copy)
+struct CwId { n: u64 }
+fn cw_say(mut log: str, t: str) { log.push(t) }
+pub fn case_cov_exits(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..7 {
+        if r.on() { r.put("${cw_return(n) ?? 1000} ${cw_return_text(n) ?? "none"} ${cw_told(n)}") }
+        if r.on() { r.put("${cw_some(n) ?? 1000} ${cw_some_text(n) ?? "none"}") }
+        if r.on() { r.put("${cw_or_return(if n % 2 == 0 { .Some(n) } else { .None })} ${cw_res_or_return(n)}") }
+        if r.on() { r.put("${cw_or_fail(if n % 2 == 0 { .Some(n) } else { .None }, n) ?? 1000}") }
+    }
+}

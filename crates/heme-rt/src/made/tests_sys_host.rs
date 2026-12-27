@@ -258,6 +258,37 @@ fn tty_answers_enotty_for_a_descriptor_that_is_no_terminal() {
 // std/sys_host_tests.blood
 #[test]
 #[cfg(test)]
+fn process_names_its_own_program_and_a_fake_process_has_none() {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::sys::SystemProcess::provide();
+
+            assert!(!rt::sys::process::self_path()?.is_empty());
+        }
+        {
+            let _layer_3 = rt::sys::process::Test::provide();
+
+            assert!(
+                (match 'try_2: {
+                    match rt::sys::process::self_path() {
+                        Ok(v) => v,
+                        Err(e) => break 'try_2 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(IoError { kind, .. }) => kind == IoKind::NotFound,
+                })
+            );
+            rt::sys::process::exit(3);
+            Ok(())
+        }
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
 fn the_host_bundle_provides_every_capability_at_once() {
     rt::testing::check(|| {
         let _layer_1 = rt::sys::SystemFs::provide();
@@ -290,11 +321,8 @@ fn epipe_maps_to_iokind_brokenpipe_in_io_of_show_and_closed_pipe_writes() {
     rt::testing::check(|| {
         let err: IoError = rt::sys::io_of(libc::EPIPE, "out");
         assert!(err.kind == IoKind::BrokenPipe);
-        assert_eq!(
-            &*Str::from(format!("{}", IoKind::BrokenPipe)),
-            "Broken pipe"
-        );
-        assert_eq!(&*Str::from(format!("{}", err)), "out: Broken pipe");
+        assert_eq!(&*rt::shown_text(&IoKind::BrokenPipe), "Broken pipe");
+        assert_eq!(&*rt::shown_text(&err), "out: Broken pipe");
         {
             let _layer_3 = rt::sys::SystemProcess::provide();
             let _layer_4 = rt::sys::SystemFs::provide();
@@ -354,7 +382,7 @@ fn eagain_ewouldblock_and_winsock_wsaewouldblock_map_to_iokind_wouldblock() {
         assert!(err == rt::sys::io(IoKind::WouldBlock, "sock"));
         assert!(rt::sys::io_of(rt::sys::wsa_err_to_errno(10035), "").kind == IoKind::WouldBlock);
         assert_eq!(
-            &*Str::from(format!("{}", err)),
+            &*rt::shown_text(&err),
             "sock: Resource temporarily unavailable"
         );
         Ok(())
@@ -438,6 +466,131 @@ fn close_quiet_closes_linear_fd_via_defer_on_normal_and_error_return_and_ignores
             };
             assert!(r2 >= 0 && k == Some(IoKind::Denied));
             rt::sys::close_quiet(rt::os::from_raw(-1));
+            Ok(())
+        }
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn host_is_windows_honors_target_os_and_os_windows_nt_under_fake_env() {
+    rt::testing::check(|| {
+        assert!({
+            let _layer_1 = rt::WinFakeEnv::provide();
+
+            rt::sys::host_is_windows()
+        });
+        assert!(
+            {
+                let _layer_3 = rt::PosixFakeEnv::provide();
+
+                rt::sys::host_is_windows()
+            } == false
+        );
+        Ok(())
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn stdin_stat_and_stdin_size_inspect_descriptor_0_without_closing_it() {
+    rt::testing::check(|| {
+        let ts: Timestamp = Timestamp { ns: 123 };
+        {
+            let _layer_2 = rt::StdinFile::provide();
+
+            {
+                let _layer_1 = rt::StdinStubFs::provide();
+
+                let want: Stat = Stat {
+                    kind: FileKind::File,
+                    len: 4096,
+                    modified: ts,
+                    inode: 77,
+                    inode_hi: 0,
+                    mode: 0,
+                    dev: 0,
+                    changed: Timestamp { ns: 0 },
+                    nlink: 0,
+                };
+                assert!(rt::sys::stdin_stat() == Some(want));
+                assert_eq!(rt::sys::stdin_size(), 4096);
+            }
+        }
+        {
+            let _layer_4 = rt::StdinPipe::provide();
+
+            {
+                let _layer_3 = rt::StdinStubFs::provide();
+
+                let want: Stat = Stat {
+                    kind: FileKind::Other,
+                    len: 4096,
+                    modified: ts,
+                    inode: 78,
+                    inode_hi: 0,
+                    mode: 0,
+                    dev: 0,
+                    changed: Timestamp { ns: 0 },
+                    nlink: 0,
+                };
+                assert!(rt::sys::stdin_stat() == Some(want));
+                assert_eq!(rt::sys::stdin_size(), 0);
+            }
+        }
+        {
+            let _layer_6 = rt::StdinDir::provide();
+
+            {
+                let _layer_5 = rt::StdinStubFs::provide();
+
+                let want: Stat = Stat {
+                    kind: FileKind::Dir,
+                    len: 128,
+                    modified: ts,
+                    inode: 79,
+                    inode_hi: 0,
+                    mode: 0,
+                    dev: 0,
+                    changed: Timestamp { ns: 0 },
+                    nlink: 0,
+                };
+                assert!(rt::sys::stdin_stat() == Some(want));
+                assert_eq!(rt::sys::stdin_size(), 0);
+            }
+        }
+        {
+            let _layer_8 = rt::StdinMissing::provide();
+
+            {
+                let _layer_7 = rt::StdinStubFs::provide();
+
+                assert!(matches!(rt::sys::stdin_stat(), None));
+                assert_eq!(rt::sys::stdin_size(), 0);
+            }
+        }
+        {
+            let _layer_9 = rt::sys::fs::Empty::provide();
+
+            assert!(matches!(rt::sys::stdin_stat(), None));
+            assert_eq!(rt::sys::stdin_size(), 0);
+        }
+        {
+            let _layer_10 = rt::sys::SystemFs::provide();
+
+            let first: Option<Stat> = rt::sys::stdin_stat();
+            let second: Option<Stat> = rt::sys::stdin_stat();
+            assert!(first == second);
+            let want: u64 = if let Some(st) = first
+                && matches!(st.kind, FileKind::File)
+            {
+                st.len
+            } else {
+                0
+            };
+            assert_eq!(rt::sys::stdin_size(), want);
             Ok(())
         }
     });
@@ -1083,7 +1236,7 @@ fn tty_prompt_no_echo_drains_overflow_before_restore_grows_with_zeroize_and_hand
 
             rt::sys::stdio::Capture::feed(b"\xC3\xA9\x80\x7f\n");
             let got_e: Bytes = rt::sys::tty::prompt_no_echo("PW: ", 64)?;
-            assert!(&got_e == b"\xC3\xA9");
+            assert!(rt::bytes::eq(&got_e, b"\xC3\xA9"));
             assert_eq!(rt::mock_tty_control::snapshot().restore_calls, 1);
         }
         {
@@ -1092,7 +1245,7 @@ fn tty_prompt_no_echo_drains_overflow_before_restore_grows_with_zeroize_and_hand
 
             rt::sys::stdio::Capture::feed(b"a\xC0\x80\x7f\n");
             let got_ov: Bytes = rt::sys::tty::prompt_no_echo("PW: ", 64)?;
-            assert!(&got_ov == b"a\xC0");
+            assert!(rt::bytes::eq(&got_ov, b"a\xC0"));
             assert_eq!(rt::mock_tty_control::snapshot().restore_calls, 1);
         }
         {
@@ -1101,7 +1254,7 @@ fn tty_prompt_no_echo_drains_overflow_before_restore_grows_with_zeroize_and_hand
 
             rt::sys::stdio::Capture::feed(b"\xED\xA0\x80\x7f\n");
             let got_sur: Bytes = rt::sys::tty::prompt_no_echo("PW: ", 64)?;
-            assert!(&got_sur == b"\xED\xA0");
+            assert!(rt::bytes::eq(&got_sur, b"\xED\xA0"));
             assert_eq!(rt::mock_tty_control::snapshot().restore_calls, 1);
         }
         // Overflow drains byte-by-byte until terminator before restore runs, and ignores backspaces while over.
@@ -1256,6 +1409,169 @@ fn tty_prompt_no_echo_drains_overflow_before_restore_grows_with_zeroize_and_hand
 // std/sys_host_tests.blood
 #[test]
 #[cfg(test)]
+fn tty_raw_mode_bitmask_helpers_match_linux_cfmakeraw_and_win32_console_masks() {
+    rt::testing::check(|| {
+        let mut ff: SockValue = SockValue { bytes: [0xFF; 128] };
+        rt::linux_termios_make_raw(&mut ff);
+        assert_eq!(!rt::SockValue::load_u32_le(ff, 0), 0x05EB);
+        assert_eq!(!rt::SockValue::load_u32_le(ff, 4), 0x0001);
+        assert_eq!(!rt::SockValue::load_u32_le(ff, 8), 0x0100);
+        assert_eq!(!rt::SockValue::load_u32_le(ff, 12), 0x804B);
+        assert_eq!(ff.bytes[16], 0xFF);
+        assert_eq!(ff.bytes[17 + 6], 1);
+        assert_eq!(ff.bytes[17 + 5], 0);
+        let mut zz: SockValue = SockValue { bytes: [0u8; 128] };
+        rt::linux_termios_make_raw(&mut zz);
+        assert_eq!(rt::SockValue::load_u32_le(zz, 8), 0x0030);
+        assert_eq!(zz.bytes[17 + 6], 1);
+        assert_eq!(zz.bytes[17 + 5], 0);
+        let packed: TtyMode = rt::sock_value_to_tty_mode(ff);
+        let unpacked: SockValue = rt::tty_mode_to_sock_value(packed);
+        assert!(rt::bytes::eq(&ff.bytes[..72], &unpacked.bytes[..72]));
+        let win_cooked: u32 = rt::sys::WIN_ENABLE_PROCESSED_INPUT
+            | rt::sys::WIN_ENABLE_LINE_INPUT
+            | rt::sys::WIN_ENABLE_ECHO_INPUT
+            | rt::sys::WIN_ENABLE_WINDOW_INPUT
+            | rt::sys::WIN_ENABLE_EXTENDED_FLAGS;
+        let win_raw = rt::sys::win_tty_raw_input_mode(win_cooked);
+        let clear_bits = rt::sys::WIN_ENABLE_PROCESSED_INPUT
+            | rt::sys::WIN_ENABLE_LINE_INPUT
+            | rt::sys::WIN_ENABLE_ECHO_INPUT;
+        let vt = rt::sys::WIN_ENABLE_VIRTUAL_TERMINAL_INPUT;
+        assert_eq!((win_raw & clear_bits), 0);
+        assert_eq!((win_raw & vt), vt);
+        assert_eq!(
+            win_raw,
+            (rt::sys::WIN_ENABLE_WINDOW_INPUT | rt::sys::WIN_ENABLE_EXTENDED_FLAGS | vt)
+        );
+        assert_eq!(rt::sys::win_tty_raw_input_mode(0x01F7), 0x03F0);
+        assert_eq!(rt::sys::win_tty_raw_input_mode(0), vt);
+        assert_eq!(rt::sys::win_tty_raw_input_mode(0x03F0), 0x03F0);
+        // Legacy console fallback clears only a newly added VT bit on ERROR_INVALID_PARAMETER.
+        // Legacy console fallback clears only a newly added VT bit on ERROR_INVALID_PARAMETER.
+        let fb = rt::win_tty_raw_fallback_mode(0x01F7, 0x03F0, rt::WIN_ERR_INVALID_PARAMETER);
+        assert!(matches!(fb, Some(v) if v == 0x01F0));
+        assert!(matches!(
+            rt::win_tty_raw_fallback_mode(0x03F7, 0x03F0, rt::WIN_ERR_INVALID_PARAMETER),
+            None
+        ));
+        assert!(matches!(
+            rt::win_tty_raw_fallback_mode(0x01F7, 0x03F0, rt::WIN_ERR_INVALID_HANDLE),
+            None
+        ));
+        assert!(matches!(
+            rt::win_tty_raw_fallback_mode(0x01F7, 0x03F0, rt::WIN_ERR_ACCESS_DENIED),
+            None
+        ));
+        assert!(matches!(
+            rt::win_tty_raw_fallback_mode(0x01F7, 0x03F0, 0),
+            None
+        ));
+        Ok(())
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn win_tty_winsize_from_info_decodes_srwindow_and_rejects_negative_or_inverted_rects() {
+    rt::testing::check(|| {
+        let basic = WinConsoleScreenBufferInfo {
+            size_x: 120,
+            size_y: 9001,
+            cur_x: 0,
+            cur_y: 0,
+            attrs: 7,
+            win_left: 0,
+            win_top: 0,
+            win_right: 119,
+            win_bottom: 29,
+            max_x: 120,
+            max_y: 30,
+        };
+        let got_basic = rt::win_tty_winsize_from_info(basic);
+        assert!(matches!(got_basic, Some(ws) if ws.rows == 30));
+        assert!(matches!(got_basic, Some(ws) if ws.cols == 120));
+        assert!(matches!(got_basic, Some(ws) if ws.x_pixels == 0));
+        assert!(matches!(got_basic, Some(ws) if ws.y_pixels == 0));
+        let mut scrolled = rt::win_tty_screen_buffer_info_zero();
+        scrolled.win_left = 10;
+        scrolled.win_top = 50;
+        scrolled.win_right = 89;
+        scrolled.win_bottom = 73;
+        let got_scrolled = rt::win_tty_winsize_from_info(scrolled);
+        assert!(matches!(got_scrolled, Some(ws) if ws.rows == 24));
+        assert!(matches!(got_scrolled, Some(ws) if ws.cols == 80));
+        let mut one = rt::win_tty_screen_buffer_info_zero();
+        one.win_left = 5;
+        one.win_top = 5;
+        one.win_right = 5;
+        one.win_bottom = 5;
+        let got_one = rt::win_tty_winsize_from_info(one);
+        assert!(matches!(got_one, Some(ws) if ws.rows == 1));
+        assert!(matches!(got_one, Some(ws) if ws.cols == 1));
+        let mut max_span = rt::win_tty_screen_buffer_info_zero();
+        max_span.win_right = 32767;
+        max_span.win_bottom = 32767;
+        let got_max = rt::win_tty_winsize_from_info(max_span);
+        assert!(matches!(got_max, Some(ws) if ws.rows == 32768));
+        assert!(matches!(got_max, Some(ws) if ws.cols == 32768));
+        let mut inv_x = rt::win_tty_screen_buffer_info_zero();
+        inv_x.win_left = 10;
+        inv_x.win_right = 9;
+        assert!(matches!(rt::win_tty_winsize_from_info(inv_x), None));
+        let mut inv_y = rt::win_tty_screen_buffer_info_zero();
+        inv_y.win_top = 10;
+        inv_y.win_bottom = 9;
+        assert!(matches!(rt::win_tty_winsize_from_info(inv_y), None));
+        let mut neg_x = rt::win_tty_screen_buffer_info_zero();
+        neg_x.win_left = -1;
+        neg_x.win_right = 79;
+        assert!(matches!(rt::win_tty_winsize_from_info(neg_x), None));
+        let mut neg_y = rt::win_tty_screen_buffer_info_zero();
+        neg_y.win_top = -1;
+        neg_y.win_bottom = 23;
+        assert!(matches!(rt::win_tty_winsize_from_info(neg_y), None));
+        let mut wide_neg = rt::win_tty_screen_buffer_info_zero();
+        wide_neg.win_left = -32768;
+        wide_neg.win_right = 32767;
+        assert!(matches!(rt::win_tty_winsize_from_info(wide_neg), None));
+        assert_eq!(
+            rt::win_tty_winsize_errno(rt::WIN_ERR_INVALID_HANDLE),
+            libc::ENOTTY
+        );
+        assert_eq!(
+            rt::win_tty_winsize_errno(rt::WIN_ERR_INVALID_FUNCTION),
+            libc::ENOTTY
+        );
+        assert_eq!(
+            rt::win_tty_winsize_errno(rt::WIN_ERR_FILE_NOT_FOUND),
+            libc::ENOTTY
+        );
+        assert_eq!(
+            rt::win_tty_winsize_errno(rt::WIN_ERR_ACCESS_DENIED),
+            libc::EACCES
+        );
+        Ok(())
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn win_tty_winsize_returns_enosys_off_windows_and_ebadf_enotty_for_non_consoles_on_windows() {
+    rt::testing::check(|| {
+        let err_neg = rt::win_tty_test_winsize_errno(-1);
+        {
+            assert!(err_neg == Some(libc::ENOSYS));
+            Ok(())
+        }
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
 fn std_sys_tty_live_raw_mode_and_restore_round_trip_on_a_linux_pty() {
     rt::testing::check(|| {
         if !cfg!(target_os = "linux") {
@@ -1313,7 +1629,7 @@ fn std_sys_tty_live_raw_mode_and_restore_round_trip_on_a_linux_pty() {
                     assert_eq!((rt::SockValue::load_u32_le(during, 4) & 0x0001), 0); // OPOST cleared
                     assert_eq!((rt::SockValue::load_u32_le(during, 8) & 0x0130), 0x0030); // CS8 set, PARENB cleared
                     assert!(during.bytes[17 + 6] == 1 && during.bytes[17 + 5] == 0); // VMIN=1, VTIME=0
-                    assert!(&before.bytes[..72] == &after.bytes[..72]);
+                    assert!(rt::bytes::eq(&before.bytes[..72], &after.bytes[..72]));
                     Ok(())
                 };
                 let _ = rt::os::close(slave);
@@ -1401,7 +1717,7 @@ fn prompt_no_echo_on_reads_without_echo_on_a_live_linux_pty_and_restores_termios
                         Ok(v) => v,
                         Err(e) => break 'defer_2 Err(e.into()),
                     };
-                    assert!(&before.bytes[..72] == &after.bytes[..72]);
+                    assert!(rt::bytes::eq(&before.bytes[..72], &after.bytes[..72]));
                     Ok(())
                 };
                 let _ = rt::os::close(slave);
@@ -1490,6 +1806,126 @@ fn win_volatile_zero_u16_vec_wipes_u16_buffer_and_tty_write_err_no_sigpipe_survi
             let _ = rt::raw::sys::proc_sys::signal(rt::sys::SIGPIPE, prev_handler);
             end_1__
         }
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn stdio_nosigpipe_refcount_transitions_serialize_ownership_and_overflow() {
+    rt::testing::check(|| {
+        // Unowned initial state -> failed enter leaves depth at 0.
+        // Unowned initial state -> failed enter leaves depth at 0.
+        let mut st = StdioNosigpipeState {
+            depth: 0,
+            owned: false,
+        };
+        assert!(!rt::stdio_nosigpipe_try_fast_enter(&mut st)?);
+        assert!(st.depth == 0 && !st.owned);
+        // Thread A acquires (0 -> 1, prev == 0 -> owned), Thread B enters (1 -> 2),
+        // Thread A exits first (2 -> 1, must NOT restore), Thread B exits last (1 -> 0, restores).
+        // Thread A acquires (0 -> 1, prev == 0 -> owned), Thread B enters (1 -> 2),
+        // Thread A exits first (2 -> 1, must NOT restore), Thread B exits last (1 -> 0, restores).
+        rt::stdio_nosigpipe_commit_enter(&mut st, true);
+        assert!(st.depth == 1 && st.owned);
+        assert!(rt::stdio_nosigpipe_try_fast_enter(&mut st)?);
+        assert!(st.depth == 2 && st.owned);
+        assert!(!rt::stdio_nosigpipe_step_exit(&mut st));
+        assert!(st.depth == 1 && st.owned);
+        assert!(rt::stdio_nosigpipe_step_exit(&mut st));
+        assert!(st.depth == 0 && !st.owned);
+        // Unmatched exit at depth 0 is a no-op without underflow.
+        // Unmatched exit at depth 0 is a no-op without underflow.
+        assert!(!rt::stdio_nosigpipe_step_exit(&mut st));
+        assert!(st.depth == 0 && !st.owned);
+        // When F_GETNOSIGPIPE was already set (owned == false), neither exit clears it.
+        // When F_GETNOSIGPIPE was already set (owned == false), neither exit clears it.
+        assert!(!rt::stdio_nosigpipe_try_fast_enter(&mut st)?);
+        rt::stdio_nosigpipe_commit_enter(&mut st, false);
+        assert!(rt::stdio_nosigpipe_try_fast_enter(&mut st)?);
+        assert!(!rt::stdio_nosigpipe_step_exit(&mut st));
+        assert!(!rt::stdio_nosigpipe_step_exit(&mut st));
+        assert!(st.depth == 0 && !st.owned);
+        // Depth overflow at std.u32.MAX fails with ERANGE without wrapping.
+        // Depth overflow at std.u32.MAX fails with ERANGE without wrapping.
+        let mut full = StdioNosigpipeState {
+            depth: u32::MAX,
+            owned: true,
+        };
+        let ov_code: Option<i32> = match 'try_1: {
+            let _ = match rt::stdio_nosigpipe_try_fast_enter(&mut full) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(None)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => Some(code),
+        };
+        assert!(ov_code == Some(libc::ERANGE));
+        assert_eq!(full.depth, u32::MAX);
+        assert!(full.owned);
+        Ok(())
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn stdio_nosigpipe_keeps_stdout_and_stderr_signal_table_slots_independent() {
+    rt::testing::check(|| {
+        assert_eq!(rt::stdio_output_fd(StdioOutput::Stdout), 1);
+        assert_eq!(rt::stdio_output_fd(StdioOutput::Stderr), 2);
+        assert_eq!(&*rt::stdio_output_label(StdioOutput::Stdout), "<stdout>");
+        assert_eq!(&*rt::stdio_output_label(StdioOutput::Stderr), "<stderr>");
+        rt::with_nosigpipe_test_table(|tbl| -> Result<_, Errno> {
+            let spill = WinConsoleSpill {
+                packed: 0x0041_4202,
+                handle: 0x1234_5678,
+            };
+            rt::win_console_spill_store(tbl, spill);
+            let zero = StdioNosigpipeState {
+                depth: 0,
+                owned: false,
+            };
+            let out_two = StdioNosigpipeState {
+                depth: 2,
+                owned: true,
+            };
+            let err_one = StdioNosigpipeState {
+                depth: 1,
+                owned: false,
+            };
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stdout) == zero);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stderr) == zero);
+            let mut out_st = rt::stdio_nosigpipe_load(tbl, StdioOutput::Stdout);
+            assert!(!rt::stdio_nosigpipe_try_fast_enter(&mut out_st)?);
+            rt::stdio_nosigpipe_commit_enter(&mut out_st, true);
+            assert!(rt::stdio_nosigpipe_try_fast_enter(&mut out_st)?);
+            rt::stdio_nosigpipe_store(tbl, StdioOutput::Stdout, out_st);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stdout) == out_two);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stderr) == zero);
+            let mut err_st = rt::stdio_nosigpipe_load(tbl, StdioOutput::Stderr);
+            assert!(!rt::stdio_nosigpipe_try_fast_enter(&mut err_st)?);
+            rt::stdio_nosigpipe_commit_enter(&mut err_st, false);
+            rt::stdio_nosigpipe_store(tbl, StdioOutput::Stderr, err_st);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stdout) == out_two);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stderr) == err_one);
+            let mut out_exit = rt::stdio_nosigpipe_load(tbl, StdioOutput::Stdout);
+            assert!(!rt::stdio_nosigpipe_step_exit(&mut out_exit));
+            rt::stdio_nosigpipe_store(tbl, StdioOutput::Stdout, out_exit);
+            assert!(rt::stdio_nosigpipe_step_exit(&mut out_exit));
+            rt::stdio_nosigpipe_store(tbl, StdioOutput::Stdout, out_exit);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stdout) == zero);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stderr) == err_one);
+            let mut err_exit = rt::stdio_nosigpipe_load(tbl, StdioOutput::Stderr);
+            assert!(!rt::stdio_nosigpipe_step_exit(&mut err_exit));
+            rt::stdio_nosigpipe_store(tbl, StdioOutput::Stderr, err_exit);
+            assert!(rt::stdio_nosigpipe_load(tbl, StdioOutput::Stderr) == zero);
+            assert!(rt::win_console_spill_load(tbl) == spill);
+            Ok(())
+        })?;
+        Ok(())
     });
 }
 
@@ -1732,119 +2168,232 @@ fn stdio_read_in_max_and_read_all_bytes_cap_reads_on_a_posix_pipe_without_overre
             };
             let _ = rt::raw::sys::tty_test_pipe_sys::pipe(&mut fds)?;
             let rfd: Fd = rt::os::from_raw(fds.read);
-            let _rfd_guard = Scoped::new(rfd, rt::os::close_quiet);
-            let r_raw: i32 = rfd.raw;
-            let mut buf: Bytes = Bytes::new();
-            {
-                let wfd: Fd = rt::os::from_raw(fds.write);
-                let _wfd_guard = Scoped::new(wfd, rt::os::close_quiet);
-                assert!(rt::sys_read_stdin_fd_max(r_raw, &mut buf, 0)? == 0 && buf.capacity() == 0);
-                rt::os::write_all(wfd, b"abcdefghij")?;
-                assert!(rt::sys_read_stdin_fd_max(r_raw, &mut buf, 0)? == 0 && buf.capacity() == 0);
-                assert_eq!(rt::sys_read_stdin_fd_max(r_raw, &mut buf, 4)?, 4);
-                assert!(&buf == b"abcd" && (buf.capacity() as u64) < rt::sys::READ_SPARE);
-                assert!(rt::sys_read_stdin_fd_max(r_raw, &mut buf, 3)? == 3 && &buf == b"abcdefg");
-                assert!(
-                    rt::sys_read_stdin_fd_max(r_raw, &mut buf, 100)? == 3 && &buf == b"abcdefghij"
+            let end_1__ = 'defer_1: {
+                let r_raw: i32 = rfd.raw;
+                let mut buf: Bytes = Bytes::new();
+                {
+                    let wfd: Fd = rt::os::from_raw(fds.write);
+                    let _wfd_guard = Scoped::new(wfd, rt::os::close_quiet);
+                    assert!(
+                        (match rt::sys_read_stdin_fd_max(r_raw, &mut buf, 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        }) == 0
+                            && buf.capacity() == 0
+                    );
+                    match rt::os::write_all(wfd, b"abcdefghij") {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    };
+                    assert!(
+                        (match rt::sys_read_stdin_fd_max(r_raw, &mut buf, 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        }) == 0
+                            && buf.capacity() == 0
+                    );
+                    assert_eq!(
+                        match rt::sys_read_stdin_fd_max(r_raw, &mut buf, 4) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        },
+                        4
+                    );
+                    assert!(&buf == b"abcd" && (buf.capacity() as u64) < rt::sys::READ_SPARE);
+                    assert!(
+                        (match rt::sys_read_stdin_fd_max(r_raw, &mut buf, 3) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        }) == 3
+                            && &buf == b"abcdefg"
+                    );
+                    assert!(
+                        (match rt::sys_read_stdin_fd_max(r_raw, &mut buf, 100) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        }) == 3
+                            && &buf == b"abcdefghij"
+                    );
+                }
+                assert_eq!(
+                    match rt::sys_read_stdin_fd_max(r_raw, &mut buf, 16) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    },
+                    0
                 );
-            }
-            assert_eq!(rt::sys_read_stdin_fd_max(r_raw, &mut buf, 16)?, 0);
-            // u64.MAX caps reservation to READ_SPARE on an empty buffer.
-            // u64.MAX caps reservation to READ_SPARE on an empty buffer.
-            let mut hfds: PipePair = PipePair {
-                read: -1,
-                write: -1,
-            };
-            let _ = rt::raw::sys::tty_test_pipe_sys::pipe(&mut hfds)?;
-            let hrfd: Fd = rt::os::from_raw(hfds.read);
-            let _hrfd_guard = Scoped::new(hrfd, rt::os::close_quiet);
-            {
-                let hwfd: Fd = rt::os::from_raw(hfds.write);
-                let _hwfd_guard = Scoped::new(hwfd, rt::os::close_quiet);
-                rt::os::write_all(hwfd, b"xyz")?;
-            }
-            let mut hbuf: Bytes = Bytes::new();
-            assert_eq!(rt::sys_read_stdin_fd_max(hrfd.raw, &mut hbuf, u64::MAX)?, 3);
-            assert!(hbuf.capacity() as u64 == rt::sys::READ_SPARE && &hbuf == b"xyz");
-            // Pre-allocated spare reuse (both < READ_SPARE and > READ_SPARE asks) does 0 heap allocs;
-            // keep the synchronous pipe write <= 2048 bytes so it never deadlocks on a 4 KiB pipe.
-            // Pre-allocated spare reuse (both < READ_SPARE and > READ_SPARE asks) does 0 heap allocs;
-            // keep the synchronous pipe write <= 2048 bytes so it never deadlocks on a 4 KiB pipe.
-            let mut pfds: PipePair = PipePair {
-                read: -1,
-                write: -1,
-            };
-            let _ = rt::raw::sys::tty_test_pipe_sys::pipe(&mut pfds)?;
-            let prfd: Fd = rt::os::from_raw(pfds.read);
-            let _prfd_guard = Scoped::new(prfd, rt::os::close_quiet);
-            {
-                let pwfd: Fd = rt::os::from_raw(pfds.write);
-                let _pwfd_guard = Scoped::new(pwfd, rt::os::close_quiet);
-                let bulk: Vec<u8> = vec![b'A'; 1024];
-                rt::os::write_all(pwfd, &bulk)?;
-            }
-            let mut pbuf: Bytes = Bytes::with_capacity(8192);
-            rt::push_bytes(&mut pbuf, "pre:".as_bytes());
-            let a0: u64 = heap_allocs();
-            assert_eq!(rt::sys_read_stdin_fd_max(prfd.raw, &mut pbuf, 4)?, 4);
-            assert!(heap_allocs() == a0 && pbuf.capacity() == 8192 && &pbuf == b"pre:AAAA");
-            let a1: u64 = heap_allocs();
-            assert_eq!(rt::sys_read_stdin_fd_max(prfd.raw, &mut pbuf, 6000)?, 1020);
-            assert!(heap_allocs() == a1 && pbuf.capacity() == 8192 && pbuf.len() == 1028);
-            // EBADF names "<stdin>" and leaves `into` untouched; max_bytes == 0 short-circuits.
-            // EBADF names "<stdin>" and leaves `into` untouched; max_bytes == 0 short-circuits.
-            let mut keep: Bytes = Bytes::new();
-            rt::push_bytes(&mut keep, "keep".as_bytes());
-            assert!(rt::sys_read_stdin_fd_max(-1, &mut keep, 0)? == 0 && &keep == b"keep");
-            rt::assert_stdin_errno(
-                &rt::stdio_err_pair(&rt::sys_read_stdin_fd_max(-1, &mut keep, 8)),
-                libc::EBADF,
-            );
-            assert!(&keep == b"keep");
-            // End-to-end read_all_bytes(5) on a 20-byte pipe leaves bytes 6..20 strictly unread.
-            // End-to-end read_all_bytes(5) on a 20-byte pipe leaves bytes 6..20 strictly unread.
-            let mut cfds: PipePair = PipePair {
-                read: -1,
-                write: -1,
-            };
-            let _ = rt::raw::sys::tty_test_pipe_sys::pipe(&mut cfds)?;
-            let crfd: Fd = rt::os::from_raw(cfds.read);
-            let _crfd_guard = Scoped::new(crfd, rt::os::close_quiet);
-            {
-                let cwfd: Fd = rt::os::from_raw(cfds.write);
-                let _cwfd_guard = Scoped::new(cwfd, rt::os::close_quiet);
-                rt::os::write_all(cwfd, b"0123456789abcdefghij")?;
-            }
-            let c_raw: i32 = crfd.raw;
-            {
-                let _layer_1 = rt::PipeFdStdio::provide(c_raw);
+                // u64.MAX caps reservation to READ_SPARE on an empty buffer.
+                // u64.MAX caps reservation to READ_SPARE on an empty buffer.
+                let mut hfds: PipePair = PipePair {
+                    read: -1,
+                    write: -1,
+                };
+                let _ = match rt::raw::sys::tty_test_pipe_sys::pipe(&mut hfds) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                let hrfd: Fd = rt::os::from_raw(hfds.read);
+                let end_2__ = 'defer_2: {
+                    {
+                        let hwfd: Fd = rt::os::from_raw(hfds.write);
+                        let _hwfd_guard = Scoped::new(hwfd, rt::os::close_quiet);
+                        match rt::os::write_all(hwfd, b"xyz") {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        };
+                    }
+                    let mut hbuf: Bytes = Bytes::new();
+                    assert_eq!(
+                        match rt::sys_read_stdin_fd_max(hrfd.raw, &mut hbuf, u64::MAX) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        3
+                    );
+                    assert!(hbuf.capacity() as u64 == rt::sys::READ_SPARE && &hbuf == b"xyz");
+                    // Pre-allocated spare reuse (both < READ_SPARE and > READ_SPARE asks) does 0 heap allocs;
+                    // keep the synchronous pipe write <= 2048 bytes so it never deadlocks on a 4 KiB pipe.
+                    // Pre-allocated spare reuse (both < READ_SPARE and > READ_SPARE asks) does 0 heap allocs;
+                    // keep the synchronous pipe write <= 2048 bytes so it never deadlocks on a 4 KiB pipe.
+                    let mut pfds: PipePair = PipePair {
+                        read: -1,
+                        write: -1,
+                    };
+                    let _ = match rt::raw::sys::tty_test_pipe_sys::pipe(&mut pfds) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    };
+                    let prfd: Fd = rt::os::from_raw(pfds.read);
+                    let end_3__ = 'defer_3: {
+                        {
+                            let pwfd: Fd = rt::os::from_raw(pfds.write);
+                            let _pwfd_guard = Scoped::new(pwfd, rt::os::close_quiet);
+                            let bulk: Vec<u8> = vec![b'A'; 1024];
+                            match rt::os::write_all(pwfd, &bulk) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_3 Err(e.into()),
+                            };
+                        }
+                        let mut pbuf: Bytes = Bytes::with_capacity(8192);
+                        rt::push_bytes(&mut pbuf, "pre:".as_bytes());
+                        let a0: u64 = heap_allocs();
+                        assert_eq!(
+                            match rt::sys_read_stdin_fd_max(prfd.raw, &mut pbuf, 4) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_3 Err(e.into()),
+                            },
+                            4
+                        );
+                        assert!(
+                            heap_allocs() == a0 && pbuf.capacity() == 8192 && &pbuf == b"pre:AAAA"
+                        );
+                        let a1: u64 = heap_allocs();
+                        assert_eq!(
+                            match rt::sys_read_stdin_fd_max(prfd.raw, &mut pbuf, 6000) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_3 Err(e.into()),
+                            },
+                            1020
+                        );
+                        assert!(
+                            heap_allocs() == a1 && pbuf.capacity() == 8192 && pbuf.len() == 1028
+                        );
+                        // EBADF names "<stdin>" and leaves `into` untouched; max_bytes == 0 short-circuits.
+                        // EBADF names "<stdin>" and leaves `into` untouched; max_bytes == 0 short-circuits.
+                        let mut keep: Bytes = Bytes::new();
+                        rt::push_bytes(&mut keep, "keep".as_bytes());
+                        assert!(
+                            (match rt::sys_read_stdin_fd_max(-1, &mut keep, 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_3 Err(e.into()),
+                            }) == 0
+                                && &keep == b"keep"
+                        );
+                        rt::assert_stdin_errno(
+                            &rt::stdio_err_pair(&rt::sys_read_stdin_fd_max(-1, &mut keep, 8)),
+                            libc::EBADF,
+                        );
+                        assert!(&keep == b"keep");
+                        // End-to-end read_all_bytes(5) on a 20-byte pipe leaves bytes 6..20 strictly unread.
+                        // End-to-end read_all_bytes(5) on a 20-byte pipe leaves bytes 6..20 strictly unread.
+                        let mut cfds: PipePair = PipePair {
+                            read: -1,
+                            write: -1,
+                        };
+                        let _ = match rt::raw::sys::tty_test_pipe_sys::pipe(&mut cfds) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_3 Err(e.into()),
+                        };
+                        let crfd: Fd = rt::os::from_raw(cfds.read);
+                        let end_4__ = 'defer_4: {
+                            {
+                                let cwfd: Fd = rt::os::from_raw(cfds.write);
+                                let _cwfd_guard = Scoped::new(cwfd, rt::os::close_quiet);
+                                match rt::os::write_all(cwfd, b"0123456789abcdefghij") {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                };
+                            }
+                            let c_raw: i32 = crfd.raw;
+                            {
+                                let _layer_5 = rt::PipeFdStdio::provide(c_raw);
 
-                rt::assert_stdin_invalid(&rt::read_all_err_pair(5));
-            }
-            let mut rest: Bytes = Bytes::new();
-            assert_eq!(rt::sys_read_stdin_fd_max(c_raw, &mut rest, 64)?, 14);
-            assert!(&rest == b"6789abcdefghij");
-            // Exact-cap 5-byte pipe succeeds with cap == 5.
-            // Exact-cap 5-byte pipe succeeds with cap == 5.
-            let mut efds: PipePair = PipePair {
-                read: -1,
-                write: -1,
-            };
-            let _ = rt::raw::sys::tty_test_pipe_sys::pipe(&mut efds)?;
-            let erfd: Fd = rt::os::from_raw(efds.read);
-            let _erfd_guard = Scoped::new(erfd, rt::os::close_quiet);
-            {
-                let ewfd: Fd = rt::os::from_raw(efds.write);
-                let _ewfd_guard = Scoped::new(ewfd, rt::os::close_quiet);
-                rt::os::write_all(ewfd, b"hello")?;
-            }
-            {
-                let _layer_2 = rt::PipeFdStdio::provide(erfd.raw);
+                                rt::assert_stdin_invalid(&rt::read_all_err_pair(5));
+                            }
+                            let mut rest: Bytes = Bytes::new();
+                            assert_eq!(
+                                match rt::sys_read_stdin_fd_max(c_raw, &mut rest, 64) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                },
+                                14
+                            );
+                            assert!(&rest == b"6789abcdefghij");
+                            // Exact-cap 5-byte pipe succeeds with cap == 5.
+                            // Exact-cap 5-byte pipe succeeds with cap == 5.
+                            let mut efds: PipePair = PipePair {
+                                read: -1,
+                                write: -1,
+                            };
+                            let _ = match rt::raw::sys::tty_test_pipe_sys::pipe(&mut efds) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let erfd: Fd = rt::os::from_raw(efds.read);
+                            let end_6__ = 'defer_6: {
+                                {
+                                    let ewfd: Fd = rt::os::from_raw(efds.write);
+                                    let _ewfd_guard = Scoped::new(ewfd, rt::os::close_quiet);
+                                    match rt::os::write_all(ewfd, b"hello") {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_6 Err(e.into()),
+                                    };
+                                }
+                                {
+                                    let _layer_7 = rt::PipeFdStdio::provide(erfd.raw);
 
-                let exact: Bytes = rt::sys::stdio::read_all_bytes(5)?;
-                assert!(&exact == b"hello" && exact.capacity() == 5);
-                Ok(())
-            }
+                                    let exact: Bytes = match rt::sys::stdio::read_all_bytes(5) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_6 Err(e.into()),
+                                    };
+                                    assert!(&exact == b"hello" && exact.capacity() == 5);
+                                    Ok(())
+                                }
+                            };
+                            rt::os::close_quiet(erfd);
+                            end_6__
+                        };
+                        rt::os::close_quiet(crfd);
+                        end_4__
+                    };
+                    rt::os::close_quiet(prfd);
+                    end_3__
+                };
+                rt::os::close_quiet(hrfd);
+                end_2__
+            };
+            rt::os::close_quiet(rfd);
+            end_1__
         }
     });
 }
@@ -2161,5 +2710,45 @@ fn win_console_spill_and_read_all_bytes_handle_1_3_byte_caps_and_4093_4100_bound
             }
             Ok(())
         }
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn signal_table_keeps_stdout_and_stderr_nosigpipe_slots_8_aligned_and_disjoint() {
+    rt::testing::check(|| {
+        assert_eq!(rt::sys::SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES, 8);
+        assert_eq!(
+            rt::sys::SIG_TBL_STDOUT_NOSIGPIPE,
+            rt::sys::SIG_TBL_SIGPIPE + rt::sys::SIG_TBL_SIGPIPE_BYTES
+        );
+        assert_eq!(rt::sys::SIG_TBL_STDOUT_NOSIGPIPE, 3488);
+        assert_eq!(rt::sys::SIG_TBL_STDOUT_NOSIGPIPE % 8, 0);
+        assert_eq!(
+            rt::sys::SIG_TBL_STDERR_NOSIGPIPE,
+            rt::sys::SIG_TBL_STDOUT_NOSIGPIPE + rt::sys::SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES
+        );
+        assert_eq!(rt::sys::SIG_TBL_STDERR_NOSIGPIPE, 3496);
+        assert_eq!(rt::sys::SIG_TBL_STDERR_NOSIGPIPE % 8, 0);
+        assert_eq!(
+            rt::sys::SIG_TBL_WIN_CONSOLE,
+            rt::sys::SIG_TBL_STDERR_NOSIGPIPE + rt::sys::SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES
+        );
+        assert_eq!(rt::sys::SIG_TBL_WIN_CONSOLE, 3504);
+        assert_eq!(rt::sys::SIG_TBL_WIN_CONSOLE % 8, 0);
+        assert_eq!(
+            rt::sys::SIG_TBL_WIN_CONSOLE_OUT,
+            rt::sys::SIG_TBL_WIN_CONSOLE + rt::sys::SIG_TBL_WIN_CONSOLE_BYTES
+        );
+        assert_eq!(rt::sys::SIG_TBL_WIN_CONSOLE_OUT, 3520);
+        assert_eq!(rt::sys::SIG_TBL_WIN_CONSOLE_OUT % 8, 0);
+        assert_eq!(rt::sys::SIG_TBL_WIN_CONSOLE_OUT_SLOT_BYTES, 16);
+        assert_eq!(rt::sys::SIG_TBL_WIN_CONSOLE_OUT_SLOTS, 3);
+        assert_eq!(rt::sys::SIG_TBL_WIN_CONSOLE_OUT_BYTES, 48);
+        assert_eq!(rt::sys::SIG_TBL_BYTES, 3568);
+        assert_eq!(rt::sys::SIG_TBL_BYTES % 8, 0);
+        assert_eq!(rt::sys::SIG_TBL_WORDS * 8, rt::sys::SIG_TBL_BYTES);
+        Ok(())
     });
 }

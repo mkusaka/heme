@@ -1,0 +1,54 @@
+# The sorts of heme-rt work on addresses, as those of Blood do. Miri runs every path of them; that is too slow for each push.
+name: Miri
+on:
+  schedule: [{ cron: "17 18 * * 0" }]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # The code of the sorts, what they stand on, and these tests.
+    paths:
+      - .github/workflows/miri.yml
+      - crates/heme-rt/src/arena.rs
+      - crates/heme-rt/src/intrinsics.rs
+      - crates/heme-rt/src/made/root.rs
+      - crates/heme-rt/src/made/slice.rs
+      - crates/heme-rt/src/made/sort.rs
+      - crates/heme-rt/src/made/vec_.rs
+      - crates/heme-rt/src/raw/**
+      - crates/heme-rt/src/spare.rs
+      - crates/heme-rt/src/sync.rs
+      - crates/heme-rt/src/tests/sort_paths.rs
+concurrency:
+  group: miri
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  # Pinned: a new Miri may reject what it accepted. Update it deliberately.
+  NIGHTLY: nightly-2026-12-27
+  CARGO_TERM_COLOR: always
+  MIRIFLAGS: -Zmiri-tree-borrows -Zmiri-permissive-provenance -Zmiri-disable-isolation
+jobs:
+  sorts:
+    strategy:
+      fail-fast: false
+      matrix:
+        tests:
+          - "sort_paths_tests::floats sort_paths_tests::numbers_by_radix_around_the_limits_of_small_inputs sort_paths_tests::short_floats sort_paths_tests::stable_sorts"
+          - "sort_paths_tests::a_comparison sort_paths_tests::numbers_by_radix_around_the_limit_of_the_heap sort_paths_tests::numbers_by_radix_around_the_limits_of_the_stack sort_paths_tests::sorts_by_key_of_long sort_paths_tests::unstable_sorts_of_many"
+          - "sort_paths_tests::numbers_by_the_stable sort_paths_tests::sorts_by_key_around sort_paths_tests::sorts_by_key_of_floats sort_paths_tests::sorts_by_key_of_texts sort_paths_tests::unstable_sorts_around sort_tests::sort_by_key_ sort_tests::std_sort sort_tests::vec_sort_by_key_w"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install "$NIGHTLY" --profile minimal --component miri,rust-src
+      - run: cargo +"$NIGHTLY" miri setup
+      # A filter that matches nothing must fail, so each runs alone and has to report a passed test.
+      - name: Run the tests
+        run: |
+          for filter in ${{ matrix.tests }}; do
+            cargo +"$NIGHTLY" miri test --locked -p heme-rt --lib -- "$filter" | tee out.txt
+            grep -qE 'test result: ok\. [1-9]' out.txt
+          done
+        shell: bash

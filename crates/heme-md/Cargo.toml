@@ -6,23 +6,24 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+autobins = false
 
 [lib]
-name = "heme_md"
+name = "heme_mdapp"
+path = "src/root.rs"
+doctest = false
 
 [[bin]]
 name = "hmd"
-path = "src/main.rs"
+path = "src/bin.rs"
 
 [dependencies]
-hashbrown = "0.17"
-heme-simd = { path = "../heme-simd", version = "0.1.0" }
-memchr = "2.8"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
+heme-cli = { path = "../heme-cli", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+heme_md_lib = { package = "heme-markdown", path = "../heme-markdown", version = "0.1.0" }
 
 [dev-dependencies]
+libc = "0.2"
 tempfile = "3"
 
 [lints]

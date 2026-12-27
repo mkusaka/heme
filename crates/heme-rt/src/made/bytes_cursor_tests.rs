@@ -1,6 +1,7 @@
 //! Translated from `std.bytes.cursor_tests`.
 use crate::bytes::*;
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -176,7 +177,7 @@ pub(crate) fn const_seek_resize_put() -> bool {
     w.resize(5, 0x44);
     let raw = w.into_vec();
     let mut r = rt::Reader::new(&raw);
-    let full_ok = r.view_of() == &[0x11, 0x22, 0x33, 0x44, 0x44];
+    let full_ok = rt::bytes::eq(r.view_of(), &[0x11, 0x22, 0x33, 0x44, 0x44]);
     let s1 = matches!(r.seek(2), Some(())) && r.u8() == Some(0x33);
     let s2 = matches!(r.seek(6), None) && r.pos() == 3;
     let s3 = matches!(r.seek(0), Some(())) && r.u8() == Some(0x11);
@@ -208,7 +209,7 @@ pub(crate) fn const_roundtrip() -> u64 {
     let f = r.u64_le().unwrap_or(0);
     let g = r.u64_be().unwrap_or(0);
     let tail_ok = if let Some(s) = r.take(6) {
-        s == b"ok00AB"
+        rt::bytes::eq(s, b"ok00AB")
     } else {
         false
     };

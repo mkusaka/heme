@@ -1,34 +1,8 @@
 //! Translated from `std.vec_ops_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
-
-// std/vec/ops_tests.blood
-#[cfg(test)]
-/// Whether `sort_u64` puts `v` in the comparison sort's order, keeping every item.
-#[cfg(test)]
-pub(crate) fn agrees(v: &mut Vec<u64>) -> bool {
-    let want: Vec<u64> = rt::vec_ops_tests::reference(v);
-    v.sort_unstable();
-    if v.len() != want.len() {
-        return false;
-    }
-    {
-        let mut i: u64 = 0;
-        loop {
-            if i == v.len() as u64 {
-                break true;
-            } else if v[i as usize] != want[i as usize] {
-                break false;
-            } else {
-                {
-                    i = i + 1;
-                    continue;
-                };
-            }
-        }
-    }
-}
 
 // std/vec/ops_tests.blood
 #[cfg(test)]
@@ -62,17 +36,4 @@ pub(crate) fn long_strs(tag: &str, from: u64, n: u64) -> Vec<Str> {
         ]));
     }
     out
-}
-
-// std/vec/ops_tests.blood
-#[cfg(test)]
-/// `v` copied and sorted by comparison: the order `sort_u64` must match.
-#[cfg(test)]
-pub(crate) fn reference(v: &Vec<u64>) -> Vec<u64> {
-    let mut r: Vec<u64> = Vec::new();
-    for i in 0..v.len() as u64 {
-        r.push(v[i as usize]);
-    }
-    r.sort();
-    r
 }

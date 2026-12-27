@@ -1,0 +1,122 @@
+namespace runcases
+
+/// Forms that the small tools have.
+@derive(Copy, Eq, Show)
+enum SmBad { None, Odd { n: u64 } }
+
+@overflow(wrap)
+fn sm_above(n: u64, x: u64) -> u64 { x & (~0u64 << n) }
+fn sm_make(n: u64) -> Vec<u8> fails { SmBad } {
+    if n % 2 == 1 { fail .Odd { n } }
+    let v: Vec<u8> = []
+    for i in 0..n { v.push(65 + (i % 26).to_u8()) }
+    v
+}
+fn sm_sum(b: [u8]) -> u64 { let t: u64 = 0; for x in b { t += x.to_u64() }; t }
+/// What `?` gives is lent to the call around it.
+fn sm_lent(n: u64) -> u64 fails { SmBad } { sm_sum(sm_make(n)?) }
+/// `?` on an option leaves with `None`, `?` on a call with its failure.
+fn sm_both(v: [Option<u64>], n: u64) -> Option<u64> fails { SmBad } {
+    let t: u64 = 0
+    for x in v { t += x? }
+    let m: u64 = sm_make(n)?.len()
+    .Some(t + m)
+}
+fn sm_empty(a: [u8], b: [u8]) -> bool { a.len() + b.len() == 0 }
+fn sm_more(a: [u8], b: [u8]) -> bool { a.len() + b.len() > 0 }
+const SM_MARK: str = "mark"
+fn sm_is_mark(s: str) -> bool { s == SM_MARK }
+
+/// One of several literals that is only lent afterwards, and one that is kept.
+fn sm_put(mut out: std.bytes.Bytes, prefix: str, n: u64) { out.push_str(prefix); out.push_u64(n) }
+fn sm_prefix(n: u64) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in 0..n {
+        let prefix: str = if i == 0 { "  " } else if i % 3 == 0 { if i > 5 { "! " } else { "- " } } else { "+ " }
+        sm_put(mut out, prefix, i + prefix.len())
+    }
+    out.to_str() ?? "bad"
+}
+fn sm_kept(n: u64) -> str {
+    let all: Vec<str> = []
+    for i in 0..n {
+        let name: str = if i % 2 == 0 { "even" } else { "odd" }
+        all.push(name)
+    }
+    let s = ""
+    for x in all { s.push(x); s.push(",") }
+    s
+}
+
+fn sm_bytes(n: u64, at: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push(if i == at { 1 } else { 0 }) }
+    v
+}
+/// Bit `i` for a difference at `i`; the lengths cover each block size and what is left behind it.
+fn sm_equal(n: u64) -> u64 {
+    let a: Vec<u8> = sm_bytes(n, n)
+    let t: u64 = 0
+    for at in 0..n + 1 {
+        let b: Vec<u8> = sm_bytes(n, at)
+        if a == b { t += 1000 }
+        if a.view_of() != b.view_of() { t += 1 }
+    }
+    t
+}
+fn sm_masks(b: [u8], c: u8) -> str {
+    let x: simd<u8, 16> = std.simd.u8x16.load(b, 0)
+    let y: simd<u8, 32> = std.simd.u8x32.load(b, 0)
+    let m = x == std.simd.u8x16.splat(c)
+    let k = y == std.simd.u8x32.splat(c)
+    let a = if m.bitmask() == 0 { "none " } else { "some " }
+    let d = if m.bitmask() != 0xffff { "not all " } else { "all " }
+    let e = if k.bitmask() != 0 { "some " } else { "none " }
+    let f = if k.bitmask() == 0xffff_ffff { "all" } else { "not all" }
+    "$a$d$e$f"
+}
+
+/// `from_json` of `std.Json` by the name of a type of std, with the place behind it.
+fn sm_number(s: str) -> str {
+    let at: u64 = 0
+    try {
+        let n = std.json.Number.from_json(std.bytes.of_str(s), mut at)?
+        "${n.text} $at"
+    } catch { std.json.Bad { at: bad, .. } => "bad $bad" }
+}
+fn sm_value(s: str) -> str {
+    try {
+        let v = std.json.decode<std.json.Value>(s)?
+        match v.get("a")? { std.json.Value.Number(n) => n.text, _ => "other" }
+    } catch { _ => "bad" }
+}
+fn sm_stat() -> u64 {
+    let s: std.sys.Stat = std.sys.Stat { kind: std.sys.FileKind.File, len: 7, modified: std.time.Timestamp { ns: 9 }, inode: 2 }
+    s.len + s.inode + s.dev
+}
+
+pub fn case_cov_small(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 1, 31, 32, 63] { if r.on() { r.u(sm_above(n, 0xF0F0_F0F0_F0F0_F0F0)) } }
+    for n in [0u64, 2, 3, 30] { if r.on() { r.put(try { "${sm_lent(n)?}" } catch { e => "$e" }) } }
+    for n in [2u64, 5] {
+        if r.on() { r.put(match try sm_both([.Some(1), .Some(2)], n) { .Ok(.Some(x)) => "$x", .Ok(.None) => "none", .Err(e) => "$e" }) }
+        if r.on() { r.put(match try sm_both([.Some(1), .None], n) { .Ok(.Some(x)) => "$x", .Ok(.None) => "none", .Err(e) => "$e" }) }
+    }
+    let one: Vec<u8> = [7]
+    let no: Vec<u8> = []
+    if r.on() { r.b(sm_empty(no, no)) }
+    if r.on() { r.b(sm_empty(no, one)) }
+    if r.on() { r.b(sm_more(one, no)) }
+    if r.on() { r.b(sm_more(no, no)) }
+    if r.on() { r.b(sm_is_mark("mark")) }
+    if r.on() { r.b(sm_is_mark("mark ")) }
+    for n in [0u64, 1, 9] { if r.on() { r.put(sm_prefix(n)) } }
+    if r.on() { r.put(sm_kept(3)) }
+    for n in [0u64, 1, 2, 3, 4, 7, 8, 12, 15, 16, 17, 31, 32, 33, 47, 63, 127, 128, 129, 191, 260] { if r.on() { r.u(sm_equal(n)) } }
+    for n in [0u64, 5, 15, 16, 31] { if r.on() { r.put(sm_masks(sm_bytes(32, n), 1)) } }
+    if r.on() { r.put(sm_masks(sm_bytes(32, 32), 0)) }
+    if r.on() { r.put(sm_masks(sm_bytes(32, 20), 0)) }
+    for s in ["12", "-1.5e3,", "x", "", "01"] { if r.on() { r.put(sm_number(s)) } }
+    for s in ["{\"a\":1.50}", "{\"a\":\"1\"}", "[]", "{"] { if r.on() { r.put(sm_value(s)) } }
+    if r.on() { r.u(sm_stat()) }
+}

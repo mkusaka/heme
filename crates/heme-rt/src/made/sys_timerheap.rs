@@ -7,6 +7,16 @@ use std::sync::{Arc, Mutex};
 // std/sys/timer_heap.blood
 #[cfg(test)]
 impl TimerHeap {
+    /// How many slots have a deadline.
+    #[inline]
+    pub fn len(&self) -> u64 {
+        self.heap.len() as u64
+    }
+}
+
+// std/sys/timer_heap.blood
+#[cfg(test)]
+impl TimerHeap {
     /// An empty heap. Nothing is allocated until a slot is armed.
     pub fn new() -> TimerHeap {
         TimerHeap {
@@ -75,16 +85,6 @@ impl TimerHeap {
                 rt::sys::timer_sift_down(self, idx);
             }
         }
-    }
-}
-
-// std/sys/timer_heap.blood
-#[cfg(test)]
-impl TimerHeap {
-    /// How many slots have a deadline.
-    #[inline]
-    pub fn len(&self) -> u64 {
-        self.heap.len() as u64
     }
 }
 

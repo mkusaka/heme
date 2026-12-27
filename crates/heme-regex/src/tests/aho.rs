@@ -265,7 +265,7 @@ ns.push(Str::lit("z_deep_sparse_hit_456"));
 ns.push(Str::lit("z_deep"));
 push_fillers(&mut ns, b"qz", 700, "_padxyz")?;
 let ac: AhoCorasick = match aho_build(&ns) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
@@ -402,7 +402,7 @@ let o1023: Str = rt::text::repeat("o", 1023);
 let o1024: Str = rt::text::repeat("o", 1024);
 let ns_eq: Vec<Str> = vec![a1024.clone(), e1024.clone(), t1024.clone(), o1023.clone()];
 let ac_eq: AhoCorasick = match aho_build(&ns_eq) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());

@@ -27,8 +27,17 @@ pub mod libc {
     pub fn read(fd: i32, buf: &mut [u8]) -> Got<i64> {
         super::fd_at_sys::read(fd, buf)
     }
+    pub fn write(fd: i32, buf: &[u8]) -> Got<i64> {
+        super::fd_at_sys::write(fd, buf)
+    }
+    pub fn open_cstr(path: crate::CStr, flags: i32, mode: u32) -> Got<i32> {
+        let crate::CStr::Raw(at) = path;
+        let at = std::ptr::with_exposed_provenance(at as usize);
+        // SAFETY: a `CStr` of Blood is the address of a C string that is still there.
+        done(unsafe { c::open(at, flags, mode) })
+    }
     /// Blood uses it for the size of a terminal and for `termios`, which are integers.
-    pub(crate) fn ioctl(fd: i32, request: u64, value: &mut crate::SockValue) -> Got<i32> {
+    pub fn ioctl(fd: i32, request: u64, value: &mut crate::SockValue) -> Got<i32> {
         // SAFETY: `value` is 128 writable bytes, more than any of these requests uses.
         done(unsafe { c::ioctl(fd, request as _, std::ptr::from_mut(value)) })
     }
@@ -132,6 +141,10 @@ pub mod fd_at_sys {
         // SAFETY: `RlimitBuf` is the two unsigned 64-bit words of a `struct rlimit`, and writable.
         done(unsafe { c::getrlimit(resource as _, std::ptr::from_mut(limit).cast()) })
     }
+    pub(crate) fn setrlimit(resource: i32, limit: crate::RlimitBuf) -> Got<i32> {
+        // SAFETY: as above, and only read.
+        done(unsafe { c::setrlimit(resource as _, std::ptr::from_ref(&limit).cast()) })
+    }
     #[cfg(target_os = "linux")]
     pub(crate) fn fstatfs_sys(nr: i64, fd: i64, buf: &mut crate::LinuxStatfsBuf) -> Got<i64> {
         const { assert!(size_of::<crate::LinuxStatfsBuf>() >= size_of::<c::statfs>()) };
@@ -193,7 +206,7 @@ pub mod fd_at_sys {
             stat_words(st, |at| unsafe { c::stat(p, at) })
         })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub(crate) fn fstatat(dir: i32, path: crate::CStr, st: &mut CStat, flags: i32) -> Got<i32> {
         let crate::CStr::Raw(path) = path;
         let path = std::ptr::with_exposed_provenance(path as usize);
@@ -202,7 +215,6 @@ pub mod fd_at_sys {
         stat_words(st, |at| unsafe { c::fstatat(dir, path, at, flags) })
     }
     #[cfg(target_os = "linux")]
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub(crate) fn statx_sys(
         nr: i64,
         dir: i64,
@@ -219,7 +231,6 @@ pub mod fd_at_sys {
         done_long(got as isize)
     }
     #[cfg(not(target_os = "linux"))]
-    #[allow(dead_code, reason = "macOS does not use it")]
     pub(crate) fn statx_sys(
         _nr: i64,
         _dir: i64,
@@ -230,12 +241,11 @@ pub mod fd_at_sys {
     ) -> Got<i64> {
         missing()
     }
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn faccessat_cpath(dir: i32, path: RawCPath, mode: i32, flags: i32) -> Got<i32> {
         // SAFETY: `path` is a C string for the length of the call.
         done(unsafe { c::faccessat(dir, path.as_ptr(), mode, flags) })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn readlinkat_cpath(dir: i32, path: RawCPath, buf: &mut [u8]) -> Got<i64> {
         // SAFETY: `path` is a C string, and `buf` is writable for its whole length.
         done_long(unsafe { c::readlinkat(dir, path.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) })
@@ -565,7 +575,6 @@ pub(crate) mod epoll_sys {
         done(unsafe { ::libc::eventfd(value, flags) })
     }
     #[cfg(target_os = "linux")]
-    #[allow(dead_code, reason = "Blood has it, and nothing here uses it")]
     pub fn epoll_wait(ep: i32, events: &mut EpollEvents, max: i32, ms: i32) -> Got<i32> {
         assert!(max <= 64);
         const { assert!(size_of::<::libc::epoll_event>() * 64 <= size_of::<EpollEvents>()) };
@@ -573,7 +582,6 @@ pub(crate) mod epoll_sys {
         done(unsafe { ::libc::epoll_wait(ep, std::ptr::from_mut(events).cast(), max, ms) })
     }
     #[cfg(not(target_os = "linux"))]
-    #[allow(dead_code, reason = "macOS does not use it")]
     pub fn epoll_wait(_ep: i32, _events: &mut EpollEvents, _max: i32, _ms: i32) -> Got<i32> {
         missing()
     }
@@ -609,6 +617,12 @@ pub(crate) mod epoll_sys {
         assert!(count <= size_of::<EventFdBuf>() as u64);
         // SAFETY: `value` is writable for `count` bytes, and any bytes are an integer.
         done_long(unsafe { ::libc::read(fd, std::ptr::from_mut(value).cast(), count as usize) })
+    }
+    #[cfg(test)]
+    pub fn eventfd_write(fd: i32, value: EventFdBuf, count: u64) -> Got<i64> {
+        assert!(count <= size_of::<EventFdBuf>() as u64);
+        // SAFETY: `value` is readable for `count` bytes.
+        done_long(unsafe { ::libc::write(fd, std::ptr::from_ref(&value).cast(), count as usize) })
     }
     #[cfg(target_os = "linux")]
     pub fn signalfd(fd: i32, mask: SigSet, flags: i32) -> Got<i32> {

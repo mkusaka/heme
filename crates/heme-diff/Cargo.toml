@@ -12,7 +12,7 @@ name = "hdiff"
 path = "src/main.rs"
 
 [dependencies]
-heme-cli = { path = "../heme-cli", version = "0.1.0" }
+heme-cli = { package = "heme-cli-v1", path = "../heme-cli-v1", version = "0.1.0" }
 heme-simd = { path = "../heme-simd", version = "0.1.0" }
 libc = "0.2"
 memchr = "2"

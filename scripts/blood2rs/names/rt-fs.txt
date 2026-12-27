@@ -1,0 +1,33 @@
+layer std.sys.SystemFs
+std.sys.Stat.file_id
+std.os.self_path
+std.os.BorrowedFd.read
+std.os.BorrowedFd.pread
+std.os.BorrowedFd.pwrite
+std.os.Fd.lseek
+std.os.open
+std.rt.temp_nonce_bytes
+std.sys.open_flags
+std.os.nofile_soft_limit
+layer std.sys.SystemEnv
+layer std.sys.SystemStdio
+layer std.sys.Tty.Live
+layer std.sys.SystemProcess
+layer std.sys.Signals.Live
+layer std.sys.Clock.Live
+layer std.sys.Clock.Fixed
+layer std.sys.Clock.Test
+layer std.sys.Random.Live
+layer std.sys.Random.Fixed
+std.crypto.SipKey.random
+std.crypto.sipkey_volatile_zero
+std.sys.linux_sig_tls_dtor
+std.rand.below
+layer std.sys.Signals.Test
+std.sys.ignore_sigpipe_scoped
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.Tty.prompt_no_echo
+std.os.DirFd.is_linux_kernfs
+std.sys.peek_child_exit
+std.os.epoll_wait_kevents
+type StatxBuf

@@ -5,6 +5,124 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/sys/process/capture.blood
+impl PipeChild {
+    /// Immediately closes `c`'s pipes, kills its process group via `kill_tree`, and reaps it cleanly.
+    pub fn abort(self) {
+        let PipeChild {
+            guard,
+            mut child,
+            mut stdin,
+            mut poller,
+            win,
+            sigpipe,
+            ..
+        } = self;
+        rt::PipeChildGuard::close(guard);
+        let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
+        let sigpipe = &mut *sigpipe_scope;
+        {
+            rt::pipe_close_poller_quiet(&mut poller);
+            rt::close_write(&mut stdin);
+            rt::close_read(&mut stdin);
+            child.budget.limit_ns = 0;
+            rt::kill_child_phase(&mut child);
+            let _ = rt::abandon(&mut child);
+        }
+    }
+}
+
+// std/sys/process/capture.blood
+impl PipeChild {
+    /// Closes `c`'s `stdin` pipe, drains any captured streams, reaps the child, and returns its raw
+    /// [[std.sys.Exit]] without decoding output to UTF-8.
+    pub fn close_exit(self) -> Result<Exit, IoError> {
+        let PipeChild {
+            guard,
+            mut child,
+            mut stdin,
+            nonblock_in: _,
+            mut poller,
+            events: _,
+            scratch: _,
+            program,
+            mut out_bytes,
+            mut err_bytes,
+            win,
+            sigpipe,
+        } = self;
+        rt::PipeChildGuard::close(guard);
+        let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
+        let sigpipe = &mut *sigpipe_scope;
+        rt::pipe_close_posix_status(
+            &mut child,
+            &mut stdin,
+            &mut poller,
+            &program,
+            &mut out_bytes,
+            &mut err_bytes,
+        )
+    }
+}
+
+// std/sys/process/capture/pipe_io.blood
+impl PipeChild {
+    /// The OS process ID of `c` while running (`0` otherwise).
+    pub fn pid(&self) -> u32 {
+        {
+            match self.child.phase {
+                ChildPhase::Spawned(pid) => {
+                    if pid.value > 0 {
+                        pid.value as u32
+                    } else {
+                        0
+                    }
+                }
+                _ => 0,
+            }
+        }
+    }
+}
+
+// std/sys/process/capture/pipe_io.blood
+impl PipeChild {
+    /// Streams all of `bytes` into `c`'s `stdin` pipe, interleaving non-blocking drains of any
+    /// captured `stdout`/`stderr` pipes whenever `stdin` fills so bidirectional filters never deadlock.
+    /// Fails `IoKind.BrokenPipe` on non-empty `bytes` when `stdin` is closed or the child has closed
+    /// its read end, without raising `SIGPIPE` on POSIX (while `stdin` stays open, `c` holds a scoped
+    /// [[std.sys.SigpipeGuard]]). Empty `bytes` return immediately without writing.
+    pub fn write_all(&mut self, bytes: &[u8]) -> Result<(), IoError> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let in_fd: i32 = rt::raw_of(self.stdin.write);
+        if in_fd < 0 {
+            return Err(rt::sys::io(IoKind::BrokenPipe, &self.program));
+        }
+        {
+            if !self.nonblock_in {
+                match rt::os::write_raw_all(in_fd, bytes) {
+                    Ok(()) => {}
+                    Err(Errno { code }) => return Err(rt::sys::io_of(code, &self.program)),
+                };
+                return Ok(());
+            }
+            rt::pipe_write_all_nonblock_posix(
+                in_fd,
+                &mut self.child,
+                &mut self.poller,
+                &mut self.events,
+                &mut self.scratch,
+                &self.program,
+                &mut self.out_bytes,
+                &mut self.err_bytes,
+                bytes,
+                false,
+            )
+        }
+    }
+}
+
+// std/sys/process/capture.blood
 #[cfg(test)]
 impl PipeChild {
     /// Closes `c`'s `stdin` pipe, drains remaining captured `stdout`/`stderr`, and reaps the child.
@@ -50,128 +168,6 @@ impl PipeChild {
                 timed_out: false,
             })
         }
-    }
-}
-
-// std/sys/process/capture/pipe_io.blood
-#[cfg(test)]
-impl PipeChild {
-    /// The OS process ID of `c` while running (`0` otherwise).
-    pub fn pid(&self) -> u32 {
-        {
-            match self.child.phase {
-                ChildPhase::Spawned(pid) => {
-                    if pid.value > 0 {
-                        pid.value as u32
-                    } else {
-                        0
-                    }
-                }
-                _ => 0,
-            }
-        }
-    }
-}
-
-// std/sys/process/capture.blood
-#[cfg(test)]
-impl PipeChild {
-    /// Immediately closes `c`'s pipes, kills its process group via `kill_tree`, and reaps it cleanly.
-    pub fn abort(self) {
-        let PipeChild {
-            guard,
-            mut child,
-            mut stdin,
-            mut poller,
-            win,
-            sigpipe,
-            ..
-        } = self;
-        rt::PipeChildGuard::close(guard);
-        let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
-        let sigpipe = &mut *sigpipe_scope;
-        {
-            rt::pipe_close_poller_quiet(&mut poller);
-            rt::close_write(&mut stdin);
-            rt::close_read(&mut stdin);
-            child.budget.limit_ns = 0;
-            rt::kill_child_phase(&mut child);
-            let _ = rt::abandon(&mut child);
-        }
-    }
-}
-
-// std/sys/process/capture/pipe_io.blood
-#[cfg(test)]
-impl PipeChild {
-    /// Streams all of `bytes` into `c`'s `stdin` pipe, interleaving non-blocking drains of any
-    /// captured `stdout`/`stderr` pipes whenever `stdin` fills so bidirectional filters never deadlock.
-    /// Fails `IoKind.BrokenPipe` on non-empty `bytes` when `stdin` is closed or the child has closed
-    /// its read end, without raising `SIGPIPE` on POSIX (while `stdin` stays open, `c` holds a scoped
-    /// [[std.sys.SigpipeGuard]]). Empty `bytes` return immediately without writing.
-    pub fn write_all(&mut self, bytes: &[u8]) -> Result<(), IoError> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        let in_fd: i32 = rt::raw_of(self.stdin.write);
-        if in_fd < 0 {
-            return Err(rt::sys::io(IoKind::BrokenPipe, &self.program));
-        }
-        {
-            if !self.nonblock_in {
-                match rt::os::write_raw_all(in_fd, bytes) {
-                    Ok(()) => {}
-                    Err(Errno { code }) => return Err(rt::sys::io_of(code, &self.program)),
-                };
-                return Ok(());
-            }
-            rt::pipe_write_all_nonblock_posix(
-                in_fd,
-                &mut self.child,
-                &mut self.poller,
-                &mut self.events,
-                &mut self.scratch,
-                &self.program,
-                &mut self.out_bytes,
-                &mut self.err_bytes,
-                bytes,
-                false,
-            )
-        }
-    }
-}
-
-// std/sys/process/capture.blood
-#[cfg(test)]
-impl PipeChild {
-    /// Closes `c`'s `stdin` pipe, drains any captured streams, reaps the child, and returns its raw
-    /// [[std.sys.Exit]] without decoding output to UTF-8.
-    pub fn close_exit(self) -> Result<Exit, IoError> {
-        let PipeChild {
-            guard,
-            mut child,
-            mut stdin,
-            nonblock_in: _,
-            mut poller,
-            events: _,
-            scratch: _,
-            program,
-            mut out_bytes,
-            mut err_bytes,
-            win,
-            sigpipe,
-        } = self;
-        rt::PipeChildGuard::close(guard);
-        let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
-        let sigpipe = &mut *sigpipe_scope;
-        rt::pipe_close_posix_status(
-            &mut child,
-            &mut stdin,
-            &mut poller,
-            &program,
-            &mut out_bytes,
-            &mut err_bytes,
-        )
     }
 }
 

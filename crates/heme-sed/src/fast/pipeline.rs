@@ -78,7 +78,7 @@ let dlen: u64 = data.len() as u64;
 if *icase || nv.is_empty() || rt::bytes::find_byte(nv, 0, nv.len() as u64, sep) < nv.len() as u64 || rt::bytes::find_byte(rv, 0, rv.len() as u64, sep) < rv.len() as u64 {
 return Ok(None);
 }
-let hit: u64 = if nv == rv {
+let hit: u64 = if rt::bytes::eq(nv, rv) {
 dlen
 } else if nv.len() == 1 {
 rt::bytes::find_byte(data, 0, dlen, nv[0])

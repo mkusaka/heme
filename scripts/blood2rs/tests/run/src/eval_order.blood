@@ -1,0 +1,32 @@
+namespace runcases
+
+fn say(mut log: str, n: u64) -> u64 {
+    log.push("$n")
+    n
+}
+struct Trio { a: u64, b: u64, c: u64 = 9 }
+fn three(a: u64, b: u64, c: u64) -> u64 { a * 100 + b * 10 + c }
+fn some_say(mut log: str, n: u64) -> Option<u64> {
+    log.push("o$n")
+    if n > 5 { .None } else { .Some(n) }
+}
+fn field_set(mut t: Trio, mut log: str) { t.a = say(mut log, 1) + t.b }
+fn grows(mut v: Vec<u64>) -> u64 { v.push(50); v.len() }
+
+pub fn case_eval_order(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let l = ""; let x = three(say(mut l, 1), say(mut l, 2), say(mut l, 3)); r.put("$l $x") }
+    if r.on() { let l = ""; let x = say(mut l, 1) - say(mut l, 1) + say(mut l, 2) * say(mut l, 3); r.put("$l $x") }
+    if r.on() { let l = ""; let t = Trio { c: say(mut l, 3), b: say(mut l, 2), a: say(mut l, 1) }; r.put("$l ${t.a}${t.b}${t.c}") }
+    if r.on() { let l = ""; let v: [u64; 3] = [say(mut l, 1), say(mut l, 2), say(mut l, 0)]; v[say(mut l, 2)] = say(mut l, 7); r.put("$l ${v[2]}") }
+    if r.on() { let l = ""; let v: [u64; 3] = [1, 2, 3]; v[say(mut l, 1)] -= say(mut l, 2); r.put("$l ${v[1]}") }
+    if r.on() { let l = ""; let x = some_say(mut l, 1) ?? say(mut l, 8); r.put("$l $x") }
+    if r.on() { let l = ""; let x = some_say(mut l, 6) ?? say(mut l, 8); r.put("$l $x") }
+    if r.on() { let l = ""; let x = some_say(mut l, 6) ?? some_say(mut l, 7) ?? say(mut l, 8); r.put("$l $x") }
+    if r.on() { let l = ""; let x = some_say(mut l, 1) ?? some_say(mut l, 2) ?? say(mut l, 8); r.put("$l $x") }
+    if r.on() { let l = ""; let b = say(mut l, 1) == 2 && say(mut l, 2) == 2 || say(mut l, 3) == 3; r.put("$l $b") }
+    if r.on() { let l = ""; let s = "${say(mut l, 4)}-${say(mut l, 5)}"; r.put("$l $s") }
+    if r.on() { let l = ""; let t = Trio { a: 0, b: 4 }; field_set(mut t, mut l); r.put("$l ${t.a} ${t.c}") }
+    if r.on() { let l = ""; for i in say(mut l, 1)..say(mut l, 3) { l.push("i$i") }; r.put(l) }
+    if r.on() { let v: Vec<u64> = [1]; let x = v.len() * 10 + grows(mut v) + v.len() * 100; r.u(x) }
+    if r.on() { let l = ""; let x = say(mut l, 1); x += x * say(mut l, 3); r.put("$l $x") }
+}

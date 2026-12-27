@@ -3,22 +3,10 @@
 version = 4
 
 [[package]]
-name = "allocator-api2"
-version = "0.2.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
-
-[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
-
-[[package]]
-name = "autocfg"
-version = "1.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "bitflags"
@@ -74,17 +62,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "chacha20"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
-dependencies = [
- "cfg-if",
- "cpufeatures",
- "rand_core",
-]
-
-[[package]]
 name = "compact_str"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -114,18 +91,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "core_detect"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
-
-[[package]]
 name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "crc32fast"
+version = "1.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
+dependencies = [
+ "cfg-if",
 ]
 
 [[package]]
@@ -229,12 +209,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "foldhash"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
-
-[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -243,7 +217,6 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi",
- "rand_core",
 ]
 
 [[package]]
@@ -251,11 +224,6 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
-dependencies = [
- "allocator-api2",
- "equivalent",
- "foldhash",
-]
 
 [[package]]
 name = "heme-alloc"
@@ -265,25 +233,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "heme-ansi"
+version = "0.1.0"
+dependencies = [
+ "heme-rt",
+]
+
+[[package]]
 name = "heme-awk"
 version = "0.1.0"
 dependencies = [
- "hashbrown",
- "heme-math",
- "heme-regex-v1",
- "heme-simd",
+ "heme-regex",
+ "heme-rt",
  "libc",
- "memchr",
 ]
 
 [[package]]
 name = "heme-bat"
 version = "0.1.0"
 dependencies = [
- "heme-simd",
+ "heme-ansi",
+ "heme-cli",
+ "heme-rt",
  "libc",
- "memchr",
- "memmap2",
  "rustix",
  "tempfile",
 ]
@@ -314,6 +286,14 @@ dependencies = [
 name = "heme-cli"
 version = "0.1.0"
 dependencies = [
+ "heme-rt",
+ "libc",
+]
+
+[[package]]
+name = "heme-cli-v1"
+version = "0.1.0"
+dependencies = [
  "serde_json",
  "tempfile",
  "unicode-segmentation",
@@ -334,19 +314,26 @@ dependencies = [
 name = "heme-csv"
 version = "0.1.0"
 dependencies = [
- "heme-simd",
+ "heme-cli",
+ "heme-csv-lib",
+ "heme-rt",
  "libc",
- "memchr",
  "tempfile",
  "xxhash-rust",
- "zmij",
+]
+
+[[package]]
+name = "heme-csv-lib"
+version = "0.1.0"
+dependencies = [
+ "heme-rt",
 ]
 
 [[package]]
 name = "heme-diff"
 version = "0.1.0"
 dependencies = [
- "heme-cli",
+ "heme-cli-v1",
  "heme-simd",
  "libc",
  "memchr",
@@ -358,8 +345,8 @@ dependencies = [
 name = "heme-du"
 version = "0.1.0"
 dependencies = [
- "heme-terminal",
- "heme-walk",
+ "heme-terminal-v1",
+ "heme-walk-v1",
  "libc",
  "memchr",
  "tempfile",
@@ -371,7 +358,7 @@ name = "heme-fd"
 version = "0.1.0"
 dependencies = [
  "heme-regex-v1",
- "heme-walk",
+ "heme-walk-v1",
  "libc",
  "memchr",
  "sha1",
@@ -383,7 +370,7 @@ dependencies = [
 name = "heme-fzf"
 version = "0.1.0"
 dependencies = [
- "heme-cli",
+ "heme-cli-v1",
  "heme-simd",
  "libc",
  "memchr",
@@ -397,7 +384,7 @@ dependencies = [
  "flate2",
  "heme-alloc",
  "heme-regex-v1",
- "heme-walk",
+ "heme-walk-v1",
  "libc",
  "memchr",
  "ruzstd",
@@ -411,12 +398,19 @@ name = "heme-hash"
 version = "0.1.0"
 dependencies = [
  "heme-blake3",
- "heme-cli",
+ "heme-cli-v1",
  "libc",
  "memchr",
  "rayon",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "heme-html"
+version = "0.1.0"
+dependencies = [
+ "heme-rt",
 ]
 
 [[package]]
@@ -437,13 +431,22 @@ dependencies = [
 name = "heme-loc"
 version = "0.1.0"
 dependencies = [
- "heme-cli",
+ "heme-cli-v1",
  "heme-simd",
- "heme-walk",
+ "heme-walk-v1",
  "libc",
  "memchr",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "heme-markdown"
+version = "0.1.0"
+dependencies = [
+ "heme-ansi",
+ "heme-html",
+ "heme-rt",
 ]
 
 [[package]]
@@ -454,10 +457,10 @@ version = "0.1.0"
 name = "heme-md"
 version = "0.1.0"
 dependencies = [
- "hashbrown",
- "heme-simd",
+ "heme-cli",
+ "heme-markdown",
+ "heme-rt",
  "libc",
- "memchr",
  "tempfile",
 ]
 
@@ -465,7 +468,7 @@ dependencies = [
 name = "heme-pm"
 version = "0.1.0"
 dependencies = [
- "heme-terminal",
+ "heme-terminal-v1",
  "libc",
  "serde_json",
  "tempfile",
@@ -490,7 +493,10 @@ dependencies = [
 name = "heme-rt"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "heme-alloc",
+ "heme-blake3",
+ "heme-math",
  "heme-simd",
  "libc",
  "tempfile",
@@ -525,12 +531,9 @@ version = "0.1.0"
 name = "heme-sort"
 version = "0.1.0"
 dependencies = [
- "heme-simd",
+ "heme-cli",
+ "heme-rt",
  "libc",
- "memchr",
- "memmap2",
- "num-bigint",
- "proptest",
  "tempfile",
 ]
 
@@ -556,7 +559,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "heme-terminal"
+name = "heme-terminal-v1"
 version = "0.1.0"
 dependencies = [
  "heme-math",
@@ -568,7 +571,7 @@ name = "heme-toml"
 version = "0.1.0"
 dependencies = [
  "heme-alloc",
- "heme-cli",
+ "heme-cli-v1",
  "heme-simd",
  "libc",
  "memchr",
@@ -577,7 +580,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "heme-walk"
+name = "heme-walk-v1"
 version = "0.1.0"
 dependencies = [
  "heme-simd",
@@ -590,7 +593,7 @@ dependencies = [
 name = "heme-wc"
 version = "0.1.0"
 dependencies = [
- "heme-cli",
+ "heme-cli-v1",
  "heme-simd",
  "libc",
  "memchr",
@@ -661,34 +664,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "num-bigint"
-version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
-dependencies = [
- "num-integer",
- "num-traits",
-]
-
-[[package]]
-name = "num-integer"
-version = "0.1.47"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "num-traits"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
-dependencies = [
- "autocfg",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -710,22 +685,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "proptest"
-version = "1.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
-dependencies = [
- "bitflags",
- "chacha20",
- "core_detect",
- "num-traits",
- "rand",
- "rand_xorshift",
- "regex-syntax",
- "unarray",
-]
-
-[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -739,31 +698,6 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
-
-[[package]]
-name = "rand"
-version = "0.10.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
-dependencies = [
- "getrandom",
- "rand_core",
-]
-
-[[package]]
-name = "rand_core"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
-
-[[package]]
-name = "rand_xorshift"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "60aa6af80be32871323012e02e6e65f8a7cc7890931ae421d217ad8fe0df2ccf"
-dependencies = [
- "rand_core",
-]
 
 [[package]]
 name = "rayon"
@@ -784,12 +718,6 @@ dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
 ]
-
-[[package]]
-name = "regex-syntax"
-version = "0.8.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rusqlite"
@@ -1004,12 +932,6 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
-
-[[package]]
-name = "unarray"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 
 [[package]]
 name = "unicode-ident"

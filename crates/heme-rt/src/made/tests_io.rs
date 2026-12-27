@@ -6,6 +6,23 @@ use std::sync::{Arc, Mutex};
 // std/io_tests.blood
 #[test]
 #[cfg(test)]
+fn the_default_limits_are_a_1_mib_line_and_8_kib_reads() {
+    rt::testing::check(|| {
+        let d: rt::io::Options = rt::io::Options::default();
+        assert_eq!(d.max_line_bytes, rt::io::DEFAULT_MAX_LINE_BYTES);
+        assert_eq!(d.buffer_bytes, rt::io::DEFAULT_BUFFER_BYTES);
+        assert_eq!(rt::io::Options::bounded(4).max_line_bytes, 4);
+        assert_eq!(
+            rt::io::Options::bounded(4).buffer_bytes,
+            rt::io::DEFAULT_BUFFER_BYTES
+        );
+        Ok(())
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
 fn a_file_reader_yields_exactly_the_lines_std_text_lines_reads_without_needing_stdio() {
     rt::testing::check(|| {
         let corpus: Vec<Str> = rt::io_tests::line_corpus();
@@ -37,6 +54,70 @@ fn a_stdin_reader_yields_exactly_the_lines_std_text_lines_reads_without_needing_
             }
             Ok(())
         }
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
+fn a_line_is_read_across_one_byte_reads_and_a_split_carriage_return_still_ends_it() {
+    rt::testing::check(|| {
+        let _layer_1 = rt::io_tests::ChunkTapeMem::provide();
+        let _layer_2 = rt::io_tests::ChunkStdio::provide();
+
+        rt::io_tests::chunk_tape::set_chunk(1);
+        rt::io_tests::chunk_feed("a\r\nb\n\nc");
+        let one: Vec<Str> = rt::io_tests::stdin_lines(rt::io::Options::default())?;
+        assert!(rt::io_tests::same_lines(
+            &one,
+            &rt::text::lines("a\r\nb\n\nc")
+        ));
+        assert!(
+            one.len() == 4 && one[0] == "a" && one[1] == "b" && one[2].is_empty() && one[3] == "c"
+        );
+        rt::io_tests::chunk_tape::set_chunk(3);
+        rt::io_tests::chunk_feed("ab\r\nc\r\n");
+        let three: Vec<Str> = rt::io_tests::stdin_lines(rt::io::Options::default())?;
+        assert!(rt::io_tests::same_lines(
+            &three,
+            &rt::text::lines("ab\r\nc\r\n")
+        ));
+        assert!(three.len() == 2 && three[0] == "ab" && three[1] == "c");
+        Ok(())
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
+fn a_line_longer_than_8_kib_arrives_whole_from_three_byte_reads() {
+    rt::testing::check(|| {
+        let _layer_1 = rt::io_tests::ChunkTapeMem::provide();
+        let _layer_2 = rt::io_tests::ChunkStdio::provide();
+
+        rt::io_tests::chunk_tape::set_chunk(3);
+        let filler: Vec<u8> = vec![b'x'; 9_000];
+        let mut payload: Bytes = Bytes::with_capacity(9_010);
+        rt::push_bytes(&mut payload, &filler);
+        rt::push_byte(&mut payload, b'\n');
+        rt::push_bytes(&mut payload, "tail\n".as_bytes());
+        rt::io_tests::chunk_tape::feed(&payload);
+        let mut r: StdinLineReader = rt::StdinLineReader::new(rt::io::Options::default());
+        match r.next_line()? {
+            Some(line) => {
+                assert!(
+                    line.len() == 9_000
+                        && line.as_bytes()[0] == b'x'
+                        && line.as_bytes()[8_999] == b'x'
+                );
+            }
+            None => {
+                assert!(false);
+            }
+        }
+        let rest: Vec<Str> = rt::io_tests::stdin_rest_lines(&mut r)?;
+        assert!(rest.len() == 1 && rest[0] == "tail");
+        Ok(())
     });
 }
 
@@ -173,6 +254,29 @@ fn a_line_past_max_line_bytes_fails_toolong_and_refuses_every_later_line() {
 // std/io_tests.blood
 #[test]
 #[cfg(test)]
+fn an_overlong_line_without_a_newline_fails_before_another_chunk_is_read() {
+    rt::testing::check(|| {
+        let _layer_1 = rt::io_tests::ChunkTapeMem::provide();
+        let _layer_2 = rt::io_tests::ChunkStdio::provide();
+
+        rt::io_tests::chunk_tape::set_chunk(1);
+        rt::io_tests::chunk_feed("abcdef\nok\n");
+        let mut r: StdinLineReader = rt::StdinLineReader::new(rt::io::Options::bounded(4));
+        assert!(rt::io_tests::stdin_next_line_refused(&mut r, 4));
+        let held: u64 = rt::io_tests::chunk_tape::left();
+        let reads: u64 = rt::io_tests::chunk_tape::reads();
+        assert!(held == 4 && reads == 6);
+        assert!(rt::io_tests::stdin_next_line_refused(&mut r, 4));
+        assert!(
+            rt::io_tests::chunk_tape::left() == held && rt::io_tests::chunk_tape::reads() == reads
+        );
+        Ok(())
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
 fn a_real_file_s_lines_read_back_through_a_borrowed_descriptor() {
     rt::testing::check(|| {
         let _layer_2 = rt::sys::SystemFs::provide();
@@ -285,6 +389,72 @@ fn a_line_limit_at_u64_max_1_still_sizes_its_buffer_and_compares_pending_without
             &got,
             &rt::text::lines("ab\r\nc\n")
         ));
+        Ok(())
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
+fn a_line_limit_at_u64_max_never_overflows_the_buffer_cap_or_the_pending_comparison() {
+    rt::testing::check(|| {
+        let _layer_1 = rt::io_tests::ChunkTapeMem::provide();
+        let _layer_2 = rt::io_tests::ChunkStdio::provide();
+
+        rt::io_tests::chunk_tape::set_chunk(1);
+        rt::io_tests::chunk_feed("ab\nc\r\n");
+        let got: Vec<Str> = rt::io_tests::stdin_lines(rt::io::Options::bounded(u64::MAX))?;
+        assert!(rt::io_tests::same_lines(
+            &got,
+            &rt::text::lines("ab\nc\r\n")
+        ));
+        Ok(())
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
+fn buffer_bytes_zero_and_one_both_read_every_line_of_a_stream_split_in_two_byte_reads() {
+    rt::testing::check(|| {
+        let _layer_2 = rt::io_tests::ChunkTapeMem::provide();
+        let _layer_3 = rt::io_tests::ChunkStdio::provide();
+
+        for &want in [0u64, 1u64].iter() {
+            rt::io_tests::chunk_tape::set_chunk(2);
+            rt::io_tests::chunk_feed("ab\r\nc\n\n");
+            let opts: rt::io::Options = rt::io::Options {
+                max_line_bytes: rt::io::DEFAULT_MAX_LINE_BYTES,
+                buffer_bytes: want,
+            };
+            let got: Vec<Str> = rt::io_tests::stdin_lines(opts)?;
+            assert!(rt::io_tests::same_lines(
+                &got,
+                &rt::text::lines("ab\r\nc\n\n")
+            ));
+        }
+        Ok(())
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
+fn a_carriage_return_split_from_its_line_stays_inside_the_line_when_a_letter_follows() {
+    rt::testing::check(|| {
+        let _layer_2 = rt::io_tests::ChunkTapeMem::provide();
+        let _layer_3 = rt::io_tests::ChunkStdio::provide();
+
+        for &chunk in [1u64, 2u64].iter() {
+            rt::io_tests::chunk_tape::set_chunk(chunk);
+            rt::io_tests::chunk_feed("a\rx\nb\r\r\nc\r");
+            let got: Vec<Str> = rt::io_tests::stdin_lines(rt::io::Options::default())?;
+            assert!(rt::io_tests::same_lines(
+                &got,
+                &rt::text::lines("a\rx\nb\r\r\nc\r")
+            ));
+            assert!(got.len() == 3 && got[0] == "a\rx" && got[1] == "b\r" && got[2] == "c");
+        }
         Ok(())
     });
 }
@@ -631,7 +801,7 @@ fn seeded_nonblocking_pipe_chunks_match_the_byte_oracle_across_line_limits() {
             Ok(())
         }
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/io_tests.blood
@@ -661,13 +831,13 @@ fn transformstatus_and_transformstep_constructors_eq_show_and_zero_alloc_streami
                 })
         );
         assert!(s_done != s_small);
-        assert!(Str::from(format!("{}", s_done.status)).contains("Done"));
-        assert!(Str::from(format!("{}", s_small.status)).contains("DestinationTooSmall"));
-        assert!(Str::from(format!("{}", s_more.status)).contains("NeedMoreInput"));
-        assert!(Str::from(format!("{}", s_bad.status)).contains("InvalidInput"));
+        assert!(rt::shown_text(&s_done.status).contains("Done"));
+        assert!(rt::shown_text(&s_small.status).contains("DestinationTooSmall"));
+        assert!(rt::shown_text(&s_more.status).contains("NeedMoreInput"));
+        assert!(rt::shown_text(&s_bad.status).contains("InvalidInput"));
         assert!(
-            Str::from(format!("{}", s_done)).contains("read: 4")
-                && Str::from(format!("{}", s_done)).contains("written: 8")
+            rt::shown_text(&s_done).contains("read: 4")
+                && rt::shown_text(&s_done).contains("written: 8")
         );
         // Direct status checks: NeedMoreInput vs InvalidInput at EOF vs bad hex digit vs DestinationTooSmall.
         // Direct status checks: NeedMoreInput vs InvalidInput at EOF vs bad hex digit vs DestinationTooSmall.
@@ -762,5 +932,42 @@ fn std_io_stdoutwriter_accounts_for_bytes_in_a_full_nonblocking_stdout_pipe() {
         })?;
         assert_eq!(status, 0);
         Ok(())
+    });
+}
+
+// std/io_tests.blood
+#[test]
+#[cfg(test)]
+fn std_io_stdoutwriter_retains_the_entire_buffer_when_a_flush_writes_nothing() {
+    rt::testing::check(|| {
+        let mut w = rt::StdoutWriter::with_capacity(8);
+        {
+            let _layer_1 = rt::sys::stdio::Full::provide();
+
+            w.write_str("abcdef")?;
+            let result = w.flush();
+            assert!(
+                (if let Err(e) = &result
+                    && let IoKind::Other(code) = e.kind
+                    && code == libc::ENOSPC
+                {
+                    true
+                } else {
+                    false
+                })
+            );
+        }
+        assert_eq!(w.len(), 6);
+        {
+            let _layer_2 = rt::StdioRecord::provide();
+
+            w.flush()?;
+            assert!(w.is_empty());
+            rt::io_tests::assert_stdout_chunks(
+                &rt::stdio_record_log::take_chunks(),
+                &[Str::lit("abcdef")],
+            );
+            Ok(())
+        }
     });
 }

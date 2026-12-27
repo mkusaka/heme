@@ -1,0 +1,101 @@
+layer std.sys.Clock.Fixed
+layer std.sys.Env.Test
+layer std.sys.MemFs
+layer std.sys.SimFs
+layer std.sys.Stdio.Capture
+std.Map.clear
+std.Map.contains
+std.Map.for_each
+std.Map.get_cloned
+std.Map.get_view
+std.Map.insert
+std.Map.len
+std.Map.new
+std.Map.with_capacity
+std.Vec.sort_by
+std.bytes.Bytes.push_hex
+std.bytes.Bytes.push_i64
+std.bytes.Bytes.push_u64
+std.bytes.decode_utf8_at
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.is_valid_utf8
+std.json.Value.at
+std.json.Value.get
+std.json.decode_value_bytes
+std.os.Errno.name
+std.os.args
+std.os.current_pid
+std.sim.mem_tree_symlink
+std.sim.sim_fs
+std.sim.sim_fs_run
+std.sys.Clock.now
+std.sys.Clock.sleep
+std.sys.Clock.wall
+std.sys.Env.Test.set
+std.sys.Env.var
+std.sys.Fs.list
+std.sys.Fs.make_dir_all
+std.sys.Fs.read_into
+std.sys.Fs.read_link
+std.sys.Fs.write
+std.sys.Process.ignore_sigpipe
+std.sys.Process.kill
+std.sys.Process.run
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.is_tty
+std.sys.Stdio.write_err_bytes
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.io
+std.sys.io_of
+std.text.Char
+std.text.ascii_lower_str
+std.text.from_utf8_lossy
+std.text.is_char_boundary
+std.text.join
+std.text.push_char
+std.text.push_hex_u64
+std.text.str_width
+std.text.str_width_range
+std.time.nanos
+std.u64.add_carry
+std.u64.div_rem_wide
+std.u64.mul_wide
+type ArgOptions
+type ArgRole
+type Attrs
+type Case
+type CmdId
+type Command
+type DirEntry
+type DivByZero
+type Errno
+type Header
+type IoError
+type IoKind
+type Malformed
+type Map
+type Matches
+type Nonzero
+type Option
+type Ordering
+type Os
+type Overflow
+type Result
+type SimFs
+type SimFsFaults
+type SimOp
+type SimOut
+type Spec
+type Stream
+type Tape
+type Usage
+type UsageKind
+type Value
+type Vec
+type std.u64.Wide

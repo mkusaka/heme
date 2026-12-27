@@ -1,0 +1,65 @@
+const std.bytes.ByteSet.from_bitmap
+impl std.Json Value
+std.Map.clear
+std.Map.contains
+std.Map.get_cloned
+std.Map.insert
+std.Map.new
+std.Set.clear
+std.Set.contains
+std.Set.contains_str
+std.Set.insert
+std.Set.new
+std.bytes.ByteSet.find_first_not
+std.bytes.ByteSet.from_bitmap
+std.bytes.Bytes.into_str_lossy
+std.bytes.Bytes.push_i64
+std.bytes.Bytes.push_scalar
+std.bytes.SpareWriter.push_bytes
+std.bytes.SpareWriter.remaining
+std.bytes.SpareWriter.total_len
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.rfind_byte
+std.bytes.validate_utf8
+std.enc.hex_digit_lower
+std.enc.hex_digit_upper
+std.enc.hex_nibble
+std.hash.wymix
+std.json.bytes_encoded_len
+std.json.decode
+std.json.find_escape
+std.json.push_str
+std.json.push_str_bytes
+std.json.try_push_str_bytes_spare
+std.num.parse_f64
+std.num.parse_f64_bytes
+std.num.parse_i64
+std.num.parse_u64
+std.num.parse_u64_radix
+std.text.cmp
+std.text.fmt_quoted
+std.text.from_scalar
+std.text.from_utf8_lossy
+std.text.join
+std.text.lines
+std.text.push_byte
+std.text.push_f64_shortest
+std.text.push_u64
+std.text.repeat
+std.text.replace
+std.text.split
+std.text.strip_prefix
+std.text.write_i64
+type Bad
+type ByteSet
+type Malformed
+type Map
+type Option
+type Ordering
+type Result
+type Set
+type SpareWriter
+type Tape
+type Vec
+type std.json.Value

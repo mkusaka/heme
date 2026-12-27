@@ -1,6 +1,7 @@
 //! Translated from `std.sys.mmap_fd_tests`.
 pub use crate::made::types::*;
 use crate::sys::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 

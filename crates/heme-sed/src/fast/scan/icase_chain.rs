@@ -181,7 +181,7 @@ if pat != rep {
 let s = &mut buf[..n as usize];
 fast_replace_byte_inplace(s, pat, rep);
 }
-} else if !(nv == rv) {
+} else if !rt::bytes::eq(nv, rv) {
 let hit: u64 = rt::bytes::find(buf, 0, n, nv);
 if hit < n {
 let lp = heme_regex::fast_lit_pair_new(nv);
@@ -333,8 +333,9 @@ let n: u64 = buf.len() as u64;
 let rep_v: U8x32 = U8x32::splat(rep);
 let mut at: u64 = 0;
 while n.wrapping_sub(at) >= 64 {
-let v0: U8x32 = U8x32::load(buf, at as usize);
-let v1: U8x32 = U8x32::load(buf, at.wrapping_add(32) as usize);
+let w0_: &[_; 64] = rt::window(buf, at);
+let v0: U8x32 = U8x32::load(w0_, 0);
+let v1: U8x32 = U8x32::load(w0_, 32);
 let r0: U8x32 = v0.eq(U8x32::splat(pat)).select(rep_v, v0);
 let r1: U8x32 = v1.eq(U8x32::splat(pat)).select(rep_v, v1);
 r0.store(buf, at as usize);
@@ -360,8 +361,9 @@ while n.wrapping_sub(at) >= 4096 {
 let w = &src[at as usize..at.wrapping_add(4096) as usize];
 let mut j: u64 = 0;
 while j < 4096 {
-let v0: U8x32 = U8x32::load(w, j as usize);
-let v1: U8x32 = U8x32::load(w, j.wrapping_add(32) as usize);
+let w1_: &[_; 64] = rt::window(w, j);
+let v0: U8x32 = U8x32::load(w1_, 0);
+let v1: U8x32 = U8x32::load(w1_, 32);
 v0.eq(U8x32::splat(pat)).select(rep_v, v0).store(&mut block, j as usize);
 v1.eq(U8x32::splat(pat)).select(rep_v, v1).store(&mut block, j.wrapping_add(32) as usize);
 j = j.wrapping_add(64);
@@ -407,8 +409,9 @@ let rep_v: U8x32 = U8x32::splat(rep);
 let mut block: [u8; 64] = [0u8; 64];
 let mut at: u64 = 0;
 while n.wrapping_sub(at) >= 64 {
-let v0: U8x32 = U8x32::load(src, at as usize);
-let v1: U8x32 = U8x32::load(src, at.wrapping_add(32) as usize);
+let w2_: &[_; 64] = rt::window(src, at);
+let v0: U8x32 = U8x32::load(w2_, 0);
+let v1: U8x32 = U8x32::load(w2_, 32);
 v0.eq(U8x32::splat(pat)).select(rep_v, v0).store(&mut block, 0);
 v1.eq(U8x32::splat(pat)).select(rep_v, v1).store(&mut block, 32);
 rt::push_bytes(dst, &block);

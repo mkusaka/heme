@@ -22,7 +22,7 @@ impl Record {
 #[cfg(test)]
 #[cfg(test)]
 impl Record {
-    pub(crate) fn empty() -> Record {
+    pub fn empty() -> Record {
         Record {
             open_calls: 0,
             stat_calls: 0,

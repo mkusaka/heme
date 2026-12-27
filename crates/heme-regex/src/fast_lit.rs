@@ -144,7 +144,7 @@ fast_lit_pair_from(needle, k1, k2, needle[k1 as usize], needle[k2 as usize])
 
 #[cold]
 pub(crate) fn fast_lit_eq_slow(src: &[u8], cand: u64, needle: &[u8], m: u64) -> bool {
-cand <= src.len() as u64 && (src.len() as u64).wrapping_sub(cand) >= m && &src[cand as usize..cand.wrapping_add(m) as usize] == needle
+cand <= src.len() as u64 && (src.len() as u64).wrapping_sub(cand) >= m && rt::bytes::eq(&src[cand as usize..cand.wrapping_add(m) as usize], needle)
 }
 
 /// Verifies a full `needle` match at `cand` after `lp.c1`/`lp.c2` already matched at `lp.k1`/`lp.k2`.
@@ -243,19 +243,21 @@ fast_lit_store_slow(dst, cand, repl, m);
 #[inline(always)]
 pub fn fast_pair_mask128_m(a: &[u8], b: &[u8], at: u64, v1: U8x32, vm1: U8x32, v2: U8x32, vm2: U8x32) -> (bool, u64, u64) {
 let wa = &a[at as usize..at.wrapping_add(128) as usize];
-let e0: M8x32 = (U8x32::load(wa, 0) | vm1).eq(v1);
-let e1: M8x32 = (U8x32::load(wa, 32) | vm1).eq(v1);
-let e2: M8x32 = (U8x32::load(wa, 64) | vm1).eq(v1);
-let e3: M8x32 = (U8x32::load(wa, 96) | vm1).eq(v1);
-if ((e0 | e1) | (e2 | e3)).bitmask() == 0 {
+let w0_: &[_; 128] = rt::window(wa, 0);
+let e0: M8x32 = (U8x32::load(w0_, 0) | vm1).eq(v1);
+let e1: M8x32 = (U8x32::load(w0_, 32) | vm1).eq(v1);
+let e2: M8x32 = (U8x32::load(w0_, 64) | vm1).eq(v1);
+let e3: M8x32 = (U8x32::load(w0_, 96) | vm1).eq(v1);
+if !((e0 | e1) | (e2 | e3)).any() {
 return (false, 0, 0);
 }
 let wb = &b[at as usize..at.wrapping_add(128) as usize];
-let h0: M8x32 = e0 & (U8x32::load(wb, 0) | vm2).eq(v2);
-let h1: M8x32 = e1 & (U8x32::load(wb, 32) | vm2).eq(v2);
-let h2: M8x32 = e2 & (U8x32::load(wb, 64) | vm2).eq(v2);
-let h3: M8x32 = e3 & (U8x32::load(wb, 96) | vm2).eq(v2);
-if ((h0 | h1) | (h2 | h3)).bitmask() == 0 {
+let w1_: &[_; 128] = rt::window(wb, 0);
+let h0: M8x32 = e0 & (U8x32::load(w1_, 0) | vm2).eq(v2);
+let h1: M8x32 = e1 & (U8x32::load(w1_, 32) | vm2).eq(v2);
+let h2: M8x32 = e2 & (U8x32::load(w1_, 64) | vm2).eq(v2);
+let h3: M8x32 = e3 & (U8x32::load(w1_, 96) | vm2).eq(v2);
+if !((h0 | h1) | (h2 | h3)).any() {
 return (false, 0, 0);
 }
 (true, h0.bitmask() as u64 | ((h1.bitmask() as u64) << 32u64), h2.bitmask() as u64 | ((h3.bitmask() as u64) << 32u64))
@@ -299,19 +301,21 @@ starts.wrapping_sub(256)
 };
 while at <= lim128 {
 let wa = &a[at as usize..at.wrapping_add(128) as usize];
-let e0: M8x32 = U8x32::load(wa, 0).eq(v1);
-let e1: M8x32 = U8x32::load(wa, 32).eq(v1);
-let e2: M8x32 = U8x32::load(wa, 64).eq(v1);
-let e3: M8x32 = U8x32::load(wa, 96).eq(v1);
-if ((e0 | e1) | (e2 | e3)).bitmask() == 0 {
+let w2_: &[_; 128] = rt::window(wa, 0);
+let e0: M8x32 = U8x32::load(w2_, 0).eq(v1);
+let e1: M8x32 = U8x32::load(w2_, 32).eq(v1);
+let e2: M8x32 = U8x32::load(w2_, 64).eq(v1);
+let e3: M8x32 = U8x32::load(w2_, 96).eq(v1);
+if !((e0 | e1) | (e2 | e3)).any() {
 at = at.wrapping_add(128);
 if has256 {
 while at <= lim256 {
 let w2 = &a[at as usize..at.wrapping_add(256) as usize];
-let lo128: M8x32 = (U8x32::load(w2, 0).eq(v1) | U8x32::load(w2, 32).eq(v1)) | (U8x32::load(w2, 64).eq(v1) | U8x32::load(w2, 96).eq(v1));
-let hi128: M8x32 = (U8x32::load(w2, 128).eq(v1) | U8x32::load(w2, 160).eq(v1)) | (U8x32::load(w2, 192).eq(v1) | U8x32::load(w2, 224).eq(v1));
-if (lo128 | hi128).bitmask() != 0 {
-if lo128.bitmask() == 0 {
+let w3_: &[_; 256] = rt::window(w2, 0);
+let lo128: M8x32 = (U8x32::load(w3_, 0).eq(v1) | U8x32::load(w3_, 32).eq(v1)) | (U8x32::load(w3_, 64).eq(v1) | U8x32::load(w3_, 96).eq(v1));
+let hi128: M8x32 = (U8x32::load(w3_, 128).eq(v1) | U8x32::load(w3_, 160).eq(v1)) | (U8x32::load(w3_, 192).eq(v1) | U8x32::load(w3_, 224).eq(v1));
+if (lo128 | hi128).any() {
+if !lo128.any() {
 at = at.wrapping_add(128);
 }
 break;
@@ -322,11 +326,12 @@ at = at.wrapping_add(256);
 continue;
 }
 let wb = &b[at as usize..at.wrapping_add(128) as usize];
-let h0: M8x32 = e0 & U8x32::load(wb, 0).eq(v2);
-let h1: M8x32 = e1 & U8x32::load(wb, 32).eq(v2);
-let h2: M8x32 = e2 & U8x32::load(wb, 64).eq(v2);
-let h3: M8x32 = e3 & U8x32::load(wb, 96).eq(v2);
-if ((h0 | h1) | (h2 | h3)).bitmask() != 0 {
+let w4_: &[_; 128] = rt::window(wb, 0);
+let h0: M8x32 = e0 & U8x32::load(w4_, 0).eq(v2);
+let h1: M8x32 = e1 & U8x32::load(w4_, 32).eq(v2);
+let h2: M8x32 = e2 & U8x32::load(w4_, 64).eq(v2);
+let h3: M8x32 = e3 & U8x32::load(w4_, 96).eq(v2);
+if ((h0 | h1) | (h2 | h3)).any() {
 let mut lo: u64 = h0.bitmask() as u64 | ((h1.bitmask() as u64) << 32u64);
 while lo != 0 {
 let c: u64 = at.wrapping_add(lo.trailing_zeros() as u64);
@@ -617,10 +622,12 @@ let mut i: u64 = 0;
 if m >= 64 {
 let lim64: u64 = m.wrapping_sub(64);
 while i <= lim64 {
-let a0: U8x32 = U8x32::load(sub, i as usize).to_ascii_lower();
-let b0: U8x32 = U8x32::load(needle, i as usize).to_ascii_lower();
-let a1: U8x32 = U8x32::load(sub, i.wrapping_add(32) as usize).to_ascii_lower();
-let b1: U8x32 = U8x32::load(needle, i.wrapping_add(32) as usize).to_ascii_lower();
+let w5_: &[_; 64] = rt::window(sub, i);
+let a0: U8x32 = U8x32::load(w5_, 0).to_ascii_lower();
+let w6_: &[_; 64] = rt::window(needle, i);
+let b0: U8x32 = U8x32::load(w6_, 0).to_ascii_lower();
+let a1: U8x32 = U8x32::load(w5_, 32).to_ascii_lower();
+let b1: U8x32 = U8x32::load(w6_, 32).to_ascii_lower();
 if ((!a0.eq(b0)) | (!a1.eq(b1))).any() {
 return false;
 }

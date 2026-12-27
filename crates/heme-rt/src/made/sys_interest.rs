@@ -45,3 +45,37 @@ impl Interest {
         self.inner.contains(flag)
     }
 }
+
+// std/sys/poll.blood
+#[cfg(test)]
+impl Interest {
+    /// Returns the intersection of `a` and `b`.
+    #[inline(always)]
+    pub fn intersection(self, b: Interest) -> Interest {
+        Interest {
+            inner: self.inner.intersection(b.inner),
+        }
+    }
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+impl Interest {
+    /// Whether `i` asks for no flags.
+    #[inline(always)]
+    pub fn is_empty(self) -> bool {
+        self.inner.is_empty()
+    }
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+impl Interest {
+    /// Returns the union of `a` and `b`.
+    #[inline(always)]
+    pub fn union(self, b: Interest) -> Interest {
+        Interest {
+            inner: self.inner.union(b.inner),
+        }
+    }
+}

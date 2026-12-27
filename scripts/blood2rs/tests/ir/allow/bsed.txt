@@ -1,0 +1,3 @@
+bsed.exec_raw_words | EXTRA | *::provide | a `provide` block
+bsed.run_vm_bytes | EXTRA | *::provide | a `provide` block
+bsed.io_write_stderr_or_fail | CALLS | write_err* | the function of the service SedHost; Blood's IR has the call of the layer

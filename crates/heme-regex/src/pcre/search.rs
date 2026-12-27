@@ -269,9 +269,9 @@ let mut pos = pcre_first_pos(m, hay, from);
 if pos > hay.len() as u64 {
 return LinearSearch::Miss;
 }
-let ops = &m.ops;
-let sets = &m.sets;
-let lits = &m.lit_pool;
+let ops = &m.ops[..];
+let sets = &m.sets[..];
+let lits = &m.lit_pool[..];
 let limit: u64 = pcre_search_insn_ceiling(hay.len() as u64, m.ops.len() as u64);
 let mut work: u64 = 0;
 let mut skip_checked: u64 = 0;
@@ -405,7 +405,7 @@ true
 /// Earliest occurrence `>= from` of `lit` in `d`, charging scanned probe bytes and each literal
 /// comparison against `work` / `limit` with zero allocations.
 pub(crate) fn pcre_lit_find_budgeted(lit: &PcreLitSpec, d: &[u8], from: u64, work: &mut u64, limit: u64) -> ScanStep {
-let bv = &lit.bytes;
+let bv = &lit.bytes[..];
 let m: u64 = bv.len() as u64;
 if m == 0 {
 if !pcre_charge_work(work, limit, 1) {
@@ -589,9 +589,9 @@ out
 /// `m.plan.anchor.lit` right after a maximal `X+` run (and optional `Y*` gap), so only starts
 /// inside that run before each literal hit are tried.
 pub(crate) fn pcre_search_linear_anchor(m: &PcreMatcher, hay: &[u8], from: u64) -> LinearSearch {
-let ops = &m.ops;
-let sets = &m.sets;
-let lits = &m.lit_pool;
+let ops = &m.ops[..];
+let sets = &m.sets[..];
+let lits = &m.lit_pool[..];
 let limit: u64 = pcre_search_insn_ceiling(hay.len() as u64, m.ops.len() as u64);
 let mut work: u64 = 0;
 let mut scan_from: u64 = from;

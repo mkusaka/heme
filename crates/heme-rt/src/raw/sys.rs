@@ -2,7 +2,7 @@
 use super::{done, done_long, last_errno, missing, stat_words, with_c_string};
 use crate::{CStat, DirSeek, Errno};
 
-use std::ffi::{CString, c_char};
+use std::ffi::c_char;
 
 type Got<T> = Result<T, Errno>;
 
@@ -75,13 +75,11 @@ pub mod fs_sys {
         done(unsafe { libc::ftruncate(fd, len) })
     }
     #[cfg(target_os = "linux")]
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn posix_fallocate(fd: i32, from: i64, len: i64) -> i32 {
         // SAFETY: the call takes integers.
         unsafe { libc::posix_fallocate(fd, from, len) }
     }
     #[cfg(not(target_os = "linux"))]
-    #[allow(dead_code, reason = "macOS does not use it")]
     pub fn posix_fallocate(_fd: i32, _from: i64, _len: i64) -> i32 {
         libc::ENOSYS
     }
@@ -224,11 +222,19 @@ fn with_c_list<R>(
     list: &[crate::Str],
     f: impl FnOnce(*const *mut c_char) -> Result<R, Errno>,
 ) -> Result<R, Errno> {
-    let words = list.iter().map(|w| CString::new(crate::os_bytes(w)));
-    let words = words.collect::<Result<Vec<_>, _>>();
-    let words = words.map_err(|_| Errno { code: libc::EINVAL })?;
-    let mut at: Vec<*mut c_char> = words.iter().map(|w| w.as_ptr().cast_mut()).collect();
-    at.push(std::ptr::null_mut());
+    let mut text = Vec::with_capacity(list.iter().map(|w| w.len() + 1).sum());
+    let mut starts = Vec::with_capacity(list.len());
+    for w in list {
+        let w = crate::os_bytes(w);
+        if w.contains(&0) {
+            return Err(Errno { code: libc::EINVAL });
+        }
+        starts.push(text.len());
+        text.extend_from_slice(&w);
+        text.push(0);
+    }
+    let words = starts.iter().map(|s| text[*s..].as_ptr().cast_mut().cast());
+    let at: Vec<*mut c_char> = words.chain([std::ptr::null_mut()]).collect();
     f(at.as_ptr())
 }
 
@@ -356,7 +362,6 @@ pub mod proc_sys {
         missing()
     }
     #[cfg(target_os = "linux")]
-    #[allow(dead_code, reason = "Blood has it, and nothing here uses it")]
     pub fn linux_sigaction(
         sig: i32,
         act: Option<LinuxSigaction>,
@@ -368,7 +373,6 @@ pub mod proc_sys {
         done(unsafe { libc::sigaction(sig, act.cast(), std::ptr::from_mut(old).cast()) })
     }
     #[cfg(not(target_os = "linux"))]
-    #[allow(dead_code, reason = "macOS does not use it")]
     pub fn linux_sigaction(
         _sig: i32,
         _act: Option<LinuxSigaction>,
@@ -376,7 +380,8 @@ pub mod proc_sys {
     ) -> Got<i32> {
         missing()
     }
-    pub fn _exit(status: i32) -> ! {
+    /// It does not return. Its type does not say so, as in Blood, whose callers go on in the text.
+    pub fn _exit(status: i32) {
         // SAFETY: the process ends without running anything of it.
         unsafe { libc::_exit(status) }
     }
@@ -445,7 +450,6 @@ pub mod proc_sys {
         // SAFETY: `at` is writable for a `siginfo_t`.
         done(unsafe { libc::waitid(kind as libc::idtype_t, id as libc::id_t, at, options) })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn sigpending(set: &mut SigSet) -> i32 {
         // SAFETY: `set` is writable for a set.
         unsafe { libc::sigpending(set_mut(set)) }
@@ -616,7 +620,6 @@ pub(crate) mod linux_fork_sys {
 }
 
 pub mod unix_sys {
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn geteuid() -> u32 {
         // SAFETY: the call takes nothing.
         unsafe { libc::geteuid() }
@@ -638,75 +641,70 @@ pub(crate) mod test_calls {
     use super::*;
     use crate::{PipePair, SpawnStatus};
 
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     fn with_path(path: &str, f: impl FnOnce(*const c_char) -> i32) -> Got<i32> {
         with_c_string(path.as_bytes(), |p| done(f(p)))
     }
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn pipe(fds: &mut PipePair) -> Got<i32> {
         super::proc_sys::pipe(fds)
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn dup(fd: i32) -> Got<i32> {
         // SAFETY: the call takes an integer.
         done(unsafe { libc::dup(fd) })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn dup2(from: i32, to: i32) -> Got<i32> {
         // SAFETY: the call takes integers.
         done(unsafe { libc::dup2(from, to) })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn lseek(fd: i32, offset: i64, whence: i32) -> Got<i64> {
         // SAFETY: the call takes integers.
         done_long(unsafe { libc::lseek(fd, offset, whence) } as isize)
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn ftruncate(fd: i32, len: i64) -> Got<i32> {
         super::fs_sys::ftruncate(fd, len)
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn chmod(path: &str, mode: u32) -> Got<i32> {
         // SAFETY: `p` is a C string for the length of the call.
         with_path(path, |p| unsafe { libc::chmod(p, mode as libc::mode_t) })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn mkfifo(path: &str, mode: u32) -> Got<i32> {
         // SAFETY: `p` is a C string for the length of the call.
         with_path(path, |p| unsafe { libc::mkfifo(p, mode as libc::mode_t) })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn symlink(target: &str, link: &str) -> Got<i32> {
         with_c_string(target.as_bytes(), |a| {
             // SAFETY: both are C strings for the length of the call.
             with_path(link, |b| unsafe { libc::symlink(a, b) })
         })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn umask(mask: u32) -> u32 {
         // SAFETY: the call takes an integer.
         u32::from(unsafe { libc::umask(mask as libc::mode_t) })
     }
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn fork() -> i32 {
         // SAFETY: the child of a test only does what Blood's child does, and ends by `_exit`.
         unsafe { libc::fork() }
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn close(fd: i32) -> i32 {
         // SAFETY: the call takes an integer.
         unsafe { libc::close(fd) }
     }
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn wait(pid: i32, status: &mut SpawnStatus, options: i32) -> Got<i32> {
         super::proc_sys::wait(pid, status, options)
     }
-    #[allow(dead_code, reason = "only the tests use it")]
     pub fn alarm(seconds: u32) -> u32 {
         // SAFETY: the call takes an integer.
         unsafe { libc::alarm(seconds) }
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn unsetenv(name: &str) -> i32 {
         let got = with_c_string(name.as_bytes(), |name| {
             // SAFETY: the name is a C string. Only the child of a `fork` calls this.
@@ -714,7 +712,7 @@ pub(crate) mod test_calls {
         });
         got.unwrap_or(-1)
     }
-    #[allow(dead_code, reason = "only the tests use it")]
+    #[cfg(test)]
     pub fn setenv(name: &str, value: &str, overwrite: i32) -> i32 {
         let got = with_c_string(name.as_bytes(), |name| {
             with_c_string(&crate::os_bytes(value), |value| {
@@ -796,15 +794,12 @@ pub(crate) mod tree_probe_sys {
 #[cfg(test)]
 pub(crate) mod sigpipe_fork_child {
     use super::test_calls as t;
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn fork() -> i32 {
         t::fork()
     }
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn waitpid(pid: i32, status: &mut crate::SpawnStatus, options: i32) -> super::Got<i32> {
         t::wait(pid, status, options)
     }
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn alarm(seconds: u32) -> u32 {
         t::alarm(seconds)
     }
@@ -851,12 +846,10 @@ pub(crate) mod snapshot_env_test_sys {
 }
 #[cfg(test)]
 pub(crate) mod io_test_session_sys {
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn getsid(pid: i32) -> super::Got<i32> {
         // SAFETY: the call takes an integer.
         super::done(unsafe { libc::getsid(pid) })
     }
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn getpgid(pid: i32) -> super::Got<i32> {
         // SAFETY: the call takes an integer.
         super::done(unsafe { libc::getpgid(pid) })
@@ -890,7 +883,7 @@ pub(crate) mod os_raw_env_child {
 pub(crate) mod linux_inotify_sys {
     use super::*;
     use crate::raw::os::epoll_sys as ep;
-    use crate::{CStr, EpollEntry, EpollEvents};
+    use crate::{CStr, EpollEntry};
 
     #[cfg(target_os = "linux")]
     pub fn init1(flags: i32) -> Got<i32> {
@@ -904,12 +897,6 @@ pub(crate) mod linux_inotify_sys {
         // SAFETY: a `CStr` of Blood is the address of a C string that is still there.
         done(unsafe { libc::inotify_add_watch(fd, path, mask) })
     }
-    #[cfg(target_os = "linux")]
-    #[allow(dead_code, reason = "only macOS uses it")]
-    pub fn rm_watch(fd: i32, watch: i32) -> Got<i32> {
-        // SAFETY: the call takes integers.
-        done(unsafe { libc::inotify_rm_watch(fd, watch) })
-    }
     #[cfg(not(target_os = "linux"))]
     pub fn init1(_flags: i32) -> Got<i32> {
         missing()
@@ -918,20 +905,11 @@ pub(crate) mod linux_inotify_sys {
     pub fn add_watch(_fd: i32, _path: CStr, _mask: u32) -> Got<i32> {
         missing()
     }
-    #[cfg(not(target_os = "linux"))]
-    #[allow(dead_code, reason = "only macOS uses it")]
-    pub fn rm_watch(_fd: i32, _watch: i32) -> Got<i32> {
-        missing()
-    }
     pub fn epoll_create1(flags: i32) -> Got<i32> {
         ep::epoll_create1(flags)
     }
     pub fn epoll_ctl(queue: i32, op: i32, fd: i32, event: EpollEntry) -> Got<i32> {
         ep::epoll_ctl(queue, op, fd, event)
-    }
-    #[allow(dead_code, reason = "only macOS uses it")]
-    pub fn epoll_wait(queue: i32, events: &mut EpollEvents, max: i32, ms: i32) -> Got<i32> {
-        ep::epoll_wait(queue, events, max, ms)
     }
     pub fn read(fd: i32, buf: &mut [u8]) -> Got<i64> {
         crate::raw::os::fd_at_sys::read(fd, buf)
@@ -941,33 +919,91 @@ pub(crate) mod linux_inotify_sys {
     }
 }
 
-/// How much memory a process uses, for a test of `std.sys.Fs`.
-#[cfg(test)]
+/// `extern service PerfSys` of perf.blood: what `std.perf` reads of this process, and the counters of the processor.
 pub(crate) mod perf_sys {
     use super::*;
-    use crate::{CRusageInfoV4, StatmBuf};
+    use crate::{CLoadAvg, CRusage, PerfEventAttr, PerfScaledCount, ProcStatusBuf};
 
-    pub fn open_path(path: &str, flags: i32, mode: u32) -> Got<i32> {
-        crate::raw::os::libc::open(path, flags, mode)
+    /// Blood declares the `syscall` of Linux only.
+    #[cfg(target_os = "linux")]
+    pub fn perf_event_open(
+        nr: i64,
+        attr: &mut PerfEventAttr,
+        pid: i64,
+        cpu: i64,
+        group: i64,
+        flags: u64,
+    ) -> i64 {
+        // SAFETY: `nr` is the number of `perf_event_open`, and `attr` holds its own size.
+        unsafe {
+            libc::syscall(
+                nr as libc::c_long,
+                std::ptr::from_mut(attr),
+                pid,
+                cpu,
+                group,
+                flags,
+            ) as i64
+        }
     }
-    pub fn read_statm(fd: i32, buf: &mut StatmBuf, len: u64) -> Got<i64> {
-        assert!(len <= size_of::<StatmBuf>() as u64);
+    #[cfg(not(target_os = "linux"))]
+    pub fn perf_event_open(_: i64, _: &mut PerfEventAttr, _: i64, _: i64, _: i64, _: u64) -> i64 {
+        -1
+    }
+    pub fn read_scaled(fd: i32, out: &mut PerfScaledCount, len: u64) -> Got<i64> {
+        assert!(len as usize <= size_of::<PerfScaledCount>());
+        let at = std::ptr::from_mut(out).cast();
+        // SAFETY: `out` is three integers, writable for `len` bytes.
+        done_long(unsafe { libc::read(fd, at, len as usize) })
+    }
+    pub fn open_path(path: &str, flags: i32, mode: u32) -> Got<i32> {
+        with_c_string(path.as_bytes(), |p| {
+            // SAFETY: `p` is a C string for the length of the call.
+            done(unsafe { libc::open(p, flags, mode as libc::c_uint) })
+        })
+    }
+    pub fn read_proc_status(fd: i32, buf: &mut ProcStatusBuf, len: u64) -> Got<i64> {
+        let buf = &mut buf.bytes[..len as usize];
+        // SAFETY: `buf` is writable for its whole length.
+        done_long(unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) })
+    }
+    pub fn close_fd(fd: i32) -> i32 {
+        // SAFETY: the call takes an integer.
+        unsafe { libc::close(fd) }
+    }
+    pub fn getrusage(who: i32, out: &mut CRusage) -> i32 {
+        // SAFETY: `out` is writable for a `rusage`, see `rusage_at`.
+        unsafe { libc::getrusage(who, rusage_at(out)) }
+    }
+    pub fn getloadavg(out: &mut CLoadAvg, count: i32) -> i32 {
+        assert!(count as usize <= out.vals.len());
+        // SAFETY: `out` has room for `count` numbers.
+        unsafe { libc::getloadavg(out.vals.as_mut_ptr(), count) }
+    }
+    #[cfg(test)]
+    pub fn read_statm(fd: i32, buf: &mut crate::StatmBuf, len: u64) -> Got<i64> {
+        assert!(len <= size_of::<crate::StatmBuf>() as u64);
         // SAFETY: `buf` is writable for `len` bytes, and any bytes are integers.
         done_long(unsafe { libc::read(fd, std::ptr::from_mut(buf).cast(), len as usize) })
     }
-    pub fn close_fd(fd: i32) -> i32 {
-        test_calls::close(fd)
-    }
+    #[cfg(test)]
     pub fn getpagesize() -> i32 {
         // SAFETY: a question about the system without pointers.
         unsafe { libc::sysconf(libc::_SC_PAGESIZE) as i32 }
     }
+    #[cfg(test)]
     pub fn dlsym(handle: u64, name: &str) -> u64 {
         linux_chdir_sys::dlsym(handle, name)
     }
+    #[cfg(test)]
     /// Calls `proc_pid_rusage` of macOS, whose address `dlsym` said.
-    pub fn call_proc_pid_rusage(at: u64, pid: i32, kind: i32, out: &mut CRusageInfoV4) -> i32 {
-        type Usage = unsafe extern "C" fn(i32, i32, *mut CRusageInfoV4) -> i32;
+    pub fn call_proc_pid_rusage(
+        at: u64,
+        pid: i32,
+        kind: i32,
+        out: &mut crate::CRusageInfoV4,
+    ) -> i32 {
+        type Usage = unsafe extern "C" fn(i32, i32, *mut crate::CRusageInfoV4) -> i32;
         assert!(at != 0 && kind == 4);
         let at = std::ptr::with_exposed_provenance::<()>(at as usize);
         // SAFETY: `at` is the address of the function of this type.
@@ -975,10 +1011,28 @@ pub(crate) mod perf_sys {
         // SAFETY: `out` is writable for the integers of kind 4.
         unsafe { usage(pid, kind, out) }
     }
+    /// Blood's `rusage` is 18 words, the same memory as that of C.
+    pub(super) fn rusage_at(out: &mut CRusage) -> *mut libc::rusage {
+        const { assert!(size_of::<libc::rusage>() == size_of::<CRusage>()) };
+        const { assert!(align_of::<libc::rusage>() <= align_of::<CRusage>()) };
+        std::ptr::from_mut(out).cast()
+    }
 }
+
+/// `extern service PerfExecSys` of perf.blood.
+pub(crate) mod perf_exec_sys {
+    use super::*;
+    use crate::{CRusage, SpawnStatus};
+
+    pub fn wait4(pid: i32, status: &mut SpawnStatus, options: i32, out: &mut CRusage) -> Got<i32> {
+        let out = super::perf_sys::rusage_at(out);
+        // SAFETY: both places are writable for what the call writes.
+        done(unsafe { libc::wait4(pid, &mut status.value, options, out) })
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod sig_raise_sys {
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn raise(signal: i32) -> i32 {
         // SAFETY: the test has blocked the signal in this thread.
         unsafe { libc::raise(signal) }
@@ -1026,7 +1080,6 @@ pub(crate) mod os_prune_wasm_only {
 }
 #[cfg(test)]
 pub(crate) mod temp_dir_link_sys {
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn symlink(target: &str, link: &str) -> super::Got<i32> {
         super::test_calls::symlink(target, link)
     }
@@ -1034,8 +1087,75 @@ pub(crate) mod temp_dir_link_sys {
 
 #[cfg(test)]
 pub(crate) mod temp_dir_adopt_link_sys {
-    #[allow(dead_code, reason = "only macOS uses it")]
     pub fn symlink(target: &str, link: &str) -> super::Got<i32> {
         super::test_calls::symlink(target, link)
+    }
+}
+#[cfg(test)]
+pub(crate) mod poll_test_pipe_sys {
+    use super::*;
+    use crate::{PollTestByte, PollTestFdPair};
+
+    pub fn pipe(ends: &mut PollTestFdPair) -> Got<i32> {
+        const { assert!(size_of::<PollTestFdPair>() == 8) };
+        // SAFETY: `ends` is two writable `int`s.
+        done(unsafe { libc::pipe(std::ptr::from_mut(ends).cast()) })
+    }
+    pub fn pipe_write(fd: i32, byte: PollTestByte, count: u64) -> Got<i64> {
+        assert!(count <= size_of::<PollTestByte>() as u64);
+        // SAFETY: `byte` is readable for `count` bytes.
+        done_long(unsafe { libc::write(fd, std::ptr::from_ref(&byte).cast(), count as usize) })
+    }
+    pub fn pipe_read(fd: i32, byte: &mut PollTestByte, count: u64) -> Got<i64> {
+        assert!(count <= size_of::<PollTestByte>() as u64);
+        // SAFETY: `byte` is writable for `count` bytes.
+        done_long(unsafe { libc::read(fd, std::ptr::from_mut(byte).cast(), count as usize) })
+    }
+    pub fn pipe_close(fd: i32) -> Got<i32> {
+        // SAFETY: the call takes an integer.
+        done(unsafe { libc::close(fd) })
+    }
+}
+#[cfg(test)]
+pub(crate) mod sig_test_pthread {
+    use crate::{CFn, LinuxSigTlsVal};
+
+    pub fn create(
+        thread: &mut u64,
+        attr: Option<LinuxSigTlsVal>,
+        start: CFn<u64>,
+        arg: LinuxSigTlsVal,
+    ) -> i32 {
+        assert!(attr.is_none() && start.addr == super::sig_test_pthread_sym::entry().addr);
+        let LinuxSigTlsVal::Raw(arg) = arg;
+        let mut made = std::mem::MaybeUninit::<libc::pthread_t>::uninit();
+        let arg = std::ptr::with_exposed_provenance_mut(arg as usize);
+        let entry = super::test_thread;
+        // SAFETY: `made` is writable, and the test keeps what `arg` points to until it has joined.
+        let rc = unsafe { libc::pthread_create(made.as_mut_ptr(), std::ptr::null(), entry, arg) };
+        if rc == 0 {
+            // SAFETY: the call wrote it.
+            *thread = unsafe { made.assume_init() } as u64;
+        }
+        rc
+    }
+    pub fn join(thread: LinuxSigTlsVal, answer: Option<LinuxSigTlsVal>) -> i32 {
+        assert!(answer.is_none());
+        let LinuxSigTlsVal::Raw(thread) = thread;
+        // SAFETY: the test made the thread and joins it once.
+        unsafe { libc::pthread_join(thread as libc::pthread_t, std::ptr::null_mut()) }
+    }
+}
+#[cfg(test)]
+extern "C" fn test_thread(arg: *mut libc::c_void) -> *mut libc::c_void {
+    crate::sys::sig_test_pthread_entry(arg.expose_provenance() as u64);
+    std::ptr::null_mut()
+}
+#[cfg(test)]
+pub(crate) mod sig_test_pthread_sym {
+    pub fn entry() -> crate::CFn<u64> {
+        let addr = super::test_thread as *const () as u64;
+        // SAFETY: a `CFn` is the address of a function, and has no other field with a size.
+        unsafe { std::mem::transmute::<u64, crate::CFn<u64>>(addr) }
     }
 }

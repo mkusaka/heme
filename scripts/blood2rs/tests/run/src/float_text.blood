@@ -1,0 +1,12 @@
+namespace runcases
+
+fn float_text_values() -> Vec<f64> { [0.0, -0.0, 1.0, -1.5, 0.1, 100.0, 1e15, 1e16, 1e17, 1e21, 1e22, 1.5e300, 1e-5, 1e-7, 5e-324, 123456789.125, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0] }
+
+pub fn case_float_text(mut r: Rec) needs { std.sys.Stdio } {
+    for x in float_text_values() {
+        if r.on() { r.put("$x") }
+        if r.on() { r.put("[${x * 2.0}]") }
+        if r.on() { r.put(std.text.show(x)) }
+        if r.on() { let s = "v="; std.text.push_f64_shortest(mut s, x); r.put(s) }
+    }
+}

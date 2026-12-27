@@ -25,14 +25,14 @@ impl AtomicFile {
 
 // std/sys/fs.blood
 impl AtomicFile {
-    /// Optionally flushes `f`'s descriptor, closes it before rename (required on Windows), renames
-    /// the temp file over the target, and (when `sync` is `Some`) flushes the parent directory.
+    /// Flushes `f` with `mode`, closes it, atomically renames it over its target, and flushes the
+    /// parent directory.
     ///
-    /// Collapses every failure stage (including a post-rename parent-directory flush failure) into
-    /// its underlying [[std.sys.IoError]]; call [[std.sys.AtomicFile.commit_durable_staged]] when you
-    /// need to distinguish pre-rename failures from a post-rename `sync_dir` failure.
-    pub fn commit_with(self, sync: Option<SyncMode>) -> Result<(), IoError> {
-        rt::AtomicFile::commit_staged(self, sync)
+    /// Collapses pre-rename (`sync`, `close`, `rename`) and post-rename (`sync_dir`) failures into
+    /// their underlying [[std.sys.IoError]]. Call [[std.sys.AtomicFile.commit_durable_staged]] when
+    /// you need to distinguish whether `rename` already replaced the target.
+    pub fn commit_durable(self, mode: SyncMode) -> Result<(), IoError> {
+        rt::AtomicFile::commit_durable_staged(self, mode)
             .map_err(|e| rt::AtomicCommitError::into_io_error(e))?;
         Ok(())
     }
@@ -108,11 +108,42 @@ impl AtomicFile {
 
 // std/sys/fs.blood
 impl AtomicFile {
+    /// Transfers ownership of the staging `(temp_path, fd)` to callers that manage a custom publish
+    /// step (such as exclusive hard-link publication).
+    pub fn into_parts(self) -> (OsPath, Fd) {
+        match self {
+            AtomicFile {
+                fd,
+                tmp,
+                target: _,
+                dir: _,
+                shown: _,
+            } => (tmp, fd),
+        }
+    }
+}
+
+// std/sys/fs.blood
+impl AtomicFile {
     /// Writes all of `bytes` to `f`'s staging descriptor, tagging failures with the target path.
     /// The caller still owns `f` and must call [[abort]] on failure.
     pub fn write_all(&self, bytes: &[u8]) -> Result<(), IoError> {
         rt::sys::fs::write_all(self.fd, bytes).map_err(|e| rt::sys::io(e.kind, &self.shown))?;
         Ok(())
+    }
+}
+
+// std/sys/fs.blood
+impl AtomicFile {
+    /// Flushes `f` with `mode`, closes it before rename (required on Windows), atomically renames it
+    /// over its target, and flushes the parent directory, reporting the failing stage in
+    /// [[std.sys.AtomicCommitError]].
+    ///
+    /// Prefer this over [[std.sys.AtomicFile.commit_durable]] when callers must know whether `rename`
+    /// already replaced the target (`SyncDir` means the target is updated and left in place; `Sync`,
+    /// `Close`, and `Rename` mean the staging temp was removed and the target was left untouched).
+    pub fn commit_durable_staged(self, mode: SyncMode) -> Result<(), AtomicCommitError> {
+        rt::AtomicFile::commit_staged(self, Some(mode))
     }
 }
 
@@ -187,6 +218,21 @@ impl AtomicFile {
 }
 
 // std/sys/fs.blood
+impl AtomicFile {
+    /// Optionally flushes `f`'s descriptor, closes it before rename (required on Windows), renames
+    /// the temp file over the target, and (when `sync` is `Some`) flushes the parent directory.
+    ///
+    /// Collapses every failure stage (including a post-rename parent-directory flush failure) into
+    /// its underlying [[std.sys.IoError]]; call [[std.sys.AtomicFile.commit_durable_staged]] when you
+    /// need to distinguish pre-rename failures from a post-rename `sync_dir` failure.
+    pub fn commit_with(self, sync: Option<SyncMode>) -> Result<(), IoError> {
+        rt::AtomicFile::commit_staged(self, sync)
+            .map_err(|e| rt::AtomicCommitError::into_io_error(e))?;
+        Ok(())
+    }
+}
+
+// std/sys/fs.blood
 #[cfg(test)]
 impl AtomicFile {
     /// Borrows the staging descriptor without consuming `f` (e.g. for `std.os.fchmod`).
@@ -207,22 +253,6 @@ impl AtomicFile {
 // std/sys/fs.blood
 #[cfg(test)]
 impl AtomicFile {
-    /// Flushes `f` with `mode`, closes it, atomically renames it over its target, and flushes the
-    /// parent directory.
-    ///
-    /// Collapses pre-rename (`sync`, `close`, `rename`) and post-rename (`sync_dir`) failures into
-    /// their underlying [[std.sys.IoError]]. Call [[std.sys.AtomicFile.commit_durable_staged]] when
-    /// you need to distinguish whether `rename` already replaced the target.
-    pub fn commit_durable(self, mode: SyncMode) -> Result<(), IoError> {
-        rt::AtomicFile::commit_durable_staged(self, mode)
-            .map_err(|e| rt::AtomicCommitError::into_io_error(e))?;
-        Ok(())
-    }
-}
-
-// std/sys/fs.blood
-#[cfg(test)]
-impl AtomicFile {
     /// UTF-8 `str` form of [[std.sys.AtomicFile.create_os]].
     pub fn create(path: &str, mode: u32) -> Result<AtomicFile, IoError> {
         rt::AtomicFile::create_os(&rt::OsPath::from_str(path), mode)
@@ -235,20 +265,5 @@ impl AtomicFile {
     /// Returns a clone of the sibling temp file path.
     pub fn temp_path(&self) -> OsPath {
         self.tmp.clone()
-    }
-}
-
-// std/sys/fs.blood
-#[cfg(test)]
-impl AtomicFile {
-    /// Flushes `f` with `mode`, closes it before rename (required on Windows), atomically renames it
-    /// over its target, and flushes the parent directory, reporting the failing stage in
-    /// [[std.sys.AtomicCommitError]].
-    ///
-    /// Prefer this over [[std.sys.AtomicFile.commit_durable]] when callers must know whether `rename`
-    /// already replaced the target (`SyncDir` means the target is updated and left in place; `Sync`,
-    /// `Close`, and `Rename` mean the staging temp was removed and the target was left untouched).
-    pub fn commit_durable_staged(self, mode: SyncMode) -> Result<(), AtomicCommitError> {
-        rt::AtomicFile::commit_staged(self, Some(mode))
     }
 }

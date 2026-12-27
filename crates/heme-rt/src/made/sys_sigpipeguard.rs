@@ -4,8 +4,43 @@ use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
+// std/sys/signals.blood
+impl SigpipeGuard {
+    /// Whether this guard belongs to a `SIG_IGN` installed by `ignore_sigpipe_scoped` (rather than an
+    /// inherited `SIG_IGN`, a non-native `Process` layer, or a Windows/WASM no-op). [[std.sys.WatchedSpawn]]
+    /// resets `SIGPIPE` to `SIG_DFL` in children while an owning guard is live; callers may also pass
+    /// this to `SpawnOptions.reset_sigpipe`.
+    pub fn owned(&self) -> bool {
+        self.is_owned
+    }
+}
+
 // std/sys/signals/sigpipe.blood
-#[cfg(test)]
+impl SigpipeGuard {
+    /// Restores `g` like [[std.sys.SigpipeGuard.restore]], then sends `SIGPIPE` to this process through `std.sys.Process`,
+    /// ignoring delivery errors; dies only if the restored disposition is the default and the signal is unblocked.
+    /// Returns when SIGPIPE stays ignored (inherited ignore, another live guard, permanent `Process.ignore_sigpipe()`),
+    /// when a handler catches it, it is blocked, delivery fails, or `g` is inactive (Windows, Wasm, non-native layer).
+    pub fn reraise(self) {
+        let active: bool = self.active;
+        rt::SigpipeGuard::restore(self);
+        if !active {
+            return;
+        }
+        let _ = match 'try_1: {
+            match rt::sys::process::kill(rt::sys::process::pid() as u64, rt::sys::SIGPIPE) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(true)
+        } {
+            Ok(v) => v,
+            Err(Errno { .. }) => false,
+        };
+    }
+}
+
+// std/sys/signals/sigpipe.blood
 impl SigpipeGuard {
     /// Consumes `g`, decrementing the `SIGPIPE` refcount and restoring the full saved `sigaction` on
     /// the `1 -> 0` transition when `owned` is true and our `SIG_IGN` is still installed.

@@ -6,6 +6,22 @@ use std::sync::{Arc, Mutex};
 
 // std/os/fd/dirent.blood
 impl DirCursor {
+    /// The cursor's byte offset: the start of the record the next `next_in_chunk` decodes.
+    pub fn at(self) -> u64 {
+        self.at
+    }
+}
+
+// std/os/fd/dirent.blood
+impl DirCursor {
+    /// Byte count filled into `buf` by the most recent `DirCursor.read_chunk` call.
+    pub fn chunk_bytes(self) -> u64 {
+        self.filled
+    }
+}
+
+// std/os/fd/dirent.blood
+impl DirCursor {
     /// Creates a fresh `DirCursor` positioned at the start of an open `DirFd`.
     pub fn new() -> DirCursor {
         DirCursor {
@@ -68,6 +84,21 @@ impl DirCursor {
 
 // std/os/fd/dirent.blood
 impl DirCursor {
+    /// A cursor over bytes some reader already filled into `buf[0..filled]`, positioned at record
+    /// offset `at`: parallel workers decode disjoint record ranges of one shared chunk without a
+    /// second `getdents` call.
+    pub fn over(filled: u64, at: u64) -> DirCursor {
+        DirCursor {
+            seek: 0,
+            filled,
+            at,
+            layout: rt::sys::dirent_layout(),
+        }
+    }
+}
+
+// std/os/fd/dirent.blood
+impl DirCursor {
     /// Reads the next chunk of packed kernel dirents (`<= chunk_cap` bytes, clamped to
     /// `4096..=2_147_483_647`) from `dir` into `buf`, returning `true` when at least one byte was read
     /// and `false` at EOF.
@@ -95,15 +126,6 @@ impl DirCursor {
             self.filled = n as u64;
             Ok(true)
         }
-    }
-}
-
-// std/os/fd/dirent.blood
-#[cfg(test)]
-impl DirCursor {
-    /// Byte count filled into `buf` by the most recent `DirCursor.read_chunk` call.
-    pub fn chunk_bytes(self) -> u64 {
-        self.filled
     }
 }
 

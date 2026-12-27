@@ -4,6 +4,10 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/io.blood
+/// Default flush threshold for [[std.io.StdoutWriter]] (64 KiB: one typical `write(2)` and L1-friendly).
+pub const STDOUT_BUFFER_BYTES: u64 = 65_536;
+
+// std/io.blood
 /// The bytes a reader pre-allocates for its buffer unless [[std.io.Options]] say otherwise: 8 KiB.
 #[cfg(test)]
 pub const DEFAULT_BUFFER_BYTES: u64 = 8_192;
@@ -132,11 +136,6 @@ pub(crate) fn fail_closed(b: &mut LineBuf) -> Result<(), TooLong> {
         max: b.opts.max_line_bytes,
     })
 }
-
-// std/io.blood
-/// Default flush threshold for [[std.io.StdoutWriter]] (64 KiB: one typical `write(2)` and L1-friendly).
-#[cfg(test)]
-pub const STDOUT_BUFFER_BYTES: u64 = 65_536;
 
 // std/io.blood
 /// A reader's limits. `max_line_bytes` bounds one line's body, so a body of `max + 1` bytes fails

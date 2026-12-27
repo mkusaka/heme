@@ -1,0 +1,12 @@
+namespace runcases
+
+pub fn case_str_lines(mut r: Rec) needs { std.sys.Stdio } {
+    for s in ["", "a", "a\n", "\n", "a\r\nb\n\nc", "a\rb", "\r\n", "a\n\n"] {
+        if r.on() {
+            let t = ""
+            for x in s.lines() { t.push("<$x>") }
+            r.put(t.replace("\r", "CR"))
+        }
+        if r.on() { r.u(s.split("\n").len()) }
+    }
+}

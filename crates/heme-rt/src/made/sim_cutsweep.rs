@@ -36,3 +36,13 @@ impl CutSweep {
         self.passed
     }
 }
+
+// std/sim/fs.blood
+#[cfg(test)]
+impl CutSweep {
+    /// Crash checks this sweep ran: every seed after a completed run, then every seed at every
+    /// before/after edge.
+    pub fn checks(self) -> u64 {
+        self.checks
+    }
+}

@@ -15,6 +15,17 @@ pub fn div_floor(a: i64, b: i64) -> i64 {
 }
 
 // std/num.blood
+/// The remainder `div_floor` leaves, with the sign of `b`: `rem_floor(-1, 2)` is 1.
+pub fn rem_floor(a: i64, b: i64) -> i64 {
+    let r: i64 = a % b;
+    if r != 0 && (a < 0) != (b < 0) {
+        r + b
+    } else {
+        r
+    }
+}
+
+// std/num.blood
 /// The magnitude of `x`, the most negative i64 exact: i64.MIN's is 2^63.
 pub fn unsigned_abs(x: i64) -> u64 {
     if x < 0 {

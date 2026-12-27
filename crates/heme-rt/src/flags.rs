@@ -52,12 +52,28 @@ impl<E> Flags8<E> {
         raw(0)
     }
     #[inline]
+    pub fn bits(self) -> u8 {
+        self.raw
+    }
+    #[inline]
+    pub fn is_empty(self) -> bool {
+        self.raw == 0
+    }
+    #[inline]
     pub fn contains_all(self, other: Self) -> bool {
         self.raw & other.raw == other.raw
     }
     #[inline]
+    pub fn intersects(self, other: Self) -> bool {
+        self.raw & other.raw != 0
+    }
+    #[inline]
     pub fn union(self, other: Self) -> Self {
         raw(self.raw | other.raw)
+    }
+    #[inline]
+    pub fn intersection(self, other: Self) -> Self {
+        raw(self.raw & other.raw)
     }
 }
 impl<E: BitFlags> Flags8<E> {
@@ -68,6 +84,10 @@ impl<E: BitFlags> Flags8<E> {
     #[inline]
     pub fn with(self, flag: E) -> Self {
         self.union(Self::of(flag))
+    }
+    #[inline]
+    pub fn without(self, flag: E) -> Self {
+        raw(self.raw & !(1 << flag.bit()))
     }
     #[inline]
     pub fn contains(self, flag: E) -> bool {

@@ -185,7 +185,7 @@ for _ in 0u64..35 {
 rt::push_byte(&mut b, b'c');
 }
 rt::push_bytes(&mut b, "ſHERLOCK".as_bytes());
-let d = &b;
+let d = &b[..];
 pf_check_matcher_all(&m, d, Some(4));
 // Non-zero `from` sweep across the whole haystack (including trailing `from == d.len`).
 let mut from: u64 = 0;
@@ -217,7 +217,7 @@ let mut no_hit: Bytes = Bytes::with_capacity(n as usize);
 for _ in 0..n {
 rt::push_byte(&mut no_hit, b'h');
 }
-let dn = &no_hit;
+let dn = &no_hit[..];
 assert_eq!(inner_find_hit(m.inner, dn, 0), pf_oracle_inner(m.inner, dn, 0));
 pf_check_matcher_all(&m, dn, Some(0));
 if n >= tlen {
@@ -234,7 +234,7 @@ for _ in 0..(n - tlen) {
 rt::push_byte(&mut be, b'.');
 }
 rt::push_bytes(&mut be, tok.as_bytes());
-let de = &be;
+let de = &be[..];
 pf_check_matcher_all(&m, de, Some(1));
 assert!(pf_opt_span_eq(find_bytes(&m, de), Some(Span { lo: n - tlen, hi: n })));
 }
@@ -252,7 +252,7 @@ rt::push_bytes(&mut b, tok.as_bytes());
 for _ in (pos + tlen)..total_len {
 rt::push_byte(&mut b, b'.');
 }
-let d = &b;
+let d = &b[..];
 assert!(pf_opt_span_eq(find_bytes(&m, d), Some(Span { lo: pos, hi: pos + tlen })));
 assert_eq!(inner_find_hit(m.inner, d, 0), pf_oracle_inner(m.inner, d, 0));
 assert_eq!(inner_find_hit(m.inner, d, pos), pf_oracle_inner(m.inner, d, pos));
@@ -270,7 +270,7 @@ rt::push_bytes(&mut b, tok.as_bytes());
 for _ in (pos + tlen)..total_len {
 rt::push_byte(&mut b, b'.');
 }
-let d = &b;
+let d = &b[..];
 assert!(pf_opt_span_eq(find_bytes(&m, d), Some(Span { lo: pos, hi: pos + tlen })));
 assert_eq!(inner_find_hit(m.inner, d, 0), pf_oracle_inner(m.inner, d, 0));
 }
@@ -285,7 +285,7 @@ for _ in 0..(n - 8) {
 rt::push_byte(&mut b, b'.');
 }
 rt::push_bytes(&mut b, "SHERLOCK".as_bytes());
-let d = &b;
+let d = &b[..];
 assert!(pf_opt_span_eq(find_bytes(&m, d), Some(Span { lo: n - 8, hi: n })));
 assert_eq!(inner_find_hit(m.inner, d, 0), n - 7);
 }
@@ -338,7 +338,7 @@ b'c'
 b'C'
 };
 cur[(gp + 6) as usize] = b'w';
-let d = &cur;
+let d = &cur[..];
 for f1i in 0u64..2 {
 for f2i in 0u64..2 {
 for p2i in 0u64..2 {
@@ -356,7 +356,7 @@ for _ in 0u64..198 {
 rt::push_byte(&mut g1, b'a');
 }
 rt::push_bytes(&mut g1, "AB".as_bytes());
-let dg1 = &g1;
+let dg1 = &g1[..];
 let in_g1: InnerSkip = InnerSkip::Pair { b1: b'a', fold1: true, b2: b'b', fold2: true, gap: 1, pick2: true, min_before: 0, max_before: 0, min_after2: 0, prev: any_mask, next: any_mask, prev2: any_mask, next2: any_mask, line_bound: false, before: only_x, use_before: false };
 assert_eq!(inner_find_hit(in_g1, dg1, 0), 198);
 assert_eq!(inner_find_hit(in_g1, dg1, 198), 198);

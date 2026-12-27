@@ -1,0 +1,22 @@
+namespace runcases
+
+fn cut(s: str, a: u64, b: u64) -> str { s[a..b].clone() }
+fn from_(s: str, a: u64) -> str { s[a..].clone() }
+fn upto(s: str, b: u64) -> str { s[..b].clone() }
+fn sum_chars(s: str) -> u64 {
+    let t: u64 = 0
+    for c in s.chars() { t = t * 31 % 1000003 + c.to_u64() }
+    t
+}
+
+pub fn case_str_slice(mut r: Rec) needs { std.sys.Stdio } {
+    let s = "aλbc"
+    for a in 0..7 {
+        if r.on() { r.put(from_(s, a)) }
+        if r.on() { r.put(upto(s, a)) }
+        for b in 0..7 {
+            if r.on() { r.put(cut(s, a, b)) }
+        }
+    }
+    if r.on() { r.u(sum_chars("aλ日\u{1F600}")) }
+}

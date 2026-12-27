@@ -1,0 +1,78 @@
+namespace runcases
+
+// Found while translating pkg/html and pkg/md.
+
+/// A constant table made by a function of its type, with a string lent to a function it calls.
+@derive(Copy)
+struct MdTable { sums: [u64; 3], hits: u64 }
+const MD_NAMES: [str; 3] = ["amp", "lt", "copy"]
+fn md_weight(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { n = n * 31 + s.byte(i).to_u64() }
+    n
+}
+fn MdTable.build() -> MdTable {
+    let t = MdTable { sums: [0, 0, 0], hits: 0 }
+    for i in 0..MD_NAMES.len() {
+        t.sums[i] = md_weight(MD_NAMES[i])
+        if MD_NAMES[i] == "lt" { t.hits += 1 }
+    }
+    assert t.hits == 1
+    t
+}
+const MD_TABLE: MdTable = MdTable.build()
+
+/// A trait of the program with a method that Bytes has too.
+trait MdSized { fn len(t: Self) -> u64; }
+struct MdFixed {}
+impl MdSized for MdFixed { fn len(_t: Self) -> u64 { 40 } }
+fn md_after(mut out: std.bytes.Bytes, t: MdFixed) -> u64 {
+    let start = out.len()
+    out.push_str("xyz")
+    let written = out.view_of()
+    let n: u64 = t.len()
+    for j in start..written.len() { n += written[j].to_u64() }
+    out.push_str("!")
+    n + out.len()
+}
+
+/// A closure that is lent on more than once, also by a function that calls itself.
+fn md_twice(n: u64, f: |u64| -> ()) { f(n); f(n + 1) }
+fn md_lend(n: u64, f: |u64| -> ()) { md_twice(n, f); if n > 2 { md_twice(n * 10, f) }; f(0) }
+fn md_down(n: u64, f: |u64| -> ()) { f(n); if n > 0 { md_down(n - 1, f); md_down(n / 2, f) } }
+
+/// The arm before returns, so it says nothing about the type of this one.
+fn md_scheme(k: u64) -> str {
+    let s = match k {
+        0 => return "none",
+        1 => MD_NAMES[k],
+        _ => if k > 5 { MD_NAMES[0] } else { "k$k" },
+    }
+    s.push("/")
+    s
+}
+/// A string made in one branch and taken from a constant table in the other.
+fn md_word(k: u64) -> str { let w = if k == 0 { "" } else { MD_NAMES[k % 3] }; w.push("."); w }
+/// A std function with a rule, spelled as a method of a computed string.
+fn md_join(k: u64) -> str { "a$k".concat("b").concat(MD_NAMES[k % 3]) }
+
+fn md_find(want: str) -> u64 { let at: u64 = 0; for n in MD_NAMES { if n == want { return at }; at += 1 }; at }
+/// A view of a buffer compared with an array.
+fn md_same(k: u8) -> bool { let b = std.bytes.Bytes.new(); b.push_byte(1); b.push_byte(k); let want: [u8; 2] = [1, 2]; b.view_of() == want }
+
+pub fn case_pkg_md(mut r: Rec) needs { std.sys.Stdio } {
+    for i in 0..3 { if r.on() { r.u(MD_TABLE.sums[i]) } }
+    if r.on() { let b = std.bytes.Bytes.new(); b.push_str("ab"); r.u(md_after(mut b, MdFixed {})) }
+    for n in 0..5 {
+        if r.on() { let sum: u64 = 7; md_lend(n, |x: u64| { sum = sum * 3 + x }); r.u(sum) }
+        if r.on() { let sum: u64 = 7; md_down(n, |x: u64| { sum = (sum * 3 + x) % 1000003 }); r.u(sum) }
+    }
+    if r.on() { r.u(md_find("copy") * 10 + md_find("x")) }
+    if r.on() { r.b(md_same(2)) }
+    if r.on() { r.b(md_same(3)) }
+    for k in 0..8 {
+        if r.on() { r.put(md_scheme(k)) }
+        if r.on() { r.put(md_word(k)) }
+        if r.on() { r.put(md_join(k)) }
+    }
+}

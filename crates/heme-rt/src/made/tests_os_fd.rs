@@ -10,7 +10,7 @@ fn dirfd_list_dir_into_fstatat_open_dir_at_nofollow_open_file_at_fd_read_pread_f
  {
     rt::testing::check(|| {
         {
-            let _layer_8 = rt::tasks::deterministic();
+            let _layer_9 = rt::tasks::deterministic();
 
             let root: Str = rt::os::temp_dir("/tmp", "b2_fdatsys_scope")?;
             let end_1__ = 'defer_1: {
@@ -146,62 +146,87 @@ rt::Flow::Return(v) => break 'defer_1 v,
                     Ok(v) => v,
                     Err(e) => break 'defer_1 Err(e.into()),
                 };
-                let _shared_fd_guard = Scoped::new(shared_fd, rt::os::close_quiet);
-                let (p0, p1) = match rt::tasks::scope(|scope_5__| -> rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> { 'scope_5__: {
-rt::Flow::Value({
-let ta = scope_5__.fork(move || -> Result<_, Errno> { {
-let s = &mut rt::filled::<u8>(0, 5)[..];
-let n: u64 = shared_fd.pread(s, 0)?;
-Ok(n == 5 && s[0] == b'h' && s[4] == b'o')
-} });
-let tb = scope_5__.fork(move || -> Result<_, Errno> { {
-let s = &mut rt::filled::<u8>(0, 5)[..];
-let n: u64 = shared_fd.pread(s, 6)?;
-Ok(n == 5 && s[0] == b'a' && s[4] == b'a')
-} });
-let ra = ta.join();
-let rb = tb.join();
-let va = match ra {
-Ok(value) => value,
-Err(error) => break 'scope_5__ rt::Flow::Return(Err(error.into())),
-};
-let vb = match rb {
-Ok(value) => value,
-Err(error) => break 'scope_5__ rt::Flow::Return(Err(error.into())),
-};
-(va, vb)
-})
-} }) {
-rt::Flow::Value(v) => v,
-rt::Flow::Return(v) => break 'defer_1 v,
-};
-                assert!(p0 && p1);
-                // Unlink relative to DirFd inside a separate fork after listing completes.
-                // Unlink relative to DirFd inside a separate fork after listing completes.
-                match rt::tasks::scope(|scope_6__| -> rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> { 'scope_6__: {
+                let end_5__ = 'defer_5: {
+                    let (p0, p1) =
+                        match rt::tasks::scope(
+                            |scope_6__| -> rt::Flow<
+                                _,
+                                _,
+                                std::convert::Infallible,
+                                std::convert::Infallible,
+                            > {
+                                'scope_6__: {
+                                    rt::Flow::Value({
+                                        let ta = scope_6__.fork(move || -> Result<_, Errno> {
+                                            {
+                                                let s = &mut rt::filled::<u8>(0, 5)[..];
+                                                let n: u64 = shared_fd.pread(s, 0)?;
+                                                Ok(n == 5 && s[0] == b'h' && s[4] == b'o')
+                                            }
+                                        });
+                                        let tb = scope_6__.fork(move || -> Result<_, Errno> {
+                                            {
+                                                let s = &mut rt::filled::<u8>(0, 5)[..];
+                                                let n: u64 = shared_fd.pread(s, 6)?;
+                                                Ok(n == 5 && s[0] == b'a' && s[4] == b'a')
+                                            }
+                                        });
+                                        let ra = ta.join();
+                                        let rb = tb.join();
+                                        let va = match ra {
+                                            Ok(value) => value,
+                                            Err(error) => {
+                                                break 'scope_6__ rt::Flow::Return(Err(
+                                                    error.into()
+                                                ));
+                                            }
+                                        };
+                                        let vb = match rb {
+                                            Ok(value) => value,
+                                            Err(error) => {
+                                                break 'scope_6__ rt::Flow::Return(Err(
+                                                    error.into()
+                                                ));
+                                            }
+                                        };
+                                        (va, vb)
+                                    })
+                                }
+                            },
+                        ) {
+                            rt::Flow::Value(v) => v,
+                            rt::Flow::Return(v) => break 'defer_5 v,
+                        };
+                    assert!(p0 && p1);
+                    // Unlink relative to DirFd inside a separate fork after listing completes.
+                    // Unlink relative to DirFd inside a separate fork after listing completes.
+                    match rt::tasks::scope(|scope_7__| -> rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> { 'scope_7__: {
 rt::Flow::Value({
 let t_rm = {
 let dir = &*dir;
-scope_6__.fork(move || -> Result<_, Errno> { { dir.unlink_at("scratch.txt", 0)?; Ok(()) } })
+scope_7__.fork(move || -> Result<_, Errno> { { dir.unlink_at("scratch.txt", 0)?; Ok(()) } })
 };
-match rt::os::fd_tests::join_errno(t_rm) { Ok(v) => v, Err(e) => break 'scope_6__ rt::Flow::Return(Err(e.into())) }
+match rt::os::fd_tests::join_errno(t_rm) { Ok(v) => v, Err(e) => break 'scope_7__ rt::Flow::Return(Err(e.into())) }
 })
 } }) {
 rt::Flow::Value(v) => v,
-rt::Flow::Return(v) => break 'defer_1 v,
+rt::Flow::Return(v) => break 'defer_5 v,
 };
-                let gone: i32 = match 'try_7: {
-                    let _ = match dir.fstatat("scratch.txt", rt::os::AT_SYMLINK_NOFOLLOW) {
+                    let gone: i32 = match 'try_8: {
+                        let _ = match dir.fstatat("scratch.txt", rt::os::AT_SYMLINK_NOFOLLOW) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_8 Err(e),
+                        };
+                        Ok(0)
+                    } {
                         Ok(v) => v,
-                        Err(e) => break 'try_7 Err(e),
+                        Err(Errno { code }) => code,
                     };
-                    Ok(0)
-                } {
-                    Ok(v) => v,
-                    Err(Errno { code }) => code,
+                    assert_eq!(gone, libc::ENOENT);
+                    Ok(())
                 };
-                assert_eq!(gone, libc::ENOENT);
-                Ok(())
+                rt::os::close_quiet(shared_fd);
+                end_5__
             };
             rt::os::fd_tests::remove_tree_quiet(&root);
             end_1__
@@ -317,7 +342,7 @@ rt::Flow::Return(v) => break 'defer_2 v,
 fn dirfd_and_fd_pread_inside_scope_fork_propagate_tls_errno_cleanly_for_enoent_enotdir_and_einval()
 {
     rt::testing::check(|| {
-        let _layer_7 = rt::tasks::deterministic();
+        let _layer_8 = rt::tasks::deterministic();
 
         let root: Str = rt::os::temp_dir("/tmp", "b2_fdatsys_err")?;
         let end_1__ = 'defer_1: {
@@ -336,89 +361,93 @@ fn dirfd_and_fd_pread_inside_scope_fork_propagate_tls_errno_cleanly_for_enoent_e
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _f_guard = Scoped::new(f, rt::os::close_quiet);
-            let (e_noent, e_notdir, e_inval, e_off) = rt::tasks::scope(|scope_2__| {
-                let t1 = {
-                    let dir = &*dir;
-                    scope_2__.fork(move || -> Result<_, std::convert::Infallible> {
-                        Ok(
-                            match 'try_3: {
-                                let _ = match dir.fstatat("missing", rt::os::AT_SYMLINK_NOFOLLOW) {
+            let end_2__ = {
+                let (e_noent, e_notdir, e_inval, e_off) = rt::tasks::scope(|scope_3__| {
+                    let t1 = {
+                        let dir = &*dir;
+                        scope_3__.fork(move || -> Result<_, std::convert::Infallible> {
+                            Ok(
+                                match 'try_4: {
+                                    let _ =
+                                        match dir.fstatat("missing", rt::os::AT_SYMLINK_NOFOLLOW) {
+                                            Ok(v) => v,
+                                            Err(e) => break 'try_4 Err(e),
+                                        };
+                                    Ok(0)
+                                } {
                                     Ok(v) => v,
-                                    Err(e) => break 'try_3 Err(e),
-                                };
-                                Ok(0)
-                            } {
-                                Ok(v) => v,
-                                Err(Errno { code }) => code,
-                            },
-                        )
-                    })
-                };
-                let t2 = {
-                    let dir = &*dir;
-                    scope_2__.fork(move || -> Result<_, std::convert::Infallible> {
-                        Ok(
-                            match 'try_4: {
-                                let bad: DirFd = match dir.open_dir_at("plain.txt") {
+                                    Err(Errno { code }) => code,
+                                },
+                            )
+                        })
+                    };
+                    let t2 = {
+                        let dir = &*dir;
+                        scope_3__.fork(move || -> Result<_, std::convert::Infallible> {
+                            Ok(
+                                match 'try_5: {
+                                    let bad: DirFd = match dir.open_dir_at("plain.txt") {
+                                        Ok(v) => v,
+                                        Err(e) => break 'try_5 Err(e),
+                                    };
+                                    rt::DirFd::close_quiet(bad);
+                                    Ok(0)
+                                } {
                                     Ok(v) => v,
-                                    Err(e) => break 'try_4 Err(e),
-                                };
-                                rt::DirFd::close_quiet(bad);
-                                Ok(0)
-                            } {
-                                Ok(v) => v,
-                                Err(Errno { code }) => code,
-                            },
-                        )
-                    })
-                };
-                let t3 = {
-                    let dir = &*dir;
-                    scope_2__.fork(move || -> Result<_, std::convert::Infallible> {
-                        Ok(
-                            match 'try_5: {
-                                let _ = match dir.fstatat("bad\0name", 0) {
+                                    Err(Errno { code }) => code,
+                                },
+                            )
+                        })
+                    };
+                    let t3 = {
+                        let dir = &*dir;
+                        scope_3__.fork(move || -> Result<_, std::convert::Infallible> {
+                            Ok(
+                                match 'try_6: {
+                                    let _ = match dir.fstatat("bad\0name", 0) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'try_6 Err(e),
+                                    };
+                                    Ok(0)
+                                } {
                                     Ok(v) => v,
-                                    Err(e) => break 'try_5 Err(e),
-                                };
-                                Ok(0)
-                            } {
-                                Ok(v) => v,
-                                Err(Errno { code }) => code,
-                            },
-                        )
-                    })
-                };
-                let t4 = scope_2__.fork(move || -> Result<_, std::convert::Infallible> {
-                    {
-                        let b = &mut rt::filled::<u8>(0, 1)[..];
-                        Ok(
-                            match 'try_6: {
-                                let _ = match f.pread(b, rt::sys::MAX_FILE_LEN + 1) {
+                                    Err(Errno { code }) => code,
+                                },
+                            )
+                        })
+                    };
+                    let t4 = scope_3__.fork(move || -> Result<_, std::convert::Infallible> {
+                        {
+                            let b = &mut rt::filled::<u8>(0, 1)[..];
+                            Ok(
+                                match 'try_7: {
+                                    let _ = match f.pread(b, rt::sys::MAX_FILE_LEN + 1) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'try_7 Err(e),
+                                    };
+                                    Ok(0)
+                                } {
                                     Ok(v) => v,
-                                    Err(e) => break 'try_6 Err(e),
-                                };
-                                Ok(0)
-                            } {
-                                Ok(v) => v,
-                                Err(Errno { code }) => code,
-                            },
-                        )
-                    }
+                                    Err(Errno { code }) => code,
+                                },
+                            )
+                        }
+                    });
+                    (
+                        rt::os::fd_tests::join_i32(t1),
+                        rt::os::fd_tests::join_i32(t2),
+                        rt::os::fd_tests::join_i32(t3),
+                        rt::os::fd_tests::join_i32(t4),
+                    )
                 });
-                (
-                    rt::os::fd_tests::join_i32(t1),
-                    rt::os::fd_tests::join_i32(t2),
-                    rt::os::fd_tests::join_i32(t3),
-                    rt::os::fd_tests::join_i32(t4),
-                )
-            });
-            assert_eq!(e_noent, libc::ENOENT);
-            assert_eq!(e_notdir, libc::ENOTDIR);
-            assert_eq!(e_inval, libc::EINVAL);
-            assert_eq!(e_off, libc::EINVAL);
-            Ok(())
+                assert_eq!(e_noent, libc::ENOENT);
+                assert_eq!(e_notdir, libc::ENOTDIR);
+                assert_eq!(e_inval, libc::EINVAL);
+                assert_eq!(e_off, libc::EINVAL);
+                Ok(())
+            };
+            rt::os::close_quiet(f);
+            end_2__
         };
         rt::os::fd_tests::remove_tree_quiet(&root);
         end_1__
@@ -539,59 +568,62 @@ fn fd_read_and_fd_pread_clamp_buffers_larger_than_io_max_without_darwin_einval()
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _f_guard = Scoped::new(f, rt::os::close_quiet);
-            let huge_len: u64 = if cfg!(target_os = "linux") {
-                rt::os::IO_MAX + 1
-            } else {
-                2_147_483_648
-            };
-            let mut huge: Vec<u8> = vec![0; huge_len as usize];
-            let (nr, first_b0, np, cur_off): (u64, u8, u64, u64) = {
-                let s1 = &mut huge[..huge_len as usize];
-                let allocs_before_r: u64 = heap_allocs();
-                let got_r: u64 = match f.read(s1) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
+            let end_2__ = 'defer_2: {
+                let huge_len: u64 = if cfg!(target_os = "linux") {
+                    rt::os::IO_MAX + 1
+                } else {
+                    2_147_483_648
                 };
-                assert_eq!(heap_allocs(), allocs_before_r);
-                let b0: u8 = s1[0];
-                let cur: u64 = match f.lseek(0, rt::os::SEEK_CUR) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let s2 = &mut huge[..huge_len as usize];
-                let allocs_before_p: u64 = heap_allocs();
-                let got_p: u64 = match f.pread(s2, 8) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(heap_allocs(), allocs_before_p);
-                (got_r, b0, got_p, cur)
-            };
-            let after_pread: u64 = match f.lseek(0, rt::os::SEEK_CUR) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert!(nr == 15 && first_b0 == b'c' && cur_off == 15 && after_pread == 15);
-            assert!(np == 7 && huge[0] == b'r' && huge[6] == b'k');
-            assert!(huge[7] == b'-' && huge[14] == b'k');
-            let bad: Fd = rt::os::from_raw(-1);
-            let bad_err: i32 = {
-                let sb = &mut huge[..huge_len as usize];
-                match 'try_2: {
-                    let _ = match bad.read(sb) {
+                let mut huge: Vec<u8> = vec![0; huge_len as usize];
+                let (nr, first_b0, np, cur_off): (u64, u8, u64, u64) = {
+                    let s1 = &mut huge[..huge_len as usize];
+                    let allocs_before_r: u64 = heap_allocs();
+                    let got_r: u64 = match f.read(s1) {
                         Ok(v) => v,
-                        Err(e) => break 'try_2 Err(e),
+                        Err(e) => break 'defer_2 Err(e.into()),
                     };
-                    Ok(0)
-                } {
+                    assert_eq!(heap_allocs(), allocs_before_r);
+                    let b0: u8 = s1[0];
+                    let cur: u64 = match f.lseek(0, rt::os::SEEK_CUR) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    };
+                    let s2 = &mut huge[..huge_len as usize];
+                    let allocs_before_p: u64 = heap_allocs();
+                    let got_p: u64 = match f.pread(s2, 8) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    };
+                    assert_eq!(heap_allocs(), allocs_before_p);
+                    (got_r, b0, got_p, cur)
+                };
+                let after_pread: u64 = match f.lseek(0, rt::os::SEEK_CUR) {
                     Ok(v) => v,
-                    Err(Errno { code }) => code,
-                }
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert!(nr == 15 && first_b0 == b'c' && cur_off == 15 && after_pread == 15);
+                assert!(np == 7 && huge[0] == b'r' && huge[6] == b'k');
+                assert!(huge[7] == b'-' && huge[14] == b'k');
+                let bad: Fd = rt::os::from_raw(-1);
+                let bad_err: i32 = {
+                    let sb = &mut huge[..huge_len as usize];
+                    match 'try_3: {
+                        let _ = match bad.read(sb) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_3 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    }
+                };
+                let _ = rt::os::into_raw(bad);
+                assert_eq!(bad_err, libc::EBADF);
+                Ok(())
             };
-            let _ = rt::os::into_raw(bad);
-            assert_eq!(bad_err, libc::EBADF);
-            Ok(())
+            rt::os::close_quiet(f);
+            end_2__
         };
         rt::os::fd_tests::remove_tree_quiet(&root);
         end_1__
@@ -601,10 +633,28 @@ fn fd_read_and_fd_pread_clamp_buffers_larger_than_io_max_without_darwin_einval()
 // std/os/fd_tests.blood
 #[test]
 #[cfg(test)]
+fn raise_stack_limit_reports_a_soft_stack_limit_and_never_lowers_it() {
+    rt::testing::check(|| {
+        let before: u64 = rt::os::raise_stack_limit(0);
+        if before == 0 {
+            return Ok(());
+        } // no stack rlimit on this platform (Windows)
+        assert_eq!(rt::os::raise_stack_limit(0), before);
+        assert_eq!(rt::os::raise_stack_limit(1), before);
+        // Asking for what is already the limit is a no-op on every platform.
+        // Asking for what is already the limit is a no-op on every platform.
+        assert_eq!(rt::os::raise_stack_limit(before), before);
+        Ok(())
+    });
+}
+
+// std/os/fd_tests.blood
+#[test]
+#[cfg(test)]
 fn direct_libc_in_and_bytes_work_on_utf_8_across_linux_and_darwin_plus_linux_statx_and_non_utf_8() {
     rt::testing::check(|| {
         {
-            let _layer_5 = rt::tasks::deterministic();
+            let _layer_6 = rt::tasks::deterministic();
 
             assert_eq!(std::mem::size_of::<StatxBuf>() as u64, 256);
             assert_eq!(
@@ -676,12 +726,25 @@ fn direct_libc_in_and_bytes_work_on_utf_8_across_linux_and_darwin_plus_linux_sta
                                 Ok(v) => v,
                                 Err(e) => break 'defer_1 Err(e.into()),
                             };
-                        let _fu_ro_guard = Scoped::new(fu_ro, rt::os::close_quiet);
-                        let fst_u: CStat = match fu_ro.fstat() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_1 Err(e.into()),
+                        let end_2__: rt::Flow<
+                            _,
+                            _,
+                            std::convert::Infallible,
+                            std::convert::Infallible,
+                        > = 'defer_2: {
+                            rt::Flow::Value({
+                                let fst_u: CStat = match fu_ro.fstat() {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_2 rt::Flow::Return(Err(e.into())),
+                                };
+                                assert_eq!(rt::sys::stat_size(fst_u), 12);
+                            })
                         };
-                        assert_eq!(rt::sys::stat_size(fst_u), 12);
+                        rt::os::close_quiet(fu_ro);
+                        match end_2__ {
+                            rt::Flow::Value(()) => {}
+                            rt::Flow::Return(v) => break 'defer_1 v,
+                        }
                     }
                     match sub_u.link_at_bytes(utf8_file.as_bytes(), sub_u, utf8_link.as_bytes(), 0)
                     {
@@ -718,10 +781,10 @@ fn direct_libc_in_and_bytes_work_on_utf_8_across_linux_and_darwin_plus_linux_sta
                     // Missing trailing NUL and embedded NUL must fail EINVAL on both Linux and Darwin.
                     let mut bad_nul: Bytes = Bytes::new();
                     rt::push_bytes(&mut bad_nul, "abc".as_bytes());
-                    let e_nonul: i32 = match 'try_3: {
+                    let e_nonul: i32 = match 'try_4: {
                         match sub_u.fstatat_in(&bad_nul, 0, 2, &mut st_u, 0) {
                             Ok(v) => v,
-                            Err(e) => break 'try_3 Err(e),
+                            Err(e) => break 'try_4 Err(e),
                         };
                         Ok(0)
                     } {
@@ -734,10 +797,10 @@ fn direct_libc_in_and_bytes_work_on_utf_8_across_linux_and_darwin_plus_linux_sta
                     rt::push_byte(&mut emb_nul, 0);
                     rt::push_byte(&mut emb_nul, b'b');
                     rt::push_byte(&mut emb_nul, 0);
-                    let e_emb: i32 = match 'try_4: {
+                    let e_emb: i32 = match 'try_5: {
                         match sub_u.fstatat_in(&emb_nul, 0, 3, &mut st_u, 0) {
                             Ok(v) => v,
-                            Err(e) => break 'try_4 Err(e),
+                            Err(e) => break 'try_5 Err(e),
                         };
                         Ok(0)
                     } {
@@ -1150,6 +1213,28 @@ fn dircursor_chunk_has_name_dirpinpool_refcounting_open_path_bytes_path_max_and_
         };
         rt::os::fd_tests::remove_tree_quiet(&root);
         end_1__
+    });
+}
+
+// std/os/fd_tests.blood
+#[test]
+#[cfg(test)]
+fn dircursor_chunk_has_name_rejects_target_with_embedded_nul_against_zero_padded_record() {
+    rt::testing::check(|| {
+        let dl: DirentLayout = rt::sys::dirent_layout();
+        let mut bs: Vec<u8> = vec![0; 64];
+        bs[dl.rec_at as usize] = 32;
+        bs[dl.name_at as usize] = b'a';
+        if let Some(len_at) = dl.namlen_at {
+            bs[len_at as usize] = 1;
+        }
+        let buf: Bytes = bs;
+        let rec: DirCursor = rt::DirCursor::over(32, 0);
+        assert!(rec.chunk_has_name(&buf, "a"));
+        assert!(!rec.chunk_has_name(&buf, "a\0"));
+        assert!(!rec.chunk_has_name(&buf, "a\0\0"));
+        assert!(!rec.chunk_has_name(&buf, "\0"));
+        Ok(())
     });
 }
 
@@ -1788,152 +1873,157 @@ fn borrowedfd_borrows_fd_and_dirfd_without_dismantling_linearity_and_reads_pread
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-            let b1: BorrowedFd = fd;
-            let b2: BorrowedFd = fd;
-            assert!(b1 == b2);
-            assert!(b1.raw_fd() == fd.raw && b1.raw_fd() >= 0);
-            assert_eq!(rt::os::fd_tests::borrow_raw_from_view(&fd), b1.raw_fd());
-            let dir: DirFd = match rt::DirFd::open_dir(&dir_path) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
+            let end_2__ = 'defer_2: {
+                let b1: BorrowedFd = fd;
+                let b2: BorrowedFd = fd;
+                assert!(b1 == b2);
+                assert!(b1.raw_fd() == fd.raw && b1.raw_fd() >= 0);
+                assert_eq!(rt::os::fd_tests::borrow_raw_from_view(&fd), b1.raw_fd());
+                let dir: DirFd = match rt::DirFd::open_dir(&dir_path) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
+                let dir = &mut *dir_scope;
+                let db1: BorrowedFd = dir.borrow();
+                let db2: BorrowedFd = rt::DirFd::borrow(dir);
+                assert!(db1 == db2 && db1.raw_fd() == dir.raw_fd() && db1 != b1);
+                let fst: CStat = match b1.fstat() {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                let ost: CStat = match fd.fstat() {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(rt::sys::stat_size(fst), 16);
+                assert_eq!(rt::sys::stat_ino(fst), rt::sys::stat_ino(ost));
+                assert!(matches!(rt::sys::stat_meta(fst).kind, FileKind::File));
+                assert!(matches!(
+                    rt::sys::stat_meta(match db1.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    })
+                    .kind,
+                    FileKind::Dir
+                ));
+                {
+                    let head = &mut rt::filled::<u8>(0, 4)[..];
+                    assert_eq!(
+                        match b1.read(head) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        4
+                    );
+                    assert_eq!(
+                        &*(match bytes_to_str(head) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        }),
+                        "0123"
+                    );
+                    // pread leaves file cursor at offset 4.
+                    // pread leaves file cursor at offset 4.
+                    let mid = &mut rt::filled::<u8>(0, 4)[..];
+                    assert_eq!(
+                        match b1.pread(mid, 10) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        4
+                    );
+                    assert_eq!(
+                        &*(match bytes_to_str(mid) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        }),
+                        "abcd"
+                    );
+                    let next = &mut rt::filled::<u8>(0, 4)[..];
+                    assert_eq!(
+                        match b1.read(next) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        4
+                    );
+                    assert_eq!(
+                        &*(match bytes_to_str(next) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        }),
+                        "4567"
+                    );
+                    let empty = &mut rt::filled::<u8>(0, 0)[..];
+                    assert_eq!(
+                        match b1.read(empty) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        0
+                    );
+                    assert_eq!(
+                        match b1.pread(empty, 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        0
+                    );
+                    let oob_err: i32 = match 'try_3: {
+                        let _ = match b1.pread(mid, rt::sys::MAX_FILE_LEN + 1) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_3 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    assert_eq!(oob_err, libc::EINVAL);
+                    // Negative descriptor fails EBADF across BorrowedFd ops.
+                    // Negative descriptor fails EBADF across BorrowedFd ops.
+                    let neg: Fd = rt::os::from_raw(-1);
+                    let nb: BorrowedFd = neg;
+                    assert_eq!(nb.raw_fd(), -1);
+                    let st_err: i32 = match 'try_4: {
+                        let _ = match nb.fstat() {
+                            Ok(v) => v,
+                            Err(e) => break 'try_4 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    let rd_err: i32 = match 'try_5: {
+                        let _ = match nb.read(head) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_5 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    let pr_err: i32 = match 'try_6: {
+                        let _ = match nb.pread(head, 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_6 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    assert!(
+                        st_err == libc::EBADF && rd_err == libc::EBADF && pr_err == libc::EBADF
+                    );
+                    Ok(())
+                }
             };
-            let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
-            let dir = &mut *dir_scope;
-            let db1: BorrowedFd = dir.borrow();
-            let db2: BorrowedFd = rt::DirFd::borrow(dir);
-            assert!(db1 == db2 && db1.raw_fd() == dir.raw_fd() && db1 != b1);
-            let fst: CStat = match b1.fstat() {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let ost: CStat = match fd.fstat() {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(rt::sys::stat_size(fst), 16);
-            assert_eq!(rt::sys::stat_ino(fst), rt::sys::stat_ino(ost));
-            assert!(matches!(rt::sys::stat_meta(fst).kind, FileKind::File));
-            assert!(matches!(
-                rt::sys::stat_meta(match db1.fstat() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                })
-                .kind,
-                FileKind::Dir
-            ));
-            {
-                let head = &mut rt::filled::<u8>(0, 4)[..];
-                assert_eq!(
-                    match b1.read(head) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    4
-                );
-                assert_eq!(
-                    &*(match bytes_to_str(head) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    }),
-                    "0123"
-                );
-                // pread leaves file cursor at offset 4.
-                // pread leaves file cursor at offset 4.
-                let mid = &mut rt::filled::<u8>(0, 4)[..];
-                assert_eq!(
-                    match b1.pread(mid, 10) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    4
-                );
-                assert_eq!(
-                    &*(match bytes_to_str(mid) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    }),
-                    "abcd"
-                );
-                let next = &mut rt::filled::<u8>(0, 4)[..];
-                assert_eq!(
-                    match b1.read(next) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    4
-                );
-                assert_eq!(
-                    &*(match bytes_to_str(next) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    }),
-                    "4567"
-                );
-                let empty = &mut rt::filled::<u8>(0, 0)[..];
-                assert_eq!(
-                    match b1.read(empty) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    0
-                );
-                assert_eq!(
-                    match b1.pread(empty, 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    0
-                );
-                let oob_err: i32 = match 'try_2: {
-                    let _ = match b1.pread(mid, rt::sys::MAX_FILE_LEN + 1) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_2 Err(e),
-                    };
-                    Ok(0)
-                } {
-                    Ok(v) => v,
-                    Err(Errno { code }) => code,
-                };
-                assert_eq!(oob_err, libc::EINVAL);
-                // Negative descriptor fails EBADF across BorrowedFd ops.
-                // Negative descriptor fails EBADF across BorrowedFd ops.
-                let neg: Fd = rt::os::from_raw(-1);
-                let nb: BorrowedFd = neg;
-                assert_eq!(nb.raw_fd(), -1);
-                let st_err: i32 = match 'try_3: {
-                    let _ = match nb.fstat() {
-                        Ok(v) => v,
-                        Err(e) => break 'try_3 Err(e),
-                    };
-                    Ok(0)
-                } {
-                    Ok(v) => v,
-                    Err(Errno { code }) => code,
-                };
-                let rd_err: i32 = match 'try_4: {
-                    let _ = match nb.read(head) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_4 Err(e),
-                    };
-                    Ok(0)
-                } {
-                    Ok(v) => v,
-                    Err(Errno { code }) => code,
-                };
-                let pr_err: i32 = match 'try_5: {
-                    let _ = match nb.pread(head, 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_5 Err(e),
-                    };
-                    Ok(0)
-                } {
-                    Ok(v) => v,
-                    Err(Errno { code }) => code,
-                };
-                assert!(st_err == libc::EBADF && rd_err == libc::EBADF && pr_err == libc::EBADF);
-                Ok(())
-            }
+            rt::os::close_quiet(fd);
+            end_2__
         };
         rt::os::fd_tests::remove_tree_quiet(&dir_path);
         end_1__
@@ -1947,7 +2037,7 @@ fn mmap_ro_fd_maps_open_regular_files_toctou_free_and_validates_empty_prefix_oob
  {
     rt::testing::check(|| {
         {
-            let _layer_2 = rt::sys::SystemProcess::provide();
+            let _layer_6 = rt::sys::SystemProcess::provide();
 
             let dir_path: Str = rt::os::temp_dir("/tmp", "b2_mmap_fd")?;
             let end_1__ = 'defer_1: {
@@ -1973,18 +2063,31 @@ fn mmap_ro_fd_maps_open_regular_files_toctou_free_and_validates_empty_prefix_oob
                         Ok(v) => v,
                         Err(e) => break 'defer_1 Err(e.into()),
                     };
-                    let _efd_guard = Scoped::new(efd, rt::os::close_quiet);
-                    let em: ReadMap = match rt::os::mmap_ro_fd(efd, 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
+                    let end_2__: rt::Flow<
+                        _,
+                        _,
+                        std::convert::Infallible,
+                        std::convert::Infallible,
+                    > = 'defer_2: {
+                        rt::Flow::Value({
+                            let em: ReadMap = match rt::os::mmap_ro_fd(efd, 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_2 rt::Flow::Return(Err(e.into())),
+                            };
+                            assert_eq!(em.len(), 0);
+                            assert!(matches!(em.byte(0), None));
+                            match rt::ReadMap::close(em) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_2 rt::Flow::Return(Err(e.into())),
+                            };
+                            assert_eq!(rt::os::fd_tests::mmap_fd_errno(efd, 1), libc::EINVAL);
+                        })
                     };
-                    assert_eq!(em.len(), 0);
-                    assert!(matches!(em.byte(0), None));
-                    match rt::ReadMap::close(em) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    assert_eq!(rt::os::fd_tests::mmap_fd_errno(efd, 1), libc::EINVAL);
+                    rt::os::close_quiet(efd);
+                    match end_2__ {
+                        rt::Flow::Value(()) => {}
+                        rt::Flow::Return(v) => break 'defer_1 v,
+                    }
                 }
                 // Non-regular directory descriptor: EINVAL even for len 0.
                 // Non-regular directory descriptor: EINVAL even for len 0.
@@ -2017,11 +2120,13 @@ fn mmap_ro_fd_maps_open_regular_files_toctou_free_and_validates_empty_prefix_oob
                             Err(e) => break 'defer_1 Err(e.into()),
                         };
                         let pr: Fd = rt::os::from_raw(pfds.read);
-                        let _pr_guard = Scoped::new(pr, rt::os::close_quiet);
-                        let pw: Fd = rt::os::from_raw(pfds.write);
-                        let _pw_guard = Scoped::new(pw, rt::os::close_quiet);
-                        assert_eq!(rt::os::fd_tests::mmap_fd_errno(pr, 0), libc::EINVAL);
-                        assert_eq!(rt::os::fd_tests::mmap_fd_errno(pr, 1), libc::EINVAL);
+                        {
+                            let pw: Fd = rt::os::from_raw(pfds.write);
+                            let _pw_guard = Scoped::new(pw, rt::os::close_quiet);
+                            assert_eq!(rt::os::fd_tests::mmap_fd_errno(pr, 0), libc::EINVAL);
+                            assert_eq!(rt::os::fd_tests::mmap_fd_errno(pr, 1), libc::EINVAL);
+                        }
+                        rt::os::close_quiet(pr);
                     }
                 }
                 // Negative descriptor: EBADF even for len 0.
@@ -2038,8 +2143,10 @@ fn mmap_ro_fd_maps_open_regular_files_toctou_free_and_validates_empty_prefix_oob
                         Ok(v) => v,
                         Err(e) => break 'defer_1 Err(e.into()),
                     };
-                    let _wfd_guard = Scoped::new(wfd, rt::os::close_quiet);
-                    assert_eq!(rt::os::fd_tests::mmap_fd_errno(wfd, 1), libc::EACCES);
+                    {
+                        assert_eq!(rt::os::fd_tests::mmap_fd_errno(wfd, 1), libc::EACCES);
+                    }
+                    rt::os::close_quiet(wfd);
                 }
                 // Open orig.bin, unlink it and replace path with symlink to evil.bin before mmap_ro_fd;
                 // mapping must bind the original inode and outlive closing the descriptor.
@@ -2054,65 +2161,78 @@ fn mmap_ro_fd_maps_open_regular_files_toctou_free_and_validates_empty_prefix_oob
                         Ok(v) => v,
                         Err(e) => break 'defer_1 Err(e.into()),
                     };
-                    let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-                    let z: ReadMap = match rt::os::mmap_ro_fd(fd, 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    assert_eq!(z.len(), 0);
-                    match rt::ReadMap::close(z) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    let pref: ReadMap = match rt::os::mmap_ro_fd(fd, 8) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    assert_eq!(pref.len(), 8);
-                    assert!(matches!(pref.byte(0), Some(b'O')));
-                    assert!(matches!(pref.byte(7), Some(b'L')));
-                    assert!(matches!(pref.byte(8), None));
-                    match rt::ReadMap::close(pref) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    assert_eq!(rt::os::fd_tests::mmap_fd_errno(fd, 26), libc::EINVAL);
-                    assert_eq!(rt::os::fd_tests::mmap_fd_errno(fd, u64::MAX), libc::EINVAL);
-                    {
-                        match rt::os::unlink(&orig_path) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_1 Err(e.into()),
-                        };
-                        match rt::os::fd_tests::make_symlink(&evil_path, &orig_path) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_1 Err(e.into()),
-                        };
-                    }
-                    let full: ReadMap = match rt::os::mmap_ro_fd(fd, 25) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    let mut full = Scoped::new(full, rt::os::fd_tests::close_map_quiet);
-                    // fd itself remains open and readable after mmap_ro_fd returns.
-                    // fd itself remains open and readable after mmap_ro_fd returns.
-                    {
-                        let probe = &mut rt::filled::<u8>(0, 4)[..];
-                        assert_eq!(
-                            match fd.pread(probe, 0) {
+                    let end_5__: rt::Flow<
+                        _,
+                        _,
+                        std::convert::Infallible,
+                        std::convert::Infallible,
+                    > = 'defer_5: {
+                        rt::Flow::Value({
+                            let z: ReadMap = match rt::os::mmap_ro_fd(fd, 0) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_1 Err(e.into()),
-                            },
-                            4
-                        );
-                        assert_eq!(
-                            &*(match bytes_to_str(probe) {
+                                Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                            };
+                            assert_eq!(z.len(), 0);
+                            match rt::ReadMap::close(z) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_1 Err(e.into()),
-                            }),
-                            "ORIG"
-                        );
+                                Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                            };
+                            let pref: ReadMap = match rt::os::mmap_ro_fd(fd, 8) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                            };
+                            assert_eq!(pref.len(), 8);
+                            assert!(matches!(pref.byte(0), Some(b'O')));
+                            assert!(matches!(pref.byte(7), Some(b'L')));
+                            assert!(matches!(pref.byte(8), None));
+                            match rt::ReadMap::close(pref) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                            };
+                            assert_eq!(rt::os::fd_tests::mmap_fd_errno(fd, 26), libc::EINVAL);
+                            assert_eq!(rt::os::fd_tests::mmap_fd_errno(fd, u64::MAX), libc::EINVAL);
+                            {
+                                match rt::os::unlink(&orig_path) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                                };
+                                match rt::os::fd_tests::make_symlink(&evil_path, &orig_path) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                                };
+                            }
+                            let full: ReadMap = match rt::os::mmap_ro_fd(fd, 25) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                            };
+                            let mut full = Scoped::new(full, rt::os::fd_tests::close_map_quiet);
+                            // fd itself remains open and readable after mmap_ro_fd returns.
+                            // fd itself remains open and readable after mmap_ro_fd returns.
+                            {
+                                let probe = &mut rt::filled::<u8>(0, 4)[..];
+                                assert_eq!(
+                                    match fd.pread(probe, 0) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                                    },
+                                    4
+                                );
+                                assert_eq!(
+                                    &*(match bytes_to_str(probe) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                                    }),
+                                    "ORIG"
+                                );
+                            }
+                            full.release()
+                        })
+                    };
+                    rt::os::close_quiet(fd);
+                    match end_5__ {
+                        rt::Flow::Value(v) => v,
+                        rt::Flow::Return(v) => break 'defer_1 v,
                     }
-                    full.release()
                 };
                 let mut survivor_scope = Scoped::new(survivor, rt::os::fd_tests::close_map_quiet);
                 let survivor = &mut *survivor_scope;
@@ -2209,119 +2329,127 @@ fn mmap_ro_fd_at_maps_page_aligned_offsets_and_rejects_invalid_bounds_and_descri
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _rfd_guard = Scoped::new(rfd, rt::os::close_quiet);
-            let expected = &(&payload)[page as usize..(page + 4) as usize];
-            let expected0 = &(&payload)[..4];
-            {
-                let shifted: ReadMap = match rt::os::mmap_ro_fd_at(rfd, page, 4) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert!(
-                    rt::ReadMap::len(&shifted) == 4 && rt::ReadMap::view_of(&shifted) == expected
-                );
-                match rt::ReadMap::close(shifted) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let method_shifted: ReadMap = match rt::os::mmap_ro_fd_at(rfd, page, 4) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert!(
-                    rt::ReadMap::len(&method_shifted) == 4
-                        && rt::ReadMap::view_of(&method_shifted) == expected
-                );
-                match rt::ReadMap::close(method_shifted) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let at_zero: ReadMap = match rt::os::mmap_ro_fd_at(rfd, 0, 4) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert!(
-                    rt::ReadMap::len(&at_zero) == 4 && rt::ReadMap::view_of(&at_zero) == expected0
-                );
-                match rt::ReadMap::close(at_zero) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(rt::os::fd_tests::fd_map_test_err(rfd, 1, 4), libc::EINVAL);
-                assert_eq!(
-                    rt::os::fd_tests::fd_map_test_err(rfd, total + 1, 0),
-                    libc::EINVAL
-                );
-                assert_eq!(
-                    rt::os::fd_tests::fd_map_test_err(rfd, 0, total + 1),
-                    libc::EINVAL
-                );
-                assert_eq!(
-                    rt::os::fd_tests::fd_map_test_err(rfd, page, total - page + 1),
-                    libc::EINVAL
-                );
-                assert_eq!(
-                    rt::os::fd_tests::fd_map_test_err(rfd, page, u64::MAX),
-                    libc::EINVAL
-                );
-                assert_eq!(
-                    rt::os::fd_tests::fd_map_test_err(rfd, 0x8000_0000_0000_0000, 1),
-                    libc::EINVAL
-                );
-                // Zero-length views succeed at EOF (and at unaligned offsets) without mapping.
-                // Zero-length views succeed at EOF (and at unaligned offsets) without mapping.
-                let at_end: ReadMap = match rt::os::mmap_ro_fd_at(rfd, total, 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(rt::ReadMap::len(&at_end), 0);
-                match rt::ReadMap::close(at_end) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let unaligned_empty: ReadMap = match rt::os::mmap_ro_fd_at(rfd, 7, 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(rt::ReadMap::len(&unaligned_empty), 0);
-                match rt::ReadMap::close(unaligned_empty) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                // Closed descriptor fails EBADF.
-                // Closed descriptor fails EBADF.
-                let tmpfd: Fd = match rt::os::open(&path, rt::os::O_RDONLY, 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let closed_raw: i32 = rt::os::into_raw(tmpfd);
-                match rt::os::close(rt::os::from_raw(closed_raw)) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let closed_fd: Fd = rt::os::from_raw(closed_raw);
-                assert_eq!(
-                    rt::os::fd_tests::fd_map_test_err(closed_fd, 0, 4),
-                    libc::EBADF
-                );
-                // Negative BorrowedFd fails EBADF.
-                // Negative BorrowedFd fails EBADF.
-                let neg_fd: Fd = rt::os::from_raw(-1);
-                assert_eq!(rt::os::fd_tests::fd_map_test_err(neg_fd, 0, 4), libc::EBADF);
-                assert_eq!(
-                    rt::os::fd_tests::fd_map_test_method_err(neg_fd, page, 4),
-                    libc::EBADF
-                );
-                // Non-regular directory descriptor fails EINVAL.
-                // Non-regular directory descriptor fails EINVAL.
-                let dfd: Fd = match rt::os::open(&root, rt::os::O_RDONLY, 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let _dfd_guard = Scoped::new(dfd, rt::os::close_quiet);
-                assert_eq!(rt::os::fd_tests::fd_map_test_err(dfd, 0, 4), libc::EINVAL);
-                Ok(())
-            }
+            let end_3__ = 'defer_3: {
+                let expected = &(&payload)[page as usize..(page + 4) as usize];
+                let expected0 = &(&payload)[..4];
+                {
+                    let shifted: ReadMap = match rt::os::mmap_ro_fd_at(rfd, page, 4) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    assert!(
+                        rt::ReadMap::len(&shifted) == 4
+                            && rt::ReadMap::view_of(&shifted) == expected
+                    );
+                    match rt::ReadMap::close(shifted) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    let method_shifted: ReadMap = match rt::os::mmap_ro_fd_at(rfd, page, 4) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    assert!(
+                        rt::ReadMap::len(&method_shifted) == 4
+                            && rt::ReadMap::view_of(&method_shifted) == expected
+                    );
+                    match rt::ReadMap::close(method_shifted) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    let at_zero: ReadMap = match rt::os::mmap_ro_fd_at(rfd, 0, 4) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    assert!(
+                        rt::ReadMap::len(&at_zero) == 4
+                            && rt::ReadMap::view_of(&at_zero) == expected0
+                    );
+                    match rt::ReadMap::close(at_zero) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    assert_eq!(rt::os::fd_tests::fd_map_test_err(rfd, 1, 4), libc::EINVAL);
+                    assert_eq!(
+                        rt::os::fd_tests::fd_map_test_err(rfd, total + 1, 0),
+                        libc::EINVAL
+                    );
+                    assert_eq!(
+                        rt::os::fd_tests::fd_map_test_err(rfd, 0, total + 1),
+                        libc::EINVAL
+                    );
+                    assert_eq!(
+                        rt::os::fd_tests::fd_map_test_err(rfd, page, total - page + 1),
+                        libc::EINVAL
+                    );
+                    assert_eq!(
+                        rt::os::fd_tests::fd_map_test_err(rfd, page, u64::MAX),
+                        libc::EINVAL
+                    );
+                    assert_eq!(
+                        rt::os::fd_tests::fd_map_test_err(rfd, 0x8000_0000_0000_0000, 1),
+                        libc::EINVAL
+                    );
+                    // Zero-length views succeed at EOF (and at unaligned offsets) without mapping.
+                    // Zero-length views succeed at EOF (and at unaligned offsets) without mapping.
+                    let at_end: ReadMap = match rt::os::mmap_ro_fd_at(rfd, total, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    assert_eq!(rt::ReadMap::len(&at_end), 0);
+                    match rt::ReadMap::close(at_end) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    let unaligned_empty: ReadMap = match rt::os::mmap_ro_fd_at(rfd, 7, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    assert_eq!(rt::ReadMap::len(&unaligned_empty), 0);
+                    match rt::ReadMap::close(unaligned_empty) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    // Closed descriptor fails EBADF.
+                    // Closed descriptor fails EBADF.
+                    let tmpfd: Fd = match rt::os::open(&path, rt::os::O_RDONLY, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    let closed_raw: i32 = rt::os::into_raw(tmpfd);
+                    match rt::os::close(rt::os::from_raw(closed_raw)) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    let closed_fd: Fd = rt::os::from_raw(closed_raw);
+                    assert_eq!(
+                        rt::os::fd_tests::fd_map_test_err(closed_fd, 0, 4),
+                        libc::EBADF
+                    );
+                    // Negative BorrowedFd fails EBADF.
+                    // Negative BorrowedFd fails EBADF.
+                    let neg_fd: Fd = rt::os::from_raw(-1);
+                    assert_eq!(rt::os::fd_tests::fd_map_test_err(neg_fd, 0, 4), libc::EBADF);
+                    assert_eq!(
+                        rt::os::fd_tests::fd_map_test_method_err(neg_fd, page, 4),
+                        libc::EBADF
+                    );
+                    // Non-regular directory descriptor fails EINVAL.
+                    // Non-regular directory descriptor fails EINVAL.
+                    let dfd: Fd = match rt::os::open(&root, rt::os::O_RDONLY, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_3 Err(e.into()),
+                    };
+                    let end_4__ = {
+                        assert_eq!(rt::os::fd_tests::fd_map_test_err(dfd, 0, 4), libc::EINVAL);
+                        Ok(())
+                    };
+                    rt::os::close_quiet(dfd);
+                    end_4__
+                }
+            };
+            rt::os::close_quiet(rfd);
+            end_3__
         };
         rt::os::fd_tests::remove_tree_quiet(&root);
         end_1__
@@ -2475,321 +2603,342 @@ fn borroweddirfd_borrows_dirfd_without_dismantling_linearity_and_matches_at_ops(
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _f1_guard = Scoped::new(f1, rt::os::close_quiet);
-            let f2: Fd = match bd1.open_file_at_in(&alpha_c, 0, 9) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let _f2_guard = Scoped::new(f2, rt::os::close_quiet);
-            let f3: Fd =
-                match bd1.open_at_bytes(b"alpha.txt", rt::os::O_RDONLY | rt::os::o_nofollow(), 0) {
+            let end_2__ = 'defer_2: {
+                let f2: Fd = match bd1.open_file_at_in(&alpha_c, 0, 9) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-            let _f3_guard = Scoped::new(f3, rt::os::close_quiet);
-            assert_eq!(
-                rt::sys::stat_size(match f1.fstat() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                11
-            );
-            assert_eq!(
-                rt::sys::stat_size(match f2.fstat() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                11
-            );
-            assert_eq!(
-                rt::sys::stat_size(match f3.fstat() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                11
-            );
-            // open_dir_at / open_dir_at_nofollow / _in / _bytes.
-            // open_dir_at / open_dir_at_nofollow / _in / _bytes.
-            let sub_c: Bytes = rt::os::fd_tests::cpath_bytes("sub");
-            {
-                let s1: DirFd = match bd1.open_dir_at("sub") {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let mut s1_scope = Scoped::new(s1, rt::DirFd::close_quiet);
-                let s1 = &mut *s1_scope;
-                let s2: DirFd = match bd1.open_dir_at_nofollow("sub") {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let mut s2_scope = Scoped::new(s2, rt::DirFd::close_quiet);
-                let s2 = &mut *s2_scope;
-                let s3: DirFd = match bd1.open_dir_at_in(&sub_c, 0, 3) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let mut s3_scope = Scoped::new(s3, rt::DirFd::close_quiet);
-                let s3 = &mut *s3_scope;
-                let s4: DirFd = match bd1.open_dir_at_nofollow_in(&sub_c, 0, 3) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let mut s4_scope = Scoped::new(s4, rt::DirFd::close_quiet);
-                let s4 = &mut *s4_scope;
-                let s5: DirFd = match bd1.open_dir_at_bytes(b"sub") {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let mut s5_scope = Scoped::new(s5, rt::DirFd::close_quiet);
-                let s5 = &mut *s5_scope;
-                let s6: DirFd = match bd1.open_dir_at_nofollow_bytes(b"sub") {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let mut s6_scope = Scoped::new(s6, rt::DirFd::close_quiet);
-                let s6 = &mut *s6_scope;
-                assert!(s1.borrow_dir() != bd1);
-                assert_eq!(
-                    rt::sys::stat_size(match s6.borrow_dir().fstatat("nested.txt", 0) {
+                let end_3__ = 'defer_3: {
+                    let f3: Fd = match bd1.open_at_bytes(
+                        b"alpha.txt",
+                        rt::os::O_RDONLY | rt::os::o_nofollow(),
+                        0,
+                    ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    }),
-                    10
-                );
-                let entries: Vec<DirEntry> = match s2.borrow_dir().list_dir() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(entries.len() as u64, 1);
-            }
-            // mkdir_at_bytes / link_at_bytes / rename_at_bytes / unlink_at* / remove_tree_at_bytes / sync.
-            // mkdir_at_bytes / link_at_bytes / rename_at_bytes / unlink_at* / remove_tree_at_bytes / sync.
-            match bd1.mkdir_at_bytes(b"mk", 493) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let mk_c: Bytes = rt::os::fd_tests::cpath_bytes("mk");
-            {
-                let mk_dir: DirFd = match bd1.open_dir_at("mk") {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let mut mk_dir_scope = Scoped::new(mk_dir, rt::DirFd::close_quiet);
-                let mk_dir = &mut *mk_dir_scope;
-                let bmk: BorrowedDirFd = mk_dir.borrow_dir();
-                match bd1.link_at_bytes(b"alpha.txt", bmk, b"alpha_link.txt", 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let st_link: CStat = match bmk.fstatat("alpha_link.txt", 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(rt::sys::stat_ino(st_link), rt::sys::stat_ino(st_owned));
-                {
-                    match bmk.rename_at_bytes(b"alpha_link.txt", bd1, b"alpha_moved.txt") {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
+                        Err(e) => break 'defer_3 Err(e.into()),
                     };
-                    let st_moved: CStat = match bd1.fstatat("alpha_moved.txt", 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    assert_eq!(rt::sys::stat_ino(st_moved), rt::sys::stat_ino(st_owned));
-                    let src_gone: i32 = match 'try_2: {
-                        let _ = match bmk.fstatat("alpha_link.txt", 0) {
+                    let end_4__ = 'defer_4: {
+                        assert_eq!(
+                            rt::sys::stat_size(match f1.fstat() {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            }),
+                            11
+                        );
+                        assert_eq!(
+                            rt::sys::stat_size(match f2.fstat() {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            }),
+                            11
+                        );
+                        assert_eq!(
+                            rt::sys::stat_size(match f3.fstat() {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            }),
+                            11
+                        );
+                        // open_dir_at / open_dir_at_nofollow / _in / _bytes.
+                        // open_dir_at / open_dir_at_nofollow / _in / _bytes.
+                        let sub_c: Bytes = rt::os::fd_tests::cpath_bytes("sub");
+                        {
+                            let s1: DirFd = match bd1.open_dir_at("sub") {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let mut s1_scope = Scoped::new(s1, rt::DirFd::close_quiet);
+                            let s1 = &mut *s1_scope;
+                            let s2: DirFd = match bd1.open_dir_at_nofollow("sub") {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let mut s2_scope = Scoped::new(s2, rt::DirFd::close_quiet);
+                            let s2 = &mut *s2_scope;
+                            let s3: DirFd = match bd1.open_dir_at_in(&sub_c, 0, 3) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let mut s3_scope = Scoped::new(s3, rt::DirFd::close_quiet);
+                            let s3 = &mut *s3_scope;
+                            let s4: DirFd = match bd1.open_dir_at_nofollow_in(&sub_c, 0, 3) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let mut s4_scope = Scoped::new(s4, rt::DirFd::close_quiet);
+                            let s4 = &mut *s4_scope;
+                            let s5: DirFd = match bd1.open_dir_at_bytes(b"sub") {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let mut s5_scope = Scoped::new(s5, rt::DirFd::close_quiet);
+                            let s5 = &mut *s5_scope;
+                            let s6: DirFd = match bd1.open_dir_at_nofollow_bytes(b"sub") {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let mut s6_scope = Scoped::new(s6, rt::DirFd::close_quiet);
+                            let s6 = &mut *s6_scope;
+                            assert!(s1.borrow_dir() != bd1);
+                            assert_eq!(
+                                rt::sys::stat_size(
+                                    match s6.borrow_dir().fstatat("nested.txt", 0) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_4 Err(e.into()),
+                                    }
+                                ),
+                                10
+                            );
+                            let entries: Vec<DirEntry> = match s2.borrow_dir().list_dir() {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            assert_eq!(entries.len() as u64, 1);
+                        }
+                        // mkdir_at_bytes / link_at_bytes / rename_at_bytes / unlink_at* / remove_tree_at_bytes / sync.
+                        // mkdir_at_bytes / link_at_bytes / rename_at_bytes / unlink_at* / remove_tree_at_bytes / sync.
+                        match bd1.mkdir_at_bytes(b"mk", 493) {
                             Ok(v) => v,
-                            Err(e) => break 'try_2 Err(e),
+                            Err(e) => break 'defer_4 Err(e.into()),
                         };
-                        Ok(0)
-                    } {
-                        Ok(v) => v,
-                        Err(Errno { code }) => code,
-                    };
-                    assert_eq!(src_gone, libc::ENOENT);
-                    match bd1.unlink_at("alpha_moved.txt", 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                }
-            }
-            {
-                // symlinkat / readlinkat / O_NOFOLLOW refusal / utimensat.
-                // symlinkat / readlinkat / O_NOFOLLOW refusal / utimensat.
-                match bd1.symlinkat("sub", "sub_link") {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                {
-                    let target_buf = &mut rt::filled::<u8>(0, 16)[..];
-                    let tn: u64 = match bd1.readlinkat("sub_link", target_buf) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    };
-                    assert_eq!(
-                        &*(match bytes_to_str(&target_buf[..tn as usize]) {
+                        let mk_c: Bytes = rt::os::fd_tests::cpath_bytes("mk");
+                        {
+                            let mk_dir: DirFd = match bd1.open_dir_at("mk") {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let mut mk_dir_scope = Scoped::new(mk_dir, rt::DirFd::close_quiet);
+                            let mk_dir = &mut *mk_dir_scope;
+                            let bmk: BorrowedDirFd = mk_dir.borrow_dir();
+                            match bd1.link_at_bytes(b"alpha.txt", bmk, b"alpha_link.txt", 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let st_link: CStat = match bmk.fstatat("alpha_link.txt", 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            assert_eq!(rt::sys::stat_ino(st_link), rt::sys::stat_ino(st_owned));
+                            {
+                                match bmk.rename_at_bytes(
+                                    b"alpha_link.txt",
+                                    bd1,
+                                    b"alpha_moved.txt",
+                                ) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                };
+                                let st_moved: CStat = match bd1.fstatat("alpha_moved.txt", 0) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                };
+                                assert_eq!(
+                                    rt::sys::stat_ino(st_moved),
+                                    rt::sys::stat_ino(st_owned)
+                                );
+                                let src_gone: i32 = match 'try_5: {
+                                    let _ = match bmk.fstatat("alpha_link.txt", 0) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'try_5 Err(e),
+                                    };
+                                    Ok(0)
+                                } {
+                                    Ok(v) => v,
+                                    Err(Errno { code }) => code,
+                                };
+                                assert_eq!(src_gone, libc::ENOENT);
+                                match bd1.unlink_at("alpha_moved.txt", 0) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                };
+                            }
+                        }
+                        {
+                            // symlinkat / readlinkat / O_NOFOLLOW refusal / utimensat.
+                            // symlinkat / readlinkat / O_NOFOLLOW refusal / utimensat.
+                            match bd1.symlinkat("sub", "sub_link") {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            {
+                                let target_buf = &mut rt::filled::<u8>(0, 16)[..];
+                                let tn: u64 = match bd1.readlinkat("sub_link", target_buf) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                };
+                                assert_eq!(
+                                    &*(match bytes_to_str(&target_buf[..tn as usize]) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_4 Err(e.into()),
+                                    }),
+                                    "sub"
+                                );
+                            }
+                            let nofollow_err: i32 = match 'try_6: {
+                                let bad_d: DirFd = match bd1.open_dir_at_nofollow("sub_link") {
+                                    Ok(v) => v,
+                                    Err(e) => break 'try_6 Err(e),
+                                };
+                                rt::DirFd::close_quiet(bad_d);
+                                Ok(0)
+                            } {
+                                Ok(v) => v,
+                                Err(Errno { code }) => code,
+                            };
+                            assert!((nofollow_err == libc::ELOOP || nofollow_err == libc::ENOTDIR));
+                            match bd1.unlink_at_bytes(b"sub_link", 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            let times: FileTimes = FileTimes {
+                                access: Timespec {
+                                    sec: 0,
+                                    nsec: rt::os::UTIME_OMIT,
+                                },
+                                modified: Timespec {
+                                    sec: 1700000000,
+                                    nsec: 0,
+                                },
+                            };
+                            match bd1.utimensat("alpha.txt", times, 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            assert_eq!(
+                                rt::sys::stat_mtime(match bd1.fstatat("alpha.txt", 0) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                })
+                                .sec,
+                                1700000000
+                            );
+                        }
+                        match bd1.unlink_at_in(&mk_c, 0, 2, rt::os::AT_REMOVEDIR) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_1 Err(e.into()),
-                        }),
-                        "sub"
-                    );
-                }
-                let nofollow_err: i32 = match 'try_3: {
-                    let bad_d: DirFd = match bd1.open_dir_at_nofollow("sub_link") {
-                        Ok(v) => v,
-                        Err(e) => break 'try_3 Err(e),
+                            Err(e) => break 'defer_4 Err(e.into()),
+                        };
+                        match bd1.mkdir_at_bytes(b"tree", 493) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_4 Err(e.into()),
+                        };
+                        match rt::os::fd_tests::write_bytes(
+                            &rt::path::join(&rt::path::join(&root, "tree"), "leaf.txt"),
+                            "x",
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_4 Err(e.into()),
+                        };
+                        match bd1.remove_tree_at_bytes(b"tree") {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_4 Err(e.into()),
+                        };
+                        let tree_gone: i32 = match 'try_7: {
+                            let _ = match bd1.fstatat("tree", rt::os::AT_SYMLINK_NOFOLLOW) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_7 Err(e),
+                            };
+                            Ok(0)
+                        } {
+                            Ok(v) => v,
+                            Err(Errno { code }) => code,
+                        };
+                        assert_eq!(tree_gone, libc::ENOENT);
+                        match bd1.sync() {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_4 Err(e.into()),
+                        };
+                        assert!(!bd1.access_bytes(b"missing.txt", rt::os::X_OK));
+                        // Linux statx and fstatfs helpers match DirFd.
+                        // Linux statx and fstatfs helpers match DirFd.
+                        if cfg!(target_os = "linux") {
+                            assert_eq!(
+                                match bd1.linux_fs_magic() {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                },
+                                match dir.linux_fs_magic() {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_4 Err(e.into()),
+                                }
+                            );
+                            assert!(bd1.is_linux_kernfs() == dir.is_linux_kernfs());
+                            let mut stx_self_b: StatxBuf = rt::os::zero_statx();
+                            let mut stx_self_o: StatxBuf = rt::os::zero_statx();
+                            match bd1.statx_self(rt::os::STATX_INO, &mut stx_self_b) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            match dir.statx_self(rt::os::STATX_INO, &mut stx_self_o) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            assert_eq!(stx_self_b.ino, stx_self_o.ino);
+                            let mut stx_f: StatxBuf = rt::os::zero_statx();
+                            match bd1.statx_in(
+                                &alpha_c,
+                                0,
+                                9,
+                                rt::os::AT_SYMLINK_NOFOLLOW,
+                                rt::os::STATX_SIZE,
+                                &mut stx_f,
+                            ) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_4 Err(e.into()),
+                            };
+                            assert_eq!(stx_f.size, 11);
+                        }
+                        // Error handling: missing path -> ENOENT, embedded NUL -> EINVAL, negative fd -> EBADF.
+                        // Error handling: missing path -> ENOENT, embedded NUL -> EINVAL, negative fd -> EBADF.
+                        let miss_err: i32 = match 'try_8: {
+                            let _ = match bd1.fstatat("does-not-exist", 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_8 Err(e),
+                            };
+                            Ok(0)
+                        } {
+                            Ok(v) => v,
+                            Err(Errno { code }) => code,
+                        };
+                        assert_eq!(miss_err, libc::ENOENT);
+                        let nul_err: i32 = match 'try_9: {
+                            let _ = match bd1.fstatat_bytes(b"a\0b", 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_9 Err(e),
+                            };
+                            Ok(0)
+                        } {
+                            Ok(v) => v,
+                            Err(Errno { code }) => code,
+                        };
+                        assert_eq!(nul_err, libc::EINVAL);
+                        let neg: DirFd = rt::DirFd::from_raw(-1);
+                        let end_10__ = {
+                            let nbd: BorrowedDirFd = neg.borrow_dir();
+                            assert_eq!(nbd.raw_fd(), -1);
+                            let bad_err: i32 = match 'try_11: {
+                                let _ = match nbd.fstatat("alpha.txt", 0) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'try_11 Err(e),
+                                };
+                                Ok(0)
+                            } {
+                                Ok(v) => v,
+                                Err(Errno { code }) => code,
+                            };
+                            assert_eq!(bad_err, libc::EBADF);
+                            Ok(())
+                        };
+                        let _ = rt::DirFd::into_raw(neg);
+                        end_10__
                     };
-                    rt::DirFd::close_quiet(bad_d);
-                    Ok(0)
-                } {
-                    Ok(v) => v,
-                    Err(Errno { code }) => code,
+                    rt::os::close_quiet(f3);
+                    end_4__
                 };
-                assert!((nofollow_err == libc::ELOOP || nofollow_err == libc::ENOTDIR));
-                match bd1.unlink_at_bytes(b"sub_link", 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let times: FileTimes = FileTimes {
-                    access: Timespec {
-                        sec: 0,
-                        nsec: rt::os::UTIME_OMIT,
-                    },
-                    modified: Timespec {
-                        sec: 1700000000,
-                        nsec: 0,
-                    },
-                };
-                match bd1.utimensat("alpha.txt", times, 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(
-                    rt::sys::stat_mtime(match bd1.fstatat("alpha.txt", 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    })
-                    .sec,
-                    1700000000
-                );
-            }
-            match bd1.unlink_at_in(&mk_c, 0, 2, rt::os::AT_REMOVEDIR) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
+                rt::os::close_quiet(f2);
+                end_3__
             };
-            match bd1.mkdir_at_bytes(b"tree", 493) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            match rt::os::fd_tests::write_bytes(
-                &rt::path::join(&rt::path::join(&root, "tree"), "leaf.txt"),
-                "x",
-            ) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            match bd1.remove_tree_at_bytes(b"tree") {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let tree_gone: i32 = match 'try_4: {
-                let _ = match bd1.fstatat("tree", rt::os::AT_SYMLINK_NOFOLLOW) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_4 Err(e),
-                };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            assert_eq!(tree_gone, libc::ENOENT);
-            match bd1.sync() {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert!(!bd1.access_bytes(b"missing.txt", rt::os::X_OK));
-            // Linux statx and fstatfs helpers match DirFd.
-            // Linux statx and fstatfs helpers match DirFd.
-            if cfg!(target_os = "linux") {
-                assert_eq!(
-                    match bd1.linux_fs_magic() {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    match dir.linux_fs_magic() {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    }
-                );
-                assert!(bd1.is_linux_kernfs() == dir.is_linux_kernfs());
-                let mut stx_self_b: StatxBuf = rt::os::zero_statx();
-                let mut stx_self_o: StatxBuf = rt::os::zero_statx();
-                match bd1.statx_self(rt::os::STATX_INO, &mut stx_self_b) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                match dir.statx_self(rt::os::STATX_INO, &mut stx_self_o) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(stx_self_b.ino, stx_self_o.ino);
-                let mut stx_f: StatxBuf = rt::os::zero_statx();
-                match bd1.statx_in(
-                    &alpha_c,
-                    0,
-                    9,
-                    rt::os::AT_SYMLINK_NOFOLLOW,
-                    rt::os::STATX_SIZE,
-                    &mut stx_f,
-                ) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(stx_f.size, 11);
-            }
-            // Error handling: missing path -> ENOENT, embedded NUL -> EINVAL, negative fd -> EBADF.
-            // Error handling: missing path -> ENOENT, embedded NUL -> EINVAL, negative fd -> EBADF.
-            let miss_err: i32 = match 'try_5: {
-                let _ = match bd1.fstatat("does-not-exist", 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_5 Err(e),
-                };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            assert_eq!(miss_err, libc::ENOENT);
-            let nul_err: i32 = match 'try_6: {
-                let _ = match bd1.fstatat_bytes(b"a\0b", 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_6 Err(e),
-                };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            assert_eq!(nul_err, libc::EINVAL);
-            let neg: DirFd = rt::DirFd::from_raw(-1);
-            let end_7__ = {
-                let nbd: BorrowedDirFd = neg.borrow_dir();
-                assert_eq!(nbd.raw_fd(), -1);
-                let bad_err: i32 = match 'try_8: {
-                    let _ = match nbd.fstatat("alpha.txt", 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_8 Err(e),
-                    };
-                    Ok(0)
-                } {
-                    Ok(v) => v,
-                    Err(Errno { code }) => code,
-                };
-                assert_eq!(bad_err, libc::EBADF);
-                Ok(())
-            };
-            let _ = rt::DirFd::into_raw(neg);
-            end_7__
+            rt::os::close_quiet(f1);
+            end_2__
         };
         rt::os::fd_tests::remove_tree_quiet(&root);
         end_1__
@@ -2880,128 +3029,137 @@ fn fd_pwrite_and_borrowedfd_pwrite_write_at_offset_without_moving_cursor_and_enf
                     Ok(v) => v,
                     Err(e) => break 'defer_1 Err(e.into()),
                 };
-            let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-            match rt::os::write_all(fd, b"0123456789") {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let pos0: u64 = match fd.lseek(3, rt::os::SEEK_SET) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(pos0, 3);
-            // pread first, then BorrowedFd.pwrite & Fd.pwrite (tests Windows unified overlapped aux handle).
-            // pread first, then BorrowedFd.pwrite & Fd.pwrite (tests Windows unified overlapped aux handle).
-            let mut probe: [u8; 4] = [0u8; 4];
-            assert_eq!(
-                match fd.pread(&mut probe, 0) {
+            let end_2__ = 'defer_2: {
+                match rt::os::write_all(fd, b"0123456789") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                4
-            );
-            assert_eq!(
-                match fd.pwrite(b"XY", 5) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                2
-            );
-            assert_eq!(
-                match fd.pwrite(b"Z", 9) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                1
-            );
-            // Cursor must still be 3.
-            // Cursor must still be 3.
-            assert_eq!(
-                match fd.lseek(0, rt::os::SEEK_CUR) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                3
-            );
-            let mut full: [u8; 10] = [0u8; 10];
-            assert_eq!(
-                match fd.pread(&mut full, 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                10
-            );
-            assert!(full[0] == b'0' && full[5] == b'X' && full[6] == b'Y' && full[9] == b'Z');
-            // Offset > MAX_FILE_LEN fails EINVAL.
-            // Offset > MAX_FILE_LEN fails EINVAL.
-            let bad_off: i32 = match 'try_2: {
-                let _ = match fd.pwrite(b"a", rt::sys::MAX_FILE_LEN + 1) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_2 Err(e),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            assert_eq!(bad_off, libc::EINVAL);
-            // O_RDONLY fails EBADF even on 0-byte slice.
-            // O_RDONLY fails EBADF even on 0-byte slice.
-            let ro: Fd = match rt::os::open(&p, rt::os::O_RDONLY, 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let _ro_guard = Scoped::new(ro, rt::os::close_quiet);
-            let ro_e1: i32 = match 'try_3: {
-                let _ = match ro.pwrite(b"a", 0) {
+                let pos0: u64 = match fd.lseek(3, rt::os::SEEK_SET) {
                     Ok(v) => v,
-                    Err(e) => break 'try_3 Err(e),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            let ro_e0: i32 = match 'try_4: {
-                let _ = match ro.pwrite(b"", 0) {
+                assert_eq!(pos0, 3);
+                // pread first, then BorrowedFd.pwrite & Fd.pwrite (tests Windows unified overlapped aux handle).
+                // pread first, then BorrowedFd.pwrite & Fd.pwrite (tests Windows unified overlapped aux handle).
+                let mut probe: [u8; 4] = [0u8; 4];
+                assert_eq!(
+                    match fd.pread(&mut probe, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    4
+                );
+                assert_eq!(
+                    match fd.pwrite(b"XY", 5) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    2
+                );
+                assert_eq!(
+                    match fd.pwrite(b"Z", 9) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    1
+                );
+                // Cursor must still be 3.
+                // Cursor must still be 3.
+                assert_eq!(
+                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    3
+                );
+                let mut full: [u8; 10] = [0u8; 10];
+                assert_eq!(
+                    match fd.pread(&mut full, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    10
+                );
+                assert!(full[0] == b'0' && full[5] == b'X' && full[6] == b'Y' && full[9] == b'Z');
+                // Offset > MAX_FILE_LEN fails EINVAL.
+                // Offset > MAX_FILE_LEN fails EINVAL.
+                let bad_off: i32 = match 'try_3: {
+                    let _ = match fd.pwrite(b"a", rt::sys::MAX_FILE_LEN + 1) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_3 Err(e),
+                    };
+                    Ok(0)
+                } {
                     Ok(v) => v,
-                    Err(e) => break 'try_4 Err(e),
+                    Err(Errno { code }) => code,
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            assert!(ro_e1 == libc::EBADF && ro_e0 == libc::EBADF);
-            // O_APPEND fails EINVAL even on 0-byte slice.
-            // O_APPEND fails EINVAL even on 0-byte slice.
-            let ap: Fd = match rt::os::open(&p, rt::os::O_WRONLY | rt::os::O_APPEND, 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let _ap_guard = Scoped::new(ap, rt::os::close_quiet);
-            let ap_e1: i32 = match 'try_5: {
-                let _ = match ap.pwrite(b"a", 0) {
+                assert_eq!(bad_off, libc::EINVAL);
+                // O_RDONLY fails EBADF even on 0-byte slice.
+                // O_RDONLY fails EBADF even on 0-byte slice.
+                let ro: Fd = match rt::os::open(&p, rt::os::O_RDONLY, 0) {
                     Ok(v) => v,
-                    Err(e) => break 'try_5 Err(e),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            let ap_e0: i32 = match 'try_6: {
-                let _ = match ap.pwrite(b"", 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_6 Err(e),
+                let end_4__ = 'defer_4: {
+                    let ro_e1: i32 = match 'try_5: {
+                        let _ = match ro.pwrite(b"a", 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_5 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    let ro_e0: i32 = match 'try_6: {
+                        let _ = match ro.pwrite(b"", 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_6 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    assert!(ro_e1 == libc::EBADF && ro_e0 == libc::EBADF);
+                    // O_APPEND fails EINVAL even on 0-byte slice.
+                    // O_APPEND fails EINVAL even on 0-byte slice.
+                    let ap: Fd = match rt::os::open(&p, rt::os::O_WRONLY | rt::os::O_APPEND, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_4 Err(e.into()),
+                    };
+                    let end_7__ = {
+                        let ap_e1: i32 = match 'try_8: {
+                            let _ = match ap.pwrite(b"a", 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_8 Err(e),
+                            };
+                            Ok(0)
+                        } {
+                            Ok(v) => v,
+                            Err(Errno { code }) => code,
+                        };
+                        let ap_e0: i32 = match 'try_9: {
+                            let _ = match ap.pwrite(b"", 0) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_9 Err(e),
+                            };
+                            Ok(0)
+                        } {
+                            Ok(v) => v,
+                            Err(Errno { code }) => code,
+                        };
+                        assert!(ap_e1 == libc::EINVAL && ap_e0 == libc::EINVAL);
+                        Ok(())
+                    };
+                    rt::os::close_quiet(ap);
+                    end_7__
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
+                rt::os::close_quiet(ro);
+                end_4__
             };
-            assert!(ap_e1 == libc::EINVAL && ap_e0 == libc::EINVAL);
-            Ok(())
+            rt::os::close_quiet(fd);
+            end_2__
         };
         let _ = rt::os::remove_all(&dir).ok();
         end_1__
@@ -3021,87 +3179,93 @@ fn pwrite_non_append_writes_at_offset_without_moving_cursor_and_keeps_the_unchec
                     Ok(v) => v,
                     Err(e) => break 'defer_1 Err(e.into()),
                 };
-            let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-            match rt::os::write_all(fd, b"0123456789") {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(
-                match fd.lseek(3, rt::os::SEEK_SET) {
+            let end_2__ = 'defer_2: {
+                match rt::os::write_all(fd, b"0123456789") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                3
-            );
-            assert_eq!(
-                match fd.pwrite_non_append(b"XY", 5) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                2
-            );
-            assert_eq!(
-                match fd.pwrite_non_append(b"Z", 9) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                1
-            );
-            assert_eq!(
-                match fd.lseek(0, rt::os::SEEK_CUR) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                3
-            );
-            let mut full: [u8; 10] = [0u8; 10];
-            assert_eq!(
-                match fd.pread(&mut full, 0) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                10
-            );
-            assert!(full[0] == b'0' && full[5] == b'X' && full[6] == b'Y' && full[9] == b'Z');
-            let bad_off: i32 = match 'try_2: {
-                let _ = match fd.pwrite_non_append(b"a", rt::sys::MAX_FILE_LEN + 1) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_2 Err(e),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            assert_eq!(bad_off, libc::EINVAL);
-            let ro: Fd = match rt::os::open(&p, rt::os::O_RDONLY, 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let _ro_guard = Scoped::new(ro, rt::os::close_quiet);
-            let ro_code: i32 = match 'try_3: {
-                let _ = match ro.pwrite_non_append(b"a", 0) {
+                assert_eq!(
+                    match fd.lseek(3, rt::os::SEEK_SET) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    3
+                );
+                assert_eq!(
+                    match fd.pwrite_non_append(b"XY", 5) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    2
+                );
+                assert_eq!(
+                    match fd.pwrite_non_append(b"Z", 9) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    1
+                );
+                assert_eq!(
+                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    3
+                );
+                let mut full: [u8; 10] = [0u8; 10];
+                assert_eq!(
+                    match fd.pread(&mut full, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    10
+                );
+                assert!(full[0] == b'0' && full[5] == b'X' && full[6] == b'Y' && full[9] == b'Z');
+                let bad_off: i32 = match 'try_3: {
+                    let _ = match fd.pwrite_non_append(b"a", rt::sys::MAX_FILE_LEN + 1) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_3 Err(e),
+                    };
+                    Ok(0)
+                } {
                     Ok(v) => v,
-                    Err(e) => break 'try_3 Err(e),
+                    Err(Errno { code }) => code,
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
-            };
-            assert_eq!(ro_code, libc::EBADF);
-            let ro_empty: i32 = match 'try_4: {
-                let _ = match ro.pwrite_non_append(b"", 0) {
+                assert_eq!(bad_off, libc::EINVAL);
+                let ro: Fd = match rt::os::open(&p, rt::os::O_RDONLY, 0) {
                     Ok(v) => v,
-                    Err(e) => break 'try_4 Err(e),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-                Ok(0)
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => code,
+                let end_4__ = {
+                    let ro_code: i32 = match 'try_5: {
+                        let _ = match ro.pwrite_non_append(b"a", 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_5 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    assert_eq!(ro_code, libc::EBADF);
+                    let ro_empty: i32 = match 'try_6: {
+                        let _ = match ro.pwrite_non_append(b"", 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_6 Err(e),
+                        };
+                        Ok(0)
+                    } {
+                        Ok(v) => v,
+                        Err(Errno { code }) => code,
+                    };
+                    assert_eq!(ro_empty, libc::EBADF);
+                    Ok(())
+                };
+                rt::os::close_quiet(ro);
+                end_4__
             };
-            assert_eq!(ro_empty, libc::EBADF);
-            Ok(())
+            rt::os::close_quiet(fd);
+            end_2__
         };
         let _ = rt::os::remove_all(&dir).ok();
         end_1__
@@ -3249,6 +3413,26 @@ fn dirfd_remove_tree_at_bytes_removes_1500_level_deep_tree_without_hitting_emfil
 // std/os/fd_tests.blood
 #[test]
 #[cfg(test)]
+fn write_step_preserves_progress_across_eintr_errors_and_zero_writes_and_caps_each_step() {
+    rt::testing::check(|| {
+        let mut written: u64 = 0;
+        rt::write_step(Attempt::Done(3), 5, &mut written)?;
+        assert_eq!(written, 3);
+        rt::write_step(rt::os::interrupted(libc::EINTR), 2, &mut written)?;
+        assert_eq!(written, 3);
+        let blocked = rt::write_step(rt::os::interrupted(libc::EAGAIN), 2, &mut written);
+        assert!(matches!(blocked, Err(e) if e.code == libc::EAGAIN && written == 3));
+        let zero = rt::write_step(Attempt::Done(0), 2, &mut written);
+        assert!(matches!(zero, Err(e) if e.code == libc::EPIPE && written == 3));
+        rt::write_step(Attempt::Done(99), 2, &mut written)?;
+        assert_eq!(written, 5);
+        Ok(())
+    });
+}
+
+// std/os/fd_tests.blood
+#[test]
+#[cfg(test)]
 fn write_stderr_writes_empty_and_non_empty_slices_and_breaks_cleanly_on_closed_fd_2() {
     rt::testing::check(|| {
         let (status, out) = rt::test::child_report(|| {
@@ -3380,113 +3564,117 @@ fn std_os_preallocate_reserves_and_extends_files_without_moving_cursor_or_shrink
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-            match rt::os::preallocate(fd, 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(
-                rt::sys::stat_size(match fd.fstat() {
+            let end_2__ = 'defer_2: {
+                match rt::os::preallocate(fd, 0) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                0
-            );
-            match rt::os::write_all(fd, b"ABCD") {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(
-                match fd.lseek(0, rt::os::SEEK_CUR) {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(
+                    rt::sys::stat_size(match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    }),
+                    0
+                );
+                match rt::os::write_all(fd, b"ABCD") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                4
-            );
-            match rt::os::preallocate(fd, 16384) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(
-                rt::sys::stat_size(match fd.fstat() {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(
+                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    4
+                );
+                match rt::os::preallocate(fd, 16384) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                16384
-            );
-            assert_eq!(
-                match fd.lseek(0, rt::os::SEEK_CUR) {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(
+                    rt::sys::stat_size(match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    }),
+                    16384
+                );
+                assert_eq!(
+                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    4
+                );
+                // Smaller request must never shrink or clobber existing bytes.
+                // Smaller request must never shrink or clobber existing bytes.
+                match rt::os::preallocate(fd, 4096) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                4
-            );
-            // Smaller request must never shrink or clobber existing bytes.
-            // Smaller request must never shrink or clobber existing bytes.
-            match rt::os::preallocate(fd, 4096) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(
-                rt::sys::stat_size(match fd.fstat() {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(
+                    rt::sys::stat_size(match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    }),
+                    16384
+                );
+                let mut head: [u8; 8] = [0u8; 8];
+                assert_eq!(
+                    match fd.pread(&mut head, 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    8
+                );
+                assert!(rt::bytes::eq(&head[..4], b"ABCD") && head[4] == 0 && head[7] == 0);
+                assert_eq!(
+                    rt::preallocate_code(fd, rt::sys::MAX_FILE_LEN + 1),
+                    libc::EINVAL
+                );
+                // len == 0 on a non-empty writable file succeeds without shrinking.
+                // len == 0 on a non-empty writable file succeeds without shrinking.
+                match rt::os::preallocate(fd, 0) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                16384
-            );
-            let mut head: [u8; 8] = [0u8; 8];
-            assert_eq!(
-                match fd.pread(&mut head, 0) {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(
+                    rt::sys::stat_size(match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    }),
+                    16384
+                );
+                // len == 0 still validates descriptor access mode and validity.
+                // len == 0 still validates descriptor access mode and validity.
+                let ro: Fd = match rt::os::open(&path, rt::os::O_RDONLY, 0) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                8
-            );
-            assert!(&head[..4] == b"ABCD" && head[4] == 0 && head[7] == 0);
-            assert_eq!(
-                rt::preallocate_code(fd, rt::sys::MAX_FILE_LEN + 1),
-                libc::EINVAL
-            );
-            // len == 0 on a non-empty writable file succeeds without shrinking.
-            // len == 0 on a non-empty writable file succeeds without shrinking.
-            match rt::os::preallocate(fd, 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(
-                rt::sys::stat_size(match fd.fstat() {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                let _ro_guard = Scoped::new(ro, rt::os::close_quiet);
+                assert_eq!(rt::preallocate_code(ro, 0), libc::EBADF);
+                assert_eq!(rt::preallocate_code(ro, 4096), libc::EBADF);
+                let neg: Fd = rt::os::from_raw(-1);
+                assert_eq!(rt::preallocate_code(neg, 0), libc::EBADF);
+                let dir_fd: Fd =
+                    match rt::os::open(&dir, rt::os::O_RDONLY | rt::os::o_directory(), 0) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    };
+                let _dir_fd_guard = Scoped::new(dir_fd, rt::os::close_quiet);
+                assert_eq!(rt::preallocate_code(dir_fd, 0), libc::EBADF);
+                // Writable non-regular descriptor (/dev/null) fails EINVAL even for len == 0.
+                // Writable non-regular descriptor (/dev/null) fails EINVAL even for len == 0.
+                let devnull: Fd = match rt::os::open("/dev/null", rt::os::O_WRONLY, 0) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                16384
-            );
-            // len == 0 still validates descriptor access mode and validity.
-            // len == 0 still validates descriptor access mode and validity.
-            let ro: Fd = match rt::os::open(&path, rt::os::O_RDONLY, 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                let _devnull_guard = Scoped::new(devnull, rt::os::close_quiet);
+                assert_eq!(rt::preallocate_code(devnull, 0), libc::EINVAL);
+                assert_eq!(rt::preallocate_code(devnull, 4096), libc::EINVAL);
+                Ok(())
             };
-            let _ro_guard = Scoped::new(ro, rt::os::close_quiet);
-            assert_eq!(rt::preallocate_code(ro, 0), libc::EBADF);
-            assert_eq!(rt::preallocate_code(ro, 4096), libc::EBADF);
-            let neg: Fd = rt::os::from_raw(-1);
-            assert_eq!(rt::preallocate_code(neg, 0), libc::EBADF);
-            let dir_fd: Fd = match rt::os::open(&dir, rt::os::O_RDONLY | rt::os::o_directory(), 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let _dir_fd_guard = Scoped::new(dir_fd, rt::os::close_quiet);
-            assert_eq!(rt::preallocate_code(dir_fd, 0), libc::EBADF);
-            // Writable non-regular descriptor (/dev/null) fails EINVAL even for len == 0.
-            // Writable non-regular descriptor (/dev/null) fails EINVAL even for len == 0.
-            let devnull: Fd = match rt::os::open("/dev/null", rt::os::O_WRONLY, 0) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let _devnull_guard = Scoped::new(devnull, rt::os::close_quiet);
-            assert_eq!(rt::preallocate_code(devnull, 0), libc::EINVAL);
-            assert_eq!(rt::preallocate_code(devnull, 4096), libc::EINVAL);
-            Ok(())
+            rt::os::close_quiet(fd);
+            end_2__
         };
         let _ = rt::os::remove_all(&dir);
         end_1__
@@ -3509,77 +3697,80 @@ fn std_os_preallocate_on_sparse_file_preserves_size_and_macos_blocks_without_ove
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-            // 128 KiB sparse file (no written pages, so st_blocks stays deterministic on macOS).
-            // 128 KiB sparse file (no written pages, so st_blocks stays deterministic on macOS).
-            {
-                let _ = match rt::raw::sys::fs_sys::ftruncate(fd.raw, 131072) {
+            let end_2__ = 'defer_2: {
+                // 128 KiB sparse file (no written pages, so st_blocks stays deterministic on macOS).
+                // 128 KiB sparse file (no written pages, so st_blocks stays deterministic on macOS).
+                {
+                    let _ = match rt::raw::sys::fs_sys::ftruncate(fd.raw, 131072) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    };
+                }
+                let st0: CStat = match fd.fstat() {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-            }
-            let st0: CStat = match fd.fstat() {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(rt::sys::stat_size(st0), 131072);
-            let blocks0: i64 = rt::sys::stat_blocks(st0);
-            // Non-extending requests (len < cur and len == cur) keep size and cursor unchanged,
-            // and on macOS do not allocate ephemeral blocks past EOF.
-            // Non-extending requests (len < cur and len == cur) keep size and cursor unchanged,
-            // and on macOS do not allocate ephemeral blocks past EOF.
-            match rt::os::preallocate(fd, 65536) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(
-                rt::sys::stat_size(match fd.fstat() {
+                assert_eq!(rt::sys::stat_size(st0), 131072);
+                let blocks0: i64 = rt::sys::stat_blocks(st0);
+                // Non-extending requests (len < cur and len == cur) keep size and cursor unchanged,
+                // and on macOS do not allocate ephemeral blocks past EOF.
+                // Non-extending requests (len < cur and len == cur) keep size and cursor unchanged,
+                // and on macOS do not allocate ephemeral blocks past EOF.
+                match rt::os::preallocate(fd, 65536) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                }),
-                131072
-            );
-            match rt::os::preallocate(fd, 131072) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let st1: CStat = match fd.fstat() {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(rt::sys::stat_size(st1), 131072);
-            assert_eq!(
-                match fd.lseek(0, rt::os::SEEK_CUR) {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(
+                    rt::sys::stat_size(match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    }),
+                    131072
+                );
+                match rt::os::preallocate(fd, 131072) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                0
-            );
-            if cfg!(target_os = "macos") {
-                assert_eq!(rt::sys::stat_blocks(st1), blocks0);
-            }
-            // Extending (cur < len) sets size to exactly len without overshoot past len.
-            // Extending (cur < len) sets size to exactly len without overshoot past len.
-            match rt::os::preallocate(fd, 196608) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let st2: CStat = match fd.fstat() {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            assert_eq!(rt::sys::stat_size(st2), 196608);
-            assert_eq!(
-                match fd.lseek(0, rt::os::SEEK_CUR) {
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                let st1: CStat = match fd.fstat() {
                     Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                },
-                0
-            );
-            if cfg!(target_os = "macos") && blocks0 == 0 {
-                assert!(rt::sys::stat_blocks(st2) * 512 <= 196608);
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(rt::sys::stat_size(st1), 131072);
+                assert_eq!(
+                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    0
+                );
+                if cfg!(target_os = "macos") {
+                    assert_eq!(rt::sys::stat_blocks(st1), blocks0);
+                }
+                // Extending (cur < len) sets size to exactly len without overshoot past len.
+                // Extending (cur < len) sets size to exactly len without overshoot past len.
+                match rt::os::preallocate(fd, 196608) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                let st2: CStat = match fd.fstat() {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_2 Err(e.into()),
+                };
+                assert_eq!(rt::sys::stat_size(st2), 196608);
+                assert_eq!(
+                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_2 Err(e.into()),
+                    },
+                    0
+                );
+                if cfg!(target_os = "macos") && blocks0 == 0 {
+                    assert!(rt::sys::stat_blocks(st2) * 512 <= 196608);
+                };
+                Ok(())
             };
-            Ok(())
+            rt::os::close_quiet(fd);
+            end_2__
         };
         let _ = rt::os::remove_all(&dir);
         end_1__
@@ -3622,7 +3813,7 @@ fn std_os_symlinkat_readlinkat_futimens_and_utimensat_round_trip_with_utime_omit
                     Ok(v) => v,
                     Err(e) => break 'defer_1 Err(e.into()),
                 };
-                assert!(n == 10 && &buf[..n as usize] == b"target.txt");
+                assert!(n == 10 && rt::bytes::eq(&buf[..n as usize], b"target.txt"));
                 let mut empty_buf: [u8; 0] = [];
                 let e_buf: i32 = match 'try_2: {
                     let _ = match rt::os::readlinkat(dir, "link.txt", &mut empty_buf) {
@@ -3686,114 +3877,117 @@ fn std_os_symlinkat_readlinkat_futimens_and_utimensat_round_trip_with_utime_omit
                     Ok(v) => v,
                     Err(e) => break 'defer_1 Err(e.into()),
                 };
-                let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-                match rt::os::futimens(
-                    fd.raw,
-                    FileTimes {
-                        access: Timespec {
-                            sec: 1_500_000_001,
-                            nsec: 123_000,
+                let end_6__ = 'defer_6: {
+                    match rt::os::futimens(
+                        fd.raw,
+                        FileTimes {
+                            access: Timespec {
+                                sec: 1_500_000_001,
+                                nsec: 123_000,
+                            },
+                            modified: Timespec {
+                                sec: 1_500_000_002,
+                                nsec: 456_000,
+                            },
                         },
-                        modified: Timespec {
-                            sec: 1_500_000_002,
-                            nsec: 456_000,
-                        },
-                    },
-                ) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let st1: CStat = match fd.fstat() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert!(
-                    rt::sys::stat_atime(st1).sec == 1_500_000_001
-                        && rt::sys::stat_mtime(st1).sec == 1_500_000_002
-                );
-                match rt::os::futimens(
-                    fd.raw,
-                    FileTimes {
-                        access: Timespec {
-                            sec: 0,
-                            nsec: rt::os::UTIME_OMIT,
-                        },
-                        modified: Timespec {
-                            sec: 1_600_000_003,
-                            nsec: 789_000,
-                        },
-                    },
-                ) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let st2: CStat = match fd.fstat() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert!(
-                    rt::sys::stat_atime(st2).sec == 1_500_000_001
-                        && rt::sys::stat_mtime(st2).sec == 1_600_000_003
-                );
-                match rt::os::futimens(
-                    fd.raw,
-                    FileTimes {
-                        access: Timespec {
-                            sec: 0,
-                            nsec: rt::os::UTIME_OMIT,
-                        },
-                        modified: Timespec {
-                            sec: 0,
-                            nsec: rt::os::UTIME_NOW,
-                        },
-                    },
-                ) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let st_now: CStat = match fd.fstat() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert!(
-                    rt::sys::stat_atime(st_now).sec == 1_500_000_001
-                        && rt::sys::stat_mtime(st_now).sec > 1_700_000_000
-                );
-                // utimensat with AT_SYMLINK_NOFOLLOW updates the symlink itself without altering its target.
-                // utimensat with AT_SYMLINK_NOFOLLOW updates the symlink itself without altering its target.
-                let target_mtime_before: i64 = rt::sys::stat_mtime(st_now).sec;
-                match rt::os::utimensat(
-                    dir,
-                    "link.txt",
-                    FileTimes {
-                        access: Timespec {
-                            sec: 1_400_000_010,
-                            nsec: 0,
-                        },
-                        modified: Timespec {
-                            sec: 1_400_000_020,
-                            nsec: 0,
-                        },
-                    },
-                    rt::os::AT_SYMLINK_NOFOLLOW,
-                ) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                let lst: CStat = match dir.fstatat("link.txt", rt::os::AT_SYMLINK_NOFOLLOW) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
-                };
-                assert_eq!(rt::sys::stat_mtime(lst).sec, 1_400_000_020);
-                assert_eq!(
-                    rt::sys::stat_mtime(match fd.fstat() {
+                    ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    })
-                    .sec,
-                    target_mtime_before
-                );
-                Ok(())
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    let st1: CStat = match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    assert!(
+                        rt::sys::stat_atime(st1).sec == 1_500_000_001
+                            && rt::sys::stat_mtime(st1).sec == 1_500_000_002
+                    );
+                    match rt::os::futimens(
+                        fd.raw,
+                        FileTimes {
+                            access: Timespec {
+                                sec: 0,
+                                nsec: rt::os::UTIME_OMIT,
+                            },
+                            modified: Timespec {
+                                sec: 1_600_000_003,
+                                nsec: 789_000,
+                            },
+                        },
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    let st2: CStat = match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    assert!(
+                        rt::sys::stat_atime(st2).sec == 1_500_000_001
+                            && rt::sys::stat_mtime(st2).sec == 1_600_000_003
+                    );
+                    match rt::os::futimens(
+                        fd.raw,
+                        FileTimes {
+                            access: Timespec {
+                                sec: 0,
+                                nsec: rt::os::UTIME_OMIT,
+                            },
+                            modified: Timespec {
+                                sec: 0,
+                                nsec: rt::os::UTIME_NOW,
+                            },
+                        },
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    let st_now: CStat = match fd.fstat() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    assert!(
+                        rt::sys::stat_atime(st_now).sec == 1_500_000_001
+                            && rt::sys::stat_mtime(st_now).sec > 1_700_000_000
+                    );
+                    // utimensat with AT_SYMLINK_NOFOLLOW updates the symlink itself without altering its target.
+                    // utimensat with AT_SYMLINK_NOFOLLOW updates the symlink itself without altering its target.
+                    let target_mtime_before: i64 = rt::sys::stat_mtime(st_now).sec;
+                    match rt::os::utimensat(
+                        dir,
+                        "link.txt",
+                        FileTimes {
+                            access: Timespec {
+                                sec: 1_400_000_010,
+                                nsec: 0,
+                            },
+                            modified: Timespec {
+                                sec: 1_400_000_020,
+                                nsec: 0,
+                            },
+                        },
+                        rt::os::AT_SYMLINK_NOFOLLOW,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    let lst: CStat = match dir.fstatat("link.txt", rt::os::AT_SYMLINK_NOFOLLOW) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    assert_eq!(rt::sys::stat_mtime(lst).sec, 1_400_000_020);
+                    assert_eq!(
+                        rt::sys::stat_mtime(match fd.fstat() {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_6 Err(e.into()),
+                        })
+                        .sec,
+                        target_mtime_before
+                    );
+                    Ok(())
+                };
+                rt::os::close_quiet(fd);
+                end_6__
             };
             let _ = rt::os::remove_all(&dir_path);
             end_1__
@@ -3907,5 +4101,76 @@ fn dirpin_rejects_cross_pool_tokens_across_acquire_release_and_release_inflight_
             let _ = rt::os::remove_all(&root).ok();
             end_1__
         }
+    });
+}
+
+// std/os/fd_tests.blood
+#[test]
+#[cfg(test)]
+fn rmchildspan_holds_64_bit_offsets_and_dir_cursor_chunk_cap_clamps_to_4096_int_max() {
+    rt::testing::check(|| {
+        let span: RmChildSpan = RmChildSpan {
+            off: 0x1_0000_0001,
+            len: 7,
+            dtype: 8,
+        };
+        assert!(span.off == 0x1_0000_0001 && span.len == 7 && span.dtype == 8);
+        assert_eq!(rt::dir_cursor_chunk_cap(0), 4096);
+        assert_eq!(rt::dir_cursor_chunk_cap(4095), 4096);
+        assert_eq!(rt::dir_cursor_chunk_cap(4096), 4096);
+        assert_eq!(rt::dir_cursor_chunk_cap(8192), 8192);
+        assert_eq!(rt::dir_cursor_chunk_cap(2_147_483_647), 2_147_483_647);
+        assert_eq!(rt::dir_cursor_chunk_cap(2_147_483_648), 2_147_483_647);
+        assert_eq!(rt::dir_cursor_chunk_cap(u64::MAX), 2_147_483_647);
+        Ok(())
+    });
+}
+
+// std/os/fd_tests.blood
+#[test]
+#[cfg(test)]
+fn dirpin_with_zero_pool_id_is_rejected_by_acquire_and_release() {
+    rt::testing::check(|| {
+        let root: Str = rt::os::temp_dir("/tmp", "b2_pin_zero")?;
+        let end_1__ = 'defer_1: {
+            let pool: DirPinPool = rt::DirPinPool::new(1);
+            let mut pool_scope = Scoped::new(pool, rt::DirPinPool::close);
+            let pool = &mut *pool_scope;
+            let dir: DirFd = match rt::DirFd::open_dir_nofollow(&root) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e.into()),
+            };
+            let Some(pin) = pool.pin_or_close(dir, 1) else {
+                break 'defer_1 Err(Errno { code: libc::EBADF }.into());
+            };
+            let zero_pin: DirPin = DirPin {
+                pool_id: 0,
+                slot: 0,
+                gen_: 1,
+            };
+            assert!(zero_pin != pin);
+            let mut names: Bytes = Bytes::new();
+            rt::push_byte(&mut names, b'x');
+            rt::push_byte(&mut names, 0);
+            let err: i32 = match 'try_2: {
+                let d: DirFd = match pool.open_dir_at_nofollow_in(zero_pin, &names, 0, 1) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                rt::DirFd::close_quiet(d);
+                Ok(0)
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => code,
+            };
+            assert_eq!(err, libc::EBADF);
+            pool.release(zero_pin);
+            assert_eq!(pool.pinned_count(), 1);
+            pool.release(pin);
+            assert_eq!(pool.pinned_count(), 0);
+            Ok(())
+        };
+        let _ = rt::os::remove_all(&root).ok();
+        end_1__
     });
 }

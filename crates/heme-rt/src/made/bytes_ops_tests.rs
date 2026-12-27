@@ -1,5 +1,6 @@
 //! Translated from `std.bytes_ops_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -94,16 +95,16 @@ pub(crate) fn bytes_ops_const_edges() -> bool {
     let mut d2: [u8; 260] = [0x80; 260];
     d2[259] = 0xff;
     rt::bytes::common_prefix_len(&a[..132], &b[..132]) == 132
-        && &a[..132] == &b[..132]
+        && rt::bytes::eq(&a[..132], &b[..132])
         && rt::bytes::common_prefix_len(&a[..132], &c[..132]) == 131
-        && !(&a[..132] == &c[..132])
+        && !rt::bytes::eq(&a[..132], &c[..132])
         && rt::bytes::common_prefix_len(&a[..132], &d[..132]) == 96
         && rt::bytes::find(&a[..132], 0, 132, &[0x80, 0x80, 0x80, 0x81]) == 132
         && rt::bytes::find(&c[..132], 0, 132, &[0x80, 0x80, 0x80, 0x81]) == 128
         && rt::bytes::common_prefix_len(&a2[..260], &b2[..260]) == 260
-        && &a2[..260] == &b2[..260]
+        && rt::bytes::eq(&a2[..260], &b2[..260])
         && rt::bytes::common_prefix_len(&a2[..260], &c2[..260]) == 224
-        && !(&a2[..260] == &c2[..260])
+        && !rt::bytes::eq(&a2[..260], &c2[..260])
         && rt::bytes::common_prefix_len(&a2[..260], &d2[..260]) == 259
 }
 

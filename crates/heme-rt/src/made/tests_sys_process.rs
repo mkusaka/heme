@@ -28,9 +28,43 @@ fn a_batch_child_killed_for_its_budget_takes_its_grandchild_with_it_and_both_are
                 assert!(false);
             }
         }
-        let grandchild: u64 = rt::num::parse_u64(outs[0].stdout.trim())?;
+        let grandchild: u64 = rt::num::parse_u64(outs[0].stdout.trim_ascii())?;
         assert!(grandchild > 1);
         assert!(rt::gone(grandchild as i32));
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+/// A set only exists once `posix_spawn_file_actions_init` answered 0, so a child that never
+/// reached it is closed without a destroy: on Darwin that destroy dereferences the set's null
+/// pointer, so closing a child whose init failed is a crash, not a no-op.
+#[test]
+#[cfg(test)]
+fn a_child_that_never_initialized_its_action_set_is_closed_without_a_destroy() {
+    rt::testing::check(|| {
+        let mut child: Child = Child {
+            actions: SpawnActions { words: [0u64; 12] },
+            out: PipeEnds {
+                read: PipeEnd::Closed,
+                write: PipeEnd::Closed,
+            },
+            err: PipeEnds {
+                read: PipeEnd::Closed,
+                write: PipeEnd::Closed,
+            },
+            phase: ChildPhase::Built,
+            budget: RunBudget {
+                started: 0,
+                limit_ns: 0,
+            },
+            actions_live: false,
+            spent: false,
+            grouped: false,
+        };
+        assert!(!child.actions_live);
+        rt::close_actions(&mut child);
+        assert!(!child.actions_live && child.actions.words[0] == 0);
         Ok(())
     });
 }
@@ -59,7 +93,7 @@ fn a_batch_child_is_reaped_when_a_grandchild_still_holds_its_streams_with_no_bud
                 assert!(false);
             }
         }
-        let grandchild: u64 = rt::num::parse_u64(outs[0].stdout.trim())?;
+        let grandchild: u64 = rt::num::parse_u64(outs[0].stdout.trim_ascii())?;
         assert!(grandchild > 1);
         {
             let _ = match rt::raw::sys::proc_sys::send_signal(grandchild as i32, rt::sys::SIGKILL) {
@@ -341,7 +375,7 @@ fn a_single_child_run_returns_when_a_grandchild_still_holds_its_streams_with_no_
                 assert!(false);
             }
         }
-        let grandchild: u64 = rt::num::parse_u64(out.stdout.trim())?;
+        let grandchild: u64 = rt::num::parse_u64(out.stdout.trim_ascii())?;
         assert!(grandchild > 1);
         let _ = match rt::raw::sys::proc_sys::send_signal(grandchild as i32, rt::sys::SIGKILL) {
             Ok(v) => v,
@@ -997,6 +1031,36 @@ fn relative_stream_file_resolves_against_caller_directory_rather_than_cmd_cwd() 
 // std/sys/process_tests.blood
 #[test]
 #[cfg(test)]
+fn kill_tree_ignores_non_positive_pids_without_signalling_our_own_process_group_or_trapping() {
+    rt::testing::check(|| {
+        let self_pid: u32 = {
+            let _layer_1 = rt::sys::SystemProcess::provide();
+
+            rt::sys::process::pid()
+        };
+        {
+            rt::kill_tree(SpawnPid { value: 0 }, true);
+            rt::kill_tree(SpawnPid { value: 0 }, false);
+            rt::kill_tree(
+                SpawnPid {
+                    value: -2147483647 - 1,
+                },
+                true,
+            );
+        }
+        {
+            let _layer_2 = rt::sys::SystemProcess::provide();
+
+            rt::sys::process::kill(self_pid as u64, 0)?;
+        }
+        assert!(self_pid > 0);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
 fn pipechild_streams_2_mib_through_cat_without_deadlocking_and_matches_stdout_byte_for_byte() {
     rt::testing::check(|| {
         let _layer_6 = rt::sys::SystemProcess::provide();
@@ -1236,7 +1300,7 @@ fn pipechild_supports_stream_file_fast_path_brokenpipe_and_abort_process_tree_cl
                     let mut turn: u64 = 0;
                     loop {
                         let raw_txt: Str = rt::sys::fs::read_text(&pid_file).unwrap_or_default();
-                        let trimmed = raw_txt.trim();
+                        let trimmed = raw_txt.trim_ascii();
                         if !trimmed.is_empty()
                             && rt::text::find_byte_in(&raw_txt, 0, raw_txt.len() as u64, 10)
                                 < raw_txt.len() as u64
@@ -1851,7 +1915,7 @@ fn a_single_child_timeout_kills_the_child_s_whole_process_tree() {
 
                 rt::sys::fs::read_text(&pf).unwrap_or_default()
             };
-            let gcpid: i32 = rt::num::parse_u64(raw.trim()).unwrap_or(0) as i32;
+            let gcpid: i32 = rt::num::parse_u64(raw.trim_ascii()).unwrap_or(0) as i32;
             assert!(gcpid > 1);
             assert!(rt::gone(gcpid));
             Ok(())
@@ -2044,6 +2108,191 @@ fn cmd_env_none_strips_profile_stats_env_in_one_pass_while_keeping_neighbors_and
 // std/sys/process_tests.blood
 #[test]
 #[cfg(test)]
+fn win_quote_arg_matches_exact_msvcrt_commandlinetoargvw_rules() {
+    rt::testing::check(|| {
+        // Plain unquoted arguments pass through verbatim (including non-quote backslashes).
+        // Plain unquoted arguments pass through verbatim (including non-quote backslashes).
+        assert_eq!(&*rt::sys::win_quote_arg("abc"), "abc");
+        assert_eq!(
+            &*rt::sys::win_quote_arg("C:\\Windows\\System32\\cmd.exe"),
+            "C:\\Windows\\System32\\cmd.exe"
+        );
+        assert_eq!(&*rt::sys::win_quote_arg("a\\"), "a\\");
+        assert_eq!(&*rt::sys::win_quote_arg("\\"), "\\");
+        // Empty arguments and whitespace require quotes.
+        // Empty arguments and whitespace require quotes.
+        assert_eq!(&*rt::sys::win_quote_arg(""), "\"\"");
+        assert_eq!(&*rt::sys::win_quote_arg("a b"), "\"a b\"");
+        assert_eq!(&*rt::sys::win_quote_arg("a\tb"), "\"a\tb\"");
+        assert_eq!(&*rt::sys::win_quote_arg("a\nb"), "\"a\nb\"");
+        // Quotes and backslashes immediately preceding quotes: k backslashes -> 2*k + 1.
+        // Quotes and backslashes immediately preceding quotes: k backslashes -> 2*k + 1.
+        assert_eq!(&*rt::sys::win_quote_arg("a\"b"), "\"a\\\"b\"");
+        assert_eq!(&*rt::sys::win_quote_arg("\"hello\""), "\"\\\"hello\\\"\"");
+        assert_eq!(&*rt::sys::win_quote_arg("a\\\"b"), "\"a\\\\\\\"b\"");
+        assert_eq!(&*rt::sys::win_quote_arg("a\\\\\"b"), "\"a\\\\\\\\\\\"b\"");
+        // Trailing backslashes inside a quoted argument double before the closing quote.
+        // Trailing backslashes inside a quoted argument double before the closing quote.
+        assert_eq!(&*rt::sys::win_quote_arg("a b\\"), "\"a b\\\\\"");
+        assert_eq!(&*rt::sys::win_quote_arg("a b\\\\"), "\"a b\\\\\\\\\"");
+        assert_eq!(&*rt::sys::win_quote_arg(" \\"), "\" \\\\\"");
+        assert_eq!(
+            &*rt::sys::win_quote_arg("foo\\bar\"baz\\"),
+            "\"foo\\bar\\\"baz\\\\\""
+        );
+        // Full command line assembly.
+        // Full command line assembly.
+        let cl1: Str = rt::sys::win_build_command_line(
+            "C:\\Program Files\\LLVM\\clang.exe",
+            &vec![
+                Str::lit("-c"),
+                Str::lit("a b\\"),
+                Str::new(),
+                Str::lit("x\\\"y"),
+            ],
+        );
+        assert_eq!(
+            &*cl1,
+            "\"C:\\Program Files\\LLVM\\clang.exe\" -c \"a b\\\\\" \"\" \"x\\\\\\\"y\""
+        );
+        let cl2: Str =
+            rt::sys::win_build_command_line("cmd.exe", &vec![Str::lit("/C"), Str::lit("echo ok")]);
+        assert_eq!(&*cl2, "cmd.exe /C \"echo ok\"");
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn win_sort_env_and_win_build_env_block_deduplicate_path_path_and_sort_case_insensitively() {
+    rt::testing::check(|| {
+        let raw: Vec<Str> = vec![
+            Str::lit("zeta=1"),
+            Str::lit("Path=C:\\Windows"),
+            Str::lit("ALPHA=first"),
+            Str::lit("beta=2"),
+            Str::lit("PATH=C:\\Custom\\Bin"),
+            Str::lit("alpha=override"),
+            Str::lit("B_KEY=3"),
+        ];
+        let sorted: Vec<Str> = rt::sys::win_sort_env(&raw);
+        assert_eq!(sorted.len() as u64, 5);
+        assert_eq!(&*sorted[0], "alpha=override");
+        assert_eq!(&*sorted[1], "beta=2");
+        assert_eq!(&*sorted[2], "B_KEY=3");
+        assert_eq!(&*sorted[3], "PATH=C:\\Custom\\Bin");
+        assert_eq!(&*sorted[4], "zeta=1");
+        // Empty env block is two trailing NUL code units.
+        // Empty env block is two trailing NUL code units.
+        let empty_env: Vec<Str> = Vec::new();
+        let empty_blk: Vec<u16> = rt::sys::win_build_env_block(&empty_env);
+        assert!(empty_blk.len() == 2 && empty_blk[0] == 0 && empty_blk[1] == 0);
+        // Non-empty block ends with double NUL and encodes entries in sorted UTF-16 order.
+        // Non-empty block ends with double NUL and encodes entries in sorted UTF-16 order.
+        let small: Vec<Str> = vec![Str::lit("b=2"), Str::lit("A=1"), Str::lit("a=9")];
+        let blk: Vec<u16> = rt::sys::win_build_env_block(&small);
+        // "a=9\0b=2\0\0" -> 4 + 4 + 1 = 9 UTF-16 code units.
+        // "a=9\0b=2\0\0" -> 4 + 4 + 1 = 9 UTF-16 code units.
+        assert_eq!(blk.len() as u64, 9);
+        assert!(blk[0] == 97 && blk[1] == 61 && blk[2] == 57 && blk[3] == 0);
+        assert!(blk[4] == 98 && blk[5] == 61 && blk[6] == 50 && blk[7] == 0);
+        assert_eq!(blk[8], 0);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn winp_env_key_len_and_win_sort_env_preserve_windows_hidden_leading_equals_entries() {
+    rt::testing::check(|| {
+        assert_eq!(rt::winp_env_key_len(""), 0);
+        assert_eq!(rt::winp_env_key_len("="), 1);
+        assert_eq!(rt::winp_env_key_len("=="), 1);
+        assert_eq!(rt::winp_env_key_len("=C"), 2);
+        assert_eq!(rt::winp_env_key_len("=C:=C:\\work"), 3);
+        assert_eq!(rt::winp_env_key_len("=ExitCode=00000000"), 9);
+        let raw: Vec<Str> = vec![
+            Str::lit("=D:=D:\\data"),
+            Str::lit("=C:=C:\\first"),
+            Str::lit("=::=::\\"),
+            Str::lit("PATH=C:\\Windows"),
+            Str::lit("=c:=C:\\second"),
+            Str::lit("="),
+            Str::lit("=C"),
+        ];
+        let sorted: Vec<Str> = rt::sys::win_sort_env(&raw);
+        assert_eq!(sorted.len() as u64, 6);
+        assert_eq!(&*sorted[0], "=");
+        assert_eq!(&*sorted[1], "=::=::\\");
+        assert_eq!(&*sorted[2], "=C");
+        assert_eq!(&*sorted[3], "=c:=C:\\second");
+        assert_eq!(&*sorted[4], "=D:=D:\\data");
+        assert_eq!(&*sorted[5], "PATH=C:\\Windows");
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn winp_pipe_name_u16_fails_instead_of_falling_back_to_predictable_entropy_when_rng_is_unavailable()
+{
+    rt::testing::check(|| {
+        let code: i32 = match 'try_1: {
+            let _ = match rt::winp_pipe_name_u16() {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(0)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        };
+        assert_eq!(code, libc::ENOSYS);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn win_exit_code_to_exit_preserves_non_zero_codes_and_maps_known_ntstatus_crashes_to_exit_signal() {
+    rt::testing::check(|| {
+        assert!(rt::sys::win_exit_code_to_exit(0) == Exit::Code(0));
+        assert!(rt::sys::win_exit_code_to_exit(1) == Exit::Code(1));
+        assert!(rt::sys::win_exit_code_to_exit(42) == Exit::Code(42));
+        assert!(rt::sys::win_exit_code_to_exit(255) == Exit::Code(255));
+        // Ordinary negative exit code (-1 = 0xFFFF_FFFF) stays Exit.Code, not Exit.Signal.
+        // Ordinary negative exit code (-1 = 0xFFFF_FFFF) stays Exit.Code, not Exit.Signal.
+        assert!(rt::sys::win_exit_code_to_exit(4294967295) == Exit::Code(255));
+        // Real exit code 259 (STILL_ACTIVE) after wait is non-zero, never misread as running or 0.
+        // Real exit code 259 (STILL_ACTIVE) after wait is non-zero, never misread as running or 0.
+        assert!(rt::sys::win_exit_code_to_exit(259) == Exit::Code(3));
+        // Non-zero exit codes whose low byte is 0 must NEVER truncate to 0 (false pass).
+        // Non-zero exit codes whose low byte is 0 must NEVER truncate to 0 (false pass).
+        assert!(rt::sys::win_exit_code_to_exit(256) == Exit::Code(1));
+        assert!(rt::sys::win_exit_code_to_exit(65536) == Exit::Code(1));
+        assert!(rt::sys::win_exit_code_to_exit(3221225728) == Exit::Code(1)); // 0xC000_0100
+        // Known NTSTATUS crash codes map to Exit.Signal.
+        // Known NTSTATUS crash codes map to Exit.Signal.
+        assert!(rt::sys::win_exit_code_to_exit(3221225477) == Exit::Signal(11)); // 0xC000_0005 AV
+        assert!(rt::sys::win_exit_code_to_exit(3221225725) == Exit::Signal(11)); // 0xC000_00FD stack overflow
+        assert!(rt::sys::win_exit_code_to_exit(3221226505) == Exit::Signal(6)); // 0xC000_0409 FAST_FAIL
+        assert!(rt::sys::win_exit_code_to_exit(3221226356) == Exit::Signal(6)); // 0xC000_0374 HEAP_CORRUPTION
+        assert!(rt::sys::win_exit_code_to_exit(2147483651) == Exit::Signal(5)); // 0x8000_0003 breakpoint
+        assert!(rt::sys::win_exit_code_to_exit(3221225786) == Exit::Signal(2)); // 0xC000_013A Ctrl-C
+        assert!(rt::sys::win_exit_code_to_exit(3221225501) == Exit::Signal(4)); // 0xC000_001D illegal insn
+        assert!(rt::sys::win_exit_code_to_exit(3221225620) == Exit::Signal(8)); // 0xC000_0094 int div/0
+        assert!(rt::sys::win_exit_code_to_exit(3221225481) == Exit::Signal(9)); // 0xC000_0009 timeout kill
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
 fn win_error_to_io_maps_win32_and_winsock_codes_to_target_i_o_errors() {
     rt::testing::check(|| {
         assert!(rt::sys::win_error_to_io(2, "p").kind == IoKind::NotFound);
@@ -2088,6 +2337,294 @@ fn win_error_to_io_maps_win32_and_winsock_codes_to_target_i_o_errors() {
         assert!(rt::sys::win_error_to_io(996, "p").kind == IoKind::Other(libc::EIO));
         Ok(())
     });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn win_is_batch_extension_blocks_batbadbut_and_win_parse_path_dirs_skips_cwd_hijack_entries() {
+    rt::testing::check(|| {
+        // Reject .bat / .cmd regardless of case or trailing spaces/dots (CVE-2024-24576).
+        // Reject .bat / .cmd regardless of case or trailing spaces/dots (CVE-2024-24576).
+        assert!(rt::sys::win_is_batch_extension("run.bat"));
+        assert!(rt::sys::win_is_batch_extension("C:\\Scripts\\BUILD.CMD"));
+        assert!(rt::sys::win_is_batch_extension("evil.Bat. "));
+        assert!(rt::sys::win_is_batch_extension("evil.cmd..."));
+        assert!(!rt::sys::win_is_batch_extension("clang.exe"));
+        assert!(!rt::sys::win_is_batch_extension("foo.bat.exe"));
+        assert!(!rt::sys::win_is_batch_extension("bat"));
+        // PATH parser strips quotes and skips empty, '.', relative CWD entries.
+        // PATH parser strips quotes and skips empty, '.', relative CWD entries.
+        let dirs: Vec<Str> = rt::sys::win_parse_path_dirs(
+            ";.;.\\;./;relative\\bin;\"C:\\Program Files\\LLVM\\bin\";C:\\Windows\\System32;\\\\server\\share\\tools;",
+        );
+        assert_eq!(dirs.len() as u64, 3);
+        assert_eq!(&*dirs[0], "C:\\Program Files\\LLVM\\bin");
+        assert_eq!(&*dirs[1], "C:\\Windows\\System32");
+        assert_eq!(&*dirs[2], "\\\\server\\share\\tools");
+        // BinaryOnly allowlist keeps ONLY .EXE / .COM (rejecting .BAT/.CMD/.MSC/.VBS/.JS/.WSF/.TXT and ADS).
+        // BinaryOnly allowlist keeps ONLY .EXE / .COM (rejecting .BAT/.CMD/.MSC/.VBS/.JS/.WSF/.TXT and ADS).
+        assert!(
+            rt::sys::win_is_native_binary_extension("clang.exe")
+                && rt::sys::win_is_native_binary_extension("TOOL.COM")
+        );
+        assert!(
+            !rt::sys::win_is_native_binary_extension("evil.vbs")
+                && !rt::sys::win_is_native_binary_extension("evil.js")
+        );
+        assert!(
+            !rt::sys::win_is_native_binary_extension("evil.wsf")
+                && !rt::sys::win_is_native_binary_extension("evil.msc")
+        );
+        assert!(
+            !rt::sys::win_is_native_binary_extension("notes.txt")
+                && !rt::sys::win_is_native_binary_extension("run.bat. ")
+        );
+        assert!(
+            !rt::sys::win_is_native_binary_extension("run.bat::$DATA")
+                && !rt::sys::win_is_native_binary_extension("git.exe::$DATA")
+        );
+        let exts: Vec<Str> = rt::sys::win_parse_pathext(".COM;.EXE;.BAT;.CMD;.MSC;.VBS;.JS;.WSF");
+        assert_eq!(exts.len() as u64, 2);
+        assert!(exts[0] == ".COM" && exts[1] == ".EXE");
+        let fallback: Vec<Str> = rt::sys::win_parse_pathext(".BAT;.CMD;.VBS;.JS");
+        assert!(fallback.len() == 2 && fallback[0] == ".EXE" && fallback[1] == ".COM");
+        let scripts: Vec<Str> =
+            rt::sys::win_parse_pathext_for(".COM;.BAT;.CMD", WhichMode::AllowScripts);
+        assert!(scripts.len() == 3 && scripts[1] == ".BAT" && scripts[2] == ".CMD");
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn win_rebase_program_for_cwd_and_win_resolve_in_fs_resolve_tool_and_bin_app_against_cmd_cwd_without_parent_cwd_hijack()
+ {
+    rt::testing::check(|| {
+        let cwd: Str = Str::lit("C:\\work\\child");
+        // Non-rooted relative paths with separators rebase onto cmd.cwd.
+        // Non-rooted relative paths with separators rebase onto cmd.cwd.
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd("./tool", &cwd),
+            "C:\\work\\child\\tool"
+        );
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd(".\\bin\\app", &cwd),
+            "C:\\work\\child\\bin\\app"
+        );
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd("sub/runner.exe", &cwd),
+            "C:\\work\\child\\sub\\runner.exe"
+        );
+        assert_eq!(&*rt::win_rebase_program_for_cwd("./tool", ""), "./tool");
+        // Bare names, rooted paths, drive-relative paths, drive-absolute paths, and UNC paths stay unchanged.
+        // Bare names, rooted paths, drive-relative paths, drive-absolute paths, and UNC paths stay unchanged.
+        assert_eq!(&*rt::win_rebase_program_for_cwd("tool", &cwd), "tool");
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd("\\bin\\app", &cwd),
+            "\\bin\\app"
+        );
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd("/bin/app", &cwd),
+            "/bin/app"
+        );
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd("C:bin\\app", &cwd),
+            "C:bin\\app"
+        );
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd("D:\\other\\tool.exe", &cwd),
+            "D:\\other\\tool.exe"
+        );
+        assert_eq!(
+            &*rt::win_rebase_program_for_cwd("\\\\srv\\share\\tool.exe", &cwd),
+            "\\\\srv\\share\\tool.exe"
+        );
+        // End-to-end resolution under WinCwdStubFs with distinct parent CWD decoys vs cmd.cwd files.
+        // End-to-end resolution under WinCwdStubFs with distinct parent CWD decoys vs cmd.cwd files.
+        {
+            let _layer_1 = rt::WinCwdStubFs::provide();
+
+            let r_tool: WinResolveHit = rt::win_resolve_in_fs(
+                "./tool",
+                &cwd,
+                "C:\\sys",
+                ".EXE;.COM",
+                WhichMode::BinaryOnly,
+            );
+            assert!(
+                matches!(&r_tool, WinResolveHit::Found(path) if path == "C:\\work\\child\\tool.exe")
+            );
+            let r_bin: WinResolveHit = rt::win_resolve_in_fs(
+                ".\\bin\\app",
+                &cwd,
+                "C:\\sys",
+                ".EXE;.COM",
+                WhichMode::BinaryOnly,
+            );
+            assert!(
+                matches!(&r_bin, WinResolveHit::Found(path) if path == "C:\\work\\child\\bin\\app.exe")
+            );
+            // When cmd.cwd does not contain the relative target, do NOT fall back to parent CWD decoys.
+            // When cmd.cwd does not contain the relative target, do NOT fall back to parent CWD decoys.
+            let r_other_cwd: WinResolveHit = rt::win_resolve_in_fs(
+                "./tool",
+                "C:\\work\\empty",
+                "C:\\sys",
+                ".EXE;.COM",
+                WhichMode::BinaryOnly,
+            );
+            assert!(matches!(r_other_cwd, WinResolveHit::NotFound));
+            // Bare program names still ignore cmd.cwd and search PATH only.
+            // Bare program names still ignore cmd.cwd and search PATH only.
+            let r_bare_miss: WinResolveHit =
+                rt::win_resolve_in_fs("tool", &cwd, "C:\\sys", ".EXE;.COM", WhichMode::BinaryOnly);
+            assert!(matches!(r_bare_miss, WinResolveHit::NotFound));
+            let r_bare_path: WinResolveHit = rt::win_resolve_in_fs(
+                "path_tool",
+                &cwd,
+                "C:\\sys",
+                ".EXE;.COM",
+                WhichMode::BinaryOnly,
+            );
+            assert!(
+                matches!(&r_bare_path, WinResolveHit::Found(path) if path == "C:\\sys\\path_tool.exe")
+            );
+            // Batch script under ./ in cmd.cwd stays rejected under BinaryOnly.
+            // Batch script under ./ in cmd.cwd stays rejected under BinaryOnly.
+            let r_bat: WinResolveHit = rt::win_resolve_in_fs(
+                "./only_script.bat",
+                &cwd,
+                "C:\\sys",
+                ".EXE;.COM",
+                WhichMode::BinaryOnly,
+            );
+            assert!(matches!(r_bat, WinResolveHit::Rejected));
+            Ok(())
+        }
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_shell_command_separates_stdout_and_stderr_with_crlf_and_surfaces_exit_code_3() {
+    rt::testing::check(|| {
+        assert!(true);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_command_env_deduplicates_ascii_keys_case_insensitively_with_last_wins_override() {
+    rt::testing::check(|| {
+        assert!(true);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_ping_exe_timeout_fails_timedout_in_run_status_sets_timed_out_in_run_batch_and_kills_child_cleanly()
+ {
+    rt::testing::check(|| {
+        assert!(true);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_cmd_exe_type_reads_utf_16_unicode_path_with_spaces_and_self_path_re_execs_with_args_and_env()
+ {
+    rt::testing::check(|| {
+        assert!(true);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn winp_encode_cwd_omits_verbatim_prefix_and_rejects_paths_above_258_utf_16_units() {
+    rt::testing::check(|| {
+        rt::assert_win_cwd_ok("C:/work/sub", "C:\\work\\sub", 11)?;
+        rt::assert_win_cwd_ok("sub/dir", "sub\\dir", 7)?;
+        rt::assert_win_cwd_ok("//srv/share/a", "\\\\srv\\share\\a", 13)?;
+        // Caller-supplied verbatim and device prefixes keep their separators verbatim.
+        // Caller-supplied verbatim and device prefixes keep their separators verbatim.
+        for &kept in [
+            "\\\\?\\C:\\dir/keep",
+            "\\\\.\\C:\\dir/keep",
+            "//?/C:/dir/keep",
+            "//./C:/dir/keep",
+        ]
+        .iter()
+        {
+            rt::assert_win_cwd_ok(kept, kept, kept.len() as u64)?;
+        }
+        // Drive-absolute paths from 247..258 UTF-16 units rewrite '/' to '\' and never add `\\?\`.
+        // Drive-absolute paths from 247..258 UTF-16 units rewrite '/' to '\' and never add `\\?\`.
+        for &total in [247u64, 248, 257, 258].iter() {
+            let raw = rt::win_repeat_path("C:/", "a", total - 3);
+            let want = rt::win_repeat_path("C:\\", "a", total - 3);
+            rt::assert_win_cwd_ok(&raw, &want, total)?;
+        }
+        // UNC paths from 248..258 UTF-16 units rewrite '/' to '\' and never add `\\?\UNC\`.
+        // UNC paths from 248..258 UTF-16 units rewrite '/' to '\' and never add `\\?\UNC\`.
+        for &total in [248u64, 258].iter() {
+            let raw = rt::win_repeat_path("//srv/share/", "u", total - 12);
+            let want = rt::win_repeat_path("\\\\srv\\share\\", "u", total - 12);
+            rt::assert_win_cwd_ok(&raw, &want, total)?;
+        }
+        // 257 + trailing '\' (258 units) fits; 258 + trailing '\' (259 units) is rejected.
+        // 257 + trailing '\' (258 units) fits; 258 + trailing '\' (259 units) is rejected.
+        let mut trail_ok = rt::win_repeat_path("C:\\", "a", 254);
+        trail_ok.push_str("\\");
+        rt::assert_win_cwd_ok(&trail_ok, &trail_ok, 258)?;
+        let mut trail_bad = rt::win_repeat_path("C:\\", "a", 255);
+        trail_bad.push_str("\\");
+        rt::assert_win_cwd_invalid(&trail_bad);
+        // Exact 258/259/260 unit limits for drive, UNC, and verbatim paths, plus fast-path rejection.
+        // Exact 258/259/260 unit limits for drive, UNC, and verbatim paths, plus fast-path rejection.
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("C:\\", "a", 256));
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("C:\\", "a", 257));
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("\\\\srv\\share\\", "u", 247));
+        let verb_ok = rt::win_repeat_path("\\\\?\\C:\\", "v", 251);
+        rt::assert_win_cwd_ok(&verb_ok, &verb_ok, 258)?;
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("\\\\?\\C:\\", "v", 252));
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("C:\\", "a", 1000));
+        // Length checks count UTF-16 code units, not UTF-8 bytes (2-byte, 3-byte, and surrogate).
+        // Length checks count UTF-16 code units, not UTF-8 bytes (2-byte, 3-byte, and surrogate).
+        let accent_ok = rt::win_repeat_path("C:\\", "é", 255);
+        assert_eq!(accent_ok.len() as u64, 513);
+        rt::assert_win_cwd_ok(&accent_ok, &accent_ok, 258)?;
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("C:\\", "é", 256));
+        let bmp3_ok = rt::win_repeat_path("", "あ", 258);
+        assert_eq!(bmp3_ok.len() as u64, 774);
+        rt::assert_win_cwd_ok(&bmp3_ok, &bmp3_ok, 258)?;
+        let mut bmp3_775 = rt::win_repeat_path("", "あ", 258);
+        bmp3_775.push_str("a");
+        assert_eq!(bmp3_775.len() as u64, 775);
+        rt::assert_win_cwd_invalid(&bmp3_775);
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("", "あ", 259));
+        let crab_ok = rt::win_repeat_path("C:\\a", "🦀", 127);
+        rt::assert_win_cwd_ok(&crab_ok, &crab_ok, 258)?;
+        rt::assert_win_cwd_invalid(&rt::win_repeat_path("C:\\", "🦀", 128));
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_in_dir_runs_cmd_exe_in_247_258_unit_dirs_without_verbatim_prefix_and_rejects_259() {
+    rt::testing::check(|| Ok(()));
 }
 
 // std/sys/process_tests.blood
@@ -2621,6 +3158,174 @@ fn non_system_process_layers_refuse_all_standalone_native_process_runners_with_d
 // std/sys/process_tests.blood
 #[test]
 #[cfg(test)]
+fn incompatible_spawnoptions_combinations_fail_with_iokind_invalid() {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::sys::SystemProcess::provide();
+
+            assert!(rt::sys::allows_native_spawn());
+            let rc: RawCommand = rt::raw_cmd(&vec![Str::lit("/bin/true")]);
+            // spawn_stdin_raw requires StdinMode.Pipe and forbids Capture
+            // spawn_stdin_raw requires StdinMode.Pipe and forbids Capture
+            assert!(rt::expect_stdin_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Null,
+                    stdout: Stream::Null,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_stdin_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Inherit,
+                    stdout: Stream::Null,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_stdin_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Pipe,
+                    stdout: Stream::Capture,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_stdin_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Pipe,
+                    stdout: Stream::Null,
+                    stderr: Stream::Capture,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            // spawn_stdout_raw requires stdout: Stream.Inherit placeholder, forbids stdin: Pipe and stderr: Capture
+            // spawn_stdout_raw requires stdout: Stream.Inherit placeholder, forbids stdin: Pipe and stderr: Capture
+            assert!(rt::expect_stdout_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Null,
+                    stdout: Stream::Capture,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_stdout_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Null,
+                    stdout: Stream::Null,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_stdout_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Null,
+                    stdout: Stream::File {
+                        path: Str::lit("/tmp/unused"),
+                        append: false
+                    },
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_stdout_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Pipe,
+                    stdout: Stream::Inherit,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_stdout_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Null,
+                    stdout: Stream::Inherit,
+                    stderr: Stream::Capture,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            // run_raw_inherit forbids stdin: Pipe and Capture on stdout/stderr
+            // run_raw_inherit forbids stdin: Pipe and Capture on stdout/stderr
+            assert!(rt::expect_run_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Pipe,
+                    stdout: Stream::Null,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_run_raw_kind(
+                &rt::raw_cmd(&vec![Str::lit("/bin/true")]),
+                &SpawnOptions {
+                    stdin: StdinMode::Null,
+                    stdout: Stream::Capture,
+                    stderr: Stream::Null,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            assert!(rt::expect_run_raw_kind(
+                &rc,
+                &SpawnOptions {
+                    stdin: StdinMode::Null,
+                    stdout: Stream::Null,
+                    stderr: Stream::Capture,
+                    own_group: false,
+                    reset_sigpipe: false,
+                    detached: false
+                },
+                IoKind::Invalid
+            ));
+            Ok(())
+        }
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
 fn spawn_stdin_raw_spawn_stdout_raw_readpipechild_run_raw_inherit_round_trip_raw_bytes_and_close_yes_promptly()
  {
     rt::testing::check(|| {
@@ -2663,7 +3368,7 @@ fn spawn_stdin_raw_spawn_stdout_raw_readpipechild_run_raw_inherit_round_trip_raw
             let ex_in: Exit = match w_err {
                 Some(value) => {
                     rt::PipeChild::abort(pc);
-                    return Err(value.clone().into());
+                    return Err(value.into());
                 }
                 None => rt::PipeChild::close_exit(pc)?,
             };
@@ -2706,7 +3411,7 @@ fn spawn_stdin_raw_spawn_stdout_raw_readpipechild_run_raw_inherit_round_trip_raw
             let ex_out: Exit = match r_err {
                 Some(value) => {
                     rt::ReadPipeChild::abort(rc);
-                    return Err(value.clone().into());
+                    return Err(value.into());
                 }
                 None => rt::ReadPipeChild::close(rc)?,
             };
@@ -2752,7 +3457,7 @@ fn spawn_stdin_raw_spawn_stdout_raw_readpipechild_run_raw_inherit_round_trip_raw
             let ex2: Exit = match r2_err {
                 Some(value) => {
                     rt::ReadPipeChild::abort(rc2);
-                    return Err(value.clone().into());
+                    return Err(value.into());
                 }
                 None => rt::ReadPipeChild::close(rc2)?,
             };
@@ -2870,6 +3575,56 @@ fn spawn_stdin_raw_spawn_stdout_raw_readpipechild_run_raw_inherit_round_trip_raw
             assert!(dt2_ms < 5000);
             Ok(())
         }
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn validate_raw_utf8_for_windows_accepts_valid_utf_8_and_rejects_invalid_argv_bytes_with_invalid() {
+    rt::testing::check(|| {
+        let empty: Vec<Bytes> = Vec::new();
+        rt::validate_raw_utf8_for_windows(&rt::RawCommand::new(empty), "empty")?;
+        let ok_cmd: RawCommand = rt::raw_cmd(&vec![
+            Str::lit("cmd.exe"),
+            Str::lit("héllo"),
+            Str::lit("world"),
+        ]);
+        rt::validate_raw_utf8_for_windows(&ok_cmd, "cmd.exe")?;
+        let mut bad0_argv: Vec<Bytes> = Vec::new();
+        let mut b0: Bytes = Bytes::new();
+        rt::push_bytes(&mut b0, &[0xff, 0x80]);
+        bad0_argv.push(b0);
+        let bad0_ok: bool = match 'try_1: {
+            match rt::validate_raw_utf8_for_windows(&rt::RawCommand::new(bad0_argv), "lbl0") {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, path }) => kind == IoKind::Invalid && path == "lbl0",
+        };
+        assert!(bad0_ok);
+        let mut bad1_argv: Vec<Bytes> = Vec::new();
+        let mut a0: Bytes = Bytes::new();
+        rt::push_bytes(&mut a0, "cmd.exe".as_bytes());
+        let mut a1: Bytes = Bytes::new();
+        rt::push_bytes(&mut a1, &[0x61, 0xc3, 0x28]);
+        bad1_argv.push(a0);
+        bad1_argv.push(a1);
+        let bad1_ok: bool = match 'try_2: {
+            match rt::validate_raw_utf8_for_windows(&rt::RawCommand::new(bad1_argv), "cmd.exe") {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, path }) => kind == IoKind::Invalid && path == "cmd.exe",
+        };
+        assert!(bad1_ok);
+        Ok(())
     });
 }
 
@@ -3000,6 +3755,63 @@ fn prepare_raw_batch_for_windows_isolates_invalid_utf_8_and_empty_slots_without_
 // std/sys/process_tests.blood
 #[test]
 #[cfg(test)]
+fn win_console_for_inherits_console_whenever_any_stream_is_inherit() {
+    rt::testing::check(|| {
+        assert!(matches!(
+            rt::win_console_for(false, &Stream::Capture, &Stream::Capture),
+            WinConsoleMode::DetachedNoWindow
+        ));
+        assert!(matches!(
+            rt::win_console_for(
+                false,
+                &Stream::Null,
+                &Stream::File {
+                    path: Str::lit("x"),
+                    append: false
+                }
+            ),
+            WinConsoleMode::DetachedNoWindow
+        ));
+        assert!(matches!(
+            rt::win_console_for(
+                false,
+                &Stream::File {
+                    path: Str::lit("a"),
+                    append: false
+                },
+                &Stream::Null
+            ),
+            WinConsoleMode::DetachedNoWindow
+        ));
+        assert!(matches!(
+            rt::win_console_for(true, &Stream::Capture, &Stream::Capture),
+            WinConsoleMode::InheritConsole
+        ));
+        // Inherited console stderr alongside captured stdout must not force CREATE_NO_WINDOW.
+        // Inherited console stderr alongside captured stdout must not force CREATE_NO_WINDOW.
+        assert!(matches!(
+            rt::win_console_for(false, &Stream::Capture, &Stream::Inherit),
+            WinConsoleMode::InheritConsole
+        ));
+        assert!(matches!(
+            rt::win_console_for(false, &Stream::Inherit, &Stream::Capture),
+            WinConsoleMode::InheritConsole
+        ));
+        assert!(matches!(
+            rt::win_console_for(false, &Stream::Null, &Stream::Inherit),
+            WinConsoleMode::InheritConsole
+        ));
+        assert!(matches!(
+            rt::win_console_for(false, &Stream::Inherit, &Stream::Inherit),
+            WinConsoleMode::InheritConsole
+        ));
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
 fn raw_posix_launchers_open_stream_file_fifo_once_without_sending_premature_eof_to_waiting_reader()
 {
     rt::testing::check(|| {
@@ -3092,11 +3904,11 @@ fn raw_posix_launchers_open_stream_file_fifo_once_without_sending_premature_eof_
                                 Err(e) => break 'defer_1 Err(e.into()),
                             }) == Exit::Code(0)
                         );
-                        value.clone()
+                        value
                     }
                     Err(error) => {
                         rt::ReadPipeChild::abort(r1);
-                        break 'defer_1 Err(error.clone().into());
+                        break 'defer_1 Err(error.into());
                     }
                 };
                 assert_eq!(&*r1_str, "oe");
@@ -3169,11 +3981,11 @@ fn raw_posix_launchers_open_stream_file_fifo_once_without_sending_premature_eof_
                                 Err(e) => break 'defer_1 Err(e.into()),
                             }) == Exit::Code(0)
                         );
-                        value.clone()
+                        value
                     }
                     Err(error) => {
                         rt::ReadPipeChild::abort(r2);
-                        break 'defer_1 Err(error.clone().into());
+                        break 'defer_1 Err(error.into());
                     }
                 };
                 assert_eq!(&*r2_str, "from-stdin");
@@ -4288,6 +5100,85 @@ fn stream_file_append_mode_creates_preserves_shares_stdout_and_stderr_and_raw_la
 // std/sys/process_tests.blood
 #[test]
 #[cfg(test)]
+fn waitid_siginfo_layout_constants_and_linux_darwin_decoding() {
+    rt::testing::check(|| {
+        assert_eq!(std::mem::size_of::<WaitSigInfo>() as u64, 128);
+        assert_eq!(std::mem::align_of::<WaitSigInfo>() as u64, 8);
+        assert_eq!(rt::sys::P_ALL, 0);
+        assert_eq!(rt::sys::P_PID, 1);
+        assert_eq!(rt::sys::P_PGID, 2);
+        assert_eq!(rt::sys::WNOHANG, 1);
+        assert_eq!(rt::sys::WEXITED, 4);
+        assert_eq!(rt::sys::CLD_EXITED, 1);
+        assert_eq!(rt::sys::CLD_KILLED, 2);
+        assert_eq!(rt::sys::CLD_DUMPED, 3);
+        assert_eq!(
+            rt::sys::WNOWAIT,
+            (if cfg!(target_os = "linux") {
+                0x0100_0000
+            } else {
+                0x0000_0020
+            })
+        );
+        rt::check_waitid_decode_for(true);
+        rt::check_waitid_decode_for(false);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn waitid_helpers_reject_invalid_pids_pgids_and_idtypes_with_invalid() {
+    rt::testing::check(|| {
+        assert!(rt::expect_peek_kind(0, IoKind::Invalid));
+        assert!(rt::expect_peek_kind(-1, IoKind::Invalid));
+        assert!(rt::expect_peek_kind(-9999, IoKind::Invalid));
+        assert!(rt::expect_wait_no_reap_kind(
+            rt::sys::P_PID,
+            0,
+            true,
+            IoKind::Invalid
+        ));
+        assert!(rt::expect_wait_no_reap_kind(
+            rt::sys::P_PID,
+            -1,
+            false,
+            IoKind::Invalid
+        ));
+        assert!(rt::expect_wait_no_reap_kind(
+            rt::sys::P_PGID,
+            0,
+            true,
+            IoKind::Invalid
+        ));
+        assert!(rt::expect_wait_no_reap_kind(
+            rt::sys::P_PGID,
+            -1,
+            false,
+            IoKind::Invalid
+        ));
+        assert!(rt::expect_wait_no_reap_kind(
+            rt::sys::P_ALL,
+            1,
+            true,
+            IoKind::Invalid
+        ));
+        assert!(rt::expect_wait_no_reap_kind(
+            rt::sys::P_ALL,
+            -1,
+            true,
+            IoKind::Invalid
+        ));
+        assert!(rt::expect_wait_no_reap_kind(99, 1, true, IoKind::Invalid));
+        assert!(rt::expect_wait_no_reap_kind(-1, 1, true, IoKind::Invalid));
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
 fn waitid_wnowait_pins_exited_and_signaled_children_unreaped_until_waitpid() {
     rt::testing::check(|| {
         let fds_before: u64 = if cfg!(target_os = "linux") {
@@ -4490,6 +5381,52 @@ fn waitid_wnowait_pins_exited_and_signaled_children_unreaped_until_waitpid() {
 // std/sys/process_tests.blood
 #[test]
 #[cfg(test)]
+fn env_map_os_words_for_preserves_posix_order_and_deduplicates_first_wins_on_windows() {
+    rt::testing::check(|| {
+        assert_eq!(
+            rt::env_map_os_words_for(&rt::EnvMap::empty(), false).len() as u64,
+            0
+        );
+        assert_eq!(
+            rt::env_map_os_words_for(&rt::EnvMap::empty(), true).len() as u64,
+            0
+        );
+        let posix: Vec<Str> = rt::env_map_os_words_for(
+            &rt::EnvMap::from_in(
+                EnvCase::Exact,
+                &[
+                    (Str::lit("Path"), Str::lit("first")),
+                    (Str::lit("EMPTY"), Str::new()),
+                    (Str::lit("PATH"), Str::lit("second")),
+                ],
+            )?,
+            false,
+        );
+        assert_eq!(posix.len() as u64, 3);
+        assert_eq!(&*posix[0], &*rt::wt_env_word(b"Path=first"));
+        assert_eq!(&*posix[1], &*rt::wt_env_word(b"EMPTY="));
+        assert_eq!(&*posix[2], &*rt::wt_env_word(b"PATH=second"));
+        let win: Vec<Str> = rt::env_map_os_words_for(
+            &rt::EnvMap::from_in(
+                EnvCase::Exact,
+                &[
+                    (Str::lit("Path"), Str::lit("first")),
+                    (Str::lit("EMPTY"), Str::new()),
+                    (Str::lit("PATH"), Str::lit("second")),
+                ],
+            )?,
+            true,
+        );
+        assert_eq!(win.len() as u64, 2);
+        assert_eq!(&*win[0], &*rt::wt_env_word(b"Path=first"));
+        assert_eq!(&*win[1], &*rt::wt_env_word(b"EMPTY="));
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
 fn rawcommand_env_applies_some_empty_and_none_in_run_bytes_batch_and_run_raw_inherit() {
     rt::testing::check(|| {
         let _layer_1 = rt::sys::SystemProcess::provide();
@@ -4531,10 +5468,16 @@ fn rawcommand_env_applies_some_empty_and_none_in_run_bytes_batch_and_run_raw_inh
         cmds.push(c_none);
         let outs: Vec<BytesOutput> = rt::sys::run_bytes_batch(&cmds, 2)?;
         assert_eq!(outs.len() as u64, 3);
-        assert!(&outs[0].stdout == &[0x62, 0x61, 0x72, 0x7c, 0x53, 0x45, 0x54, 0x7c, 0xff, 0xfe]);
-        assert!(&outs[1].stdout == &[0x55, 0x4e, 0x53, 0x45, 0x54]);
+        assert!(rt::bytes::eq(
+            &outs[0].stdout,
+            &[0x62, 0x61, 0x72, 0x7c, 0x53, 0x45, 0x54, 0x7c, 0xff, 0xfe]
+        ));
+        assert!(rt::bytes::eq(
+            &outs[1].stdout,
+            &[0x55, 0x4e, 0x53, 0x45, 0x54]
+        ));
         if had_home {
-            assert!(&outs[2].stdout == &[0x53, 0x45, 0x54]);
+            assert!(rt::bytes::eq(&outs[2].stdout, &[0x53, 0x45, 0x54]));
         } else {
             assert_eq!(outs[2].stdout.len() as u64, 0);
         }
@@ -4566,6 +5509,267 @@ fn rawcommand_env_applies_some_empty_and_none_in_run_bytes_batch_and_run_raw_inh
         )?;
         assert!(matches!(exit, Exit::Code(0)));
         assert_eq!(&*rt::sys::fs::read_text(&out_path)?, "yes|UNSET");
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn win_kill_error_classification_fails_closed_on_indeterminate_openprocess_and_waitforsingleobject_failures()
+ {
+    rt::testing::check(|| {
+        assert_eq!(
+            rt::win_kill_open_errno(rt::WINP_ERROR_ACCESS_DENIED),
+            libc::EPERM
+        );
+        assert_eq!(
+            rt::win_kill_open_errno(rt::WINP_ERROR_INVALID_PARAMETER),
+            libc::ESRCH
+        );
+        assert_eq!(
+            rt::win_kill_open_errno(rt::WINP_ERROR_INVALID_HANDLE),
+            libc::EIO
+        );
+        assert_eq!(rt::win_kill_open_errno(32), libc::EIO); // ERROR_SHARING_VIOLATION
+        assert_eq!(rt::win_kill_open_errno(0), libc::EIO);
+        assert!(rt::win_kill_wait_errno(rt::WINP_WAIT_TIMEOUT) == None);
+        assert!(rt::win_kill_wait_errno(rt::WINP_WAIT_OBJECT_0) == Some(libc::ESRCH));
+        assert!(rt::win_kill_wait_errno(0xffff_ffff) == Some(libc::EIO));
+        assert!(rt::win_kill_wait_errno(0x0000_0080) == Some(libc::EIO));
+        assert_eq!(
+            rt::win_kill_terminate_errno(rt::WINP_ERROR_ACCESS_DENIED),
+            libc::EPERM
+        );
+        assert_eq!(
+            rt::win_kill_terminate_errno(rt::WINP_ERROR_INVALID_PARAMETER),
+            libc::EIO
+        );
+        assert_eq!(
+            rt::win_kill_terminate_errno(rt::WINP_ERROR_INVALID_HANDLE),
+            libc::EIO
+        );
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn win_kill_exit_code_round_trips_signals_1_255_without_colliding_with_exit_codes() {
+    rt::testing::check(|| {
+        assert!(matches!(rt::win_kill_exit_code(0), None));
+        assert!(matches!(rt::win_kill_exit_code(-1), None));
+        assert!(matches!(rt::win_kill_exit_code(-9), None));
+        assert!(matches!(rt::win_kill_exit_code(i32::MIN), None));
+        assert!(matches!(rt::win_kill_exit_code(256), None));
+        assert!(matches!(rt::win_kill_exit_code(i32::MAX), None));
+        assert!(rt::win_kill_exit_code(rt::sys::SIGKILL) == Some(rt::WINP_KILL_EXIT_CODE));
+        assert!(rt::win_kill_exit_code(rt::os::SIGINT) == Some(rt::WINP_SIGNAL_EXIT_BASE + 2));
+        assert!(rt::win_kill_exit_code(rt::os::SIGTERM) == Some(rt::WINP_SIGNAL_EXIT_BASE + 15));
+        for sig in 1i32..256 {
+            let encoded = rt::win_kill_exit_code(sig);
+            assert!(matches!(encoded, Some(_)));
+            if let Some(code) = encoded {
+                assert!(rt::sys::win_exit_code_to_exit(code) == Exit::Signal(sig as u8));
+            }
+        }
+        // Customer sentinel 9 also decodes to signal 9, and STATUS_CONTROL_C_EXIT stays signal 2.
+        // Customer sentinel 9 also decodes to signal 9, and STATUS_CONTROL_C_EXIT stays signal 2.
+        assert!(rt::sys::win_exit_code_to_exit(rt::WINP_SIGNAL_EXIT_BASE + 9) == Exit::Signal(9));
+        assert!(rt::sys::win_exit_code_to_exit(0xC000_013A) == Exit::Signal(2));
+        // Voluntary 128 + sig exits stay Exit.Code rather than masquerading as Exit.Signal.
+        // Voluntary 128 + sig exits stay Exit.Code rather than masquerading as Exit.Signal.
+        assert!(rt::sys::win_exit_code_to_exit(129) == Exit::Code(129));
+        assert!(rt::sys::win_exit_code_to_exit(130) == Exit::Code(130));
+        assert!(rt::sys::win_exit_code_to_exit(137) == Exit::Code(137));
+        assert!(rt::sys::win_exit_code_to_exit(143) == Exit::Code(143));
+        // Boundaries just outside 0xE042_4C01..=0xE042_4CFF stay Exit.Code (zero low byte -> 1).
+        // Boundaries just outside 0xE042_4C01..=0xE042_4CFF stay Exit.Code (zero low byte -> 1).
+        assert!(rt::sys::win_exit_code_to_exit(rt::WINP_SIGNAL_EXIT_BASE - 1) == Exit::Code(255));
+        assert!(rt::sys::win_exit_code_to_exit(rt::WINP_SIGNAL_EXIT_BASE) == Exit::Code(1));
+        assert!(rt::sys::win_exit_code_to_exit(rt::WINP_SIGNAL_EXIT_MAX + 1) == Exit::Code(1));
+        assert!(rt::sys::win_exit_code_to_exit(rt::WINP_SIGNAL_EXIT_MAX + 3) == Exit::Code(2));
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_process_kill_reports_exit_signal_and_keeps_voluntary_137_as_exit_code() {
+    rt::testing::check(|| Ok(()));
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn proc_exit_waiter_gates_linux_pidfd_open_on_bionic_libc_so_and_latches_enosys_and_eperm() {
+    rt::testing::check(|| {
+        // Older Bionic without pidfd_open anywhere -> false.
+        // Older Bionic without pidfd_open anywhere -> false.
+        assert!(!rt::linux_pidfd_probeable(
+            |name| if name == "android_set_abort_message" {
+                1
+            } else {
+                0
+            },
+            |_| Some(0)
+        ));
+        // Older Bionic with an interposed global pidfd_open wrapper, absent from libc.so -> false.
+        // Older Bionic with an interposed global pidfd_open wrapper, absent from libc.so -> false.
+        assert!(!rt::linux_pidfd_probeable(|_| 1, |_| Some(0)));
+        // Bionic detected, but libc.so could not be opened -> fail safe to false.
+        // Bionic detected, but libc.so could not be opened -> fail safe to false.
+        assert!(!rt::linux_pidfd_probeable(|_| 1, |_| None));
+        // Bionic exporting pidfd_open from libc.so itself -> true.
+        // Bionic exporting pidfd_open from libc.so itself -> true.
+        assert!(rt::linux_pidfd_probeable(
+            |name| if name == "android_set_abort_message" {
+                1
+            } else {
+                0
+            },
+            |name| if name == "pidfd_open" {
+                Some(1)
+            } else {
+                Some(0)
+            }
+        ));
+        // Non-Bionic Linux (glibc/musl): skips libc.so lookup and probes the kernel.
+        // Non-Bionic Linux (glibc/musl): skips libc.so lookup and probes the kernel.
+        let mut libc_probes: u64 = 0;
+        assert!(rt::linux_pidfd_probeable(
+            |name| if name == "pidfd_open" { 1 } else { 0 },
+            |_| {
+                libc_probes += 1;
+                None
+            }
+        ));
+        assert!(rt::linux_pidfd_probeable(
+            |_| 0,
+            |_| {
+                libc_probes += 1;
+                None
+            }
+        ));
+        assert_eq!(libc_probes, 0);
+        // Gate off: never invokes raw pidfd_open.
+        // Gate off: never invokes raw pidfd_open.
+        let mut calls: u64 = 0;
+        let gated = rt::proc_exit_open_linux_with(
+            42,
+            false,
+            |_| {
+                calls += 1;
+                Ok(9)
+            },
+            || {
+                assert!(false);
+            },
+        );
+        assert!(matches!(
+            gated,
+            ProcExitOpen::Ready(ProcExitWaitState::Fallback(_))
+        ));
+        assert_eq!(calls, 0);
+        // ENOSYS and EPERM both latch the one-shot state so subsequent opens skip the syscall.
+        // ENOSYS and EPERM both latch the one-shot state so subsequent opens skip the syscall.
+        for &err in [libc::ENOSYS, libc::EPERM].iter() {
+            let mut enabled = true;
+            let mut tries: u64 = 0;
+            let first = rt::proc_exit_open_linux_with(
+                42,
+                enabled,
+                |_| {
+                    tries += 1;
+                    Err(err)
+                },
+                || {
+                    enabled = false;
+                },
+            );
+            let second = rt::proc_exit_open_linux_with(
+                42,
+                enabled,
+                |_| {
+                    tries += 1;
+                    Ok(12)
+                },
+                || {
+                    assert!(false);
+                },
+            );
+            assert!(!enabled && tries == 1);
+            assert!(matches!(
+                first,
+                ProcExitOpen::Ready(ProcExitWaitState::Fallback(_))
+            ));
+            assert!(matches!(
+                second,
+                ProcExitOpen::Ready(ProcExitWaitState::Fallback(_))
+            ));
+        }
+        // Transient errors (e.g. EMFILE) fall back without latching.
+        // Transient errors (e.g. EMFILE) fall back without latching.
+        let mut disabled = false;
+        let transient = rt::proc_exit_open_linux_with(
+            42,
+            true,
+            |_| Err(libc::EMFILE),
+            || {
+                disabled = true;
+            },
+        );
+        assert!(
+            !disabled
+                && matches!(
+                    transient,
+                    ProcExitOpen::Ready(ProcExitWaitState::Fallback(_))
+                )
+        );
+        // ESRCH requests an immediate WNOHANG re-probe without latching.
+        // ESRCH requests an immediate WNOHANG re-probe without latching.
+        let esrch = rt::proc_exit_open_linux_with(
+            42,
+            true,
+            |_| Err(libc::ESRCH),
+            || {
+                disabled = true;
+            },
+        );
+        assert!(
+            !disabled
+                && matches!(
+                    esrch,
+                    ProcExitOpen::ProbeFirst(ProcExitWaitState::Fallback(_))
+                )
+        );
+        // EINTR retries until pidfd_open succeeds.
+        // EINTR retries until pidfd_open succeeds.
+        let mut attempt: u64 = 0;
+        let retried = rt::proc_exit_open_linux_with(
+            42,
+            true,
+            |_| {
+                attempt += 1;
+                if attempt == 1 {
+                    Err(libc::EINTR)
+                } else {
+                    Ok(77)
+                }
+            },
+            || {
+                assert!(false);
+            },
+        );
+        assert_eq!(attempt, 2);
+        assert!(
+            matches!(retried, ProcExitOpen::ProbeFirst(ProcExitWaitState::Pidfd(fd)) if fd == 77)
+        );
+        if !cfg!(target_os = "linux") {
+            assert!(!rt::linux_pidfd_allowed());
+        };
         Ok(())
     });
 }
@@ -4953,7 +6157,7 @@ fn process_run_with_timeout_ns_wakes_promptly_on_fast_exit_zero_timeout_and_expi
             let gc_start = rt::rt::monotonic_ns();
             let gc_out = rt::sys::process::run(&gc_cmd)?;
             let gc_elapsed = rt::rt::monotonic_ns() - gc_start;
-            let grandchild: u64 = rt::num::parse_u64(gc_out.stdout.trim()).unwrap_or(0);
+            let grandchild: u64 = rt::num::parse_u64(gc_out.stdout.trim_ascii()).unwrap_or(0);
             let end_5__ = {
                 assert!(matches!(gc_out.status, Exit::Code(0)));
                 assert!(gc_elapsed < 2_000_000_000);

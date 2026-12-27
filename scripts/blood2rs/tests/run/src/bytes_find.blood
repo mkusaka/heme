@@ -1,0 +1,20 @@
+namespace runcases
+
+pub fn case_bytes_find(mut r: Rec) needs { std.sys.Stdio } {
+    let d = std.bytes.of_str("one,two;three,four and a tail that is long enough for the vector loops, yes;")
+    for from in [0u64, 3, 4, 40, 76, 77] {
+        if r.on() { r.u(std.bytes.find_byte(d, from, d.len(), ',')) }
+        if r.on() { r.u(std.bytes.find_byte2(d, from, d.len(), ',', ';')) }
+        if r.on() { r.u(std.bytes.find_byte3(d, from, d.len(), ',', ';', 't')) }
+        if r.on() { r.u(std.bytes.find(d, from, d.len(), "th")) }
+        if r.on() { r.u(std.bytes.find(d, from, d.len(), "")) }
+        if r.on() { r.u(std.bytes.find_byte(d, from, 5, 'w')) }
+    }
+    if r.on() { r.b(std.bytes.eq(d, d)) }
+    if r.on() { r.b(std.bytes.eq(d, "one")) }
+    if r.on() { r.b(std.bytes.is_ascii(d)) }
+    if r.on() { r.u(std.bytes.count_byte(d, 'e')) }
+    if r.on() { r.u(std.bytes.common_prefix_len("abcd", "abx")) }
+    if r.on() { r.b(std.bytes.cmp("ab", "abc") == std.Ordering.Less) }
+    if r.on() { r.b(std.bytes.cmp("b", "abc") is .Greater) }
+}

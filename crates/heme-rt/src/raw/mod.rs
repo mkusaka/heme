@@ -60,6 +60,7 @@ pub(crate) fn with_c_string<R>(
 }
 
 /// `ENOSYS`, for what this system does not have.
+#[allow(dead_code, reason = "each system lacks other functions")]
 fn missing<T>() -> Result<T, Errno> {
     Err(Errno { code: libc::ENOSYS })
 }

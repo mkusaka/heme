@@ -4,7 +4,6 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/mem/mmap_table.blood
-#[cfg(test)]
 impl MmapTable {
     /// Consumes `v` and unmaps its underlying `ReadMap` VMA; no-op for in-memory tables.
     pub fn close(self) -> Result<(), Errno> {
@@ -15,7 +14,22 @@ impl MmapTable {
 }
 
 // std/mem/mmap_table.blood
-#[cfg(test)]
+impl MmapTable {
+    /// Zero-allocation shortcut for looking up an 8-byte little-endian `u64` value.
+    #[inline]
+    pub fn lookup_u64(&self, key: [u8; 32]) -> Option<u64> {
+        let Some(value) = self.lookup(key) else {
+            return None;
+        };
+        if value.len == 8 {
+            self.read_u64_le(value, 0)
+        } else {
+            None
+        }
+    }
+}
+
+// std/mem/mmap_table.blood
 impl MmapTable {
     /// Maps `path` read-only via `std.os.mmap_ro` and validates its header in O(1).
     pub fn open_file(path: &str) -> Result<MmapTable, rt::OneOf2<Errno, MmapTableError>> {
@@ -25,7 +39,6 @@ impl MmapTable {
 }
 
 // std/mem/mmap_table.blood
-#[cfg(test)]
 impl MmapTable {
     /// Takes ownership of a linear `std.ReadMap`, validates its header in O(1), and unmaps it on error.
     pub fn open_map(map: ReadMap) -> Result<MmapTable, MmapTableError> {
@@ -50,5 +63,40 @@ impl MmapTable {
                 Err(error)
             }
         }
+    }
+}
+
+// std/mem/mmap_table.blood
+impl MmapTable {
+    /// Looks up `key` in `O(log(N/256))` with zero heap allocations and zero copies.
+    #[inline]
+    pub fn lookup(&self, key: [u8; 32]) -> Option<MmapTableValue> {
+        rt::mmap_table::lookup_slice(rt::mmtbl_view_bytes(self), self.header, key)
+    }
+}
+
+// std/mem/mmap_table.blood
+impl MmapTable {
+    /// Reads a little-endian `u64` at relative offset `rel` inside `val` with zero allocation.
+    #[inline]
+    pub fn read_u64_le(&self, val: MmapTableValue, rel: u64) -> Option<u64> {
+        self.read_le(val, rel, 8)
+    }
+}
+
+// std/mem/mmap_table.blood
+impl MmapTable {
+    /// Reads `width` little-endian bytes (`1..=8`) at relative offset `rel` inside `val`.
+    pub fn read_le(&self, val: MmapTableValue, rel: u64, width: u64) -> Option<u64> {
+        let s = rt::mmtbl_view_bytes(self);
+        if width == 0
+            || width > 8
+            || !rt::mmtbl_val_fits(s.len() as u64, self.header, val)
+            || rel > val.len
+            || width > val.len - rel
+        {
+            return None;
+        }
+        Some(rt::mmtbl_slice_le(s, val.off + rel, width))
     }
 }

@@ -1,0 +1,18 @@
+namespace runcases
+
+pub fn case_std_checked(mut r: Rec) needs { std.sys.Stdio } {
+    let vs: [i32; 6] = [-2147483648, -7, -1, 0, 3, 2147483647]
+    for a in vs {
+        for b in vs {
+            if r.on() { r.i((std.i32.checked_add(a, b) ?? 77).to_i64()) }
+            if r.on() { r.i((std.i32.checked_mul(a, b) ?? 77).to_i64()) }
+            if r.on() { r.i((std.i32.checked_div(a, b) ?? 77).to_i64()) }
+            if r.on() { r.i((std.i32.checked_rem(a, b) ?? 77).to_i64()) }
+            if r.on() { r.i(std.i32.saturating_sub(a, b).to_i64()) }
+            if r.on() { r.i(std.i32.wrapping_mul(a, b).to_i64()) }
+        }
+        if r.on() { r.i(std.i32.abs(a).to_i64()) }
+        if r.on() { r.u(std.i32.unsigned_abs(a).to_u64()) }
+        if r.on() { r.i((std.i32.checked_neg(a) ?? 77).to_i64()) }
+    }
+}

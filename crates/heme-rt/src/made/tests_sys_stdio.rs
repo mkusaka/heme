@@ -21,6 +21,18 @@ fn ioerror_with_path_labels_an_error_that_names_nothing_and_keeps_one_that_does(
 // std/sys/stdio_tests.blood
 #[test]
 #[cfg(test)]
+fn stdio_stdin_stat_returns_none_when_the_fs_layer_has_no_descriptor_zero() {
+    rt::testing::check(|| {
+        let _layer_1 = rt::sys::MemFs::provide();
+
+        assert!(matches!(rt::sys::stdio::stdin_stat(), None));
+        Ok(())
+    });
+}
+
+// std/sys/stdio_tests.blood
+#[test]
+#[cfg(test)]
 fn stdio_read_all_bytes_reads_every_chunk_until_the_end_of_input() {
     rt::testing::check(|| {
         let _layer_1 = rt::StdioChunks::provide();
@@ -68,6 +80,118 @@ fn stdio_read_all_bytes_reads_an_empty_standard_input_as_no_bytes() {
         let _layer_1 = rt::StdioEmpty::provide();
 
         assert_eq!(rt::sys::stdio::read_all_bytes(u64::MAX)?.len() as u64, 0);
+        Ok(())
+    });
+}
+
+// std/sys/stdio_tests.blood
+#[test]
+#[cfg(test)]
+fn win_decode_console_units_preserves_embedded_and_leading_u_0000_without_false_eof() {
+    rt::testing::check(|| {
+        let mut pending: u16 = 0;
+        let mut out: Bytes = Bytes::new();
+        let emb: Vec<u16> = vec![0x0041, 0x0000, 0x0042, 0xD800];
+        // Pass n = 3 so trailing garbage at index 3 is ignored.
+        // Pass n = 3 so trailing garbage at index 3 is ignored.
+        let r1: WinConsoleRead =
+            rt::sys::win_decode_console_units(&emb, 3, &mut pending, &mut out)?;
+        assert!(r1 == WinConsoleRead::Data(3));
+        assert!(pending == 0 && out.len() == 3);
+        assert!(out[0] == 0x41 && out[1] == 0x00 && out[2] == 0x42);
+        let mut out_lead: Bytes = Bytes::new();
+        let lead: Vec<u16> = vec![0x0000, 0x0041];
+        let r2: WinConsoleRead =
+            rt::sys::win_decode_console_units(&lead, 2, &mut pending, &mut out_lead)?;
+        assert!(r2 == WinConsoleRead::Data(2));
+        assert!(out_lead.len() == 2 && out_lead[0] == 0x00 && out_lead[1] == 0x41);
+        // Single leading U+0000 still yields Data { bytes: 1 }, never Eof.
+        // Single leading U+0000 still yields Data { bytes: 1 }, never Eof.
+        let mut out_one: Bytes = Bytes::new();
+        let one_nul: Vec<u16> = vec![0x0000];
+        let r3: WinConsoleRead =
+            rt::sys::win_decode_console_units(&one_nul, 1, &mut pending, &mut out_one)?;
+        assert!(r3 == WinConsoleRead::Data(1));
+        assert!(out_one.len() == 1 && out_one[0] == 0x00);
+        Ok(())
+    });
+}
+
+// std/sys/stdio_tests.blood
+#[test]
+#[cfg(test)]
+fn win_decode_console_units_pairs_split_surrogate_pairs_and_rejects_dangling_surrogates_at_eof() {
+    rt::testing::check(|| {
+        let mut pending: u16 = 0;
+        let mut out: Bytes = Bytes::new();
+        let c1: Vec<u16> = vec![0x0041, 0xD83D];
+        let c2: Vec<u16> = vec![0xDE80, 0x0042];
+        let r1: WinConsoleRead = rt::sys::win_decode_console_units(&c1, 2, &mut pending, &mut out)?;
+        assert!(r1 == WinConsoleRead::Data(1) && pending == 0xD83D);
+        let r2: WinConsoleRead = rt::sys::win_decode_console_units(&c2, 2, &mut pending, &mut out)?;
+        assert!(r2 == WinConsoleRead::Data(5) && pending == 0);
+        assert_eq!(&*bytes_to_str(&out)?, "A🚀B");
+        // Trailing lone high surrogate followed by empty EOF fails Utf16Invalid.
+        // Trailing lone high surrogate followed by empty EOF fails Utf16Invalid.
+        let mut out_eof: Bytes = Bytes::new();
+        let tail_hi: Vec<u16> = vec![0xD83D];
+        let r_hi: WinConsoleRead =
+            rt::sys::win_decode_console_units(&tail_hi, 1, &mut pending, &mut out_eof)?;
+        assert!(r_hi == WinConsoleRead::Data(0) && pending == 0xD83D);
+        let empty: Vec<u16> = Vec::new();
+        let eof_failed: bool = match 'try_1: {
+            let _ = match rt::sys::win_decode_console_units(&empty, 0, &mut pending, &mut out_eof) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(Utf16Invalid { .. }) => true,
+        };
+        assert!(eof_failed);
+        // Trailing high surrogate followed by Ctrl+Z (0x1A) must fail Utf16Invalid, not clean Eof.
+        // Trailing high surrogate followed by Ctrl+Z (0x1A) must fail Utf16Invalid, not clean Eof.
+        let ctrl_z: Vec<u16> = vec![0x001A];
+        let ctrlz_failed: bool = match 'try_2: {
+            let _ = match rt::sys::win_decode_console_units(&ctrl_z, 1, &mut pending, &mut out_eof)
+            {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(Utf16Invalid { .. }) => true,
+        };
+        assert!(ctrlz_failed);
+        Ok(())
+    });
+}
+
+// std/sys/stdio_tests.blood
+#[test]
+#[cfg(test)]
+fn win_decode_console_units_treats_leading_ctrl_z_and_empty_read_as_eof_when_no_surrogate_is_pending()
+ {
+    rt::testing::check(|| {
+        let mut pending: u16 = 0;
+        let mut out: Bytes = Bytes::new();
+        let ctrl_z: Vec<u16> = vec![0x001A, 0x000D, 0x000A];
+        let r_ctrlz: WinConsoleRead =
+            rt::sys::win_decode_console_units(&ctrl_z, 3, &mut pending, &mut out)?;
+        assert!(r_ctrlz == WinConsoleRead::Eof && out.is_empty());
+        let empty: Vec<u16> = Vec::new();
+        let r_empty: WinConsoleRead =
+            rt::sys::win_decode_console_units(&empty, 0, &mut pending, &mut out)?;
+        assert!(r_empty == WinConsoleRead::Eof && out.is_empty());
+        // Embedded 0x1A after index 0 is data, not EOF.
+        // Embedded 0x1A after index 0 is data, not EOF.
+        let mid_ctrlz: Vec<u16> = vec![0x0041, 0x001A, 0x0042];
+        let r_mid: WinConsoleRead =
+            rt::sys::win_decode_console_units(&mid_ctrlz, 3, &mut pending, &mut out)?;
+        assert!(r_mid == WinConsoleRead::Data(3));
+        assert!(out.len() == 3 && out[0] == 0x41 && out[1] == 0x1A && out[2] == 0x42);
         Ok(())
     });
 }
@@ -370,6 +494,38 @@ fn stdio_write_out_or_broken_pipe_separates_epipe_from_other_i_o_errors() {
                 Err(IoError { kind, path }) => matches!(kind, IoKind::Denied) && path == "",
             };
             assert!(propagated);
+            Ok(())
+        }
+    });
+}
+
+// std/sys/stdio_tests.blood
+#[test]
+#[cfg(test)]
+fn stdio_write_out_or_broken_pipe_preserves_eio_and_path() {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::sys::stdio::Null::provide();
+
+            assert!(rt::sys::stdio::write_out_or_broken_pipe(b"")?);
+        }
+        {
+            let _layer_3 = rt::StdioEioWithPath::provide();
+
+            let preserved: bool = match 'try_2: {
+                let _ = match rt::sys::stdio::write_out_or_broken_pipe(b"payload") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(IoError { kind, path }) => {
+                    matches!(kind, IoKind::Other(code) if code == libc::EIO)
+                        && path == "/dev/stdout"
+                }
+            };
+            assert!(preserved);
             Ok(())
         }
     });

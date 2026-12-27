@@ -1,0 +1,24 @@
+namespace runcases
+
+fn first<T: std.Clone>(v: [T], d: T) -> T { if v.len() > 0 { v[0].clone() } else { d.clone() } }
+fn largest<T: Ord>(v: Vec<T>) -> u64 {
+    let at: u64 = 0
+    for i in 1..v.len() { if v[i] > v[at] { at = i } }
+    at
+}
+fn largest_nums() -> Vec<u64> { [3, 9, 9, 2] }
+fn largest_words() -> Vec<str> { ["b", "abc", "c"] }
+trait Area { fn area(s: Self) -> u64 }
+struct Sq { n: u64 }
+struct Rect { a: u64, b: u64 }
+impl Area for Sq { fn area(s: Sq) -> u64 { s.n * s.n } }
+impl Area for Rect { fn area(s: Rect) -> u64 { s.a * s.b } }
+fn total<A: Area, B: Area>(a: A, b: B) -> u64 { a.area() * 100 + b.area() }
+
+pub fn case_generics(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(first([7u64, 8], 1)) }
+    if r.on() { r.put(first(["a", "b"], "z")) }
+    if r.on() { r.u(largest(largest_nums())) }
+    if r.on() { r.u(largest(largest_words())) }
+    if r.on() { r.u(total(Sq { n: 3 }, Rect { a: 2, b: 5 })) }
+}

@@ -1,0 +1,134 @@
+layer std.sys.Clock.Fixed
+layer std.sys.Clock.Live
+layer std.sys.Env.Test
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+raw std.sys.FsSys.readlink
+std.ReadMap.close
+std.ReadMap.view_of
+std.bytes.Bytes.push_u64
+std.bytes.Bytes.read_at
+std.bytes.SpareWriter.push_bytes
+std.bytes.count_byte
+std.bytes.eq
+std.bytes.find_byte
+std.os.AT_FDCWD
+std.os.AT_SYMLINK_NOFOLLOW
+std.os.BorrowedFd.read
+std.os.DirCursor.new
+std.os.DirCursor.next
+std.os.DirFd.close_quiet
+std.os.DirFd.from_raw
+std.os.DirFd.fstatat_bytes
+std.os.DirFd.into_raw
+std.os.DirFd.is_linux_kernfs
+std.os.DirFd.open_at_bytes
+std.os.DirFd.open_dir
+std.os.DirFd.open_path_bytes
+std.os.DirFd.unlink_at_bytes
+std.os.Errno.message
+std.os.Fd.fstat
+std.os.O_APPEND
+std.os.O_CREAT
+std.os.O_RDONLY
+std.os.O_TRUNC
+std.os.O_WRONLY
+std.os.args_bytes
+std.os.close_quiet
+std.os.mmap_ro_fd
+std.os.open
+std.os.write_all
+std.os.write_stderr
+std.path.OsPath.display_safe
+std.path.OsPath.eq_bytes
+std.path.OsPath.file_name
+std.path.OsPath.from_bytes
+std.path.OsPath.from_str
+std.path.OsPath.is_empty
+std.path.OsPath.join_in
+std.path.OsPath.len
+std.path.OsPath.to_str_lossy
+std.path.OsPath.view_of
+std.path.host_flavor
+std.path.is_sep_in
+std.path.join_in
+std.sys.Clock.wall
+std.sys.Clock.zone_offset
+std.sys.ColorMode.is_enabled
+std.sys.Env.Test.set
+std.sys.Env.Test.unset
+std.sys.Fs.close
+std.sys.Fs.make_dir_all
+std.sys.Fs.read
+std.sys.Fs.read_some
+std.sys.Fs.read_text
+std.sys.Fs.remove_tree
+std.sys.Fs.stat_fd
+std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.IoError.with_path
+std.sys.IoKind.message
+std.sys.Process.run_status
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.set_tty
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_all_bytes
+std.sys.Stdio.read_in
+std.sys.Stdio.write_out
+std.sys.arg
+std.sys.close_quiet
+std.sys.command
+std.sys.io
+std.sys.io_of
+std.sys.stat_blocks
+std.sys.stat_dev
+std.sys.stat_meta
+std.sys.write_text
+std.tasks.par_map
+std.test.TempDir.keep
+std.test.TempDir.with_prefix
+std.text.Char
+std.text.from_scalar
+std.text.push_u64_pad_start
+std.time.at_offset
+std.time.weekday
+type ArgOptions
+type ArgRole
+type Attrs
+type BorrowedFd
+type CmdId
+type ColorMode
+type Command
+type DirFd
+type Errno
+type Exit
+type Fd
+type FileKind
+type Header
+type IoError
+type IoKind
+type Malformed
+type Matches
+type Option
+type Ordering
+type OsPath
+type Output
+type ParseError
+type PathFlavor
+type Result
+type SpareWriter
+type Spec
+type Stat
+type TempDir
+type Timestamp
+type Usage
+type UsageKind
+type Vec
+type Weekday

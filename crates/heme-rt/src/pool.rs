@@ -21,7 +21,7 @@ use std::any::Any;
 use std::cell::{Cell, OnceCell};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -612,6 +612,11 @@ pub fn width() -> u64 {
     pool().target as u64
 }
 
+/// `Tasks.carrier_limit`: how many threads can hold a job at once, the calling one included.
+pub fn carrier_limit() -> u64 {
+    pool().cap as u64 + 1
+}
+
 /// Queues a job of `live`, and returns its name there. Without a carrier and without a chance to
 /// start one, it runs here and now.
 ///
@@ -711,6 +716,31 @@ pub fn block_on(waiters: &Waiters, end: Option<Instant>, ready: impl Fn() -> boo
     waiters.remove(&me);
 }
 
+/// `pool_yield_now`: lets a queued job run when no token is free.
+pub fn yield_now() {
+    let Some(pool) = POOL.get() else { return };
+    if !HOLDS.get() || pool.queued.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    if pool.held() >= pool.target {
+        pool.release();
+        std::thread::yield_now();
+        pool.retake();
+    }
+}
+
+/// `chan_can_spin`: whether a thread may look at a channel for a while instead of sleeping.
+pub fn may_spin() -> bool {
+    static CPUS: AtomicU32 = AtomicU32::new(0);
+    if let Some(pool) = POOL.get() {
+        return pool.target > 1 && pool.held() <= pool.target;
+    }
+    if CPUS.load(Ordering::Relaxed) == 0 {
+        CPUS.store(cpus() as u32, Ordering::Relaxed);
+    }
+    CPUS.load(Ordering::Relaxed) > 1
+}
+
 /// Whether this thread has a token.
 pub fn holds() -> bool {
     HOLDS.get()
@@ -724,5 +754,108 @@ pub fn enter_blocking() -> bool {
 pub fn exit_blocking(gave: bool) {
     if gave {
         pool().retake();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pool_takes_a_quarter_of_a_finite_limit() {
+        assert_eq!(budget_slots(10, None, None), 254);
+        assert_eq!(budget_slots(64, None, None), 1_022);
+        assert_eq!(budget_slots(1_000, None, None), 4_096);
+        assert_eq!(budget_slots(10, Some(400), None), 98);
+        assert_eq!(budget_slots(10, Some(400), Some(40)), 8);
+        assert_eq!(budget_slots(10, Some(20), None), 5);
+        assert_eq!(budget_slots(10, None, Some(1)), 1);
+    }
+
+    /// Runs the test `name` again in a process with `tokens` tokens, where nothing else uses the
+    /// pool. Returns whether this is that process.
+    fn alone(name: &str, tokens: &str) -> bool {
+        if std::env::var("POOL_ALONE").is_ok_and(|n| n == name) {
+            return true;
+        }
+        let exe = std::env::current_exe().unwrap();
+        let mut again = std::process::Command::new(exe);
+        again.args([
+            "--exact",
+            &format!("{}::{name}", module_path!().split_once("::").unwrap().1),
+        ]);
+        let out = again
+            .env("POOL_ALONE", name)
+            .env("BLOOD_THREADS", tokens)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && text.contains("1 passed"), "{text}");
+        false
+    }
+
+    fn start(live: &Arc<Live>, run: impl FnOnce() + Send + 'static) {
+        // SAFETY: `run` borrows nothing.
+        unsafe { fork(live, Box::new(run)) };
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "starts a process")]
+    fn a_join_runs_the_newest_job_first() {
+        if !alone("a_join_runs_the_newest_job_first", "1") {
+            return;
+        }
+        let (live, order) = (Arc::<Live>::default(), Arc::new(Mutex::new(Vec::new())));
+        for i in 0..5 {
+            let order = Arc::clone(&order);
+            start(&live, move || lock(&order).push((i, CARRIER.get())));
+        }
+        // This thread has the only token.
+        std::thread::sleep(Duration::from_millis(20));
+        join(&live);
+        assert_eq!(*lock(&order), [4, 3, 2, 1, 0].map(|i| (i, false)));
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "starts a process")]
+    fn no_more_jobs_run_than_there_are_tokens_and_spare_carriers_leave() {
+        if !alone(
+            "no_more_jobs_run_than_there_are_tokens_and_spare_carriers_leave",
+            "3",
+        ) {
+            return;
+        }
+        let (live, now, most) = (
+            Arc::<Live>::default(),
+            Arc::new(AtomicUsize::new(0)),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        assert!(POOL.get().is_none(), "nothing starts before the first fork");
+        for _ in 0..40 {
+            let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+            start(&live, move || {
+                most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                let end = Instant::now() + Duration::from_millis(2);
+                while Instant::now() < end {}
+                now.fetch_sub(1, Ordering::SeqCst);
+            });
+        }
+        join(&live);
+        assert_eq!(most.load(Ordering::SeqCst), 3);
+        assert_eq!(pool().lock().carriers, 2);
+        // Jobs that block need a carrier each, whatever the number of tokens.
+        let all = Arc::new(std::sync::Barrier::new(12));
+        for _ in 0..12 {
+            let all = Arc::clone(&all);
+            start(&live, move || _ = blocking(|| all.wait()));
+        }
+        join(&live);
+        assert!(pool().lock().carriers >= 11);
+        std::thread::sleep(CARRIER_IDLE * 3);
+        let s = pool().lock();
+        assert_eq!(
+            (s.carriers, s.idle.len(), s.coming, s.looking, pool().held()),
+            (2, 2, 0, 0, 0)
+        );
     }
 }

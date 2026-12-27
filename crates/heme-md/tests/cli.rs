@@ -216,7 +216,7 @@ fn a_pipe_that_needs_a_scratch_file_reports_when_it_has_none() {
     let err = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(
-        err.starts_with(&format!("hmd: {}/hmd-", missing.display())),
+        err.starts_with(&format!("hmd: {}/.hmd.heme-tmp-", missing.display())),
         "{err}"
     );
     assert!(err.ends_with(": No such file or directory\n"), "{err}");
@@ -405,8 +405,16 @@ fn closed_descriptors_are_errors_only_when_used() {
 
     assert_eq!(with_closed(0, &[]), bad("<stdin>"));
     assert_eq!(with_closed(0, &["-"]), bad("<stdin>"));
-    assert_eq!(with_closed(0, &["/dev/stdin"]), bad("/dev/stdin"));
-    assert_eq!(with_closed(0, &["/dev/fd/0"]), bad("/dev/fd/0"));
+    // On Linux the name of a closed descriptor is gone from /proc.
+    let closed = |name: &str| {
+        if cfg!(target_os = "linux") {
+            let error = format!("hmd: {name}: No such file or directory\n");
+            return (Some(2), String::new(), error);
+        }
+        bad(name)
+    };
+    assert_eq!(with_closed(0, &["/dev/stdin"]), closed("/dev/stdin"));
+    assert_eq!(with_closed(0, &["/dev/fd/0"]), closed("/dev/fd/0"));
     let html = (Some(0), "<p>a</p>\n".into(), String::new());
     assert_eq!(with_closed(0, &["--commonmark", file]), html);
 }

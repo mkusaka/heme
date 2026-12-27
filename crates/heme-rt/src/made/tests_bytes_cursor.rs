@@ -11,7 +11,7 @@ fn writes_and_reads_all_endian_widths_bytes_and_hex_with_exact_wire_layout() {
         let mut w = rt::Writer::new();
         assert_eq!(w.len(), 0);
         assert!(w.is_empty());
-        assert!(w.view_of() == b"");
+        assert!(rt::bytes::eq(w.view_of(), b""));
         w.push_u8(0xAA);
         w.push_u16_le(0x0102);
         w.push_u16_be(0x0304);
@@ -33,7 +33,7 @@ fn writes_and_reads_all_endian_widths_bytes_and_hex_with_exact_wire_layout() {
         ];
         assert_eq!(w.len(), 44);
         assert!(!w.is_empty());
-        assert!(w.view_of() == &want);
+        assert!(rt::bytes::eq(w.view_of(), &want));
         let mut r = rt::Reader::new(w.view_of());
         assert_eq!(r.pos(), 0);
         assert_eq!(r.remaining(), 44);
@@ -51,15 +51,56 @@ fn writes_and_reads_all_endian_widths_bytes_and_hex_with_exact_wire_layout() {
         assert_eq!(r.remaining(), 15);
         assert!(matches!(r.take(0), Some(z) if z.is_empty()));
         assert_eq!(r.pos(), 29);
-        assert!(matches!(r.take(2), Some(hi) if hi == b"hi"));
+        assert!(matches!(r.take(2), Some(hi) if rt::bytes::eq(hi, b"hi")));
         assert!(matches!(r.skip(0), Some(_)));
         assert!(matches!(r.skip(1), Some(_)));
-        assert!(matches!(r.take(12), Some(hx) if hx == b"002a002A1234"));
+        assert!(matches!(r.take(12), Some(hx) if rt::bytes::eq(hx, b"002a002A1234")));
         assert!(r.is_empty());
         assert_eq!(r.remaining(), 0);
         assert_eq!(r.pos(), 44);
         let out = w.into_vec();
-        assert!(&out == &want);
+        assert!(rt::bytes::eq(&out, &want));
+        Ok(())
+    });
+}
+
+// std/bytes/cursor_tests.blood
+#[test]
+#[cfg(test)]
+fn returns_none_without_moving_pos_on_truncated_reads_at_every_width() {
+    rt::testing::check(|| {
+        let data: [u8; 7] = [1, 2, 3, 4, 5, 6, 7];
+        for start in 0u64..8 {
+            let mut r = rt::Reader::new(&data);
+            assert!(matches!(r.skip(start), Some(_)));
+            let rem: u64 = 7 - start;
+            assert_eq!(r.remaining(), rem);
+            assert!(r.is_empty() == (rem == 0));
+            if rem < 1 {
+                assert!(matches!(r.peek_u8(), None));
+                assert!(matches!(r.u8(), None));
+                assert_eq!(r.pos(), start);
+            }
+            if rem < 2 {
+                assert!(matches!(r.u16_le(), None));
+                assert!(matches!(r.u16_be(), None));
+                assert_eq!(r.pos(), start);
+            }
+            if rem < 4 {
+                assert!(matches!(r.u32_le(), None));
+                assert!(matches!(r.u32_be(), None));
+                assert_eq!(r.pos(), start);
+            }
+            assert!(matches!(r.u64_le(), None));
+            assert!(matches!(r.u64_be(), None));
+            assert_eq!(r.pos(), start);
+            assert!(matches!(r.take(rem + 1), None));
+            assert!(matches!(r.skip(rem + 1), None));
+            assert_eq!(r.pos(), start);
+            assert!(matches!(r.take(0), Some(empty) if empty.is_empty()));
+            assert!(matches!(r.skip(0), Some(_)));
+            assert_eq!(r.pos(), start);
+        }
         Ok(())
     });
 }
@@ -86,7 +127,7 @@ fn guards_pos_plus_n_against_u64_overflow_in_take_and_skip() {
             assert!(matches!(r.skip(n), None));
             assert_eq!(r.pos(), 3);
         }
-        assert!(matches!(r.take(3), Some(rest) if rest == b"def"));
+        assert!(matches!(r.take(3), Some(rest) if rt::bytes::eq(rest, b"def")));
         assert!(matches!(r.take(u64::MAX), None));
         assert!(matches!(r.skip(u64::MAX), None));
         assert_eq!(r.pos(), 6);
@@ -124,8 +165,8 @@ fn handles_empty_reader_bookmarking_copy_and_chained_option_composition() {
         assert_eq!(r.pos(), 4);
         assert_eq!(saved.pos(), 0);
         assert_eq!(saved.remaining(), 8);
-        assert!(matches!(saved.take(4), Some(head) if head == b"ABCD"));
-        assert!(matches!(saved.take(4), Some(tail) if tail == b"1234"));
+        assert!(matches!(saved.take(4), Some(head) if rt::bytes::eq(head, b"ABCD")));
+        assert!(matches!(saved.take(4), Some(tail) if rt::bytes::eq(tail, b"1234")));
         assert!(saved.is_empty());
         Ok(())
     });
@@ -213,7 +254,10 @@ fn reader_signed_bool_reads_and_writer_backpatch_cover_extremes_invalid_bytes_eo
         wp.put_u16_le(1, 0x1234);
         wp.put_u16_be(3, 0x5678);
         assert_eq!(wp.len(), 6);
-        assert!(wp.view_of() == &[0xAA, 0x34, 0x12, 0x56, 0x78, 0xBB]);
+        assert!(rt::bytes::eq(
+            wp.view_of(),
+            &[0xAA, 0x34, 0x12, 0x56, 0x78, 0xBB]
+        ));
         // Zero-allocation budget check for signed/bool reads and in-place backpatch.
         // Zero-allocation budget check for signed/bool reads and in-place backpatch.
         let mut wbuf = rt::Writer::with_capacity(8);
@@ -232,7 +276,10 @@ fn reader_signed_bool_reads_and_writer_backpatch_cover_extremes_invalid_bytes_eo
             rt::bytes::cursor_tests::budget_signed_bool_and_patch(&mut wbuf, &rvec)
                 == Some(0x0102_0304_0506_0708)
         );
-        assert!(wbuf.view_of() == &[1, 0x00, 0x80, 0xFF, 0xFF, 0xFF, 0xFF]);
+        assert!(rt::bytes::eq(
+            wbuf.view_of(),
+            &[1, 0x00, 0x80, 0xFF, 0xFF, 0xFF, 0xFF]
+        ));
         Ok(())
     });
 }
@@ -243,22 +290,22 @@ fn reader_signed_bool_reads_and_writer_backpatch_cover_extremes_invalid_bytes_eo
 fn reader_view_of_returns_full_slice_and_reader_seek_validates_absolute_offsets() {
     rt::testing::check(|| {
         let mut empty = rt::Reader::new(b"");
-        assert!(empty.view_of() == b"");
+        assert!(rt::bytes::eq(empty.view_of(), b""));
         assert!(matches!(empty.seek(0), Some(())));
         assert!(empty.pos() == 0 && empty.is_empty());
         assert!(matches!(empty.seek(1), None) && empty.pos() == 0);
         assert!(matches!(empty.seek(u64::MAX), None) && empty.pos() == 0);
         let mut r = rt::Reader::new(b"abcdef");
-        assert!(r.view_of() == b"abcdef");
+        assert!(rt::bytes::eq(r.view_of(), b"abcdef"));
         assert!(r.u16_be() == Some(0x6162));
         assert_eq!(r.pos(), 2);
         // view_of stays anchored at byte 0 regardless of cursor position and never moves pos.
         // view_of stays anchored at byte 0 regardless of cursor position and never moves pos.
-        assert!(r.view_of() == b"abcdef");
+        assert!(rt::bytes::eq(r.view_of(), b"abcdef"));
         assert_eq!(r.pos(), 2);
         assert!(matches!(r.seek(5), Some(())) && r.pos() == 5 && r.remaining() == 1);
         assert!(r.u8() == Some(b'f') && r.is_empty());
-        assert!(r.view_of() == b"abcdef");
+        assert!(rt::bytes::eq(r.view_of(), b"abcdef"));
         // Seek to exact EOF, same offset, and backward rewind.
         // Seek to exact EOF, same offset, and backward rewind.
         assert!(matches!(r.seek(6), Some(())) && r.pos() == 6 && r.is_empty());
@@ -286,15 +333,15 @@ fn writer_resize_grows_with_fill_truncates_in_place_and_writer_put_bytes_overwri
         w.resize(0, 0xFF);
         assert!(w.is_empty());
         w.resize(3, 0);
-        assert!(w.view_of() == &[0, 0, 0]);
+        assert!(rt::bytes::eq(w.view_of(), &[0, 0, 0]));
         w.resize(6, 0xAB);
-        assert!(w.view_of() == &[0, 0, 0, 0xAB, 0xAB, 0xAB]);
+        assert!(rt::bytes::eq(w.view_of(), &[0, 0, 0, 0xAB, 0xAB, 0xAB]));
         // Same-length resize is a no-op; truncate then re-grow overwrites old tail bytes.
         // Same-length resize is a no-op; truncate then re-grow overwrites old tail bytes.
         w.resize(6, 0xEE);
-        assert!(w.view_of() == &[0, 0, 0, 0xAB, 0xAB, 0xAB]);
+        assert!(rt::bytes::eq(w.view_of(), &[0, 0, 0, 0xAB, 0xAB, 0xAB]));
         w.resize(2, 0x99);
-        assert!(w.len() == 2 && w.view_of() == &[0, 0]);
+        assert!(w.len() == 2 && rt::bytes::eq(w.view_of(), &[0, 0]));
         w.resize(40, 0x5A);
         assert_eq!(w.len(), 40);
         assert!(w.view_of()[0] == 0 && w.view_of()[1] == 0);
@@ -309,12 +356,15 @@ fn writer_resize_grows_with_fill_truncates_in_place_and_writer_put_bytes_overwri
         w.put_bytes(4, b"EF");
         w.put_bytes(3, b"");
         w.put_bytes(6, b"");
-        assert!(w.len() == 6 && w.view_of() == b"ABcdEF");
+        assert!(w.len() == 6 && rt::bytes::eq(w.view_of(), b"ABcdEF"));
         w.resize(0, 0);
         assert!(w.is_empty());
         let mut pre = rt::Writer::with_capacity(16);
         assert!(rt::bytes::cursor_tests::budget_seek_resize_put(&mut pre));
-        assert!(pre.view_of() == &[0xCC, 0xCC, b'h', b'i', 0xCC, 0xCC, 0xDD, 0xDD]);
+        assert!(rt::bytes::eq(
+            pre.view_of(),
+            &[0xCC, 0xCC, b'h', b'i', 0xCC, 0xCC, 0xDD, 0xDD]
+        ));
         Ok(())
     });
 }

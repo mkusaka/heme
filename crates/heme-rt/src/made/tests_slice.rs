@@ -287,24 +287,24 @@ impl Ord for Wide40 {
 
 // std/slice_tests.blood
 #[cfg(test)]
-impl PartialEq for Wide64 {
+impl PartialEq for rt::slice_tests::Wide64 {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
     }
 }
 #[cfg(test)]
-impl Eq for Wide64 {}
+impl Eq for rt::slice_tests::Wide64 {}
 
 // std/slice_tests.blood
 #[cfg(test)]
-impl PartialOrd for Wide64 {
+impl PartialOrd for rt::slice_tests::Wide64 {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 #[cfg(test)]
-impl Ord for Wide64 {
+impl Ord for rt::slice_tests::Wide64 {
     fn cmp(&self, other: &Self) -> Ordering {
         self.key.cmp(&other.key)
     }
@@ -508,7 +508,7 @@ fn swap_and_fill_match_an_elementwise_reference_on_random_slices() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/slice_tests.blood
@@ -700,7 +700,7 @@ fn copy_from_and_copy_bytes_match_byte_for_byte_on_random_ranges() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/slice_tests.blood
@@ -816,7 +816,7 @@ fn copy_within_matches_a_reference_on_random_ranges() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/slice_tests.blood
@@ -870,7 +870,7 @@ fn rotate_matches_a_cyclic_shift_on_random_sub_slices() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/slice_tests.blood
@@ -1031,7 +1031,129 @@ fn chunks_mut_each_partitions_random_slices_into_expected_chunk_sizes() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn eq_and_cmp_handle_block_boundaries_custom_equality_nested_json_and_floats() {
+    rt::testing::check(|| {
+        {
+            for n in 0u64..=40 {
+                let a = &mut rt::filled::<u8>(0, n)[..];
+                let b = &mut rt::filled::<u8>(0, n)[..];
+                for i in 0..n {
+                    let v = ((i * 13 + 5) & 255) as u8;
+                    a[i as usize] = v;
+                    b[i as usize] = v;
+                }
+                assert!(a == b);
+                assert!(!(a == &mut rt::filled::<u8>(0, n + 1)[..]));
+                for pos in 0..n {
+                    b[pos as usize] = a[pos as usize] ^ 1;
+                    assert!(!(a == b));
+                    b[pos as usize] = a[pos as usize];
+                }
+            }
+            for &n in rt::slice_tests::CMP_BOUND_LENS.iter() {
+                let a = &mut rt::filled::<u8>(0, n)[..];
+                let b = &mut rt::filled::<u8>(0, n)[..];
+                for i in 0..n {
+                    let v = ((i * 7 + 3) & 255) as u8;
+                    a[i as usize] = v;
+                    b[i as usize] = v;
+                }
+                assert!(a == b);
+                assert!(matches!(rt::slice::cmp(a, b), Ordering::Equal));
+                if n > 0 {
+                    b[(n - 1) as usize] = b[(n - 1) as usize].wrapping_add(1);
+                    let g = rt::slice::cmp(a, b);
+                    assert!(!(a == b), "{}", rt::text(&[&"eq tail n=", &n]));
+                    assert!(
+                        if a[(n - 1) as usize] < b[(n - 1) as usize] {
+                            matches!(g, Ordering::Less)
+                        } else {
+                            matches!(g, Ordering::Greater)
+                        },
+                        "{}",
+                        rt::text(&[&"cmp tail n=", &n])
+                    );
+                }
+            }
+            let pa = &mut rt::filled::<ParityByte>(ParityByte { v: 2 }, 20)[..];
+            let pb = &mut rt::filled::<ParityByte>(ParityByte { v: 4 }, 20)[..];
+            assert!(pa == pb);
+            pb[19] = ParityByte { v: 5 };
+            assert!(!(pa == pb));
+            let n64: f64 = f64::NAN;
+            let n32: f32 = f32::NAN;
+            assert!(!(&[n64] == &[n64]));
+            assert!(!(&[n32] == &[n32]));
+            assert!(&[-0.0] == &[0.0]);
+            assert!(&[-0.0f32] == &[0.0f32]);
+            let fa = &mut rt::filled::<f64>(1.5, 20)[..];
+            let fb = &mut rt::filled::<f64>(1.5, 20)[..];
+            assert!(fa == fb);
+            fa[10] = n64;
+            fb[10] = n64;
+            assert!(!(fa == fb));
+            assert!(!(fa == fa));
+        }
+        for &n in [127u64, 128, 129, 256, 257].iter() {
+            let x: Vec<u8> = vec![3; n as usize];
+            let mut y: Vec<u8> = vec![3; n as usize];
+            assert!(&x == &y);
+            for &pos in [0u64, 31, 32, 63, 64, 95, 96, 126, n - 1].iter() {
+                y[pos as usize] = 4;
+                assert!(!(&x == &y));
+                y[pos as usize] = 3;
+            }
+        }
+        let sa = (0u64..20)
+            .map(|i| rt::text(&[&"item-", &i]))
+            .collect::<Vec<_>>();
+        let mut sb = rt::clone_vec(&sa);
+        assert!(&sa == &sb);
+        sb[1] = Str::lit("different");
+        assert!(!(&sa == &sb));
+        sb[1] = Str::lit("item-1");
+        sb[19] = Str::lit("different-tail");
+        assert!(!(&sa == &sb));
+        // Depth-64 nested JSON arrays must visit each element once (no exponential blowup).
+        // Depth-64 nested JSON arrays must visit each element once (no exponential blowup).
+        let mut js = Str::new();
+        for _ in 0u64..64 {
+            js.push_str("[");
+        }
+        js.push_str("1");
+        for _ in 0u64..64 {
+            js.push_str("]");
+        }
+        assert!(rt::slice_tests::json_eq_linear(
+            &rt::json::decode::<Value>(&js)?,
+            &rt::json::decode::<Value>(&js)?
+        ));
+        let mut x1: Vec<u64> = vec![7; 17];
+        let mut x2: Vec<u64> = vec![7; 17];
+        assert!(&x1 == &x2);
+        assert!(matches!((&x1).cmp(&&x2), Ordering::Equal));
+        x2[16] = 8;
+        assert!(!(&x1 == &x2));
+        assert!(matches!((&x1).cmp(&&x2), Ordering::Less));
+        x2[16] = 7;
+        x2[1] = 6;
+        assert!(matches!((&x1).cmp(&&x2), Ordering::Greater));
+        x1[0] = 5;
+        assert!(matches!((&x1).cmp(&&x2), Ordering::Less));
+        let p = (0u64..40).map(|i| i * 11).collect::<Vec<_>>();
+        let mut q = rt::clone_vec(&p);
+        q[23] += 1;
+        assert!(!(&p == &q));
+        assert!(matches!(rt::slice::cmp(&p, &q), Ordering::Less));
+        assert!(matches!(rt::slice::cmp(&q, &p), Ordering::Greater));
+        Ok(())
+    });
 }
 
 // std/slice_tests.blood
@@ -1076,7 +1198,7 @@ fn eq_and_cmp_match_element_by_element_on_random_byte_slices() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/slice_tests.blood
@@ -1166,7 +1288,7 @@ fn binary_search_by_and_partition_point_match_fixed_cases() {
                 assert!(dup_at < 4);
                 assert_eq!(dup[dup_at as usize], 2);
             }
-            None => panic!("{}", "binary_search_by missed duplicate 2"),
+            None => assert!(false, "{}", "binary_search_by missed duplicate 2"),
         }
         assert!(matches!(
             rt::slice::binary_search_by(&dup, |&x| -> Result<_, std::convert::Infallible> {
@@ -1253,7 +1375,7 @@ fn binary_search_by_and_partition_point_match_a_linear_scan_on_random_slices() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/slice_tests.blood
@@ -1367,7 +1489,32 @@ fn str_byte_slices_and_vec_u8_hashes_agree_across_random_word_boundaries_and_fli
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn rotate_copy_within_and_chunks_mut_each_trap_on_invalid_bounds() {
+    rt::testing::check(|| {
+        for &(n, a, m, b) in rt::slice_tests::ROTATE_TRAPS.iter() {
+            rt::testing::expect_trap_msg("requires_violation", || {
+                let xs = &mut rt::filled::<u64>(0, n)[..];
+                rt::slice::rotate(xs, a, m, b);
+            });
+        }
+        for &(n, at, from, cnt) in rt::slice_tests::COPY_WITHIN_TRAPS.iter() {
+            rt::testing::expect_trap_msg("requires_violation", || {
+                let xs = &mut rt::filled::<u64>(0, n)[..];
+                copy_within(xs, at, from, cnt);
+            });
+        }
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let xs = &mut rt::filled::<u64>(0, 4)[..];
+            rt::slice::chunks_mut_each(xs, 0, |_, _ch| {});
+        });
+        Ok(())
+    });
 }
 
 // std/slice_tests.blood
@@ -1432,9 +1579,9 @@ fn slice_helpers_work_directly_on_linear_structs_and_atomics() {
         assert_eq!(da, 100);
         assert_eq!(db, 100);
         let mut av: Vec<Atomic<u64>> = Vec::with_capacity(3);
-        av.push(rt::Atomic::<u64>::new(5));
-        av.push(rt::Atomic::<u64>::new(15));
-        av.push(rt::Atomic::<u64>::new(25));
+        av.push(rt::Atomic::new(5));
+        av.push(rt::Atomic::new(15));
+        av.push(rt::Atomic::new(25));
         {
             let s = &av[..];
             assert_eq!(s.len() as u64, 3);
@@ -1445,6 +1592,200 @@ fn slice_helpers_work_directly_on_linear_structs_and_atomics() {
         av.into_iter().for_each(|x: Atomic<u64>| {
             let _ = x.into_inner();
         });
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+// ── Stable sorting ───────────────────────────────────────────────────────────────────────────────
+#[test]
+#[cfg(test)]
+fn stable_sort_preserves_order_and_ties_on_fixed_small_and_medium_slices() {
+    rt::testing::check(|| {
+        assert_eq!(std::mem::size_of::<TaggedU16>() as u64, 4);
+        assert_eq!(std::mem::size_of::<TaggedU32>() as u64, 8);
+        assert_eq!(std::mem::size_of::<TaggedI32>() as u64, 8);
+        assert_eq!(std::mem::size_of::<TaggedI64>() as u64, 16);
+        assert_eq!(std::mem::size_of::<NonCopyU32>() as u64, 8);
+        let mut desc = (0u64..300).map(|i| 300 - i).collect::<Vec<_>>();
+        rt::slice_tests::sort_vec(&mut desc, AllocMode::ZeroAlloc);
+        for i in 0u64..300 {
+            assert_eq!(desc[i as usize], i + 1);
+        }
+        let mut words = (0u64..40)
+            .map(|i| rt::text(&[&"k_", &((39 - i) % 11)]))
+            .collect::<Vec<_>>();
+        let ww = rt::slice_tests::ref_sort(&words);
+        rt::slice_tests::sort_vec(&mut words, AllocMode::ZeroAlloc);
+        assert!(words == ww);
+        for n in 0u64..=64 {
+            for &s in rt::slice_tests::DET_TAGGED.iter() {
+                rt::slice_tests::check_tagged_u32_det(n, s);
+            }
+        }
+        for &n in rt::slice_tests::TAGGED_LARGE_SIZES.iter() {
+            for &s in rt::slice_tests::DET_TAGGED.iter() {
+                rt::slice_tests::check_tagged_u32_det(n, s);
+            }
+        }
+        for n in 0u64..=32 {
+            let mut vs: Vec<TaggedStr> = Vec::with_capacity(n as usize);
+            for i in 0..n {
+                vs.push(TaggedStr {
+                    key: (i % 4) as u32,
+                    tag: i as u32,
+                    payload: rt::text(&[&"owned_payload_prefix_exceeds_sso_", &i]),
+                });
+            }
+            rt::slice_tests::check_tagged_str_vec(&mut vs);
+        }
+        for &n in [7u64, 33, 255, 256].iter() {
+            let mut iv = (0..n)
+                .map(|i| {
+                    rt::slice_tests::I64_SORT_POOL[((rt::slice_tests::I64_SORT_POOL.len() as u64
+                        - 1)
+                        - (i % rt::slice_tests::I64_SORT_POOL.len() as u64))
+                        as usize]
+                })
+                .collect::<Vec<_>>();
+            let iw = rt::slice_tests::ref_sort(&iv);
+            rt::slice_tests::sort_vec(&mut iv, AllocMode::ZeroAlloc);
+            assert!(iv == iw);
+        }
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn stable_sort_matches_the_reference_and_preserves_ties_on_random_small_and_medium_slices() {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        for &n in [0u64, 1, 2, 16, 32, 33, 100, 255, 256, 257, 300].iter() {
+            let mut xs = (0..n)
+                .map(|_| rt::slice_tests::word(&mut t))
+                .collect::<Vec<_>>();
+            let w = rt::slice_tests::ref_sort(&xs);
+            rt::slice_tests::sort_vec(
+                &mut xs,
+                (if n <= 256 {
+                    AllocMode::ZeroAlloc
+                } else {
+                    AllocMode::ExactOne
+                }),
+            );
+            rt::slice_tests::assert_eq_vec(&xs, &w, &rt::text(&[&"sort u64 n=", &n]));
+        }
+        for n in 0u64..=64 {
+            for &s in rt::slice_tests::RAND_TAGGED.iter() {
+                rt::slice_tests::check_tagged_u32_rand(n, s, &mut t);
+            }
+        }
+        for &n in rt::slice_tests::TAGGED_LARGE_SIZES.iter() {
+            for &s in rt::slice_tests::RAND_TAGGED.iter() {
+                rt::slice_tests::check_tagged_u32_rand(n, s, &mut t);
+            }
+            let mut v16 = (0..n)
+                .map(|i| TaggedU16 {
+                    key: t.pick(8) as u16,
+                    tag: i as u16,
+                })
+                .collect::<Vec<_>>();
+            rt::slice_tests::sort_vec(
+                &mut v16,
+                (if n <= 256 {
+                    AllocMode::ZeroAlloc
+                } else {
+                    AllocMode::AtMostOne
+                }),
+            );
+            let k16 = (0..n)
+                .map(|i| v16[i as usize].key as u64)
+                .collect::<Vec<_>>();
+            let t16 = (0..n)
+                .map(|i| v16[i as usize].tag as u64)
+                .collect::<Vec<_>>();
+            rt::slice_tests::assert_stable_kt(&k16, &t16, &rt::text(&[&"u16 n=", &n]));
+        }
+        for &n in [100u64, 256].iter() {
+            let mut vs: Vec<TaggedStr> = Vec::with_capacity(n as usize);
+            for i in 0..n {
+                vs.push(TaggedStr {
+                    key: t.pick(8) as u32,
+                    tag: i as u32,
+                    payload: rt::text(&[&"owned_payload_prefix_exceeds_sso_", &i]),
+                });
+            }
+            rt::slice_tests::check_tagged_str_vec(&mut vs);
+        }
+        for &n in [33u64, 40, 64, 100, 255, 256].iter() {
+            let mut v: Vec<NonCopyU32> = Vec::with_capacity(n as usize);
+            for i in 0..n {
+                v.push(NonCopyU32 {
+                    key: t.pick(8) as u32,
+                    tag: i as u32,
+                });
+            }
+            rt::slice_tests::sort_vec(&mut v, AllocMode::ZeroAlloc);
+            let ks = (0..n).map(|i| v[i as usize].key as u64).collect::<Vec<_>>();
+            let ts = (0..n).map(|i| v[i as usize].tag as u64).collect::<Vec<_>>();
+            rt::slice_tests::assert_stable_kt(&ks, &ts, &rt::text(&[&"noncopy n=", &n]));
+        }
+        let p32: [i32; 5] = [i32::MIN, -1, 0, 1, i32::MAX];
+        for &n in [33u64, 255, 256].iter() {
+            let mut iv = (0..n)
+                .map(|_| {
+                    rt::slice_tests::I64_SORT_POOL
+                        [t.pick(rt::slice_tests::I64_SORT_POOL.len() as u64) as usize]
+                })
+                .collect::<Vec<_>>();
+            let iw = rt::slice_tests::ref_sort(&iv);
+            rt::slice_tests::sort_vec(&mut iv, AllocMode::ZeroAlloc);
+            assert!(iv == iw);
+            let mut t32 = (0..n)
+                .map(|i| TaggedI32 {
+                    key: p32[t.pick(p32.len() as u64) as usize],
+                    tag: i as u32,
+                })
+                .collect::<Vec<_>>();
+            rt::slice_tests::sort_vec(&mut t32, AllocMode::ZeroAlloc);
+            let mut t64 = (0..n)
+                .map(|i| TaggedI64 {
+                    key: rt::slice_tests::I64_SORT_POOL
+                        [t.pick(rt::slice_tests::I64_SORT_POOL.len() as u64) as usize],
+                    tag: i,
+                })
+                .collect::<Vec<_>>();
+            rt::slice_tests::sort_vec(&mut t64, AllocMode::ZeroAlloc);
+            let k32 = (0..n)
+                .map(|i| (t32[i as usize].key as u32 ^ 0x8000_0000) as u64)
+                .collect::<Vec<_>>();
+            let g32 = (0..n)
+                .map(|i| t32[i as usize].tag as u64)
+                .collect::<Vec<_>>();
+            let k64 = (0..n)
+                .map(|i| t64[i as usize].key as u64 ^ 0x8000_0000_0000_0000)
+                .collect::<Vec<_>>();
+            let g64 = (0..n).map(|i| t64[i as usize].tag).collect::<Vec<_>>();
+            rt::slice_tests::assert_stable_kt(&k32, &g32, &rt::text(&[&"i32 n=", &n]));
+            rt::slice_tests::assert_stable_kt(&k64, &g64, &rt::text(&[&"i64 n=", &n]));
+        }
+        Ok(())
+    }
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn stable_sort_preserves_order_and_ties_across_deterministic_shapes_through_513() {
+    rt::testing::check(|| {
+        for n in 0u64..=513 {
+            for &shape in rt::slice_tests::DET_WIDE.iter() {
+                rt::slice_tests::check_stable_pair64_det(n, shape);
+            }
+        }
         Ok(())
     });
 }
@@ -1462,7 +1803,39 @@ fn stable_sort_preserves_order_and_ties_across_random_shapes_through_513() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn stable_sort_preserves_order_and_ties_on_fixed_large_and_wide_element_slices() {
+    rt::testing::check(|| {
+        for &n in rt::slice_tests::PAIR_LARGE_SIZES.iter() {
+            for &shape in rt::slice_tests::DET_WIDE.iter() {
+                rt::slice_tests::check_stable_pair64_det(n, shape);
+            }
+        }
+        for &n in rt::slice_tests::PAIR_BOUNDARY_SIZES.iter() {
+            for &shape in rt::slice_tests::DET_ASC_DESC.iter() {
+                rt::slice_tests::check_stable_pair64_det(n, shape);
+            }
+        }
+        for &n in rt::slice_tests::WIDE64_STABLE_SIZES.iter() {
+            let mut ws = (0..n)
+                .map(|i| rt::slice_tests::Wide64 {
+                    key: if i % 2 == 0 { n - i } else { i },
+                    tag: i,
+                    pad: rt::slice_tests::wide64_pad(i),
+                })
+                .collect::<Vec<_>>();
+            rt::slice_tests::check_wide64_stable(
+                &mut ws,
+                &rt::text(&[&"w64 stable n=", &n, &" zigzag"]),
+            );
+        }
+        Ok(())
+    });
 }
 
 // std/slice_tests.blood
@@ -1483,7 +1856,7 @@ fn stable_sort_preserves_order_and_ties_on_random_large_and_wide_element_slices(
             for &mode in rt::slice_tests::WIDE64_RAND_MODES.iter() {
                 let mut st = rt::slice_tests::sub_tape(&mut t);
                 let mut ws = (0..n)
-                    .map(|i| Wide64 {
+                    .map(|i| rt::slice_tests::Wide64 {
                         key: match mode {
                             Wide64RandMode::Pick128 => st.pick(128),
                             Wide64RandMode::Pick4 => st.pick(4),
@@ -1500,447 +1873,281 @@ fn stable_sort_preserves_order_and_ties_on_random_large_and_wide_element_slices(
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/slice_tests.blood
-// ── Unstable sorting ─────────────────────────────────────────────────────────────────────────────
 #[test]
 #[cfg(test)]
-fn unstable_sort_matches_the_reference_on_fixed_shapes_adversarial_patterns_and_all_27_pivot_triples()
- {
-    rt::testing::check(|| {
-        for &n in [0u64, 1, 2, 16, 17].iter() {
-            let mut xs = (0..n).map(|i| n - i).collect::<Vec<_>>();
-            rt::slice_tests::check_u_matches(&mut xs, &rt::text(&[&"tiny n=", &n]));
-        }
-        for &s in rt::slice_tests::DET_1K.iter() {
-            let mut xs = (0u64..1000)
-                .map(|i| rt::slice_tests::gen_det_key(s, 1000, i))
-                .collect::<Vec<_>>();
-            rt::slice_tests::check_u_matches(&mut xs, &rt::text(&[&"1k s=", &s]));
-        }
-        let mut sg = (0u64..1000)
-            .map(|i| i as i64 * 37 - 500)
-            .collect::<Vec<_>>();
-        rt::slice_tests::check_u_matches(&mut sg, "signed 1k");
-        for a in 0u64..3 {
-            for b in 0u64..3 {
-                for c in 0u64..3 {
-                    let mut xs: Vec<u64> = (0u64..19)
-                        .map(|i| (i * 7 + a + b * 3 + c * 5) % 3)
-                        .collect::<Vec<_>>();
-                    xs[0] = a;
-                    xs[9] = b;
-                    xs[18] = c;
-                    let want = rt::slice_tests::ref_sort(&xs);
-                    rt::slice_tests::run_vec(&mut xs, AllocMode::ZeroAlloc, |s| {
-                        s.sort_unstable_by(|&x, &y| x.cmp(&y))
-                    });
-                    rt::slice_tests::assert_eq_vec(
-                        &xs,
-                        &want,
-                        &rt::text(&[&"triple ", &a, &b, &c]),
+fn sort_by_stays_stable_honors_allocation_bounds_and_forwards_comparator_rows_on_random_slices() {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        {
+            for &n in rt::slice_tests::PAIR_SORT_BY_SIZES.iter() {
+                for &mode in rt::slice_tests::PAIR_RAND_MODES.iter() {
+                    let xs = &mut rt::filled::<Pair64>(Pair64 { key: 0, tag: 0 }, n)[..];
+                    for i in 0..n {
+                        xs[i as usize] = Pair64 {
+                            key: match mode {
+                                PairRandMode::Pick64 => t.pick(64),
+                                PairRandMode::Pick5 => t.pick(5),
+                            },
+                            tag: i,
+                        };
+                    }
+                    rt::slice_tests::run_slice(
+                        xs,
+                        (if n <= 256 {
+                            AllocMode::ZeroAlloc
+                        } else {
+                            AllocMode::ExactOne
+                        }),
+                        |s| {
+                            rt::sure(rt::slice::sort_by(
+                                s,
+                                |&a, &b| -> Result<_, std::convert::Infallible> {
+                                    Ok(a.key.cmp(&b.key))
+                                },
+                            ))
+                        },
+                    );
+                    rt::slice_tests::assert_pairs_stable(
+                        xs,
+                        &rt::text(&[&"sort_by pair n=", &n, &" m=", &mode]),
                     );
                 }
             }
         }
-        let n = 512u64;
-        let half = n / 2;
-        for &s in rt::slice_tests::ADV_SHAPES.iter() {
-            let mut xs: Vec<u64> = (0..n)
-                .map(|i| match s {
-                    AdvShape::Asc => i,
-                    AdvShape::Desc => n - 1 - i,
-                    AdvShape::Const => 42,
-                    AdvShape::OrganPipe => {
-                        if i < half {
-                            i
-                        } else {
-                            n - 1 - i
-                        }
-                    }
-                    AdvShape::AntiQsort => {
-                        if i < half {
-                            if i % 2 == 0 { i + 1 } else { half + i }
-                        } else {
-                            (i - half) * 2 + 2
-                        }
-                    }
-                    AdvShape::TwoExtremes => {
-                        if i % 3 == 0 {
-                            0
-                        } else {
-                            u64::MAX
-                        }
-                    }
-                })
-                .collect::<Vec<_>>();
-            rt::slice_tests::check_u_matches(&mut xs, &rt::text(&[&"adv s=", &s]));
-        }
-        for m in 17u64..=300 {
-            for &s in rt::slice_tests::DET_UNSTABLE.iter() {
-                let mut xs = (0..m)
-                    .map(|i| rt::slice_tests::gen_det_key(s, m, i))
-                    .collect::<Vec<_>>();
-                rt::slice_tests::check_u_matches(&mut xs, &rt::text(&[&"u n=", &m, &" s=", &s]));
-            }
-        }
-        Ok(())
-    });
-}
-
-// std/slice_tests.blood
-#[test]
-#[cfg(test)]
-fn unstable_sort_matches_the_reference_across_random_shapes() {
-    fn run(seed: u64) -> TestResult {
-        let mut t = Tape::fresh(seed);
-        let mut x1k = (0u64..1000)
-            .map(|_| rt::slice_tests::gen_rand_key(RandShape::Word, &mut t))
-            .collect::<Vec<_>>();
-        rt::slice_tests::check_u_matches(&mut x1k, "1k s=Word");
-        let mut adv = (0u64..512).map(|_| t.pick(5)).collect::<Vec<_>>();
-        rt::slice_tests::check_u_matches(&mut adv, "adv pick5");
-        for m in 17u64..=300 {
-            for &s in rt::slice_tests::RAND_UNSTABLE.iter() {
-                let mut st = rt::slice_tests::sub_tape(&mut t);
-                let mut xs = (0..m)
-                    .map(|_| rt::slice_tests::gen_rand_key(s, &mut st))
-                    .collect::<Vec<_>>();
-                rt::slice_tests::check_u_matches(&mut xs, &rt::text(&[&"u n=", &m, &" s=", &s]));
-            }
-        }
-        Ok(())
-    }
-    rt::testing::check(|| (0..4).try_for_each(run));
-}
-
-// std/slice_tests.blood
-#[test]
-#[cfg(test)]
-fn unstable_sort_matches_the_reference_on_random_duplicate_slices_without_allocating() {
-    fn run(seed: u64) -> TestResult {
-        let mut t = Tape::fresh(seed);
-        let mut dups = (0u64..10_000).map(|_| t.pick(7)).collect::<Vec<_>>();
-        rt::slice_tests::check_u_matches(&mut dups, "dups 10k");
-        let mut ticks = (0u64..300)
-            .map(|i| Tick {
-                at: t.pick(5),
-                seq: i,
-            })
-            .collect::<Vec<_>>();
-        rt::slice_tests::check_u_matches(&mut ticks, "ticks 300");
-        Ok(())
-    }
-    rt::testing::check(|| (0..4).try_for_each(run));
-}
-
-// std/slice_tests.blood
-#[test]
-#[cfg(test)]
-fn unstable_sort_handles_mcilroy_adversarial_inputs() {
-    rt::testing::check(|| {
-        for &n in [0u64, 1, 2, 3, 4, 17, 63, 64, 127, 128].iter() {
-            let xs = &mut rt::filled::<u64>(0, n)[..];
-            let val = &mut rt::filled::<u64>(n, n)[..];
-            for i in 0..n {
-                xs[i as usize] = i;
-            }
-            let mut nsolid = if n >= 3 {
-                val[0] = 0;
-                val[1] = 2;
-                val[2] = 1;
-                3u64
-            } else {
-                0
-            };
-            let mut cand = 0u64;
-            xs.sort_unstable_by(|&x, &y| {
-                if val[x as usize] == n && val[y as usize] == n {
-                    if x == cand {
-                        val[x as usize] = nsolid;
-                    } else {
-                        val[y as usize] = nsolid;
-                    }
-                    nsolid += 1;
-                }
-                if val[x as usize] == n {
-                    cand = x;
-                    Ordering::Greater
-                } else if val[y as usize] == n {
-                    cand = y;
-                    Ordering::Less
-                } else {
-                    val[x as usize].cmp(&val[y as usize])
-                }
-            });
-            rt::slice_tests::assert_perm(xs, n, &rt::text(&[&"mcilroy n=", &n]));
-            for i in 1..n {
-                assert!(val[xs[(i - 1) as usize] as usize] <= val[xs[i as usize] as usize]);
-            }
-            let mut ks = (0..n)
-                .map(|i| {
-                    if val[i as usize] == n {
-                        n + (n - 1 - i)
-                    } else {
-                        val[i as usize]
-                    }
-                })
-                .collect::<Vec<_>>();
-            rt::slice_tests::check_u_matches(&mut ks, &rt::text(&[&"mcilroy keys n=", &n]));
-        }
-        Ok(())
-    });
-}
-
-// std/slice_tests.blood
-#[test]
-#[cfg(test)]
-fn unstable_sort_matches_the_reference_on_random_inline_heap_shared_prefix_and_unicode_strings() {
-    fn run(seed: u64) -> TestResult {
-        let mut t = Tape::fresh(seed);
-        let mut nums = (0u64..300)
-            .map(|_| rt::text(&[&t.pick(50)]))
-            .collect::<Vec<_>>();
-        let mut nst = rt::clone_vec(&nums);
-        let nw = rt::slice_tests::ref_sort(&nums);
-        rt::slice_tests::run_vec(&mut nums, AllocMode::ZeroAlloc, |s| {
-            s.sort_unstable_by(|a, b| a.cmp(b))
-        });
-        rt::slice_tests::run_vec(&mut nst, AllocMode::ExactOne, |s| {
-            s.sort_by(|a, b| a.cmp(b))
-        });
-        assert!(nums == nw);
-        assert!(nst == nw);
-        let mut mixed: Vec<Str> = Vec::with_capacity(160);
-        for i in 0u64..160 {
-            let p = if i % 3 == 0 {
-                ""
-            } else if i % 3 == 1 {
-                "sso_"
-            } else {
-                "shared_long_heap_string_prefix_01234567_"
-            };
-            let tail = if i % 5 == 0 {
-                "_tail_extra_bytes_for_heap_path"
-            } else {
-                ""
-            };
-            mixed.push(rt::text(&[&p, &t.pick(97), &tail]));
-        }
-        rt::slice_tests::check_u_matches(&mut mixed, "str mixed 160");
-        for &domain in rt::slice_tests::STR_DOMAINS.iter() {
-            let mut xs: Vec<Str> = Vec::with_capacity(257);
-            for i in 0u64..257 {
-                let k = rt::slice_tests::draw_key(domain, &mut t) % 900_000_000 + 100_000_000;
-                xs.push(if (i & 1) == 0 {
-                    rt::text(&[&"k_", &k])
-                } else {
-                    rt::text(&[&"heap_string_prefix_exceeding_sso_", &k])
-                });
-            }
-            rt::slice_tests::check_u_matches(&mut xs, &rt::text(&[&"str dup domain=", &domain]));
-        }
-        let mut v: Vec<Str> = Vec::with_capacity(664);
-        let pfx = "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp";
-        for _ in 0u64..64 {
-            v.push(rt::text(&[&pfx, &(t.pick(97) + 10)]));
-        }
-        let base = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-";
-        for k in 0u64..600 {
-            let n = t.pick(41);
-            if (k & 7) == 0 {
-                let st = t.pick(20);
-                v.push(Str::from(&base[st as usize..(st + n) as usize]));
-            } else {
-                let mut raw = Bytes::with_capacity((n + 4) as usize);
-                for _ in 0..n {
-                    rt::push_byte(&mut raw, (97 + t.pick(26)) as u8);
-                }
-                if (k & 15) == 3 {
-                    rt::push_bytes(&mut raw, "\u{00FF}".as_bytes());
-                }
-                v.push(bytes_to_str(&raw)?);
-            }
-        }
-        rt::slice_tests::check_u_matches(&mut v, "str corpus");
-        let mut adv = (0u64..2048)
-            .map(|_| rt::text(&[&rt::slice_tests::word(&mut t)]))
-            .collect::<Vec<_>>();
-        rt::slice_tests::check_u_matches(&mut adv, "str adv 2048");
-        Ok(())
-    }
-    rt::testing::check(|| (0..4).try_for_each(run));
-}
-
-// std/slice_tests.blood
-#[test]
-#[cfg(test)]
-fn unstable_sort_matches_the_reference_on_50_000_random_and_repeated_u64_and_u8_items() {
-    fn run(seed: u64) -> TestResult {
-        let mut t = Tape::fresh(seed);
-        for &shape in rt::slice_tests::BULK_SHAPES.iter() {
-            let mut st = rt::slice_tests::sub_tape(&mut t);
-            let mut g64: Vec<u64> = Vec::with_capacity(50_000);
-            let mut g8: Vec<u8> = Vec::with_capacity(50_000);
-            for _ in 0u64..50_000 {
-                let w = rt::slice_tests::word(&mut st);
-                let k = match shape {
-                    BulkShape::Full => w,
-                    BulkShape::Mod1000 => w % 1000,
-                };
-                g64.push(k);
-                g8.push((k >> 7) as u8);
-            }
-            rt::slice_tests::check_u_matches(&mut g64, &rt::text(&[&"50k u64 s=", &shape]));
-            rt::slice_tests::check_u_matches(&mut g8, &rt::text(&[&"50k u8 s=", &shape]));
-        }
-        Ok(())
-    }
-    rt::testing::check(|| (0..4).try_for_each(run));
-}
-
-// std/slice_tests.blood
-// ── Scalar radix and float sorting ───────────────────────────────────────────────────────────────
-#[test]
-#[cfg(test)]
-fn sort_u64_matches_the_reference_across_fixed_tiers_distributions_and_sentinel_guards() {
-    rt::testing::check(|| {
-        for &n in rt::slice_tests::U64_RADIX_SIZES.iter() {
-            for &mode in rt::slice_tests::U64_DET_MODES.iter() {
-                let mut v: Vec<u64> = (0..n)
-                    .map(|i| match mode {
-                        U64DetMode::Asc => i,
-                        U64DetMode::Desc => n - 1 - i,
-                        U64DetMode::DescTriples => (n - 1 - i) / 3,
-                        U64DetMode::Const => 0xDEAD_BEEF_CAFE_BABE,
-                        U64DetMode::AltExtremes => {
-                            if (i & 1) == 0 {
-                                u64::MAX
-                            } else {
-                                0
-                            }
-                        }
-                        U64DetMode::DescHighPairs => {
-                            (((n - 1 - i) >> 1) << 51) | ((i & 1) * 77 + 3)
-                        }
-                        U64DetMode::ClusteredHigh => ((i / 6) << 50) | (6 - (i % 6)),
-                        U64DetMode::MidMaxOutlier => {
-                            if i == n / 2 {
-                                u64::MAX
-                            } else {
-                                (n - i) % 509
-                            }
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                let w = rt::slice_tests::ref_sort(&v);
-                let alloc: AllocMode = match mode {
-                    U64DetMode::Asc
-                    | U64DetMode::Desc
-                    | U64DetMode::DescTriples
-                    | U64DetMode::Const => AllocMode::ZeroAlloc,
-                    U64DetMode::AltExtremes | U64DetMode::MidMaxOutlier => AllocMode::AtMostOne,
-                    U64DetMode::DescHighPairs | U64DetMode::ClusteredHigh => {
-                        if n <= 4096 {
-                            AllocMode::ZeroAlloc
-                        } else {
-                            AllocMode::AtMostOne
-                        }
-                    }
-                };
-                rt::slice_tests::run_vec(&mut v, alloc, |xs| xs.sort_unstable());
-                rt::slice_tests::assert_eq_vec(
-                    &v,
-                    &w,
-                    &rt::text(&[&"sort_u64 n=", &n, &" m=", &mode]),
-                );
-            }
-        }
-        let mut guard: Vec<u64> = vec![999, 888, 50, 10, 40, 20, 30, 777, 666];
-        {
-            let sub = &mut guard[2..7];
-            rt::slice_tests::run_slice(sub, AllocMode::ZeroAlloc, |xs| xs.sort_unstable());
-        }
-        assert!(guard == vec![999, 888, 10, 20, 30, 40, 50, 777, 666]);
-        let mut sk = (0u64..64)
-            .map(|i| {
-                if i == 0 {
-                    0x8000_0000_0000_0000u64
-                } else {
-                    (64 - i) & 15
-                }
-            })
-            .collect::<Vec<_>>();
-        let skw = rt::slice_tests::ref_sort(&sk);
-        rt::slice_tests::run_vec(&mut sk, AllocMode::AtMostOne, |xs| xs.sort_unstable());
-        assert!(sk == skw);
-        assert_eq!(sk[63], 0x8000_0000_0000_0000);
-        for &n in rt::slice_tests::SMALL_NET_SIZES.iter() {
+        for &n in [256u64, 300].iter() {
             let mut a = (0..n)
                 .map(|i| {
-                    if i == 0 {
-                        u64::MAX
-                    } else if i == 1 {
-                        0
+                    if i % 2 == 0 {
+                        rt::text(&[&"key_", &t.pick(1_000_003)])
                     } else {
-                        i.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        rt::text(&[&"long_shared_heap_prefix_0123456789_", &t.pick(1_000_003)])
                     }
                 })
                 .collect::<Vec<_>>();
             let w = rt::slice_tests::ref_sort(&a);
-            rt::slice_tests::run_vec(&mut a, AllocMode::ZeroAlloc, |xs| xs.sort_unstable());
-            rt::slice_tests::assert_eq_vec(&a, &w, &rt::text(&[&"net det n=", &n]));
+            rt::slice_tests::run_vec(
+                &mut a,
+                (if n <= 256 {
+                    AllocMode::ZeroAlloc
+                } else {
+                    AllocMode::ExactOne
+                }),
+                |s| {
+                    rt::sure(rt::slice::sort_by(
+                        s,
+                        |x, y| -> Result<_, std::convert::Infallible> { Ok(x.cmp(y)) },
+                    ))
+                },
+            );
+            assert!(a == w);
         }
-        Ok(())
-    });
-}
-
-// std/slice_tests.blood
-#[test]
-#[cfg(test)]
-fn sort_u64_matches_the_reference_across_random_distributions_and_small_networks() {
-    fn run(seed: u64) -> TestResult {
-        let mut t = Tape::fresh(seed);
-        for &n in rt::slice_tests::U64_RADIX_SIZES.iter() {
-            let alloc: AllocMode = if n <= 4096 {
-                AllocMode::ZeroAlloc
-            } else {
-                AllocMode::AtMostOne
-            };
-            for &mode in rt::slice_tests::U64_RAND_MODES.iter() {
-                let mut st = rt::slice_tests::sub_tape(&mut t);
-                let mut v: Vec<u64> = (0..n)
-                    .map(|_| match mode {
-                        U64RandMode::Pick17 => st.pick(17),
-                        U64RandMode::HiPrefix8 => 0xAA00_0000_0000_0000 | st.pick(256),
-                        U64RandMode::HiPrefix32 => {
-                            0xFFFF_FFF0_0000_0000 | (rt::slice_tests::word(&mut st) & 0xFFFF_FFFF)
-                        }
-                        U64RandMode::Full => rt::slice_tests::word(&mut st),
-                    })
-                    .collect::<Vec<_>>();
-                let w = rt::slice_tests::ref_sort(&v);
-                rt::slice_tests::run_vec(&mut v, alloc, |xs| xs.sort_unstable());
-                rt::slice_tests::assert_eq_vec(
-                    &v,
-                    &w,
-                    &rt::text(&[&"sort_u64 n=", &n, &" m=", &mode]),
-                );
-            }
-        }
-        for &n in rt::slice_tests::SMALL_NET_SIZES.iter() {
-            let mut a = (0..n)
+        for &n in rt::slice_tests::FWD_U32_SIZES.iter() {
+            let mut xs = (0..n)
                 .map(|_| rt::slice_tests::word(&mut t))
                 .collect::<Vec<_>>();
-            let w = rt::slice_tests::ref_sort(&a);
-            rt::slice_tests::run_vec(&mut a, AllocMode::ZeroAlloc, |xs| xs.sort_unstable());
-            rt::slice_tests::assert_eq_vec(&a, &w, &rt::text(&[&"net n=", &n]));
+            let xw = rt::slice_tests::ref_sort(&xs);
+            {
+                let s = &mut xs[..n as usize];
+                rt::sure(rt::slice_tests::fwd_sort_by(
+                    s,
+                    |&a, &b| -> Result<_, std::convert::Infallible> { Ok(a.cmp(&b)) },
+                ));
+            }
+            assert!(xs == xw);
+            let mut ps = (0..n)
+                .map(|i| TaggedU32 {
+                    key: t.pick(4) as u32,
+                    tag: i as u32,
+                })
+                .collect::<Vec<_>>();
+            rt::sure(rt::vec_::sort_by(
+                &mut ps,
+                |&a, &b| -> Result<_, std::convert::Infallible> { Ok(a.key.cmp(&b.key)) },
+            ));
+            let ks = (0..n)
+                .map(|i| ps[i as usize].key as u64)
+                .collect::<Vec<_>>();
+            let ts = (0..n)
+                .map(|i| ps[i as usize].tag as u64)
+                .collect::<Vec<_>>();
+            rt::slice_tests::assert_stable_kt(&ks, &ts, &rt::text(&[&"fwd u32 n=", &n, &" rand"]));
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn stable_and_unstable_sort_preserve_all_items_on_fixed_non_transitive_inputs() {
+    rt::testing::check(|| {
+        assert_eq!(std::mem::size_of::<CyclicU32>() as u64, 8);
+        assert_eq!(std::mem::size_of::<WrapU32>() as u64, 8);
+        // Minimal prefix bypassing the trivial-run shortcut at n = 33.
+        // Minimal prefix bypassing the trivial-run shortcut at n = 33.
+        let pfx: [u32; 6] = [0, 1, 2, 0, 2, 1];
+        let mut c33 = (0u64..33)
+            .map(|i| CyclicU32 {
+                key: if i < pfx.len() as u64 {
+                    pfx[i as usize]
+                } else {
+                    (i % 3) as u32
+                },
+                tag: i as u32,
+            })
+            .collect::<Vec<_>>();
+        rt::slice_tests::sort_vec(&mut c33, AllocMode::ZeroAlloc);
+        let t33 = (0u64..33)
+            .map(|i| c33[i as usize].tag as u64)
+            .collect::<Vec<_>>();
+        rt::slice_tests::assert_perm(&t33, 33, "cyclic 33");
+        for &n in [16u64, 64].iter() {
+            let mut xs = (0..n)
+                .map(|i| Wide144 {
+                    key: i % 3,
+                    tag: i,
+                    pad: [i; 16],
+                })
+                .collect::<Vec<_>>();
+            rt::sure(rt::vec_::sort_unstable_by(
+                &mut xs,
+                |a, b| -> Result<_, std::convert::Infallible> {
+                    if a.key == b.key {
+                        Ok(Ordering::Equal)
+                    } else if (a.key + 1) % 3 == b.key {
+                        Ok(Ordering::Less)
+                    } else {
+                        Ok(Ordering::Greater)
+                    }
+                },
+            ));
+            let ts = (0..n).map(|i| xs[i as usize].tag).collect::<Vec<_>>();
+            rt::slice_tests::assert_perm(&ts, n, &rt::text(&[&"cyclic w144 n=", &n]));
+            for i in 0..n {
+                rt::slice_tests::assert_wide144_fields(&xs[i as usize], xs[i as usize].tag % 3);
+            }
+        }
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn unstable_sort_uses_exact_linear_comparisons_on_monotonic_and_constant_runs() {
+    rt::testing::check(|| {
+        let one = &mut rt::filled::<u64>(5, 1)[..];
+        assert_eq!(rt::slice_tests::sort_cmps_0(one), 0);
+        assert_eq!(one[0], 5);
+        for &(n, kind) in rt::slice_tests::RUN_CMP_CASES.iter() {
+            let xs = &mut rt::filled::<u64>(42, n)[..];
+            match kind {
+                RunKind::Asc => {
+                    for i in 0..n {
+                        xs[i as usize] = i * 2;
+                    }
+                }
+                RunKind::Desc => {
+                    for i in 0..n {
+                        xs[i as usize] = n - 1 - i;
+                    }
+                }
+                RunKind::Const => {}
+            }
+            assert_eq!(rt::slice_tests::sort_cmps_0(xs), n - 1);
+            for i in 0..n {
+                let want: u64 = match kind {
+                    RunKind::Asc => i * 2,
+                    RunKind::Desc => i,
+                    RunKind::Const => 42,
+                };
+                assert_eq!(xs[i as usize], want);
+            }
+        }
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn unstable_sort_keeps_comparisons_within_linear_bounds_on_random_duplicate_slices() {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        {
+            let bits = &mut rt::filled::<u64>(0, 1000)[..];
+            for i in 0u64..1000 {
+                bits[i as usize] = t.pick(2);
+            }
+            bits[0] = 0;
+            bits[1] = 1;
+            let bits_want = rt::slice_tests::ref_sort(bits);
+            assert!(rt::slice_tests::sort_cmps_0(bits) < 3000);
+            rt::slice_tests::assert_eq_vec(bits, &bits_want, "cmps bits 1000");
+            assert_eq!(bits[0], 0);
+            assert_eq!(bits[999], 1);
+            let runs = &mut rt::filled::<u64>(0, 1024)[..];
+            for i in 0u64..1024 {
+                runs[i as usize] = t.pick(4);
+            }
+            runs[0] = 0;
+            runs[1] = 3;
+            let runs_want = rt::slice_tests::ref_sort(runs);
+            assert!(rt::slice_tests::sort_cmps_0(runs) < 6000);
+            rt::slice_tests::assert_eq_vec(runs, &runs_want, "cmps runs 1024");
+            assert_eq!(runs[0], 0);
+            assert_eq!(runs[1023], 3);
+            Ok(())
+        }
+    }
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn to_vec_allocates_one_buffer_for_flat_u64_items_and_copies_str_slices() {
+    rt::testing::check(|| {
+        let flat: Vec<u64> = vec![10, 20, 30, 40];
+        let h0 = heap_allocs();
+        let flat_copy = rt::slice_tests::to_vec_u64_1(&flat);
+        assert_eq!(heap_allocs(), h0 + 1);
+        assert!(flat_copy == flat);
+        let words: Vec<Str> = vec![
+            Str::lit("alpha"),
+            Str::lit("beta"),
+            Str::lit("gamma"),
+            Str::lit("omega"),
+        ];
+        assert!((&words).to_vec() == words);
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn to_vec_on_empty_slices_returns_len_0_with_zero_heap_allocations() {
+    rt::testing::check(|| {
+        let empty_u8: Vec<u8> = Vec::new();
+        let out_u8: Vec<u8> = rt::slice_tests::to_vec_empty_u8_zero_alloc(&empty_u8);
+        assert_eq!(out_u8.len() as u64, 0);
+        let empty_u64: Vec<u64> = Vec::new();
+        let out_u64: Vec<u64> = rt::slice_tests::to_vec_empty_u64_zero_alloc(&empty_u64);
+        assert_eq!(out_u64.len() as u64, 0);
+        let empty_str: Vec<Str> = Vec::new();
+        let out_str: Vec<Str> = (&empty_str).to_vec();
+        assert_eq!(out_str.len() as u64, 0);
+        let empty_unit: Vec<()> = Vec::new();
+        let out_unit: Vec<()> = (&empty_unit).to_vec();
+        assert_eq!(out_unit.len() as u64, 0);
+        Ok(())
+    });
 }
 
 // std/slice_tests.blood
@@ -2006,6 +2213,249 @@ fn to_vec_on_u8_slices_copies_1_byte_small_odd_subslice_const_and_arena_buffers_
         assert_eq!(escaped.len() as u64, 29);
         assert_eq!(escaped[0], 100);
         assert_eq!(escaped[28], 128);
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn to_vec_copies_copy_structs_zsts_refined_scalars_and_generic_copy_storable_slices() {
+    rt::testing::check(|| {
+        let pairs: Vec<ToVecCopyPair> = vec![
+            ToVecCopyPair { a: 1, b: 100 },
+            ToVecCopyPair { a: 2, b: 200 },
+            ToVecCopyPair { a: 3, b: 300 },
+        ];
+        let mut pairs_copy: Vec<ToVecCopyPair> = (&pairs).to_vec();
+        assert_eq!(pairs_copy.len() as u64, 3);
+        assert_eq!(pairs_copy[0].a, 1);
+        assert_eq!(pairs_copy[2].b, 300);
+        pairs_copy[1] = ToVecCopyPair { a: 9, b: 999 };
+        assert_eq!(pairs[1].a, 2);
+        assert_eq!(pairs[1].b, 200);
+        // ZST slice: preserves exact length on both non-empty and generic paths.
+        // ZST slice: preserves exact length on both non-empty and generic paths.
+        let units: Vec<()> = vec![(), (), (), (), ()];
+        let units_copy: Vec<()> = (&units).to_vec();
+        assert_eq!(units_copy.len() as u64, 5);
+        let units_gen: Vec<()> = rt::slice_tests::to_vec_generic_copy::<()>(&units);
+        assert_eq!(units_gen.len() as u64, 5);
+        // Refined u8 (erases to u8 -> must truncate back to slice length, never spare cap) and refined u64.
+        // Refined u8 (erases to u8 -> must truncate back to slice length, never spare cap) and refined u64.
+        let smalls: Vec<u8> = vec![1, 3, 5, 7, 2];
+        let smalls_copy: Vec<u8> = (&smalls).to_vec();
+        assert_eq!(smalls_copy.len() as u64, 5);
+        assert_eq!(smalls_copy[0], 1);
+        assert_eq!(smalls_copy[4], 2);
+        let words: Vec<u64> = vec![10, 20, 30];
+        let words_copy: Vec<u64> = (&words).to_vec();
+        assert_eq!(words_copy.len() as u64, 3);
+        assert_eq!(words_copy[0], 10);
+        assert_eq!(words_copy[2], 30);
+        // Generic <T: Copy + Storable> instantiated at both u8 (needs truncate) and u64.
+        // Generic <T: Copy + Storable> instantiated at both u8 (needs truncate) and u64.
+        let bsrc: Vec<u8> = vec![9, 8, 7, 6, 5];
+        let bcopy: Vec<u8> = rt::slice_tests::to_vec_generic_copy::<u8>(&bsrc);
+        assert_eq!(bcopy.len() as u64, 5);
+        assert_eq!(bcopy[0], 9);
+        assert_eq!(bcopy[4], 5);
+        let wsrc: Vec<u64> = vec![111, 222, 333];
+        let wcopy: Vec<u64> = rt::slice_tests::to_vec_generic_copy::<u64>(&wsrc);
+        assert_eq!(wcopy.len() as u64, 3);
+        assert_eq!(wcopy[0], 111);
+        assert_eq!(wcopy[2], 333);
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn to_vec_preserves_exact_heap_accounting_capacity_and_1_mib_u8_bulk_copy() {
+    rt::testing::check(|| {
+        // Empty slices allocate zero heap blocks and have cap 0.
+        // Empty slices allocate zero heap blocks and have cap 0.
+        let empty_u8: Vec<u8> = Vec::new();
+        let a0 = heap_allocs();
+        let out_e8: Vec<u8> = (&empty_u8).to_vec();
+        assert_eq!(heap_allocs(), a0);
+        assert_eq!(out_e8.len() as u64, 0);
+        assert_eq!(out_e8.capacity() as u64, 0);
+        let empty_u64: Vec<u64> = Vec::new();
+        let a1 = heap_allocs();
+        let out_e64: Vec<u64> = (&empty_u64).to_vec();
+        assert_eq!(heap_allocs(), a1);
+        assert_eq!(out_e64.len() as u64, 0);
+        assert_eq!(out_e64.capacity() as u64, 0);
+        // Odd 4097-byte buffer allocates exactly one block with cap >= len.
+        // Odd 4097-byte buffer allocates exactly one block with cap >= len.
+        let mut odd: Vec<u8> = Vec::with_capacity(4097);
+        for i in 0u64..4097 {
+            odd.push(((i * 31 + 7) & 255) as u8);
+        }
+        let a_odd = heap_allocs();
+        let odd_copy: Vec<u8> = (&odd).to_vec();
+        assert_eq!(heap_allocs(), a_odd + 1);
+        assert_eq!(odd_copy.len() as u64, 4097);
+        assert!(odd_copy.capacity() >= 4097);
+        assert_eq!(odd_copy[0], odd[0]);
+        assert_eq!(odd_copy[4096], odd[4096]);
+        // 1 MiB u8 slice allocates exactly one block and copies without aliasing.
+        // 1 MiB u8 slice allocates exactly one block and copies without aliasing.
+        let big_n: u64 = 1_048_576;
+        let mut big: Vec<u8> = vec![0x5A; big_n as usize];
+        big[0] = 0x12;
+        big[(big_n / 2) as usize] = 0x34;
+        big[(big_n - 1) as usize] = 0x78;
+        let a_big = heap_allocs();
+        let mut big_copy: Vec<u8> = (&big).to_vec();
+        assert_eq!(heap_allocs(), a_big + 1);
+        assert_eq!(big_copy.len() as u64, big_n);
+        assert!(big_copy.capacity() as u64 >= big_n);
+        assert_eq!(big_copy[0], 0x12);
+        assert_eq!(big_copy[1], 0x5A);
+        assert_eq!(big_copy[(big_n / 2) as usize], 0x34);
+        assert_eq!(big_copy[(big_n - 1) as usize], 0x78);
+        big_copy[(big_n / 2) as usize] = 0xEE;
+        assert_eq!(big[(big_n / 2) as usize], 0x34);
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn to_vec_deep_clones_non_copy_owning_and_affine_elements_safely_across_source_drops() {
+    rt::testing::check(|| {
+        // Heap-allocated strings (> 23 bytes so they own heap blocks; critical under BLOOD_RT_SCRUB=1).
+        // Heap-allocated strings (> 23 bytes so they own heap blocks; critical under BLOOD_RT_SCRUB=1).
+        let cloned_strs: Vec<Str> = {
+            let mut src: Vec<Str> = Vec::new();
+            for i in 0u64..16 {
+                src.push(rt::text(&[
+                    &"heap-owned-string-element-number-",
+                    &i,
+                    &"-with-tail",
+                ]));
+            }
+            (&src).to_vec()
+        };
+        assert_eq!(cloned_strs.len() as u64, 16);
+        for i in 0u64..16 {
+            assert_eq!(
+                &*cloned_strs[i as usize],
+                &*rt::text(&[&"heap-owned-string-element-number-", &i, &"-with-tail"])
+            );
+        }
+        // Nested Vec<u8> elements (empty + heap-owned): source drops before copy is read & mutated.
+        // Nested Vec<u8> elements (empty + heap-owned): source drops before copy is read & mutated.
+        let cloned_vecs: Vec<Vec<u8>> = {
+            let mut src: Vec<Vec<u8>> = vec![Vec::new(), vec![1, 2, 3], vec![0xAB; 64]];
+            let out: Vec<Vec<u8>> = (&src).to_vec();
+            src[1][0] = 0xFF;
+            src[2][63] = 0x00;
+            out
+        };
+        assert_eq!(cloned_vecs.len() as u64, 3);
+        assert_eq!(cloned_vecs[0].len() as u64, 0);
+        assert_eq!(cloned_vecs[1].len() as u64, 3);
+        assert_eq!(cloned_vecs[1][0], 1);
+        assert_eq!(cloned_vecs[1][2], 3);
+        assert_eq!(cloned_vecs[2].len() as u64, 64);
+        assert_eq!(cloned_vecs[2][0], 0xAB);
+        assert_eq!(cloned_vecs[2][63], 0xAB);
+        // Struct owning both heap str and Vec<u8>: source drops before copy is read.
+        // Struct owning both heap str and Vec<u8>: source drops before copy is read.
+        let cloned_rows: Vec<ToVecOwningRow> = {
+            let mut src: Vec<ToVecOwningRow> = Vec::new();
+            for i in 0u64..8 {
+                src.push(ToVecOwningRow {
+                    tag: rt::text(&[&"owning-row-label-", &i, &"-0123456789abcdef"]),
+                    bytes: vec![(i + 1) as u8; (32 + i) as usize],
+                    seq: i * 10,
+                });
+            }
+            (&src).to_vec()
+        };
+        assert_eq!(cloned_rows.len() as u64, 8);
+        for i in 0u64..8 {
+            assert_eq!(
+                &*cloned_rows[i as usize].tag,
+                &*rt::text(&[&"owning-row-label-", &i, &"-0123456789abcdef"])
+            );
+            assert_eq!(cloned_rows[i as usize].bytes.len() as u64, 32 + i);
+            assert_eq!(cloned_rows[i as usize].bytes[0], (i + 1) as u8);
+            assert_eq!(cloned_rows[i as usize].seq, i * 10);
+        }
+        // Generic <T: Clone> path for both Copy and owning instantiations.
+        // Generic <T: Clone> path for both Copy and owning instantiations.
+        let gen_u8_src: Vec<u8> = vec![4, 5, 6];
+        let gen_u8: Vec<u8> = rt::slice_tests::to_vec_generic_clone::<u8>(&gen_u8_src);
+        assert_eq!(gen_u8.len() as u64, 3);
+        assert_eq!(gen_u8[0], 4);
+        assert_eq!(gen_u8[2], 6);
+        let gen_str_src: Vec<Str> = vec![Str::lit("heap-generic-clone-string-alpha-0123456789")];
+        let gen_str: Vec<Str> = rt::slice_tests::to_vec_generic_clone::<Str>(&gen_str_src);
+        assert_eq!(gen_str.len() as u64, 1);
+        assert_eq!(&*gen_str[0], "heap-generic-clone-string-alpha-0123456789");
+        Ok(())
+    });
+}
+
+// std/slice_tests.blood
+#[test]
+#[cfg(test)]
+fn to_vec_copies_9_level_nested_copy_structs_for_empty_and_non_empty_slices_across_vm_and_native() {
+    rt::testing::check(|| {
+        let empty: Vec<ToVecDeep9> = Vec::new();
+        let empty_copy: Vec<ToVecDeep9> = (&empty).to_vec();
+        assert_eq!(empty_copy.len() as u64, 0);
+        let item0 = ToVecDeep9 {
+            a: ToVecDeep8 {
+                a: ToVecDeep7 {
+                    a: ToVecDeep6 {
+                        a: ToVecDeep5 {
+                            a: ToVecDeep4 {
+                                a: ToVecDeep3 {
+                                    a: ToVecDeep2 {
+                                        a: ToVecDeep1 {
+                                            a: ToVecDeep0 { x: 42 },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        let item1 = ToVecDeep9 {
+            a: ToVecDeep8 {
+                a: ToVecDeep7 {
+                    a: ToVecDeep6 {
+                        a: ToVecDeep5 {
+                            a: ToVecDeep4 {
+                                a: ToVecDeep3 {
+                                    a: ToVecDeep2 {
+                                        a: ToVecDeep1 {
+                                            a: ToVecDeep0 { x: 99 },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        let src: Vec<ToVecDeep9> = vec![item0, item1];
+        let mut out: Vec<ToVecDeep9> = (&src).to_vec();
+        assert_eq!(out.len() as u64, 2);
+        assert_eq!(out[0].a.a.a.a.a.a.a.a.a.x, 42);
+        assert_eq!(out[1].a.a.a.a.a.a.a.a.a.x, 99);
+        out[0] = item1;
+        assert_eq!(src[0].a.a.a.a.a.a.a.a.a.x, 42);
         Ok(())
     });
 }

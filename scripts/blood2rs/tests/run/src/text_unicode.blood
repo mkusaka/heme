@@ -1,0 +1,25 @@
+namespace runcases
+
+/// Functions of text that Rust has under the same name with another set of characters.
+pub fn case_text_unicode(mut r: Rec) needs { std.sys.Stdio } {
+    for s in ["", " ", "a b", " a  b ", "a\tb\nc\rd\u{0c}e\u{0b}f", "a\u{a0}b\u{3000}c\u{2028}d\u{85}e", "x\r\ny\r\n", "x\n\ny", "\n", "x\ry\u{85}z\n", "ÀÉß ŉ İı ǅ ΑΣ ΑΣΑ ς ﬁ ẞ Ω", "ÿŸ Ⅷ ⓐ 𐐀𐐨 Ꭰ ა Ა", "\u{0}\u{7f}", "٣ １２"] {
+        if r.on() { r.put("${std.text.split_whitespace(s)}") }
+        if r.on() { r.put("${std.text.lines(s)}") }
+        if r.on() { r.put(std.text.lower(s)) }
+        if r.on() { r.put(std.text.upper(s)) }
+        if r.on() { r.put(std.text.ascii_lower_str(s)) }
+        if r.on() { r.put(std.text.ascii_upper_str(s)) }
+        if r.on() { r.b(std.text.eq_ignore_ascii_case(s, std.text.ascii_upper_str(s))) }
+    }
+    // every character of the first planes, in one number for each block of 4096
+    for block in 0..32u32 {
+        if r.on() {
+            let h: u64 = 1
+            for i in 0..4096u32 {
+                let t = std.text.from_scalar(block * 4096 + i)
+                h = h.wrapping_mul(31).wrapping_add(std.text.lower(t).hash()).wrapping_mul(31).wrapping_add(std.text.upper(t).hash())
+            }
+            r.u(h)
+        }
+    }
+}

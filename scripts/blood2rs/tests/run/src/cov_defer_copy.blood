@@ -1,0 +1,137 @@
+namespace runcases
+
+/// What a `defer` gets of a value that can be copied and changes afterwards: the value at the end, in every form.
+@derive(Copy)
+struct CwCnt { n: u64, m: u64 }
+@derive(Copy)
+struct CwNo { n: u64 }
+service CwInk { fn note(t: str) }
+layer CwInkOut: CwInk needs { std.sys.Stdio } { fn note(t: str) { let _ = try std.sys.Stdio.write_out("  $t\n") } }
+fn cw_took(move k: CwCnt) needs { CwInk } { CwInk.note("took ${k.n} ${k.m}") }
+fn cw_seen(k: CwCnt) needs { CwInk } { CwInk.note("seen ${k.n} ${k.m}") }
+fn cw_u(k: u64) needs { CwInk } { CwInk.note("u $k") }
+fn cw_take_u(move k: u64) needs { CwInk } { CwInk.note("took u $k") }
+fn cw_bump(mut k: CwCnt) { k.m += 7 }
+fn CwCnt.grow(mut k: CwCnt) { k.n += 5; k.m += 6 }
+fn cw_no(n: u64) -> u64 fails { CwNo } { if n == 1 { fail CwNo { n: n } }; n }
+fn cw_field(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 1 }
+    defer cw_took(move k)
+    k.n += 10
+    if n == 1 { return k.n }
+    k.m += 100
+    k.n + k.m
+}
+fn cw_whole(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 2 }
+    defer cw_took(move k)
+    if n > 0 { k = CwCnt { n: 50, m: n } }
+    k.n
+}
+fn cw_lent(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 3 }
+    defer cw_took(move k)
+    cw_bump(mut k)
+    k.m
+}
+fn cw_looped(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 4 }
+    defer cw_took(move k)
+    for i in 0..n { if i % 2 == 0 { { k.m += i } } else { match i { 1 => { k.n += 1 }, _ => {} } } }
+    k.m
+}
+fn cw_each(v: [u64], f: |u64| -> ()) { for x in v { f(x) } }
+fn cw_closure(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 5 }
+    defer cw_took(move k)
+    cw_each([1, 2, 3], |x: u64| { k.n += x })
+    k.n
+}
+fn cw_inner(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 6 }
+    {
+        defer cw_took(move k)
+        k.n += 3
+    }
+    k.n += 1
+    k.n
+}
+fn cw_hidden(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 7 }
+    defer cw_took(move k)
+    {
+        let k = CwCnt { n: 1000, m: 1000 }
+        k.n += n
+        if k.n > 1001 { return k.n }
+    }
+    k.n
+}
+fn cw_view(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 8 }
+    defer cw_seen(k)
+    k.n += 20
+    k.n
+}
+fn cw_block(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 9 }
+    let c: u64 = 0
+    defer {
+        cw_seen(k)
+        cw_u(c + k.n)
+    }
+    k.n += 30
+    c += 4
+    if n == 2 { return c }
+    c += 1
+    c
+}
+fn cw_number(n: u64) -> u64 needs { CwInk } {
+    let c = n
+    defer cw_take_u(move c)
+    c += 5
+    c
+}
+fn cw_err(n: u64) -> u64 needs { CwInk } fails { CwNo } {
+    let k = CwCnt { n: n, m: 10 }
+    errdefer cw_took(move k)
+    k.n += 40
+    k.m = cw_no(n)?
+    k.m
+}
+fn cw_err_view(n: u64) -> u64 needs { CwInk } fails { CwNo } {
+    let k = CwCnt { n: n, m: 11 }
+    errdefer cw_seen(k)
+    k.n += 60
+    k.m = cw_no(n)?
+    k.m
+}
+fn cw_both(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 12 }
+    defer cw_took(move k)
+    defer { k.m += 1000 }
+    k.n += 1
+    k.n
+}
+fn cw_method(n: u64) -> u64 needs { CwInk } {
+    let k = CwCnt { n: n, m: 14 }
+    defer cw_took(move k)
+    if n != 2 { k.grow() }
+    k.n
+}
+fn cw_param(move k: CwCnt) -> u64 needs { CwInk } {
+    defer cw_took(move k)
+    k.n += 2
+    k.n
+}
+
+pub fn case_cov_defer_copy(mut r: Rec) needs { std.sys.Stdio } {
+    provide { CwInkOut } {
+        for n in 0..4 {
+            if r.on() { r.put("${cw_field(n)} ${cw_whole(n)} ${cw_lent(n)}") }
+            if r.on() { r.put("${cw_looped(n)} ${cw_closure(n)} ${cw_inner(n)}") }
+            if r.on() { r.put("${cw_hidden(n)} ${cw_view(n)} ${cw_block(n)} ${cw_number(n)}") }
+            if r.on() { r.put("${cw_err(n) ?? 99} ${cw_err_view(n) ?? 99}") }
+            if r.on() { r.put("${cw_both(n)} ${cw_method(n)} ${cw_param(CwCnt { n: n, m: 13 })}") }
+        }
+    }
+}

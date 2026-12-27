@@ -1,5 +1,6 @@
 //! Translated from `std.text_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -36,9 +37,77 @@ pub fn copy_of(v: &Vec<u8>) -> Vec<u8> {
 // std/text_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub(crate) fn parse_u64_malformed_at(s: &str) -> i64 {
+    match 'try_1: {
+        let _: u64 = match rt::num::parse_u64(s) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(-1)
+    } {
+        Ok(v) => v,
+        Err(rt::OneOf2::A(Malformed { at })) => at as i64,
+        Err(rt::OneOf2::B(Overflow {})) => -2,
+    }
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+/// The three trim views of `s` against the owned forms, each view passed straight into
+/// [[text_eq]]: a view never lands in a local.
+#[cfg(test)]
+pub(crate) fn trim_views_match(s: &str, want0: &str, want1: &str, want2: &str) -> bool {
+    rt::text_tests::text_eq(rt::text::trim_view(s), want0)
+        && rt::text_tests::text_eq(rt::text::trim_start_view(s), want1)
+        && rt::text_tests::text_eq(rt::text::trim_end_view(s), want2)
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn text_len(s: &str) -> u64 {
+    s.len() as u64
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+/// The owned text of a view. A view-returning call passes straight into another function's
+/// view parameter; binding one to a local waits on b1883, so tests consume them here.
+#[cfg(test)]
+pub(crate) fn text_of(s: &str) -> Str {
+    rt::owned(&s)
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn trim_views_match_zero_alloc(sample: &str, t0: &str, t1: &str, t2: &str) -> bool {
+    let _budget = AllocBudget::new(0);
+    rt::text_tests::trim_views_match(sample, t0, t1, t2)
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub(crate) fn replace_miss_at_most_one_alloc(rep: &str) -> Str {
     let _budget = AllocBudget::new(1);
     rt::text::replace(rep, "zzzz", "y")
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn join_at_most_one_alloc(parts: &Vec<Str>, sep: &str) -> Str {
+    let _budget = AllocBudget::new(1);
+    rt::text::join(parts, sep)
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn join_zero_alloc(parts: &Vec<Str>, sep: &str) -> Str {
+    let _budget = AllocBudget::new(0);
+    rt::text::join(parts, sep)
 }
 
 // std/text_tests.blood
@@ -59,6 +128,47 @@ pub(crate) fn clear_and_refill(s: &mut Str) {
 #[cfg(test)]
 #[cfg(test)]
 pub use rt::text_more::str_parts;
+
+// std/text_tests.blood
+#[cfg(test)]
+/// `s.lines()` and `s.lines_views()` hold the same lines, byte for byte.
+#[cfg(test)]
+pub(crate) fn lines_views_match(s: &str) -> bool {
+    let owned: Vec<Str> = rt::text::lines(s);
+    let views = rt::text::lines_views(s);
+    if owned.len() != views.len() {
+        return false;
+    }
+    let mut same: bool = true;
+    for i in 0..owned.len() as u64 {
+        if owned[i as usize] != *views[i as usize] {
+            same = false;
+            break;
+        }
+    }
+    same
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+/// `s.split(sep)` and `s.split_views(sep)` hold the same parts, byte for byte. `sep` moves
+/// because `split_views` gives its separator up, so the parts it lends borrow `s` alone.
+#[cfg(test)]
+pub(crate) fn split_views_match(s: &str, sep: Str) -> bool {
+    let owned: Vec<Str> = rt::text::split(s, &sep);
+    let views = rt::text::split_views(s, sep);
+    if owned.len() != views.len() {
+        return false;
+    }
+    let mut same: bool = true;
+    for i in 0..owned.len() as u64 {
+        if owned[i as usize] != *views[i as usize] {
+            same = false;
+            break;
+        }
+    }
+    same
+}
 
 // std/text_tests.blood
 #[cfg(test)]
@@ -234,6 +344,19 @@ pub(crate) fn count_pair_no_alloc(s: &str, needle: &str) -> u64 {
 // std/text_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub(crate) fn req_text_laws(p: &str, f: &str, y: &str, s: &str) -> u64 {
+    assert!(
+        p.starts_with("/")
+            && f.ends_with(".blood")
+            && y.eq_ignore_ascii_case("yes_long_word")
+            && rt::text::char_count(s) <= 8
+    );
+    rt::text::char_count(s)
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub static PUSH_BYTE_ALL_ASCII_CONST: std::sync::LazyLock<Str> =
     std::sync::LazyLock::new(|| rt::text_tests::push_byte_all_ascii());
 
@@ -254,37 +377,37 @@ pub(crate) fn push_int_boundaries_transcript() -> Str {
     let mut out: Str = Str::new();
     for n in 0u64..101 {
         let mut e: Str = Str::new();
-        rt::Piece::put(&n, &mut e);
+        rt::text::push_u64(&mut e, n);
         out.push_str(&e);
         rt::text::push_byte(&mut out, b',');
-        rt::Piece::put(&n, &mut out);
+        rt::text::push_u64(&mut out, n);
         rt::text::push_byte(&mut out, b';');
     }
     for n in 999u64..1002 {
         let mut e: Str = Str::new();
-        rt::Piece::put(&n, &mut e);
+        rt::text::push_u64(&mut e, n);
         out.push_str(&e);
         rt::text::push_byte(&mut out, b',');
     }
     let mut p: u64 = 10;
     for k in 1u64..20 {
         let mut a: Str = Str::new();
-        rt::Piece::put(&(p - 1), &mut a);
+        rt::text::push_u64(&mut a, p - 1);
         let mut b: Str = Str::new();
-        rt::Piece::put(&p, &mut b);
+        rt::text::push_u64(&mut b, p);
         let mut c: Str = Str::new();
-        rt::Piece::put(&(p + 1), &mut c);
+        rt::text::push_u64(&mut c, p + 1);
         out.push_str(&a);
         rt::text::push_byte(&mut out, b',');
         out.push_str(&b);
         rt::text::push_byte(&mut out, b',');
         out.push_str(&c);
         rt::text::push_byte(&mut out, b',');
-        rt::Piece::put(&(p - 1), &mut out);
+        rt::text::push_u64(&mut out, p - 1);
         rt::text::push_byte(&mut out, b',');
-        rt::Piece::put(&p, &mut out);
+        rt::text::push_u64(&mut out, p);
         rt::text::push_byte(&mut out, b',');
-        rt::Piece::put(&(p + 1), &mut out);
+        rt::text::push_u64(&mut out, p + 1);
         rt::text::push_byte(&mut out, b';');
         if k <= 18 {
             let neg_lo: i64 = 0 - (p - 1) as i64;
@@ -314,7 +437,7 @@ pub(crate) fn push_int_boundaries_transcript() -> Str {
         }
     }
     let mut umax: Str = Str::new();
-    rt::Piece::put(&18446744073709551615u64, &mut umax);
+    rt::text::push_u64(&mut umax, 18446744073709551615);
     let imin_val: i64 = 0 - 9223372036854775807 - 1;
     let mut imin: Str = Str::new();
     rt::text::push_i64(&mut imin, imin_val);
@@ -326,7 +449,7 @@ pub(crate) fn push_int_boundaries_transcript() -> Str {
     rt::text::push_byte(&mut out, b',');
     out.push_str(&imax);
     rt::text::push_byte(&mut out, b',');
-    rt::Piece::put(&18446744073709551615u64, &mut out);
+    rt::text::push_u64(&mut out, 18446744073709551615);
     rt::text::push_byte(&mut out, b',');
     rt::text::push_i64(&mut out, imin_val);
     rt::text::push_byte(&mut out, b',');
@@ -381,9 +504,9 @@ pub(crate) fn check_push_u64_i64_range_zero_alloc() -> (u64, i64) {
     let _budget = AllocBudget::new(0);
     for n in 0u64..1000 {
         let mut s: Str = Str::new();
-        rt::Piece::put(&n, &mut s);
+        rt::text::push_u64(&mut s, n);
         let mut pre: Str = Str::lit("p=");
-        rt::Piece::put(&n, &mut pre);
+        rt::text::push_u64(&mut pre, n);
         assert!(s.len() as u64 == rt::text::decimal_len(n) && pre == rt::str_concat("p=", &s));
         assert_eq!(
             (match rt::num::parse_u64(&s) {
@@ -408,7 +531,7 @@ pub(crate) fn check_push_u64_i64_range_zero_alloc() -> (u64, i64) {
         let pfx = &prefixes[i as usize];
         let mut su: Str = Str::new();
         su.push_str(pfx);
-        rt::Piece::put(&umax, &mut su);
+        rt::text::push_u64(&mut su, umax);
         assert!(
             su.len() as u64 == 20 + i
                 && su == rt::str_concat(&prefixes[i as usize], "18446744073709551615")
@@ -431,7 +554,7 @@ pub(crate) fn refill_preallocated_numbers(s: &mut Str, u_cases: &[u64], i_cases:
     let _budget = AllocBudget::new(0);
     for i in 0u64..u_cases.len() as u64 {
         s.clear();
-        rt::Piece::put(&u_cases[i as usize], s);
+        rt::text::push_u64(s, u_cases[i as usize]);
         s.push_str(":trailing-bytes-past-sso-24");
     }
     for i in 0u64..i_cases.len() as u64 {
@@ -446,6 +569,29 @@ pub(crate) fn refill_preallocated_numbers(s: &mut Str, u_cases: &[u64], i_cases:
 #[cfg(test)]
 pub(crate) fn lossy_of(raw: &Vec<u8>) -> Str {
     rt::text::from_utf8_lossy(raw)
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn utf8_slice_err_at(raw: &Vec<u8>) -> u64 {
+    match 'try_1: {
+        let _ = match bytes_to_str(raw) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(999999)
+    } {
+        Ok(v) => v,
+        Err(Malformed { at }) => at,
+    }
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn utf8_slice_ok(raw: &Vec<u8>) -> Result<Str, Malformed> {
+    bytes_to_str(raw)
 }
 
 // std/text_tests.blood
@@ -529,6 +675,38 @@ pub(crate) fn push_helpers_const_sample() -> Str {
 // std/text_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub(crate) fn clamp_opt_u64(d: Option<u64>, cap: u64) -> Option<u64> {
+    match d {
+        Some(v) => {
+            if v <= cap {
+                Some(v)
+            } else {
+                None
+            }
+        }
+        None => None,
+    }
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn opt_u64_eq(a: Option<u64>, b: Option<u64>) -> bool {
+    match a {
+        Some(x) => match b {
+            Some(y) => x == y,
+            None => false,
+        },
+        None => match b {
+            Some(_) => false,
+            None => true,
+        },
+    }
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub(crate) fn check_damerau_cap01_zero_alloc(
     base: &str,
     same: &str,
@@ -587,22 +765,6 @@ pub(crate) fn make_pattern_str(len: u64) -> Str {
         rt::text::push_byte(&mut s, ch);
     }
     s
-}
-
-// std/text_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn opt_u64_eq(a: Option<u64>, b: Option<u64>) -> bool {
-    match a {
-        Some(x) => match b {
-            Some(y) => x == y,
-            None => false,
-        },
-        None => match b {
-            Some(_) => false,
-            None => true,
-        },
-    }
 }
 
 // std/text_tests.blood
@@ -676,6 +838,23 @@ pub(crate) fn replace_repeat_inline_lens_zero_alloc() -> (u64, u64, u64, u64, u6
 // std/text_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub(crate) fn replace_sso_stack_zero_alloc(
+    s1: &str,
+    s2: &str,
+    s3: &str,
+    s4: &str,
+) -> (Str, Str, Str, Str) {
+    let _budget = AllocBudget::new(0);
+    let r1: Str = rt::text::replace(s1, "/", "::");
+    let r2: Str = rt::text::replace(s2, "abc", "xyz");
+    let r3: Str = rt::text::replace(s3, "foo", "x");
+    let r4: Str = rt::text::replace(s4, "ab", "xyz");
+    (r1, r2, r3, r4)
+}
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub static WIN1252_CONST_ASCII: std::sync::LazyLock<Str> =
     std::sync::LazyLock::new(|| rt::text::from_windows_1252(b"hello world"));
 
@@ -722,6 +901,13 @@ pub static WIN1252_CONST_PUSH: std::sync::LazyLock<Str> =
 #[cfg(test)]
 pub static WIN1252_CONST_UNASSIGNED: std::sync::LazyLock<u32> =
     std::sync::LazyLock::new(|| rt::text::windows_1252_char(0x81));
+
+// std/text_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn text_eq(a: &str, b: &str) -> bool {
+    a == b
+}
 
 // std/text_tests.blood
 #[cfg(test)]

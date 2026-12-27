@@ -1,874 +1,914 @@
-//! Command-line grammar, option validation and diagnostics.
-use std::ffi::{OsStr, OsString};
-use std::hash::{BuildHasher, RandomState};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::PathBuf;
+//! `apps/bsort/cli.blood`.
+use crate::*;
 
-pub const VERSION: &str = concat!("hsort ", env!("CARGO_PKG_VERSION"), "\n");
-pub const HELP: &str = include_str!("help.txt");
-
-#[derive(Debug)]
-pub enum Fault {
-    /// A complete message (without the program name); exit 2.
-    Usage(String),
-    /// Like `Usage`, followed by the `--help` hint.
-    Option(String),
-    /// A bad `--sort` / `--check` word; exit 1.
-    Choice {
-        msg: String,
-        valid: &'static str,
-    },
-    Io(String),
-    Interrupted(i32),
-    BrokenPipe,
-}
-
-pub type Res<T> = Result<T, Fault>;
-
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub enum Mode {
-    #[default]
-    Byte,
-    Numeric,
-    General,
-    Human,
-    Version,
-    Month,
-    Random,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct Flags {
-    pub mode: Mode,
-    pub reverse: bool,
-    pub fold: bool,
-    pub blanks_start: bool,
-    pub blanks_end: bool,
-    pub dictionary: bool,
-    pub printable: bool,
-    pub local: bool,
-}
-
-impl Flags {
-    pub fn filters(&self) -> bool {
-        self.dictionary || self.printable
-    }
-
-    /// Any of `-d`, `-i` and `-f`.
-    pub fn modified(&self) -> bool {
-        self.fold || self.filters()
-    }
-
-    /// Unmodified byte order.
-    pub fn is_plain_byte(&self) -> bool {
-        self.mode == Mode::Byte && !self.modified()
-    }
-}
-
-/// `F[.C][OPTS][,F[.C][OPTS]]`; zero means "not given" except for `start_field`.
+/// Keep process effects at entry: host memory for `-S N%` and the open-file
+/// limit for `--batch-size`.
 #[derive(Clone, Copy, Debug)]
-pub struct Key {
-    pub start_field: usize,
-    pub start_char: usize,
-    pub end_field: usize,
-    pub end_char: usize,
-    pub flags: Flags,
+pub(crate) struct CliContext {
+pub(crate) physical: u64,
+pub(crate) max_batch: u64,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Check {
-    No,
-    Diagnose,
-    Quiet,
+/// Fallback for hosts without a Linux memory report.
+pub(crate) const CLI_PHYS_BYTES: u64 = 17_179_869_184;
+
+/// Default merge fan-in when descriptor headroom allows (GNU `sort` uses 16).
+pub(crate) const CLI_DEFAULT_BATCH: u64 = 16;
+
+/// Minimum merge fan-in required to make progress across merge passes.
+pub(crate) const CLI_MIN_BATCH: u64 = 2;
+
+/// Descriptors kept free alongside open merge inputs: stdin/stdout/stderr (3),
+/// the signal watcher (1), the output or staged-output file (or active streaming
+/// input during compaction) (1), and one intermediate merge temporary file (1).
+pub(crate) const CLI_MERGE_RESERVED_FDS: u64 = 6;
+
+/// Maximum simultaneous merge inputs permitted by soft descriptor limit `fd_limit`,
+/// after reserving stdio, signal watching, output/staging, and temporary files.
+pub(crate) fn cli_max_batch(fd_limit: u64) -> u64 {
+if fd_limit > CLI_MERGE_RESERVED_FDS {
+fd_limit - CLI_MERGE_RESERVED_FDS
+} else {
+0
+}
 }
 
+/// Ordering-option bits used only to reproduce GNU's incompatible-combination diagnostics.
+pub(crate) const CLI_BIT_D: u16 = 1;
+
+pub(crate) const CLI_BIT_F: u16 = 2;
+
+pub(crate) const CLI_BIT_G: u16 = 4;
+
+pub(crate) const CLI_BIT_H: u16 = 8;
+
+pub(crate) const CLI_BIT_I: u16 = 16;
+
+pub(crate) const CLI_BIT_M: u16 = 32;
+
+pub(crate) const CLI_BIT_N: u16 = 64;
+
+pub(crate) const CLI_BIT_R: u16 = 128;
+
+pub(crate) const CLI_BIT_V: u16 = 256;
+
+/// The one program name: the usage line, `--version`, temp-file seeds and every
+/// diagnostic read it.
+pub(crate) const CLI_PROG: &str = "hsort";
+
+/// The one release fact: `--version` reads it.
+pub(crate) const VERSION_TRIPLE: &str = env!("CARGO_PKG_VERSION");
+
+/// The `--version` line, derived from [[VERSION_TRIPLE]].
+pub(crate) const BSORT_VERSION: &str = concat!("hsort ", env!("CARGO_PKG_VERSION"));
+
+/// GNU `--help` body; it ends with a newline.
+pub(crate) const CLI_HELP_TEXT: &str = "hsort - sort lines of text files\n\nUsage: hsort [OPTION]... [FILE]...\nWrite sorted concatenation of all FILE(s) to standard output.\n\nWith no FILE, or when FILE is -, read standard input.\n\nOrdering options:\n  -b, --ignore-leading-blanks  ignore leading blanks\n  -d, --dictionary-order       consider only blanks and alphanumeric characters\n  -f, --ignore-case            fold lower case to upper case characters\n  -g, --general-numeric-sort   compare according to general numerical value\n  -h, --human-numeric-sort     compare human readable numbers (e.g., 2K 1G)\n  -i, --ignore-nonprinting     consider only printable characters\n  -M, --month-sort             compare (unknown) < 'JAN' < ... < 'DEC'\n  -n, --numeric-sort           compare according to string numerical value\n  -R, --random-sort            shuffle, but group identical keys together\n      --sort=WORD              sort by WORD: general-numeric, human-numeric,\n                                 month, numeric, random, version\n  -r, --reverse                reverse the result of comparisons\n  -V, --version-sort           natural sort of (version) numbers within text\n\nOther options:\n  -c, --check                  check for sorted input; do not sort\n  -C, --check=quiet            like -c, but do not report the first bad line\n      --check=diagnose-first   like -c, but report the first bad line (default)\n      --check=silent           alias for --check=quiet\n  -k, --key=KEYDEF             sort via a key; KEYDEF gives location and type\n  -m, --merge                  merge already sorted files; do not sort\n  -o, --output=FILE            write result to FILE instead of standard output\n  -s, --stable                 stabilize sort by disabling last-resort comparison\n  -S, --buffer-size=SIZE       use SIZE for main memory buffer\n  -t, --field-separator=SEP    use SEP instead of non-blank to blank transition\n  -T, --temporary-directory=DIR\n                               use DIR for temporaries, not TMPDIR or /tmp\n  -u, --unique                 output only the first of an equal run\n  -z, --zero-terminated        line delimiter is NUL, not newline\n      --parallel=N             set the number of sorts run concurrently to N\n      --batch-size=N           merge at most N inputs at once\n      --help                   display this help and exit\n      --version                output version information and exit\n\nKEYDEF is F[.C][OPTS][,F[.C][OPTS]] for start and stop position, where F is\na field number and C a character position in the field; both are origin 1,\nand the stop position defaults to the line's end.  OPTS is one or more\nsingle-letter ordering options [bdfghiMnrRV], which override global ordering\noptions for that key.  If no key is given, use the entire line as the key.\n\nSIZE may be followed by the following multiplicative suffixes: % 1% of\nmemory, b 1, K 1024 (default), and so on for M, G, T, P, E, Z, Y, R, Q.\n";
+
+/// One CLI option, shared by its short, bundled, and long spellings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CliOpt {
+IgnoreLeadingBlanks,
+DictionaryOrder,
+IgnoreCase,
+GeneralNumeric,
+HumanNumeric,
+IgnoreNonprinting,
+MonthSort,
+NumericSort,
+RandomSort,
+Reverse,
+VersionSort,
+Sort,
+Check,
+CheckQuiet,
+Key,
+Merge,
+Output,
+Stable,
+BufferSize,
+FieldSeparator,
+TemporaryDirectory,
+Unique,
+ZeroTerminated,
+Parallel,
+BatchSize,
+Help,
+Version,
+Reserved,
+}
+
+/// One CLI option. This is the single place a flag's spellings, value grammar and
+/// ordering fact live: the long/short lookup, [[cli_opt_takes_value]], the ordering
+/// bits and the `-k` modifier grammar all read this entry instead of restating it.
+/// Keep GNU's option order for ambiguity diagnostics, including the names reserved
+/// by facilities we don't implement. Only -C has no long spelling of its own.
 #[derive(Debug)]
-pub struct Options {
-    pub global: Flags,
-    pub keys: Vec<Key>,
-    pub sep: Option<u8>,
-    pub unique: bool,
-    pub stable: bool,
-    pub check: Check,
-    pub merge: bool,
-    pub zero: bool,
-    pub output: Option<PathBuf>,
-    /// `-S` in bytes; zero means the default budget.
-    pub buffer: u64,
-    pub temp_dirs: Vec<PathBuf>,
-    pub parallel: u64,
-    pub batch: usize,
-    pub files: Vec<PathBuf>,
-    /// Seeds `-R`, differently in each run.
-    pub seed: u64,
+pub(crate) struct CliOption {
+pub(crate) name: &'static str,
+pub(crate) opt: CliOpt,
+pub(crate) short: u8,
+/// `--long=VALUE` and `-oVALUE` consume the rest of the word or the next one.
+pub(crate) takes_value: bool,
+/// The ordering bit a valueless filter contributes to GNU's incompatible set
+/// (`-d`, `-f`, `-i`); a mode option contributes through [[cli_mode_bit]].
+pub(crate) bit: u16,
+/// The global sort mode this option selects (`--sort=WORD` reads its word instead).
+pub(crate) mode: Option<SortMode>,
 }
 
-impl Options {
-    pub fn delim(&self) -> u8 {
-        if self.zero { 0 } else { b'\n' }
-    }
+pub(crate) const CLI_OPTIONS: [CliOption; 30] = [CliOption { name: "ignore-leading-blanks", opt: CliOpt::IgnoreLeadingBlanks, short: b'b', takes_value: false, bit: 0, mode: None }, CliOption { name: "check", opt: CliOpt::Check, short: b'c', takes_value: false, bit: 0, mode: None }, CliOption { name: "compress-program", opt: CliOpt::Reserved, short: 0, takes_value: false, bit: 0, mode: None }, CliOption { name: "debug", opt: CliOpt::Reserved, short: 0, takes_value: false, bit: 0, mode: None }, CliOption { name: "dictionary-order", opt: CliOpt::DictionaryOrder, short: b'd', bit: CLI_BIT_D, takes_value: false, mode: None }, CliOption { name: "ignore-case", opt: CliOpt::IgnoreCase, short: b'f', bit: CLI_BIT_F, takes_value: false, mode: None }, CliOption { name: "files0-from", opt: CliOpt::Reserved, short: 0, takes_value: false, bit: 0, mode: None }, CliOption { name: "general-numeric-sort", opt: CliOpt::GeneralNumeric, short: b'g', mode: Some(SortMode::GeneralNumeric), takes_value: false, bit: 0 }, CliOption { name: "ignore-nonprinting", opt: CliOpt::IgnoreNonprinting, short: b'i', bit: CLI_BIT_I, takes_value: false, mode: None }, CliOption { name: "key", opt: CliOpt::Key, short: b'k', takes_value: true, bit: 0, mode: None }, CliOption { name: "merge", opt: CliOpt::Merge, short: b'm', takes_value: false, bit: 0, mode: None }, CliOption { name: "month-sort", opt: CliOpt::MonthSort, short: b'M', mode: Some(SortMode::Month), takes_value: false, bit: 0 }, CliOption { name: "numeric-sort", opt: CliOpt::NumericSort, short: b'n', mode: Some(SortMode::Numeric), takes_value: false, bit: 0 }, CliOption { name: "human-numeric-sort", opt: CliOpt::HumanNumeric, short: b'h', mode: Some(SortMode::HumanNumeric), takes_value: false, bit: 0 }, CliOption { name: "version-sort", opt: CliOpt::VersionSort, short: b'V', mode: Some(SortMode::Version), takes_value: false, bit: 0 }, CliOption { name: "random-sort", opt: CliOpt::RandomSort, short: b'R', mode: Some(SortMode::Random), takes_value: false, bit: 0 }, CliOption { name: "random-source", opt: CliOpt::Reserved, short: 0, takes_value: false, bit: 0, mode: None }, CliOption { name: "sort", opt: CliOpt::Sort, takes_value: true, short: 0, bit: 0, mode: None }, CliOption { name: "output", opt: CliOpt::Output, short: b'o', takes_value: true, bit: 0, mode: None }, CliOption { name: "reverse", opt: CliOpt::Reverse, short: b'r', takes_value: false, bit: 0, mode: None }, CliOption { name: "stable", opt: CliOpt::Stable, short: b's', takes_value: false, bit: 0, mode: None }, CliOption { name: "batch-size", opt: CliOpt::BatchSize, takes_value: true, short: 0, bit: 0, mode: None }, CliOption { name: "buffer-size", opt: CliOpt::BufferSize, short: b'S', takes_value: true, bit: 0, mode: None }, CliOption { name: "field-separator", opt: CliOpt::FieldSeparator, short: b't', takes_value: true, bit: 0, mode: None }, CliOption { name: "temporary-directory", opt: CliOpt::TemporaryDirectory, short: b'T', takes_value: true, bit: 0, mode: None }, CliOption { name: "unique", opt: CliOpt::Unique, short: b'u', takes_value: false, bit: 0, mode: None }, CliOption { name: "zero-terminated", opt: CliOpt::ZeroTerminated, short: b'z', takes_value: false, bit: 0, mode: None }, CliOption { name: "parallel", opt: CliOpt::Parallel, takes_value: true, short: 0, bit: 0, mode: None }, CliOption { name: "help", opt: CliOpt::Help, short: 0, takes_value: false, bit: 0, mode: None }, CliOption { name: "version", opt: CliOpt::Version, short: 0, takes_value: false, bit: 0, mode: None }];
 
-    /// Whole records in unmodified byte order, possibly reversed.
-    pub fn is_plain(&self) -> bool {
-        self.keys.is_empty() && self.global.is_plain_byte() && !self.global.blanks_start
-    }
+/// The `-k` ordering letters, in GNU's order. Each one's bit, mode and field effect
+/// comes from its [[CLI_OPTIONS]] entry, so the key grammar never restates a flag.
+pub(crate) const CLI_KEY_MODS: [u8; 11] = [b'b', b'd', b'f', b'g', b'h', b'i', b'M', b'n', b'r', b'R', b'V'];
 
-    /// Records with equal keys stay in input order.
-    pub fn keeps_order(&self) -> bool {
-        self.stable || self.unique
-    }
+/// GNU-compatible `--help` body, newline-terminated.
+pub(crate) fn cli_help_text() -> Str {
+rt::text(&[&CLI_HELP_TEXT])
 }
 
-pub enum Action {
-    Run(Box<Options>),
-    Help,
-    Version,
+/// `--version` line, newline-terminated.
+pub(crate) fn cli_version_text() -> Str {
+rt::text(&[&BSORT_VERSION, &"\n"])
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Opt {
-    Blanks,
-    Dictionary,
-    Fold,
-    Printable,
-    Reverse,
-    Mode(Mode),
-    Sort,
-    Check,
-    CheckQuiet,
-    Key,
-    Merge,
-    Output,
-    Stable,
-    Buffer,
-    Separator,
-    TempDir,
-    Unique,
-    Zero,
-    Parallel,
-    Batch,
-    Help,
-    Version,
-    Reserved,
+pub(crate) fn cli_bad_utf8_fault(arg_no: u64, base_off: u64, slice: &[u8], at: u64) -> SortFault {
+let bad: u8 = if at < slice.len() as u64 {
+slice[at as usize]
+} else {
+0
+};
+let err: heme_cli::Utf8Error = heme_cli::Utf8Error { index: arg_no, at: base_off + at, byte: bad };
+SortFault::OptionError(err.message())
 }
 
-/// Long name, meaning, short letter (0 for none). GNU's order, which the
-/// ambiguity diagnostic exposes; `Reserved` names exist only for that purpose.
-pub const TABLE: [(&str, Opt, u8); 30] = [
-    ("ignore-leading-blanks", Opt::Blanks, b'b'),
-    ("check", Opt::Check, b'c'),
-    ("compress-program", Opt::Reserved, 0),
-    ("debug", Opt::Reserved, 0),
-    ("dictionary-order", Opt::Dictionary, b'd'),
-    ("ignore-case", Opt::Fold, b'f'),
-    ("files0-from", Opt::Reserved, 0),
-    ("general-numeric-sort", Opt::Mode(Mode::General), b'g'),
-    ("ignore-nonprinting", Opt::Printable, b'i'),
-    ("key", Opt::Key, b'k'),
-    ("merge", Opt::Merge, b'm'),
-    ("month-sort", Opt::Mode(Mode::Month), b'M'),
-    ("numeric-sort", Opt::Mode(Mode::Numeric), b'n'),
-    ("human-numeric-sort", Opt::Mode(Mode::Human), b'h'),
-    ("version-sort", Opt::Mode(Mode::Version), b'V'),
-    ("random-sort", Opt::Mode(Mode::Random), b'R'),
-    ("random-source", Opt::Reserved, 0),
-    ("sort", Opt::Sort, 0),
-    ("output", Opt::Output, b'o'),
-    ("reverse", Opt::Reverse, b'r'),
-    ("stable", Opt::Stable, b's'),
-    ("batch-size", Opt::Batch, 0),
-    ("buffer-size", Opt::Buffer, b'S'),
-    ("field-separator", Opt::Separator, b't'),
-    ("temporary-directory", Opt::TempDir, b'T'),
-    ("unique", Opt::Unique, b'u'),
-    ("zero-terminated", Opt::Zero, b'z'),
-    ("parallel", Opt::Parallel, 0),
-    ("help", Opt::Help, 0),
-    ("version", Opt::Version, 0),
-];
-
-impl Opt {
-    pub fn takes_value(self) -> bool {
-        matches!(
-            self,
-            Opt::Key
-                | Opt::Sort
-                | Opt::Output
-                | Opt::Batch
-                | Opt::Buffer
-                | Opt::Separator
-                | Opt::TempDir
-                | Opt::Parallel
-        )
-    }
-
-    pub fn of_short(c: u8) -> Option<Opt> {
-        if c == b'C' {
-            return Some(Opt::CheckQuiet);
-        }
-        let hit = TABLE.iter().find(|t| t.2 == c && c != 0)?;
-        Some(hit.1)
-    }
-
-    /// The letter this option contributes to "options '-...' are incompatible".
-    fn letter(self) -> Option<u8> {
-        Some(match self {
-            Opt::Dictionary => b'd',
-            Opt::Fold => b'f',
-            Opt::Printable => b'i',
-            Opt::Mode(Mode::General) => b'g',
-            Opt::Mode(Mode::Human) => b'h',
-            Opt::Mode(Mode::Month) => b'M',
-            Opt::Mode(Mode::Numeric) => b'n',
-            Opt::Mode(Mode::Random) => b'R',
-            Opt::Mode(Mode::Version) => b'V',
-            _ => return None,
-        })
-    }
+pub(crate) fn cli_check_utf8(arg_no: u64, base_off: u64, slice: &[u8]) -> Result<(), SortFault> {
+match rt::bytes::validate_utf8(slice) { Ok(()) => {}, Err(Malformed { at }) => return Err(cli_bad_utf8_fault(arg_no, base_off, slice, at)), };
+Ok(())
 }
 
-/// Ordering letters seen so far, for the incompatibility diagnostic.
-#[derive(Default)]
-struct Letters(Vec<u8>);
-
-impl Letters {
-    fn conflict(&self) -> Option<String> {
-        let has = |c: u8| self.0.contains(&c);
-        let numeric = b"ghn".iter().filter(|c| has(**c)).count();
-        let (dict, print, month) = (has(b'd'), has(b'i'), has(b'M'));
-        let other = has(b'R') || has(b'V') || dict || print;
-        if !(numeric > 1 || numeric == 1 && (month || other) || month && other) {
-            return None;
-        }
-        let shown: String = b"dfghiMnRV"
-            .iter()
-            .filter(|c| has(**c) && !(**c == b'i' && dict))
-            .map(|c| char::from(*c))
-            .collect();
-        Some(format!("options '-{shown}' are incompatible"))
-    }
+pub(crate) fn cli_require_utf8(arg_no: u64, base_off: u64, slice: &[u8]) -> Result<Str, SortFault> {
+Ok(match bytes_to_str(slice) { Ok(v) => v, Err(Malformed { at }) => return Err(cli_bad_utf8_fault(arg_no, base_off, slice, at)), })
 }
 
-/// Offset of the byte that makes `s` ill-formed UTF-8 (its length when `s`
-/// ends inside a sequence).
-fn bad_utf8(s: &[u8]) -> Option<usize> {
-    let e = std::str::from_utf8(s).err()?;
-    let at = e.valid_up_to();
-    Some(match e.error_len() {
-        None => s.len(),
-        Some(n) if (0xC2..=0xF4).contains(&s[at]) => at + n,
-        Some(_) => at,
-    })
+pub(crate) fn cli_fail_missing_arg(flag: &str) -> Result<(), SortFault> {
+if flag.starts_with("--") {
+return Err(SortFault::OptionError(rt::text(&[&"option '", &flag, &"' requires an argument"])));
+}
+Err(SortFault::OptionError(rt::text(&[&"option requires an argument -- '", &flag, &"'"])))
 }
 
-fn text(arg: usize, base: usize, s: &[u8]) -> Res<&str> {
-    std::str::from_utf8(s).map_err(|_| {
-        let at = bad_utf8(s).unwrap_or(0);
-        let byte = s.get(at).copied().unwrap_or(0);
-        Fault::Option(format!(
-            "argument {arg} is not valid UTF-8 (byte {}: 0x{byte:02x})",
-            base + at
-        ))
-    })
+/// Validates an option value after `--help` or `--version` when strict UTF-8 is not
+/// active: raw OS-byte paths and single-byte (or `\0`) separators stay opaque.
+pub(crate) fn cli_validate_raw_value(opt: CliOpt, vb: &[u8], arg_no: u64, offset: u64) -> Result<(), SortFault> {
+let allow_raw: bool = match opt {
+CliOpt::Output | CliOpt::TemporaryDirectory => true,
+CliOpt::FieldSeparator => vb.len() <= 1 || rt::bytes::eq(vb, b"\\0"),
+_ => false,
+};
+if !allow_raw {
+cli_check_utf8(arg_no, offset, vb)?;
+};
+Ok(())
 }
 
-/// A path for diagnostics: ill-formed bytes appear as `\xHH`.
-pub fn shown(path: impl AsRef<OsStr>) -> String {
-    let mut out = String::new();
-    for chunk in path.as_ref().as_bytes().utf8_chunks() {
-        out.push_str(chunk.valid());
-        for b in chunk.invalid() {
-            out.push_str(&format!("\\x{b:02x}"));
-        }
-    }
-    out
+/// Applies an option's raw value in normal mode, or only checks its UTF-8 contract
+/// once `--help` or `--version` has switched the scanner into `tail` mode.
+/// Checks `strict_utf8` up front because separate-word values skip the top-of-loop scan.
+pub(crate) fn cli_consume_raw_value(o: &mut Options, bits: &mut u16, has_batch: &mut bool, opt: CliOpt, vb: &[u8], arg_no: u64, offset: u64, limits: CliContext, tail: bool, strict_utf8: bool) -> Result<(), SortFault> {
+if strict_utf8 {
+cli_check_utf8(arg_no, offset, vb)?;
+}
+if tail {
+cli_validate_raw_value(opt, vb, arg_no, offset)
+} else {
+cli_apply_raw_value(o, bits, opt, vb, arg_no, offset, limits)?;
+if matches!(opt, CliOpt::BatchSize) {
+*has_batch = true;
+};
+Ok(())
+}
 }
 
-fn path(s: &[u8]) -> PathBuf {
-    OsString::from_vec(s.to_vec()).into()
+/// Parses raw OS-byte `argv[1..]` operands in one pass for `os`; `seed` seeds `-R`.
+/// Once `--help` or `--version` appears, the same scanner stays in the loop to
+/// enforce the UTF-8 argument contract on the remaining tail without applying
+/// further options or semantic errors (turning strict after any unknown option).
+pub(crate) fn cli_parse_raw_args_for(os: Os, prog: &str, raw: &[Bytes], seed: u64, limits: CliContext) -> Result<Options, SortFault> {
+let mut o = Options { prog_name: rt::owned(&prog), global: KeyFlags { mode: SortMode::Byte, reverse: false, ignore_case: false, ignore_blanks_start: false, ignore_blanks_end: false, dictionary: false, ignore_nonprinting: false, has_local_opts: false }, keys: Vec::new(), sep: None, unique: false, stable: false, check: CheckMode::None, merge: false, zero_terminated: false, output_path: None, buffer_size: 0, temp_dirs: Vec::new(), parallel: 0, batch_size: CLI_DEFAULT_BATCH, random_seed: seed, files: Vec::new(), action: CliAction::Run };
+let mut bits: u16 = 0;
+let mut has_batch: bool = false;
+let mut literal: bool = false;
+let mut saw_unknown: bool = false;
+let mut pos: u64 = 0;
+while pos < raw.len() as u64 {
+let rb = &raw[pos as usize];
+let arg_no: u64 = pos + 1;
+let tail: bool = !matches!(o.action, CliAction::Run);
+let strict_utf8: bool = matches!(os, Os::Windows) || saw_unknown;
+if strict_utf8 {
+cli_check_utf8(arg_no, 0, rb)?;
+}
+pos += 1;
+if literal {
+if !tail {
+o.files.push(rt::OsPath::from_bytes(rb));
+}
+continue;
+}
+if rt::bytes::eq(rb, b"--") {
+literal = true;
+} else if rt::bytes::eq(rb, b"-") {
+if !tail {
+o.files.push(rt::OsPath::from_str("-"));
+}
+} else if rb.len() > 2 && rb[0] == b'-' && rb[1] == b'-' {
+let eq: u64 = rt::bytes::find_byte(rb, 2, rb.len() as u64, b'=');
+let name: Str = cli_require_utf8(arg_no, 2, &rb[2..eq as usize])?;
+let slot_opt: Option<u64> = match 'try_2: {
+Ok(Some(match cli_long_of(&name, &rt::text(&[&"--", &name])) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }))
+} { Ok(v) => v, Err(SortFault::OptionError(msg)) => {
+if eq < rb.len() as u64 {
+cli_check_utf8(arg_no, eq + 1, &rb[(eq + 1) as usize..rb.len()])?;
+}
+if tail {
+saw_unknown = true;
+None
+} else {
+return Err(SortFault::OptionError(msg.clone()));
+}
+}, Err(e) => return Err(e), };
+let Some(slot) = slot_opt else {
+continue;
+};
+let opt = CLI_OPTIONS[slot as usize].opt;
+let full = CLI_OPTIONS[slot as usize].name;
+if matches!(opt, CliOpt::Check) && eq >= rb.len() as u64 {
+if !tail {
+cli_apply_flag(&mut o, &mut bits, opt)?;
+}
+} else if matches!(opt, CliOpt::Check) || cli_opt_takes_value(opt) {
+if eq < rb.len() as u64 {
+cli_consume_raw_value(&mut o, &mut bits, &mut has_batch, opt, &rb[(eq + 1) as usize..rb.len()], arg_no, eq + 1, limits, tail, strict_utf8)?;
+} else if pos < raw.len() as u64 {
+let vidx: u64 = pos;
+pos += 1;
+cli_consume_raw_value(&mut o, &mut bits, &mut has_batch, opt, &raw[vidx as usize], vidx + 1, 0, limits, tail, strict_utf8)?;
+} else if !tail {
+cli_fail_missing_arg(&rt::text(&[&"--", &full]))?;
+}
+} else {
+if eq < rb.len() as u64 {
+cli_check_utf8(arg_no, eq + 1, &rb[(eq + 1) as usize..rb.len()])?;
+if !tail {
+return Err(SortFault::OptionError(rt::text(&[&"option '--", &full, &"' doesn't allow an argument"])));
+}
+} else if !tail {
+cli_apply_flag(&mut o, &mut bits, opt)?;
+}
+}
+} else if rb.len() > 1 && rb[0] == b'-' {
+let mut i: u64 = 1;
+while i < rb.len() as u64 {
+let c: u8 = rb[i as usize];
+let opt: CliOpt = match cli_opt_of_short(c) {
+Some(x) => x,
+None => {
+if tail {
+cli_check_utf8(arg_no, 0, rb)?;
+saw_unknown = true;
+break;
+}
+let w: Str = cli_require_utf8(arg_no, 0, rb)?;
+let bad: Str = if c >= 128 {
+Str::from(&w[i as usize..w.len()])
+} else {
+Str::from(&w[i as usize..(i + 1) as usize])
+};
+return Err(SortFault::OptionError(rt::text(&[&"invalid option -- '", &bad, &"'"])));
+},
+};
+if cli_opt_takes_value(opt) {
+if i + 1 < rb.len() as u64 {
+cli_consume_raw_value(&mut o, &mut bits, &mut has_batch, opt, &rb[(i + 1) as usize..rb.len()], arg_no, i + 1, limits, tail, strict_utf8)?;
+} else if pos < raw.len() as u64 {
+let vidx: u64 = pos;
+pos += 1;
+cli_consume_raw_value(&mut o, &mut bits, &mut has_batch, opt, &raw[vidx as usize], vidx + 1, 0, limits, tail, strict_utf8)?;
+} else if !tail {
+let flag_b: [u8; 1] = [c];
+let flag: Str = bytes_to_str(&flag_b).unwrap_or_else(|_| Str::lit("?"));
+cli_fail_missing_arg(&flag)?;
+}
+break;
+}
+if !tail {
+cli_apply_flag(&mut o, &mut bits, opt)?;
+}
+i += 1;
+}
+} else if !tail {
+o.files.push(rt::OsPath::from_bytes(rb));
+}
+}
+if !matches!(o.action, CliAction::Run) {
+return Ok(o);
+}
+if !has_batch {
+o.batch_size = cli_default_batch(limits.max_batch, &o.prog_name)?;
+}
+let g: KeyFlags = o.global;
+let mut uses_global: bool = o.keys.is_empty();
+for i in 0..o.keys.len() as u64 {
+if !o.keys[i as usize].flags.has_local_opts {
+uses_global = true;
+}
+}
+if uses_global {
+if let Some(m) = cli_bits_fault(bits) {
+return Err(SortFault::Usage(m));
+}
+}
+for key in o.keys.iter_mut() {
+if !key.flags.has_local_opts {
+key.flags = g;
+}
+}
+if !matches!(o.check, CheckMode::None) && o.files.len() > 1 {
+let extra: Str = o.files[1].display_safe();
+let flag: &str = if matches!(o.check, CheckMode::Quiet) {
+"-C"
+} else {
+"-c"
+};
+return Err(SortFault::Usage(rt::text(&[&"extra operand '", &extra, &"' not allowed with ", &flag])));
+}
+if !matches!(o.check, CheckMode::None) && matches!(o.output_path, Some(_)) {
+let msg: &str = if matches!(o.check, CheckMode::Quiet) {
+"options '-Co' are incompatible"
+} else {
+"options '-co' are incompatible"
+};
+return Err(SortFault::Usage(rt::owned(&msg)));
+}
+Ok(o)
 }
 
-fn usage<T>(msg: impl Into<String>) -> Res<T> {
-    Err(Fault::Usage(msg.into()))
+/// Parses raw OS-byte `argv[1..]` operands for the current target OS.
+pub(crate) fn cli_parse_raw_args(prog: &str, raw: &[Bytes], seed: u64, limits: CliContext) -> Result<Options, SortFault> {
+cli_parse_raw_args_for(target_os(), prog, raw, seed, limits)
 }
 
-/// Descriptors kept back from the merge fan-in: stdio, output and temporaries.
-const RESERVED_FDS: u64 = 6;
-
-pub fn max_batch(nofile: u64) -> u64 {
-    nofile.saturating_sub(RESERVED_FDS)
+/// Where `-b` (ignore leading blanks) applies when updating [[KeyFlags]].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BlankScope {
+Both,
+Start,
+End,
 }
 
-struct Parser {
-    o: Options,
-    letters: Letters,
-    batch: Option<usize>,
-    /// `--help` / `--version` was seen: only the UTF-8 contract still applies.
-    early: Option<Action>,
-    /// An unknown option after `--help` makes even raw path values strict.
-    strict: bool,
-    max_batch: u64,
+/// Records one sort mode on `flags`. GNU allows `-R` with `-V` and compares randomly there,
+/// so `Random` wins over any earlier mode; every other mode only replaces the default byte
+/// order, and incompatible pairs are refused by [[cli_bits_fault]].
+pub(crate) fn cli_apply_sort_mode(flags: &mut KeyFlags, bits: &mut u16, m: SortMode) {
+if matches!(m, SortMode::Random) {
+flags.mode = SortMode::Random;
+} else if matches!(flags.mode, SortMode::Byte) {
+flags.mode = m;
+}
+*bits |= cli_mode_bit(m);
 }
 
-/// Parses `argv[1..]`. `nofile` is the soft descriptor limit and `physical`
-/// answers the machine's memory size, needed only for `-S N%`.
-pub fn parse(args: &[OsString], nofile: u64, physical: impl Fn() -> u64) -> Res<Action> {
-    let mut p = Parser {
-        o: Options {
-            global: Flags::default(),
-            keys: vec![],
-            sep: None,
-            unique: false,
-            stable: false,
-            check: Check::No,
-            merge: false,
-            zero: false,
-            output: None,
-            buffer: 0,
-            temp_dirs: vec![],
-            parallel: 0,
-            batch: 16,
-            files: vec![],
-            seed: RandomState::new().hash_one(0u8),
-        },
-        letters: Letters::default(),
-        batch: None,
-        early: None,
-        strict: false,
-        max_batch: max_batch(nofile),
-    };
-    let mut literal = false;
-    let mut i = 0;
-    while let Some(arg) = args.get(i) {
-        let raw = arg.as_bytes();
-        i += 1;
-        if p.strict {
-            text(i, 0, raw)?;
-        }
-        if literal || raw == b"-" || !raw.starts_with(b"-") {
-            if p.early.is_none() {
-                p.o.files.push(path(raw));
-            }
-        } else if raw == b"--" {
-            literal = true;
-        } else if raw.starts_with(b"--") {
-            p.long(args, &mut i, &physical)?;
-        } else {
-            p.cluster(args, &mut i, &physical)?;
-        }
-    }
-    match p.early {
-        Some(action) => Ok(action),
-        None => p.finish().map(|o| Action::Run(Box::new(o))),
-    }
+/// Applies one ordering option from [[CLI_OPTIONS]] to `flags` and records its compatibility
+/// bit in `bits`. Shared by global flags and `-k` per-key modifiers.
+pub(crate) fn cli_apply_key_opt(flags: &mut KeyFlags, bits: &mut u16, opt: CliOpt, blanks: BlankScope) -> bool {
+if let Some(m) = cli_opt_mode(opt) {
+cli_apply_sort_mode(flags, bits, m);
+return true;
+}
+match opt {
+CliOpt::IgnoreLeadingBlanks => match blanks {
+BlankScope::Both => {
+flags.ignore_blanks_start = true;
+flags.ignore_blanks_end = true;
+},
+BlankScope::Start => { flags.ignore_blanks_start = true; },
+BlankScope::End => { flags.ignore_blanks_end = true; },
+},
+CliOpt::DictionaryOrder => { flags.dictionary = true; },
+CliOpt::IgnoreCase => { flags.ignore_case = true; },
+CliOpt::IgnoreNonprinting => { flags.ignore_nonprinting = true; },
+CliOpt::Reverse => { flags.reverse = true; },
+_ => return false,
+}
+*bits |= cli_opt_bit(opt);
+true
 }
 
-impl Parser {
-    fn long(&mut self, args: &[OsString], i: &mut usize, phys: &impl Fn() -> u64) -> Res<()> {
-        let (arg_no, raw) = (*i, args[*i - 1].as_bytes());
-        let eq = memchr::memchr(b'=', raw).unwrap_or(raw.len());
-        let name = text(arg_no, 2, &raw[2..eq])?;
-        let inline = raw.get(eq + 1..);
-        let (full, opt) = match long_option(name) {
-            Ok(hit) => hit,
-            Err(fault) => {
-                if let Some(v) = inline {
-                    text(arg_no, eq + 1, v)?;
-                }
-                if self.early.is_none() {
-                    return Err(fault);
-                }
-                self.strict = true;
-                return Ok(());
-            }
-        };
-        if opt.takes_value() || opt == Opt::Check && inline.is_some() {
-            if let Some(v) = inline {
-                return self.value(opt, v, arg_no, eq + 1, phys);
-            }
-            if let Some(next) = args.get(*i) {
-                *i += 1;
-                return self.value(opt, next.as_bytes(), *i, 0, phys);
-            }
-            if self.early.is_none() {
-                return Err(Fault::Option(format!(
-                    "option '--{full}' requires an argument"
-                )));
-            }
-            return Ok(());
-        }
-        if let Some(v) = inline {
-            text(arg_no, eq + 1, v)?;
-            if self.early.is_none() {
-                return Err(Fault::Option(format!(
-                    "option '--{full}' doesn't allow an argument"
-                )));
-            }
-            return Ok(());
-        }
-        self.flag(opt)
-    }
-
-    fn cluster(&mut self, args: &[OsString], i: &mut usize, phys: &impl Fn() -> u64) -> Res<()> {
-        let (arg_no, raw) = (*i, args[*i - 1].as_bytes());
-        for at in 1..raw.len() {
-            let Some(opt) = Opt::of_short(raw[at]) else {
-                let word = text(arg_no, 0, raw)?;
-                if self.early.is_some() {
-                    self.strict = true;
-                    return Ok(());
-                }
-                let bad = if raw[at] < 128 {
-                    &word[at..=at]
-                } else {
-                    &word[at..]
-                };
-                return Err(Fault::Option(format!("invalid option -- '{bad}'")));
-            };
-            if !opt.takes_value() {
-                self.flag(opt)?;
-                continue;
-            }
-            if at + 1 < raw.len() {
-                return self.value(opt, &raw[at + 1..], arg_no, at + 1, phys);
-            }
-            if let Some(next) = args.get(*i) {
-                *i += 1;
-                return self.value(opt, next.as_bytes(), *i, 0, phys);
-            }
-            if self.early.is_none() {
-                return Err(Fault::Option(format!(
-                    "option requires an argument -- '{}'",
-                    char::from(raw[at])
-                )));
-            }
-        }
-        Ok(())
-    }
-
-    fn flag(&mut self, opt: Opt) -> Res<()> {
-        if self.early.is_some() {
-            return Ok(());
-        }
-        if ordering(&mut self.o.global, &mut self.letters, opt, true, true) {
-            return Ok(());
-        }
-        match opt {
-            Opt::Check => self.check(Check::Diagnose)?,
-            Opt::CheckQuiet => self.check(Check::Quiet)?,
-            Opt::Merge => self.o.merge = true,
-            Opt::Stable => self.o.stable = true,
-            Opt::Unique => self.o.unique = true,
-            Opt::Zero => self.o.zero = true,
-            Opt::Help => self.early = Some(Action::Help),
-            Opt::Version => self.early = Some(Action::Version),
-            _ => unreachable!("value options never reach flag()"),
-        }
-        Ok(())
-    }
-
-    fn check(&mut self, mode: Check) -> Res<()> {
-        if self.o.check != Check::No && self.o.check != mode {
-            return usage("options '-cC' are incompatible");
-        }
-        self.o.check = mode;
-        Ok(())
-    }
-
-    fn value(
-        &mut self,
-        opt: Opt,
-        v: &[u8],
-        arg_no: usize,
-        base: usize,
-        phys: &impl Fn() -> u64,
-    ) -> Res<()> {
-        if self.strict {
-            text(arg_no, base, v)?;
-        }
-        let raw_ok = match opt {
-            Opt::Output | Opt::TempDir => true,
-            Opt::Separator => v.len() <= 1 || v == b"\\0",
-            _ => false,
-        };
-        if self.early.is_some() {
-            if !raw_ok {
-                text(arg_no, base, v)?;
-            }
-            return Ok(());
-        }
-        let o = &mut self.o;
-        match opt {
-            Opt::Output => {
-                let new = path(v);
-                // Compare bytes: `Path` equality would normalize `a//b`.
-                if o.output
-                    .as_ref()
-                    .is_some_and(|old| old.as_os_str() != new.as_os_str())
-                {
-                    return usage("multiple output files specified");
-                }
-                o.output = Some(new);
-                return Ok(());
-            }
-            Opt::TempDir => {
-                o.temp_dirs.push(path(v));
-                return Ok(());
-            }
-            Opt::Separator => {
-                let sep = match v {
-                    [] => return usage("empty tab"),
-                    [b] => *b,
-                    b"\\0" => 0,
-                    _ => {
-                        let v = text(arg_no, base, v)?;
-                        return usage(format!("multi-character tab '{v}'"));
-                    }
-                };
-                if o.sep.is_some_and(|old| old != sep) {
-                    return usage("incompatible tabs");
-                }
-                o.sep = Some(sep);
-                return Ok(());
-            }
-            _ => {}
-        }
-        let v = text(arg_no, base, v)?;
-        match opt {
-            Opt::Key => o.keys.push(parse_key(v)?),
-            Opt::Buffer => o.buffer = o.buffer.max(parse_size(v, phys)?.max(1)),
-            Opt::Sort => {
-                let mode = sort_word(v)?;
-                ordering(
-                    &mut o.global,
-                    &mut self.letters,
-                    Opt::Mode(mode),
-                    true,
-                    true,
-                );
-            }
-            Opt::Parallel => {
-                o.parallel = count(v, "--parallel")?;
-                if o.parallel == 0 {
-                    return usage("number in parallel must be nonzero");
-                }
-            }
-            Opt::Batch => {
-                let n = count(v, "--batch-size")?;
-                self.batch = Some(self.batch_size(v, n)?);
-            }
-            Opt::Check => {
-                let is = |word: &str| !v.is_empty() && word.starts_with(v);
-                if is("quiet") || is("silent") {
-                    self.check(Check::Quiet)?;
-                } else if is("diagnose-first") {
-                    self.check(Check::Diagnose)?;
-                } else {
-                    return Err(choice(
-                        v,
-                        "--check",
-                        "  - 'quiet', 'silent'\n  - 'diagnose-first'",
-                    ));
-                }
-            }
-            _ => unreachable!("flags never reach value()"),
-        }
-        Ok(())
-    }
-
-    fn batch_size(&self, shown: &str, n: u64) -> Res<usize> {
-        if n < 2 {
-            return usage(format!(
-                "invalid --batch-size argument '{shown}'\nhsort: minimum --batch-size argument is '2'"
-            ));
-        }
-        if n > self.max_batch {
-            return usage(format!(
-                "--batch-size argument '{shown}' too large\nhsort: maximum --batch-size argument with current rlimit is {}",
-                self.max_batch
-            ));
-        }
-        Ok(usize::try_from(n).unwrap_or(usize::MAX))
-    }
-
-    fn finish(self) -> Res<Options> {
-        let batch = match self.batch {
-            Some(n) => n,
-            None if self.max_batch < 2 => self.batch_size("2", 2)?,
-            None => self.max_batch.min(16) as usize,
-        };
-        let mut o = self.o;
-        o.batch = batch;
-        if (o.keys.is_empty() || o.keys.iter().any(|k| !k.flags.local))
-            && let Some(msg) = self.letters.conflict()
-        {
-            return usage(msg);
-        }
-        for key in &mut o.keys {
-            if !key.flags.local {
-                key.flags = o.global;
-            }
-        }
-        if o.check != Check::No {
-            let letter = if o.check == Check::Quiet { 'C' } else { 'c' };
-            if let Some(extra) = o.files.get(1) {
-                let extra = shown(extra);
-                return usage(format!(
-                    "extra operand '{extra}' not allowed with -{letter}"
-                ));
-            }
-            if o.output.is_some() {
-                return usage(format!("options '-{letter}o' are incompatible"));
-            }
-        }
-        Ok(o)
-    }
+/// Applies a valueless option: ordering flags flow through [[cli_apply_key_opt]].
+pub(crate) fn cli_apply_flag(o: &mut Options, bits: &mut u16, opt: CliOpt) -> Result<(), SortFault> {
+if cli_apply_key_opt(&mut o.global, bits, opt, BlankScope::Both) {
+return Ok(());
+}
+match opt {
+CliOpt::Check => cli_set_check(o, CheckMode::Diagnose),
+CliOpt::CheckQuiet => cli_set_check(o, CheckMode::Quiet),
+CliOpt::Merge => { { o.merge = true; }; Ok(()) },
+CliOpt::Stable => { { o.stable = true; }; Ok(()) },
+CliOpt::Unique => { { o.unique = true; }; Ok(()) },
+CliOpt::ZeroTerminated => { { o.zero_terminated = true; }; Ok(()) },
+CliOpt::Help => { { o.action = CliAction::Help; }; Ok(()) },
+CliOpt::Version => { { o.action = CliAction::Version; }; Ok(()) },
+_ => Err(SortFault::OptionError(Str::lit("option requires an argument"))),
+}
 }
 
-fn choice(word: &str, option: &str, valid: &'static str) -> Fault {
-    let why = if word.is_empty() {
-        "ambiguous"
-    } else {
-        "invalid"
-    };
-    Fault::Choice {
-        msg: format!("{why} argument '{word}' for '{option}'"),
-        valid,
-    }
+/// Applies a raw byte-valued option (`-o`, `-T`, `-t`) or validates UTF-8 and applies text options.
+pub(crate) fn cli_apply_raw_value(o: &mut Options, bits: &mut u16, opt: CliOpt, val_bytes: &[u8], arg_no: u64, offset: u64, limits: CliContext) -> Result<(), SortFault> {
+match opt {
+CliOpt::Output => {
+let op: OsPath = rt::OsPath::from_bytes(val_bytes);
+if let Some(prev) = &o.output_path && !(*prev == op) {
+return Err(SortFault::Usage(Str::lit("multiple output files specified")));
+}
+o.output_path = Some(op);
+Ok(())
+},
+CliOpt::TemporaryDirectory => { o.temp_dirs.push(rt::OsPath::from_bytes(val_bytes)); Ok(()) },
+CliOpt::FieldSeparator => {
+let s: u8 = cli_parse_raw_sep(val_bytes, arg_no, offset)?;
+if let Some(prev) = o.sep && prev != s {
+return Err(SortFault::Usage(Str::lit("incompatible tabs")));
+}
+o.sep = Some(s);
+Ok(())
+},
+_ => {
+let val: Str = cli_require_utf8(arg_no, offset, val_bytes)?;
+cli_apply_value(o, bits, opt, &val, limits)
+},
+}
 }
 
-fn sort_word(word: &str) -> Res<Mode> {
-    [
-        ("general-numeric", Mode::General),
-        ("human-numeric", Mode::Human),
-        ("month", Mode::Month),
-        ("numeric", Mode::Numeric),
-        ("random", Mode::Random),
-        ("version", Mode::Version),
-    ]
-    .iter()
-    .find(|(name, _)| !word.is_empty() && name.starts_with(word))
-    .map(|(_, mode)| *mode)
-    .ok_or_else(|| {
-        choice(
-            word,
-            "--sort",
-            "  - 'general-numeric'\n  - 'human-numeric'\n  - 'month'\n  - 'numeric'\n  - 'random'\n  - 'version'",
-        )
-    })
+/// Applies an option that carries a validated UTF-8 value and records its ordering bits.
+pub(crate) fn cli_apply_value(o: &mut Options, bits: &mut u16, opt: CliOpt, val: &str, limits: CliContext) -> Result<(), SortFault> {
+match opt {
+CliOpt::Key => { o.keys.push(cli_parse_key(val)?); Ok(()) },
+CliOpt::BufferSize => {
+let bytes = cli_parse_size(val, limits.physical)?;
+let n: u64 = if bytes == 0 {
+1
+} else {
+bytes
+};
+if n > o.buffer_size {
+o.buffer_size = n;
+};
+Ok(())
+},
+CliOpt::Sort => {
+let m: SortMode = cli_mode_word(val)?;
+cli_apply_sort_mode(&mut o.global, bits, m);
+Ok(())
+},
+CliOpt::Parallel => { { o.parallel = cli_parse_parallel(val)?; }; Ok(()) },
+CliOpt::BatchSize => { { o.batch_size = cli_parse_batch(val, limits.max_batch, &o.prog_name)?; }; Ok(()) },
+CliOpt::Check => {
+if !val.is_empty() && ("quiet".starts_with(val) || "silent".starts_with(val)) {
+cli_set_check(o, CheckMode::Quiet)
+} else if !val.is_empty() && "diagnose-first".starts_with(val) {
+cli_set_check(o, CheckMode::Diagnose)
+} else {
+let why: &str = if val.is_empty() {
+"ambiguous"
+} else {
+"invalid"
+};
+Err(SortFault::Choice { msg: rt::text(&[&why, &" argument '", &val, &"' for '--check'"]), valid: Str::lit("  - 'quiet', 'silent'\n  - 'diagnose-first'") })
+}
+},
+_ => Err(SortFault::Usage(Str::lit("option does not take an argument"))),
+}
 }
 
-pub fn long_option(name: &str) -> Res<(&'static str, Opt)> {
-    let hits: Vec<_> = TABLE.iter().filter(|t| t.0.starts_with(name)).collect();
-    let hit = match hits.iter().find(|t| t.0 == name) {
-        Some(exact) => Some(*exact),
-        None if hits.len() > 1 => {
-            let list: String = hits.iter().map(|t| format!(" '--{}'", t.0)).collect();
-            return Err(Fault::Option(format!(
-                "option '--{name}' is ambiguous; possibilities:{list}"
-            )));
-        }
-        None => hits.first().copied(),
-    };
-    match hit {
-        Some(&(full, opt, _)) if opt != Opt::Reserved => Ok((full, opt)),
-        _ => Err(Fault::Option(format!("unrecognized option '--{name}'"))),
-    }
+/// Selects `-c` or `-C`; asking for both is the same refusal GNU prints.
+pub(crate) fn cli_set_check(o: &mut Options, m: CheckMode) -> Result<(), SortFault> {
+let same: bool = (matches!(o.check, CheckMode::Diagnose) && matches!(m, CheckMode::Diagnose)) || (matches!(o.check, CheckMode::Quiet) && matches!(m, CheckMode::Quiet));
+if !matches!(o.check, CheckMode::None) && !same {
+return Err(SortFault::Usage(Str::lit("options '-cC' are incompatible")));
+}
+o.check = m;
+Ok(())
 }
 
-/// Applies one ordering option; false when `opt` is not an ordering option.
-fn ordering(f: &mut Flags, letters: &mut Letters, opt: Opt, start: bool, end: bool) -> bool {
-    match opt {
-        Opt::Blanks => {
-            f.blanks_start |= start;
-            f.blanks_end |= end;
-        }
-        Opt::Dictionary => f.dictionary = true,
-        Opt::Fold => f.fold = true,
-        Opt::Printable => f.printable = true,
-        Opt::Reverse => f.reverse = true,
-        // `-R` is allowed together with `-V` and wins; other pairs are refused later.
-        Opt::Mode(m) if m == Mode::Random || f.mode == Mode::Byte => f.mode = m,
-        Opt::Mode(_) => {}
-        _ => return false,
-    }
-    letters.0.extend(opt.letter());
-    true
+/// Parses one GNU `-k KEYDEF`: `F[.C][OPTS][,F[.C][OPTS]]`.
+pub(crate) fn cli_parse_key(def: &str) -> Result<KeySpec, SortFault> {
+let mut flags: KeyFlags = KeyFlags { mode: SortMode::Byte, reverse: false, ignore_case: false, ignore_blanks_start: false, ignore_blanks_end: false, dictionary: false, ignore_nonprinting: false, has_local_opts: false };
+let mut bits: u16 = 0;
+let mut at: u64 = 0;
+let start_field: u64 = cli_read_u64(def, &mut at, "at field start")?;
+if start_field == 0 {
+return Err(SortFault::Usage(rt::text(&[&"field number is zero: invalid field specification '", &def, &"'"])));
+}
+let mut start_char: u64 = 0;
+if at < def.len() as u64 && def.as_bytes()[at as usize] == b'.' {
+at += 1;
+let c: u64 = cli_read_u64(def, &mut at, "after '.'")?;
+if c == 0 {
+return Err(SortFault::Usage(rt::text(&[&"character offset is zero: invalid field specification '", &def, &"'"])));
+}
+start_char = c;
+}
+cli_parse_key_mods(def, &mut at, &mut flags, &mut bits, BlankScope::Start);
+if at < def.len() as u64 && def.as_bytes()[at as usize] != b',' {
+return Err(SortFault::Usage(rt::text(&[&"stray character in field spec: invalid field specification '", &def, &"'"])));
+}
+let mut end_field: u64 = 0;
+let mut end_char: u64 = 0;
+if at < def.len() as u64 {
+at += 1;
+end_field = cli_read_u64(def, &mut at, "after ','")?;
+if end_field == 0 {
+return Err(SortFault::Usage(rt::text(&[&"field number is zero: invalid field specification '", &def, &"'"])));
+}
+if at < def.len() as u64 && def.as_bytes()[at as usize] == b'.' {
+at += 1;
+end_char = cli_read_u64(def, &mut at, "after '.'")?;
+}
+cli_parse_key_mods(def, &mut at, &mut flags, &mut bits, BlankScope::End);
+if at < def.len() as u64 {
+return Err(SortFault::Usage(rt::text(&[&"stray character in field spec: invalid field specification '", &def, &"'"])));
+}
+}
+if let Some(m) = cli_bits_fault(bits) {
+return Err(SortFault::Usage(m));
+}
+Ok(KeySpec { start_field, start_char, end_field, end_char, flags })
 }
 
-/// Optional blanks and `+`, then digits. Returns the saturated value, whether
-/// it overflowed, and the rest; `Err` carries the offset where digits were due.
-fn digits(s: &str) -> Result<(u64, bool, &str), usize> {
-    let b = s.as_bytes();
-    let mut at = b
-        .iter()
-        .take_while(|c| matches!(**c, b' ' | 9..=13))
-        .count();
-    if b.get(at) == Some(&b'+') {
-        at += 1;
-    }
-    let end = at + b[at..].iter().take_while(|c| c.is_ascii_digit()).count();
-    if end == at {
-        return Err(at);
-    }
-    let value = b[at..end].iter().try_fold(0u64, |n, c| {
-        n.checked_mul(10)?.checked_add(u64::from(c - b'0'))
-    });
-    Ok((value.unwrap_or(u64::MAX), value.is_none(), &s[end..]))
+/// Reads the ordering modifiers of one key part into `flags`. Only the eleven
+/// [[CLI_KEY_MODS]] letters count; each one flows through [[cli_apply_key_opt]].
+pub(crate) fn cli_parse_key_mods(def: &str, at: &mut u64, flags: &mut KeyFlags, bits: &mut u16, blanks: BlankScope) {
+while *at < def.len() as u64 {
+let Some(opt) = cli_key_mod(def.as_bytes()[*at as usize]) else {
+return;
+};
+if cli_apply_key_opt(flags, bits, opt, blanks) {
+flags.has_local_opts = true;
+}
+*at += 1;
+}
 }
 
-fn count(v: &str, option: &str) -> Res<u64> {
-    match digits(v) {
-        Err(_) => usage(format!("invalid {option} argument '{v}'")),
-        Ok((n, _, "")) => Ok(n),
-        Ok(_) => usage(format!("invalid suffix in {option} argument '{v}'")),
-    }
+/// The option the `-k` ordering letter `c` names, or `None` when `c` ends the
+/// modifier run. Every entry's bit, mode and field effect comes from [[CLI_OPTIONS]].
+pub(crate) fn cli_key_mod(c: u8) -> Option<CliOpt> {
+for &letter in CLI_KEY_MODS.iter() {
+if letter == c {
+return cli_opt_of_short(c);
+}
+}
+None
 }
 
-fn parse_size(v: &str, physical: &impl Fn() -> u64) -> Res<u64> {
-    let too_large = || Fault::Usage(format!("-S argument '{v}' too large"));
-    let (n, overflow, rest) = match digits(v) {
-        Ok(hit) => hit,
-        // A lone magnitude letter counts as one of that unit.
-        Err(0) if v.starts_with(|c| "kKmMgGtTPEZYRQ".contains(c)) => (1, false, v),
-        Err(_) => return usage(format!("invalid -S argument '{v}'")),
-    };
-    let mut suffix = rest.bytes();
-    let shift = match (suffix.next(), suffix.next()) {
-        (None, _) | (Some(b'K' | b'k'), None) => 10,
-        (Some(b'%'), None) => {
-            let total = u128::from(physical()) * u128::from(n) / 100;
-            return u64::try_from(total).map_err(|_| too_large());
-        }
-        (Some(b'b'), None) if !overflow => return Ok(n),
-        (Some(b'M' | b'm'), None) => 20,
-        (Some(b'G' | b'g'), None) => 30,
-        (Some(b'T' | b't'), None) => 40,
-        (Some(b'P'), None) => 50,
-        (Some(b'E'), None) => 60,
-        (Some(b'Z' | b'Y' | b'Q' | b'R'), None) => {
-            return if n == 0 { Ok(0) } else { Err(too_large()) };
-        }
-        _ => return usage(format!("invalid suffix in -S argument '{v}'")),
-    };
-    if n > u64::MAX >> shift {
-        return Err(too_large());
-    }
-    Ok(n << shift)
+/// Field positions saturate past any possible record. For a byte count
+/// the same overflow is an error, even with an unscaled `b` suffix.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CliCount {
+pub(crate) value: u64,
+pub(crate) overflow: bool,
 }
 
-/// Letters that may follow the positions in `-k`.
-pub const KEY_MODS: &[u8] = b"bdfghiMnrRV";
-
-pub fn parse_key(def: &str) -> Res<Key> {
-    let bad = |why: &str| Fault::Usage(format!("{why}: invalid field specification '{def}'"));
-    let number = |s: &mut &str, place: &str| -> Res<usize> {
-        let (n, _, rest) = digits(s).map_err(|_| {
-            Fault::Usage(format!(
-                "invalid number {place}: invalid count at start of '{s}'"
-            ))
-        })?;
-        *s = rest;
-        Ok(usize::try_from(n).unwrap_or(usize::MAX))
-    };
-    let mut flags = Flags::default();
-    let mut letters = Letters::default();
-    let mut modifiers = |s: &mut &str, start: bool| {
-        while let Some(&c) = s.as_bytes().first() {
-            let opt = Opt::of_short(c);
-            let Some(opt) = opt.filter(|_| KEY_MODS.contains(&c)) else {
-                break;
-            };
-            ordering(&mut flags, &mut letters, opt, start, !start);
-            flags.local = true;
-            *s = &s[1..];
-        }
-    };
-    let mut s = def;
-    let mut key = Key {
-        start_field: number(&mut s, "at field start")?,
-        start_char: 0,
-        end_field: 0,
-        end_char: 0,
-        flags: Flags::default(),
-    };
-    if key.start_field == 0 {
-        return Err(bad("field number is zero"));
-    }
-    if let Some(rest) = s.strip_prefix('.') {
-        s = rest;
-        key.start_char = number(&mut s, "after '.'")?;
-        if key.start_char == 0 {
-            return Err(bad("character offset is zero"));
-        }
-    }
-    modifiers(&mut s, true);
-    if let Some(rest) = s.strip_prefix(',') {
-        s = rest;
-        key.end_field = number(&mut s, "after ','")?;
-        if key.end_field == 0 {
-            return Err(bad("field number is zero"));
-        }
-        if let Some(rest) = s.strip_prefix('.') {
-            s = rest;
-            key.end_char = number(&mut s, "after '.'")?;
-        }
-        modifiers(&mut s, false);
-    }
-    if !s.is_empty() {
-        return Err(bad("stray character in field spec"));
-    }
-    key.flags = flags;
-    match letters.conflict() {
-        Some(msg) => usage(msg),
-        None => Ok(key),
-    }
+pub(crate) fn cli_digits(s: &str, at: &mut u64) -> Option<CliCount> {
+while *at < s.len() as u64 && rt::bytes::is_space(s.as_bytes()[*at as usize]) {
+*at += 1;
+}
+if *at < s.len() as u64 && s.as_bytes()[*at as usize] == b'+' {
+*at += 1;
+}
+let first = *at;
+let mut n: u64 = 0;
+let mut overflow = false;
+while *at < s.len() as u64 && s.as_bytes()[*at as usize].is_ascii_digit() {
+let d = (s.as_bytes()[*at as usize] - b'0') as u64;
+if n > (u64::MAX - d) / 10 {
+overflow = true;
+n = u64::MAX;
+} else {
+n = n * 10 + d;
+}
+*at += 1;
+}
+if *at == first {
+None
+} else {
+Some(CliCount { value: n, overflow })
+}
 }
 
-/// Options without any argument.
-#[cfg(test)]
-pub fn test_options() -> Options {
-    match parse(&[], 256, || 0) {
-        Ok(Action::Run(o)) => *o,
-        _ => panic!("no arguments are a plain sort"),
-    }
+pub(crate) fn cli_read_u64(s: &str, at: &mut u64, at_label: &str) -> Result<u64, SortFault> {
+let first = *at;
+let Some(n) = cli_digits(s, at) else {
+let tail = &s[first as usize..s.len()];
+return Err(SortFault::Usage(rt::text(&[&"invalid number ", &at_label, &": invalid count at start of '", &tail, &"'"])));
+};
+Ok(n.value)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// GNU's incompatible-combination check over ordering bits, or `None` when the set is legal.
+pub(crate) fn cli_bits_fault(bits: u16) -> Option<Str> {
+let numeric: u64 = cli_numeric_count(bits);
+let month: bool = (bits & CLI_BIT_M) != 0;
+let random: bool = (bits & CLI_BIT_R) != 0;
+let version: bool = (bits & CLI_BIT_V) != 0;
+let dict: bool = (bits & CLI_BIT_D) != 0;
+let nonprint: bool = (bits & CLI_BIT_I) != 0;
+let mut bad: bool = numeric > 1;
+if numeric == 1 && (month || random || version || dict || nonprint) {
+bad = true;
+}
+if month && (random || version || dict || nonprint) {
+bad = true;
+}
+if !bad {
+return None;
+}
+let mut chars: Str = Str::with_capacity(9);
+if dict {
+rt::text::push_byte(&mut chars, b'd');
+}
+if (bits & CLI_BIT_F) != 0 {
+rt::text::push_byte(&mut chars, b'f');
+}
+if (bits & CLI_BIT_G) != 0 {
+rt::text::push_byte(&mut chars, b'g');
+}
+if (bits & CLI_BIT_H) != 0 {
+rt::text::push_byte(&mut chars, b'h');
+}
+if nonprint && !dict {
+rt::text::push_byte(&mut chars, b'i');
+}
+if month {
+rt::text::push_byte(&mut chars, b'M');
+}
+if (bits & CLI_BIT_N) != 0 {
+rt::text::push_byte(&mut chars, b'n');
+}
+if random {
+rt::text::push_byte(&mut chars, b'R');
+}
+if version {
+rt::text::push_byte(&mut chars, b'V');
+}
+Some(rt::text(&[&"options '-", &chars, &"' are incompatible"]))
+}
 
-    fn run(args: &[&str]) -> Res<Options> {
-        let args: Vec<OsString> = args.iter().map(Into::into).collect();
-        match parse(&args, 256, || 1000)? {
-            Action::Run(o) => Ok(*o),
-            _ => panic!("expected a run"),
-        }
-    }
+/// How many of `-n`, `-g`, and `-h` are set (more than one is incompatible).
+pub(crate) fn cli_numeric_count(bits: u16) -> u64 {
+let mut n: u64 = 0;
+if (bits & CLI_BIT_N) != 0 {
+n += 1;
+}
+if (bits & CLI_BIT_G) != 0 {
+n += 1;
+}
+if (bits & CLI_BIT_H) != 0 {
+n += 1;
+}
+n
+}
 
-    #[test]
-    fn sizes_use_kib_suffixes_and_the_largest_request() {
-        assert_eq!(run(&["-S", "3"]).unwrap().buffer, 3072);
-        assert_eq!(run(&["-S3b", "-S", "2b"]).unwrap().buffer, 3);
-        assert_eq!(run(&["-SM"]).unwrap().buffer, 1 << 20);
-        assert_eq!(run(&["-S50%"]).unwrap().buffer, 500);
-        assert_eq!(run(&["-S0"]).unwrap().buffer, 1);
-        assert!(run(&["-S1Z"]).is_err() && run(&["-S0Z"]).is_ok());
-    }
+/// The ordering bit a global sort mode contributes to the compatibility set.
+pub(crate) fn cli_mode_bit(m: SortMode) -> u16 {
+match m {
+SortMode::Numeric => CLI_BIT_N,
+SortMode::GeneralNumeric => CLI_BIT_G,
+SortMode::HumanNumeric => CLI_BIT_H,
+SortMode::Month => CLI_BIT_M,
+SortMode::Random => CLI_BIT_R,
+SortMode::Version => CLI_BIT_V,
+SortMode::Byte => 0,
+}
+}
 
-    #[test]
-    fn keys_inherit_globals_only_without_local_modifiers() {
-        let o = run(&["-r", "-k1", "-k2n"]).unwrap();
-        assert!(o.keys[0].flags.reverse);
-        assert!(!o.keys[1].flags.reverse && o.keys[1].flags.mode == Mode::Numeric);
-    }
+/// Parses one `--sort=WORD` value.
+pub(crate) fn cli_mode_word(word: &str) -> Result<SortMode, SortFault> {
+if !word.is_empty() && "general-numeric".starts_with(word) {
+return Ok(SortMode::GeneralNumeric);
+}
+if !word.is_empty() && "human-numeric".starts_with(word) {
+return Ok(SortMode::HumanNumeric);
+}
+if !word.is_empty() && "month".starts_with(word) {
+return Ok(SortMode::Month);
+}
+if !word.is_empty() && "numeric".starts_with(word) {
+return Ok(SortMode::Numeric);
+}
+if !word.is_empty() && "random".starts_with(word) {
+return Ok(SortMode::Random);
+}
+if !word.is_empty() && "version".starts_with(word) {
+return Ok(SortMode::Version);
+}
+let why: &str = if word.is_empty() {
+"ambiguous"
+} else {
+"invalid"
+};
+Err(SortFault::Choice { msg: rt::text(&[&why, &" argument '", &word, &"' for '--sort'"]), valid: Str::lit("  - 'general-numeric'\n  - 'human-numeric'\n  - 'month'\n  - 'numeric'\n  - 'random'\n  - 'version'") })
+}
 
-    #[test]
-    fn ill_formed_utf8_reports_the_offending_byte() {
-        assert_eq!(bad_utf8(b"a\xff"), Some(1));
-        assert_eq!(bad_utf8(b"\xe3\x81"), Some(2));
-        assert_eq!(bad_utf8(b"\xe3\x81x"), Some(2));
-        assert_eq!(bad_utf8(b"\xc3("), Some(1));
-        assert_eq!(bad_utf8("é".as_bytes()), None);
-    }
+/// A bundled short spelling.
+pub(crate) fn cli_opt_of_short(c: u8) -> Option<CliOpt> {
+if c == b'C' {
+return Some(CliOpt::CheckQuiet);
+}
+for s in CLI_OPTIONS.iter() {
+if s.short == c && c != 0 {
+return Some(s.opt);
+}
+}
+None
+}
+
+/// Whether `opt` consumes a value (from the rest of its word or from the next word).
+/// `-C` is a `-c` alias with no row of its own, so a miss answers `false`.
+pub(crate) fn cli_opt_takes_value(opt: CliOpt) -> bool {
+for s in CLI_OPTIONS.iter() {
+if s.opt == opt {
+return s.takes_value;
+}
+}
+false
+}
+
+/// The ordering bit a valueless filter records, or 0.
+pub(crate) fn cli_opt_bit(opt: CliOpt) -> u16 {
+for s in CLI_OPTIONS.iter() {
+if s.opt == opt {
+return s.bit;
+}
+}
+0
+}
+
+/// The global sort mode a flag selects, or `None` when it selects none.
+pub(crate) fn cli_opt_mode(opt: CliOpt) -> Option<SortMode> {
+for s in CLI_OPTIONS.iter() {
+if s.opt == opt {
+return s.mode;
+}
+}
+None
+}
+
+/// An exact name wins even when it also prefixes another option.
+pub(crate) fn cli_long_of(name: &str, word: &str) -> Result<u64, SortFault> {
+let mut hits: u64 = 0;
+let mut best: u64 = 0;
+for i in 0..CLI_OPTIONS.len() as u64 {
+let full = CLI_OPTIONS[i as usize].name;
+if full.starts_with(name) {
+hits += 1;
+best = i;
+if name == full {
+hits = 1;
+break;
+}
+}
+}
+if hits > 1 {
+let mut msg = rt::text(&[&"option '", &word, &"' is ambiguous; possibilities:"]);
+for s in CLI_OPTIONS.iter() {
+let full = s.name;
+if full.starts_with(name) {
+msg.push_str(&rt::text(&[&" '--", &full, &"'"]));
+}
+}
+return Err(SortFault::OptionError(msg));
+}
+if hits == 0 || matches!(CLI_OPTIONS[best as usize].opt, CliOpt::Reserved) {
+return Err(SortFault::OptionError(rt::text(&[&"unrecognized option '", &word, &"'"])));
+}
+Ok(best)
+}
+
+/// Parses `-t SEP`: exactly one raw byte, with `\0` (backslash zero) naming NUL.
+pub(crate) fn cli_parse_raw_sep(val_bytes: &[u8], arg_no: u64, offset: u64) -> Result<u8, SortFault> {
+if val_bytes.is_empty() {
+return Err(SortFault::Usage(Str::lit("empty tab")));
+}
+if val_bytes.len() == 1 {
+return Ok(val_bytes[0]);
+}
+if rt::bytes::eq(val_bytes, b"\\0") {
+return Ok(0);
+}
+let val: Str = cli_require_utf8(arg_no, offset, val_bytes)?;
+Err(SortFault::Usage(rt::text(&[&"multi-character tab '", &val, &"'"])))
+}
+
+/// `-S` defaults to KiB. A standalone magnitude letter has an implicit
+/// count of one. Unlike an omitted -S, zero requests the minimum buffer.
+pub(crate) fn cli_parse_size(val: &str, physical: u64) -> Result<u64, SortFault> {
+let mut at: u64 = 0;
+let parsed = match cli_digits(val, &mut at) {
+Some(count) => count,
+None => {
+if at != 0 || val.is_empty() || val.as_bytes()[0] >= 128 || !rt::text::contains("kKmMgGtTPEZYRQ", &val[..1]) {
+return Err(SortFault::Usage(rt::text(&[&"invalid -S argument '", &val, &"'"])));
+}
+CliCount { value: 1, overflow: false }
+},
+};
+let n = parsed.value;
+if at == val.len() as u64 {
+return cli_shift_size(n, 10, val);
+}
+let suffix = val.as_bytes()[at as usize];
+if at + 1 < val.len() as u64 {
+return Err(SortFault::Usage(rt::text(&[&"invalid suffix in -S argument '", &val, &"'"])));
+}
+if suffix == b'%' {
+let whole = n / 100;
+let rem = n % 100;
+let rest = (physical / 100) * rem + (physical % 100) * rem / 100;
+if whole > (u64::MAX - rest) / physical {
+return Err(SortFault::Usage(rt::text(&[&"-S argument '", &val, &"' too large"])));
+}
+return Ok(whole * physical + rest);
+}
+if suffix == b'b' && !parsed.overflow {
+return Ok(n);
+}
+let shift: u64 = match suffix {
+b'K' | b'k' => 10,
+b'M' | b'm' => 20,
+b'G' | b'g' => 30,
+b'T' | b't' => 40,
+b'P' => 50,
+b'E' => 60,
+b'Z' | b'Y' | b'Q' | b'R' => {
+if n == 0 {
+return Ok(0);
+}
+return Err(SortFault::Usage(rt::text(&[&"-S argument '", &val, &"' too large"])));
+},
+_ => return Err(SortFault::Usage(rt::text(&[&"invalid suffix in -S argument '", &val, &"'"]))),
+};
+cli_shift_size(n, shift, val)
+}
+
+pub(crate) fn cli_shift_size(n: u64, shift: u64, val: &str) -> Result<u64, SortFault> {
+if n > (u64::MAX >> shift) {
+return Err(SortFault::Usage(rt::text(&[&"-S argument '", &val, &"' too large"])));
+}
+Ok(n << shift)
+}
+
+pub(crate) fn cli_count(val: &str, flag: &str) -> Result<u64, SortFault> {
+let mut at: u64 = 0;
+let Some(n) = cli_digits(val, &mut at) else {
+return Err(SortFault::Usage(rt::text(&[&"invalid ", &flag, &" argument '", &val, &"'"])));
+};
+if at < val.len() as u64 {
+return Err(SortFault::Usage(rt::text(&[&"invalid suffix in ", &flag, &" argument '", &val, &"'"])));
+}
+Ok(n.value)
+}
+
+pub(crate) fn cli_parse_parallel(val: &str) -> Result<u64, SortFault> {
+let n = cli_count(val, "--parallel")?;
+if n == 0 {
+return Err(SortFault::Usage(Str::lit("number in parallel must be nonzero")));
+}
+Ok(n)
+}
+
+pub(crate) fn cli_check_batch_val(val: &str, n: u64, limit: u64, prog: &str) -> Result<u64, SortFault> {
+if n < CLI_MIN_BATCH {
+return Err(SortFault::Usage(rt::text(&[&"invalid --batch-size argument '", &val, &"'\n", &prog, &": minimum --batch-size argument is '", &CLI_MIN_BATCH, &"'"])));
+}
+if n > limit {
+return Err(SortFault::Usage(rt::text(&[&"--batch-size argument '", &val, &"' too large\n", &prog, &": maximum --batch-size argument with current rlimit is ", &limit])));
+}
+Ok(n)
+}
+
+pub(crate) fn cli_default_batch(limit: u64, prog: &str) -> Result<u64, SortFault> {
+if limit < CLI_MIN_BATCH {
+cli_check_batch_val(&rt::text(&[&CLI_MIN_BATCH]), CLI_MIN_BATCH, limit, prog)
+} else if CLI_DEFAULT_BATCH < limit {
+Ok(CLI_DEFAULT_BATCH)
+} else {
+Ok(limit)
+}
+}
+
+pub(crate) fn cli_parse_batch(val: &str, limit: u64, prog: &str) -> Result<u64, SortFault> {
+let n = cli_count(val, "--batch-size")?;
+cli_check_batch_val(val, n, limit, prog)
 }

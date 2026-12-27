@@ -1,0 +1,63 @@
+namespace runcases
+
+fn list(v: Vec<u64>) -> str {
+    let s = ""
+    for x in v { s.push("$x,") }
+    s
+}
+fn pops() -> str {
+    let v: Vec<u64> = [1, 2]
+    let s = ""
+    for i in 0..3 {
+        let x = v.pop() ?? 77
+        s.push("$x,")
+    }
+    s
+}
+fn copy_is_apart() -> str {
+    let a: Vec<u64> = [1, 2, 3]
+    let b = a.clone()
+    b[0] = 9
+    b.push(4)
+    a.push(5)
+    "${list(a)} ${list(b)}"
+}
+fn grid() -> str {
+    let g: Vec<Vec<u64>> = Vec.filled(2, Vec.filled(3, 0))
+    g[1][2] = 5
+    g[0][0] += 2
+    g[0].push(8)
+    "${list(g[0])} ${list(g[1])}"
+}
+fn moved() -> str {
+    let a: Vec<u64> = [1, 2]
+    let b: Vec<u64> = [3]
+    a.append_move(move b)
+    b = [7, 8]
+    let c = std.mem.take(mut a)
+    a.push(1)
+    let d = std.mem.replace(mut b, [6])
+    "${list(a)} ${list(b)} ${list(c)} ${list(d)}"
+}
+
+pub fn case_vec_ops(mut r: Rec) needs { std.sys.Stdio } {
+    let v: Vec<u64> = [5, 3, 9, 3]
+    if r.on() { r.put(pops()) }
+    if r.on() { r.put(copy_is_apart()) }
+    if r.on() { r.put(grid()) }
+    if r.on() { r.put(moved()) }
+    for i in 0..6 {
+        if r.on() { r.u(v[i]) }
+        if r.on() { r.put("${v.get(i) ?? 100}") }
+        if r.on() { r.put("${v.get_cloned(i) ?? 100}") }
+        if r.on() { let w = v.clone(); w[i] = 1; r.put(list(w)) }
+        if r.on() { let w = v.clone(); w.truncate(i); r.put(list(w)) }
+        if r.on() { let w = v.clone(); w.swap(0, i); r.put(list(w)) }
+        if r.on() { r.put(list(v.slice(i, 3))) }
+    }
+    if r.on() { let w = v.clone(); w.sort(); r.put(list(w)) }
+    if r.on() { let w = v.clone(); w.reverse(); r.put(list(w)) }
+    if r.on() { r.b(v.contains(9)) }
+    if r.on() { r.b(v == [5, 3, 9, 3]) }
+    if r.on() { let w = v.clone(); w.push(w.len()); r.put(list(w)) }
+}

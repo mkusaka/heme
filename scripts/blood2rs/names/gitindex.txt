@@ -1,0 +1,84 @@
+layer std.sim.SimDisk
+layer std.sys.MemFs
+layer std.sys.SimFs
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+layer std.sys.SystemStdio
+std.Set.insert
+std.Set.new
+std.Vec.reserve_u8
+std.bytes.cmp
+std.bytes.count_byte
+std.bytes.eq
+std.bytes.eq_ignore_ascii_case
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.find_byte3
+std.bytes.is_ascii
+std.bytes.is_valid_utf8
+std.bytes.rfind_byte
+std.crypto.sha1
+std.crypto.sha256
+std.path.OsPath.from_str
+std.path.host_flavor
+std.path.is_abs_in
+std.path.join
+std.path.join_in
+std.path.normalize
+std.path.normalize_in
+std.path.parent
+std.path.parent_in
+std.path.relative_in
+std.path.resolve
+std.sim.Disk.faults
+std.sys.Env.var
+std.sys.Fs.close_quiet
+std.sys.Fs.lstat
+std.sys.Fs.make_dir_all
+std.sys.Fs.native_fd
+std.sys.Fs.open
+std.sys.Fs.read_regular_bounded
+std.sys.Fs.remove
+std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.resolve
+std.sys.Fs.stat
+std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.Process.run_status
+std.sys.Stdio.eprintln
+std.sys.arg
+std.sys.command
+std.sys.pal_watch_darwin_canonical
+std.sys.run_bytes
+std.test.TempDir.close_quiet
+std.test.TempDir.join
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.ascii_lower_str
+std.text.contains
+std.text.repeat
+std.text.replace
+std.text.starts_with
+type BytesOutput
+type Command
+type Exit
+type Fd
+type FileKind
+type IoError
+type IoKind
+type Malformed
+type OpenHow
+type Option
+type Ordering
+type Output
+type PathFlavor
+type Result
+type Set
+type SimFsFaults
+type Stat
+type TempDir
+type Vec

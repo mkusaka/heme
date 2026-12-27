@@ -1,0 +1,9 @@
+namespace runcases
+
+pub fn case_parse_num(mut r: Rec) needs { std.sys.Stdio } {
+    for s in ["0", "42", "-7", "+5", "", " 1", "1 ", "007", "18446744073709551615", "18446744073709551616", "-9223372036854775808", "9223372036854775808", "1_000", "0x10", "1e3", "1.5", ".5", "5.", "-0", "inf", "nan", "NaN", "Infinity", "1e400", "1e-400", "٣"] {
+        if r.on() { let x: Option<u64> = try std.num.parse_u64(s); r.put("$x") }
+        if r.on() { let x: Option<i64> = try std.num.parse_i64(s); r.put("$x") }
+        if r.on() { let x = std.num.parse_f64(s) ?? 77.0; if x != x { r.put("nan") } else { r.f(x) } }
+    }
+}

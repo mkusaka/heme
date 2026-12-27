@@ -1,0 +1,5 @@
+Package {
+    name: "runcases",
+    entry: "runcases.main",
+    ffi: Ffi {}
+}

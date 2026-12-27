@@ -1,0 +1,131 @@
+namespace runcases
+
+// Written by mksimd.py.
+const SX_I16X8_A: [[i16; 8]; 4] = [[0, 1, -1, 32767, -32768, -32767, 2, -2], [1, -32768, -2, 32766, 100, 0, 32767, 2], [-1, -2, -3, 1, 2, 3, 0, -32767], [32767, 32766, 1, 65, 16, 2, 100, -32768]]
+const SX_I16X8_B: [[i16; 8]; 4] = [[0, 1, -1, 32767, -32768, -32767, 2, -2], [1, -1, 32767, -32768, -32767, 2, -2, 65], [-32768, -2, 32766, 100, 0, 32767, 2, 90], [-2, -3, 1, 2, 3, 0, -32767, 32766]]
+const SX_I16X8_S: [i16; 8] = [1, 2, 3, 4, 0, 1, 2, 3]
+fn sx_i16x8_out(v: simd<i16, 8>) -> Vec<u64> {
+    let a: [i16; 8] = std.simd.i16x8.to_array(v)
+    let o: Vec<u64> = []
+    for x in a { o.push(x.to_i64().to_u64()) }
+    o
+}
+fn sx_i16x8_eq(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a == b; [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_ne(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a != b; [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_lt(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a < b; [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_le(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a <= b; [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_gt(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a > b; [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_ge(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a >= b; [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_lt_one(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a < std.simd.i16x8.splat(65); [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_eq_lit(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = a == 65; [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_and(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a & b }
+fn sx_i16x8_or(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a | b }
+fn sx_i16x8_xor(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a ^ b }
+fn sx_i16x8_not(a: simd<i16, 8>) -> simd<i16, 8> { ~a }
+fn sx_i16x8_and_mask(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = (a < b) & (a > 1); [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_or_mask(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = (a < b) | (a == 1); [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_xor_mask(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = (a <= b) ^ (a == 1); [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+fn sx_i16x8_not_mask(a: simd<i16, 8>, b: simd<i16, 8>) -> [u64; 3] { let m = !(a < b); [m.bitmask().to_u64(), if m.any() { 1 } else { 0 }, if m.all() { 1 } else { 0 }] }
+@overflow(wrap) fn sx_i16x8_add_w(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a + b }
+fn sx_i16x8_add_t(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a + b }
+@overflow(wrap) fn sx_i16x8_sub_w(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a - b }
+fn sx_i16x8_sub_t(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a - b }
+@overflow(wrap) fn sx_i16x8_mul_w(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a * b }
+fn sx_i16x8_mul_t(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a * b }
+fn sx_i16x8_wadd(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { std.simd.i16x8.wrapping_add(a, b) }
+fn sx_i16x8_wsub(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { std.simd.i16x8.wrapping_sub(a, b) }
+fn sx_i16x8_min(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { std.simd.i16x8.min(a, b) }
+fn sx_i16x8_max(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { std.simd.i16x8.max(a, b) }
+fn sx_i16x8_sadd(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { std.simd.i16x8.sat_add(a, b) }
+fn sx_i16x8_ssub(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { std.simd.i16x8.sat_sub(a, b) }
+fn sx_i16x8_select(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { std.simd.i16x8.select(a < b, a, b) }
+fn sx_i16x8_select_m(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { let m = a == b; std.simd.i16x8.select(m, b, a) }
+fn sx_i16x8_radd(a: simd<i16, 8>) -> i16 { std.simd.i16x8.reduce_add(a) }
+@overflow(wrap) fn sx_i16x8_shl_w(a: simd<i16, 8>, k: i16) -> simd<i16, 8> { a << k }
+fn sx_i16x8_shl_t(a: simd<i16, 8>, k: i16) -> simd<i16, 8> { a << k }
+fn sx_i16x8_shl_c(a: simd<i16, 8>) -> simd<i16, 8> { a << 3 }
+fn sx_i16x8_shl_v(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a << (b & std.simd.i16x8.splat(15)) }
+@overflow(wrap) fn sx_i16x8_shr_w(a: simd<i16, 8>, k: i16) -> simd<i16, 8> { a >> k }
+fn sx_i16x8_shr_t(a: simd<i16, 8>, k: i16) -> simd<i16, 8> { a >> k }
+fn sx_i16x8_shr_c(a: simd<i16, 8>) -> simd<i16, 8> { a >> 3 }
+fn sx_i16x8_shr_v(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i16, 8> { a >> (b & std.simd.i16x8.splat(15)) }
+fn sx_i16x8_shr_let(a: simd<i16, 8>) -> simd<i16, 8> { let sh = std.simd.i16x8.splat(8); a >> sh }
+fn sx_i16x8_shr_tup(a: simd<i16, 8>) -> simd<i16, 8> { let (lo, sh) = (std.simd.i16x8.splat(3), std.simd.i16x8.splat(7)); (a & lo) | (a >> sh) }
+priv fn sx_i16x8_shr_arg(a: simd<i16, 8>, sh: simd<i16, 8>) -> simd<i16, 8> { a >> sh }
+fn sx_i16x8_shr_par(a: simd<i16, 8>) -> simd<i16, 8> { let sh: simd<i16, 8> = std.simd.i16x8.splat(8); sx_i16x8_shr_arg(a, sh) }
+fn sx_i16x8_madd(a: simd<i16, 8>, b: simd<i16, 8>) -> simd<i32, 4> { std.simd.i16x8.madd(a, b) }
+fn sx_i16x8_lane(a: simd<i16, 8>, i: u64) -> i16 { std.simd.i16x8.lane(a, i) }
+fn sx_i16x8_load(x: [u8], at: u64) -> simd<i16, 8> { std.simd.i16x8.load(x, at) }
+fn sx_i16x8_store(a: simd<i16, 8>, at: u64) -> Vec<u64> {
+    let d: [u8; 19] = [9; 19]
+    std.simd.i16x8.store(a, mut d, at)
+    let o: Vec<u64> = []
+    for x in d { o.push(x.to_u64()) }
+    o
+}
+fn sx_i16x8_ls(x: [i16], at: u64) -> simd<i16, 8> { std.simd.i16x8.load_slice(x, at) }
+const SX_I16X8_L: [i16; 11] = [-32767, 65, 3, -100, 1, -32768, -2, 32766, 100, 0, 32767]
+fn sx_i16x8_ss(a: simd<i16, 8>, at: u64) -> Vec<u64> {
+    let d: [i16; 11] = [9; 11]
+    std.simd.i16x8.store_slice(a, mut d, at)
+    let o: Vec<u64> = []
+    for x in d { o.push(x.to_i64().to_u64()) }
+    o
+}
+
+pub fn case_simd_i16x8(mut r: Rec) needs { std.sys.Stdio } {
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_eq(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_ne(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_lt(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_le(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_gt(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_ge(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_lt_one(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_eq_lit(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_and(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_or(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_xor(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_not(std.simd.i16x8.from_array(SX_I16X8_A[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_and_mask(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_or_mask(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_xor_mask(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_not_mask(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i]))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_add_w(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_add_t(std.simd.i16x8.from_array(SX_I16X8_S), std.simd.i16x8.from_array(SX_I16X8_S)))) }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_add_t(std.simd.i16x8.from_array(SX_I16X8_A[1]), std.simd.i16x8.from_array(SX_I16X8_B[3])))) }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_sub_w(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_sub_t(std.simd.i16x8.from_array(SX_I16X8_S), std.simd.i16x8.from_array(SX_I16X8_S)))) }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_sub_t(std.simd.i16x8.from_array(SX_I16X8_A[1]), std.simd.i16x8.from_array(SX_I16X8_B[3])))) }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_mul_w(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_mul_t(std.simd.i16x8.from_array(SX_I16X8_S), std.simd.i16x8.from_array(SX_I16X8_S)))) }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_mul_t(std.simd.i16x8.from_array(SX_I16X8_A[1]), std.simd.i16x8.from_array(SX_I16X8_B[3])))) }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_wadd(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_wsub(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_min(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_max(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_sadd(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_ssub(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_select(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_select_m(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.i(sx_i16x8_radd(std.simd.i16x8.from_array(SX_I16X8_A[i])).to_i64()) } }
+    for k in [0i16, 1i16, 8i16, 15i16, 16i16, 17i16, 32i16, 127i16] { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shl_w(std.simd.i16x8.from_array(SX_I16X8_A[1]), k))) } }
+    for k in [0i16, 1i16, 8i16, 15i16, 16i16, 17i16, 32i16, 127i16] { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shl_t(std.simd.i16x8.from_array(SX_I16X8_A[1]), k))) } }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_shl_c(std.simd.i16x8.from_array(SX_I16X8_A[2])))) }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shl_v(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for k in [0i16, 1i16, 8i16, 15i16, 16i16, 17i16, 32i16, 127i16] { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shr_w(std.simd.i16x8.from_array(SX_I16X8_A[1]), k))) } }
+    for k in [0i16, 1i16, 8i16, 15i16, 16i16, 17i16, 32i16, 127i16] { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shr_t(std.simd.i16x8.from_array(SX_I16X8_A[1]), k))) } }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_shr_c(std.simd.i16x8.from_array(SX_I16X8_A[2])))) }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shr_v(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shr_let(std.simd.i16x8.from_array(SX_I16X8_A[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shr_tup(std.simd.i16x8.from_array(SX_I16X8_A[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i16x8_out(sx_i16x8_shr_par(std.simd.i16x8.from_array(SX_I16X8_A[i])))) } }
+    for i in 0..4 { if r.on() { r.list(sx_i32x4_out(sx_i16x8_madd(std.simd.i16x8.from_array(SX_I16X8_A[i]), std.simd.i16x8.from_array(SX_I16X8_B[i])))) } }
+    if r.on() { r.list(sx_i32x4_out(sx_i16x8_madd(std.simd.i16x8.splat(-32768), std.simd.i16x8.splat(-32768)))) }
+    if r.on() { r.list(sx_i16x8_out(std.simd.i16x8.splat(-32768))) }
+    for i in [0u64, 1u64, 7u64, 8u64, 18446744073709551615u64] { if r.on() { r.i(sx_i16x8_lane(std.simd.i16x8.from_array(SX_I16X8_A[1]), i).to_i64()) } }
+    for at in [0u64, 1u64, 3u64, 4u64, 18446744073709551615u64] { if r.on() { r.list(sx_i16x8_out(sx_i16x8_load(sx_bytes(19), at))) } }
+    if r.on() { r.list(sx_i16x8_out(sx_i16x8_load(sx_bytes(15), 0))) }
+    for at in [0u64, 1u64, 3u64, 4u64, 18446744073709551615u64] { if r.on() { r.list(sx_i16x8_store(std.simd.i16x8.from_array(SX_I16X8_A[1]), at)) } }
+    for at in [0u64, 1u64, 3u64, 4u64, 18446744073709551615u64] { if r.on() { r.list(sx_i16x8_out(sx_i16x8_ls(SX_I16X8_L, at))) } }
+    for at in [0u64, 1u64, 3u64, 4u64, 18446744073709551615u64] { if r.on() { r.list(sx_i16x8_ss(std.simd.i16x8.from_array(SX_I16X8_A[1]), at)) } }
+}

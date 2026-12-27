@@ -1,0 +1,42 @@
+namespace runcases
+
+fn str_values() -> Vec<str> { ["", "a", "abc", "aXbXc", "XX", "λμ", "日本 語", " pad\t", "a\r\nb\n\nc", "\u{1F600}!"] }
+fn joined(v: Vec<str>) -> str {
+    let s = ""
+    for x in v { s.push("<$x>") }
+    s
+}
+fn grow(s: str) -> str {
+    let t = s.clone()
+    t.push("é")
+    t.push_byte('z')
+    t.push(s)
+    t
+}
+fn kept(s: str) -> str {
+    let old = s.clone()
+    let new = s.clone()
+    new.push("!")
+    "$old$new"
+}
+
+pub fn case_str_ops(mut r: Rec) needs { std.sys.Stdio } {
+    for s in str_values() {
+        if r.on() { r.u(s.len()) }
+        if r.on() { r.put(grow(s)) }
+        if r.on() { r.put(kept(s)) }
+        if r.on() { r.put(joined(s.split("X"))) }
+        if r.on() { r.put("[${s.trim()}]") }
+        if r.on() { r.put(s.replace("X", "--")) }
+        if r.on() { r.b(s.starts_with("a")) }
+        if r.on() { r.b(s.ends_with("c")) }
+        if r.on() { r.b(s.contains("X")) }
+        if r.on() { r.b(s.is_empty()) }
+        if r.on() { r.b(s < "abc") }
+        if r.on() { r.b(s == "abc") }
+        if r.on() { r.put(std.text.repeat(s, 3)) }
+        if r.on() { r.put("${s.find("X") ?? 99}") }
+        if r.on() { r.b(s.is_char_boundary(1)) }
+        if r.on() { r.u(s.byte(1).to_u64()) }
+    }
+}

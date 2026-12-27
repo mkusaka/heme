@@ -1,0 +1,114 @@
+namespace runcases
+
+/// Loops that read a slice at two starts in each round: `windows.py` turns them into one check for each round.
+/// The limit comes from the caller, so a round may also read past the end.
+@overflow(wrap)
+fn cx_scan(d: [u8], from: u64, lim: u64, p0: u64, p1: u64, b0: u8, b1: u8, mut rounds: u64) -> u64 {
+    let v0: simd<u8, 32> = std.simd.u8x32.splat(b0)
+    let v1: simd<u8, 32> = std.simd.u8x32.splat(b1)
+    let at: u64 = from
+    while at <= lim {
+        let m0: u32 = ((std.simd.u8x32.load(d, at + p0) == v0) & (std.simd.u8x32.load(d, at + p1) == v1)).bitmask()
+        let m1: u32 = ((std.simd.u8x32.load(d, at + 32 + p0) == v0) & (std.simd.u8x32.load(d, at + 32 + p1) == v1)).bitmask()
+        let mask: u64 = m0.to_u64() | (m1.to_u64() << 32)
+        if mask != 0 { return at + mask.trailing_zeros() }
+        rounds += 1
+        at += 64
+    }
+    1000
+}
+/// Writes what each round found, so that the rounds before the one that stops show. Lines without a number belong to the
+/// result in front of them; the stop, or the end, is the next result.
+@overflow(wrap)
+fn cx_rounds(mut r: Rec, d: [u8], from: u64, lim: u64, p0: u64, p1: u64) needs { std.sys.Stdio } {
+    if !r.on() { let _ = r.on(); return }
+    r.put("length ${d.len()}, $p0 and $p1")
+    let v: simd<u8, 32> = std.simd.u8x32.splat('x')
+    let at: u64 = from
+    while at <= lim {
+        let m0: u32 = ((std.simd.u8x32.load(d, at + p0) == v) | (std.simd.u8x32.load(d, at + p1) == v)).bitmask()
+        let m1: u32 = ((std.simd.u8x32.load(d, at + 32 + p0) == v) | (std.simd.u8x32.load(d, at + 32 + p1) == v)).bitmask()
+        let line = "at $at: $m0 $m1\n"
+        let _ = try std.sys.Stdio.write_out(line)
+        at += 64
+    }
+    if r.on() { r.put("end") }
+}
+/// Loads that follow each other from one place. What is written before them has to be out when they stop.
+@overflow(wrap)
+fn cx_row(mut r: Rec, d: [u8], at: u64) needs { std.sys.Stdio } {
+    if !r.on() { let _ = r.on(); return }
+    r.put("row at $at of ${d.len()}")
+    let v: simd<u8, 32> = std.simd.u8x32.splat('x')
+    let m0: u32 = (std.simd.u8x32.load(d, at) == v).bitmask()
+    let m1: u32 = (std.simd.u8x32.load(d, at + 32) == v).bitmask()
+    let line = "first $m0 $m1\n"
+    let _ = try std.sys.Stdio.write_out(line)
+    let m2: u32 = (std.simd.u8x32.load(d, at + 64) == v).bitmask()
+    let m3: u32 = (std.simd.u8x32.load(d, at + 96) == v).bitmask()
+    if r.on() { r.put("then $m2 $m3") }
+}
+/// The lowest place is not the first one read, and is none of its own; `at + 32` may wrap to a place in the slice.
+@overflow(wrap)
+fn cx_low(d: [u8], at: u64) -> u64 {
+    let v: simd<u8, 32> = std.simd.u8x32.splat('x')
+    let m1: u32 = (std.simd.u8x32.load(d, at + 64) == v).bitmask()
+    let m0: u32 = (std.simd.u8x32.load(d, at + 32) == v).bitmask()
+    m0.to_u64() | (m1.to_u64() << 32)
+}
+/// Constant places from the start of the slice.
+fn cx_const(d: [u8]) -> u64 {
+    let v: simd<u8, 32> = std.simd.u8x32.splat('x')
+    let m0: u32 = (std.simd.u8x32.load(d, 0) == v).bitmask()
+    let m1: u32 = (std.simd.u8x32.load(d, 32) == v).bitmask()
+    m0.to_u64() | (m1.to_u64() << 32)
+}
+/// The same with sums that stop when they overflow, and a division between the loads that stops for a reason of its own.
+fn cx_plain(d: [u8], at: u64, by: u64) -> u64 {
+    let v: simd<u8, 32> = std.simd.u8x32.splat('x')
+    let m0: u32 = (std.simd.u8x32.load(d, at) == v).bitmask()
+    let part: u64 = 100 / by
+    let m1: u32 = (std.simd.u8x32.load(d, at + 32) == v).bitmask()
+    let m2: u32 = (std.simd.u8x32.load(d, at + 64) == v).bitmask()
+    part + (m0 | m1 | m2).to_u64()
+}
+fn cx_text(n: u64, at: u64) -> Vec<u8> { let v: Vec<u8> = []; for i in 0..n { v.push(if i == at { 'x' } else if i == at + 3 { 'y' } else { '.' }) }; v }
+
+pub fn case_cov_windows(mut r: Rec) needs { std.sys.Stdio } {
+    for at in [0u64, 5, 31, 32, 63, 64, 100, 127, 190] {
+        if r.on() { let v = cx_text(200, at); let n: u64 = 0; let k = cx_scan(v.view_of(), 0, 133, 0, 3, 'x', 'y', mut n); r.put("$k $n") }
+        if r.on() { let v = cx_text(200, at); let n: u64 = 0; let k = cx_scan(v.view_of(), 7, 133, 3, 0, 'y', 'x', mut n); r.put("$k $n") }
+    }
+    // the last round that fits, and one byte too many at the first start, the second, and both
+    if r.on() { let v = cx_text(67, 60); let n: u64 = 0; r.u(cx_scan(v.view_of(), 0, 0, 0, 3, 'x', 'y', mut n)) }
+    if r.on() { let v = cx_text(66, 60); let n: u64 = 0; r.u(cx_scan(v.view_of(), 0, 0, 0, 3, 'x', 'y', mut n)) }
+    if r.on() { let v = cx_text(66, 60); let n: u64 = 0; r.u(cx_scan(v.view_of(), 0, 0, 3, 0, 'y', 'x', mut n)) }
+    if r.on() { let v = cx_text(63, 1); let n: u64 = 0; r.u(cx_scan(v.view_of(), 0, 0, 0, 0, 'x', 'x', mut n)) }
+    // starts past the end: no round, and one round
+    if r.on() { let v = cx_text(70, 1); let n: u64 = 0; r.u(cx_scan(v.view_of(), 5, 4, 500, 900, 'x', 'y', mut n)) }
+    if r.on() { let v = cx_text(70, 1); let n: u64 = 0; r.u(cx_scan(v.view_of(), 0, 0, 500, 0, 'x', 'y', mut n)) }
+    // sums that wrap to a place in the slice: the first start, the second, and one that wraps in the second round only
+    if r.on() { let v = cx_text(200, 40); let n: u64 = 0; let k = cx_scan(v.view_of(), 64, 130, 0xffff_ffff_ffff_ffe0, 0xffff_ffff_ffff_ffe3, 'x', 'y', mut n); r.put("$k $n") }
+    if r.on() { let v = cx_text(200, 70); let n: u64 = 0; let k = cx_scan(v.view_of(), 64, 130, 0, 0xffff_ffff_ffff_ffc3, 'x', '.', mut n); r.put("$k $n") }
+    if r.on() { let v = cx_text(200, 40); let n: u64 = 0; let k = cx_scan(v.view_of(), 0, 130, 0xffff_ffff_ffff_ffe0, 0, 'x', 'y', mut n); r.put("$k $n") }
+    if r.on() { let v = cx_text(0, 1); let n: u64 = 0; r.u(cx_scan(v.view_of(), 1, 0, 0, 1, 'x', 'y', mut n)) }
+    // Two rounds exactly; a byte less for the farther start, on either side; less for both; a start outside from the first
+    // round on; both outside; no round; and a start that wraps.
+    cx_rounds(mut r, cx_text(137, 70).view_of(), 0, 90, 2, 9)
+    cx_rounds(mut r, cx_text(136, 70).view_of(), 0, 90, 2, 9)
+    cx_rounds(mut r, cx_text(136, 70).view_of(), 0, 90, 9, 2)
+    cx_rounds(mut r, cx_text(129, 70).view_of(), 0, 90, 2, 9)
+    cx_rounds(mut r, cx_text(160, 70).view_of(), 0, 90, 2, 161)
+    cx_rounds(mut r, cx_text(160, 70).view_of(), 0, 90, 400, 161)
+    cx_rounds(mut r, cx_text(160, 70).view_of(), 5, 4, 400, 161)
+    cx_rounds(mut r, cx_text(160, 70).view_of(), 32, 90, 0xffff_ffff_ffff_ffe0, 0)
+    cx_rounds(mut r, cx_text(160, 70).view_of(), 0, 90, 0, 0xffff_ffff_ffff_ffc0)
+    cx_row(mut r, cx_text(130, 70).view_of(), 2)
+    cx_row(mut r, cx_text(130, 70).view_of(), 3)
+    cx_row(mut r, cx_text(130, 70).view_of(), 66)
+    cx_row(mut r, cx_text(130, 70).view_of(), 67)
+    cx_row(mut r, cx_text(130, 70).view_of(), 0xffff_ffff_ffff_ffe0)
+    for at in [0u64, 34, 35, 66, 67, 0xffff_ffff_ffff_ffe0, 0xffff_ffff_ffff_ffc0] { if r.on() { r.u(cx_low(cx_text(130, 70).view_of(), at)) } }
+    for at in [0u64, 34, 35, 98, 99, 0xffff_ffff_ffff_ffe0] { for by in [1u64, 0] { if r.on() { r.u(cx_plain(cx_text(130, 70).view_of(), at, by)) } } }
+    for n in [64u64, 63, 32, 31, 0] { if r.on() { r.u(cx_const(cx_text(n, 40).view_of())) } }
+}

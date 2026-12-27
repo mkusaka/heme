@@ -14,7 +14,7 @@ pub struct Live;
 impl Live {
     pub fn provide() -> Option<rt::service::Provided> {
         SIGNALS.active()?;
-        Some(SIGNALS.provide(std::sync::Arc::new(Self)))
+        Some(SIGNALS.provide_fixed(&(&Self as &dyn Signals)))
     }
 }
 impl Signals for Live {
@@ -167,6 +167,40 @@ impl TestControl for Test {
     }
 }
 
+// std/sys/signals.blood
+/// Watches `signals` and answers the handle that reads them. The named signals no longer run
+/// their default action (the process no longer dies on a watched `SIGINT`), and `close`
+/// restores dispositions and the closing thread's mask once the last watcher for each signal
+/// closes (deferring earlier closing Linux threads until they next enter `Signals` or spawn).
+pub fn open(signals: &Vec<Signal>) -> Result<SignalWatcher, IoError> {
+    match SIGNALS.active() {
+        Some(layer) => layer.open(signals),
+        None => Live.open(signals),
+    }
+}
+/// Non-owning tracked borrow of the watcher's pollable descriptor (tied to `w` via
+/// `from { w }`), or `None` when the watcher owns no kernel descriptor (a tape's watcher).
+pub fn poll_fd(w: &SignalWatcher) -> Option<BorrowedFd> {
+    match SIGNALS.active() {
+        Some(layer) => layer.poll_fd(w),
+        None => Live.poll_fd(w),
+    }
+}
+/// One signal that already arrived, or `None` when none is pending. Never blocks.
+pub fn try_recv(w: &SignalWatcher) -> Result<Option<Signal>, IoError> {
+    match SIGNALS.active() {
+        Some(layer) => layer.try_recv(w),
+        None => Live.try_recv(w),
+    }
+}
+/// Suspends until one watched signal arrives or `timeout_ns` passes (`None` waits until one
+/// does), and answers it, or `None` when the timeout passed or a signal ended the wait early.
+pub fn wait(w: &SignalWatcher, timeout_ns: Option<u64>) -> Result<Option<Signal>, IoError> {
+    match SIGNALS.active() {
+        Some(layer) => layer.wait(w, timeout_ns),
+        None => Live.wait(w, timeout_ns),
+    }
+}
 /// Spends the handle: closes the kernel descriptor and restores dispositions/masks on the
 /// process-wide `1 -> 0` watcher refcount transition (on Linux, earlier closes defer their
 /// per-thread unblock until the next `Signals.open`, `Signals.close`, or

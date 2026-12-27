@@ -1,0 +1,71 @@
+namespace runcases
+
+/// Rules that spell a function of std in Rust: one or more results for each that no other case has.
+fn sr_bytes(n: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push((i * 37 + 200).to_u8()) }
+    v
+}
+struct SrPair { key: u64, name: str }
+
+pub fn case_std_rules(mut r: Rec) needs { std.sys.Stdio } {
+    let b = sr_bytes(12)
+    for at in [0u64, 1, 4, 10, 11] {
+        if r.on() { r.u(std.bytes.load_u16_le(b.view_of(), at).to_u64()) }
+        if r.on() { r.u(std.bytes.load_u32_le(b.view_of(), at).to_u64()) }
+        if r.on() { r.u(std.bytes.load_u64_le(b.view_of(), at)) }
+        if r.on() { r.u(std.bytes.load_u64_be(b.view_of(), at)) }
+    }
+    for at in [0u64, 3, 5, 10, 11] {
+        if r.on() { let d = std.bytes.Bytes.zeroed(12); let m = d.slice_mut(0, 12); std.bytes.store_u16_le_slice(mut m, at, 0xA1B2u16); r.put("$at ${sr_hex(d.view_of())}") }
+        if r.on() { let d = std.bytes.Bytes.zeroed(12); let m = d.slice_mut(0, 12); std.bytes.store_u32_le_slice(mut m, at, 0xA1B2C3D4u32); r.put("$at ${sr_hex(d.view_of())}") }
+        if r.on() { let d = std.bytes.Bytes.zeroed(12); let m = d.slice_mut(0, 12); std.bytes.store_u64_le_slice(mut m, at, 0x1122334455667788u64); r.put("$at ${sr_hex(d.view_of())}") }
+    }
+    for p in ["", "ab", "abc", "abcd", "b"] { if r.on() { r.b(std.bytes.starts_with("abc", p)) } }
+    for t in ["", "aé", "日本"] { if r.on() { r.put(try { "${std.bytes.to_str(t)?}" } catch { std.Malformed { at } => "bad $at" }) } }
+    if r.on() { r.put(try { "${std.bytes.to_str(b.view_of())?}" } catch { std.Malformed { at } => "bad $at" }) }
+    let some: Vec<u8> = ['A', 'Z', 'a', 'z', '@', '[', '`', '{', '0', '9', '/', ':']
+    for c in some {
+        if r.on() { r.u(std.text.ascii_lower(c).to_u64()) }
+        if r.on() { r.u(std.text.ascii_upper(c).to_u64()) }
+        if r.on() { r.b(std.text.is_ascii_alpha(c)) }
+        if r.on() { r.b(std.text.is_ascii_digit(c)) }
+    }
+    if r.on() { r.u(std.text.ascii_lower(0xC9u8).to_u64()) }
+    for t in ["", "ABC", "abd", "abcd", "É"] { if r.on() { r.b(std.text.eq_ignore_ascii_case("aBc", t)) } }
+    if r.on() { r.b(std.text.eq_ignore_ascii_case("é", "É")) }
+    if r.on() { let s = std.text.with_capacity(3); std.text.push(mut s, "ab"); std.text.push(mut s, "cdé"); std.text.push(mut s, ""); r.put("$s ${s.len()}") }
+    for n in [0u64, 9, 10, 18446744073709551615] { if r.on() { let s = "n="; s.push_u64(n); r.put(s) } }
+    if r.on() { let a: Vec<u64> = [1, 2]; let c: Vec<u64> = [3]; std.mem.swap(mut a, mut c); r.put("$a $c") }
+    if r.on() { let v: Vec<u64> = [9, 0, 18446744073709551615, 4, 9, 1]; v.sort_u64(); r.list(v) }
+    if r.on() { let v: Vec<u64> = []; v.sort_u64(); r.list(v) }
+    if r.on() { let v: Vec<u8> = [1]; v.push_bytes("ab"); r.put("$v") }
+    if r.on() { let v: Vec<u64> = [1]; let w: Vec<u64> = [5, 6]; v.append_copy(w); r.put("$v $w") }
+    if r.on() { let v: Vec<u64> = [1, 2, 3]; let m = v.view_of_mut(); m[1] = 20; r.list(v) }
+    if r.on() { let v = sr_bytes(4); let w = std.bytes.Bytes.from_vec(move v); w.push_byte(7); r.put(sr_hex(w.view_of())) }
+    if r.on() { let w = std.bytes.Bytes.new(); w.push_byte(1); w.push_byte(255); let v = std.bytes.Bytes.into_vec(move w); r.put("$v") }
+    if r.on() { r.put("${std.Ordering.Less.reverse()} ${std.Ordering.Equal.reverse()} ${std.Ordering.Greater.reverse()}") }
+    if r.on() { r.put("${std.Ordering.Less.then(std.Ordering.Greater)} ${std.Ordering.Equal.then(std.Ordering.Greater)}") }
+    if r.on() { r.b(std.slice.eq(b.view_of(), sr_bytes(12).view_of())) }
+    if r.on() { r.b(std.slice.eq(b.view_of(), sr_bytes(11).view_of())) }
+    if r.on() { r.put("${std.slice.to_vec(b.view_of()[2..4])}") }
+    if r.on() { r.u(std.slice.len(b.view_of()[2..7])) }
+    if r.on() { r.u(std.mem.size_of<u64>() + std.mem.size_of<u8>() * 100 + std.mem.size_of<u32>() * 1000) }
+    if r.on() {
+        let v: Vec<SrPair> = std.Vec.new_linear()
+        let first = v.is_empty_linear()
+        v.push_linear(SrPair { key: 1, name: "one" })
+        v.push_linear(SrPair { key: 2, name: "two" })
+        let names = ""
+        for p in v.view_linear() { names.push(p.name) }
+        let n = v.len_linear()
+        let last = try { "${v.pop_linear()?.key}" } catch { _ => "none" }
+        r.put("$first $names $n $last ${v.len_linear()}")
+    }
+    if r.on() { let v: Vec<SrPair> = std.Vec.new_linear(); r.put(try { "${v.pop_linear()?.key}" } catch { _ => "none" }) }
+}
+fn sr_hex(d: [u8]) -> str {
+    let s = ""
+    for x in d { s.push_u64(x.to_u64()); s.push(" ") }
+    s
+}

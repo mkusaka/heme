@@ -1,0 +1,147 @@
+//! The fish script: one `complete` line for each option and subcommand.
+use super::{Hint, comment};
+use crate::spec::Spec;
+use crate::text::first_line;
+
+/// `text` in single quotes.
+fn quoted(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// A word in single quotes that fish evaluates once more when it completes.
+fn word(text: &str) -> String {
+    const SPECIAL: &str = "\\'\"(); &|\n\r\t<>`*?[]{}~#$";
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\\\\\"),
+            '\'' => out.push_str("\\\\\\'"),
+            '\n' => out.push_str("\\\\\\n"),
+            c if SPECIAL.contains(c) => {
+                out.push_str("\\\\");
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn action(hint: &Hint) -> String {
+    match hint {
+        Hint::Words(words) => {
+            // Fish reads only the last `-a` of a line.
+            let words: Vec<String> = words.iter().map(|w| word(w)).collect();
+            format!(" -a '{}'", words.join(" "))
+        }
+        Hint::Dirs => " -a '(__fish_complete_directories)'".into(),
+        Hint::Nothing => String::new(),
+        Hint::Auto | Hint::Files => " -F".into(),
+    }
+}
+
+/// The end of a line for an option, which has a hint, or a flag.
+fn tail(hint: Option<&Hint>, help: &str) -> String {
+    match hint {
+        None => format!(" -f -d '{help}'\n"),
+        Some(h) => {
+            let no_files = if h.is_files() { "" } else { " -f" };
+            format!(" -r -d '{help}'{no_files}{}\n", action(h))
+        }
+    }
+}
+
+fn alias_name(alias: &str) -> String {
+    if let Some(name) = alias.strip_prefix("--") {
+        format!(" -l '{}'", quoted(name))
+    } else if let Some(name) = alias.strip_prefix('-') {
+        let kind = if name.len() == 1 { "-s" } else { "-o" };
+        format!(" {kind} '{}'", quoted(name))
+    } else {
+        format!(" -l '{}'", quoted(alias))
+    }
+}
+
+impl Spec {
+    fn fish_command(&self, cmd: usize) -> String {
+        let seen = || {
+            let names = std::iter::once(&self.cmds[cmd].name).chain(&self.cmds[cmd].aliases);
+            let names: Vec<String> = names.map(|n| word(n)).collect();
+            format!("__fish_seen_subcommand_from {}", names.join(" "))
+        };
+        let when = if cmd == 0 {
+            "__fish_use_subcommand".into()
+        } else {
+            seen()
+        };
+        let start = format!("complete -c '{}' -n '{when}'", quoted(&self.cmds[0].name));
+        let mut out = String::new();
+        for a in self.chain_args(cmd) {
+            let hint = Hint::of(a);
+            if a.is_positional() {
+                if !hint.is_files() {
+                    out += &format!("{start} -f{}\n", action(&hint));
+                }
+                continue;
+            }
+            let help = quoted(first_line(&a.a.help));
+            let end = tail(a.is_option().then_some(&hint), &help);
+            let short = a.short().map(|s| format!(" -s '{}'", quoted(s)));
+            let (short, long) = (short.unwrap_or_default(), quoted(&a.a.long));
+            out += &format!("{start}{short} -l '{long}'{end}");
+            for alias in &a.a.aliases {
+                if alias.starts_with('+') {
+                    out += &format!("{start} -a '{}'{}", word(alias), tail(None, &help));
+                } else {
+                    out += &format!("{start}{}{end}", alias_name(alias));
+                }
+            }
+        }
+        let mut builtin = |short: &str, long: &str, help: &str| {
+            let words = self.builtin_words(cmd, short, long);
+            if words.is_empty() {
+                return;
+            }
+            out += &start;
+            for w in words {
+                out += &match w.strip_prefix("--") {
+                    Some(long) => format!(" -l {long}"),
+                    None => format!(" -s {}", &w[1..]),
+                };
+            }
+            out += &tail(None, help);
+        };
+        builtin("h", "help", "Print help");
+        if cmd == 0 && !self.version.is_empty() {
+            builtin("V", "version", "Print version");
+        }
+        for c in self.children(cmd) {
+            let c = &self.cmds[c];
+            let help = quoted(first_line(&c.help));
+            for name in std::iter::once(&c.name).chain(&c.aliases) {
+                out += &format!("{start} -a '{}'{}", word(name), tail(None, &help));
+            }
+        }
+        out
+    }
+
+    pub(super) fn fish(&self) -> String {
+        let commands: String = self
+            .named_commands()
+            .map(|c| self.fish_command(c))
+            .collect();
+        format!(
+            "# fish completion for {} -- generated by std.cli; edit the spec, not this file.\n{commands}",
+            comment(&self.cmds[0].name)
+        )
+    }
+}

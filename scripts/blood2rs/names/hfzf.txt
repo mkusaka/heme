@@ -1,0 +1,84 @@
+layer std.sim.SimDisk
+layer std.sys.SimFs
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+std.bytes.Bytes.push_i64
+std.bytes.Bytes.push_u64
+std.bytes.Hits.next
+std.bytes.count_byte
+std.bytes.decode_utf8_at
+std.bytes.eq
+std.bytes.find
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.hits
+std.bytes.is_ascii
+std.bytes.mask64
+std.bytes.parse_u64
+std.bytes.utf8_step
+std.io.STDOUT_BUFFER_BYTES
+std.os.args_bytes
+std.path.OsPath.display_safe
+std.path.OsPath.from_str
+std.path.OsPath.len
+std.path.OsPath.new
+std.path.OsPath.to_str
+std.path.OsPath.view_of
+std.sys.ColorMode.parse
+std.sys.Fs.read_into_os
+std.sys.Fs.stat_follow_os
+std.sys.IoError.with_path
+std.sys.Process.ignore_sigpipe
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdin_left
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_in
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.io_of
+std.sys.stdin_size
+std.sys.write_text
+std.tasks.par_map
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.is_ascii_lower
+std.text.is_whitespace
+std.text.scalar_len
+type ArgOptions
+type ArgRole
+type Attrs
+type CmdId
+type ColorMode
+type Decoded
+type Header
+type HelpLevel
+type Hit
+type Hits
+type IoError
+type IoKind
+type Kind
+type Malformed
+type Matches
+type Option
+type Ordering
+type OsPath
+type Overflow
+type ParseError
+type RawOperand
+type Shell
+type Spec
+type Stat
+type Usage
+type UsageKind
+type Utf8Error
+type Vec

@@ -1,0 +1,49 @@
+namespace runcases
+
+pub service Say {
+    fn word() -> str
+    fn add(n: u64) -> u64
+}
+layer SayPlain: Say {
+    fn word() -> str { "plain" }
+    fn add(n: u64) -> u64 { n + 1 }
+}
+layer SayLoud: Say {
+    fn word() -> str { "LOUD" }
+    fn add(n: u64) -> u64 { n + 100 }
+}
+layer SayAround: Say needs { Say } {
+    fn word() -> str { "<${Say.word()}>" }
+    fn add(n: u64) -> u64 { Say.add(n) * 2 }
+}
+fn ask() -> str needs { Say } { "${Say.word()}${Say.add(1)}" }
+fn deeper(n: u64) -> str needs { Say } {
+    if n == 0 { return ask() }
+    if n == 1 { return provide { SayAround } { ask() } }
+    provide { SayAround } {
+        let a = ask()
+        provide { SayAround } { "$a ${ask()}" }
+    }
+}
+fn leaves_early(n: u64) -> u64 {
+    provide { SayLoud } {
+        if n == 1 { return Say.add(0) }
+        n
+    }
+}
+fn nested_say() -> str {
+    provide { SayPlain } {
+        let a = ask()
+        let b = provide { SayLoud } { ask() }
+        let c = provide { SayAround } { ask() }
+        "$a $b $c ${ask()}"
+    }
+}
+
+pub fn case_services(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(nested_say()) }
+    for n in 0..3 {
+        if r.on() { r.put(provide { SayPlain } { deeper(n) }) }
+        if r.on() { r.u(leaves_early(n)) }
+    }
+}

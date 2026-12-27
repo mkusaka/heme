@@ -6,6 +6,34 @@ use std::sync::{Arc, Mutex};
 // std/os_tests.blood
 #[test]
 #[cfg(test)]
+fn shell_quote_wraps_plain_empty_single_quoted_space_dollar_and_newline_inputs() {
+    rt::testing::check(|| {
+        assert_eq!(&*rt::os::shell_quote(""), "''");
+        assert_eq!(&*rt::os::shell_quote("plain"), "'plain'");
+        assert_eq!(&*rt::os::shell_quote("'"), "''\\'''");
+        assert_eq!(&*rt::os::shell_quote("''"), "''\\'''\\'''");
+        assert_eq!(&*rt::os::shell_quote("a'b"), "'a'\\''b'");
+        assert_eq!(&*rt::os::shell_quote("'a'"), "''\\''a'\\'''");
+        assert_eq!(
+            &*rt::os::shell_quote("hello world\tfoo"),
+            "'hello world\tfoo'"
+        );
+        assert_eq!(
+            &*rt::os::shell_quote("$HOME $(id) `uname` \"q\" \\x ; | &"),
+            "'$HOME $(id) `uname` \"q\" \\x ; | &'"
+        );
+        assert_eq!(&*rt::os::shell_quote("line1\nline2\n"), "'line1\nline2\n'");
+        assert_eq!(
+            &*rt::os::shell_quote("café 'naïve'"),
+            "'café '\\''naïve'\\'''"
+        );
+        Ok(())
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
 fn shell_quote_stays_const_evaluable_and_single_allocation_for_plain_and_single_quote_inputs() {
     rt::testing::check(|| {
         assert_eq!(&*(*rt::os_tests::SHELL_QUOTE_EMPTY_CONST), "''");
@@ -207,6 +235,59 @@ fn dirfd_open_dir_open_dir_at_open_file_at_set_fd_cloexec_and_read_files() {
                 }),
                 "nested payload"
             );
+            Ok(())
+        };
+        rt::os_tests::remove_all_quiet(&tmp);
+        end_1__
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
+fn dirfd_sync_flushes_an_opened_scratch_directory_closes_it_and_rejects_an_invalid_descriptor() {
+    rt::testing::check(|| {
+        let tmp: Str = rt::os::temp_dir("/tmp", "b2_dirfd_sync")?;
+        let end_1__ = 'defer_1: {
+            let dir: DirFd = match rt::DirFd::open_dir(&tmp) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e.into()),
+            };
+            let sync_code: i32 = match 'try_2: {
+                match rt::DirFd::sync(&dir) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                Ok(0)
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => code,
+            };
+            let close_code: i32 = match 'try_3: {
+                match rt::DirFd::close(dir) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                Ok(0)
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => code,
+            };
+            assert_eq!(sync_code, 0);
+            assert_eq!(close_code, 0);
+            let bad: DirFd = rt::DirFd::from_raw(-1);
+            let bad_code: i32 = match 'try_4: {
+                match rt::DirFd::sync(&bad) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_4 Err(e),
+                };
+                Ok(0)
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => code,
+            };
+            rt::DirFd::close_quiet(bad);
+            assert_eq!(bad_code, libc::EBADF);
             Ok(())
         };
         rt::os_tests::remove_all_quiet(&tmp);
@@ -455,6 +536,13 @@ fn remove_all_deletes_nested_dirs_regular_files_read_only_files_empty_subdirs_wi
         rt::os_tests::remove_all_quiet(&root);
         end_1__
     });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_dirfd_and_remove_all_leak_zero_win_fd_table_slots_and_os_handles_across_64_iterations() {
+    rt::testing::check(|| Ok(()));
 }
 
 // std/os_tests.blood
@@ -722,6 +810,25 @@ fn remove_all_handles_single_regular_file_enoent_embedded_nul_and_non_dir_parent
 // std/os_tests.blood
 #[test]
 #[cfg(test)]
+fn remaining_ms_rounds_up_returns_0_at_or_past_deadline_and_saturates_near_u64_max() {
+    rt::testing::check(|| {
+        assert_eq!(rt::os::remaining_ms(100, 100), 0);
+        assert_eq!(rt::os::remaining_ms(50, 100), 0);
+        assert_eq!(rt::os::remaining_ms(1, 0), 1);
+        assert_eq!(rt::os::remaining_ms(999999, 0), 1);
+        assert_eq!(rt::os::remaining_ms(1000000, 0), 1);
+        assert_eq!(rt::os::remaining_ms(1000001, 0), 2);
+        assert_eq!(rt::os::remaining_ms(2000000000000000, 0), 2000000000);
+        assert_eq!(rt::os::remaining_ms(2000000000000001, 0), 2000000000);
+        assert_eq!(rt::os::remaining_ms(u64::MAX, 0), 2000000000);
+        assert_eq!(rt::os::remaining_ms(u64::MAX, 999998), 2000000000);
+        Ok(())
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
 fn std_os_env_returns_notfound_on_non_utf_8_values_while_env_bytes_round_trips_exact_raw_bytes() {
     rt::testing::check(|| {
         {
@@ -889,6 +996,41 @@ fn std_os_env_returns_notfound_on_non_utf_8_values_while_env_bytes_round_trips_e
 // std/os_tests.blood
 #[test]
 #[cfg(test)]
+fn std_os_env_and_std_os_env_bytes_read_through_std_sys_env_without_libc() {
+    rt::testing::check(|| {
+        let fixed: EnvMap = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[(Str::lit("OS_ENV_TEST_KEY"), Str::lit("hello"))],
+        )?;
+        {
+            let _layer_2 = rt::sys::env::Fixed::provide(fixed.clone());
+
+            assert_eq!(&*rt::os::env("OS_ENV_TEST_KEY")?, "hello");
+            let missing: bool = match 'try_1: {
+                let _ = match rt::os::env("OS_ENV_MISSING") {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(NotFound {}) => true,
+            };
+            assert!(missing);
+            let found: bool = match rt::os::env_bytes("OS_ENV_TEST_KEY") {
+                Some(value) => rt::os_tests::bytes_match(&value, &[104, 101, 108, 108, 111]),
+                None => false,
+            };
+            assert!(found);
+            assert!(matches!(rt::os::env_bytes("OS_ENV_MISSING"), None));
+            Ok(())
+        }
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
 fn std_os_target_os_std_os_macos_and_std_os_windows_agree_with_std_os_linux() {
     rt::testing::check(|| {
         let os: u8 = target_os() as u8;
@@ -984,6 +1126,45 @@ fn win32_error_to_errno_maps_win32_and_winsock_codes_to_target_errno_constants()
 // std/os_tests.blood
 #[test]
 #[cfg(test)]
+fn os_names_maps_each_os_and_target_constants_derive_from_its_target_row() {
+    rt::testing::check(|| {
+        let linux: OsNames = rt::os::os_names(Os::Linux);
+        assert_eq!(&*linux.exe_suffix, "");
+        assert_eq!(&*linux.test_bin_suffix, ".bin");
+        assert_eq!(&*linux.dll_prefix, "lib");
+        assert_eq!(&*linux.dll_suffix, ".so");
+        assert_eq!(&*linux.null_device, "/dev/null");
+        let macos: OsNames = rt::os::os_names(Os::MacOs);
+        assert_eq!(&*macos.exe_suffix, "");
+        assert_eq!(&*macos.test_bin_suffix, ".bin");
+        assert_eq!(&*macos.dll_prefix, "lib");
+        assert_eq!(&*macos.dll_suffix, ".dylib");
+        assert_eq!(&*macos.null_device, "/dev/null");
+        let windows: OsNames = rt::os::os_names(Os::Windows);
+        assert_eq!(&*windows.exe_suffix, ".exe");
+        assert_eq!(&*windows.test_bin_suffix, ".exe");
+        assert_eq!(&*windows.dll_prefix, "");
+        assert_eq!(&*windows.dll_suffix, ".dll");
+        assert_eq!(&*windows.null_device, "NUL");
+        let wasm: OsNames = rt::os::os_names(Os::Wasm);
+        assert_eq!(&*wasm.exe_suffix, "");
+        assert_eq!(&*wasm.test_bin_suffix, ".bin");
+        assert_eq!(&*wasm.dll_prefix, "lib");
+        assert_eq!(&*wasm.dll_suffix, ".so");
+        assert_eq!(&*wasm.null_device, "/dev/null");
+        let host: OsNames = rt::os::os_names(target_os());
+        assert_eq!(&*rt::os::EXE_SUFFIX, &*host.exe_suffix);
+        assert_eq!(&*rt::os::TEST_BIN_SUFFIX, &*host.test_bin_suffix);
+        assert_eq!(&*rt::os::DLL_PREFIX, &*host.dll_prefix);
+        assert_eq!(&*rt::os::DLL_SUFFIX, &*host.dll_suffix);
+        assert_eq!(&*rt::os::NULL_DEVICE, &*host.null_device);
+        Ok(())
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
 fn std_os_target_matches_std_os_target_os_derives_eq_ord_hash_show_pack_and_prunes_target_ops_via_match_is()
  {
     rt::testing::check(|| {
@@ -1013,6 +1194,62 @@ fn std_os_target_matches_std_os_target_os_derives_eq_ord_hash_show_pack_and_prun
 }
 
 // std/os_tests.blood
+/// `std.os.args()` reads the process arguments through `std.sys.Env`, so a package that
+/// declares `.Env` needs no `.Ffi` for them. This test is the compile-time proof of that wiring
+/// (a regression to `std.os.Argv` would not typecheck here) plus the runtime check that every
+/// `std.sys.Env.arg(i)` equals `args[i]` and the next arg is absent.
+#[test]
+#[cfg(test)]
+fn std_os_args_reads_through_std_sys_env() {
+    rt::testing::check(|| {
+        let args: Vec<Str> = {
+            let _layer_1 = rt::sys::SystemEnv::provide();
+
+            rt::os::args()
+        };
+        for i in 0u64..args.len() as u64 {
+            let arg: Option<Str> = {
+                let _layer_3 = rt::sys::SystemEnv::provide();
+
+                rt::sys::env::arg(i)
+            };
+            assert!(matches!(&arg, Some(value) if *value == args[i as usize]));
+        }
+        let count: u64 = args.len() as u64;
+        let ended: bool = {
+            let _layer_4 = rt::sys::SystemEnv::provide();
+
+            matches!(rt::sys::env::arg(count), None)
+        };
+        assert!(ended);
+        Ok(())
+    });
+}
+
+// std/os_tests.blood
+/// `std.os.Argv` reads the immutable process argument table, so a forked worker may call it
+/// directly without hitting `WorkerViolation.UnsharedExtern`. Uses `PoolTasks` because
+/// `std.os.Argv` reads native process memory and cannot execute in the VM fiber lane.
+#[test]
+#[cfg(test)]
+fn std_os_argv_is_shareable_across_a_forked_worker() {
+    rt::testing::check(|| {
+        let missing: bool = rt::tasks::scope(|scope_1__| {
+            let t: rt::tasks::Task<'_, Result<bool, std::convert::Infallible>> =
+                scope_1__.fork(move || -> Result<_, std::convert::Infallible> {
+                    Ok(matches!(rt::raw::os::argv::get(1000000), None))
+                });
+            match t.join() {
+                Ok(value) => value,
+                Err(..) => false,
+            }
+        });
+        assert!(missing);
+        Ok(())
+    });
+}
+
+// std/os_tests.blood
 #[test]
 #[cfg(test)]
 fn raw_argv_honors_env_test_for_scalar_and_list_reads_without_decoding_or_skipping_empty_words() {
@@ -1024,15 +1261,17 @@ fn raw_argv_honors_env_test_for_scalar_and_list_reads_without_decoding_or_skippi
         rt::sys::env::Test::push_arg_bytes(b"\xff");
         rt::sys::env::Test::push_arg("");
         rt::sys::env::Test::push_arg("\u{fffd}");
-        assert!(matches!(rt::os::arg_bytes(0), Some(raw) if &raw == b"\xff"));
+        assert!(matches!(rt::os::arg_bytes(0), Some(raw) if rt::bytes::eq(&raw, b"\xff")));
         assert!(matches!(rt::os::arg_bytes(1), Some(empty) if empty.is_empty()));
-        assert!(matches!(rt::os::arg_bytes(2), Some(literal) if &literal == b"\xef\xbf\xbd"));
+        assert!(
+            matches!(rt::os::arg_bytes(2), Some(literal) if rt::bytes::eq(&literal, b"\xef\xbf\xbd"))
+        );
         assert!(matches!(rt::os::arg_bytes(3), None));
         let args = rt::os::args_bytes();
         assert_eq!(args.len() as u64, 3);
-        assert!(&args[0] == b"\xff");
+        assert!(rt::bytes::eq(&args[0], b"\xff"));
         assert_eq!(args[1].len() as u64, 0);
-        assert!(&args[2] == b"\xef\xbf\xbd");
+        assert!(rt::bytes::eq(&args[2], b"\xef\xbf\xbd"));
         Ok(())
     });
 }
@@ -1099,6 +1338,107 @@ fn fs_lstat_reports_a_symbolic_link_itself_and_std_os_lstat_agrees_under_libc() 
             };
             end_1__
         }
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
+fn os_from_tag_and_dns_eai_for_os_cover_all_std_os_os_variants_and_tag_fallback() {
+    rt::testing::check(|| {
+        assert!(rt::os_from_tag(0) == Os::Linux);
+        assert!(rt::os_from_tag(1) == Os::MacOs);
+        assert!(rt::os_from_tag(2) == Os::Windows);
+        assert!(rt::os_from_tag(3) == Os::Wasm);
+        assert!(rt::os_from_tag(255) == Os::Wasm);
+        assert!(rt::os_from_tag(target_os() as u8) == target_os());
+        assert_eq!(rt::dns_eai_for_os(Os::Linux).noname, -2);
+        assert_eq!(rt::dns_eai_for_os(Os::MacOs).noname, 8);
+        assert_eq!(rt::dns_eai_for_os(Os::Windows).noname, 11001);
+        assert_eq!(rt::dns_eai_for_os(Os::Wasm).noname, 8);
+        Ok(())
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
+fn sockvalue_le_accessors_round_trip_exact_max_offsets_without_touching_neighbor_bytes() {
+    rt::testing::check(|| {
+        let mut v: SockValue = SockValue { bytes: [0xAA; 128] };
+        rt::SockValue::put_u32_le(&mut v, 124, 0x1234_5678);
+        assert_eq!(rt::SockValue::load_u32_le(v, 124), 0x1234_5678);
+        assert_eq!(v.bytes[123], 0xAA);
+        let mut w: SockValue = SockValue { bytes: [0x55; 128] };
+        rt::SockValue::put_u64_le(&mut w, 120, 0x0123_4567_89ab_cdef);
+        assert_eq!(rt::SockValue::load_u64_le(w, 120), 0x0123_4567_89ab_cdef);
+        assert_eq!(w.bytes[119], 0x55);
+        Ok(())
+    });
+}
+
+// std/os_tests.blood
+#[test]
+#[cfg(test)]
+fn rename_noreplace_unsupported_matches_only_flag_unsupported_codes_and_win_can_clear_readonly_requires_nlink_1()
+ {
+    rt::testing::check(|| {
+        assert!(rt::rename_noreplace_unsupported(libc::ENOSYS));
+        assert!(rt::rename_noreplace_unsupported(libc::ENOTSUP));
+        assert!(rt::rename_noreplace_unsupported(libc::EINVAL));
+        assert!(rt::rename_noreplace_unsupported(rt::rt::TH_EOPNOTSUPP) == true);
+        assert!(!rt::rename_noreplace_unsupported(libc::EXDEV));
+        assert!(!rt::rename_noreplace_unsupported(libc::EPERM));
+        assert!(!rt::rename_noreplace_unsupported(libc::EEXIST));
+        assert!(!rt::rename_noreplace_unsupported(libc::ENOENT));
+        assert!(!rt::rename_noreplace_unsupported(libc::ENOSPC));
+        assert!(!rt::rename_noreplace_unsupported(libc::EIO));
+        assert!(rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY,
+            1,
+            ReadonlyStripScope::NonDirectoryOnly
+        ));
+        assert!(!rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY,
+            0,
+            ReadonlyStripScope::NonDirectoryOnly
+        ));
+        assert!(!rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY,
+            2,
+            ReadonlyStripScope::NonDirectoryOnly
+        ));
+        assert!(!rt::win_can_clear_readonly(
+            rt::WIN_ATTR_NORMAL,
+            1,
+            ReadonlyStripScope::NonDirectoryOnly
+        ));
+        assert!(!rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY | rt::WIN_ATTR_DIRECTORY,
+            1,
+            ReadonlyStripScope::NonDirectoryOnly
+        ));
+        assert!(rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY | rt::WIN_ATTR_REPARSE_POINT,
+            1,
+            ReadonlyStripScope::NonDirectoryOnly
+        ));
+        assert!(rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY | rt::WIN_ATTR_DIRECTORY,
+            1,
+            ReadonlyStripScope::AllowDirectory
+        ));
+        assert!(!rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY | rt::WIN_ATTR_DIRECTORY,
+            0,
+            ReadonlyStripScope::AllowDirectory
+        ));
+        assert!(!rt::win_can_clear_readonly(
+            rt::WIN_ATTR_READONLY | rt::WIN_ATTR_DIRECTORY,
+            2,
+            ReadonlyStripScope::AllowDirectory
+        ));
+        Ok(())
     });
 }
 

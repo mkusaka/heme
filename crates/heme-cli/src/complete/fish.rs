@@ -1,147 +1,259 @@
-//! The fish script: one `complete` line for each option and subcommand.
-use super::{Hint, comment};
-use crate::spec::Spec;
-use crate::text::first_line;
+//! `std/cli/complete/fish.blood`.
+use crate::*;
 
-/// `text` in single quotes.
-fn quoted(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\'' => out.push_str("\\'"),
-            '\n' => out.push_str("\\n"),
-            c => out.push(c),
-        }
+/// The fish `complete` condition for `cmd`: before any subcommand at the root, and after `cmd`'s
+/// own name or any of its aliases deeper in the tree ([[cli.cmpl_fish_eval]] escapes each name for
+/// the TAB-time evaluation fish gives the condition).
+pub(crate) fn fish_condition(s: &Spec, cmd: u64) -> Str {
+    if cmd == 0 {
+        return Str::lit("__fish_use_subcommand");
+    }
+    let mut out: Str = cmpl_fish_cond(&s.cmds[cmd as usize].name);
+    for alias in s.cmds[cmd as usize].aliases.iter() {
+        out.push_str(" ");
+        out.push_str(&cmpl_fish_eval(alias));
     }
     out
 }
 
-/// A word in single quotes that fish evaluates once more when it completes.
-fn word(text: &str) -> String {
-    const SPECIAL: &str = "\\'\"(); &|\n\r\t<>`*?[]{}~#$";
-    let mut out = String::new();
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\\\\\"),
-            '\'' => out.push_str("\\\\\\'"),
-            '\n' => out.push_str("\\\\\\n"),
-            c if SPECIAL.contains(c) => {
-                out.push_str("\\\\");
-                out.push(c);
+/// The fish arguments that complete an option's (or positional's) value: one ` -a '<words>'`
+/// holding every accepted word space-separated (each escaped by [[cli.cmpl_fish_eval]], so a
+/// quote, a backslash or a `(` cannot leave its single quotes and start a subshell, and a space
+/// inside a word stays that word's), ` -F` for files, a directory helper, or nothing. Fish keeps
+/// only the last `-a` of one `complete`, so the words must share one.
+pub(crate) fn fish_action(hint: &ArgHint) -> Str {
+    if matches!(hint.kind, CompleteKind::Words) {
+        let mut out: Str = Str::lit(" -a '");
+        for i in 0..hint.words.len() as u64 {
+            if i > 0 {
+                out.push_str(" ");
             }
-            c => out.push(c),
+            out.push_str(&cmpl_fish_eval(&hint.words[i as usize]));
         }
-    }
-    out
-}
-
-fn action(hint: &Hint) -> String {
-    match hint {
-        Hint::Words(words) => {
-            // Fish reads only the last `-a` of a line.
-            let words: Vec<String> = words.iter().map(|w| word(w)).collect();
-            format!(" -a '{}'", words.join(" "))
-        }
-        Hint::Dirs => " -a '(__fish_complete_directories)'".into(),
-        Hint::Nothing => String::new(),
-        Hint::Auto | Hint::Files => " -F".into(),
-    }
-}
-
-/// The end of a line for an option, which has a hint, or a flag.
-fn tail(hint: Option<&Hint>, help: &str) -> String {
-    match hint {
-        None => format!(" -f -d '{help}'\n"),
-        Some(h) => {
-            let no_files = if h.is_files() { "" } else { " -f" };
-            format!(" -r -d '{help}'{no_files}{}\n", action(h))
-        }
-    }
-}
-
-fn alias_name(alias: &str) -> String {
-    if let Some(name) = alias.strip_prefix("--") {
-        format!(" -l '{}'", quoted(name))
-    } else if let Some(name) = alias.strip_prefix('-') {
-        let kind = if name.len() == 1 { "-s" } else { "-o" };
-        format!(" {kind} '{}'", quoted(name))
-    } else {
-        format!(" -l '{}'", quoted(alias))
-    }
-}
-
-impl Spec {
-    fn fish_command(&self, cmd: usize) -> String {
-        let seen = || {
-            let names = std::iter::once(&self.cmds[cmd].name).chain(&self.cmds[cmd].aliases);
-            let names: Vec<String> = names.map(|n| word(n)).collect();
-            format!("__fish_seen_subcommand_from {}", names.join(" "))
-        };
-        let when = if cmd == 0 {
-            "__fish_use_subcommand".into()
-        } else {
-            seen()
-        };
-        let start = format!("complete -c '{}' -n '{when}'", quoted(&self.cmds[0].name));
-        let mut out = String::new();
-        for a in self.chain_args(cmd) {
-            let hint = Hint::of(a);
-            if a.is_positional() {
-                if !hint.is_files() {
-                    out += &format!("{start} -f{}\n", action(&hint));
-                }
-                continue;
-            }
-            let help = quoted(first_line(&a.a.help));
-            let end = tail(a.is_option().then_some(&hint), &help);
-            let short = a.short().map(|s| format!(" -s '{}'", quoted(s)));
-            let (short, long) = (short.unwrap_or_default(), quoted(&a.a.long));
-            out += &format!("{start}{short} -l '{long}'{end}");
-            for alias in &a.a.aliases {
-                if alias.starts_with('+') {
-                    out += &format!("{start} -a '{}'{}", word(alias), tail(None, &help));
-                } else {
-                    out += &format!("{start}{}{end}", alias_name(alias));
-                }
-            }
-        }
-        let mut builtin = |short: &str, long: &str, help: &str| {
-            let words = self.builtin_words(cmd, short, long);
-            if words.is_empty() {
-                return;
-            }
-            out += &start;
-            for w in words {
-                out += &match w.strip_prefix("--") {
-                    Some(long) => format!(" -l {long}"),
-                    None => format!(" -s {}", &w[1..]),
-                };
-            }
-            out += &tail(None, help);
-        };
-        builtin("h", "help", "Print help");
-        if cmd == 0 && !self.version.is_empty() {
-            builtin("V", "version", "Print version");
-        }
-        for c in self.children(cmd) {
-            let c = &self.cmds[c];
-            let help = quoted(first_line(&c.help));
-            for name in std::iter::once(&c.name).chain(&c.aliases) {
-                out += &format!("{start} -a '{}'{}", word(name), tail(None, &help));
-            }
-        }
+        out.push_str("'");
         out
+    } else if matches!(hint.kind, CompleteKind::Dirs) {
+        Str::lit(" -a '(__fish_complete_directories)'")
+    } else if matches!(hint.kind, CompleteKind::None) {
+        Str::new()
+    } else {
+        Str::lit(" -F")
     }
+}
 
-    pub(super) fn fish(&self) -> String {
-        let commands: String = self
-            .named_commands()
-            .map(|c| self.fish_command(c))
-            .collect();
-        format!(
-            "# fish completion for {} -- generated by std.cli; edit the spec, not this file.\n{commands}",
-            comment(&self.cmds[0].name)
-        )
+/// One fish `complete` line for a flag or option alias (`--alias`, `-x`, `-old`, `+x`, or bare
+/// `alias`), keeping the primary flag line untouched.
+pub(crate) fn fish_alias_entry(
+    cp: &str,
+    cond: &str,
+    alias: &str,
+    desc: &str,
+    is_opt: bool,
+    hint: &ArgHint,
+) -> Str {
+    let mut line: Str = rt::text(&[&cp, &" -n '", &cond, &"'"]);
+    if alias.starts_with("--") {
+        let body: Str = Str::from(&alias[2..alias.len()]);
+        line.push_str(&rt::text(&[&" -l '", &cmpl_fish(&body), &"'"]));
+    } else if alias.starts_with("-") {
+        let body: Str = Str::from(&alias[1..alias.len()]);
+        if body.len() == 1 {
+            line.push_str(&rt::text(&[&" -s '", &cmpl_fish(&body), &"'"]));
+        } else {
+            line.push_str(&rt::text(&[&" -o '", &cmpl_fish(&body), &"'"]));
+        }
+    } else if alias.starts_with("+") {
+        line.push_str(&rt::text(&[
+            &" -a '",
+            &cmpl_fish_eval(alias),
+            &"' -f -d '",
+            &desc,
+            &"'\n",
+        ]));
+        return line;
+    } else {
+        line.push_str(&rt::text(&[&" -l '", &cmpl_fish(alias), &"'"]));
     }
+    if is_opt {
+        line.push_str(&rt::text(&[&" -r -d '", &desc, &"'"]));
+        if !(matches!(hint.kind, CompleteKind::Auto) || matches!(hint.kind, CompleteKind::Files)) {
+            line.push_str(" -f");
+        }
+        line.push_str(&fish_action(hint));
+        line.push_str("\n");
+    } else {
+        line.push_str(&rt::text(&[&" -f -d '", &desc, &"'\n"]));
+    }
+    line
+}
+
+/// The fish `complete` entries for command `cmd`: its flags, flag aliases, value hints, children,
+/// command aliases, and, for a positional, an entry that hands the word back to fish's file
+/// completion. The program, every flag name and every description go inside single quotes through
+/// [[cli.cmpl_fish]].
+pub(crate) fn fish_entries(s: &Spec, cmd: u64) -> Str {
+    let mut out: Str = Str::new();
+    let prog = &s.cmds[0].name;
+    let cp: Str = rt::text(&[&"complete -c '", &cmpl_fish(prog), &"'"]);
+    let cond: Str = fish_condition(s, cmd);
+    let chain: Vec<u64> = cmd_default_chain(s, cmd);
+    for &scope in chain.iter() {
+        for a in s.args.iter() {
+            if a.cmd == scope {
+                match &a.form {
+                    ArgForm::Positional => {
+                        let hint: ArgHint = cmpl_hint(a);
+                        if !(matches!(hint.kind, CompleteKind::Auto)
+                            || matches!(hint.kind, CompleteKind::Files))
+                        {
+                            out.push_str(&rt::text(&[
+                                &cp,
+                                &" -n '",
+                                &cond,
+                                &"' -f",
+                                &fish_action(&hint),
+                                &"\n",
+                            ]));
+                        }
+                    }
+                    ArgForm::Flag {
+                        short,
+                        long,
+                        aliases,
+                        ..
+                    } => {
+                        let desc: Str = cmpl_fish(&first_line(&a.help));
+                        let mut line: Str = rt::text(&[&cp, &" -n '", &cond, &"'"]);
+                        if let Some(value) = short {
+                            line.push_str(&rt::text(&[&" -s '", &cmpl_fish(value), &"'"]));
+                        }
+                        line.push_str(&rt::text(&[
+                            &" -l '",
+                            &cmpl_fish(long),
+                            &"' -f -d '",
+                            &desc,
+                            &"'\n",
+                        ]));
+                        out.push_str(&line);
+                        for alias in aliases.iter() {
+                            out.push_str(&fish_alias_entry(
+                                &cp,
+                                &cond,
+                                alias,
+                                &desc,
+                                false,
+                                &ArgHint {
+                                    kind: CompleteKind::Auto,
+                                    words: Vec::new(),
+                                },
+                            ));
+                        }
+                    }
+                    ArgForm::Option {
+                        short,
+                        long,
+                        aliases,
+                        ..
+                    } => {
+                        let desc: Str = cmpl_fish(&first_line(&a.help));
+                        let hint: ArgHint = cmpl_hint(a);
+                        let mut line: Str = rt::text(&[&cp, &" -n '", &cond, &"'"]);
+                        if let Some(value) = short {
+                            line.push_str(&rt::text(&[&" -s '", &cmpl_fish(value), &"'"]));
+                        }
+                        line.push_str(&rt::text(&[
+                            &" -l '",
+                            &cmpl_fish(long),
+                            &"' -r -d '",
+                            &desc,
+                            &"'",
+                        ]));
+                        out.push_str(&line);
+                        if !(matches!(hint.kind, CompleteKind::Auto)
+                            || matches!(hint.kind, CompleteKind::Files))
+                        {
+                            out.push_str(" -f");
+                        }
+                        out.push_str(&fish_action(&hint));
+                        out.push_str("\n");
+                        for alias in aliases.iter() {
+                            out.push_str(&fish_alias_entry(&cp, &cond, alias, &desc, true, &hint));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let has_h: bool = declared_above(s, cmd, "h", OptKind::Short);
+    let has_help: bool = declared_above(s, cmd, "help", OptKind::Long);
+    if !has_h || !has_help {
+        let mut line: Str = rt::text(&[&cp, &" -n '", &cond, &"'"]);
+        if !has_h {
+            line.push_str(" -s h");
+        }
+        if !has_help {
+            line.push_str(" -l help");
+        }
+        line.push_str(" -f -d 'Print help'\n");
+        out.push_str(&line);
+    }
+    if cmd == 0 && !s.version.is_empty() {
+        let has_v: bool = declared_above(s, cmd, "V", OptKind::Short);
+        let has_version: bool = declared_above(s, cmd, "version", OptKind::Long);
+        if !has_v || !has_version {
+            let mut line: Str = rt::text(&[&cp, &" -n '", &cond, &"'"]);
+            if !has_v {
+                line.push_str(" -s V");
+            }
+            if !has_version {
+                line.push_str(" -l version");
+            }
+            line.push_str(" -f -d 'Print version'\n");
+            out.push_str(&line);
+        }
+    }
+    for i in 1..s.cmds.len() as u64 {
+        if s.cmds[i as usize].parent == cmd && !s.cmds[i as usize].is_default {
+            let desc: Str = cmpl_fish(&first_line(&s.cmds[i as usize].help));
+            out.push_str(&rt::text(&[
+                &cp,
+                &" -n '",
+                &cond,
+                &"' -a '",
+                &cmpl_fish_eval(&s.cmds[i as usize].name),
+                &"' -f -d '",
+                &desc,
+                &"'\n",
+            ]));
+            for alias in s.cmds[i as usize].aliases.iter() {
+                out.push_str(&rt::text(&[
+                    &cp,
+                    &" -n '",
+                    &cond,
+                    &"' -a '",
+                    &cmpl_fish_eval(alias),
+                    &"' -f -d '",
+                    &desc,
+                    &"'\n",
+                ]));
+            }
+        }
+    }
+    out
+}
+
+/// The fish script for `s`.
+pub(crate) fn fish_script(s: &Spec) -> Str {
+    let prog = &s.cmds[0].name;
+    let mut out: Str = rt::text(&[
+        &"# fish completion for ",
+        &cmpl_comment(prog),
+        &" -- generated by std.cli; edit the spec, not this file.\n",
+    ]);
+    for i in 0..s.cmds.len() as u64 {
+        if !s.cmds[i as usize].is_default {
+            out.push_str(&fish_entries(s, i));
+        }
+    }
+    out
 }

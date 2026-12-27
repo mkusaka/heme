@@ -1,0 +1,44 @@
+namespace runcases
+
+fn sm_text(m: Map<str, u64>) -> str {
+    let s = ""
+    let ks = m.keys_view()
+    let vs = m.values_view()
+    for i in 0..m.len() { s.push("${ks[i]}=${vs[i]},") }
+    s
+}
+fn sm(n: u64) -> Map<str, u64> {
+    let m: Map<str, u64> = Map.new()
+    for i in 0..n { m.insert("k${i * 7 % n}", i) }
+    m
+}
+
+pub fn case_std_map(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [1u64, 5, 40] {
+        if r.on() { r.put(sm_text(sm(n))) }
+        // `remove` moves the last entry into the hole; `shift_remove` keeps the order.
+        if r.on() { let m = sm(n); let x = m.remove("k0") ?? 99; r.put("$x ${sm_text(m)}") }
+        if r.on() { let m = sm(n); let x = m.shift_remove("k0") ?? 99; r.put("$x ${sm_text(m)}") }
+        if r.on() { let m = sm(n); let x = m.remove("none") ?? 99; r.put("$x ${m.len()}") }
+        if r.on() { let m = sm(n); let _ = m.remove("k0"); m.insert("k0", 5); m.insert("k3", 6); r.put(sm_text(m)) }
+        if r.on() { let m = sm(n); r.put("${m.lookup_str("k3") ?? 9} ${m.contains_str("k3")} ${m.index_of("k0") ?? 99}") }
+        if r.on() { let m = sm(n); m.clear(); m.insert("z", 1); r.put(sm_text(m)) }
+    }
+    if r.on() {
+        let m: Map<u64, str> = Map.with_capacity(2)
+        m.insert(10, "a")
+        m.insert(3, "b")
+        m.insert(10, "c")
+        let s = ""
+        for (k, v) in m.entries() { s.push("$k$v ") }
+        r.put(s)
+    }
+    if r.on() {
+        let t: Set<str> = Set.new()
+        for w in ["b", "a", "b", "c"] { t.insert(w.clone()) }
+        let gone = t.remove("b")
+        let s = ""
+        for x in t.items_view() { s.push("$x,") }
+        r.put("$gone ${t.remove("q")} $s")
+    }
+}

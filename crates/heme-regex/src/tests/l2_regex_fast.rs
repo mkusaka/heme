@@ -126,7 +126,7 @@ rt::push_byte(&mut data, 10);
 rt::push_byte(&mut data, (65 + (i % 26) as u8));
 }
 }
-let d = &data;
+let d = &data[..];
 for hit in 0..d.len() as u64 + 1 {
 for floor in 0..hit + 1 {
 let want: u64 = l2_rfind_nl_scalar(d, floor, hit);
@@ -139,7 +139,7 @@ let mut flat: Bytes = Bytes::new();
 for i in 0u64..1031 {
 rt::push_byte(&mut flat, (97 + (i % 26) as u8));
 }
-let fd = &flat;
+let fd = &flat[..];
 for &floor in [0u64, 1, 31, 32, 100, 777, 999, 1030].iter() {
 for &hit in [floor, floor + 1, 32, 33, 500, 1000, 1030, 1031].iter() {
 if floor <= hit && hit <= fd.len() as u64 {
@@ -160,7 +160,7 @@ rt::push_byte(&mut one, 10);
 for _i in 0u64..47 {
 rt::push_byte(&mut one, b'z');
 }
-let od = &one;
+let od = &one[..];
 assert_eq!(od.len() as u64, 1249);
 assert_eq!(rfind_nl_after(od, 0, od.len() as u64), 1202);
 assert_eq!(rfind_nl_after(od, 601, od.len() as u64), 1202);
@@ -234,14 +234,14 @@ for _i in 0u64..262_144 {
 rt::push_byte(&mut no, b' ');
 }
 rt::push_bytes(&mut no, "foo".as_bytes());
-let no_bytes = &no;
+let no_bytes = &no[..];
 let no_text: Str = rt::text::from_utf8_lossy(no_bytes);
 let mut yes: Bytes = Bytes::new();
 for _i in 0u64..262_144 {
 rt::push_byte(&mut yes, b' ');
 }
 rt::push_bytes(&mut yes, "abcdefghijklmfoo".as_bytes());
-let yes_bytes = &yes;
+let yes_bytes = &yes[..];
 let yes_text: Str = rt::text::from_utf8_lossy(yes_bytes);
 let t0: u64 = now_ns();
 assert!(matches!(bytes_search_fwd64(&m, no_bytes, 0), None));
@@ -299,7 +299,7 @@ let mut hay: Bytes = Bytes::new();
 rt::push_bytes(&mut hay, "xxab12 xxabc xxabcd9 xxabcdefg xxabcdefghzz 2026-12-10T00:59:59Z ".as_bytes());
 rt::push_bytes(&mut hay, "0123456789abcdef3 0123456789abcdefG7 0123456789abcdef012345679 ".as_bytes());
 rt::push_bytes(&mut hay, "aaaab ababa foo foobar foo".as_bytes());
-let hd = &hay;
+let hd = &hay[..];
 for p in pats.iter() {
 let m: Matcher = Matcher::compile_with_unicode(p, &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 got.clear();
@@ -375,7 +375,7 @@ for _i in 0u64..1000 {
 rt::push_bytes(&mut rep_ab, "ab".as_bytes());
 }
 rt::push_byte(&mut rep_ab, b'!');
-let rd = &rep_ab;
+let rd = &rep_ab[..];
 got.clear();
 m_f1a.find_all_bytes_into(rd, &mut got);
 l2_oracle_find_all(&m_f1a, rd, &mut want);
@@ -414,7 +414,7 @@ for _i in 0u64..1600 {
 rt::push_bytes(&mut buf_no, "ab".as_bytes());
 }
 rt::push_byte(&mut buf_no, b'!');
-let dn = &buf_no;
+let dn = &buf_no[..];
 got.clear();
 m_ab.find_all_bytes_into(dn, &mut got);
 l2_oracle_find_all(&m_ab, dn, &mut want);
@@ -432,7 +432,7 @@ for _i in 0u64..800 {
 rt::push_bytes(&mut buf_mid, "ab".as_bytes());
 }
 rt::push_byte(&mut buf_mid, b'!');
-let dm = &buf_mid;
+let dm = &buf_mid[..];
 got.clear();
 m_ab.find_all_bytes_into(dm, &mut got);
 l2_oracle_find_all(&m_ab, dm, &mut want);
@@ -470,7 +470,7 @@ b[66] = b'a';
 b[60] = b'a';
 b[61] = b'a';
 }
-let d = &b;
+let d = &b[..];
 got.clear();
 m_aa.find_all_bytes_into(d, &mut got);
 l2_oracle_find_all(&m_aa, d, &mut want);
@@ -495,7 +495,7 @@ for _i in 0u64..150 {
 rt::push_byte(&mut ll_hay, b'.');
 }
 rt::push_bytes(&mut ll_hay, &long_s);
-let lld = &ll_hay;
+let lld = &ll_hay[..];
 got.clear();
 m_long_lit.find_all_bytes_into(lld, &mut got);
 l2_oracle_find_all(&m_long_lit, lld, &mut want);
@@ -525,14 +525,14 @@ rt::push_bytes(&mut kb, "end".as_bytes());
 skip_needles.push(bytes_to_str(&kb)?);
 }
 let ac_p: AhoCorasick = match aho_build_fold(&rt::clone_vec(&needles), false) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
 },
 };
 let ac_f: AhoCorasick = match aho_build_fold(&rt::clone_vec(&needles), true) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
@@ -660,7 +660,7 @@ b[(125 + k) as usize] = p0[k as usize];
 b[59] = b'a';
 b[133] = b'b';
 }
-let d = &b;
+let d = &b[..];
 got.clear();
 m_wb.find_all_bytes_into(d, &mut got);
 l2_oracle_find_all(&m_wb, d, &mut want);
@@ -673,7 +673,7 @@ for _ in 0u64..200 {
 rt::push_bytes(&mut tb, "ab".as_bytes());
 }
 rt::push_bytes(&mut tb, " fooZ end".as_bytes());
-let td = &tb;
+let td = &tb[..];
 got.clear();
 m_tail.find_all_bytes_into(td, &mut got);
 l2_oracle_find_all(&m_tail, td, &mut want);
@@ -714,7 +714,7 @@ for _ in 0u64..180 {
 rt::push_bytes(&mut b, "ab".as_bytes());
 }
 rt::push_bytes(&mut b, " barabZ! Sherlock".as_bytes());
-let d = &b;
+let d = &b[..];
 for m in [m_slim, m_slim_u, m_fat10.clone(), m_fat10_full.clone(), m_fat16, m_fold_pf, m_ov, m_bail, m_lit_fold.clone(), m_cw].iter() {
 got.clear();
 m.find_all_bytes_into(d, &mut got);
@@ -738,7 +738,7 @@ for k in 0u64..7 {
 s[(len - 7 + k) as usize] = p2[k as usize];
 }
 }
-let sd = &s;
+let sd = &s[..];
 got.clear();
 m_lit_fold.find_all_bytes_into(sd, &mut got);
 l2_oracle_find_all(&m_lit_fold, sd, &mut want);
@@ -787,7 +787,7 @@ for _ in 0u64..63 {
 rt::push_byte(&mut base, b'.');
 }
 rt::push_bytes(&mut base, "ab1ab2".as_bytes());
-let dbase = &base;
+let dbase = &base[..];
 got.clear();
 m_ab1.find_all_bytes_into(dbase, &mut got);
 l2_oracle_find_all(&m_ab1, dbase, &mut want);
@@ -814,14 +814,14 @@ let mut b: Bytes = Bytes::with_capacity(hlen as usize);
 for _ in 0..hlen {
 rt::push_byte(&mut b, b'.');
 }
-let d_abs = &b;
+let d_abs = &b[..];
 got.clear();
 m_ab1.find_all_bytes_into(d_abs, &mut got);
 l2_oracle_find_all(&m_ab1, d_abs, &mut want);
 assert!(l2_spans_eq(&got, &want) && got.is_empty());
 assert!(!m_ab1.is_match_bytes_at(d_abs, 0));
 l2_write_bytes(&mut b, hlen - 3, ab1);
-let d_hit = &b;
+let d_hit = &b[..];
 got.clear();
 m_ab1.find_all_bytes_into(d_hit, &mut got);
 l2_oracle_find_all(&m_ab1, d_hit, &mut want);
@@ -839,7 +839,7 @@ for _ in 0u64..128 {
 rt::push_byte(&mut cb, b'.');
 }
 l2_write_bytes(&mut cb, 60, cross_lit);
-let dc = &cb;
+let dc = &cb[..];
 got.clear();
 m_cross.find_all_bytes_into(dc, &mut got);
 l2_oracle_find_all(&m_cross, dc, &mut want);
@@ -856,7 +856,7 @@ for _ in 0u64..63 {
 rt::push_byte(&mut wbb, b'.');
 }
 rt::push_bytes(&mut wbb, "ab1 ab2".as_bytes());
-let dwb = &wbb;
+let dwb = &wbb[..];
 for mm in [wb1.clone(), wb2.clone()].iter() {
 got.clear();
 mm.find_all_bytes_into(dwb, &mut got);
@@ -868,7 +868,7 @@ assert!(got[1].lo == 67 && got[1].hi == 70);
 assert!(mm.is_match_bytes_at(dwb, 0));
 }
 wbb[62] = b'x';
-let dwb2 = &wbb;
+let dwb2 = &wbb[..];
 for mm in [wb1.clone(), wb2].iter() {
 got.clear();
 mm.find_all_bytes_into(dwb2, &mut got);
@@ -889,7 +889,7 @@ for _ in 0u64..300 {
 rt::push_byte(&mut bb, b'a');
 }
 rt::push_bytes(&mut bb, "bar".as_bytes());
-let db = &bb;
+let db = &bb[..];
 got.clear();
 m_bail.find_all_bytes_into(db, &mut got);
 l2_oracle_find_all(&m_bail, db, &mut want);
@@ -912,7 +912,7 @@ for _ in 0u64..300 {
 rt::push_byte(&mut nb, b'a');
 }
 rt::push_byte(&mut nb, b'!');
-let dnb = &nb;
+let dnb = &nb[..];
 let mut direct: Vec<Span> = Vec::new();
 let resume: u64 = find_all_lead_exact_into(&m_bail, dnb, o1, c1, o2, c2, &mut direct);
 assert!(resume == 63 && direct.is_empty());
@@ -931,7 +931,7 @@ for _ in 0u64..300 {
 rt::push_byte(&mut bb2, b'a');
 }
 rt::push_byte(&mut bb2, b'!');
-let db2 = &bb2;
+let db2 = &bb2[..];
 got.clear();
 m_bail2.find_all_bytes_into(db2, &mut got);
 l2_oracle_find_all(&m_bail2, db2, &mut want);
@@ -981,7 +981,7 @@ rt::push_bytes(&mut b, "z".as_bytes());
 }
 rt::push_bytes(&mut b, b"\xc3\xa9alpha\xc3\xa9 \xffomega \xe2\x80\x94theta\xe2\x80\x94 ");
 rt::push_bytes(&mut b, "deltaWARN".as_bytes());
-let d = &b;
+let d = &b[..];
 for mm in [m.clone(), m_wb.clone()].iter() {
 got.clear();
 mm.find_all_bytes_into(d, &mut got);
@@ -1003,7 +1003,7 @@ for _ in 0u64..50 {
 rt::push_bytes(&mut b24, "....".as_bytes());
 }
 rt::push_bytes(&mut b24, "ae3 af0 ag0 aa0".as_bytes());
-let d24 = &b24;
+let d24 = &b24[..];
 for mm in [m24.clone(), m24_wb.clone()].iter() {
 got.clear();
 mm.find_all_bytes_into(d24, &mut got);
@@ -1029,7 +1029,7 @@ for k in 0u64..5 {
 s[(len - 5 + k) as usize] = err[k as usize];
 }
 }
-let sd = &s;
+let sd = &s[..];
 got.clear();
 mm.find_all_bytes_into(sd, &mut got);
 l2_oracle_find_all(mm, sd, &mut want);
@@ -1056,7 +1056,7 @@ for k in 0u64..3 {
 s[(len - 3 + k) as usize] = suf[k as usize];
 }
 }
-let sd = &s;
+let sd = &s[..];
 got.clear();
 mm.find_all_bytes_into(sd, &mut got);
 l2_oracle_find_all(mm, sd, &mut want);
@@ -1087,7 +1087,7 @@ if len >= 2 {
 s[(len - 2) as usize] = b'a';
 s[(len - 1) as usize] = b'k';
 }
-let sd = &s;
+let sd = &s[..];
 got.clear();
 m.find_all_bytes_into(sd, &mut got);
 l2_oracle_find_all(&m, sd, &mut want);
@@ -1108,7 +1108,7 @@ rt::push_byte(&mut b, b'.');
 for _ in 0u64..30 {
 rt::push_bytes(&mut b, "ab.".as_bytes());
 }
-let d = &b;
+let d = &b[..];
 got.clear();
 m.find_all_bytes_into(d, &mut got);
 l2_oracle_find_all(&m, d, &mut want);
@@ -1152,7 +1152,7 @@ for _ in 0u64..149 {
 rt::push_byte(&mut b, b'.');
 }
 l2_write_bytes(&mut b, pos, lit20_b);
-let d = &b;
+let d = &b[..];
 got.clear();
 m20.find_all_bytes_into(d, &mut got);
 assert!(got.len() == 1 && got[0].lo == pos && got[0].hi == pos + 20);
@@ -1186,7 +1186,7 @@ for _ in 0..hlen {
 rt::push_byte(&mut b, b'_');
 }
 // Absent hit: exercises exact `at == starts` exit without scalar tail.
-let d0 = &b;
+let d0 = &b[..];
 got.clear();
 m.find_all_bytes_into(d0, &mut got);
 assert_eq!(got.len() as u64, 0);
@@ -1195,7 +1195,7 @@ assert!(!mf.is_match_bytes_at(d0, 0));
 // Place a hit at the very last valid start (`starts - 1`) and straddling the 128 B boundary.
 if starts > 128 {
 l2_write_bytes(&mut b, 127, lb);
-let ds = &b;
+let ds = &b[..];
 got.clear();
 m.find_all_bytes_into(ds, &mut got);
 l2_oracle_find_all(&m, ds, &mut want);
@@ -1206,7 +1206,7 @@ l2_write_bytes(&mut b, starts - 1, lb);
 if starts >= 64 {
 l2_write_bytes(&mut b, 63, lb);
 }
-let d1 = &b;
+let d1 = &b[..];
 got.clear();
 m.find_all_bytes_into(d1, &mut got);
 l2_oracle_find_all(&m, d1, &mut want);
@@ -1229,11 +1229,11 @@ b'a'
 b'b'
 });
 }
-let da = &ba;
+let da = &ba[..];
 got.clear();
 m_aa.find_all_bytes_into(da, &mut got);
 assert_eq!(got.len() as u64, hlen / 2);
-let db = &bb;
+let db = &bb[..];
 got.clear();
 m_aba.find_all_bytes_into(db, &mut got);
 l2_oracle_find_all(&m_aba, db, &mut want);
@@ -1323,7 +1323,7 @@ rt::push_byte(&mut ab512, b'a');
 for _ in 0u64..512 {
 rt::push_byte(&mut ab512, b'b');
 }
-let d512 = &ab512;
+let d512 = &ab512[..];
 let a0: u64 = heap_allocs();
 assert_eq!(l2_zero_alloc_find_all(&m_a, d512, &mut out), 1);
 assert_eq!(heap_allocs(), a0);
@@ -1336,7 +1336,7 @@ assert!(heap_allocs() == a1 && out.len() == 1);
 let mut ab512z: Bytes = Bytes::with_capacity(514);
 rt::push_bytes(&mut ab512z, d512);
 rt::push_byte(&mut ab512z, b'Z');
-let d512z = &ab512z;
+let d512z = &ab512z[..];
 assert_eq!(l2_zero_alloc_find_all(&m_a, d512z, &mut out), 1);
 assert!(out[0].lo == 0 && out[0].hi == 514);
 // `ab([ab]*Z)?` vs 8 KiB (`ab` x 4096) and 32 KiB (`ab` x 16384, adaptive stride > 16).
@@ -1344,7 +1344,7 @@ let mut h8k: Bytes = Bytes::with_capacity(8192);
 for _ in 0u64..4096 {
 rt::push_bytes(&mut h8k, "ab".as_bytes());
 }
-let d8k = &h8k;
+let d8k = &h8k[..];
 let a2: u64 = heap_allocs();
 assert_eq!(l2_zero_alloc_find_all(&m_ab, d8k, &mut out), 4096);
 assert_eq!(heap_allocs(), a2);
@@ -1356,7 +1356,7 @@ let mut h32k: Bytes = Bytes::with_capacity(32768);
 for _ in 0u64..16384 {
 rt::push_bytes(&mut h32k, "ab".as_bytes());
 }
-let d32k = &h32k;
+let d32k = &h32k[..];
 let a3: u64 = heap_allocs();
 assert_eq!(l2_zero_alloc_find_all(&m_ab, d32k, &mut out), 16384);
 assert_eq!(heap_allocs(), a3);
@@ -1472,7 +1472,7 @@ let mut as80: Bytes = Bytes::with_capacity(81);
 for _ in 0u64..80 {
 rt::push_byte(&mut as80, b'a');
 }
-let d80 = &as80;
+let d80 = &as80[..];
 assert!(str_fwd_longest(&m_long, d80, 0, 16) == FwdStep::Overflow);
 assert!(str_fwd_longest(&m_long, d80, 0, u64::MAX) == FwdStep::NoMatch);
 rt::push_byte(&mut as80, b'Z');
@@ -1575,7 +1575,7 @@ rt::push_byte(&mut b, 0xff);
 rt::push_byte(&mut b, 46);
 }
 }
-let d = &b;
+let d = &b[..];
 got.clear();
 find_all_ascii_run_masks_into(d, lo_d, lo_d, true, 1, &mut got);
 assert!(l2_scalar_run_eq(d, lo_d, lo_d, true, 1, &got));
@@ -1624,14 +1624,14 @@ ns.push(Str::lit("n_hit"));
 ns.push(Str::lit("p_hit"));
 ns.push(Str::lit("r_hit"));
 let ac_p: AhoCorasick = match aho_build(&ns) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
 },
 };
 let ac_f: AhoCorasick = match aho_build_fold(&ns, true) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
@@ -1674,14 +1674,14 @@ for i in 0u64..26 {
 ns.push(alpha[i as usize].clone());
 }
 let ac_p: AhoCorasick = match aho_build_fold(&ns, false) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
 },
 };
 let ac_f: AhoCorasick = match aho_build_fold(&ns, true) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
@@ -1707,7 +1707,7 @@ None => { assert!(false); },
 // Single-letter folded prefix (first_n == 0 when fold) routes through AhoCorasick.find_plain with A..Z mirrored.
 let ps: Vec<Str> = vec![Str::lit("alpha"), Str::lit("anchor")];
 let ac_pf: AhoCorasick = match aho_build_fold(&ps, true) {
-Some(v) => v.clone(),
+Some(v) => v,
 None => {
 assert!(false);
 return Ok(());
@@ -1782,7 +1782,7 @@ rt::push_bytes(&mut b, "abcde".as_bytes());
 rt::push_byte(&mut b, 0xc3);
 rt::push_byte(&mut b, 0xa9); // "abcdeé"
 rt::push_bytes(&mut b, " 12345 héllo 123456 xy".as_bytes());
-let d1 = &b;
+let d1 = &b[..];
 out.clear();
 m_w5.find_all_bytes_into(d1, &mut out);
 // Expect "12345" (35..40) and "héllo" (41..47); NOT "abcde", NOT "123456".
@@ -2084,7 +2084,7 @@ rt::push_bytes(&mut hb, "Sherlock Holmes".as_bytes()); // trailing tail match
 for _ in 0u64..5 {
 rt::push_byte(&mut hb, b'.');
 }
-let hay = &hb;
+let hay = &hb[..];
 assert_eq!(hay.len() as u64, 390);
 m_bd.find_all_bytes_into(hay, &mut out_fast);
 find_all_slow_into(&m_bd, hay, false, &mut out_slow);
@@ -2135,7 +2135,7 @@ rt::push_byte(&mut wb, 0xff);
 for _ in 0u64..24 {
 rt::push_byte(&mut wb, b'.');
 }
-let whay = &wb;
+let whay = &wb[..];
 assert_eq!(whay.len() as u64, 164);
 out_fast.clear();
 out_slow.clear();
@@ -2180,7 +2180,7 @@ for _ in 0u64..280 {
 rt::push_byte(&mut b0, b'a');
 }
 rt::push_byte(&mut b0, b'!');
-let h0 = &b0;
+let h0 = &b0[..];
 out_fast.clear();
 out_slow.clear();
 m_bail.find_all_bytes_into(h0, &mut out_fast);
@@ -2199,7 +2199,7 @@ for _ in 0u64..280 {
 rt::push_byte(&mut b140, b'a');
 }
 rt::push_byte(&mut b140, b'!');
-let h140 = &b140;
+let h140 = &b140[..];
 out_fast.clear();
 out_slow.clear();
 m_bail.find_all_bytes_into(h140, &mut out_fast);
@@ -2228,7 +2228,7 @@ for _ in 0u64..40 {
 rt::push_byte(&mut fb, b'.');
 }
 rt::push_bytes(&mut fb, "ab 123456789012345678901 f".as_bytes());
-let fhay = &fb;
+let fhay = &fb[..];
 assert_eq!(fhay.len() as u64, 197);
 out_fast.clear();
 out_slow.clear();
@@ -2275,7 +2275,7 @@ for _ in 0u64..520 {
 rt::push_byte(&mut fa, b'7');
 }
 rt::push_byte(&mut fa, b'!');
-let fha = &fa;
+let fha = &fa[..];
 assert_eq!(fha.len() as u64, 525);
 direct.clear();
 assert_eq!(find_all_lead_fold_into(&m_fbail, fha, fbo1, fbc1, fbm1, fbo2, fbc2, fbm2, fbfmask, &mut direct), 0);
@@ -2293,7 +2293,7 @@ for _ in 0u64..520 {
 rt::push_byte(&mut fc, b'7');
 }
 rt::push_byte(&mut fc, b'!');
-let fhc = &fc;
+let fhc = &fc[..];
 assert_eq!(fhc.len() as u64, 531);
 direct.clear();
 assert_eq!(find_all_lead_fold_into(&m_fbail, fhc, fbo1, fbc1, fbm1, fbo2, fbc2, fbm2, fbfmask, &mut direct), 6);
@@ -2390,7 +2390,7 @@ let mut buf: Bytes = Bytes::with_capacity(pre.len() + core.len() + suf.len());
 rt::push_bytes(&mut buf, pre);
 rt::push_bytes(&mut buf, core);
 rt::push_bytes(&mut buf, suf);
-let hay = &buf;
+let hay = &buf[..];
 if needs_unicode_pike(&m, hay) {
 continue;
 }

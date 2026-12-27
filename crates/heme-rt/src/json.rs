@@ -1,4 +1,5 @@
 //! `std.json`: the entry points. The writers are translated.
+use crate::Str;
 pub use crate::made::json::*;
 
 /// What [`encode`] writes: anything with `std.Json`, and text that is only borrowed.
@@ -13,5 +14,32 @@ impl<T: crate::Json> Encode for T {
 impl Encode for str {
     fn write(&self, out: &mut [u8], at: &mut u64) {
         put_str(out, at, self);
+    }
+}
+
+/// `std.json.encode`. What `to_json` leaves in the buffer is not trusted, so it is checked for UTF-8.
+pub fn encode<T: Encode + ?Sized>(x: &T) -> Str {
+    let mut need: u64 = 0;
+    {
+        let mut scratch = [0u8; 256];
+        x.write(&mut scratch, &mut need);
+        if need == 0 {
+            return Str::new();
+        }
+        if need <= 256 {
+            return utf8(scratch[..need as usize].to_vec());
+        }
+    }
+    let mut out = vec![0u8; need as usize];
+    let mut at: u64 = 0;
+    x.write(&mut out, &mut at);
+    out.truncate(at.min(need) as usize);
+    utf8(out)
+}
+
+fn utf8(b: Vec<u8>) -> Str {
+    match crate::Str::from_utf8(b) {
+        Ok(s) => s.into(),
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned().into(),
     }
 }

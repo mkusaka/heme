@@ -1,0 +1,78 @@
+namespace runcases
+
+/// Traits that a program writes by hand, and the derived hash.
+enum CxEvent {
+    Bell, // the only one without a value
+    Title(str),
+    Color { at: u64, on: bool },
+}
+impl std.Eq for CxEvent {
+    fn eq(a: CxEvent, b: CxEvent) -> bool {
+        match a {
+            .Bell => b is .Bell,
+            .Title(x) => if b is .Title(y) { x.len() == y.len() } else { false },
+            .Color { at: p, on: _ } => if b is .Color { at: q, on: _ } { p == q } else { false },
+        }
+    }
+}
+impl std.Show for CxEvent {
+    @inline
+    fn show(x: Self, mut s: str) {
+        match x {
+            .Bell => { s.push("Bell") },
+            .Title(t) => { s.push("Title("); std.Show.show(t, mut s); s.push(")") },
+            .Color { at, on } => { s.push("Color "); std.Show.show(at, mut s); if on { s.push("!") } },
+        }
+    }
+}
+@derive(Copy, std.Eq)
+struct CxKey { raw: u64, low: u8 }
+impl std.Hash for CxKey {
+    @inline(always)
+    @overflow(wrap)
+    fn hash(k: Self) -> u64 { k.raw * 31 + k.low.to_u64() }
+}
+@derive(Copy, std.Eq, std.Ord, std.Hash, std.Show)
+struct CxPair { a: u32, b: u64 }
+@derive(std.Eq, std.Hash)
+enum CxSome { None_, One(u64), Two { x: u8, y: str } }
+@derive(std.Eq, std.Hash)
+struct CxBox<T> { v: T, n: u64 }
+@derive(Copy, std.Eq)
+struct CxRank { n: u64 }
+impl std.Ord for CxRank {
+    @inline(never)
+    fn cmp(a: Self, b: Self) -> std.Ordering { std.Ord.cmp(b.n, a.n) }
+    fn unordered(a: Self) -> bool { false }
+}
+trait CxSize { fn cx_size(x: Self) -> u64 }
+impl CxSize for u64 { fn cx_size(x: u64) -> u64 { x } }
+struct CxMany<T> { all: Vec<T> }
+impl<T: CxSize> CxSize for CxMany<T> { fn cx_size(m: CxMany<T>) -> u64 { let n: u64 = 0; for x in m.all { n += CxSize.cx_size(x) }; n } }
+fn CxMany.of<T: Copy>(x: T, y: T) -> CxMany<T> { CxMany { all: [x, y] } }
+fn CxMany.empty<T>() -> CxMany<T> { CxMany { all: [] } }
+
+type CxPort = u32 where self > 0 && self < 65536
+fn cx_port(p: CxPort) -> u32 { p + 1 }
+
+fn cx_events() -> Vec<CxEvent> { [CxEvent.Bell, CxEvent.Title("ab"), CxEvent.Title("cd"), CxEvent.Title("abc"), CxEvent.Color { at: 3, on: true }, CxEvent.Color { at: 3, on: false }] }
+
+pub fn case_cov_impls(mut r: Rec) needs { std.sys.Stdio } {
+    let es = cx_events()
+    for a in es { for b in es { if r.on() { r.b(a == b) } } }
+    for a in es { if r.on() { r.put("$a") } }
+    if r.on() { r.u(std.Hash.hash(CxKey { raw: 0xffff_ffff_ffff_ffff, low: 7 })) }
+    if r.on() { r.u(std.Hash.hash(CxPair { a: 5, b: 6 })) }
+    if r.on() { r.u(std.Hash.hash(CxPair { a: 0, b: 0 })) }
+    if r.on() { r.u(std.Hash.hash(CxSome.None_)) }
+    if r.on() { r.u(std.Hash.hash(CxSome.One(9))) }
+    if r.on() { r.u(std.Hash.hash(CxSome.Two { x: 200, y: "text" })) }
+    if r.on() { let b: CxBox<u64> = CxBox { v: 4, n: 2 }; r.u(std.Hash.hash(b)) }
+    if r.on() { let b: CxBox<str> = CxBox { v: "four", n: 2 }; r.u(std.Hash.hash(b)) }
+    if r.on() { r.b(CxRank { n: 1 } < CxRank { n: 2 }) }
+    if r.on() { let v: Vec<CxRank> = [CxRank { n: 2 }, CxRank { n: 9 }, CxRank { n: 4 }]; v.sort(); r.put("${v[0].n} ${v[1].n} ${v[2].n}") }
+    if r.on() { let m: std.Map<CxKey, u64> = std.Map.new(); m.insert(CxKey { raw: 1, low: 2 }, 5); m.insert(CxKey { raw: 1, low: 3 }, 6); r.u(m.len() * 10 + (m.get(CxKey { raw: 1, low: 3 }) ?? 0)) }
+    if r.on() { let m: CxMany<u64> = CxMany.of(20, 22); r.u(CxSize.cx_size(m)) }
+    if r.on() { let m: CxMany<str> = CxMany.empty(); r.u(m.all.len()) }
+    if r.on() { r.u(cx_port(65535).to_u64()) }
+}

@@ -1,0 +1,44 @@
+std.Map.contains_str
+std.Map.insert_str_view
+std.Map.lookup_str
+std.Map.with_capacity
+std.Vec.sort_by
+std.bytes.find_byte
+std.f64.rem_euclid
+std.f64.sin_cos
+std.json.Bad.format
+std.json.Value.as_f64
+std.json.Value.as_str
+std.json.Value.as_str_view
+std.json.Value.is_object
+std.json.Value.is_str
+std.json.decode_value_bytes
+std.num.digit_value
+std.num.parse_f64
+std.text.Char
+std.text.char_count
+std.text.char_width
+std.text.cluster_bounded
+std.text.cmp
+std.text.decode_char_bounded
+std.text.floor_char_boundary
+std.text.from_scalar
+std.text.from_utf8_lossy
+std.text.grapheme_count
+std.text.grapheme_width
+std.text.is_char_boundary
+std.text.is_whitespace
+std.text.matches_at
+std.text.push_byte
+std.text.push_f64_shortest
+std.text.push_hex_u64
+std.text.push_i64
+std.text.push_u64
+std.text.unicode_version
+type Decoded
+type Malformed
+type Map
+type Option
+type Result
+type Value
+type Vec

@@ -37,6 +37,36 @@ overflow-checks = true
 [profile.release.package.heme-regex-v1]
 overflow-checks = true
 
+[profile.release.package.heme-cli]
+overflow-checks = true
+
+[profile.release.package.heme-ansi]
+overflow-checks = true
+
+[profile.release.package.heme-bat]
+overflow-checks = true
+
+[profile.release.package.heme-html]
+overflow-checks = true
+
+[profile.release.package.heme-markdown]
+overflow-checks = true
+
+[profile.release.package.heme-md]
+overflow-checks = true
+
+[profile.release.package.heme-awk]
+overflow-checks = true
+
+[profile.release.package.heme-sort]
+overflow-checks = true
+
+[profile.release.package.heme-csv-lib]
+overflow-checks = true
+
+[profile.release.package.heme-csv]
+overflow-checks = true
+
 [profile.release.package.heme-rt]
 overflow-checks = true
 
@@ -55,6 +85,21 @@ opt-level = 1
 opt-level = 1
 
 [profile.dev.package.heme-regex-v1]
+opt-level = 1
+
+[profile.dev.package.heme-bat]
+opt-level = 1
+
+[profile.dev.package.heme-awk]
+opt-level = 1
+
+[profile.dev.package.heme-sort]
+opt-level = 1
+
+[profile.dev.package.heme-csv-lib]
+opt-level = 1
+
+[profile.dev.package.heme-csv]
 opt-level = 1
 
 [profile.dev.package.heme-rt]

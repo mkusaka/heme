@@ -656,7 +656,7 @@ let mut lit_skip_pc: u32 = 0;
 let mut lit_skip_bytes: u64 = 0;
 if !anchored && !anchored_search && !ast.has_start_search {
 if let PcreStartScan::Lit { lit, behind_shift } = &plan.start_scan {
-let lv = &lit.bytes;
+let lv = &lit.bytes[..];
 if *behind_shift == 0 && !lit.any_fold && !lv.is_empty() {
 if lv.len() as u64 >= plan.pos_masks.len as u64 && plan.start_mask.allows(lv[0]) && pcre_pos_masks_ok(plan.pos_masks, lv, 0) {
 lit_covers_masks = true;

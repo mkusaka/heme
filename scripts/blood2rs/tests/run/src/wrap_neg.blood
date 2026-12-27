@@ -1,0 +1,21 @@
+namespace runcases
+
+/// Wrapping arithmetic that starts with a negative literal: the sign belongs to the literal, not to the result.
+@overflow(wrap)
+fn neg_minus(x: i64) -> i64 { -1i64 - x }
+@overflow(wrap)
+fn neg_plus(x: i64) -> i64 { -5 + x }
+@overflow(wrap)
+fn neg_times(x: i32) -> i32 { -3i32 * x }
+@overflow(wrap)
+fn neg_shift(x: u64) -> i64 { -2i64 << x.to_i64() }
+
+pub fn case_wrap_neg(mut r: Rec) needs { std.sys.Stdio } {
+    for x in 0..5 {
+        if r.on() { r.i(neg_minus(x.to_i64())) }
+        if r.on() { r.i(neg_plus(x.to_i64())) }
+        if r.on() { r.i(neg_times(x.to_i32()).to_i64()) }
+        if r.on() { r.i(neg_shift(x)) }
+    }
+    if r.on() { r.i(neg_minus(std.i64.MIN)) }
+}

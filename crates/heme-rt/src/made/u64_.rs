@@ -4,10 +4,69 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/bits.blood
+/// Adds `a`, `b`, and an incoming carry (`0` when `carry == 0`, else `1`), returning
+/// `(low_sum, carry_out)` where `carry_out` is always `0` or `1`.
+#[inline]
+pub fn add_carry(a: u64, b: u64, carry: u64) -> (u64, u64) {
+    let (lo, cout) = rt::carrying_add(a, b, carry != 0);
+    let (c, _) = rt::carrying_add(0, 0, cout);
+    (lo, c)
+}
+
+// std/bits.blood
+/// Whether bit `i` (`0..64`, least significant 0) of `x` is set.
+#[inline]
+pub fn bit(x: u64, i: u64) -> bool {
+    assert!(i < 64);
+    ((x >> i) & 1) != 0
+}
+
+// std/bits.blood
 /// `x` with its lowest set bit cleared (`blsr`); 0 stays 0, and needs no `@overflow(wrap)`.
 #[inline]
 pub const fn clear_lowest(x: u64) -> u64 {
     x & x.wrapping_sub(1)
+}
+
+// std/bits.blood
+/// Exact `(quotient, remainder)` of `(w.hi * 2^64 + w.lo) / d`, failing `std.DivByZero` when
+/// `d == 0` and `std.Overflow` when `w.hi >= d` (quotient would not fit in `u64`).
+/// For a full 128-bit quotient when `w.hi >= d`, divide the high half first:
+/// `let (q_hi, r_hi) = (w.hi / d, w.hi % d)` then `std.u64.div_rem_wide(std.u64.Wide { hi: r_hi, lo: w.lo }, d)?`.
+#[inline]
+pub fn div_rem_wide(
+    w: rt::u64_::Wide,
+    d: u64,
+) -> Result<(u64, u64), rt::OneOf2<DivByZero, Overflow>> {
+    if d == 0 {
+        return Err(rt::OneOf2::A(DivByZero {}));
+    }
+    if w.hi >= d {
+        return Err(rt::OneOf2::B(Overflow {}));
+    }
+    if w.hi == 0 {
+        return Ok((w.lo / d, w.lo % d));
+    }
+    Ok(rt::div_rem_wide_nonzero_hi(w.hi, w.lo, d))
+}
+
+// std/num.blood
+/// Floor integer square root `floor(sqrt(n))`. Total over `0..=std.u64.MAX` with no overflow:
+/// starts at `2^ceil(bits(n)/2) <= 2^32` (strictly above `sqrt(n)`) and steps downward via
+/// Heron's method.
+pub fn isqrt(n: u64) -> u64 {
+    if n < 2 {
+        return n;
+    }
+    let shift: u64 = (65 - n.leading_zeros() as u64) >> 1u64;
+    let mut x: u64 = 1u64 << shift;
+    loop {
+        let y: u64 = (x + n / x) >> 1u64;
+        if y >= x {
+            return x;
+        }
+        x = y;
+    }
 }
 
 // std/bits.blood
@@ -30,22 +89,12 @@ pub fn mul_wide(lhs: u64, rhs: u64) -> rt::u64_::Wide {
 }
 
 // std/bits.blood
-/// Adds `a`, `b`, and an incoming carry (`0` when `carry == 0`, else `1`), returning
-/// `(low_sum, carry_out)` where `carry_out` is always `0` or `1`.
 #[inline]
-pub fn add_carry(a: u64, b: u64, carry: u64) -> (u64, u64) {
-    let (lo, cout) = rt::carrying_add(a, b, carry != 0);
-    let (c, _) = rt::carrying_add(0, 0, cout);
-    (lo, c)
-}
-
-// std/bits.blood
-/// Whether bit `i` (`0..64`, least significant 0) of `x` is set.
-#[inline]
-#[cfg(test)]
-pub fn bit(x: u64, i: u64) -> bool {
-    assert!(i < 64);
-    ((x >> i) & 1) != 0
+pub const fn reverse_bits(x: u64) -> u64 {
+    let mut v: u64 = ((x & 0x5555_5555_5555_5555) << 1) | ((x >> 1) & 0x5555_5555_5555_5555);
+    v = ((v & 0x3333_3333_3333_3333) << 2) | ((v >> 2) & 0x3333_3333_3333_3333);
+    v = ((v & 0x0f0f_0f0f_0f0f_0f0f) << 4) | ((v >> 4) & 0x0f0f_0f0f_0f0f_0f0f);
+    v.swap_bytes()
 }
 
 // std/bits.blood

@@ -1,0 +1,3 @@
+std.bytes.find_byte3
+type Tape
+type Vec

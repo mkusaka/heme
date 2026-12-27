@@ -1,582 +1,1001 @@
-//! Stable MSD radix sorting of index entries by their words, the unstable
-//! in-place partition, and the exchange of buckets between workers.
-use super::{Rec, Stripe, shift_for};
-use crate::engine::for_each_slot;
+//! `apps/bsort/radix/msd.blood`.
+use crate::*;
 
-/// Runs up to this length are sorted by insertion.
-pub const LEAF: usize = 24;
-/// Bucket counts grow with the run: 16, 64, 256, 2,048, then 32,768.
-const RADIX16: usize = 64;
-const RADIX64: usize = 256;
-const RADIX2048: usize = 4_096;
-const WIDE: usize = 12_288;
-const WIDE_BITS: u32 = 15;
-
-/// Orders two entries without a branch; equal words keep their order.
+/// Counts, exclusive-prefix-sums, and stably scatters `src` into `dst` using a zeroed `ends`
+/// buffer of length `mask + 2` (`mask = 2^k - 1`, `nb <= mask + 1`). Returns `false` without
+/// scattering when the prefix sum over `1..=nb` does not equal `src.len()`.
 #[inline(always)]
-fn ordered(a: Rec, b: Rec) -> (Rec, Rec) {
-    let gt = a.key > b.key;
-    let pick = |x: Rec, y: Rec| Rec {
-        key: if gt { y.key } else { x.key },
-        off: if gt { y.off } else { x.off },
-        len: if gt { y.len } else { x.len },
-    };
-    (pick(a, b), pick(b, a))
+pub(crate) fn rdx_distribute_masked_u32(src: &[LineRec], dst: &mut [LineRec], ends: &mut [u32], base: u64, shift: u64, nb: u64) -> bool {
+let n: u64 = src.len() as u64;
+let mask: u64 = (ends.len() as u64).wrapping_sub(2);
+for i in 0u64..n {
+let d: u64 = src[i as usize].key.wrapping_sub(base).wrapping_shr(shift as u32) & mask;
+ends[d.wrapping_add(1) as usize] = ends[d.wrapping_add(1) as usize].wrapping_add(1);
+}
+let mut at: u32 = 0;
+for d in 1u64..nb.wrapping_add(1) {
+let c: u32 = ends[d as usize];
+ends[d as usize] = at;
+at = at.wrapping_add(c);
+}
+if at as u64 != n {
+return false;
+}
+for i in 0u64..n {
+let r: LineRec = src[i as usize];
+let d: u64 = 1u64.wrapping_add((r.key.wrapping_sub(base).wrapping_shr(shift as u32) & mask));
+let pos: u32 = ends[d as usize];
+ends[d as usize] = pos.wrapping_add(1);
+dst[pos as u64 as usize] = r;
+}
+true
 }
 
+/// Compact 32-bit-counter MSD digit scatter for buckets with `src.len() < u32::MAX`
+/// (halves the histogram stack frame from 2056 B to 1028 B).
 #[inline(always)]
-pub fn sort3(r: [Rec; 3]) -> [Rec; 3] {
-    let (a, b) = ordered(r[0], r[1]);
-    let (b, c) = ordered(b, r[2]);
-    let (a, b) = ordered(a, b);
-    [a, b, c]
+pub(crate) fn rdx_distribute_u32(src: &[LineRec], dst: &mut [LineRec], ends: &mut [u32], base: u64, shift: u64) {
+assert!(ends.len() >= 257 && dst.len() >= src.len());
+for i in 0u64..257 {
+ends[i as usize] = 0;
+}
+if src.len() as u64 >= u32::MAX as u64 {
+return;
+}
+let _ = rdx_distribute_masked_u32(src, dst, &mut ends[..257], base, shift, 256);
 }
 
-#[inline(always)]
-pub fn sort4(r: [Rec; 4]) -> [Rec; 4] {
-    let (a0, a1) = ordered(r[0], r[1]);
-    let (a2, a3) = ordered(r[2], r[3]);
-    let (b1, b2) = ordered(a1, a2);
-    let (r0, c1) = ordered(a0, b1);
-    let (c2, r3) = ordered(b2, a3);
-    let (r1, r2) = ordered(c1, c2);
-    [r0, r1, r2, r3]
-}
-
-/// Stable insertion sort that takes two entries at a time. `next(i)` yields
-/// entry `i`, which may still sit in `dst` itself.
-#[inline(always)]
-fn insert_pairs(dst: &mut [Rec], next: impl Fn(&[Rec], usize) -> Rec) {
-    let n = dst.len();
-    let mut i = 0;
-    while i + 1 < n {
-        let (lo, hi) = ordered(next(dst, i), next(dst, i + 1));
-        let mut j = i;
-        while j > 0 && dst[j - 1].key > hi.key {
-            dst[j + 1] = dst[j - 1];
-            j -= 1;
-        }
-        dst[j + 1] = hi;
-        while j > 0 && dst[j - 1].key > lo.key {
-            dst[j] = dst[j - 1];
-            j -= 1;
-        }
-        dst[j] = lo;
-        i += 2;
-    }
-    if i < n {
-        let r = next(dst, i);
-        while i > 0 && dst[i - 1].key > r.key {
-            dst[i] = dst[i - 1];
-            i -= 1;
-        }
-        dst[i] = r;
-    }
-}
-
-pub fn insertion(rows: &mut [Rec]) {
-    insert_pairs(rows, |rows, i| rows[i]);
-}
-
-/// Sorts `src` straight into `dst`, which saves a copy when a leaf ends up on
-/// the wrong side.
-pub fn insertion_into(src: &[Rec], dst: &mut [Rec]) {
-    let src = &src[..dst.len()];
-    insert_pairs(dst, |_, i| src[i]);
-}
-
-/// Smallest and largest word.
 #[inline]
-pub fn bounds(rows: &[Rec]) -> (u64, u64) {
-    let wider = |(lo, hi): (u64, u64), r: &Rec| (lo.min(r.key), hi.max(r.key));
-    rows.iter().fold((u64::MAX, 0), wider)
+pub(crate) fn rdx_insertion(rows: &mut [LineRec]) {
+let n: u64 = rows.len() as u64;
+if n < 2 {
+return;
+}
+let (s0, s1) = rdx_cswap(rows[0], rows[1]);
+rows[0] = s0;
+rows[1] = s1;
+let mut i: u64 = 2;
+while n.wrapping_sub(i) >= 2 {
+let (lo, hi) = rdx_cswap(rows[i as usize], rows[i.wrapping_add(1) as usize]);
+let mut j: u64 = i;
+while j > 0 && rows[j.wrapping_sub(1) as usize].key > hi.key {
+rows[j.wrapping_add(1) as usize] = rows[j.wrapping_sub(1) as usize];
+j = j.wrapping_sub(1);
+}
+rows[j.wrapping_add(1) as usize] = hi;
+while j > 0 && rows[j.wrapping_sub(1) as usize].key > lo.key {
+rows[j as usize] = rows[j.wrapping_sub(1) as usize];
+j = j.wrapping_sub(1);
+}
+rows[j as usize] = lo;
+i = i.wrapping_add(2);
+}
+if i < n {
+let r = rows[i as usize];
+let mut j = i;
+while j > 0 && rows[j.wrapping_sub(1) as usize].key > r.key {
+rows[j as usize] = rows[j.wrapping_sub(1) as usize];
+j = j.wrapping_sub(1);
+}
+rows[j as usize] = r;
+}
 }
 
-/// Stably scatters `src` into `dst` by `BITS` bits at `shift` above `min`. Then
-/// bucket `b` is `ends[b]..ends[b + 1]`. `ends` starts as zeros, one more than
-/// there are buckets.
+/// Stable pair insertion sort reading from `src` and writing directly into `dst`, eliminating the
+/// follow-up `copy_from` pass when a radix leaf finishes on the wrong side of the ping-pong.
+#[inline]
+pub(crate) fn rdx_insertion_copy(src: &[LineRec], dst: &mut [LineRec]) {
+let n: u64 = src.len() as u64;
+if n == 0 || (dst.len() as u64) < n {
+return;
+}
+if n == 1 {
+dst[0] = src[0];
+return;
+}
+let (s0, s1) = rdx_cswap(src[0], src[1]);
+dst[0] = s0;
+dst[1] = s1;
+let mut i: u64 = 2;
+while n.wrapping_sub(i) >= 2 {
+let (lo, hi) = rdx_cswap(src[i as usize], src[i.wrapping_add(1) as usize]);
+let mut j: u64 = i;
+while j > 0 && dst[j.wrapping_sub(1) as usize].key > hi.key {
+dst[j.wrapping_add(1) as usize] = dst[j.wrapping_sub(1) as usize];
+j = j.wrapping_sub(1);
+}
+dst[j.wrapping_add(1) as usize] = hi;
+while j > 0 && dst[j.wrapping_sub(1) as usize].key > lo.key {
+dst[j as usize] = dst[j.wrapping_sub(1) as usize];
+j = j.wrapping_sub(1);
+}
+dst[j as usize] = lo;
+i = i.wrapping_add(2);
+}
+if i < n {
+let r: LineRec = src[i as usize];
+let mut j: u64 = i;
+while j > 0 && dst[j.wrapping_sub(1) as usize].key > r.key {
+dst[j as usize] = dst[j.wrapping_sub(1) as usize];
+j = j.wrapping_sub(1);
+}
+dst[j as usize] = r;
+}
+}
+
+/// Branchless stable compare-swap on two 16-byte `LineRec` values (preserves order on equal keys).
 #[inline(always)]
-pub fn distribute(src: &[Rec], dst: &mut [Rec], ends: &mut [u32], min: u64, shift: u32) {
-    let mask = ends.len() - 2;
-    assert!((mask + 1).is_power_of_two());
-    assert!(src.len() <= dst.len() && u32::try_from(src.len()).is_ok());
-    let slot = |r: &Rec| 1 + ((r.key.wrapping_sub(min) >> shift) as usize & mask);
-    for r in src {
-        // SAFETY: `slot` is at most `mask + 1`, the last index of `ends`.
-        unsafe { *ends.get_unchecked_mut(slot(r)) += 1 };
-    }
-    let mut at = 0;
-    for end in &mut ends[1..] {
-        at += std::mem::replace(end, at);
-    }
-    for r in src {
-        // SAFETY: `slot` as above. The counts of all slots add up to `src.len()`,
-        // and slot `s` starts where the ones before it end and advances once per
-        // entry counted for it, so `pos` stays below `src.len() <= dst.len()`.
-        unsafe {
-            let end = ends.get_unchecked_mut(slot(r));
-            let pos = *end as usize;
-            *end += 1;
-            *dst.get_unchecked_mut(pos) = *r;
-        }
-    }
+pub(crate) fn rdx_cswap(a: LineRec, b: LineRec) -> (LineRec, LineRec) {
+let gt: bool = a.key > b.key;
+let k0: u64 = if gt {
+b.key
+} else {
+a.key
+};
+let o0: u32 = if gt {
+b.off
+} else {
+a.off
+};
+let l0: u32 = if gt {
+b.len
+} else {
+a.len
+};
+let k1: u64 = if gt {
+a.key
+} else {
+b.key
+};
+let o1: u32 = if gt {
+a.off
+} else {
+b.off
+};
+let l1: u32 = if gt {
+a.len
+} else {
+b.len
+};
+(LineRec { key: k0, off: o0, len: l0 }, LineRec { key: k1, off: o1, len: l1 })
 }
 
-/// Sorts `a` by word, using `b` as scratch. The result goes to `b` when `to_b`.
-pub fn sort(a: &mut [Rec], b: &mut [Rec], to_b: bool) {
-    if a.len() <= LEAF {
-        if to_b {
-            insertion_into(a, b);
-        } else {
-            insertion(a);
-        }
-        return;
-    }
-    let (min, max) = bounds(a);
-    sort_between(a, b, to_b, min, max);
-}
-
-/// `sort` for a run whose smallest and largest words are known.
-pub fn sort_between(a: &mut [Rec], b: &mut [Rec], to_b: bool, min: u64, max: u64) {
-    let (n, span) = (a.len(), max - min);
-    if span == 0 {
-        if to_b {
-            b.copy_from_slice(a);
-        }
-    } else if n <= LEAF {
-        sort(a, b, to_b);
-    } else if n <= RADIX16 {
-        level(a, b, &mut [0; 17], to_b, min, span, 4);
-    } else if n <= RADIX64 {
-        level(a, b, &mut [0; 65], to_b, min, span, 6);
-    } else if n >= WIDE && span >= 2_048 {
-        level(
-            a,
-            b,
-            &mut vec![0; (1 << WIDE_BITS) + 1],
-            to_b,
-            min,
-            span,
-            WIDE_BITS,
-        );
-    } else if n >= RADIX2048 && span >= 256 {
-        level(a, b, &mut [0; 2_049], to_b, min, span, 11);
-    } else {
-        level(a, b, &mut [0; 257], to_b, min, span, 8);
-    }
-}
-
-/// One radix pass, after which source and scratch have changed roles.
+/// Stable 3-element adjacent compare-swap network writing to `dst[p..p + 3]` (or in place).
 #[inline(always)]
-pub fn level(
-    a: &mut [Rec],
-    b: &mut [Rec],
-    ends: &mut [u32],
-    to_b: bool,
-    min: u64,
-    span: u64,
-    bits: u32,
-) {
-    // Scaling to the actual range skips digits that all words share.
-    let shift = (64 - bits).saturating_sub(span.leading_zeros());
-    distribute(a, b, ends, min, shift);
-    if shift == 0 {
-        if !to_b {
-            a.copy_from_slice(b);
-        }
-        return;
-    }
-    let buckets = (span >> shift) as usize + 1;
-    let mut lo = 0;
-    for end in &ends[1..=buckets] {
-        let hi = *end as usize;
-        if lo < hi {
-            finish(&mut a[lo..hi], &mut b[lo..hi], !to_b);
-        }
-        lo = hi;
-    }
+pub(crate) fn rdx_sort3_into(r0_in: LineRec, r1_in: LineRec, r2_in: LineRec, dst: &mut [LineRec], p: u64) {
+if p > dst.len() as u64 || (dst.len() as u64).wrapping_sub(p) < 3 {
+return;
+}
+let (a0, a1) = rdx_cswap(r0_in, r1_in);
+let (b1, r2) = rdx_cswap(a1, r2_in);
+let (r0, r1) = rdx_cswap(a0, b1);
+dst[p as usize] = r0;
+dst[p.wrapping_add(1) as usize] = r1;
+dst[p.wrapping_add(2) as usize] = r2;
 }
 
-/// Sorts a bucket that sits in `b`; the result goes to `a` when `to_a`.
+/// Stable 4-element odd-even transposition network writing sorted records to `dst[p..p + 4]`.
 #[inline(always)]
-pub fn finish(a: &mut [Rec], b: &mut [Rec], to_a: bool) {
-    match b {
-        [r] => {
-            if to_a {
-                a[0] = *r;
-            }
-        }
-        [r, s] => {
-            let (r, s) = ordered(*r, *s);
-            (if to_a { a } else { b }).copy_from_slice(&[r, s]);
-        }
-        [r, s, t] => {
-            let sorted = sort3([*r, *s, *t]);
-            (if to_a { a } else { b }).copy_from_slice(&sorted);
-        }
-        [r, s, t, u] => {
-            let sorted = sort4([*r, *s, *t, *u]);
-            (if to_a { a } else { b }).copy_from_slice(&sorted);
-        }
-        _ => sort(b, a, to_a),
-    }
+pub(crate) fn rdx_sort4_into(r0_in: LineRec, r1_in: LineRec, r2_in: LineRec, r3_in: LineRec, dst: &mut [LineRec], p: u64) {
+if p > dst.len() as u64 || (dst.len() as u64).wrapping_sub(p) < 4 {
+return;
+}
+let (a0, a1) = rdx_cswap(r0_in, r1_in);
+let (a2, a3) = rdx_cswap(r2_in, r3_in);
+let (b1, b2) = rdx_cswap(a1, a2);
+let (r0, c1) = rdx_cswap(a0, b1);
+let (c2, r3) = rdx_cswap(b2, a3);
+let (r1, r2) = rdx_cswap(c1, c2);
+dst[p as usize] = r0;
+dst[p.wrapping_add(1) as usize] = r1;
+dst[p.wrapping_add(2) as usize] = r2;
+dst[p.wrapping_add(3) as usize] = r3;
 }
 
-/// American-flag partition by eight bits: no scratch, but not stable. Bucket `b`
-/// becomes `ends[b]..ends[b + 1]`.
-pub fn partition_in_place(rows: &mut [Rec], min: u64, shift: u32) -> Vec<usize> {
-    assert!(u32::try_from(rows.len()).is_ok());
-    let bucket = |r: Rec| (r.key.wrapping_sub(min) >> shift) as usize & 255;
-    let mut next = [0u32; 256];
-    for r in rows.iter() {
-        next[bucket(*r)] += 1;
-    }
-    let mut ends = Vec::with_capacity(257);
-    ends.push(0);
-    let mut at = 0;
-    for n in &mut next {
-        at += std::mem::replace(n, at);
-        ends.push(at as usize);
-    }
-    let n = rows.len();
-    for b in 0..255 {
-        let stop = ends[b + 1];
-        let mut at = next[b] as usize;
-        // A big bucket is filled through two exchange cycles at a time, whose
-        // cache misses overlap.
-        if n >= 1 << 18 && stop > at + 8 && (stop - at) * 3 <= n - at {
-            at = fill_two_cycles(rows, &mut next, b, at, stop, &bucket);
-        }
-        while at < stop {
-            let mut item = rows[at];
-            let mut to = bucket(item);
-            if to != b {
-                while to != b {
-                    let slot = &mut next[to];
-                    std::mem::swap(&mut rows[*slot as usize], &mut item);
-                    *slot += 1;
-                    to = bucket(item);
-                }
-                rows[at] = item;
-            }
-            at += 1;
-        }
-        next[b] = at as u32;
-    }
-    ends
+/// Alternate source and destination. Only a leaf on the wrong side of the
+/// ping-pong needs copying. Recomputing the range also skips common interior
+/// digits and finishes a uniform bucket without descending.
+/// 4-bit (16-bucket) stable MSD radix pass with a single-cache-line 68-byte histogram,
+/// used for medium-small buckets (`RDX_KEY_LEAF < n <= RDX_KEY_RADIX16`) to avoid both
+/// `O(n^2)` insertion-sort branch mispredictions and 1 KiB 256-bucket histogram overhead.
+pub(crate) fn rdx_level_16(a: &mut [LineRec], b: &mut [LineRec], start: u64, end: u64, to_b: bool) {
+if start >= end || end > a.len() as u64 || end > b.len() as u64 {
+return;
+}
+let n: u64 = end.wrapping_sub(start);
+if n <= 1 {
+if to_b {
+b[start as usize] = a[start as usize];
+}
+return;
+}
+if n <= RDX_KEY_LEAF {
+if to_b {
+rdx_insertion_copy(&a[start as usize..end as usize], &mut b[start as usize..end as usize]);
+} else {
+rdx_insertion(&mut a[start as usize..end as usize]);
+}
+return;
+}
+let mut min: u64 = a[start as usize].key;
+let mut max: u64 = min;
+for i in start.wrapping_add(1)..end {
+let k: u64 = a[i as usize].key;
+if k < min {
+min = k;
+}
+if k > max {
+max = k;
+}
+}
+if min == max {
+if to_b {
+let _ = rt::slice::copy_from(&mut b[start as usize..end as usize], &a[start as usize..end as usize]);
+}
+return;
+}
+if n >= u32::MAX as u64 {
+rdx_level_minmax_u64(a, b, start, end, to_b, min, max);
+return;
+}
+let lz: u64 = max.wrapping_sub(min).leading_zeros() as u64;
+let shift: u64 = if lz < 60 {
+60u64.wrapping_sub(lz)
+} else {
+0
+};
+let copy_back: bool = !to_b;
+let mut ends: [u32; 17] = [0u32; 17];
+let _ = rdx_distribute_masked_u32(&a[start as usize..end as usize], &mut b[start as usize..end as usize], &mut ends, min, shift, 16);
+if shift == 0 {
+if copy_back {
+let _ = rt::slice::copy_from(&mut a[start as usize..end as usize], &b[start as usize..end as usize]);
+}
+return;
+}
+for d in 0u64..16 {
+let lo: u64 = ends[d as usize] as u64;
+let hi: u64 = ends[d.wrapping_add(1) as usize] as u64;
+if lo < hi {
+let cnt: u64 = hi.wrapping_sub(lo);
+let p: u64 = start.wrapping_add(lo);
+if cnt == 1 {
+if copy_back {
+a[p as usize] = b[p as usize];
+}
+} else if cnt == 2 {
+let (r0, r1) = rdx_cswap(b[p as usize], b[p.wrapping_add(1) as usize]);
+if copy_back {
+a[p as usize] = r0;
+a[p.wrapping_add(1) as usize] = r1;
+} else {
+b[p as usize] = r0;
+b[p.wrapping_add(1) as usize] = r1;
+}
+} else if cnt == 3 {
+if copy_back {
+rdx_sort3_into(b[p as usize], b[p.wrapping_add(1) as usize], b[p.wrapping_add(2) as usize], a, p);
+} else {
+{ let r0_in = b[p as usize]; let r1_in = b[p.wrapping_add(1) as usize]; let r2_in = b[p.wrapping_add(2) as usize]; rdx_sort3_into(r0_in, r1_in, r2_in, b, p) };
+}
+} else if cnt == 4 {
+if copy_back {
+rdx_sort4_into(b[p as usize], b[p.wrapping_add(1) as usize], b[p.wrapping_add(2) as usize], b[p.wrapping_add(3) as usize], a, p);
+} else {
+{ let r0_in = b[p as usize]; let r1_in = b[p.wrapping_add(1) as usize]; let r2_in = b[p.wrapping_add(2) as usize]; let r3_in = b[p.wrapping_add(3) as usize]; rdx_sort4_into(r0_in, r1_in, r2_in, r3_in, b, p) };
+}
+} else if cnt <= RDX_KEY_LEAF {
+if copy_back {
+rdx_insertion_copy(&b[p as usize..p.wrapping_add(cnt) as usize], &mut a[p as usize..p.wrapping_add(cnt) as usize]);
+} else {
+rdx_insertion(&mut b[p as usize..p.wrapping_add(cnt) as usize]);
+}
+} else {
+rdx_level_16(b, a, p, p.wrapping_add(cnt), copy_back);
+}
+}
+}
 }
 
-/// An entry on its way to its bucket, and the hole it left.
-#[derive(Clone, Copy)]
-struct Cycle {
-    hole: usize,
-    item: Rec,
-    to: usize,
+pub(crate) fn rdx_msd(a: &mut [LineRec], b: &mut [LineRec], to_b: bool) {
+let n = a.len() as u64;
+if n > b.len() as u64 {
+return;
+}
+if n <= RDX_KEY_LEAF {
+if to_b {
+rdx_insertion_copy(&a[..n as usize], &mut b[..n as usize]);
+} else if n > 1 {
+rdx_insertion(&mut a[..n as usize]);
+}
+return;
+}
+if n <= RDX_KEY_RADIX16 {
+rdx_level_16(a, b, 0, n, to_b);
+return;
+}
+rdx_level(a, b, 0, n, to_b);
 }
 
-fn fill_two_cycles(
-    rows: &mut [Rec],
-    next: &mut [u32; 256],
-    b: usize,
-    mut at: usize,
-    stop: usize,
-    bucket: &impl Fn(Rec) -> usize,
-) -> usize {
-    let idle = Cycle {
-        hole: 0,
-        item: Rec::BLANK,
-        to: b,
-    };
-    let mut cycles = [idle; 2];
-    let step = |rows: &mut [Rec], next: &mut [u32; 256], c: &mut Cycle| {
-        let slot = &mut next[c.to];
-        std::mem::swap(&mut rows[*slot as usize], &mut c.item);
-        *slot += 1;
-        c.to = bucket(c.item);
-    };
-    loop {
-        for c in &mut cycles {
-            while c.to == b && at < stop {
-                let item = rows[at];
-                let to = bucket(item);
-                if to != b {
-                    *c = Cycle { hole: at, item, to };
-                }
-                at += 1;
-            }
-        }
-        if cycles.iter().any(|c| c.to == b) {
-            break;
-        }
-        let [x, y] = &mut cycles;
-        while x.to != b && y.to != b {
-            step(rows, next, x);
-            step(rows, next, y);
-        }
-        for c in &cycles {
-            if c.to == b {
-                rows[c.hole] = c.item;
-            }
-        }
-    }
-    for c in &mut cycles {
-        if c.to != b {
-            while c.to != b {
-                step(rows, next, c);
-            }
-            rows[c.hole] = c.item;
-        }
-    }
-    at
+/// Same as `rdx_msd` when the caller already computed `min` and `max` keys.
+pub(crate) fn rdx_msd_minmax(a: &mut [LineRec], b: &mut [LineRec], min: u64, max: u64) {
+let n = a.len() as u64;
+if n <= 1 || min == max || n > b.len() as u64 {
+return;
+}
+if min > max {
+rdx_level(a, b, 0, n, false);
+return;
+}
+if n <= RDX_KEY_LEAF {
+rdx_insertion(&mut a[..n as usize]);
+return;
+}
+if n <= RDX_KEY_RADIX16 {
+rdx_level_16(a, b, 0, n, false);
+return;
+}
+rdx_level_minmax(a, b, 0, n, false, min, max);
 }
 
-/// Partitions one stripe by eight bits, in place when order may be lost.
-fn partition(part: &mut Stripe, min: u64, shift: u32, unstable: bool) {
-    if unstable && part.rows.len() >= RADIX2048 {
-        part.ends = partition_in_place(&mut part.rows, min, shift);
-    } else {
-        *part = scatter(&part.rows, Vec::new(), min, shift);
-    }
+/// Dispatches a single radix child bucket `[p, q)` residing in `b`, writing sorted results
+/// to `a` when `copy_back` is true or finishing in place in `b` otherwise.
+#[inline(always)]
+pub(crate) fn rdx_finish_child(a: &mut [LineRec], b: &mut [LineRec], p: u64, cnt: u64, copy_back: bool) {
+assert!(p <= a.len() as u64 && cnt <= (a.len() as u64).wrapping_sub(p) && p <= b.len() as u64 && cnt <= (b.len() as u64).wrapping_sub(p));
+if cnt == 0 {
+return;
+}
+if cnt == 1 {
+if copy_back {
+a[p as usize] = b[p as usize];
+}
+} else if cnt == 2 {
+let (r0, r1) = rdx_cswap(b[p as usize], b[p.wrapping_add(1) as usize]);
+if copy_back {
+a[p as usize] = r0;
+a[p.wrapping_add(1) as usize] = r1;
+} else {
+b[p as usize] = r0;
+b[p.wrapping_add(1) as usize] = r1;
+}
+} else if cnt == 3 {
+let r0: LineRec = b[p as usize];
+let r1: LineRec = b[p.wrapping_add(1) as usize];
+let r2: LineRec = b[p.wrapping_add(2) as usize];
+if copy_back {
+rdx_sort3_into(r0, r1, r2, a, p);
+} else {
+rdx_sort3_into(r0, r1, r2, b, p);
+}
+} else if cnt == 4 {
+let r0: LineRec = b[p as usize];
+let r1: LineRec = b[p.wrapping_add(1) as usize];
+let r2: LineRec = b[p.wrapping_add(2) as usize];
+let r3: LineRec = b[p.wrapping_add(3) as usize];
+if copy_back {
+rdx_sort4_into(r0, r1, r2, r3, a, p);
+} else {
+rdx_sort4_into(r0, r1, r2, r3, b, p);
+}
+} else if cnt <= RDX_KEY_LEAF {
+let q: u64 = p.wrapping_add(cnt);
+if copy_back {
+rdx_insertion_copy(&b[p as usize..q as usize], &mut a[p as usize..q as usize]);
+} else {
+rdx_insertion(&mut b[p as usize..q as usize]);
+}
+} else if cnt <= RDX_KEY_RADIX16 {
+rdx_level_16(b, a, p, p.wrapping_add(cnt), copy_back);
+} else {
+rdx_level(b, a, p, p.wrapping_add(cnt), copy_back);
+}
 }
 
-/// `n` blank entries, in the memory of `spare` when it is large enough.
-pub fn blank_rows(mut spare: Vec<Rec>, n: usize) -> Vec<Rec> {
-    if spare.capacity() < n {
-        spare = Vec::new();
-    }
-    spare.clear();
-    spare.resize(n, Rec::BLANK);
-    spare
+/// Cold 64-bit-histogram fallback for `rdx_level_minmax` when `end - start >= u32::MAX`,
+/// keeping the common recursive stack frame at 1028 B instead of 3084 B.
+#[cold]
+pub(crate) fn rdx_level_minmax_u64(a: &mut [LineRec], b: &mut [LineRec], start: u64, end: u64, to_b: bool, min: u64, max: u64) {
+if start >= end || end > a.len() as u64 || end > b.len() as u64 {
+return;
+}
+if min >= max {
+if min > max {
+rdx_level(a, b, start, end, to_b);
+} else if to_b {
+let _ = rt::slice::copy_from(&mut b[start as usize..end as usize], &a[start as usize..end as usize]);
+}
+return;
+}
+let shift: u64 = rdx_shift(min, max);
+let copy_back: bool = !to_b;
+let mut ends: [u64; 257] = [0u64; 257];
+rdx_distribute(&a[start as usize..end as usize], &mut b[start as usize..end as usize], &mut ends, min, shift);
+if shift == 0 {
+if copy_back {
+let _ = rt::slice::copy_from(&mut a[start as usize..end as usize], &b[start as usize..end as usize]);
+}
+return;
+}
+for d in 0u64..256 {
+let lo: u64 = ends[d as usize];
+let hi: u64 = ends[d.wrapping_add(1) as usize];
+if lo < hi {
+rdx_finish_child(a, b, start.wrapping_add(lo), hi.wrapping_sub(lo), copy_back);
+}
+}
 }
 
-/// Stably copies rows into buckets of eight bits.
-fn scatter(src: &[Rec], spare: Vec<Rec>, min: u64, shift: u32) -> Stripe {
-    let mut rows = blank_rows(spare, src.len());
-    let mut ends = [0; 257];
-    distribute(src, &mut rows, &mut ends, min, shift);
-    let ends = [0].into_iter().chain(ends[1..].iter().map(|e| *e as usize));
-    Stripe {
-        rows,
-        ends: ends.collect(),
-        ..Stripe::default()
-    }
+pub(crate) fn rdx_level_minmax(a: &mut [LineRec], b: &mut [LineRec], start: u64, end: u64, to_b: bool, min: u64, max: u64) {
+assert!(start <= end && end <= a.len() as u64 && end <= b.len() as u64);
+if start >= end {
+return;
+}
+if min >= max {
+if min > max {
+rdx_level(a, b, start, end, to_b);
+} else if to_b {
+let _ = rt::slice::copy_from(&mut b[start as usize..end as usize], &a[start as usize..end as usize]);
+}
+return;
+}
+let n: u64 = end.wrapping_sub(start);
+if n >= u32::MAX as u64 {
+rdx_level_minmax_u64(a, b, start, end, to_b, min, max);
+return;
+}
+if n <= RDX_KEY_RADIX64 {
+rdx_level_64(a, b, start, end, to_b, min, max);
+return;
+}
+let span: u64 = max.wrapping_sub(min);
+if n >= RDX_KEY_WIDE && span >= 2048 {
+rdx_level_wide(a, b, start, end, to_b, min, max);
+return;
+}
+if n >= RDX_KEY_RADIX2048 && span >= 256 && (n < RDX_KEY_WIDE || span < 2048) {
+rdx_level_2048(a, b, start, end, to_b, min, max);
+return;
+}
+let shift: u64 = rdx_shift(min, max);
+let nb_raw: u64 = (span.wrapping_shr(shift as u32) & 255).wrapping_add(1);
+let copy_back: bool = !to_b;
+let mut ends: [u32; 257] = [0u32; 257];
+rdx_distribute_u32(&a[start as usize..end as usize], &mut b[start as usize..end as usize], &mut ends, min, shift);
+if shift == 0 {
+if copy_back {
+let _ = rt::slice::copy_from(&mut a[start as usize..end as usize], &b[start as usize..end as usize]);
+}
+return;
+}
+let nb: u64 = if ends[nb_raw as usize] as u64 == n {
+nb_raw
+} else {
+256
+};
+rdx_finish_u32_buckets(a, b, start, &ends, nb, copy_back);
 }
 
-/// Worker boundaries between buckets, each target rank rounded to the nearer
-/// edge. Equal words stay together, so some workers may get nothing.
-fn bucket_cuts(parts: &[Stripe], total: usize) -> Vec<usize> {
-    let w = parts.len();
-    let mut cuts = vec![0; w + 1];
-    cuts[w] = 256;
-    let (mut lane, mut before) = (1, 0);
-    for d in 1..257 {
-        let after = parts.iter().map(|p| p.ends[d]).sum();
-        while lane < w && total * lane / w <= after {
-            let target = total * lane / w;
-            cuts[lane] = if target - before < after - target {
-                d - 1
-            } else {
-                d
-            };
-            lane += 1;
-        }
-        before = after;
-    }
-    cuts
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RdxRange {
+pub(crate) start: u64,
+pub(crate) end: u64,
+pub(crate) min: u64,
+pub(crate) max: u64,
 }
 
-/// Collects buckets `lo..hi` of all parts, in part order.
-fn collect(parts: &[Stripe], lo: usize, hi: usize) -> Stripe {
-    let n = parts.iter().map(|p| p.ends[hi] - p.ends[lo]).sum();
-    let mut rows = Vec::with_capacity(n);
-    let mut ends = Vec::with_capacity(hi - lo + 1);
-    ends.push(0);
-    for d in lo..hi {
-        for p in parts {
-            rows.extend_from_slice(&p.rows[p.ends[d]..p.ends[d + 1]]);
-        }
-        ends.push(rows.len());
-    }
-    Stripe {
-        rows,
-        ends,
-        ..Stripe::default()
-    }
+pub(crate) fn rdx_finish_u32_buckets(a: &mut [LineRec], b: &mut [LineRec], start: u64, ends: &[u32], nb: u64, copy_back: bool) {
+for d in 0u64..nb {
+let lo: u64 = ends[d as usize] as u64;
+let hi: u64 = ends[d.wrapping_add(1) as usize] as u64;
+if lo < hi {
+rdx_finish_child(a, b, start.wrapping_add(lo), hi.wrapping_sub(lo), copy_back);
+}
+}
 }
 
-/// Index buffers that later steps may reuse.
-pub type Spares = Vec<Vec<Rec>>;
-
-/// Turns stripes of the input into stripes of the key range: every worker
-/// partitions its own rows, then gathers its buckets from all others. The memory
-/// of the old stripes comes back as `Spares`: the allocator may keep blocks that
-/// large resident without using them again.
-pub fn transpose(mut parts: Vec<Stripe>, unstable: bool) -> (Vec<Stripe>, Spares) {
-    let min = parts.iter().map(|p| p.min).min().unwrap_or(0);
-    let max = parts.iter().map(|p| p.max).max().unwrap_or(0);
-    if parts.iter().all(|p| p.rows.is_empty()) {
-        return (vec![], vec![]);
-    }
-    let shift = shift_for(min, max);
-    for_each_slot(&mut parts, |_, part| partition(part, min, shift, unstable));
-    let out = exchange(&parts);
-    (out, parts.into_iter().map(|p| p.rows).collect())
+#[inline(always)]
+pub(crate) fn rdx_level_ready(a: &mut [LineRec], b: &mut [LineRec], r: RdxRange, to_b: bool) -> bool {
+assert!(r.start <= r.end && r.end <= a.len() as u64 && r.end <= b.len() as u64);
+let n: u64 = r.end.wrapping_sub(r.start);
+if n > 1 && r.min < r.max && n < u32::MAX as u64 {
+return true;
+}
+if r.min > r.max {
+rdx_level(a, b, r.start, r.end, to_b);
+} else if n >= u32::MAX as u64 {
+rdx_level_minmax_u64(a, b, r.start, r.end, to_b, r.min, r.max);
+} else if to_b && n > 0 {
+let _ = rt::slice::copy_from(&mut b[r.start as usize..r.end as usize], &a[r.start as usize..r.end as usize]);
+}
+false
 }
 
-/// Gathers the buckets of partitioned stripes into one stripe per worker.
-fn exchange(parts: &[Stripe]) -> Vec<Stripe> {
-    let total = parts.iter().map(|p| p.rows.len()).sum();
-    let cuts = bucket_cuts(parts, total);
-    let mut out: Vec<Stripe> = parts.iter().map(|_| Stripe::default()).collect();
-    for_each_slot(&mut out, |i, stripe| {
-        *stripe = collect(parts, cuts[i], cuts[i + 1]);
-    });
-    out
+#[inline(always)]
+pub(crate) fn rdx_level_masked_pass(a: &mut [LineRec], b: &mut [LineRec], ends: &mut [u32], r: RdxRange, to_b: bool, bits: u64) {
+assert!(r.start <= r.end && r.end <= a.len() as u64 && r.end <= b.len() as u64);
+let span: u64 = r.max.wrapping_sub(r.min);
+let top_cut: u64 = 64u64.wrapping_sub(bits);
+let lz: u64 = span.leading_zeros() as u64;
+let shift: u64 = if lz < top_cut {
+top_cut.wrapping_sub(lz)
+} else {
+0
+};
+let nb: u64 = (span.wrapping_shr(shift as u32) & 1u64.wrapping_shl(bits as u32).wrapping_sub(1)).wrapping_add(1);
+let copy_back: bool = !to_b;
+if !rdx_distribute_masked_u32(&a[r.start as usize..r.end as usize], &mut b[r.start as usize..r.end as usize], ends, r.min, shift, nb) {
+rdx_level(a, b, r.start, r.end, to_b);
+return;
+}
+if shift == 0 {
+if copy_back {
+let _ = rt::slice::copy_from(&mut a[r.start as usize..r.end as usize], &b[r.start as usize..r.end as usize]);
+}
+return;
+}
+rdx_finish_u32_buckets(a, b, r.start, ends, nb, copy_back);
 }
 
-/// The bucket of `s` with more than `limit` rows, if there is one.
-pub fn heavy_bucket(s: &Stripe, limit: usize) -> Option<(usize, usize)> {
-    let ranges = s.ends.windows(2).map(|w| (w[0], w[1]));
-    ranges
-        .max_by_key(|(lo, hi)| hi - lo)
-        .filter(|(lo, hi)| hi - lo > limit)
+/// Stable 6-bit (64-bucket) MSD radix pass with a 260-byte stack histogram for medium buckets
+/// (`RDX_KEY_RADIX16 < n <= RDX_KEY_RADIX64`), using tight `max - min` scaling.
+pub(crate) fn rdx_level_64(a: &mut [LineRec], b: &mut [LineRec], start: u64, end: u64, to_b: bool, min: u64, max: u64) {
+assert!(start <= end && end <= a.len() as u64 && end <= b.len() as u64);
+let r = RdxRange { start, end, min, max };
+if !rdx_level_ready(a, b, r, to_b) {
+return;
+}
+let mut ends: [u32; 65] = [0u32; 65];
+rdx_level_masked_pass(a, b, &mut ends, r, to_b, 6);
 }
 
-/// Splits a bucket that holds more than 3/8 of all rows again, by its next
-/// differing bits, so that it does not keep a single worker busy.
-pub fn balance(
-    stripes: Vec<Stripe>,
-    spares: &mut Spares,
-    workers: usize,
-    min_split: usize,
-) -> Vec<Stripe> {
-    let workers = workers.min(32);
-    let total: usize = stripes.iter().map(|s| s.rows.len()).sum();
-    let limit = (total / 8 * 3).max(min_split);
-    if workers < 2 || total <= limit || stripes.iter().all(|s| heavy_bucket(s, limit).is_none()) {
-        return stripes;
-    }
-    let mut out = Vec::with_capacity(stripes.len() + workers);
-    for s in stripes {
-        let Some((lo, hi)) = heavy_bucket(&s, limit) else {
-            out.push(s);
-            continue;
-        };
-        // Upstream copies the chunks before it scatters them; that copy is saved.
-        let chunk = (hi - lo).div_ceil(workers);
-        let chunks: Vec<&[Rec]> = s.rows[lo..hi].chunks(chunk).collect();
-        let mut ranges = vec![(0, 0); chunks.len()];
-        for_each_slot(&mut ranges, |i, range| *range = bounds(chunks[i]));
-        let min = ranges.iter().map(|r| r.0).min().unwrap_or(0);
-        let max = ranges.iter().map(|r| r.1).max().unwrap_or(0);
-        if min >= max {
-            out.push(s);
-            continue;
-        }
-        let mut parts: Vec<Stripe> = (chunks.iter())
-            .map(|_| Stripe {
-                rows: spares.pop().unwrap_or_default(),
-                ..Stripe::default()
-            })
-            .collect();
-        for_each_slot(&mut parts, |i, part| {
-            let spare = std::mem::take(&mut part.rows);
-            *part = scatter(chunks[i], spare, min, shift_for(min, max));
-        });
-        let slice = |from: usize, to: usize| Stripe {
-            rows: s.rows[from..to].to_vec(),
-            ends: (s.ends.iter().filter(|e| (from..=to).contains(e)))
-                .map(|e| e - from)
-                .collect(),
-            ..Stripe::default()
-        };
-        if lo > 0 {
-            out.push(slice(0, lo));
-        }
-        out.extend(exchange(&parts).into_iter().filter(|s| !s.rows.is_empty()));
-        spares.extend(parts.into_iter().map(|p| p.rows));
-        if hi < s.rows.len() {
-            out.push(slice(hi, s.rows.len()));
-        }
-    }
-    out
+/// Stable 11-bit (2048-bucket, 8 KiB stack histogram) MSD radix pass for large L1 buckets
+/// (`n >= RDX_KEY_RADIX2048`) with wide key span (`max - min >= 256`), collapsing 2-level
+/// 8-bit/4-bit trees straight into tiny 1..24-row leaves.
+pub(crate) fn rdx_level_2048(a: &mut [LineRec], b: &mut [LineRec], start: u64, end: u64, to_b: bool, min: u64, max: u64) {
+assert!(start <= end && end <= a.len() as u64 && end <= b.len() as u64);
+let r = RdxRange { start, end, min, max };
+if !rdx_level_ready(a, b, r, to_b) {
+return;
+}
+let mut ends: [u32; 2049] = [0u32; 2049];
+rdx_level_masked_pass(a, b, &mut ends, r, to_b, 11);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Stable wide (up to 16-bit) MSD radix pass for large buckets (`n >= RDX_KEY_WIDE`) whose
+/// span exceeds 11 bits, using a single heap histogram so multi-byte ASCII/integer spans
+/// collapse directly into small leaves in one pass.
+pub(crate) fn rdx_level_wide(a: &mut [LineRec], b: &mut [LineRec], start: u64, end: u64, to_b: bool, min: u64, max: u64) {
+assert!(start <= end && end <= a.len() as u64 && end <= b.len() as u64);
+let r = RdxRange { start, end, min, max };
+if !rdx_level_ready(a, b, r, to_b) {
+return;
+}
+let mut ends_vec: Vec<u32> = vec![0; 1u64.wrapping_shl(RDX_WIDE_BITS as u32).wrapping_add(1) as usize];
+rdx_level_masked_pass(a, b, &mut ends_vec, r, to_b, RDX_WIDE_BITS);
+}
 
-    /// Rows whose offsets tell their original order.
-    fn rows(n: usize, span: u64) -> Vec<Rec> {
-        let mut x = 0x9E37_79B9_7F4A_7C15u64;
-        let mut next = || {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            x
-        };
-        (0..n as u32)
-            .map(|off| Rec {
-                key: 1_000_000 + next() % span,
-                off,
-                len: 0,
-            })
-            .collect()
-    }
+pub(crate) fn rdx_level(a: &mut [LineRec], b: &mut [LineRec], start: u64, end: u64, to_b: bool) {
+assert!(start <= end && end <= a.len() as u64 && end <= b.len() as u64);
+let n = end.wrapping_sub(start);
+if n <= RDX_KEY_LEAF {
+if to_b {
+rdx_insertion_copy(&a[start as usize..end as usize], &mut b[start as usize..end as usize]);
+} else if n > 1 {
+rdx_insertion(&mut a[start as usize..end as usize]);
+}
+return;
+}
+if n <= RDX_KEY_RADIX16 {
+rdx_level_16(a, b, start, end, to_b);
+return;
+}
+let mut min = a[start as usize].key;
+let mut max = min;
+for i in start.wrapping_add(1)..end {
+let k = a[i as usize].key;
+if k < min {
+min = k;
+}
+if k > max {
+max = k;
+}
+}
+if min == max {
+if to_b {
+let _ = rt::slice::copy_from(&mut b[start as usize..end as usize], &a[start as usize..end as usize]);
+}
+return;
+}
+rdx_level_minmax(a, b, start, end, to_b, min, max);
+}
 
-    fn sorted(rows: &[Rec]) -> Vec<Rec> {
-        let mut want = rows.to_vec();
-        want.sort_by_key(|r| r.key);
-        want
-    }
+/// A local partition only needs one other array. Transfer ownership of it;
+/// don't copy it back. All local scatters share the global scale.
+/// In-place 8-bit MSD radix partition (American Flag sort) over `rows`, writing the 257 bucket
+/// boundaries into `ends[0..257]`. Used only when stability is not required (`!opts.stable` and
+/// either `!opts.unique` or whole-line plain) to eliminate the full-size `Vec.filled(n)` scratch
+/// buffer and cut minor page faults and RSS nearly in half. Returns `false` if `ends` is too small
+/// or `rows.len() >= u32::MAX` (leaving `rows` untouched).
+pub(crate) fn rdx_inplace_part_u32(rows: &mut [LineRec], ends: &mut [u64], base: u64, shift: u64) -> bool {
+let n: u64 = rows.len() as u64;
+if ends.len() < 257 || n >= u32::MAX as u64 {
+return false;
+}
+if n == 0 {
+for b in 0u64..257 {
+ends[b as usize] = 0;
+}
+return true;
+}
+let sh: u64 = shift & 63;
+let mut cur: [u32; 256] = [0u32; 256];
+let mut lim: [u32; 256] = [0u32; 256];
+for i in 0u64..n {
+let b: u64 = rows[i as usize].key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+cur[b as usize] = cur[b as usize].wrapping_add(1);
+}
+ends[0] = 0;
+let mut at: u32 = 0;
+for b in 0u64..256 {
+let c: u32 = cur[b as usize];
+cur[b as usize] = at;
+at = at.wrapping_add(c);
+lim[b as usize] = at;
+ends[b.wrapping_add(1) as usize] = at as u64;
+}
+for b in 0u64..255 {
+let stop: u32 = lim[b as usize];
+let mut cb: u32 = cur[b as usize];
+if n >= 262_144 && stop > cb && stop.wrapping_sub(cb) >= 8 && (stop.wrapping_sub(cb) as u64).wrapping_mul(3) <= n.wrapping_sub(cb as u64) {
+let mut h0: u64 = 0;
+let mut h1: u64 = 0;
+let mut r0: LineRec = rdx_blank();
+let mut r1: LineRec = rdx_blank();
+let mut d0: u64 = b;
+let mut d1: u64 = b;
+loop {
+while d0 == b && cb < stop {
+let p: u64 = cb as u64;
+cb = cb.wrapping_add(1);
+let x: LineRec = rows[p as usize];
+let d: u64 = x.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+if d != b {
+h0 = p;
+r0 = x;
+d0 = d;
+}
+}
+while d1 == b && cb < stop {
+let p: u64 = cb as u64;
+cb = cb.wrapping_add(1);
+let x: LineRec = rows[p as usize];
+let d: u64 = x.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+if d != b {
+h1 = p;
+r1 = x;
+d1 = d;
+}
+}
+if d0 == b || d1 == b {
+break;
+}
+while d0 != b && d1 != b {
+let p0: u32 = cur[d0 as usize];
+cur[d0 as usize] = p0.wrapping_add(1);
+let p1: u32 = cur[d1 as usize];
+cur[d1 as usize] = p1.wrapping_add(1);
+let u0: u64 = p0 as u64;
+let u1: u64 = p1 as u64;
+let n0: LineRec = rows[u0 as usize];
+let n1: LineRec = rows[u1 as usize];
+rows[u0 as usize] = r0;
+rows[u1 as usize] = r1;
+r0 = n0;
+r1 = n1;
+d0 = r0.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+d1 = r1.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+}
+if d0 == b {
+rows[h0 as usize] = r0;
+}
+if d1 == b {
+rows[h1 as usize] = r1;
+}
+}
+while d0 != b {
+let dp: u32 = cur[d0 as usize];
+cur[d0 as usize] = dp.wrapping_add(1);
+let dpi: u64 = dp as u64;
+let nx: LineRec = rows[dpi as usize];
+rows[dpi as usize] = r0;
+r0 = nx;
+d0 = r0.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+if d0 == b {
+rows[h0 as usize] = r0;
+}
+}
+while d1 != b {
+let dp: u32 = cur[d1 as usize];
+cur[d1 as usize] = dp.wrapping_add(1);
+let dpi: u64 = dp as u64;
+let nx: LineRec = rows[dpi as usize];
+rows[dpi as usize] = r1;
+r1 = nx;
+d1 = r1.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+if d1 == b {
+rows[h1 as usize] = r1;
+}
+}
+}
+while cb < stop {
+let pos: u64 = cb as u64;
+let r: LineRec = rows[pos as usize];
+let mut dest: u64 = r.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+if dest != b {
+let mut item: LineRec = r;
+while dest != b {
+let dp: u32 = cur[dest as usize];
+cur[dest as usize] = dp.wrapping_add(1);
+let dpi: u64 = dp as u64;
+let next: LineRec = rows[dpi as usize];
+rows[dpi as usize] = item;
+item = next;
+dest = item.key.wrapping_sub(base).wrapping_shr(sh as u32) & 255;
+}
+rows[pos as usize] = item;
+}
+cb = cb.wrapping_add(1);
+}
+cur[b as usize] = cb;
+}
+true
+}
 
-    #[test]
-    fn every_size_and_range_sorts_stably_to_both_sides() {
-        let sizes = [0, 1, 2, 3, 4, 5, 23, 24, 25, 64, 65, 256, 257];
-        let large: &[usize] = if cfg!(miri) {
-            &[]
-        } else {
-            &[4_096, 5_000, 12_288, 40_000]
-        };
-        for n in sizes.iter().chain(large) {
-            for span in [1, 3, 200, 255, 256, 2_047, 5_000, 1 << 40, u64::MAX >> 1] {
-                let input = rows(*n, span);
-                let want = sorted(&input);
-                for to_b in [false, true] {
-                    let (mut a, mut b) = (input.clone(), vec![Rec::BLANK; *n]);
-                    sort(&mut a, &mut b, to_b);
-                    assert!((if to_b { b } else { a }) == want, "{n} rows below {span}");
-                }
-            }
-        }
-    }
+pub(crate) fn rdx_partition(part: &mut Stripe, base: u64, shift: u64, unstable: bool) {
+let mut ends: Vec<u64> = vec![0; 257];
+if unstable && part.rows.len() >= 4096 && (part.rows.len() as u64) < u32::MAX as u64 {
+let ok: bool = rdx_inplace_part_u32(&mut part.rows, &mut ends, base, shift);
+if ok {
+part.ends = ends;
+return;
+}
+}
+// SAFETY: `LineRec` has only numbers and `bool`s, and all of them are zero.
+let mut rows = unsafe { rt::zeroed(rdx_blank(), part.rows.len()) };
+rdx_distribute(&part.rows, &mut rows, &mut ends, base, shift);
+part.rows = rows;
+part.ends = ends;
+}
 
-    #[test]
-    fn the_in_place_partition_keeps_every_row() {
-        let sizes: &[usize] = if cfg!(miri) {
-            &[0, 1, 500]
-        } else {
-            &[0, 1, 500, 300_000]
-        };
-        for n in sizes {
-            for span in [1, 7, 300, 1 << 50] {
-                let input = rows(*n, span);
-                let (min, max) = bounds(&input);
-                let shift = if *n == 0 { 0 } else { shift_for(min, max) };
-                let mut got = input.clone();
-                let ends = partition_in_place(&mut got, min, shift);
-                assert_eq!((ends.len(), ends[256]), (257, *n));
-                for b in 0..256 {
-                    let bucket = &got[ends[b]..ends[b + 1]];
-                    assert!(
-                        bucket
-                            .iter()
-                            .all(|r| ((r.key - min) >> shift) as usize == b)
-                    );
-                }
-                got.sort_by_key(|r| r.off);
-                assert!(got == input);
-            }
-        }
-    }
+/// Pick worker boundaries between buckets, rounding each target rank to
+/// the nearer edge. Empty lanes are fine; equal keys always stay together.
+pub(crate) fn rdx_cuts(parts: &[Stripe], total: u64) -> Vec<u64> {
+let w = parts.len() as u64;
+let mut cuts: Vec<u64> = vec![0; (w + 1) as usize];
+cuts[w as usize] = 256;
+let mut lane: u64 = 1;
+let mut before: u64 = 0;
+for d in 1u64..257 {
+let mut after: u64 = 0;
+for p in 0..w {
+after += parts[p as usize].ends[d as usize];
+}
+while lane < w && total * lane / w <= after {
+let target = total * lane / w;
+cuts[lane as usize] = if target - before < after - target {
+d - 1
+} else {
+d
+};
+lane += 1;
+}
+before = after;
+}
+cuts
+}
+
+pub(crate) fn rdx_gather(parts: &[Stripe], lo: u64, hi: u64) -> Stripe {
+let mut n: u64 = 0;
+for p in 0..parts.len() as u64 {
+n += parts[p as usize].ends[hi as usize] - parts[p as usize].ends[lo as usize];
+}
+let mut rows = Vec::with_capacity(n as usize);
+let mut ends: Vec<u64> = Vec::with_capacity((hi - lo + 1) as usize);
+let mut at: u64 = 0;
+ends.push(0);
+for d in lo..hi {
+for p in 0..parts.len() as u64 {
+let start = parts[p as usize].ends[d as usize];
+let count = parts[p as usize].ends[(d + 1) as usize] - start;
+if count > 0 {
+rt::bytes::buf_copy(&mut rows, at, &parts[p as usize].rows, start, count);
+at += count;
+}
+}
+ends.push(at);
+}
+Stripe { rows, ends, min: 0, max: 0, has_nul: true, all_le8: false }
+}
+
+/// Return the sorted-by-first-digit stripes. Source stripes are consumed
+/// before any worker allocates the scratch for subsequent digits.
+pub(crate) fn rdx_transpose(mut parts: Vec<Stripe>, unstable: bool) -> Vec<Stripe> {
+let w = parts.len() as u64;
+let mut min = u64::MAX;
+let mut max: u64 = 0;
+let mut total: u64 = 0;
+for i in 0..w {
+if parts[i as usize].min < min {
+min = parts[i as usize].min;
+}
+if parts[i as usize].max > max {
+max = parts[i as usize].max;
+}
+total += parts[i as usize].rows.len() as u64;
+}
+if total == 0 {
+return Vec::new();
+}
+let shift = rdx_shift(min, max);
+rt::tasks::par_for_chunks_mut::<Stripe>(&mut parts, 1, |_idx, chunk| rdx_partition(&mut chunk[0], min, shift, unstable));
+let cuts = rdx_cuts(&parts, total);
+let src = &parts[..];
+let mut out: Vec<Stripe> = rdx_empty_stripes(w);
+rt::tasks::par_for_chunks_mut::<Stripe>(&mut out, 1, |idx, chunk| {
+chunk[0] = rdx_gather(src, cuts[idx as usize], cuts[(idx + 1) as usize]);
+});
+out
+}
+
+/// Returns `(blo, bhi)` of a single bucket inside `stripe.ends` holding strictly more than
+/// `thresh` rows, or `(0, 0)` when none exists.
+pub(crate) fn rdx_heavy_bucket(ends: &[u64], row_n: u64, thresh: u64) -> (u64, u64) {
+let en: u64 = ends.len() as u64;
+if en < 2 || ends[0] != 0 || ends[en.wrapping_sub(1) as usize] != row_n {
+return (0, 0);
+}
+let mut best_lo: u64 = 0;
+let mut best_hi: u64 = 0;
+let mut best_n: u64 = thresh;
+for i in 1u64..en {
+let lo: u64 = ends[i.wrapping_sub(1) as usize];
+let hi: u64 = ends[i as usize];
+if hi < lo || hi > row_n {
+return (0, 0);
+}
+if hi.wrapping_sub(lo) > best_n {
+best_n = hi.wrapping_sub(lo);
+best_lo = lo;
+best_hi = hi;
+}
+}
+(best_lo, best_hi)
+}
+
+/// Re-partitions any single bucket carrying more than 3/8 of `total` rows across `w` workers
+/// on its next differing digit while preserving relative order, avoiding 1-core skew.
+pub(crate) fn rdx_transpose_balance(stripes: Vec<Stripe>, w: u64) -> Vec<Stripe> {
+let workers: u64 = rdx_min(w, ENG_MAX_WORKERS);
+if workers < 2 || stripes.is_empty() {
+return stripes;
+}
+let mut total: u64 = 0;
+for i in 0u64..stripes.len() as u64 {
+total += stripes[i as usize].rows.len() as u64;
+}
+let thresh: u64 = (total / 8) * 3;
+let min_split: u64 = RDX_PAR_MIN * 2;
+let limit: u64 = if thresh > min_split {
+thresh
+} else {
+min_split
+};
+if total <= limit {
+return stripes;
+}
+let has_heavy: bool = 'find_39: { for i in 0u64..stripes.len() as u64 {
+let rn: u64 = stripes[i as usize].rows.len() as u64;
+if rn > limit {
+let (blo, bhi) = rdx_heavy_bucket(&stripes[i as usize].ends, rn, limit);
+if bhi > blo {
+break 'find_39 true;
+}
+}
+}
+false
+ };
+if !has_heavy {
+return stripes;
+}
+let mut out: Vec<Stripe> = Vec::with_capacity((stripes.len() as u64 + workers) as usize);
+stripes.into_iter().for_each(|s: Stripe| {
+let rn: u64 = s.rows.len() as u64;
+let (blo, bhi) = if rn > limit {
+rdx_heavy_bucket(&s.ends, rn, limit)
+} else {
+(0, 0)
+};
+let bn: u64 = if bhi > blo {
+bhi - blo
+} else {
+0
+};
+let sw: u64 = rdx_min(workers, bn);
+if sw < 2 {
+out.push(s);
+} else {
+let mut parts: Vec<Stripe> = rdx_empty_stripes(sw);
+let sv = &s.rows[..];
+let chunk_sz: u64 = (bn + sw - 1) / sw;
+rt::tasks::par_for_chunks_mut::<Stripe>(&mut parts, 1, |idx, slot| {
+let c_lo: u64 = blo + idx * chunk_sz;
+if c_lo < bhi {
+let c_hi: u64 = if bhi - c_lo < chunk_sz {
+bhi
+} else {
+c_lo + chunk_sz
+};
+let cn: u64 = c_hi - c_lo;
+if cn > 0 {
+let sub_rows = sv[c_lo as usize..c_hi as usize].to_vec();
+let mut mn: u64 = sv[c_lo as usize].key;
+let mut mx: u64 = mn;
+for j in c_lo + 1..c_hi {
+let k: u64 = sv[j as usize].key;
+if k < mn {
+mn = k;
+}
+if k > mx {
+mx = k;
+}
+}
+slot[0] = Stripe { rows: sub_rows, ends: Vec::new(), min: mn, max: mx, has_nul: s.has_nul, all_le8: false };
+}
+}
+});
+let mut gmin: u64 = u64::MAX;
+let mut gmax: u64 = 0;
+for p in 0u64..sw {
+if parts[p as usize].min < gmin {
+gmin = parts[p as usize].min;
+}
+if parts[p as usize].max > gmax {
+gmax = parts[p as usize].max;
+}
+}
+if gmin >= gmax {
+out.push(s);
+} else {
+if blo > 0 {
+let pre = sv[..blo as usize].to_vec();
+let mut pe: Vec<u64> = Vec::new();
+for j in 0u64..s.ends.len() as u64 {
+let ev: u64 = s.ends[j as usize];
+pe.push(ev);
+if ev == blo {
+break;
+}
+}
+out.push(Stripe { rows: pre, ends: pe, min: 0, max: 0, has_nul: s.has_nul, all_le8: false });
+}
+let sub_stripes = rdx_transpose(parts, false);
+sub_stripes.into_iter().for_each(|ss: Stripe| if !ss.rows.is_empty() {
+out.push(ss);
+});
+if bhi < rn {
+let post = sv[bhi as usize..rn as usize].to_vec();
+let mut te: Vec<u64> = Vec::new();
+for j in 0u64..s.ends.len() as u64 {
+let ev: u64 = s.ends[j as usize];
+if ev >= bhi {
+te.push(ev - bhi);
+}
+}
+out.push(Stripe { rows: post, ends: te, min: 0, max: 0, has_nul: s.has_nul, all_le8: false });
+}
+}
+}
+});
+out
 }

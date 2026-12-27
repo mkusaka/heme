@@ -1,0 +1,114 @@
+namespace runcases
+
+struct TaskErr { code: u64 }
+
+pub service TaskSay { fn n() -> u64 }
+layer TaskSayOne: TaskSay { fn n() -> u64 { 1 } }
+layer TaskSayTwo: TaskSay { fn n() -> u64 { 2 } }
+
+fn task_fails(n: u64) -> u64 fails { TaskErr } {
+    if n > 5 { fail TaskErr { code: n } }
+    n * 2
+}
+/// Annotated and not, that fail and not, with values of the outside that stay in use.
+fn task_values(v: Vec<u64>, k: u64) -> u64 needs { std.tasks.Tasks } {
+    let own: Vec<u64> = [k, k + 1]
+    let r: u64 = scope {
+        let a: std.tasks.Task<u64, std.tasks.NoError> = fork { v.len() + k }
+        let b = fork {
+            let t: u64 = 0
+            for x in v { t += x }
+            t + own.len()
+        }
+        let c: std.tasks.Task<u64, TaskErr> = fork { task_fails(k)? + 1 }
+        let x: u64 = std.tasks.Task.join_ok<u64>(move a)
+        let y: u64 = std.tasks.Task.join(move b).ok() ?? 1000
+        let z: u64 = match std.tasks.Task.join<u64, TaskErr>(move c) { .Ok(n) => n, .Err(e) => 100 + e.code }
+        x * 10_000 + y * 1000 + z
+    }
+    r + own.len() + v.len()
+}
+/// `return` in the body of a scope leaves the function, after its tasks.
+fn task_return(n: u64) -> u64 needs { std.tasks.Tasks } {
+    let seen = std.sync.Atomic.new<u64>(0)
+    let got: u64 = scope {
+        let t = fork { seen.store(7, std.sync.Ordering.SeqCst); 1u64 }
+        let one: u64 = std.tasks.Task.join_ok<u64>(move t)
+        if n == 1 { return 50 + one + seen.load(std.sync.Ordering.SeqCst) }
+        one
+    }
+    got + 1000
+}
+/// `?` in the body of a scope leaves the function as well, or the `try` around the scope.
+fn task_question(n: u64) -> u64 needs { std.tasks.Tasks } fails { TaskErr } {
+    scope {
+        let t = fork { n + 1 }
+        let k: u64 = std.tasks.Task.join_ok<u64>(move t)
+        let w: u64 = task_fails(k)?
+        w + 1
+    }
+}
+fn task_try(n: u64) -> u64 needs { std.tasks.Tasks } {
+    let k: u64 = try {
+        scope {
+            let t = fork { n }
+            task_fails(std.tasks.Task.join_ok<u64>(move t))?
+        }
+    } catch { TaskErr { code } => 900 + code }
+    k + 1
+}
+/// `break` and `continue` of a loop around the scope.
+fn task_loop() -> u64 needs { std.tasks.Tasks } {
+    let sum: u64 = 0
+    for i: u64 in 0..10 {
+        scope {
+            let t = fork { i * 3 }
+            let k: u64 = std.tasks.Task.join_ok<u64>(move t)
+            if i == 2 { continue }
+            if i == 6 { break }
+            sum += k
+        }
+        sum += 100
+    }
+    sum
+}
+/// The layers around a fork hold in the task.
+fn task_layers() -> u64 needs { std.tasks.Tasks } {
+    provide { TaskSayTwo } {
+        scope {
+            let t = fork { TaskSay.n() * 10 + provide { TaskSayOne } { TaskSay.n() } }
+            std.tasks.Task.join_ok<u64>(move t)
+        }
+    }
+}
+/// A list that a task makes is handed over.
+fn task_owned(n: u64) -> Vec<u64> needs { std.tasks.Tasks } {
+    scope {
+        let t: std.tasks.Task<Vec<u64>, std.tasks.NoError> = fork {
+            let v: Vec<u64> = []
+            for i: u64 in 0..n { v.push(i * i) }
+            move v
+        }
+        std.tasks.Task.join_ok<Vec<u64>>(move t)
+    }
+}
+fn task_trap(v: Vec<u64>, i: u64) -> u64 needs { std.tasks.Tasks } {
+    scope {
+        let t = fork { v[i] }
+        std.tasks.Task.join_ok<u64>(move t)
+    }
+}
+
+pub fn case_tasks(mut r: Rec) needs { std.sys.Stdio, std.tasks.Tasks } {
+    let v: Vec<u64> = [3, 4, 5]
+    for k: u64 in 4..8 { if r.on() { r.u(task_values(v, k)) } }
+    for k: u64 in 0..2 { if r.on() { r.u(task_return(k)) } }
+    for k: u64 in 3..7 {
+        if r.on() { r.u(try { task_question(k)? } catch { TaskErr { code } => 500 + code }) }
+        if r.on() { r.u(task_try(k)) }
+    }
+    if r.on() { r.u(task_loop()) }
+    if r.on() { r.u(task_layers()) }
+    if r.on() { r.u(task_owned(5).len()) }
+    for i: u64 in 1..4 { if r.on() { r.u(task_trap(v, i)) } }
+}

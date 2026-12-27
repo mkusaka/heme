@@ -1,0 +1,21 @@
+const std.u64.leading_zeros
+const std.u64.to_u16
+const std.u64.to_u32
+const std.u64.to_u8
+std.bytes.Bytes.push_u64
+std.bytes.load_u24_le
+std.enc.hex_decode_vec
+std.hash.Xxh64.finish
+std.hash.Xxh64.new
+std.hash.Xxh64.update
+std.hash.xxh64
+std.perf.heap_bytes
+std.sys.Env.arg
+std.sys.Fs.read
+std.sys.Fs.write
+std.sys.Stdio.eprintln
+type IoError
+type Option
+type Tape
+type Vec
+type Xxh64

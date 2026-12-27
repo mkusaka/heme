@@ -1,0 +1,90 @@
+namespace runcases
+
+/// What a pattern or a `let` names is a copy or a view, and assigning the name leaves the source alone.
+struct Box2 { a: u64, v: Vec<u64> }
+fn rebind(b: Box2) -> str {
+    let x = b.a
+    x += 1
+    let v = b.v.clone()
+    v.push(x)
+    "${b.a} ${b.v.len()} $x ${v.len()}"
+}
+fn shadow(n: u64) -> u64 {
+    let x = n
+    if n > 1 {
+        let x = n * 10
+        x += 1
+        if x > 40 { return x }
+    }
+    x
+}
+fn some_edit() -> u64 {
+    let o: Option<u64> = .Some(5)
+    if o is .Some(x) {
+        let y = x
+        y += 1
+        if y != 6 { return 0 }
+    }
+    match o {
+        .Some(y) => y,
+        .None => 1,
+    }
+}
+fn param(n: u64) -> u64 {
+    let m = n
+    m *= 2
+    m + n
+}
+fn bump(mut n: u64) -> u64 {
+    n += 1
+    n * 10
+}
+fn args_in_order() -> u64 {
+    let n: u64 = 1
+    bump(mut n) + n * 1000 + bump(mut n)
+}
+fn set_field(mut b: Box2) -> u64 {
+    b.a += 5
+    b.v[0] = b.a
+    b.v.push(b.v.len())
+    b.v[0] + b.v[1]
+}
+fn update() -> str {
+    let b = Box2 { a: 1, v: [2] }
+    let k = set_field(mut b)
+    let c = Box2 { a: 7, ..b }
+    "$k ${c.a} ${c.v.len()} ${c.v[0]}"
+}
+fn short(mut log: str, name: str, value: bool) -> bool {
+    log.push(name)
+    value
+}
+fn circuits() -> str {
+    let log = ""
+    let a = short(mut log, "a", false) && short(mut log, "b", true)
+    let b = short(mut log, "c", true) || short(mut log, "d", true)
+    let c = short(mut log, "e", true) && !short(mut log, "f", false)
+    "$log $a $b $c"
+}
+fn index_once() -> str {
+    let log = ""
+    let v: Vec<u64> = [10, 20, 30]
+    v[tick(mut log)] += tick(mut log)
+    "$log ${v[0]} ${v[1]} ${v[2]}"
+}
+fn tick(mut log: str) -> u64 {
+    log.push("t")
+    log.len()
+}
+
+pub fn case_bind_order(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(rebind(Box2 { a: 3, v: [1] })) }
+    if r.on() { r.u(shadow(3)) }
+    if r.on() { r.u(shadow(5)) }
+    if r.on() { r.u(some_edit()) }
+    if r.on() { r.u(param(4)) }
+    if r.on() { r.u(args_in_order()) }
+    if r.on() { r.put(update()) }
+    if r.on() { r.put(circuits()) }
+    if r.on() { r.put(index_once()) }
+}

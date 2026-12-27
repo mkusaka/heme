@@ -9,6 +9,20 @@ pub fn digit_value(b: u8) -> u8 {
     rt::DIGIT_LUT[b as u64 as usize]
 }
 
+// std/parse.blood
+/// `s` as a boolean: strictly `"true"` or `"false"`, case-sensitive. Any other text fails
+/// `Malformed { at: 0 }`.
+#[inline]
+pub fn parse_bool(s: &str) -> Result<bool, Malformed> {
+    if s == "true" {
+        Ok(true)
+    } else if s == "false" {
+        Ok(false)
+    } else {
+        Err(Malformed { at: 0 })
+    }
+}
+
 // std/parse/float.blood
 /// Parses an `f32` from `s`, delegating zero-copy to `std.num.parse_f32_bytes`.
 #[inline]
@@ -265,6 +279,28 @@ pub fn parse_f64_bytes(bytes: &[u8]) -> Result<f64, Malformed> {
 }
 
 // std/parse.blood
+/// `s` in decimal as an `i16` (`-32768..=32767`), with an optional leading `+` or `-`.
+#[inline]
+pub fn parse_i16(s: &str) -> Result<i16, rt::OneOf2<Malformed, Overflow>> {
+    let v: i64 = rt::num::parse_i64(s)?;
+    if v < i16::MIN as i64 || v > i16::MAX as i64 {
+        return Err(rt::OneOf2::B(Overflow {}));
+    }
+    Ok(v as i16)
+}
+
+// std/parse.blood
+/// `s` in decimal as an `i32` (`-2147483648..=2147483647`), with an optional leading `+` or `-`.
+#[inline]
+pub fn parse_i32(s: &str) -> Result<i32, rt::OneOf2<Malformed, Overflow>> {
+    let v: i64 = rt::num::parse_i64(s)?;
+    if v < i32::MIN as i64 || v > i32::MAX as i64 {
+        return Err(rt::OneOf2::B(Overflow {}));
+    }
+    Ok(v as i32)
+}
+
+// std/parse.blood
 /// `s` in decimal, with an optional leading `+` or `-`, delegating zero-copy to
 /// [[std.num.parse_i64_bytes]].
 #[inline]
@@ -312,6 +348,67 @@ pub fn parse_i64_bytes(bytes: &[u8]) -> Result<i64, rt::OneOf2<Malformed, Overfl
         return Ok((mag as i64 ^ sm).wrapping_sub(sm));
     }
     rt::parse_i64_wide(bytes)
+}
+
+// std/parse.blood
+/// `s` in base `radix` (2 to 36), with an optional leading `+` or `-`:
+/// `parse_i64_radix("-ff", 16)` is `-255`.
+#[inline]
+pub fn parse_i64_radix(s: &str, radix: u8) -> Result<i64, rt::OneOf2<Malformed, Overflow>> {
+    assert!(radix >= 2 && radix <= 36);
+    if radix == 10 {
+        return rt::num::parse_i64(s);
+    }
+    let b = s.as_bytes();
+    if b.is_empty() {
+        return Err(rt::OneOf2::A(Malformed { at: 0 }));
+    }
+    let b0: u8 = b[0];
+    let neg: bool = b0 == b'-';
+    let from: u64 = if neg || b0 == b'+' { 1 } else { 0 };
+    let mag: u64 = if radix == 16 {
+        rt::parse_hex_bytes(b, from)?
+    } else if radix == 2 {
+        rt::parse_bin_bytes(b, from)?
+    } else if radix == 8 {
+        rt::parse_oct_bytes(b, from)?
+    } else {
+        rt::parse_digits_general(b, from, radix)?
+    };
+    Ok(rt::signed_i64_from_mag(mag, neg).map_err(rt::OneOf2::B)?)
+}
+
+// std/parse.blood
+/// `s` in decimal as an `i8` (`-128..=127`), with an optional leading `+` or `-`.
+#[inline]
+pub fn parse_i8(s: &str) -> Result<i8, rt::OneOf2<Malformed, Overflow>> {
+    let v: i64 = rt::num::parse_i64(s)?;
+    if v < i8::MIN as i64 || v > i8::MAX as i64 {
+        return Err(rt::OneOf2::B(Overflow {}));
+    }
+    Ok(v as i8)
+}
+
+// std/parse.blood
+/// `s` in decimal as a `u16` (`0..=65535`), with an optional leading `+`.
+#[inline]
+pub fn parse_u16(s: &str) -> Result<u16, rt::OneOf2<Malformed, Overflow>> {
+    let v: u64 = rt::num::parse_u64(s)?;
+    if v > u16::MAX as u64 {
+        return Err(rt::OneOf2::B(Overflow {}));
+    }
+    Ok(v as u16)
+}
+
+// std/parse.blood
+/// `s` in decimal as a `u32` (`0..=4294967295`), with an optional leading `+`.
+#[inline]
+pub fn parse_u32(s: &str) -> Result<u32, rt::OneOf2<Malformed, Overflow>> {
+    let v: u64 = rt::num::parse_u64(s)?;
+    if v > u32::MAX as u64 {
+        return Err(rt::OneOf2::B(Overflow {}));
+    }
+    Ok(v as u32)
 }
 
 // std/parse.blood
@@ -386,4 +483,15 @@ pub fn parse_u64_radix(s: &str, radix: u8) -> Result<u64, rt::OneOf2<Malformed, 
         return rt::parse_oct_bytes(b, from);
     }
     rt::parse_digits_general(b, from, radix)
+}
+
+// std/parse.blood
+/// `s` in decimal as a `u8` (`0..=255`), with an optional leading `+`.
+#[inline]
+pub fn parse_u8(s: &str) -> Result<u8, rt::OneOf2<Malformed, Overflow>> {
+    let v: u64 = rt::num::parse_u64(s)?;
+    if v > u8::MAX as u64 {
+        return Err(rt::OneOf2::B(Overflow {}));
+    }
+    Ok(v as u8)
 }

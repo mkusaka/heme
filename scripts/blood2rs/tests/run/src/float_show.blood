@@ -1,0 +1,28 @@
+namespace runcases
+
+fn fs_bits(i: u64) -> u64 {
+    let a = i.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(0x7777_5555_3333_1111)
+    let b = (a ^ (a >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+    b ^ (b >> 27)
+}
+/// A float as text, in a text and by `show`: of bits drawn evenly, and of numbers that programs print.
+pub fn case_float_show(mut r: Rec) needs { std.sys.Stdio } {
+    let xs = [0.0f64, -0.0, 1.0, -1.0, 0.1, 100.0, 1.0e15, 1.0e16, 1.0e17, 1.0e20, 1.0e21, 1.0e22, 123456789012345680.0, 0.001, 0.0001, 0.00001, 0.000001, 0.0000001, 1.5e-7, 5.0e-324, 1.7976931348623157e308, std.f64.INFINITY, std.f64.NEG_INFINITY, std.f64.NAN]
+    for x in xs {
+        if r.on() { r.put("${x}") }
+        if r.on() { r.put(std.text.show(x)) }
+    }
+    for i in 0..60u64 { if r.on() { let x = std.f64.from_bits(fs_bits(i)); r.put("${x}") } }
+    for i in 0..60u64 { if r.on() { let x = (fs_bits(i) >> 40).to_f64() / 1000.0; r.put("${x} ${std.text.show(x)}") } }
+    for part in 0..3u64 {
+        if r.on() {
+            let h: u64 = 7
+            for i in 0..4000u64 {
+                let b = fs_bits(i + 1000)
+                let x = if part == 0 { std.f64.from_bits(b) } else if part == 1 { (b >> 11).to_f64() / 9007199254740992.0 } else { (b >> 20).to_f64() }
+                h = h.wrapping_mul(31).wrapping_add("${x}".hash())
+            }
+            r.u(h)
+        }
+    }
+}

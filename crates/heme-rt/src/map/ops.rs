@@ -7,16 +7,16 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash + Borrow<Q>,
     {
-        let i = seek::<K, V, _>(self, k);
+        let i: u64 = seek::<K, V, _>(self, k);
         if i == NO_ENTRY { None } else { Some(i) }
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// The entry index of `key` in a `Map<str, V>` by borrowed `view str`, as `Option<u64>`.
     #[inline]
     pub fn index_of_str_opt(&self, key: &str) -> Option<u64> {
-        let i = seek_str::<V>(self, key);
+        let i: u64 = seek_str::<V>(self, key);
         if i == NO_ENTRY { None } else { Some(i) }
     }
 }
@@ -44,15 +44,15 @@ pub(super) enum MapHome {
 /// decrementing `growth_left` and returning the new dense entry index.
 #[inline(always)]
 pub(super) fn map_commit_home<K, V>(m: &mut Map<K, V>, slot: u64, mixed: u64, k: K, v: V) -> u64 {
-    let n = m.keys.len() as u64;
+    let n: u64 = m.keys.len() as u64;
     m.growth_left = m.growth_left.wrapping_sub(1);
     let wi: u64 = slot >> 3;
     let sh: u64 = (slot & 7) << 3;
-    m.ctrl[wi as usize] ^= (0x80 | swar_h2(mixed)).wrapping_shl(sh as u32);
+    m.ctrl[wi as usize] = m.ctrl[wi as usize] ^ (0x80 | swar_h2(mixed)).wrapping_shl(sh as u32);
     m.idx[slot as usize] = n as u32;
-    m.hash_lo.push(mixed as u32);
-    m.keys.push(k);
-    m.values.push(v);
+    buf_push(&mut m.hash_lo, mixed as u32);
+    buf_push(&mut m.keys, k);
+    buf_push(&mut m.values, v);
     n
 }
 
@@ -66,17 +66,17 @@ pub(super) fn map_ensure_home<K: PartialEq + Hash + Borrow<Q>, V, Q: ?Sized + Pa
     k: &Q,
     mixed: u64,
 ) -> MapHome {
-    let nw = m.ctrl.len() as u64;
+    let nw: u64 = m.ctrl.len() as u64;
     if nw >= 2 {
         let g2: u64 = mixed & nw.wrapping_sub(2);
-        let v0 = ctrl_load16(&m.ctrl, g2);
-        let ms = ctrl_match16(v0, swar_h2(mixed) as u8);
+        let v0: U8x16 = ctrl_load16(&m.ctrl, g2);
+        let ms: u32 = ctrl_match16(v0, swar_h2(mixed) as u8);
         if ms != 0 {
             let s: u64 = (g2 << 3).wrapping_add(ms.trailing_zeros() as u32 as u64);
             if s >= m.idx.len() as u64 {
                 return MapHome::Slow;
             }
-            let e0 = m.idx[s as usize] as u64;
+            let e0: u64 = m.idx[s as usize] as u64;
             if e0 >= m.keys.len() as u64 || e0 >= m.hash_lo.len() as u64 {
                 return MapHome::Slow;
             }
@@ -89,7 +89,7 @@ pub(super) fn map_ensure_home<K: PartialEq + Hash + Borrow<Q>, V, Q: ?Sized + Pa
             }
         }
         if m.growth_left as i64 > 0 {
-            let free = ctrl_empty16(v0);
+            let free: u32 = ctrl_empty16(v0);
             if free != 0 {
                 return MapHome::Empty((g2 << 3).wrapping_add(free.trailing_zeros() as u32 as u64));
             }
@@ -106,7 +106,7 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash,
     {
-        let mixed = swar_mix(Hash::hash(&k));
+        let mixed: u64 = swar_mix(Hash::hash(&k));
         match map_ensure_home::<K, V, _>(self, &k, mixed) {
             MapHome::Hit(index) => index,
             MapHome::Empty(slot) => map_commit_home::<K, V>(self, slot, mixed, k, init),
@@ -120,7 +120,7 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash,
     {
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         if nw < 2 {
             map_init_first::<K, V>(self, k, init, mixed);
             return 0;
@@ -137,7 +137,7 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// Ensures `key` is present in a `Map<str, V>` by borrowed `view str` in a single probe: zero
     /// string clone and zero heap allocations on hit; allocates an owned `str` key only on a miss.
     #[inline(always)]
@@ -162,11 +162,11 @@ impl<K, V> Map<K, V> {
         K: PartialEq + Hash,
         V: Default,
     {
-        let mixed = swar_mix(Hash::hash(&k));
+        let mixed: u64 = swar_mix(Hash::hash(&k));
         match map_ensure_home::<K, V, _>(self, &k, mixed) {
             MapHome::Hit(index) => index,
             MapHome::Empty(slot) => {
-                let v = Default::default();
+                let v: V = Default::default();
                 map_commit_home::<K, V>(self, slot, mixed, k, v)
             }
             MapHome::Slow => Map::<K, V>::ensure_default_slow(self, k, mixed),
@@ -180,9 +180,9 @@ impl<K, V> Map<K, V> {
         K: PartialEq + Hash,
         V: Default,
     {
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         if nw < 2 {
-            let v = Default::default();
+            let v: V = Default::default();
             map_init_first::<K, V>(self, k, v, mixed);
             return 0;
         }
@@ -194,7 +194,7 @@ impl<K, V> Map<K, V> {
                 group,
                 rehash,
             } => {
-                let v = Default::default();
+                let v: V = Default::default();
                 map_place_vacant::<K, V>(self, slot, tag, group, rehash, k, v)
             }
         }
@@ -208,7 +208,7 @@ impl<K, T> Map<K, Vec<T>> {
     where
         K: PartialEq + Hash,
     {
-        let i = self.ensure_default(k);
+        let i: u64 = self.ensure_default(k);
         self.values[i as usize].push(item);
     }
 }
@@ -250,23 +250,24 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash,
     {
-        let mixed = swar_mix(Hash::hash(&k));
-        let nw = self.ctrl.len() as u64;
+        let mixed: u64 = swar_mix(Hash::hash(&k));
+        let nw: u64 = self.ctrl.len() as u64;
         if nw >= 2 && self.growth_left as i64 > 0 {
             let g2: u64 = mixed & nw.wrapping_sub(2);
-            let v0 = ctrl_load16(&self.ctrl, g2);
-            let ms = ctrl_match16(v0, swar_h2(mixed) as u8);
+            let v0: U8x16 = ctrl_load16(&self.ctrl, g2);
+            let ms: u32 = ctrl_match16(v0, swar_h2(mixed) as u8);
             if ms != 0 {
                 if (ms & ms.wrapping_sub(1)) != 0 {
                     return Map::<K, V>::put_slow(self, k, v, mixed);
                 }
-                let e0 = self.idx[((g2 << 3) | (ms.trailing_zeros() as u32 & 15) as u64) as usize]
+                let e0: u64 = self.idx
+                    [((g2 << 3) | (ms.trailing_zeros() as u32 & 15) as u64) as usize]
                     as u64;
                 if self.hash_lo[e0 as usize] == mixed as u32 {
                     return Map::<K, V>::put_slow(self, k, v, mixed);
                 }
             }
-            let free = ctrl_empty16(v0);
+            let free: u32 = ctrl_empty16(v0);
             if free != 0 {
                 return map_commit_home::<K, V>(
                     self,
@@ -288,14 +289,14 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash,
     {
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         if nw < 2 {
             map_init_first::<K, V>(self, k, v, mixed);
             return 0;
         }
         match map_probe_hashed::<K, V, _>(self, &k, mixed) {
             MapSlot::Occupied { index, .. } => {
-                let e = index as u64;
+                let e: u64 = index as u64;
                 self.values[e as usize] = v;
                 e
             }
@@ -314,7 +315,7 @@ impl<K, V> Map<K, V> {
 /// scratch push at the tail never allocates.
 #[inline]
 pub(super) fn swap_out_val<V>(values: &mut Vec<V>, i: u64, v: V) -> V {
-    let last = values.len() as u64;
+    let last: u64 = values.len() as u64;
     values.push(v);
     {
         let s = &mut values[..(last + 1) as usize];
@@ -333,19 +334,19 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash,
     {
-        let mixed = swar_mix(Hash::hash(&k));
-        let nw = self.ctrl.len() as u64;
+        let mixed: u64 = swar_mix(Hash::hash(&k));
+        let nw: u64 = self.ctrl.len() as u64;
         if nw >= 2 {
             let g2: u64 = mixed & nw.wrapping_sub(2);
-            let v0 = ctrl_load16(&self.ctrl, g2);
-            let ms = ctrl_match16(v0, swar_h2(mixed) as u8);
-            let multi = if ms != 0 {
+            let v0: U8x16 = ctrl_load16(&self.ctrl, g2);
+            let ms: u32 = ctrl_match16(v0, swar_h2(mixed) as u8);
+            let multi: bool = if ms != 0 {
                 let s: u64 = (g2 << 3).wrapping_add(ms.trailing_zeros() as u32 as u64);
                 if s < self.idx.len() as u64 {
-                    let e0 = self.idx[s as usize] as u64;
+                    let e0: u64 = self.idx[s as usize] as u64;
                     if e0 < self.keys.len() as u64
                         && e0 < self.values.len() as u64
-                        && Hash::same(&self.keys[e0 as usize], &k)
+                        && self.keys[e0 as usize] == k
                     {
                         return Some(swap_out_val::<V>(&mut self.values, e0, v));
                     }
@@ -355,7 +356,7 @@ impl<K, V> Map<K, V> {
                 false
             };
             if !multi && self.growth_left as i64 > 0 {
-                let free = ctrl_empty16(v0);
+                let free: u32 = ctrl_empty16(v0);
                 if free != 0 {
                     let _ = map_commit_home::<K, V>(
                         self,
@@ -377,7 +378,7 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash,
     {
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         if nw < 2 {
             map_init_first::<K, V>(self, k, v, mixed);
             return None;

@@ -1,0 +1,30 @@
+namespace runcases
+
+// Rules that std's own map tests need.
+fn mr_len(s: str) -> u64 { s.len }
+fn mr_make(n: u64) -> str { "n${n}" }
+
+pub fn case_std_map_rules(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 1, 7] {
+        // One branch makes a text, so the whole is a text, and is lent twice.
+        if r.on() {
+            let t: str = if n == 0 { "" } else if n == 1 { "abc"[..1].clone() } else { mr_make(n) }
+            r.put("${mr_len(t)} ${mr_len(t)} $t")
+        }
+        // A text that only `push_byte` or `push_scalar` changes.
+        if r.on() { let s = ""; s.push_byte(65); r.put(s) }
+        if r.on() { let s = "x"; s.push_scalar(0xe9u32); r.put(s) }
+        if r.on() { let s: Set<u64> = [3, n, 3]; r.put("$s ${s.len()}") }
+        // Two functions that share the error of the call; only the second one fails.
+        if r.on() {
+            let m: Map<str, u64> = Map.new()
+            m.insert("a", 1)
+            let made: u64 = 0
+            let hit: bool = try {
+                let _ = m.update_or_insert_str(if n == 0 { "b" } else { "a" }, || -> u64 { made += 1; 5 }, |mut _v: u64| -> () { fail NotFound {} })?
+                false
+            } catch { NotFound {} => true }
+            r.put("$hit $made ${m.len()}")
+        }
+    }
+}

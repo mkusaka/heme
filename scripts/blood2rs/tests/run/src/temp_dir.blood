@@ -1,0 +1,13 @@
+namespace runcases
+
+fn td_same() -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let d = std.r#test.TempDir.with_prefix("runcases")?
+    let p = d.path()
+    let q = std.r#test.TempDir.path(d)
+    d.close()?
+    p == q && p.contains("runcases")
+}
+
+pub fn case_temp_dir(mut r: Rec) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    if r.on() { r.put(try { "${td_same()?}" } catch { _ => "failed" }) }
+}

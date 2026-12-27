@@ -1,0 +1,20 @@
+namespace runcases
+
+/// `try { .Some(f()?) } catch { .. => .None }`. Blood wants the arms to cover every failure; `_ => ?` hands the others on.
+struct CxLow { by: u64 }
+struct CxHigh { by: u64 }
+fn cx_level(n: u64) -> u64 fails { CxLow, CxHigh } { if n < 10 { fail CxLow { by: 10 - n } }; if n > 20 { fail CxHigh { by: n - 20 } }; n }
+fn cx_not_low(n: u64) -> Option<u64> fails { CxHigh } { try { .Some(cx_level(n)?) } catch { CxLow { .. } => .None, _ => ? } }
+fn cx_any(n: u64) -> Option<u64> { try { .Some(cx_level(n)?) } catch { CxLow { .. } => .None, CxHigh { .. } => .None } }
+fn cx_rest(n: u64) -> Option<u64> { try { .Some(cx_level(n)?) } catch { _ => .None } }
+fn cx_from(n: u64) -> Option<u64> fails { CxLow, CxHigh } { try { .Some(cx_level(n)?) } catch { CxLow { by } if by < 5 => .None, e => fail e } }
+fn cx_show_catch(o: Option<u64>) -> str { match o { .Some(n) => "some $n", .None => "none" } }
+
+pub fn case_cov_catch(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [5u64, 9, 15, 25] {
+        if r.on() { r.put(try { cx_show_catch(cx_not_low(n)?) } catch { CxHigh { by } => "high by $by" }) }
+        if r.on() { r.put(cx_show_catch(cx_any(n))) }
+        if r.on() { r.put(cx_show_catch(cx_rest(n))) }
+        if r.on() { r.put(try { cx_show_catch(cx_from(n)?) } catch { CxLow { by } => "low by $by", CxHigh { by } => "high by $by" }) }
+    }
+}

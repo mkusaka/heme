@@ -1,0 +1,30 @@
+namespace runcases
+
+@derive(Copy, Eq, Show)
+enum Bad2 { Small, Big { by: u64 }, Text(u8) }
+@derive(Copy, Show)
+struct Late2 { at: u64 }
+
+fn check2(n: u64) -> u64 fails { Bad2 } {
+    if n < 2 { fail .Small }
+    if n > 5 { fail .Big { by: n - 5 } }
+    if n == 4 { fail Bad2.Text(9) }
+    n * 10
+}
+fn two_kinds(n: u64) -> u64 fails { Bad2, Late2 } {
+    if n == 3 { fail Late2 { at: n } }
+    check2(n)?
+}
+fn split_kinds(n: u64) -> str {
+    try { "ok ${two_kinds(n)?}" } catch {
+        Late2 { at } => "late $at",
+        Bad2.Small => "small",
+        b => "bad $b",
+    }
+}
+
+pub fn case_fails_two(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..9 {
+        if r.on() { r.put(split_kinds(n)) }
+    }
+}

@@ -6,6 +6,35 @@ use std::sync::{Arc, Mutex};
 // std/sys/fs/lock_tests.blood
 #[test]
 #[cfg(test)]
+fn qualified_fs_lock_kind_supports_copy_eq_show_and_fs_lock_supports_both_release_forms() {
+    rt::testing::check(|| {
+        let shared = Kind::Shared;
+        let shared_copy = shared;
+        let exclusive = Kind::Exclusive;
+        assert!(shared == shared_copy);
+        assert!(shared == Kind::Shared);
+        assert!(shared != exclusive);
+        assert!(exclusive == Kind::Exclusive);
+        let shared_text = rt::shown_text(&shared);
+        let exclusive_text = rt::shown_text(&exclusive);
+        assert!(shared_text != exclusive_text);
+        assert!(shared_text.ends_with(".Shared"));
+        assert!(exclusive_text.ends_with(".Exclusive"));
+        {
+            let _layer_1 = rt::sys::MemFs::provide();
+
+            let first: Lock = rt::sys::fs::lock_path("/item", shared)?;
+            first.release();
+            let second = rt::sys::fs::lock_path("/item", exclusive)?;
+            rt::Lock::release(second);
+            Ok(())
+        }
+    });
+}
+
+// std/sys/fs/lock_tests.blood
+#[test]
+#[cfg(test)]
 fn lock_path_holds_exclusively_keeps_the_sentinel_on_release_and_does_not_borrow_path() {
     rt::testing::check(|| {
         let _layer_2 = rt::sys::SystemFs::provide();

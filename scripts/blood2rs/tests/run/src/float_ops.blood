@@ -1,0 +1,27 @@
+namespace runcases
+
+fn inf() -> f64 { 1.0 / 0.0 }
+fn nan() -> f64 { 0.0 / 0.0 }
+fn float_ops_values() -> Vec<f64> { [0.0, -0.0, 1.0, -1.5, 2.5, 0.1, 1e308, 9007199254740993.0, -9.3e18, 1.9e19, 300.7, -0.9, inf(), -inf(), nan()] }
+fn rem(a: f64, b: f64) -> f64 { a % b }
+fn set(a: f64, b: f64) -> f64 { let x = a; x += b; x *= 2.0; x -= 1.0; x /= b; x }
+
+pub fn case_float_ops(mut r: Rec) needs { std.sys.Stdio } {
+    let v = float_ops_values()
+    for a in v {
+        for b in v {
+            // The sign and payload of a new NaN are the processor's; only that it is one counts.
+            if r.on() { let x = a + b; if x != x { r.put("nan") } else { r.f(x) } }
+            if r.on() { let x = a * b; if x != x { r.put("nan") } else { r.f(x) } }
+            if r.on() { let x = a / b; if x != x { r.put("nan") } else { r.f(x) } }
+            if r.on() { let x = rem(a, b); if x != x { r.put("nan") } else { r.f(x) } }
+            if r.on() { let x = set(a, b); if x != x { r.put("nan") } else { r.f(x) } }
+            if r.on() { r.b(a < b) }
+            if r.on() { r.b(a <= b) }
+            if r.on() { r.b(a == b) }
+            if r.on() { r.b(a != b) }
+            if r.on() { r.b(!(a >= b)) }
+        }
+        if r.on() { let x = -a; if x != x { r.put("nan") } else { r.f(x) } }
+    }
+}

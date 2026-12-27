@@ -46,8 +46,7 @@ None => SED_HOST.required("SedHost").chmod_temp(fd, mode),
 pub struct NullSedHost;
 impl NullSedHost {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-SED_HOST.provide(layer)
+SED_HOST.provide_fixed(&(&Self as &dyn SedHost))
 }
 }
 impl SedHost for NullSedHost {
@@ -232,7 +231,7 @@ self.broken_pipe = true;
 }
 return Ok(st);
 }
-let fds = &self.fd_slot;
+let fds = &self.fd_slot[..];
 io_write_fd_or_fail(fds[0], data)?;
 Ok(WriteStatus::Ok)
 }
@@ -293,7 +292,7 @@ self.buf.clear();
 return Err(make_error_code("write error", 4));
 }, }
 } else {
-let fds = &self.fd_slot;
+let fds = &self.fd_slot[..];
 match 'try_7: {
 match rt::sys::fs::write_all(fds[0], &self.buf) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
 Ok(WriteStatus::Ok)
@@ -325,7 +324,7 @@ OutSink::Stdout | OutSink::File | OutSink::Buffer => None,
 };
 if matches!(first_err, None) {
 if let Some(mode) = sync && !self.fd_slot.is_empty() {
-let fds = &self.fd_slot;
+let fds = &self.fd_slot[..];
 first_err = match 'try_9: {
 match rt::sys::fs::sync(fds[0], mode) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
 Ok(None)
@@ -452,7 +451,7 @@ return Err(err.clone());
 Ok(())
 },
 WriteSink::File(fd_idx) => {
-let fds = &t.fds;
+let fds = &t.fds[..];
 let res: Option<SedError> = match 'try_14: {
 match io_write_fd_or_fail(fds[fd_idx as usize], &t.bufs[i as usize]) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
 Ok(None)
@@ -508,7 +507,7 @@ None => io_write_stderr_or_fail(data),
 WriteSink::File(fd_idx) => {
 if data.len() as u64 + 1 >= IO_BUF_CAP {
 io_flush_write_slot(self, i)?;
-let fds = &self.fds;
+let fds = &self.fds[..];
 io_write_fd_or_fail(fds[fd_idx as usize], data)?;
 if let Some(b) = sep {
 let one: [u8; 1] = [b];
@@ -622,7 +621,7 @@ Ok(match 'try_17: {
 Ok(if self.fd_slot.is_empty() {
 match rt::sys::stdio::read_in(&mut self.buf) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }
 } else {
-let fds = &self.fd_slot;
+let fds = &self.fd_slot[..];
 match rt::sys::fs::read_some(fds[0], &mut self.buf) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }
 })
 } { Ok(v) => v, Err(IoError { kind, .. }) => return Err(make_error_code(&rt::text(&[&"read error: ", &kind.message()]), 4)), })
@@ -820,7 +819,7 @@ let got_res: Result<u64, IoError> = match 'try_22: {
 let got: u64 = match self.source {
 ReaderSource::Stdin => match rt::sys::stdio::read_in(&mut self.buf) { Ok(v) => v, Err(e) => break 'try_22 Err(e) },
 ReaderSource::File => {
-let fds = &self.fd_slot;
+let fds = &self.fd_slot[..];
 match rt::sys::fs::read_some(fds[0], &mut self.buf) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }
 },
 ReaderSource::Closed | ReaderSource::Memory => 0,

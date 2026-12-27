@@ -4,10 +4,14 @@ pub use crate::made::tests_clock_probe_control as clock_probe_control;
 pub use crate::made::tests_dir_probe as dir_probe;
 pub use crate::made::tests_fs_probe_control as fs_probe_control;
 pub use crate::made::tests_growing_read_ctrl as growing_read_ctrl;
+pub use crate::made::tests_kv_clock as kv_clock;
+pub use crate::made::tests_kv_prefix as kv_prefix;
 pub use crate::made::tests_mock_tty_control as mock_tty_control;
 pub use crate::made::tests_newline_fail_stdio_control as newline_fail_stdio_control;
+pub use crate::made::tests_proc_tape as proc_tape;
 pub use crate::made::tests_raw_err_fd_control as raw_err_fd_control;
 pub use crate::made::tests_recording_stdio_control as recording_stdio_control;
+pub use crate::made::tests_sim_copy_spy_ctrl as sim_copy_spy_ctrl;
 pub use crate::made::tests_sim_win_console_control as sim_win_console_control;
 pub use crate::made::tests_stdin_fixture as stdin_fixture;
 pub use crate::made::tests_stdio_record_log as stdio_record_log;
@@ -18,6 +22,40 @@ pub use crate::made::types::*;
 use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
+
+// std/crypto/siphash_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct SipLongRandom;
+#[cfg(test)]
+impl SipLongRandom {
+    pub fn provide() -> rt::service::Provided {
+        RANDOM.provide_fixed(&(&Self as &dyn Random))
+    }
+}
+#[cfg(test)]
+impl Random for SipLongRandom {
+    fn bytes(&self, _n: u64) -> Result<Vec<u8>, Errno> {
+        Ok(vec![0x5a; 24])
+    }
+}
+
+// std/crypto/siphash_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct SipShortRandom;
+#[cfg(test)]
+impl SipShortRandom {
+    pub fn provide() -> rt::service::Provided {
+        RANDOM.provide_fixed(&(&Self as &dyn Random))
+    }
+}
+#[cfg(test)]
+impl Random for SipShortRandom {
+    fn bytes(&self, _n: u64) -> Result<Vec<u8>, Errno> {
+        Ok(vec![0xa5; 8])
+    }
+}
 
 // std/io_tests.blood
 #[cfg(test)]
@@ -64,6 +102,1141 @@ impl StdioRecordLog for StdioRecord {
     }
 }
 
+// std/memdb_layer_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct FixedKvClock;
+#[cfg(test)]
+impl FixedKvClock {
+    pub fn provide() -> rt::service::Provided {
+        KV_CLOCK.provide_fixed(&(&Self as &dyn KvClock))
+    }
+}
+#[cfg(test)]
+impl KvClock for FixedKvClock {
+    fn tick(&self) -> u64 {
+        100
+    }
+}
+
+// std/memdb_layer_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct TaggedKvPrefix;
+#[cfg(test)]
+impl TaggedKvPrefix {
+    pub fn provide() -> rt::service::Provided {
+        KV_PREFIX.provide_fixed(&(&Self as &dyn KvPrefix))
+    }
+}
+#[cfg(test)]
+impl KvPrefix for TaggedKvPrefix {
+    fn tag(&self) -> u64 {
+        rt::kv_clock::tick() + 7
+    }
+}
+
+// std/os_sys_soundness_tests.blood
+#[cfg(test)]
+/// An [[std.sys.Env]] serving one synthetic entry and no arguments or host name.
+#[cfg(test)]
+pub struct SingleVarEnv;
+#[cfg(test)]
+impl SingleVarEnv {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for SingleVarEnv {
+    fn var(&self, _name: &str) -> Option<Str> {
+        None
+    }
+    fn var_bytes(&self, _name: &str) -> Option<Bytes> {
+        None
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        let entries: Vec<EnvEntryBytes> = vec![EnvEntryBytes {
+            key: rt::sys::env_snd_str_bytes("ONLY"),
+            value: rt::sys::env_snd_str_bytes("synthetic"),
+        }];
+        entries
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::new())
+    }
+}
+
+// std/os_sys_soundness_tests.blood
+#[cfg(test)]
+/// An [[std.sys.Env]] whose `arg0_bytes` answers raw non-UTF-8 bytes and everything else is empty.
+#[cfg(test)]
+pub struct RawArg0Env;
+#[cfg(test)]
+impl RawArg0Env {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for RawArg0Env {
+    fn var(&self, _name: &str) -> Option<Str> {
+        None
+    }
+    fn var_bytes(&self, _name: &str) -> Option<Bytes> {
+        None
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        Vec::new()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg0_bytes(&self) -> Option<Bytes> {
+        let mut b: Bytes = Bytes::with_capacity(3);
+        rt::push_byte(&mut b, 0x66);
+        rt::push_byte(&mut b, 0x80);
+        rt::push_byte(&mut b, 0xfe);
+        Some(b)
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::new())
+    }
+}
+
+// std/perf/paired_tests.blood
+#[cfg(test)]
+/// Pauses the first caller right after its first clock read (`100`) while a second contender
+/// advances the clock to `150` and acquires epoch 1 on `/l`.
+#[cfg(test)]
+pub struct EpochRaceFs;
+#[cfg(test)]
+impl EpochRaceFs {
+    pub fn provide() -> rt::service::Provided {
+        FS.provide_fixed(&(&Self as &dyn Fs))
+    }
+}
+#[cfg(test)]
+impl Fs for EpochRaceFs {
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        rt::sys::fs::read(path)
+    }
+    /// Appends the whole file at `path` to `into`, so a caller reading many files reuses one
+    /// buffer. A failure leaves the bytes and length of `into` as they were; its capacity may
+    /// have grown.
+    fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into(path, into)
+    }
+    fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+        rt::sys::fs::read_text(path)
+    }
+    /// Replaces `path` with `bytes`. Under [[std.sys.SystemFs]], delegates to
+    /// [[std.os.save_atomic]]: writes a sibling temporary file, flushes file data to stable
+    /// storage (`fsync` or its platform equivalent), atomically renames it over `path`, and syncs
+    /// the parent directory. On POSIX, replacing an existing regular file preserves its `0777`
+    /// mode bits; creating a new file uses mode `0600` masked by `umask`.
+    ///
+    /// [[std.sys.Fs.write_atomic]] also uses a sibling temporary file and atomic rename, but omits
+    /// `fsync`, so use it for fast atomic replacement when power-loss durability is not required.
+    /// [[std.sys.Fs.open]] (or [[std.sys.Fs.open_mode_os]]) with [[std.sys.Fs.write_all]] streams
+    /// directly without temporary files or `fsync`. Use [[std.sys.Fs.write_durable]] for explicit
+    /// [[std.os.SyncMode]] control.
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write(path, bytes)
+    }
+    /// What `dir` holds, without `.`, `..` or names that aren't UTF-8. [[std.sys.SystemFs]] sorts it
+    /// by name.
+    fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+        rt::sys::fs::list(dir)
+    }
+    /// Lists `dir` as [[std.sys.Fs.list]] does, plus the raw bytes of any entry name that is not
+    /// valid UTF-8 (`invalid`). UTF-8-only virtual layers inherit empty `invalid` via `list`.
+    fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+        rt::sys::fs::list_lossless(dir)
+    }
+    /// Metadata for `path` itself, the entry a symbolic link is rather than its target (`lstat`):
+    /// a link answers `kind = FileKind.Symlink`, so a caller tells the two apart. [[std.sys.Fs.lstat]]
+    /// spells the same guarantee for code where the `lstat` answer is the point.
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        rt::sys::fs::stat(path)
+    }
+    /// The metadata of the file open as `fd` (`fstat`), in the shape `stat` answers for a path.
+    /// A caller can compare its file_id with the path's without closing the descriptor.
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_fd(fd)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        rt::sys::fs::rename(from, to)
+    }
+    /// Creates `path` atomically with permission bits `mode` (masked by umask; e.g. `0o700` = `448`
+    /// for private scratch directories). In-memory/simulated layers ignore POSIX mode bits.
+    fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode(path, mode)
+    }
+    fn read_link(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::read_link(path)
+    }
+    /// Resolves `path` against the working directory, expanding symbolic links and folding `.`
+    /// and `..`. Missing trailing components stay folded after their resolved prefix; an empty
+    /// path or a missing component before `..` fails `NotFound`, a non-directory parent
+    /// (including before `..`) fails `NotDir`, and a symlink cycle fails `ELOOP`. If the path
+    /// or a link in its final component ends in a separator or a `.` component, resolving
+    /// an existing non-directory fails `NotDir`.
+    fn resolve(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::resolve(path)
+    }
+    /// Whether anything stands at `path` (`lstat`, so a dangling symlink counts). A missing
+    /// entry, or a parent that is no directory, answers `false`; any other failure fails.
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        rt::sys::fs::exists(path)
+    }
+    /// Makes the directory `path` and every missing one above it, like `mkdir -p`. A directory
+    /// or symlink already standing at a step is fine; anything else in the way fails `Exists`.
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::make_dir_all(path)
+    }
+    /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
+    /// symlink and never following it. A `path` that is already gone is done, not a failure.
+    fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove_tree(path)
+    }
+    /// Opens `path` as `how` asks (permission bits `0644` when it creates the file). The
+    /// descriptor is close-on-exec, and `close` is the only way to give it back.
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        rt::sys::fs::open(path, how)
+    }
+    /// Reads once from `fd` onto the end of `into` (`std.bytes.Bytes.read_from_fd`): how many
+    /// bytes landed, `0` at end of file.
+    fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_some(fd, into)
+    }
+    /// Writes all of `bytes` to `fd`.
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::fs::write_all(fd, bytes)
+    }
+    /// Flushes `fd`'s written bytes as `how` asks (`std.os.sync_as`).
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        rt::sys::fs::sync(fd, how)
+    }
+    /// Takes the advisory lock `how` names on `fd`, or releases it (`Unlock`). A whole-file lock
+    /// request replaces the previous whole-file mode for the same open file description; repeating
+    /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
+    /// atomic: on Linux and Windows the previous lock may be released before the new mode is
+    /// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
+    /// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
+    /// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
+    /// test a whole-file lock without waiting, open the file again and lock that descriptor with
+    /// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        rt::sys::fs::lock(fd, how)
+    }
+    /// The size in bytes of the file open as `fd` (`fstat`).
+    fn size(&self, fd: Fd) -> Result<u64, IoError> {
+        rt::sys::fs::size(fd)
+    }
+    /// Appends up to `len` bytes of the file open as `fd`, from file offset `at`, to `into`
+    /// (`pread`, so the descriptor's own offset is neither read nor moved): how many landed,
+    /// fewer than `len` only at end of file. A failure leaves `into` as it was.
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_at(fd, at, len, into)
+    }
+    /// Writes all of `bytes` to the file open as `fd` starting at file offset `at` (`pwrite`, so
+    /// the descriptor's own offset is neither read nor moved), returning `bytes.len` once all bytes
+    /// have landed. Rejects `at > MAX_FILE_LEN`, `at + bytes.len > MAX_FILE_LEN`, `OpenHow.Append`
+    /// (`Invalid` / `EINVAL`), and read-only descriptors (`io_of(EBADF)`).
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        rt::sys::fs::write_at(fd, at, bytes)
+    }
+    /// Cuts or extends the file open as `fd` to exactly `len` bytes (`ftruncate`); an
+    /// extension reads back as zeros.
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        rt::sys::fs::truncate(fd, len)
+    }
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        if rt::sys::clock::Test::reading() == 100 {
+            rt::sys::clock::Test::advance(rt::time::nanos(50));
+            let holder: EpochRecord = EpochRecord {
+                epoch: 1,
+                owner: Str::lit("agent-b"),
+                since_ns: 150,
+                state: EpochState::Held,
+            };
+            let published: bool = match rt::perf::elock_publish("/l", &holder) {
+                Ok(v) => v,
+                Err(IoError { .. }) => false,
+            };
+            if !published {
+                rt::sys::clock::Test::reset();
+            }
+        }
+        rt::sys::fs::temp_seed(leaf)
+    }
+    /// Copies the regular file at `from` to `to` under `opts`, answering the bytes copied.
+    /// Never follows symlinks at either end, rejects self-copy/hardlinks, and publishes atomically.
+    fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+        rt::sys::fs::copy_file_with(from, to, opts)
+    }
+    /// Opaque [[std.sys.NativeFileFd]] witness carrying a non-owning borrow of `fd` when it names
+    /// a real OS descriptor handled by [[std.sys.SystemFs]] (`Some`), or `None` for virtual,
+    /// in-memory or simulated layers whose descriptors are not kernel file descriptors.
+    fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
+        rt::sys::fs::native_fd(fd)
+    }
+    /// Whether the caller may create, write, rename and remove entries directly beneath
+    /// this directory and its pinned subdirectories using native descriptor-relative calls.
+    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
+    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+        rt::sys::fs::allow_native_child_mutations(_dir)
+    }
+    /// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
+    /// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
+    /// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
+    /// `std.sys.Fs` turns them off; only [[std.sys.SystemFs]] returns `Some`.
+    fn native_watch_token(&self) -> Option<NativeWatchToken> {
+        rt::sys::fs::native_watch_token()
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        rt::sys::fs::close(fd)
+    }
+    /// Opens lossless `OsPath` `path` as `how` asks with explicit POSIX permission bits `mode`
+    /// when creating a new file (ignored on virtual/in-memory layers).
+    fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        rt::sys::fs::open_mode_os(path, how, mode)
+    }
+    /// Appends the whole file at lossless `OsPath` `path` to `into`.
+    fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into_os(path, into)
+    }
+    /// Durably writes `bytes` to lossless `OsPath` `path` (`save_atomic`).
+    fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write_os(path, bytes)
+    }
+    /// Metadata for lossless `OsPath` `path` itself without following a final symbolic link (`lstat`).
+    fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_os(path)
+    }
+    /// Metadata for lossless `OsPath` `path` following symbolic links (`stat`).
+    fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_follow_os(path)
+    }
+    /// Whether anything stands at lossless `OsPath` `path` (`lstat`, so a dangling symlink counts).
+    fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+        rt::sys::fs::exists_os(path)
+    }
+    /// Removes the file, symlink, or empty directory at lossless `OsPath` `path`.
+    fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::remove_os(path)
+    }
+    /// Atomically renames lossless `OsPath` `from` over `to`.
+    fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::rename_os(from, to)
+    }
+    /// Hard-links lossless `OsPath` `from` to `to`, failing `Exists` if `to` already exists.
+    fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::link_os(from, to)
+    }
+    /// Creates a symbolic link at `link` pointing to `target` (`symlinkat(2)` on POSIX). Fails
+    /// `ENOSYS` on Windows, WASM, and virtual layers unless overridden (implemented by
+    /// [[std.sys.MemFs]] and [[std.sys.SimFs]]).
+    fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+        rt::sys::fs::symlink(_target, link)
+    }
+    /// Creates directory at lossless `OsPath` `path` with permission bits `mode`.
+    fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode_os(path, mode)
+    }
+    /// Flushes directory metadata at lossless `OsPath` `dir` (`""` means working directory `"."`).
+    fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::sync_dir_os(dir)
+    }
+    /// Maps regular file at lossless `OsPath` `path` read-only as a linear `std.ReadMap`.
+    fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_os(path)
+    }
+    /// Maps the regular file already open as `fd` read-only over that descriptor, without
+    /// re-resolving any path (no TOCTOU): `SystemFs` maps it directly with one `fstat`, while
+    /// `MemFs`/`SimFs` answer an owned point-in-time snapshot of the open descriptor's bytes.
+    fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_fd(fd)
+    }
+    /// Maps the shared-memory regular file already open as `fd` read-only as an aliasing-safe
+    /// `std.SharedReadMap`: another process may write the pages concurrently, so reads go only
+    /// through bounds-checked atomic loads (`load_u32_le`, `load_u64_le`, `copy_out`).
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        rt::sys::fs::mmap_shm_ro_fd(fd)
+    }
+    /// Reads once from `fd` onto the end of `into`, appending at most `max_bytes` bytes even when
+    /// `into` holds more spare capacity. When `max_bytes == 0`, returns `0` immediately without
+    /// reserving capacity or issuing a read (pass `max_bytes > 0` to distinguish a zero cap from
+    /// EOF). On [[std.sys.SystemFs]], the single read requests
+    /// `min(max_bytes, max(spare, std.sys.READ_SPARE), std.os.IO_MAX)` bytes (never reserving an
+    /// unbounded `max_bytes` upfront and never consuming more than `max_bytes` from a non-seekable
+    /// stream), reusing existing spare capacity without allocating when it already covers the
+    /// request, retrying `EINTR`, and leaving `into`'s length and existing bytes unchanged on EOF
+    /// or error (capacity may have grown). [[std.sys.SimFs]] and [[std.sys.MemFs]] read at most
+    /// `min(max_bytes, std.sys.READ_SPARE)` bytes and advance the descriptor cursor by the exact
+    /// count returned. Layers that do not override this op fail `std.os.ENOTSUP` (even when
+    /// `max_bytes == 0`) rather than calling [[std.sys.Fs.read_some]] and truncating, which would
+    /// discard unread bytes from a non-seekable stream.
+    fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+        rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+    }
+    /// Atomically exchanges the directory entries at `from` and `to` without following a trailing
+    /// symbolic link on either path (`renameat2(RENAME_EXCHANGE)` on Linux,
+    /// `renameatx_np(RENAME_SWAP)` on macOS). Both paths must already exist on the same filesystem
+    /// and may differ in kind (for example a regular file and a directory, or a file and a
+    /// symbolic link). Exchanging an existing path with itself is a no-op; a missing path leaves
+    /// the other untouched and fails `NotFound`. Never simulates exchange with a non-atomic
+    /// multi-step rename: [[std.sys.SystemFs]] fails `std.os.ENOTSUP` on Windows, `std.os.ENOSYS`
+    /// on WASM, and propagates unsupported-filesystem errors unchanged. Layers that do not
+    /// override this op fail `std.os.ENOTSUP`.
+    fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+        rt::sys::fs::exchange(_from, _to)
+    }
+    /// Sets access and modification timestamps on `path`, following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, 0)` on POSIX; `SetFileInformationByHandle(FileBasicInfo)`
+    /// on Windows). Because [[std.sys.Stat]] exposes only `modified`, [[std.sys.MemFs]] and
+    /// [[std.sys.SimFs]] accept `atime` and store only `mtime`. Both virtual layers use a
+    /// deterministic counter updated only by `set_times*`, not wall-clock writes or truncates.
+    /// Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on `path` without following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW)` on POSIX; `FILE_FLAG_OPEN_REPARSE_POINT`
+    /// on Windows), so dangling symbolic links succeed. Fails `ENOSYS` on WASM and on layers that
+    /// do not override this op.
+    fn set_times_nofollow(
+        &self,
+        path: &str,
+        _atime: FileTime,
+        _mtime: FileTime,
+    ) -> Result<(), IoError> {
+        rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on open descriptor `fd` (`futimens(2)` on POSIX;
+    /// `SetFileInformationByHandle(FileBasicInfo)` with a `ReOpenFile` fallback on Windows). Works
+    /// on read-only and directory descriptors on POSIX, Windows, [[std.sys.MemFs]], and
+    /// [[std.sys.SimFs]]. Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct SimSymDisk {
+    cell: std::sync::Arc<rt::sync::Mutex<rt::made::types::SimFs>>,
+}
+#[cfg(test)]
+impl SimSymDisk {
+    pub fn provide() -> rt::service::Provided {
+        let cell = rt::sim_sym_cell();
+        let layer = std::sync::Arc::new(Self { cell });
+        rt::sim::DISK.provide(layer)
+    }
+}
+#[cfg(test)]
+impl rt::sim::Disk for SimSymDisk {
+    fn run(&self, op: &SimOp) -> Result<SimOut, IoError> {
+        let mut got: Result<SimOut, IoError> = Err(rt::sys::io(IoKind::Invalid, ""));
+        (|m: &mut rt::made::types::SimFs| -> () {
+            got = match 'try_1: {
+                Ok(Ok(match rt::sim::sim_fs_run(m, op) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }))
+            } {
+                Ok(v) => v,
+                Err(e) => Err(e),
+            };
+        })(&mut *self.cell.lock());
+        match got {
+            Ok(value) => Ok(value),
+            Err(error) => Err(error),
+        }
+    }
+    fn crash(&self, seed: u64) {
+        let _ = seed;
+    }
+    fn crash_from(&self, t: &mut Tape) {
+        let _ = t;
+    }
+    fn faults(&self, f: SimFsFaults) {
+        let _ = f;
+    }
+    fn faults_from(&self, t: &mut Tape, max_eio_op: u64, max_space: u64) {
+        let _ = t;
+        let _ = max_eio_op;
+        let _ = max_space;
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct DurableCutTarget;
+#[cfg(test)]
+impl DurableCutTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for DurableCutTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::cut_sweep_setup()
+    }
+    fn run(&self) -> Result<(), IoError> {
+        rt::cut_sweep_durable_run()
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        rt::cut_sweep_verify()
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct InplaceCutTarget;
+#[cfg(test)]
+impl InplaceCutTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for InplaceCutTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::cut_sweep_setup()
+    }
+    fn run(&self) -> Result<(), IoError> {
+        rt::cut_sweep_inplace_run()
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        rt::cut_sweep_verify()
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct RenameCutTarget;
+#[cfg(test)]
+impl RenameCutTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for RenameCutTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::cut_sweep_setup()
+    }
+    fn run(&self) -> Result<(), IoError> {
+        rt::cut_sweep_rename_run()
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        rt::cut_sweep_verify()
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+/// Target whose recovery invariant fails both after completion and on every cut edge.
+#[cfg(test)]
+pub struct PostAndEdgeFailCutTarget;
+#[cfg(test)]
+impl PostAndEdgeFailCutTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for PostAndEdgeFailCutTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::cut_sweep_setup()
+    }
+    fn run(&self) -> Result<(), IoError> {
+        rt::cut_sweep_durable_run()
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        Ok(false)
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct OrderedDurableDefaultTarget;
+#[cfg(test)]
+impl OrderedDurableDefaultTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for OrderedDurableDefaultTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::simfs_test_od_setup(false)
+    }
+    fn run(&self) -> Result<(), IoError> {
+        rt::simfs_test_od_run()
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        rt::simfs_test_od_verify()
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct OrderedDurableVolatileTarget;
+#[cfg(test)]
+impl OrderedDurableVolatileTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for OrderedDurableVolatileTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::simfs_test_od_setup(true)
+    }
+    fn run(&self) -> Result<(), IoError> {
+        rt::simfs_test_od_run()
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        rt::simfs_test_od_verify()
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct SimCopySpyDisk {
+    cell: std::sync::Arc<rt::sync::Mutex<SimCopySpyState>>,
+}
+#[cfg(test)]
+impl SimCopySpyDisk {
+    pub fn provide() -> (rt::service::Provided, rt::service::Provided) {
+        let cell = rt::sim_copy_spy_cell();
+        let layer = std::sync::Arc::new(Self { cell });
+        let guard_0 = rt::sim::DISK.provide(layer.clone());
+        let guard_1 = SIM_COPY_SPY_CTRL.provide(layer);
+        (guard_1, guard_0)
+    }
+}
+#[cfg(test)]
+impl rt::sim::Disk for SimCopySpyDisk {
+    fn run(&self, op: &SimOp) -> Result<SimOut, IoError> {
+        let mut got: Result<SimOut, IoError> = Err(rt::sys::io(IoKind::Invalid, ""));
+        (|s: &mut SimCopySpyState| -> () {
+            got = match 'try_1: {
+                match op {
+                    SimOp::Stat(path) => s.log.push(rt::text(&[&"stat:", &path])),
+                    SimOp::Resolve(path) => {
+                        s.log.push(rt::text(&[&"resolve:", &path]));
+                        s.resolve_count += 1;
+                        if s.fail_resolve_at != 0 && s.resolve_count == s.fail_resolve_at {
+                            break 'try_1 Err(rt::sys::io(
+                                IoKind::Other(libc::EIO),
+                                &rt::owned(&path),
+                            ));
+                        }
+                    }
+                    SimOp::Read(path) => s.log.push(rt::text(&[&"read:", &path])),
+                    SimOp::Write { path, .. } => s.log.push(rt::text(&[&"write:", &path])),
+                    _ => s.log.push(Str::lit("other")),
+                }
+                Ok(Ok(match rt::sim::sim_fs_run(&mut s.fs, op) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }))
+            } {
+                Ok(v) => v,
+                Err(e) => Err(e),
+            };
+        })(&mut *self.cell.lock());
+        match got {
+            Ok(value) => Ok(value),
+            Err(error) => Err(error),
+        }
+    }
+    fn crash(&self, seed: u64) {
+        let _ = seed;
+    }
+    fn crash_from(&self, t: &mut Tape) {
+        let _ = t;
+    }
+    fn faults(&self, f: SimFsFaults) {
+        let _ = f;
+    }
+    fn faults_from(&self, t: &mut Tape, max_eio_op: u64, max_space: u64) {
+        let _ = t;
+        let _ = max_eio_op;
+        let _ = max_space;
+    }
+}
+#[cfg(test)]
+impl SimCopySpyCtrl for SimCopySpyDisk {
+    fn reset_trace(&self, fail_resolve_at: u64) {
+        (|s: &mut SimCopySpyState| -> () {
+            s.log.clear();
+            s.fail_resolve_at = fail_resolve_at;
+            s.resolve_count = 0;
+        })(&mut *self.cell.lock());
+    }
+    fn take_trace(&self) -> Vec<Str> {
+        let mut out: Vec<Str> = Vec::new();
+        (|s: &mut SimCopySpyState| -> () {
+            out = std::mem::take(&mut s.log);
+        })(&mut *self.cell.lock());
+        out
+    }
+    fn read_live(&self, path: &str) -> Vec<u8> {
+        let mut out: Vec<u8> = Vec::new();
+        (|s: &mut SimCopySpyState| -> () {
+            out =
+                s.fs.live
+                    .files
+                    .get_cloned(path)
+                    .unwrap_or_else(|| Vec::new());
+        })(&mut *self.cell.lock());
+        out
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct FailingEdgeCutTarget;
+#[cfg(test)]
+impl FailingEdgeCutTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for FailingEdgeCutTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::cut_sweep_setup()
+    }
+    fn run(&self) -> Result<(), IoError> {
+        // Failing mutations that the caller handles must not inflate cut_sweep edge counts.
+        // Failing mutations that the caller handles must not inflate cut_sweep edge counts.
+        let rm_kind: IoKind = match 'try_1: {
+            match rt::sys::fs::remove("/db/no-such-file") {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(IoKind::Exists)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, .. }) => kind,
+        };
+        if !matches!(rm_kind, IoKind::NotFound) {
+            return Err(rt::sys::io(rm_kind, "/db/no-such-file"));
+        }
+        let mk_kind: IoKind = match 'try_2: {
+            match rt::sys::fs::create_dir("/db") {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            Ok(IoKind::NotFound)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, .. }) => kind,
+        };
+        if !matches!(mk_kind, IoKind::Exists) {
+            return Err(rt::sys::io(mk_kind, "/db"));
+        }
+        rt::cut_sweep_durable_run()
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        rt::cut_sweep_verify()
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct ShortWriteCutTarget;
+#[cfg(test)]
+impl ShortWriteCutTarget {
+    pub fn provide() -> rt::service::Provided {
+        rt::sim::CUT_SWEEP_TARGET.provide_fixed(&(&Self as &dyn rt::sim::CutSweepTarget))
+    }
+}
+#[cfg(test)]
+impl rt::sim::CutSweepTarget for ShortWriteCutTarget {
+    fn setup(&self) -> Result<(), IoError> {
+        rt::sys::fs::make_dir_all("/db")?;
+        rt::sys::fs::write("/db/state", &vec![1, 2, 3, 4])?;
+        rt::sim::disk::faults(SimFsFaults {
+            eio_at: 0,
+            space: 0,
+            short_write_at: 1,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        Ok(())
+    }
+    fn run(&self) -> Result<(), IoError> {
+        let fd: Fd = rt::sys::fs::open("/db/state", OpenHow::ReadWrite)?;
+        let _fd_guard = Scoped::new(fd, rt::sys::close_quiet);
+        let first: i32 = match 'try_1: {
+            let _ = match rt::sys::fs::write_at(fd, 0, &[0xAA, 0xBB, 0xCC, 0xDD]) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(0)
+        } {
+            Ok(v) => v,
+            Err(IoError {
+                kind: IoKind::Other(code),
+                ..
+            }) => code,
+            Err(e) => return Err(e),
+        };
+        if first == rt::sim::CUT_ERRNO {
+            return Err(rt::sys::io(IoKind::Other(rt::sim::CUT_ERRNO), "/db/state"));
+        }
+        if first != libc::EIO {
+            return Err(rt::sys::io(IoKind::Invalid, "/db/state"));
+        }
+        let _ = rt::sys::fs::write_at(fd, 0, &[0x11, 0x22, 0x33, 0x44])?;
+        Ok(())
+    }
+    fn verify(&self) -> Result<bool, IoError> {
+        let got: Vec<u8> = rt::sys::fs::read("/db/state")?;
+        Ok(got.len() == 4 && got[0] != 0xAA)
+    }
+}
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct ForwardSetTimesSimFs;
+#[cfg(test)]
+impl ForwardSetTimesSimFs {
+    pub fn provide() -> rt::service::Provided {
+        FS.provide_fixed(&(&Self as &dyn Fs))
+    }
+}
+#[cfg(test)]
+impl Fs for ForwardSetTimesSimFs {
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        rt::sys::fs::read(path)
+    }
+    /// Appends the whole file at `path` to `into`, so a caller reading many files reuses one
+    /// buffer. A failure leaves the bytes and length of `into` as they were; its capacity may
+    /// have grown.
+    fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into(path, into)
+    }
+    fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+        rt::sys::fs::read_text(path)
+    }
+    /// Replaces `path` with `bytes`. Under [[std.sys.SystemFs]], delegates to
+    /// [[std.os.save_atomic]]: writes a sibling temporary file, flushes file data to stable
+    /// storage (`fsync` or its platform equivalent), atomically renames it over `path`, and syncs
+    /// the parent directory. On POSIX, replacing an existing regular file preserves its `0777`
+    /// mode bits; creating a new file uses mode `0600` masked by `umask`.
+    ///
+    /// [[std.sys.Fs.write_atomic]] also uses a sibling temporary file and atomic rename, but omits
+    /// `fsync`, so use it for fast atomic replacement when power-loss durability is not required.
+    /// [[std.sys.Fs.open]] (or [[std.sys.Fs.open_mode_os]]) with [[std.sys.Fs.write_all]] streams
+    /// directly without temporary files or `fsync`. Use [[std.sys.Fs.write_durable]] for explicit
+    /// [[std.os.SyncMode]] control.
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write(path, bytes)
+    }
+    /// What `dir` holds, without `.`, `..` or names that aren't UTF-8. [[std.sys.SystemFs]] sorts it
+    /// by name.
+    fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+        rt::sys::fs::list(dir)
+    }
+    /// Lists `dir` as [[std.sys.Fs.list]] does, plus the raw bytes of any entry name that is not
+    /// valid UTF-8 (`invalid`). UTF-8-only virtual layers inherit empty `invalid` via `list`.
+    fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+        rt::sys::fs::list_lossless(dir)
+    }
+    /// Metadata for `path` itself, the entry a symbolic link is rather than its target (`lstat`):
+    /// a link answers `kind = FileKind.Symlink`, so a caller tells the two apart. [[std.sys.Fs.lstat]]
+    /// spells the same guarantee for code where the `lstat` answer is the point.
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        rt::sys::fs::stat(path)
+    }
+    /// The metadata of the file open as `fd` (`fstat`), in the shape `stat` answers for a path.
+    /// A caller can compare its file_id with the path's without closing the descriptor.
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_fd(fd)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        rt::sys::fs::rename(from, to)
+    }
+    /// Creates `path` atomically with permission bits `mode` (masked by umask; e.g. `0o700` = `448`
+    /// for private scratch directories). In-memory/simulated layers ignore POSIX mode bits.
+    fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode(path, mode)
+    }
+    fn read_link(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::read_link(path)
+    }
+    /// Resolves `path` against the working directory, expanding symbolic links and folding `.`
+    /// and `..`. Missing trailing components stay folded after their resolved prefix; an empty
+    /// path or a missing component before `..` fails `NotFound`, a non-directory parent
+    /// (including before `..`) fails `NotDir`, and a symlink cycle fails `ELOOP`. If the path
+    /// or a link in its final component ends in a separator or a `.` component, resolving
+    /// an existing non-directory fails `NotDir`.
+    fn resolve(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::resolve(path)
+    }
+    /// Whether anything stands at `path` (`lstat`, so a dangling symlink counts). A missing
+    /// entry, or a parent that is no directory, answers `false`; any other failure fails.
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        rt::sys::fs::exists(path)
+    }
+    /// Makes the directory `path` and every missing one above it, like `mkdir -p`. A directory
+    /// or symlink already standing at a step is fine; anything else in the way fails `Exists`.
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::make_dir_all(path)
+    }
+    /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
+    /// symlink and never following it. A `path` that is already gone is done, not a failure.
+    fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove_tree(path)
+    }
+    /// Opens `path` as `how` asks (permission bits `0644` when it creates the file). The
+    /// descriptor is close-on-exec, and `close` is the only way to give it back.
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        rt::sys::fs::open(path, how)
+    }
+    /// Reads once from `fd` onto the end of `into` (`std.bytes.Bytes.read_from_fd`): how many
+    /// bytes landed, `0` at end of file.
+    fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_some(fd, into)
+    }
+    /// Writes all of `bytes` to `fd`.
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::fs::write_all(fd, bytes)
+    }
+    /// Flushes `fd`'s written bytes as `how` asks (`std.os.sync_as`).
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        rt::sys::fs::sync(fd, how)
+    }
+    /// Takes the advisory lock `how` names on `fd`, or releases it (`Unlock`). A whole-file lock
+    /// request replaces the previous whole-file mode for the same open file description; repeating
+    /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
+    /// atomic: on Linux and Windows the previous lock may be released before the new mode is
+    /// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
+    /// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
+    /// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
+    /// test a whole-file lock without waiting, open the file again and lock that descriptor with
+    /// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        rt::sys::fs::lock(fd, how)
+    }
+    /// The size in bytes of the file open as `fd` (`fstat`).
+    fn size(&self, fd: Fd) -> Result<u64, IoError> {
+        rt::sys::fs::size(fd)
+    }
+    /// Appends up to `len` bytes of the file open as `fd`, from file offset `at`, to `into`
+    /// (`pread`, so the descriptor's own offset is neither read nor moved): how many landed,
+    /// fewer than `len` only at end of file. A failure leaves `into` as it was.
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_at(fd, at, len, into)
+    }
+    /// Writes all of `bytes` to the file open as `fd` starting at file offset `at` (`pwrite`, so
+    /// the descriptor's own offset is neither read nor moved), returning `bytes.len` once all bytes
+    /// have landed. Rejects `at > MAX_FILE_LEN`, `at + bytes.len > MAX_FILE_LEN`, `OpenHow.Append`
+    /// (`Invalid` / `EINVAL`), and read-only descriptors (`io_of(EBADF)`).
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        rt::sys::fs::write_at(fd, at, bytes)
+    }
+    /// Cuts or extends the file open as `fd` to exactly `len` bytes (`ftruncate`); an
+    /// extension reads back as zeros.
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        rt::sys::fs::truncate(fd, len)
+    }
+    /// Returns `(pid, nonce)` to seed exclusive sibling temp filenames beside `leaf` in
+    /// [[std.sys.Fs.write_atomic]]: real `(getpid, temp_nonce)` on host filesystems and
+    /// deterministic `(0, 0)` on virtual or simulated filesystems.
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        rt::sys::fs::temp_seed(leaf)
+    }
+    /// Copies the regular file at `from` to `to` under `opts`, answering the bytes copied.
+    /// Never follows symlinks at either end, rejects self-copy/hardlinks, and publishes atomically.
+    fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+        rt::sys::fs::copy_file_with(from, to, opts)
+    }
+    fn native_fd(&self, _fd: Fd) -> Option<NativeFileFd> {
+        None
+    }
+    /// Whether the caller may create, write, rename and remove entries directly beneath
+    /// this directory and its pinned subdirectories using native descriptor-relative calls.
+    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
+    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+        rt::sys::fs::allow_native_child_mutations(_dir)
+    }
+    /// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
+    /// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
+    /// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
+    /// `std.sys.Fs` turns them off; only [[std.sys.SystemFs]] returns `Some`.
+    fn native_watch_token(&self) -> Option<NativeWatchToken> {
+        rt::sys::fs::native_watch_token()
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        rt::sys::fs::close(fd)
+    }
+    /// Opens lossless `OsPath` `path` as `how` asks with explicit POSIX permission bits `mode`
+    /// when creating a new file (ignored on virtual/in-memory layers).
+    fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        rt::sys::fs::open_mode_os(path, how, mode)
+    }
+    /// Appends the whole file at lossless `OsPath` `path` to `into`.
+    fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into_os(path, into)
+    }
+    /// Durably writes `bytes` to lossless `OsPath` `path` (`save_atomic`).
+    fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write_os(path, bytes)
+    }
+    /// Metadata for lossless `OsPath` `path` itself without following a final symbolic link (`lstat`).
+    fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_os(path)
+    }
+    /// Metadata for lossless `OsPath` `path` following symbolic links (`stat`).
+    fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_follow_os(path)
+    }
+    /// Whether anything stands at lossless `OsPath` `path` (`lstat`, so a dangling symlink counts).
+    fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+        rt::sys::fs::exists_os(path)
+    }
+    /// Removes the file, symlink, or empty directory at lossless `OsPath` `path`.
+    fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::remove_os(path)
+    }
+    /// Atomically renames lossless `OsPath` `from` over `to`.
+    fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::rename_os(from, to)
+    }
+    /// Hard-links lossless `OsPath` `from` to `to`, failing `Exists` if `to` already exists.
+    fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::link_os(from, to)
+    }
+    /// Creates a symbolic link at `link` pointing to `target` (`symlinkat(2)` on POSIX). Fails
+    /// `ENOSYS` on Windows, WASM, and virtual layers unless overridden (implemented by
+    /// [[std.sys.MemFs]] and [[std.sys.SimFs]]).
+    fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+        rt::sys::fs::symlink(_target, link)
+    }
+    /// Creates directory at lossless `OsPath` `path` with permission bits `mode`.
+    fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode_os(path, mode)
+    }
+    /// Flushes directory metadata at lossless `OsPath` `dir` (`""` means working directory `"."`).
+    fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::sync_dir_os(dir)
+    }
+    /// Maps regular file at lossless `OsPath` `path` read-only as a linear `std.ReadMap`.
+    fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_os(path)
+    }
+    /// Maps the regular file already open as `fd` read-only over that descriptor, without
+    /// re-resolving any path (no TOCTOU): `SystemFs` maps it directly with one `fstat`, while
+    /// `MemFs`/`SimFs` answer an owned point-in-time snapshot of the open descriptor's bytes.
+    fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_fd(fd)
+    }
+    /// Maps the shared-memory regular file already open as `fd` read-only as an aliasing-safe
+    /// `std.SharedReadMap`: another process may write the pages concurrently, so reads go only
+    /// through bounds-checked atomic loads (`load_u32_le`, `load_u64_le`, `copy_out`).
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        rt::sys::fs::mmap_shm_ro_fd(fd)
+    }
+    /// Reads once from `fd` onto the end of `into`, appending at most `max_bytes` bytes even when
+    /// `into` holds more spare capacity. When `max_bytes == 0`, returns `0` immediately without
+    /// reserving capacity or issuing a read (pass `max_bytes > 0` to distinguish a zero cap from
+    /// EOF). On [[std.sys.SystemFs]], the single read requests
+    /// `min(max_bytes, max(spare, std.sys.READ_SPARE), std.os.IO_MAX)` bytes (never reserving an
+    /// unbounded `max_bytes` upfront and never consuming more than `max_bytes` from a non-seekable
+    /// stream), reusing existing spare capacity without allocating when it already covers the
+    /// request, retrying `EINTR`, and leaving `into`'s length and existing bytes unchanged on EOF
+    /// or error (capacity may have grown). [[std.sys.SimFs]] and [[std.sys.MemFs]] read at most
+    /// `min(max_bytes, std.sys.READ_SPARE)` bytes and advance the descriptor cursor by the exact
+    /// count returned. Layers that do not override this op fail `std.os.ENOTSUP` (even when
+    /// `max_bytes == 0`) rather than calling [[std.sys.Fs.read_some]] and truncating, which would
+    /// discard unread bytes from a non-seekable stream.
+    fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+        rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+    }
+    /// Atomically exchanges the directory entries at `from` and `to` without following a trailing
+    /// symbolic link on either path (`renameat2(RENAME_EXCHANGE)` on Linux,
+    /// `renameatx_np(RENAME_SWAP)` on macOS). Both paths must already exist on the same filesystem
+    /// and may differ in kind (for example a regular file and a directory, or a file and a
+    /// symbolic link). Exchanging an existing path with itself is a no-op; a missing path leaves
+    /// the other untouched and fails `NotFound`. Never simulates exchange with a non-atomic
+    /// multi-step rename: [[std.sys.SystemFs]] fails `std.os.ENOTSUP` on Windows, `std.os.ENOSYS`
+    /// on WASM, and propagates unsupported-filesystem errors unchanged. Layers that do not
+    /// override this op fail `std.os.ENOTSUP`.
+    fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+        rt::sys::fs::exchange(_from, _to)
+    }
+    /// Sets access and modification timestamps on `path`, following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, 0)` on POSIX; `SetFileInformationByHandle(FileBasicInfo)`
+    /// on Windows). Because [[std.sys.Stat]] exposes only `modified`, [[std.sys.MemFs]] and
+    /// [[std.sys.SimFs]] accept `atime` and store only `mtime`. Both virtual layers use a
+    /// deterministic counter updated only by `set_times*`, not wall-clock writes or truncates.
+    /// Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on `path` without following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW)` on POSIX; `FILE_FLAG_OPEN_REPARSE_POINT`
+    /// on Windows), so dangling symbolic links succeed. Fails `ENOSYS` on WASM and on layers that
+    /// do not override this op.
+    fn set_times_nofollow(
+        &self,
+        path: &str,
+        _atime: FileTime,
+        _mtime: FileTime,
+    ) -> Result<(), IoError> {
+        rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on open descriptor `fd` (`futimens(2)` on POSIX;
+    /// `SetFileInformationByHandle(FileBasicInfo)` with a `ReOpenFile` fallback on Windows). Works
+    /// on read-only and directory descriptors on POSIX, Windows, [[std.sys.MemFs]], and
+    /// [[std.sys.SimFs]]. Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+    }
+}
+
 // std/sys_host_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -71,8 +1244,7 @@ pub struct StdinMissing;
 #[cfg(test)]
 impl StdinMissing {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIN_FIXTURE.provide(layer)
+        STDIN_FIXTURE.provide_fixed(&(&Self as &dyn StdinFixture))
     }
 }
 #[cfg(test)]
@@ -92,8 +1264,7 @@ pub struct StdinStubFs;
 #[cfg(test)]
 impl StdinStubFs {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 #[cfg(test)]
@@ -236,6 +1407,151 @@ impl Fs for StdinStubFs {
 // std/sys_host_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub struct PosixFakeEnv;
+#[cfg(test)]
+impl PosixFakeEnv {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for PosixFakeEnv {
+    fn var(&self, _name: &str) -> Option<Str> {
+        None
+    }
+    fn var_bytes(&self, _name: &str) -> Option<Bytes> {
+        None
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        Vec::new()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("posix-fake"))
+    }
+}
+
+// std/sys_host_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct WinFakeEnv;
+#[cfg(test)]
+impl WinFakeEnv {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for WinFakeEnv {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys_host_tests::host_test_win_env_map().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys_host_tests::host_test_win_env_map().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys_host_tests::host_test_win_env_map().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("win-fake"))
+    }
+}
+
+// std/sys_host_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StdinDir;
+#[cfg(test)]
+impl StdinDir {
+    pub fn provide() -> rt::service::Provided {
+        STDIN_FIXTURE.provide_fixed(&(&Self as &dyn StdinFixture))
+    }
+}
+#[cfg(test)]
+impl StdinFixture for StdinDir {
+    fn meta(&self) -> Option<Stat> {
+        Some(Stat {
+            kind: FileKind::Dir,
+            len: 128,
+            modified: Timestamp { ns: 123 },
+            inode: 79,
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            changed: Timestamp { ns: 0 },
+            nlink: 0,
+        })
+    }
+}
+
+// std/sys_host_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StdinFile;
+#[cfg(test)]
+impl StdinFile {
+    pub fn provide() -> rt::service::Provided {
+        STDIN_FIXTURE.provide_fixed(&(&Self as &dyn StdinFixture))
+    }
+}
+#[cfg(test)]
+impl StdinFixture for StdinFile {
+    fn meta(&self) -> Option<Stat> {
+        Some(Stat {
+            kind: FileKind::File,
+            len: 4096,
+            modified: Timestamp { ns: 123 },
+            inode: 77,
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            changed: Timestamp { ns: 0 },
+            nlink: 0,
+        })
+    }
+}
+
+// std/sys_host_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StdinPipe;
+#[cfg(test)]
+impl StdinPipe {
+    pub fn provide() -> rt::service::Provided {
+        STDIN_FIXTURE.provide_fixed(&(&Self as &dyn StdinFixture))
+    }
+}
+#[cfg(test)]
+impl StdinFixture for StdinPipe {
+    fn meta(&self) -> Option<Stat> {
+        Some(Stat {
+            kind: FileKind::Other,
+            len: 4096,
+            modified: Timestamp { ns: 123 },
+            inode: 78,
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            changed: Timestamp { ns: 0 },
+            nlink: 0,
+        })
+    }
+}
+
+// std/sys_host_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub struct WhichFsTapeMem {
     state: std::sync::Arc<rt::sync::Mutex<Vec<WhichEntry>>>,
 }
@@ -312,8 +1628,7 @@ pub struct WhichStubFs;
 #[cfg(test)]
 impl WhichStubFs {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 #[cfg(test)]
@@ -482,8 +1797,7 @@ pub struct ErrWriteFailStdio;
 #[cfg(test)]
 impl ErrWriteFailStdio {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 #[cfg(test)]
@@ -892,8 +2206,7 @@ pub struct ForwardReadInMaxStdio;
 #[cfg(test)]
 impl ForwardReadInMaxStdio {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 #[cfg(test)]
@@ -1005,8 +2318,7 @@ pub struct NoReadInMaxStdio;
 #[cfg(test)]
 impl NoReadInMaxStdio {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 #[cfg(test)]
@@ -1209,6 +2521,386 @@ impl SimWinConsoleControl for SimWinConsoleStdio {
     }
 }
 
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvForceColor;
+#[cfg(test)]
+impl EnvForceColor {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvForceColor {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys::color_tests::color_test_env_map_envforcecolor().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys::color_tests::color_test_env_map_envforcecolor().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys::color_tests::color_test_env_map_envforcecolor().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvNoColor;
+#[cfg(test)]
+impl EnvNoColor {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvNoColor {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys::color_tests::color_test_env_map_envnocolor().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys::color_tests::color_test_env_map_envnocolor().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys::color_tests::color_test_env_map_envnocolor().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvNone;
+#[cfg(test)]
+impl EnvNone {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvNone {
+    fn var(&self, _name: &str) -> Option<Str> {
+        None
+    }
+    fn var_bytes(&self, _name: &str) -> Option<Bytes> {
+        None
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        Vec::new()
+    }
+    fn arg(&self, i: u64) -> Option<Str> {
+        if i == 0 { Some(Str::lit("one")) } else { None }
+    }
+    fn arg_bytes(&self, i: u64) -> Option<Bytes> {
+        if i == 0 {
+            let mut b: Bytes = Bytes::with_capacity(3);
+            rt::push_bytes(&mut b, "one".as_bytes());
+            Some(b)
+        } else {
+            None
+        }
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StdioPipe;
+#[cfg(test)]
+impl StdioPipe {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for StdioPipe {
+    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
+        Ok(0)
+    }
+    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn eprintln(&self, _s: &str) {}
+    fn is_tty(&self, _fd: i32) -> bool {
+        false
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StdioTty;
+#[cfg(test)]
+impl StdioTty {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for StdioTty {
+    fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
+        if !into.is_empty() {
+            Ok(0)
+        } else {
+            rt::push_bytes(into, "hi\n".as_bytes());
+            Ok(3)
+        }
+    }
+    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn eprintln(&self, _s: &str) {}
+    fn is_tty(&self, fd: i32) -> bool {
+        fd == 1
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvForceColorZero;
+#[cfg(test)]
+impl EnvForceColorZero {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvForceColorZero {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys::color_tests::color_test_env_map_envforcecolorzero().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys::color_tests::color_test_env_map_envforcecolorzero().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys::color_tests::color_test_env_map_envforcecolorzero().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvNoColorZero;
+#[cfg(test)]
+impl EnvNoColorZero {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvNoColorZero {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys::color_tests::color_test_env_map_envnocolorzero().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys::color_tests::color_test_env_map_envnocolorzero().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys::color_tests::color_test_env_map_envnocolorzero().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvCliColorForceAndNoColor;
+#[cfg(test)]
+impl EnvCliColorForceAndNoColor {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvCliColorForceAndNoColor {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforceandnocolor().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforceandnocolor().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforceandnocolor().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvCliColorForceOn;
+#[cfg(test)]
+impl EnvCliColorForceOn {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvCliColorForceOn {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforceon().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforceon().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforceon().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct EnvCliColorForceZero;
+#[cfg(test)]
+impl EnvCliColorForceZero {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+#[cfg(test)]
+impl Env for EnvCliColorForceZero {
+    fn var(&self, name: &str) -> Option<Str> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforcezero().get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforcezero().get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        rt::sys::color_tests::color_test_env_map_envclicolorforcezero().entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::lit("test"))
+    }
+}
+
+// std/sys/color_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StdioStderrOnlyTty;
+#[cfg(test)]
+impl StdioStderrOnlyTty {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for StdioStderrOnlyTty {
+    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
+        Ok(0)
+    }
+    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn eprintln(&self, _s: &str) {}
+    fn is_tty(&self, fd: i32) -> bool {
+        fd == 2
+    }
+}
+
+// std/sys/dns_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StubTtyStdio;
+#[cfg(test)]
+impl StubTtyStdio {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for StubTtyStdio {
+    fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
+        let _ = into.len() as u64;
+        Ok(0)
+    }
+    fn write_out(&self, bytes: &[u8]) -> Result<(), IoError> {
+        let _ = bytes.len() as u64;
+        Ok(())
+    }
+    fn write_err_bytes(&self, bytes: &[u8]) -> Result<(), IoError> {
+        let _ = bytes.len() as u64;
+        Ok(())
+    }
+    fn eprintln(&self, s: &str) {
+        let _ = s.len() as u64;
+    }
+    fn is_tty(&self, fd: i32) -> bool {
+        fd == 1
+    }
+}
+
 // std/sys/fs_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -1291,8 +2983,7 @@ pub struct AtomicFaultFs;
 #[cfg(test)]
 impl AtomicFaultFs {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 #[cfg(test)]
@@ -1633,8 +3324,7 @@ pub struct EpochZeroHostFs;
 #[cfg(test)]
 impl EpochZeroHostFs {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 #[cfg(test)]
@@ -2048,8 +3738,7 @@ pub struct GrowingReadFs;
 #[cfg(test)]
 impl GrowingReadFs {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 #[cfg(test)]
@@ -2241,8 +3930,7 @@ pub struct EioReplaceModeProbe;
 #[cfg(test)]
 impl EioReplaceModeProbe {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        REPLACE_MODE_PROBE.provide(layer)
+        REPLACE_MODE_PROBE.provide_fixed(&(&Self as &dyn ReplaceModeProbe))
     }
 }
 #[cfg(test)]
@@ -2259,8 +3947,7 @@ pub struct EnoentReplaceModeProbe;
 #[cfg(test)]
 impl EnoentReplaceModeProbe {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        REPLACE_MODE_PROBE.provide(layer)
+        REPLACE_MODE_PROBE.provide_fixed(&(&Self as &dyn ReplaceModeProbe))
     }
 }
 #[cfg(test)]
@@ -2277,8 +3964,7 @@ pub struct ForwardReadSomeMaxFs;
 #[cfg(test)]
 impl ForwardReadSomeMaxFs {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 #[cfg(test)]
@@ -2434,6 +4120,13 @@ impl Fs for ForwardReadSomeMaxFs {
     fn native_fd(&self, _fd: Fd) -> Option<NativeFileFd> {
         None
     }
+    /// Whether the caller may create, write, rename and remove entries directly beneath
+    /// this directory and its pinned subdirectories using native descriptor-relative calls.
+    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
+    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+        rt::sys::fs::allow_native_child_mutations(_dir)
+    }
     /// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
     /// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
     /// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
@@ -2567,118 +4260,6 @@ impl Fs for ForwardReadSomeMaxFs {
     fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
         rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
     }
-    /// Whether the caller may create, write, rename and remove entries directly beneath
-    /// this directory and its pinned subdirectories using native descriptor-relative calls.
-    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
-    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
-    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
-        rt::sys::fs::allow_native_child_mutations(_dir)
-    }
-}
-
-// std/sys/stdio_tests.blood
-#[cfg(test)]
-/// Standard input in up to three 2-byte chunks: `"ab"`, `"cd"`, `"ef"`, then its end.
-#[cfg(test)]
-pub struct StdioChunks {
-    pos: std::sync::Arc<rt::sync::Mutex<u64>>,
-}
-#[cfg(test)]
-impl StdioChunks {
-    pub fn provide() -> rt::service::Provided {
-        let pos = std::sync::Arc::new(rt::sync::Mutex::new(0));
-        let layer = std::sync::Arc::new(Self { pos });
-        STDIO.provide(layer)
-    }
-}
-#[cfg(test)]
-impl Stdio for StdioChunks {
-    fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
-        Ok(rt::sys::tests::stdio_chunks_read(&self.pos, into, 2))
-    }
-    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
-        Ok(())
-    }
-    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
-        Ok(())
-    }
-    fn eprintln(&self, _s: &str) {}
-    fn is_tty(&self, _fd: i32) -> bool {
-        false
-    }
-    fn read_in_max(&self, into: &mut Bytes, max_bytes: u64) -> Result<u64, IoError> {
-        Ok(rt::sys::tests::stdio_chunks_read(
-            &self.pos, into, max_bytes,
-        ))
-    }
-}
-
-// std/sys/stdio_tests.blood
-#[cfg(test)]
-/// Standard input that ends at once.
-#[cfg(test)]
-pub struct StdioEmpty;
-#[cfg(test)]
-impl StdioEmpty {
-    pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
-    }
-}
-#[cfg(test)]
-impl Stdio for StdioEmpty {
-    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
-        Ok(0)
-    }
-    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
-        Ok(())
-    }
-    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
-        Ok(())
-    }
-    fn eprintln(&self, _s: &str) {}
-    fn is_tty(&self, _fd: i32) -> bool {
-        false
-    }
-    fn read_in_max(&self, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
-        Ok(0)
-    }
-}
-
-// std/sys/stdio_tests.blood
-#[cfg(test)]
-// ── Stdio.write_out_or_broken_pipe ──
-/// A `Stdio` whose stdout writes fail with `kind` and no path; reads are end of input and no
-/// descriptor is a terminal.
-#[cfg(test)]
-pub struct StdioFail {
-    kind: IoKind,
-}
-#[cfg(test)]
-impl StdioFail {
-    pub fn provide(kind: IoKind) -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self { kind });
-        STDIO.provide(layer)
-    }
-}
-#[cfg(test)]
-impl Stdio for StdioFail {
-    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
-        Ok(0)
-    }
-    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
-        Err(IoError {
-            kind: self.kind,
-            path: Str::new(),
-        })
-    }
-    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
-        Ok(())
-    }
-    fn eprintln(&self, _s: &str) {}
-    fn is_tty(&self, _fd: i32) -> bool {
-        false
-    }
 }
 
 // std/sys/fs/lock_tests.blood
@@ -2758,8 +4339,7 @@ pub struct FsProbe;
 #[cfg(test)]
 impl FsProbe {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 #[cfg(test)]
@@ -2927,6 +4507,13 @@ impl Fs for FsProbe {
     fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
         rt::sys::fs::native_fd(fd)
     }
+    /// Whether the caller may create, write, rename and remove entries directly beneath
+    /// this directory and its pinned subdirectories using native descriptor-relative calls.
+    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
+    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+        rt::sys::fs::allow_native_child_mutations(_dir)
+    }
     /// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
     /// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
     /// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
@@ -3060,13 +4647,6 @@ impl Fs for FsProbe {
     /// [[std.sys.SimFs]]. Fails `ENOSYS` on WASM and on layers that do not override this op.
     fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
         rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
-    }
-    /// Whether the caller may create, write, rename and remove entries directly beneath
-    /// this directory and its pinned subdirectories using native descriptor-relative calls.
-    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
-    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
-    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
-        rt::sys::fs::allow_native_child_mutations(_dir)
     }
 }
 
@@ -3412,8 +4992,7 @@ pub struct PureSimEnv;
 #[cfg(test)]
 impl PureSimEnv {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        ENV.provide(layer)
+        ENV.provide_fixed(&(&Self as &dyn Env))
     }
 }
 #[cfg(test)]
@@ -3448,6 +5027,1030 @@ impl Env for PureSimEnv {
     }
 }
 
+// std/sys/process_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct WinCwdStubFs;
+#[cfg(test)]
+impl WinCwdStubFs {
+    pub fn provide() -> rt::service::Provided {
+        FS.provide_fixed(&(&Self as &dyn Fs))
+    }
+}
+#[cfg(test)]
+impl Fs for WinCwdStubFs {
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        Err(rt::sys::io(IoKind::NotFound, path))
+    }
+    fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+        let _ = into;
+        Err(rt::sys::io(IoKind::NotFound, path))
+    }
+    fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+        Err(rt::OneOf2::A(rt::sys::io(IoKind::NotFound, path)))
+    }
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+        let _ = bytes;
+        Err(rt::sys::io(IoKind::Denied, path))
+    }
+    fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+        Err(rt::sys::io(IoKind::NotFound, dir))
+    }
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        for i in 0u64..rt::WIN_CWD_FIXTURES.len() as u64 {
+            if path == rt::WIN_CWD_FIXTURES[i as usize] {
+                return Ok(Stat {
+                    kind: FileKind::File,
+                    len: 16,
+                    modified: Timestamp { ns: 0 },
+                    inode: i + 1,
+                    mode: 493,
+                    inode_hi: 0,
+                    dev: 0,
+                    changed: Timestamp { ns: 0 },
+                    nlink: 0,
+                });
+            }
+        }
+        Err(rt::sys::io(IoKind::NotFound, path))
+    }
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        let _ = fd;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, path))
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        let _ = to;
+        Err(rt::sys::io(IoKind::Denied, from))
+    }
+    fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+        let _ = mode;
+        Err(rt::sys::io(IoKind::Denied, path))
+    }
+    fn read_link(&self, path: &str) -> Result<Str, IoError> {
+        Err(rt::sys::io(IoKind::Invalid, path))
+    }
+    fn resolve(&self, path: &str) -> Result<Str, IoError> {
+        Ok(rt::owned(&path))
+    }
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        for p in rt::WIN_CWD_FIXTURES.iter().copied() {
+            if p == path {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, path))
+    }
+    fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, path))
+    }
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        let _ = how;
+        Err(rt::sys::io(IoKind::Denied, path))
+    }
+    fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+        let _ = fd;
+        let _ = into;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        let _ = fd;
+        let _ = bytes;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        let _ = fd;
+        let _ = how;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        let _ = fd;
+        let _ = how;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn size(&self, fd: Fd) -> Result<u64, IoError> {
+        let _ = fd;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        let _ = fd;
+        let _ = at;
+        let _ = len;
+        let _ = into;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        let _ = fd;
+        let _ = at;
+        let _ = bytes;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        let _ = fd;
+        let _ = len;
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        let _ = leaf;
+        (0, 0)
+    }
+    fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+        let _ = to;
+        let _ = opts;
+        Err(rt::sys::io(IoKind::Denied, from))
+    }
+    fn native_fd(&self, _fd: Fd) -> Option<NativeFileFd> {
+        None
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        let _ = rt::os::into_raw(fd);
+        Ok(())
+    }
+    fn open_mode_os(&self, path: &OsPath, _how: OpenHow, _mode: u32) -> Result<Fd, IoError> {
+        Err(rt::sys::io(IoKind::Denied, &path.display_safe()))
+    }
+    fn read_into_os(&self, path: &OsPath, _into: &mut Bytes) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::NotFound, &path.display_safe()))
+    }
+    fn write_os(&self, path: &OsPath, _bytes: &Vec<u8>) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, &path.display_safe()))
+    }
+    fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        let k: Str = rt::sys::os_path_vkey(path)?;
+        for i in 0u64..rt::WIN_CWD_FIXTURES.len() as u64 {
+            if k == rt::WIN_CWD_FIXTURES[i as usize] {
+                return Ok(Stat {
+                    kind: FileKind::File,
+                    len: 16,
+                    modified: Timestamp { ns: 0 },
+                    inode: i + 1,
+                    mode: 493,
+                    inode_hi: 0,
+                    dev: 0,
+                    changed: Timestamp { ns: 0 },
+                    nlink: 0,
+                });
+            }
+        }
+        Err(rt::sys::io(IoKind::NotFound, &path.display_safe()))
+    }
+    fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        let k: Str = rt::sys::os_path_vkey(path)?;
+        for i in 0u64..rt::WIN_CWD_FIXTURES.len() as u64 {
+            if k == rt::WIN_CWD_FIXTURES[i as usize] {
+                return Ok(Stat {
+                    kind: FileKind::File,
+                    len: 16,
+                    modified: Timestamp { ns: 0 },
+                    inode: i + 1,
+                    mode: 493,
+                    inode_hi: 0,
+                    dev: 0,
+                    changed: Timestamp { ns: 0 },
+                    nlink: 0,
+                });
+            }
+        }
+        Err(rt::sys::io(IoKind::NotFound, &path.display_safe()))
+    }
+    fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+        let k: Str = rt::sys::os_path_vkey(path)?;
+        for p in rt::WIN_CWD_FIXTURES.iter().copied() {
+            if *p == k {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, &path.display_safe()))
+    }
+    fn rename_os(&self, from: &OsPath, _to: &OsPath) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, &from.display_safe()))
+    }
+    fn link_os(&self, _from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, &to.display_safe()))
+    }
+    fn create_dir_mode_os(&self, path: &OsPath, _mode: u32) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, &path.display_safe()))
+    }
+    fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+        Err(rt::sys::io(IoKind::Denied, &dir.display_safe()))
+    }
+    fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+        Err(rt::sys::io(IoKind::NotFound, &path.display_safe()))
+    }
+    fn mmap_ro_fd(&self, _fd: Fd) -> Result<ReadMap, IoError> {
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+    fn mmap_shm_ro_fd(&self, _fd: Fd) -> Result<SharedReadMap, IoError> {
+        Err(rt::sys::io(IoKind::Invalid, ""))
+    }
+}
+
+// std/sys/stdio_tests.blood
+#[cfg(test)]
+/// Standard input in up to three 2-byte chunks: `"ab"`, `"cd"`, `"ef"`, then its end.
+#[cfg(test)]
+pub struct StdioChunks {
+    pos: std::sync::Arc<rt::sync::Mutex<u64>>,
+}
+#[cfg(test)]
+impl StdioChunks {
+    pub fn provide() -> rt::service::Provided {
+        let pos = std::sync::Arc::new(rt::sync::Mutex::new(0));
+        let layer = std::sync::Arc::new(Self { pos });
+        STDIO.provide(layer)
+    }
+}
+#[cfg(test)]
+impl Stdio for StdioChunks {
+    fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
+        Ok(rt::sys::tests::stdio_chunks_read(&self.pos, into, 2))
+    }
+    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn eprintln(&self, _s: &str) {}
+    fn is_tty(&self, _fd: i32) -> bool {
+        false
+    }
+    fn read_in_max(&self, into: &mut Bytes, max_bytes: u64) -> Result<u64, IoError> {
+        Ok(rt::sys::tests::stdio_chunks_read(
+            &self.pos, into, max_bytes,
+        ))
+    }
+}
+
+// std/sys/stdio_tests.blood
+#[cfg(test)]
+/// Standard input that ends at once.
+#[cfg(test)]
+pub struct StdioEmpty;
+#[cfg(test)]
+impl StdioEmpty {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for StdioEmpty {
+    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
+        Ok(0)
+    }
+    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn eprintln(&self, _s: &str) {}
+    fn is_tty(&self, _fd: i32) -> bool {
+        false
+    }
+    fn read_in_max(&self, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+        Ok(0)
+    }
+}
+
+// std/sys/stdio_tests.blood
+#[cfg(test)]
+// ── Stdio.write_out_or_broken_pipe ──
+/// A `Stdio` whose stdout writes fail with `kind` and no path; reads are end of input and no
+/// descriptor is a terminal.
+#[cfg(test)]
+pub struct StdioFail {
+    kind: IoKind,
+}
+#[cfg(test)]
+impl StdioFail {
+    pub fn provide(kind: IoKind) -> rt::service::Provided {
+        let layer = std::sync::Arc::new(Self { kind });
+        STDIO.provide(layer)
+    }
+}
+#[cfg(test)]
+impl Stdio for StdioFail {
+    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
+        Ok(0)
+    }
+    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+        Err(IoError {
+            kind: self.kind,
+            path: Str::new(),
+        })
+    }
+    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn eprintln(&self, _s: &str) {}
+    fn is_tty(&self, _fd: i32) -> bool {
+        false
+    }
+}
+
+// std/sys/stdio_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct StdioEioWithPath;
+#[cfg(test)]
+impl StdioEioWithPath {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for StdioEioWithPath {
+    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
+        Err(rt::sys::io_of(libc::EIO, "/dev/stdin"))
+    }
+    fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+        Err(rt::sys::io_of(libc::EIO, "/dev/stdout"))
+    }
+    fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+        Ok(())
+    }
+    fn eprintln(&self, _s: &str) {}
+    fn is_tty(&self, _fd: i32) -> bool {
+        false
+    }
+}
+
+// std/test/host_helpers_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct ProcTapeMem {
+    state: std::sync::Arc<rt::sync::Mutex<ProcTapeState>>,
+}
+#[cfg(test)]
+impl ProcTapeMem {
+    pub fn provide() -> rt::service::Provided {
+        let state = std::sync::Arc::new(rt::sync::Mutex::new(ProcTapeState {
+            last_program: Str::new(),
+            last_args: Vec::new(),
+            last_raw_win: None,
+            next_code: 0,
+            next_stderr: Str::new(),
+            calls: 0,
+        }));
+        let layer = std::sync::Arc::new(Self { state });
+        PROC_TAPE.provide(layer)
+    }
+}
+#[cfg(test)]
+impl ProcTape for ProcTapeMem {
+    fn set_reply(&self, code: u8, stderr: &str) {
+        (|st: &mut ProcTapeState| -> () {
+            st.next_code = code;
+            st.next_stderr = rt::owned(&stderr);
+        })(&mut *self.state.lock());
+    }
+    fn last_program(&self) -> Str {
+        let mut out: Str = Str::new();
+        (|st: &mut ProcTapeState| -> () {
+            out = st.last_program.clone();
+        })(&mut *self.state.lock());
+        out
+    }
+    fn last_args(&self) -> Vec<Str> {
+        let mut out: Vec<Str> = Vec::new();
+        (|st: &mut ProcTapeState| -> () {
+            out = rt::clone_vec(&st.last_args);
+        })(&mut *self.state.lock());
+        out
+    }
+    fn last_raw_win(&self) -> Option<Str> {
+        let mut out: Option<Str> = None;
+        (|st: &mut ProcTapeState| -> () {
+            out = st.last_raw_win.clone();
+        })(&mut *self.state.lock());
+        out
+    }
+    fn calls(&self) -> u64 {
+        (|st: &mut ProcTapeState| st.calls)(&mut *self.state.lock())
+    }
+    fn record(&self, cmd: &Command) -> Output {
+        let mut code: u8 = 0;
+        let mut err: Str = Str::new();
+        (|st: &mut ProcTapeState| -> () {
+            st.calls += 1;
+            st.last_program = cmd.program.clone();
+            st.last_args = rt::clone_vec(&cmd.args);
+            st.last_raw_win = cmd.raw_win_args.clone();
+            code = st.next_code;
+            err = st.next_stderr.clone();
+        })(&mut *self.state.lock());
+        Output {
+            status: Exit::Code(code),
+            stdout: Str::new(),
+            stderr: err,
+            timed_out: false,
+            elapsed_ms: 0,
+        }
+    }
+}
+
+// std/test/host_helpers_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct TapeProcess;
+#[cfg(test)]
+impl TapeProcess {
+    pub fn provide() -> rt::service::Provided {
+        PROCESS.provide_fixed(&(&Self as &dyn Process))
+    }
+}
+#[cfg(test)]
+impl Process for TapeProcess {
+    fn run_status(&self, cmd: &Command) -> Result<Output, IoError> {
+        Ok(rt::proc_tape::record(cmd))
+    }
+    fn self_path(&self) -> Result<Str, IoError> {
+        Err(rt::sys::io(IoKind::NotFound, ""))
+    }
+    fn pid(&self) -> u32 {
+        1
+    }
+    fn kill(&self, _pid: u64, _sig: i32) -> Result<(), Errno> {
+        Err(Errno { code: libc::ESRCH })
+    }
+    fn ignore_sigpipe(&self) {}
+    fn exit(&self, _code: u8) {}
+}
+
+// std/test/layers_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct FailStdinForwardOut;
+#[cfg(test)]
+impl FailStdinForwardOut {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for FailStdinForwardOut {
+    fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
+        Err(rt::sys::io_of(libc::EIO, "<stdin>"))
+    }
+    fn write_out(&self, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::stdio::write_out(bytes)
+    }
+    fn write_err_bytes(&self, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::stdio::write_err_bytes(bytes)
+    }
+    fn eprintln(&self, s: &str) {
+        rt::sys::stdio::eprintln(s);
+    }
+    fn is_tty(&self, fd: i32) -> bool {
+        rt::sys::stdio::is_tty(fd)
+    }
+}
+
+// std/test/layers_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct OffsetTenClock;
+#[cfg(test)]
+impl OffsetTenClock {
+    pub fn provide() -> rt::service::Provided {
+        CLOCK.provide_fixed(&(&Self as &dyn Clock))
+    }
+}
+#[cfg(test)]
+impl Clock for OffsetTenClock {
+    fn now(&self) -> u64 {
+        rt::sys::clock::Test::reading() + 10
+    }
+    fn wall(&self) -> Timestamp {
+        Timestamp {
+            ns: (rt::sys::clock::Test::reading() + 10) as i64,
+        }
+    }
+    fn zone_offset(&self, _t: Timestamp) -> Result<i64, IoError> {
+        Ok(0)
+    }
+    fn sleep(&self, d: Duration) {
+        rt::sys::clock::Test::advance(d);
+    }
+}
+
+// std/test/memfs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct RealisticStatMemFs;
+#[cfg(test)]
+impl RealisticStatMemFs {
+    pub fn provide() -> rt::service::Provided {
+        FS.provide_fixed(&(&Self as &dyn Fs))
+    }
+}
+#[cfg(test)]
+impl Fs for RealisticStatMemFs {
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        rt::sys::fs::read(path)
+    }
+    fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into(path, into)
+    }
+    fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+        rt::sys::fs::read_text(path)
+    }
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write(path, bytes)
+    }
+    fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+        rt::sys::fs::list(dir)
+    }
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        let st: Stat = rt::sys::fs::stat(path)?;
+        Ok(Stat {
+            kind: st.kind,
+            len: st.len,
+            modified: Timestamp {
+                ns: 1_700_000_000_000_000_000,
+            },
+            inode: 777,
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            changed: Timestamp { ns: 0 },
+            nlink: 0,
+        })
+    }
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_fd(fd)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        rt::sys::fs::rename(from, to)
+    }
+    fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode(path, mode)
+    }
+    fn read_link(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::read_link(path)
+    }
+    fn resolve(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::resolve(path)
+    }
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        rt::sys::fs::exists(path)
+    }
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::make_dir_all(path)
+    }
+    fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove_tree(path)
+    }
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        rt::sys::fs::open(path, how)
+    }
+    fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_some(fd, into)
+    }
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::fs::write_all(fd, bytes)
+    }
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        rt::sys::fs::sync(fd, how)
+    }
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        rt::sys::fs::lock(fd, how)
+    }
+    fn size(&self, fd: Fd) -> Result<u64, IoError> {
+        rt::sys::fs::size(fd)
+    }
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_at(fd, at, len, into)
+    }
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        rt::sys::fs::write_at(fd, at, bytes)
+    }
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        rt::sys::fs::truncate(fd, len)
+    }
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        rt::sys::fs::temp_seed(leaf)
+    }
+    fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+        rt::sys::fs::copy_file_with(from, to, opts)
+    }
+    fn native_fd(&self, _fd: Fd) -> Option<NativeFileFd> {
+        None
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        rt::sys::fs::close(fd)
+    }
+    fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        rt::sys::fs::open_mode_os(path, how, mode)
+    }
+    fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into_os(path, into)
+    }
+    fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write_os(path, bytes)
+    }
+    fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        let st: Stat = rt::sys::fs::stat_os(path)?;
+        Ok(Stat {
+            kind: st.kind,
+            len: st.len,
+            modified: Timestamp {
+                ns: 1_700_000_000_000_000_000,
+            },
+            inode: 777,
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            changed: Timestamp { ns: 0 },
+            nlink: 0,
+        })
+    }
+    fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        let st: Stat = rt::sys::fs::stat_follow_os(path)?;
+        Ok(Stat {
+            kind: st.kind,
+            len: st.len,
+            modified: Timestamp {
+                ns: 1_700_000_000_000_000_000,
+            },
+            inode: 777,
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            changed: Timestamp { ns: 0 },
+            nlink: 0,
+        })
+    }
+    fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+        rt::sys::fs::exists_os(path)
+    }
+    fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::remove_os(path)
+    }
+    fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::rename_os(from, to)
+    }
+    fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::link_os(from, to)
+    }
+    fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode_os(path, mode)
+    }
+    fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::sync_dir_os(dir)
+    }
+    fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_os(path)
+    }
+    fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_fd(fd)
+    }
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        rt::sys::fs::mmap_shm_ro_fd(fd)
+    }
+}
+
+// std/test/memfs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct ForwardSetTimesMemFs;
+#[cfg(test)]
+impl ForwardSetTimesMemFs {
+    pub fn provide() -> rt::service::Provided {
+        FS.provide_fixed(&(&Self as &dyn Fs))
+    }
+}
+#[cfg(test)]
+impl Fs for ForwardSetTimesMemFs {
+    fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+        rt::sys::fs::read(path)
+    }
+    /// Appends the whole file at `path` to `into`, so a caller reading many files reuses one
+    /// buffer. A failure leaves the bytes and length of `into` as they were; its capacity may
+    /// have grown.
+    fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into(path, into)
+    }
+    fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+        rt::sys::fs::read_text(path)
+    }
+    /// Replaces `path` with `bytes`. Under [[std.sys.SystemFs]], delegates to
+    /// [[std.os.save_atomic]]: writes a sibling temporary file, flushes file data to stable
+    /// storage (`fsync` or its platform equivalent), atomically renames it over `path`, and syncs
+    /// the parent directory. On POSIX, replacing an existing regular file preserves its `0777`
+    /// mode bits; creating a new file uses mode `0600` masked by `umask`.
+    ///
+    /// [[std.sys.Fs.write_atomic]] also uses a sibling temporary file and atomic rename, but omits
+    /// `fsync`, so use it for fast atomic replacement when power-loss durability is not required.
+    /// [[std.sys.Fs.open]] (or [[std.sys.Fs.open_mode_os]]) with [[std.sys.Fs.write_all]] streams
+    /// directly without temporary files or `fsync`. Use [[std.sys.Fs.write_durable]] for explicit
+    /// [[std.os.SyncMode]] control.
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write(path, bytes)
+    }
+    /// What `dir` holds, without `.`, `..` or names that aren't UTF-8. [[std.sys.SystemFs]] sorts it
+    /// by name.
+    fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+        rt::sys::fs::list(dir)
+    }
+    /// Lists `dir` as [[std.sys.Fs.list]] does, plus the raw bytes of any entry name that is not
+    /// valid UTF-8 (`invalid`). UTF-8-only virtual layers inherit empty `invalid` via `list`.
+    fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+        rt::sys::fs::list_lossless(dir)
+    }
+    /// Metadata for `path` itself, the entry a symbolic link is rather than its target (`lstat`):
+    /// a link answers `kind = FileKind.Symlink`, so a caller tells the two apart. [[std.sys.Fs.lstat]]
+    /// spells the same guarantee for code where the `lstat` answer is the point.
+    fn stat(&self, path: &str) -> Result<Stat, IoError> {
+        rt::sys::fs::stat(path)
+    }
+    /// The metadata of the file open as `fd` (`fstat`), in the shape `stat` answers for a path.
+    /// A caller can compare its file_id with the path's without closing the descriptor.
+    fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_fd(fd)
+    }
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+        rt::sys::fs::rename(from, to)
+    }
+    /// Creates `path` atomically with permission bits `mode` (masked by umask; e.g. `0o700` = `448`
+    /// for private scratch directories). In-memory/simulated layers ignore POSIX mode bits.
+    fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode(path, mode)
+    }
+    fn read_link(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::read_link(path)
+    }
+    /// Resolves `path` against the working directory, expanding symbolic links and folding `.`
+    /// and `..`. Missing trailing components stay folded after their resolved prefix; an empty
+    /// path or a missing component before `..` fails `NotFound`, a non-directory parent
+    /// (including before `..`) fails `NotDir`, and a symlink cycle fails `ELOOP`. If the path
+    /// or a link in its final component ends in a separator or a `.` component, resolving
+    /// an existing non-directory fails `NotDir`.
+    fn resolve(&self, path: &str) -> Result<Str, IoError> {
+        rt::sys::fs::resolve(path)
+    }
+    /// Whether anything stands at `path` (`lstat`, so a dangling symlink counts). A missing
+    /// entry, or a parent that is no directory, answers `false`; any other failure fails.
+    fn exists(&self, path: &str) -> Result<bool, IoError> {
+        rt::sys::fs::exists(path)
+    }
+    /// Makes the directory `path` and every missing one above it, like `mkdir -p`. A directory
+    /// or symlink already standing at a step is fine; anything else in the way fails `Exists`.
+    fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::make_dir_all(path)
+    }
+    /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
+    /// symlink and never following it. A `path` that is already gone is done, not a failure.
+    fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+        rt::sys::fs::remove_tree(path)
+    }
+    /// Opens `path` as `how` asks (permission bits `0644` when it creates the file). The
+    /// descriptor is close-on-exec, and `close` is the only way to give it back.
+    fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+        rt::sys::fs::open(path, how)
+    }
+    /// Reads once from `fd` onto the end of `into` (`std.bytes.Bytes.read_from_fd`): how many
+    /// bytes landed, `0` at end of file.
+    fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_some(fd, into)
+    }
+    /// Writes all of `bytes` to `fd`.
+    fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::fs::write_all(fd, bytes)
+    }
+    /// Flushes `fd`'s written bytes as `how` asks (`std.os.sync_as`).
+    fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+        rt::sys::fs::sync(fd, how)
+    }
+    /// Takes the advisory lock `how` names on `fd`, or releases it (`Unlock`). A whole-file lock
+    /// request replaces the previous whole-file mode for the same open file description; repeating
+    /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
+    /// atomic: on Linux and Windows the previous lock may be released before the new mode is
+    /// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
+    /// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
+    /// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
+    /// test a whole-file lock without waiting, open the file again and lock that descriptor with
+    /// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+    fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+        rt::sys::fs::lock(fd, how)
+    }
+    /// The size in bytes of the file open as `fd` (`fstat`).
+    fn size(&self, fd: Fd) -> Result<u64, IoError> {
+        rt::sys::fs::size(fd)
+    }
+    /// Appends up to `len` bytes of the file open as `fd`, from file offset `at`, to `into`
+    /// (`pread`, so the descriptor's own offset is neither read nor moved): how many landed,
+    /// fewer than `len` only at end of file. A failure leaves `into` as it was.
+    fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::fs::read_at(fd, at, len, into)
+    }
+    /// Writes all of `bytes` to the file open as `fd` starting at file offset `at` (`pwrite`, so
+    /// the descriptor's own offset is neither read nor moved), returning `bytes.len` once all bytes
+    /// have landed. Rejects `at > MAX_FILE_LEN`, `at + bytes.len > MAX_FILE_LEN`, `OpenHow.Append`
+    /// (`Invalid` / `EINVAL`), and read-only descriptors (`io_of(EBADF)`).
+    fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+        rt::sys::fs::write_at(fd, at, bytes)
+    }
+    /// Cuts or extends the file open as `fd` to exactly `len` bytes (`ftruncate`); an
+    /// extension reads back as zeros.
+    fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+        rt::sys::fs::truncate(fd, len)
+    }
+    /// Returns `(pid, nonce)` to seed exclusive sibling temp filenames beside `leaf` in
+    /// [[std.sys.Fs.write_atomic]]: real `(getpid, temp_nonce)` on host filesystems and
+    /// deterministic `(0, 0)` on virtual or simulated filesystems.
+    fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+        rt::sys::fs::temp_seed(leaf)
+    }
+    /// Copies the regular file at `from` to `to` under `opts`, answering the bytes copied.
+    /// Never follows symlinks at either end, rejects self-copy/hardlinks, and publishes atomically.
+    fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+        rt::sys::fs::copy_file_with(from, to, opts)
+    }
+    fn native_fd(&self, _fd: Fd) -> Option<NativeFileFd> {
+        None
+    }
+    /// Whether the caller may create, write, rename and remove entries directly beneath
+    /// this directory and its pinned subdirectories using native descriptor-relative calls.
+    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
+    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+        rt::sys::fs::allow_native_child_mutations(_dir)
+    }
+    /// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
+    /// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
+    /// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
+    /// `std.sys.Fs` turns them off; only [[std.sys.SystemFs]] returns `Some`.
+    fn native_watch_token(&self) -> Option<NativeWatchToken> {
+        rt::sys::fs::native_watch_token()
+    }
+    fn close(&self, fd: Fd) -> Result<(), IoError> {
+        rt::sys::fs::close(fd)
+    }
+    /// Opens lossless `OsPath` `path` as `how` asks with explicit POSIX permission bits `mode`
+    /// when creating a new file (ignored on virtual/in-memory layers).
+    fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        rt::sys::fs::open_mode_os(path, how, mode)
+    }
+    /// Appends the whole file at lossless `OsPath` `path` to `into`.
+    fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+        rt::sys::fs::read_into_os(path, into)
+    }
+    /// Durably writes `bytes` to lossless `OsPath` `path` (`save_atomic`).
+    fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+        rt::sys::fs::write_os(path, bytes)
+    }
+    /// Metadata for lossless `OsPath` `path` itself without following a final symbolic link (`lstat`).
+    fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_os(path)
+    }
+    /// Metadata for lossless `OsPath` `path` following symbolic links (`stat`).
+    fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+        rt::sys::fs::stat_follow_os(path)
+    }
+    /// Whether anything stands at lossless `OsPath` `path` (`lstat`, so a dangling symlink counts).
+    fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+        rt::sys::fs::exists_os(path)
+    }
+    /// Removes the file, symlink, or empty directory at lossless `OsPath` `path`.
+    fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::remove_os(path)
+    }
+    /// Atomically renames lossless `OsPath` `from` over `to`.
+    fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::rename_os(from, to)
+    }
+    /// Hard-links lossless `OsPath` `from` to `to`, failing `Exists` if `to` already exists.
+    fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::link_os(from, to)
+    }
+    /// Creates a symbolic link at `link` pointing to `target` (`symlinkat(2)` on POSIX). Fails
+    /// `ENOSYS` on Windows, WASM, and virtual layers unless overridden (implemented by
+    /// [[std.sys.MemFs]] and [[std.sys.SimFs]]).
+    fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+        rt::sys::fs::symlink(_target, link)
+    }
+    /// Creates directory at lossless `OsPath` `path` with permission bits `mode`.
+    fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+        rt::sys::fs::create_dir_mode_os(path, mode)
+    }
+    /// Flushes directory metadata at lossless `OsPath` `dir` (`""` means working directory `"."`).
+    fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+        rt::sys::fs::sync_dir_os(dir)
+    }
+    /// Maps regular file at lossless `OsPath` `path` read-only as a linear `std.ReadMap`.
+    fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_os(path)
+    }
+    /// Maps the regular file already open as `fd` read-only over that descriptor, without
+    /// re-resolving any path (no TOCTOU): `SystemFs` maps it directly with one `fstat`, while
+    /// `MemFs`/`SimFs` answer an owned point-in-time snapshot of the open descriptor's bytes.
+    fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+        rt::sys::fs::mmap_ro_fd(fd)
+    }
+    /// Maps the shared-memory regular file already open as `fd` read-only as an aliasing-safe
+    /// `std.SharedReadMap`: another process may write the pages concurrently, so reads go only
+    /// through bounds-checked atomic loads (`load_u32_le`, `load_u64_le`, `copy_out`).
+    fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+        rt::sys::fs::mmap_shm_ro_fd(fd)
+    }
+    /// Reads once from `fd` onto the end of `into`, appending at most `max_bytes` bytes even when
+    /// `into` holds more spare capacity. When `max_bytes == 0`, returns `0` immediately without
+    /// reserving capacity or issuing a read (pass `max_bytes > 0` to distinguish a zero cap from
+    /// EOF). On [[std.sys.SystemFs]], the single read requests
+    /// `min(max_bytes, max(spare, std.sys.READ_SPARE), std.os.IO_MAX)` bytes (never reserving an
+    /// unbounded `max_bytes` upfront and never consuming more than `max_bytes` from a non-seekable
+    /// stream), reusing existing spare capacity without allocating when it already covers the
+    /// request, retrying `EINTR`, and leaving `into`'s length and existing bytes unchanged on EOF
+    /// or error (capacity may have grown). [[std.sys.SimFs]] and [[std.sys.MemFs]] read at most
+    /// `min(max_bytes, std.sys.READ_SPARE)` bytes and advance the descriptor cursor by the exact
+    /// count returned. Layers that do not override this op fail `std.os.ENOTSUP` (even when
+    /// `max_bytes == 0`) rather than calling [[std.sys.Fs.read_some]] and truncating, which would
+    /// discard unread bytes from a non-seekable stream.
+    fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+        rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+    }
+    /// Atomically exchanges the directory entries at `from` and `to` without following a trailing
+    /// symbolic link on either path (`renameat2(RENAME_EXCHANGE)` on Linux,
+    /// `renameatx_np(RENAME_SWAP)` on macOS). Both paths must already exist on the same filesystem
+    /// and may differ in kind (for example a regular file and a directory, or a file and a
+    /// symbolic link). Exchanging an existing path with itself is a no-op; a missing path leaves
+    /// the other untouched and fails `NotFound`. Never simulates exchange with a non-atomic
+    /// multi-step rename: [[std.sys.SystemFs]] fails `std.os.ENOTSUP` on Windows, `std.os.ENOSYS`
+    /// on WASM, and propagates unsupported-filesystem errors unchanged. Layers that do not
+    /// override this op fail `std.os.ENOTSUP`.
+    fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+        rt::sys::fs::exchange(_from, _to)
+    }
+    /// Sets access and modification timestamps on `path`, following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, 0)` on POSIX; `SetFileInformationByHandle(FileBasicInfo)`
+    /// on Windows). Because [[std.sys.Stat]] exposes only `modified`, [[std.sys.MemFs]] and
+    /// [[std.sys.SimFs]] accept `atime` and store only `mtime`. Both virtual layers use a
+    /// deterministic counter updated only by `set_times*`, not wall-clock writes or truncates.
+    /// Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on `path` without following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW)` on POSIX; `FILE_FLAG_OPEN_REPARSE_POINT`
+    /// on Windows), so dangling symbolic links succeed. Fails `ENOSYS` on WASM and on layers that
+    /// do not override this op.
+    fn set_times_nofollow(
+        &self,
+        path: &str,
+        _atime: FileTime,
+        _mtime: FileTime,
+    ) -> Result<(), IoError> {
+        rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on open descriptor `fd` (`futimens(2)` on POSIX;
+    /// `SetFileInformationByHandle(FileBasicInfo)` with a `ReOpenFile` fallback on Windows). Works
+    /// on read-only and directory descriptors on POSIX, Windows, [[std.sys.MemFs]], and
+    /// [[std.sys.SimFs]]. Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+    }
+}
+
+// std/time_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub struct PlusTwoZone;
+#[cfg(test)]
+impl PlusTwoZone {
+    pub fn provide() -> rt::service::Provided {
+        CLOCK.provide_fixed(&(&Self as &dyn Clock))
+    }
+}
+#[cfg(test)]
+impl Clock for PlusTwoZone {
+    fn now(&self) -> u64 {
+        0
+    }
+    fn wall(&self) -> Timestamp {
+        Timestamp { ns: 0 }
+    }
+    fn zone_offset(&self, _t: Timestamp) -> Result<i64, IoError> {
+        Ok(7200)
+    }
+    fn sleep(&self, _d: Duration) {}
+}
+
 // std/io_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -3461,6 +6064,46 @@ pub trait StdioRecordLog: Send + Sync {
 }
 #[cfg(test)]
 pub static STDIO_RECORD_LOG: rt::service::Service<dyn StdioRecordLog> = rt::service::Service::new();
+
+// std/memdb_layer_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub trait KvClock: Send + Sync {
+    fn tick(&self) -> u64 {
+        rt::service::undefined("KvClock.tick")
+    }
+}
+#[cfg(test)]
+pub static KV_CLOCK: rt::service::Service<dyn KvClock> = rt::service::Service::new();
+
+// std/memdb_layer_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub trait KvPrefix: Send + Sync {
+    fn tag(&self) -> u64 {
+        rt::service::undefined("KvPrefix.tag")
+    }
+}
+#[cfg(test)]
+pub static KV_PREFIX: rt::service::Service<dyn KvPrefix> = rt::service::Service::new();
+
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub trait SimCopySpyCtrl: Send + Sync {
+    fn reset_trace(&self, fail_resolve_at: u64) {
+        rt::service::undefined("SimCopySpyCtrl.reset_trace")
+    }
+    fn take_trace(&self) -> Vec<Str> {
+        rt::service::undefined("SimCopySpyCtrl.take_trace")
+    }
+    fn read_live(&self, path: &str) -> Vec<u8> {
+        rt::service::undefined("SimCopySpyCtrl.read_live")
+    }
+}
+#[cfg(test)]
+pub static SIM_COPY_SPY_CTRL: rt::service::Service<dyn SimCopySpyCtrl> =
+    rt::service::Service::new();
 
 // std/sys_host_tests.blood
 #[cfg(test)]
@@ -3761,3 +6404,29 @@ pub trait DirProbe: Send + Sync {
 }
 #[cfg(test)]
 pub static DIR_PROBE: rt::service::Service<dyn DirProbe> = rt::service::Service::new();
+
+// std/test/host_helpers_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub trait ProcTape: Send + Sync {
+    fn set_reply(&self, code: u8, stderr: &str) {
+        rt::service::undefined("ProcTape.set_reply")
+    }
+    fn last_program(&self) -> Str {
+        rt::service::undefined("ProcTape.last_program")
+    }
+    fn last_args(&self) -> Vec<Str> {
+        rt::service::undefined("ProcTape.last_args")
+    }
+    fn last_raw_win(&self) -> Option<Str> {
+        rt::service::undefined("ProcTape.last_raw_win")
+    }
+    fn calls(&self) -> u64 {
+        rt::service::undefined("ProcTape.calls")
+    }
+    fn record(&self, cmd: &Command) -> Output {
+        rt::service::undefined("ProcTape.record")
+    }
+}
+#[cfg(test)]
+pub static PROC_TAPE: rt::service::Service<dyn ProcTape> = rt::service::Service::new();

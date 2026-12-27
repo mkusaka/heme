@@ -1,0 +1,10 @@
+namespace runcases
+
+// `show` of a number appends its text.
+pub fn case_show_num(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let t = "k"; let n: u64 = 18_446_744_073_709_551_615; n.show(mut t); r.put(t) }
+    if r.on() { let t = ""; for i: u64 in 0..3 { i.show(mut t) }; r.put(t) }
+    if r.on() { let t = "a"; let n: i64 = -9_223_372_036_854_775_807; n.show(mut t); r.put(t) }
+    if r.on() { let t = "b"; let n: u8 = 7; n.show(mut t); r.put(t) }
+    if r.on() { r.u(std.mem.align_of<u64>()); }
+}

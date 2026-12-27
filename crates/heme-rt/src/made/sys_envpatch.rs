@@ -55,3 +55,36 @@ impl EnvPatch {
         out
     }
 }
+
+// std/sys/env.blood
+#[cfg(test)]
+impl EnvPatch {
+    /// Whether `p` records no operations.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.ops.is_empty()
+    }
+}
+
+// std/sys/env.blood
+#[cfg(test)]
+impl EnvPatch {
+    /// The number of recorded operations in `p`.
+    #[inline]
+    pub fn len(&self) -> u64 {
+        self.ops.len() as u64
+    }
+}
+
+// std/sys/env.blood
+#[cfg(test)]
+impl EnvPatch {
+    /// Appends an `Unset` operation for each valid key in `keys`.
+    pub fn unset_all(self, keys: &[Str]) -> EnvPatch {
+        let mut out: EnvPatch = self;
+        for key in keys.iter() {
+            out = out.unset(key);
+        }
+        out
+    }
+}

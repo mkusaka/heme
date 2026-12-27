@@ -1,0 +1,17 @@
+namespace runcases
+
+@derive(Copy, Eq, Ord)
+enum Rank { Low, Mid { n: u8 }, High }
+@derive(Copy, Eq, Ord)
+struct Ver { major: u64, minor: i8 }
+
+pub fn case_order_cmp(mut r: Rec) needs { std.sys.Stdio } {
+    let ks: [Rank; 4] = [Rank.Low, Rank.Mid { n: 1 }, Rank.Mid { n: 200 }, Rank.High]
+    for a in ks { for b in ks { if r.on() { r.put("${a < b} ${a >= b} ${a == b}") } } }
+    let vs: [Ver; 3] = [Ver { major: 1, minor: -1 }, Ver { major: 1, minor: 1 }, Ver { major: 0, minor: 100 }]
+    for a in vs { for b in vs { if r.on() { r.put("${a < b} ${a > b}") } } }
+    let ss: [str; 5] = ["", "a", "B", "ab", "\u{e9}"]
+    for a in ss { for b in ss { if r.on() { r.put("${a < b} ${a <= b} ${a == b}") } } }
+    if r.on() { let v: Vec<str> = ["b", "B", "", "a\u{e9}", "ab"]; v.sort(); r.put(std.text.join(v, ",")) }
+    if r.on() { r.b(false < true) }
+}

@@ -57,6 +57,37 @@ fn the_earliest_hit_wins_across_simd_blocks_and_in_the_tail() {
 // std/bytes/ops_tests.blood
 #[test]
 #[cfg(test)]
+fn byte_comparison_stops_at_the_first_unequal_unsigned_lane_or_the_shorter_length() {
+    rt::testing::check(|| {
+        let left: Vec<u8> = vec![0x7fu8; 66];
+        let mut right: Vec<u8> = vec![0x7fu8; 68];
+        let a = &(&left)[1..66];
+        for i in 0u64..65 {
+            let prefix = &(&right)[3..(3 + i) as usize];
+            assert_eq!(rt::bytes::common_prefix_len(a, prefix), i);
+            assert!(matches!(a.cmp(&prefix), Ordering::Greater));
+            assert!(matches!(prefix.cmp(&a), Ordering::Less));
+            right[(3 + i) as usize] = 0x80;
+            if i + 1 < 65 {
+                right[(4 + i) as usize] = 0;
+            }
+            let b = &(&right)[3..68];
+            assert_eq!(rt::bytes::common_prefix_len(a, b), i);
+            assert!(matches!(rt::bytes::cmp(a, b), Ordering::Less));
+            assert!(matches!(b.cmp(&a), Ordering::Greater));
+            right[(3 + i) as usize] = 0x7f;
+            if i + 1 < 65 {
+                right[(4 + i) as usize] = 0x7f;
+            }
+        }
+        assert!(matches!(a.cmp(&&(&right)[3..68]), Ordering::Equal));
+        Ok(())
+    });
+}
+
+// std/bytes/ops_tests.blood
+#[test]
+#[cfg(test)]
 fn common_prefix_len_and_eq_cover_0_64_128b_page_boundaries_unaligned_offsets_and_non_ascii() {
     rt::testing::check(|| {
         assert!((*rt::bytes_ops_tests::BYTES_OPS_CONST_EDGES_OK));
@@ -87,7 +118,10 @@ fn common_prefix_len_and_eq_cover_0_64_128b_page_boundaries_unaligned_offsets_an
                 ),
                 n
             );
-            assert!(&(&la)[3..(3 + n) as usize] == &(&lb)[11..(11 + n) as usize]);
+            assert!(rt::bytes::eq(
+                &(&la)[3..(3 + n) as usize],
+                &(&lb)[11..(11 + n) as usize]
+            ));
             if n > 0 {
                 let mut probes: Vec<u64> = vec![0, n >> 1u64, n - 1];
                 if n > 32 {
@@ -129,13 +163,16 @@ fn common_prefix_len_and_eq_cover_0_64_128b_page_boundaries_unaligned_offsets_an
                             ),
                             p
                         );
-                        assert!(!(&(&la)[3..(3 + n) as usize] == &(&lb)[11..(11 + n) as usize]));
+                        assert!(!rt::bytes::eq(
+                            &(&la)[3..(3 + n) as usize],
+                            &(&lb)[11..(11 + n) as usize]
+                        ));
                         lb[(11 + p) as usize] = la[(3 + p) as usize];
                     }
                 }
             }
         }
-        assert!(!(b""[..] == b"\x80"[..]) && rt::bytes::common_prefix_len(b"", b"\x80") == 0);
+        assert!(!rt::bytes::eq(b"", b"\x80") && rt::bytes::common_prefix_len(b"", b"\x80") == 0);
         assert_eq!(
             rt::bytes::common_prefix_len(b"\x80\xff", b"\x80\xff\x00"),
             2
@@ -677,7 +714,7 @@ fn push_u24_le_and_put_u24_le_round_trip_zero_asymmetric_values_maxima_and_high_
         let mut buf: Bytes = Bytes::with_capacity(3);
         rt::bytes::bytes_::push_u24_le(&mut buf, 0xAB01_0203);
         assert_eq!(buf.len() as u64, 3);
-        assert!(&buf == b"\x03\x02\x01");
+        assert!(rt::bytes::eq(&buf, b"\x03\x02\x01"));
         assert_eq!(rt::bytes::load_u24_le(&buf, 0), 0x0001_0203);
         // Grow past initial capacity and write across aligned and unaligned offsets.
         // Grow past initial capacity and write across aligned and unaligned offsets.
@@ -687,18 +724,18 @@ fn push_u24_le_and_put_u24_le_round_trip_zero_asymmetric_values_maxima_and_high_
             rt::bytes::bytes_::push_u24_le(&mut buf, values[i as usize] | 0xDE00_0000);
         }
         rt::push_byte(&mut buf, 0xBB);
-        let d = &buf;
+        let d = &buf[..];
         assert_eq!(d.len() as u64, 20);
         assert!(d[0] == 0xAA && d[19] == 0xBB);
         for i in 0u64..values.len() as u64 {
             assert_eq!(rt::bytes::load_u24_le(d, 1 + i * 3), values[i as usize]);
         }
-        assert!(&d[7..10] == b"\x03\x02\x01");
-        assert!(&d[10..13] == b"\x78\x56\x34");
-        assert!(&d[13..16] == b"\x00\x00\x80");
+        assert!(rt::bytes::eq(&d[7..10], b"\x03\x02\x01"));
+        assert!(rt::bytes::eq(&d[10..13], b"\x78\x56\x34"));
+        assert!(rt::bytes::eq(&d[13..16], b"\x00\x00\x80"));
         let mut exact: Bytes = Bytes::new();
         rt::bytes::bytes_::push_u24_le(&mut exact, u32::MAX);
-        assert!(&exact == b"\xff\xff\xff");
+        assert!(rt::bytes::eq(&exact, b"\xff\xff\xff"));
         // put_u24_le overwrites only the target three bytes without changing length.
         // put_u24_le overwrites only the target three bytes without changing length.
         let mut dst: Bytes = vec![0; 7];
@@ -709,8 +746,8 @@ fn push_u24_le_and_put_u24_le_round_trip_zero_asymmetric_values_maxima_and_high_
         rt::bytes::bytes_::put_u24_le(&mut dst, 4, 0xAB34_5678);
         assert_eq!(dst.len() as u64, 7);
         assert_eq!(dst[0], 0xAA);
-        assert!(&dst[1..4] == b"\x03\x02\x01");
-        assert!(&dst[4..7] == b"\x78\x56\x34");
+        assert!(rt::bytes::eq(&dst[1..4], b"\x03\x02\x01"));
+        assert!(rt::bytes::eq(&dst[4..7], b"\x78\x56\x34"));
         rt::bytes::bytes_::put_u24_le(&mut dst, 1, u32::MAX);
         assert_eq!(rt::bytes::load_u24_le(&dst, 1), 0x00FF_FFFF);
         assert!(dst[0] == 0xAA && dst[4] == 0x78);
@@ -773,7 +810,7 @@ fn count_byte_and_rfind_byte_cover_const_eval_simd_tails_u8_wrap_edges_and_borro
         }
         let cs: Vec<u8> = vec![0x00, 0x0a, 0x7f, 0x80, 0xff];
         let big: Vec<u8> = vec![0xff; 33000];
-        let bs = &big;
+        let bs = &big[..];
         let edges: Vec<u64> = vec![
             0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 254, 255, 256, 257,
             319, 320, 321, 510, 511, 512, 513, 575, 576, 577, 1024, 32639, 32640, 32641,

@@ -1,0 +1,42 @@
+namespace runcases
+
+/// What an arm after others can still catch, and a list that is taken out and put back.
+struct Astray { at: u64 }
+struct Tardy { at: u64 }
+enum Rough { Low, High { by: u64 } }
+fn cr_three(n: u64) -> u64 fails { Astray, Tardy, Rough } {
+    match n { 0 => fail Astray { at: 5 }, 1 => fail Tardy { at: 6 }, 2 => fail Rough.High { by: 7 }, 3 => fail Rough.Low, _ => n }
+}
+fn cr_part(n: u64) -> u64 fails { Tardy, Rough } {
+    try { cr_three(n)? } catch { Astray { at } => at + 100, _ => ? }
+}
+fn cr_last(n: u64) -> u64 fails { Rough } {
+    try { cr_part(n)? } catch { Tardy { .. } => 200, e => fail e }
+}
+fn cr_again(n: u64) -> u64 fails { Tardy, Rough } {
+    try { cr_three(n)? } catch { Astray { at } => at + 300, e => { if n == 1 { return 1 }; fail e } }
+}
+struct Sack { keys: Vec<u64>, name: str }
+fn sack_grown(move ks: Vec<u64>, n: u64) -> Vec<u64> { ks.push(n); ks }
+fn sack_put(mut b: Sack, n: u64) -> u64 {
+    match n {
+        0 => { let ks = move b.keys; b.keys = sack_grown(move ks, 9) },
+        _ => { let was = move b.name; b.name = "$n"; b.keys.push(was.len()) },
+    }
+    b.keys.len()
+}
+
+pub fn case_catch_rest(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..5 {
+        if r.on() { r.put(try { "${cr_part(n)?}" } catch { Tardy { at } => "late $at", Rough.Low => "low", Rough.High { by } => "high $by" }) }
+        if r.on() { r.put(try { "${cr_last(n)?}" } catch { Rough.Low => "low", Rough.High { by } => "high $by" }) }
+        if r.on() { r.put(try { "${cr_again(n)?}" } catch { Tardy { at } => "late $at", Rough.Low => "low", Rough.High { by } => "high $by" }) }
+    }
+    if r.on() {
+        let b = Sack { keys: [1], name: "abc" }
+        let x = sack_put(mut b, 0)
+        let y = sack_put(mut b, 4)
+        r.put("$x $y ${b.name}")
+        r.list(b.keys)
+    }
+}

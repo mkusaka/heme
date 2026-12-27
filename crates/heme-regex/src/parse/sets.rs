@@ -881,17 +881,17 @@ let mut sorted: Vec<Chars> = Vec::with_capacity(n as usize);
 for i in 0..n {
 sorted.push(list[i as usize]);
 }
-sorted.sort_by(|&a, &b| if a.lo < b.lo {
-Ordering::Less
+rt::sure(rt::vec_::sort_by(&mut sorted, |&a, &b| -> Result<_, std::convert::Infallible> { if a.lo < b.lo {
+Ok(Ordering::Less)
 } else if a.lo > b.lo {
-Ordering::Greater
+Ok(Ordering::Greater)
 } else if a.hi < b.hi {
-Ordering::Less
+Ok(Ordering::Less)
 } else if a.hi > b.hi {
-Ordering::Greater
+Ok(Ordering::Greater)
 } else {
-Ordering::Equal
-});
+Ok(Ordering::Equal)
+} }));
 let mut out: Vec<Chars> = Vec::new();
 for i in 0..n {
 pat_append(&mut out, sorted[i as usize]);
@@ -1075,7 +1075,7 @@ let mut cur: Set = pat_union(s, &pat_normalize(&first));
 Ok(loop {
 let extra: Vec<Chars> = pat_fold_step(&cur, folds);
 if extra.is_empty() {
-break cur.clone();
+break cur;
 }
 cur = pat_union(&cur, &pat_normalize(&extra));
 })

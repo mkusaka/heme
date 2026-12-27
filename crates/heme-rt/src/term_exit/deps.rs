@@ -3,7 +3,125 @@ use super::*;
 
 // std/ffi/types.blood
 
+// std/os/poll.blood
+/// <time.h>'s `CLOCK_MONOTONIC`: 1 on Linux, 6 on Darwin.
+pub const CLOCK_MONOTONIC: i32 = if linux() { 1 } else { 6 };
+
+// std/os/poll.blood
+/// `Kevent64.filter` values (`<sys/event.h>`): negative constants, never a bitmask, so arming
+/// read and write on one descriptor takes two changes.
+pub const EVFILT_READ: i16 = -1;
+
+// std/os/poll.blood
+/// Darwin's kernel timer filter, kept for ABI checks only: std arms no kernel timers, and the
+/// Linux `epoll` layer refuses it with `EINVAL` (see [[std.sys.TimerHeap]]).
+pub const EVFILT_TIMER: i16 = -7;
+
+// std/os/poll.blood
+/// `Kevent64.flags` bits: what a change does (`EV_ADD` .. `EV_CLEAR`) and what an event reports
+/// (`EV_EOF`: the peer closed its side; `EV_ERROR`: the change failed, `data` holds its errno).
+pub const EV_ADD: u16 = 1;
+
+// std/os/poll.blood
+pub const EV_DELETE: u16 = 2;
+
+// std/os/poll.blood
+pub const EV_ERROR: u16 = 16384;
+
+// std/os/poll.blood
+pub const EV_ONESHOT: u16 = 16;
+
+// std/sys/fs/os.blood
+pub const FD_CLOEXEC: i32 = 1;
+
+// std/sys/fs/os.blood
+pub const F_GETFL: i32 = 3;
+
+// std/sys/fs/os.blood
+/// `fcntl` commands for reading and setting a descriptor's flags, the `FD_CLOEXEC` flag
+/// `F_SETFD` sets on one, and one that flushes a file through the drive's own write cache.
+pub const F_SETFD: i32 = 2;
+
+// std/sys/fs/os.blood
+pub const F_SETFL: i32 = 4;
+
+// std/os/poll.blood
+pub const MACHINE_AARCH64: [&str; 2] = ["aarch64", "arm64"];
+
+// std/os/poll.blood
+/// The names a CPU answers to: `uname(2)`'s `machine` field spells each architecture both
+/// ways, so its reader takes this one table.
+pub const MACHINE_X86_64: [&str; 2] = ["x86_64", "amd64"];
+
+// std/os/poll.blood
+pub const NOTE_CRITICAL: u32 = 32;
+
+// std/os/poll.blood
+pub const NOTE_NSECONDS: u32 = 4;
+
+// std/sys/fs/os.blood
+pub const O_NONBLOCK: i32 = if linux() { 2048 } else { 4 };
+
+// std/os/net.blood
+pub const POLLERR: i16 = 8;
+
+// std/os/net.blood
+pub const POLLHUP: i16 = 16;
+
+// std/os/net.blood
+/// POSIX `poll` event bits (`<poll.h>`), the same numbers on Linux and Darwin.
+/// Windows `WSAPoll` uses distinct bit flags (`std.sys.WSA_POLL*`).
+pub const POLLIN: i16 = 1;
+
+// std/os/net.blood
+pub const POLLOUT: i16 = 4;
+
+// std/os/poll.blood
+pub const SIGCONT: i32 = if linux() { 18 } else { 19 };
+
+// std/os/poll.blood
+/// Signal numbers (`<sys/signal.h>`) monitored via `EVFILT_SIGNAL`. `EVFILT_SIGNAL` reports a
+/// signal but does not suppress its default action, so a watcher ignores it with `signal(sig,
+/// SIG_IGN)` first; `SIGSTOP` can be neither caught nor ignored.
+pub const SIGHUP: i32 = 1;
+
+// std/os/poll.blood
+pub const SIGINT: i32 = 2;
+
+// std/os/net.blood
+pub const SIGPIPE: i32 = 13;
+
+// std/os/poll.blood
+/// A terminal's quit key, the sibling of `SIGINT` a shell keeps for a core dump.
+pub const SIGQUIT: i32 = 3;
+
+// std/os/poll.blood
+pub const SIGTERM: i32 = 15;
+
+// std/os/poll.blood
+pub const SIGTSTP: i32 = if linux() { 20 } else { 18 };
+
+// std/os/poll.blood
+pub const SIGWINCH: i32 = 28;
+
+// std/os/poll.blood
+/// `signal(2)` handler for the default action.
+pub const SIG_DFL: u64 = 0;
+
+// std/os/poll.blood
+/// `signal(2)` handler that ignores a signal, the same number on Darwin and Linux.
+pub const SIG_IGN: u64 = 1;
+
+// std/os/poll.blood
+/// `sigprocmask`'s "remove these from the mask", beside [[std.sys.SIG_BLOCK]] and
+/// [[std.sys.SIG_SETMASK]].
+pub const SIG_UNBLOCK: i32 = if linux() { 1 } else { 2 };
+
 // std/os.blood
+
+// std/sys/host.blood
+/// `tcsetattr`'s timing selectors, identical on Linux and Darwin.
+pub const TCSANOW: i32 = 0;
 
 // std/sys/host.blood
 /// `TIOCGWINSZ`: Darwin's `_IOR('t', 104, struct winsize)`, Linux's `0x5413`.
@@ -18,6 +136,25 @@ pub fn interrupted<T>(code: i32) -> Attempt<T> {
     } else {
         Attempt::Err(code)
     }
+}
+
+// std/os.blood
+/// A batch whose first descriptor is `fd`, waiting for `events` (`std.os.POLLIN`,
+/// `std.os.POLLOUT`): the one-descriptor wait, as `nfds` of 1.
+pub fn poll_batch(fd: i32, events: i16) -> PollBatch {
+    let mut fds: PollBatch = PollBatch {
+        items: [PollFd {
+            fd: 0,
+            events: 0,
+            revents: 0,
+        }; 16],
+    };
+    fds.items[0] = PollFd {
+        fd,
+        events,
+        revents: 0,
+    };
+    fds
 }
 
 // std/os.blood
@@ -47,9 +184,25 @@ pub fn settle<T>(got: Attempt<T>) -> Result<Option<T>, Errno> {
 /// (`std/rt/win32.blood`: low `u32` state, high `u32` raw FLS index).
 pub const ROOT_LINUX_SIGACTION_ABI: u64 = 448;
 
+// std/rt/mem.blood
+/// Lazily mapped zero-initialized terminal runtime state pointer (`u64`, `0` until first use, `std/rt/term_exit/win_exit.blood`).
+pub const ROOT_TERM_STATE: u64 = 496;
+
 // std/sys/process.blood
 /// The signal that cannot be caught or ignored, for a child that outlived its run budget.
 pub const SIGKILL: i32 = 9;
+
+// std/sys/process.blood
+/// `sigprocmask`'s "add these to the mask" and "set the mask to this" (`SIG_BLOCK`, `SIG_SETMASK`).
+pub const SIG_BLOCK: i32 = if linux() { 0 } else { 1 };
+
+// std/sys/process.blood
+pub const SIG_SETMASK: i32 = if linux() { 2 } else { 3 };
+
+// std/sys/fs/stat.blood
+pub fn zero_stat() -> CStat {
+    CStat { words: [0i64; 18] }
+}
 
 // std/os.blood
 /// What one attempt at a syscall the kernel can interrupt answered: `Done` with the call's value,
@@ -153,12 +306,10 @@ pub use crate::Winsize;
 
 // std/os/poll.blood
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const SIGUSR1: i32 = if linux() { 10 } else { 30 };
 
 // std/os/poll.blood
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const SIGUSR2: i32 = if linux() { 12 } else { 31 };
 
 // std/os.blood
@@ -166,53 +317,44 @@ pub const SIGUSR2: i32 = if linux() { 12 } else { 31 };
 // std/rt/sync.blood
 /// Runnable-token target, what [[pool_width]] answers. `0` on a synthetic page: read as the cap.
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const POOL_TARGET_OFF: u64 = 80;
 
 // std/rt/sync.blood
 /// Carrier slot cap: slots `0..cap` may ever hold a thread (`pool_cap_for_budget(total_os_threads_max(cpus))`, up to `POOL_MAX_SLOTS`).
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const POOL_WIDTH_OFF: u64 = 8;
 
 // std/rt/mem.blood
 /// Line 6: the `PoolTasks` page, mapped on first use, the CPUs this process may run on, asked once
 /// (`std/rt/sync.blood`), and `std.sys.Signals.Live`' lazy process-wide refcount table.
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const ROOT_POOL_PAGE: u64 = 384;
 
 // std/rt/mem.blood
 /// Lines 8..15: the slab radix's first level, one word per 4 TiB of a 48-bit address space, each
 /// the address of that range's chunk bitmap or zero ([[SLAB_L1_WORDS]] words).
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const ROOT_SLAB_L1: u64 = 512;
 
 // std/rt/mem.blood
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const ROOT_WIN_FLS_IDX: u64 = 504;
 
 // std/rt/mem.blood
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const ROOT_WIN_NT_CREATE_FILE: u64 = 480;
 
 // std/rt/mem.blood
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const ROOT_WIN_NT_STATE: u64 = 472;
 
 // std/rt/mem.blood
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const ROOT_WIN_NT_STATUS_FN: u64 = 488;
 
 // std/rt/mem.blood
 /// Winsock2 `WSAStartup` once-init latch (`u32`, high half of [[ROOT_WIN_NT_STATE]], `std/sys/pal/win/net.blood`).
 #[cfg(test)]
-#[allow(dead_code, reason = "only macOS uses it")]
 pub const ROOT_WSA_INIT: u64 = 476;
 
 // std/ffi/types.blood

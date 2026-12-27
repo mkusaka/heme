@@ -1,100 +1,133 @@
 # heme-cli
 
-Command-line parsing as a library: a Rust port of Blood's `std/cli`. `hwc`, `hhash`, `hloc`, `hdiff`, `htoml` and `hfzf` use it.
+Command-line parsing as a library: Blood's `std/cli`, translated file by file with `blood2rs`. `hwc`, `hhash`, `hloc`, `hdiff`, `htoml` and `hfzf` use it.
 
-## Usage
+## Files
 
-```toml
-heme-cli = { path = "../heme-cli", version = "0.1.0" }
-```
+Every function, type and constant has the name it has in Blood, in the case that Rust uses, and is in the file of the same name. Comments come from Blood.
 
-```rust
-use heme_cli::{Attrs, Kind, ROOT, Spec};
+| Blood (`std/cli`) | Heme | State |
+|---|---|---|
+| `lib.blood`, `spec.blood`, `scan.blood`, `hits.blood`, `matches.blood`, `parse.blood`, `error.blood`, `help.blood`, `complete.blood` | the `.rs` file of the same name; `lib.blood` is `interface.rs`, because `lib.rs` is the root of the crate | translated |
+| `complete/bash.blood`, `fish.blood`, `zsh.blood` | `complete/*.rs` | translated |
+| `internal/helpers.blood`, `internal/matches.blood` | `internal/*.rs` | translated |
+| `testing/contract.blood` | `testing/contract.rs` | translated |
+| `internal/derive.blood`, `plan.blood`, `emit.blood`, `decode.blood`, `derive_value.blood` | none | not needed: they run in Blood's compiler, see below |
 
-let mut spec = Spec::new("app", "Does things").version("app 1.0");
-spec.flag(ROOT, "no_color", "", "Print without color");
-spec.arg(ROOT, "depth", Kind::One, Attrs::option().short("d").default("3"));
-spec.arg(ROOT, "paths", Kind::Many, Attrs::positional().raw_bytes(true));
+### Derived commands
 
-match spec.matches_bytes(&args) {
-    Ok(m) => {
-        let depth: u64 = m.read(ROOT, "depth")?;
-        let paths = m.raw_operands(ROOT, "paths");
-        let color = !m.has(ROOT, "no_color");
-    }
-    // `--help`, `--version`, `--completions` and mistakes.
-    Err(usage) => exit(usage.report()),
-}
-```
+`@derive(cli.Command)` and `@derive(cli.Value)` write code while Blood compiles. The Blood compiler prints that code (`blood show --expanded`), and `blood2rs` translates it like any other source. It is in the crate of the tool that has the type, in `expanded/`. The head of each part repeats the definition it comes from.
 
-| Item | Purpose |
-|---|---|
-| `Spec::new`, `version`, `after_help`, `usage_lines`, `wrap`, `error_style` | The program |
-| `Spec::arg`, `flag`, `sub`, `sub_aliased`, `default_sub`, `hide` | Its arguments and commands |
-| `Attrs`, `Options`, `Kind` | How an argument is written, and what it takes |
-| `Spec::matches`, `matches_bytes`, `matches_env` | Reads words that are text, words of a process, and variables as well |
-| `Spec::prescan`, `next_value_words` | A look at the command line before it is read |
-| `Matches::text`, `texts`, `has`, `count`, `read`, `raw_operands`, `os_paths`, `pairs`, `groups`, `last_of`, `chosen`, `hit_arg_nos` | The values |
-| `Usage`: `message`, `usage`, `code`, `kind`, `report`, `write` | What to print instead of running |
-| `Matches::invalid`, `conflicts_of`, `Usage::refuse` | Errors that the program finds itself |
-| `Spec::help`, `usage`, `complete`, `render_error` | The texts |
-| `Value`, `ValueError`, `Toggle`, `ColorMode` | Types of values |
+This keeps the derivers as they are instead of a second version of them in Rust. The price: after a change to a command type the expansion has to be made again with the pinned Blood compiler.
 
-The name of a field is also its long option in kebab case. Help, errors and completion scripts come from the spec, so a tool needs no help or completion files.
+## Differences in form
 
-A path that does not have to be UTF-8 needs `raw_bytes`. Every other argument is refused with `argument 2 is not valid UTF-8 (byte 4: 0xff)`.
+- A function that fails returns `Result`. One that fails in several ways returns `rt::OneOf2<..>` and the like, with the members sorted by name.
+- `str` is `rt::Str`. A borrowed parameter is `&str`.
+- The services `Stdio`, `Env`, `Fs` and `Process` are those of `heme-rt`. A test puts a layer in front of them, as in Blood.
+- A type with a rule (`type Port = u16 where 1 <= self`) is an alias for the number and a function of the same name that checks the rule.
 
-## How it works
+## Hand edits
 
-`scan.rs` has one state machine that says what each word means. The matcher and `prescan` both step through it, and help and errors ask the same lookup which spellings reach an argument. An option of the innermost command wins, then the commands above it, then the default commands below.
+They are applied after the translation, and the step stops if one does not fit.
 
-The first of `--help`, `--version` and `--completions` decides the result. Mistakes before it count, and mistakes after it do not, except for words that are not UTF-8.
-
-## Port map
-
-| Blood (`std/cli`) | Heme | State | Reason |
-|---|---|---|---|
-| `spec.blood` | `spec.rs` | same | `help`, `section` and the like are in `Attrs`, which `Arg` keeps, instead of in a second form |
-| `scan.blood`: lookup, `ArgvFeed`, `argv_token`, `step_argv`, `next_value_words_bytes` | `scan.rs` | same | |
-| `hits.blood` | `hits.rs` | same | One path for text and bytes. A value keeps its bytes only when it is not UTF-8 |
-| `parse.blood`: `matches`, `matches_bytes`, `prescan`, `report` | `parse.rs` | same | The environment comes from a function of the caller |
-| `matches.blood`, `internal/matches.blood` | `matches.rs` | same | |
-| `error.blood` | `error.rs` | same | |
-| `help.blood` | `help.rs`, `text.rs` | same | |
-| `complete.blood`, `complete/*.blood` | `complete.rs`, `complete/*.rs` | same | |
-| `lib.blood`: `Value`, readers | `value.rs` | same | |
-| `internal/derive.blood`, `plan.blood`, `emit.blood`, `decode.blood`, `derive_value.blood` | none | missing | They write code from types with Blood's `@derive`. A tool declares its arguments with `Spec::arg` |
-| `parse_self`, `run`, `run_as` | none | missing | They wrap a derived type. The tools know their names |
-| `std.text`: display width, graphemes | `unicode-width`, `unicode-segmentation` | replaced | Help pages are the only users, and the tests compare whole pages |
+| Where | Edit | Reason |
+|---|---|---|
+| `interface.rs`: `impl Value for Bytes` | The impl is on a new type, `BytesValue(pub Bytes)` | `Bytes` and `Vec<u8>` are one type in Rust. Blood has `Value` for both: `Bytes` is the text of the last argument, and `Vec<u8>` a list of numbers. No tool uses `Bytes` as an option |
 
 ## Test map
 
-302 of Blood's 386 tests are ported, one for one, in `src/tests/`, with the same command lines and checks. `src/tests.rs` declares commands from types with a macro, so the tests read like the originals.
+Blood has 386 tests here. The translator writes all that do not depend on the derivers themselves.
 
-| Blood test file | Tests | Rust file | Ported | Not ported |
-|---|---|---|---|---|
-| `cli_tests.blood` | 141 | `cli.rs` | 131 | 10 |
-| `cli_f32_tests.blood` | 2 | `cli.rs` | 2 | |
-| `spec_tests.blood` | 57 | `spec.rs` | 57 | |
-| `parse_tests.blood` | 28 | `parse.rs` | 26 | 2 |
-| `help_tests.blood` | 23 | `help.rs` | 23 | |
-| `error_tests.blood` | 20 | `error.rs` | 20 | |
-| `complete_tests.blood` | 43 | `complete.rs` | 43 | |
-| `derive_tests.blood` | 70 | | 0 | 70 |
-| `internal/internal_tests.blood` | 2 | | 0 | 2 |
+| Blood test file | Tests | Translated | Left out |
+|---|---|---|---|
+| `cli_tests.blood` | 141 | 133 | 8 |
+| `cli_f32_tests.blood` | 2 | 2 | |
+| `spec_tests.blood` | 57 | 57 | |
+| `parse_tests.blood` | 28 | 28 | |
+| `help_tests.blood` | 23 | 23 | |
+| `error_tests.blood` | 20 | 20 | |
+| `complete_tests.blood` | 43 | 43 | |
+| `derive_tests.blood` | 70 | 27 | 43 |
+| `internal/internal_tests.blood` | 2 | 0 | 2 |
 
-Not ported:
+The tests left out build a `std.meta.Schema` by hand and pass it to `derive_command` or `derive_value`, and ask what the deriver refuses. The derivers are not in this crate. The names are under [Tests left out](#tests-left-out).
 
-- All of `derive_tests.blood` and `internal_tests.blood`, and the eight tests "derive_command ..." and "derive_command refuses ..." of `cli_tests.blood` that look at refused types: they are about the code that `@derive` writes and refuses at compile time.
-- "parse_self and run take the program name from the process's own path", "cli.run accepts inline closures with ambient services, propagates fails E, and run_as wires --version", and "env_program handles executable path edges and parse_self falls back to the derived name": the functions do not exist here.
-- "an id past the u32 capacity traps instead of wrapping": an id is a `usize`.
+Three tests are translated in part, without the statements that do the same:
 
-Left out of ported tests: functions declared as commands, which are derived as well, and `OsPath` as a `Value`, since paths are bytes that `os_paths` reads. "Refined" number types of Blood are types with a `Value` of their own here.
+- "require: ArgOptions, duplicate-key and self-reference refusal, and option-group keys"
+- "expand may target explicit long and short negate tokens"
+- "derived cli.Value emits T.parse for public and private enums alongside the impl"
 
-The tests that run the completion scripts need `bash`. The parts for `zsh` and `fish` are skipped without them, as in Blood.
+`expect_trap_msg` forks a child in Blood, since a trap ends the process. Here it catches the panic, and `requires_violation` means a failed `assert!`.
+
+### Tests left out
+
+53 tests. They call the derivers, or helpers of the derivers, that run while Blood compiles.
+What a deriver writes for a type is checked by the other tests, on the code that Blood printed for that type.
+
+`cli_tests.blood`:
+
+- derive_command refuses invalid count, negatable, value_name, default, short, long, variant, and flattened attrs
+- derive_command refuses non-string default AttrValue while preserving empty and absent defaults
+- derive_command refuses illegal ArgRole, arity, and RawOperand combinations
+- derive_command refuses an illegal alias on a field or an option name
+- derive_command refuses two fields claiming the same long, short, or alias
+- derive_command refuses a root variant alias and colliding subcommand aliases
+- derive_command refuses --no-<name> collisions with negatable flags and aliases in either field order
+- derive_command refuses same-field spelling collisions and explicit negate collisions in both orders
+
+`derive_tests.blood`:
+
+- a struct cannot derive a value
+- a value variant with fields is refused
+- two value spellings a reader cannot tell apart are refused
+- a value spelling argv could not carry is refused
+- a value trait member the deriver cannot write is refused, and so is a wrong arity
+- a literal initializer and a disagreeing default are refused
+- require, conflicts and expand name siblings, or are refused
+- a flattened command's spellings are checked against its parent's
+- an option-group field must name an initializer or an Option, and carries no spelling
+- a Vec option group is refused until the matcher orders its arms
+- two fields of one option group claim the same spelling and are refused
+- an enum mixing flag arms and subcommands is refused
+- a standalone option-group enum validates header keys on its variants and payload fields
+- a standalone option-group enum still derives with non-header variant keys
+- a `default` that disagrees with a boolean initializer is refused
+- a count flag's initializer must be 0, since an absent count reads 0
+- a subcommand variant's own options are gathered and their relations checked
+- an option-group arm's short and long obey the same spelling rules as a flag's
+- an option-group arm cannot take a negation another field owns, nor repeat its own long
+- a `cli.Value` name is exactly one non-empty spelling
+- a `cli.Value` name rejects leading or trailing whitespace
+- a `cli.Value` alias cannot repeat a spelling inside its own variant
+- empty-string default cannot bypass initializer conflict, boolean default, or multi-arity validation
+- flag: true on a bool or Toggle field emits an actionable hint
+- a `flag` variant refuses every disallowed `CommandAttrs` key and keeps allowed ones
+- option-group fields refuse require/conflicts naming their own arms
+- flattened command fields refuse require and conflicts attributes
+- flattened command fields refuse header-only keys including after_help
+- a command function's exclusive Option option group emits choice_scan and keeps None fallback
+- entry for a command function failing another error uses a struct pattern for cli.Usage
+- computed field initializer combined with default attribute is refused
+- option-group flag variant rejects unsupported payload shapes
+- option-group field refuses attributes outside require, conflicts and exclusive
+- flattened structs sharing a field name with distinct spellings are refused
+- non-boolean short_help attribute is refused
+- header attribute rejects field-only keys and field rejects header-only keys
+- derive_command refuses def_attrs on synthetic DefShape.Fn
+- group_choices refuses def_attrs on non-derived option-group enums and non-header keys unconditionally
+- command_schema uses list has no redundant entries
+- plan_field refuses `delimiter` on count, negatable, and boolean flags
+- enum variant with 20 computed-default fields derives in linear size
+- a tuple variant refuses a field that would need a name
+- a tuple arm of an option group takes one value
+
+`internal/internal_tests.blood`:
+
+- group_choices and choice_value refuse empty or non-enum option groups cleanly
+- plan_field refuses env on multi-arity options
 
 ## Verification
 
-- The help pages and completion scripts of the six tools equal the files that were compared with the original tools before the move.
-- Random command lines gave the same exit code and output as the original tools: 1,500 for hfzf, 1,000 for hloc, 3,000 for htoml, 2,000 for hwc, 2,000 for hdiff, 1,200 for hhash. For htoml the version number was made equal first.
-- Not checked: execution on Linux.
+All 333 translated tests pass on Linux x86-64, Linux ARM64 and macOS ARM64.

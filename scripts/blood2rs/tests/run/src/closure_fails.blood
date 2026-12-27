@@ -1,0 +1,26 @@
+namespace runcases
+
+/// A closure whose type does not say that it fails. Its error goes through the call that runs it.
+struct CfErr { at: u64 }
+enum CfStep { Done { value: u64 }, Retry }
+@inline
+priv fn cf_sliced(n: u64, step: |u64| -> CfStep) -> u64 fails { CfErr } {
+    for i in 0..n {
+        match step(i) { .Done { value } => { return value }, .Retry => () }
+    }
+    0
+}
+priv fn cf_run(n: u64, bad: u64) -> u64 fails { CfErr } {
+    cf_sliced(n, |i: u64| -> CfStep {
+        if i == bad { fail CfErr { at: i } }
+        if i == 2 { CfStep.Done { value: 10 + i } } else { CfStep.Retry }
+    })?
+}
+
+pub fn case_closure_fails(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..5 {
+        for bad in 0..4 {
+            if r.on() { r.put(try { let v = cf_run(n, bad)?; "ok $v" } catch { CfErr { at } => "err $at" }) }
+        }
+    }
+}

@@ -1,0 +1,293 @@
+impl std.Json HwSample
+impl std.Json Option
+impl std.Json PerfVerdict
+impl std.Json Vec
+impl std.Json bool
+impl std.Json f64
+impl std.Json i32
+impl std.Json str
+impl std.Json u64
+layer std.sys.Clock.Live
+layer std.sys.Clock.Test
+layer std.sys.MemFs
+layer std.sys.Random.Fixed
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+raw std.os.Libc.open_cstr
+raw std.os.Libc.write
+raw std.os.UnameSys.uname
+raw std.sys.ProcSys._exit
+raw std.sys.ProcSys.actions_destroy
+raw std.sys.ProcSys.actions_dup
+raw std.sys.ProcSys.actions_init
+raw std.sys.ProcSys.actions_open
+raw std.sys.ProcSys.kill
+raw std.sys.ProcSys.pipe
+raw std.sys.ProcSys.pipe2
+raw std.sys.ProcSys.spawn_attrs
+raw std.sys.ProcSys.wait
+std.Option.take
+std.bytes.cmp
+std.bytes.find_byte
+std.bytes.find_byte2
+std.crypto.Sha256.finish
+std.crypto.Sha256.is_wiped
+std.crypto.Sha256.new
+std.crypto.Sha256.update
+std.crypto.sha256
+std.enc.hex_32
+std.ffi.CStr.as_ptr
+std.ffi.CStr.from_str
+std.fs_ops.ensure_parent
+std.fs_ops.write_atomic
+std.hash.Blake3.finish
+std.hash.Blake3.new
+std.hash.Blake3.update
+std.hash.blake3
+std.json.decode
+std.json.encode
+std.json.encode_pretty
+std.json.get_str
+std.json.put
+std.json.put_str
+std.json.skip_value_at
+std.json.skip_ws
+std.json_derive_bad
+std.json_derive_bad_duplicate
+std.json_derive_bad_field
+std.json_derive_bad_in_field
+std.json_derive_bad_in_slot
+std.json_derive_bad_missing
+std.json_derive_next_field
+std.json_derive_open_object
+std.json_derive_scan_next_field
+std.os.AT_FDCWD
+std.os.DirFd.access_bytes
+std.os.DirFd.close_quiet
+std.os.DirFd.from_raw
+std.os.DirFd.fstatat_bytes
+std.os.DirFd.into_raw
+std.os.DirFd.open_dir
+std.os.Errno.message
+std.os.O_CLOEXEC
+std.os.O_RDONLY
+std.os.O_WRONLY
+std.os.SIGSTOP
+std.os.X_OK
+std.os.args_bytes
+std.os.cpu_count
+std.os.current_pid
+std.os.exists
+std.os.fchmod
+std.os.host_cpu
+std.os.remove_all
+std.os.symlinkat
+std.os.temp_dir
+std.os.uts_arch
+std.path.OsPath.from_str
+std.path.host_flavor
+std.path.join
+std.perf.EpochLock.peek
+std.perf.EpochLock.release
+std.perf.EpochLock.release_quiet
+std.perf.EpochLock.renew
+std.perf.EpochLock.try_acquire
+std.perf.HwCounters.available
+std.perf.HwCounters.close
+std.perf.HwCounters.none
+std.perf.HwCounters.open_profile_core
+std.perf.HwCounters.snap_extended
+std.perf.HwExtended.diff
+std.perf.HwSample.any
+std.perf.host_loadavg_1m
+std.perf.is_full_mux
+std.perf.mux_residency_pct
+std.perf.peak_rss_bytes
+std.perf.stats.PerfVerdict.ci
+std.perf.stats.VerdictConfig.default
+std.perf.stats.analyze
+std.perf.stats.build_abba_schedule
+std.perf.stats.median_sorted
+std.perf.stats.quantile_sorted
+std.perf.stats.resample_median
+std.perf.stats.sort_f64
+std.perf.wait4_rusage
+std.rand.Rng.below
+std.rand.seeded
+std.sync.Atomic.fetch_add
+std.sync.Atomic.load
+std.sync.Shared.release_atomic
+std.sys.Clock.Test.advance
+std.sys.Clock.now
+std.sys.ColorMode.is_enabled
+std.sys.Env.var
+std.sys.Fs.allow_native_child_mutations
+std.sys.Fs.close
+std.sys.Fs.close_quiet
+std.sys.Fs.copy_file_with
+std.sys.Fs.create_dir
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exchange
+std.sys.Fs.exists
+std.sys.Fs.exists_os
+std.sys.Fs.link_os
+std.sys.Fs.list
+std.sys.Fs.list_lossless
+std.sys.Fs.lock
+std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
+std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.native_fd
+std.sys.Fs.native_watch_token
+std.sys.Fs.open
+std.sys.Fs.open_mode_os
+std.sys.Fs.read
+std.sys.Fs.read_at
+std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_link
+std.sys.Fs.read_regular_bounded
+std.sys.Fs.read_some
+std.sys.Fs.read_some_max
+std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_os
+std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
+std.sys.Fs.resolve
+std.sys.Fs.set_times
+std.sys.Fs.set_times_fd
+std.sys.Fs.set_times_nofollow
+std.sys.Fs.size
+std.sys.Fs.stat
+std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.symlink
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.temp_seed
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.Fs.write_at
+std.sys.Fs.write_os
+std.sys.Process.ignore_sigpipe
+std.sys.RawCommand.new
+std.sys.ReadPipeChild.abort
+std.sys.ReadPipeChild.close
+std.sys.ReadPipeChild.read_some
+std.sys.Stdio.eprintln
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.actions_dir
+std.sys.arg
+std.sys.close_on_exec
+std.sys.close_raw
+std.sys.command
+std.sys.in_dir
+std.sys.inherited_env
+std.sys.io
+std.sys.read_raw
+std.sys.run_bytes
+std.sys.spawn_stdout_raw
+std.sys.stat_uid
+std.sys.temp_dir
+std.sys.utf8_to_utf16_nul
+std.sys.win_quote_arg
+std.sys.win_sort_env
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.find_byte_in
+std.text.floor_char_boundary
+std.text.from_utf8_lossy
+std.text.is_ascii_hexdigit
+std.text.is_char_boundary
+std.text.join
+std.text.parse_u64
+std.text.push_f64
+std.text.repeat
+std.text.replace
+std.text.split
+std.text.str_width
+std.time.nanos
+type ArgOptions
+type ArgRole
+type Atomic
+type Attrs
+type Bad
+type Blake3
+type BytesOutput
+type CStr
+type CmdId
+type ColorMode
+type Command
+type CopyOptions
+type CpuArch
+type DirEntry
+type DirFd
+type DirListing
+type EpochLock
+type EpochLockConfig
+type EpochState
+type Errno
+type Exit
+type Fd
+type FileId
+type FileKind
+type FileTime
+type FlockMode
+type Header
+type HwCounters
+type HwExtSnap
+type HwExtended
+type HwSample
+type InconclusiveReason
+type IoError
+type IoKind
+type LockBusy
+type LockLost
+type Malformed
+type Matches
+type NativeFileFd
+type NativeWatchToken
+type OpenHow
+type Option
+type Ordering
+type OsPath
+type Overflow
+type PathFlavor
+type PerfVerdict
+type PipePair
+type RawCommand
+type ReadMap
+type ReadPipeChild
+type Result
+type Rng
+type RusageDelta
+type Sha256
+type SharedReadMap
+type SpawnActions
+type SpawnOptions
+type SpawnPid
+type SpawnStatus
+type Spec
+type Stat
+type StdinMode
+type Stream
+type SyncMode
+type TempDir
+type Timestamp
+type Toggle
+type Usage
+type UsageKind
+type UtsName
+type Vec
+type std.json.Token
+type std.perf.stats.Sample
+type std.sync.Ordering

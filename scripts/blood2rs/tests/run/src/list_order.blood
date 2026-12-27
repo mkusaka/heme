@@ -1,0 +1,64 @@
+namespace runcases
+
+/// The order in which the parts of one list are worked out, seen in a log and in what stops first.
+struct LoBox { items: Vec<u64>, log: str }
+fn lo_note(mut log: str, t: str) -> u64 { log.push("$t;"); log.len() }
+fn lo_use(mut b: LoBox, a: u64, c: u64, d: u64) -> str { b.items.push(a); "$a $c $d ${b.items.len()}" }
+/// `raw` is a view of a part of `b`, and `b` is lent for changing in the same call.
+fn lo_view(mut b: LoBox, mut log: str, i: u64) -> str {
+    let raw: [u64] = b.items.view_of()
+    lo_use(mut b, lo_note(mut log, "before"), raw[i], lo_note(mut log, "after"))
+}
+/// The part in the middle stops, after the first and before the last has written.
+fn lo_add(x: u8, y: u8) -> u64 { (x + y).to_u64() }
+fn lo_shout(t: str) -> u64 needs { std.sys.Stdio } { std.sys.Stdio.eprintln(t); t.len() }
+fn lo_stop_index(mut b: LoBox, i: u64) -> str needs { std.sys.Stdio } {
+    let raw: [u64] = b.items.view_of()
+    lo_use(mut b, lo_shout("one "), raw[i], lo_shout("three "))
+}
+struct LoErr { at: u64 }
+fn lo_try(mut log: str, t: str, ok: bool) -> u64 fails { LoErr } { log.push("$t;"); if !ok { fail LoErr { at: log.len() } }; log.len() }
+/// Blood takes a value that is moved in front of a part with `?` that reads it. Does that part run before the first one?
+fn lo_moved(mut log: str, n: u64) -> (u64, str, u64, u64) fails { LoErr } {
+    let s = "s$n"
+    (lo_note(mut log, "first"), s, lo_try(mut log, s, n != 2)?, n)
+}
+fn lo_tries(mut log: str, n: u64) -> (u64, u64, u64) fails { LoErr } {
+    (lo_note(mut log, "a"), lo_try(mut log, "b", n != 1)?, lo_note(mut log, "c"))
+}
+fn lo_call(mut log: str, a: u64, b: u64, c: u64) -> str { log.push("call;"); "$a $b $c" }
+fn lo_args(mut log: str, other: str, n: u64) -> str fails { LoErr } {
+    let more = other.clone()
+    lo_call(mut log, lo_note(mut more, "p"), lo_try(mut more, "q", n != 1)?, lo_note(mut more, "r"))
+}
+/// A number that a later part changes keeps the value that it had in its place.
+fn lo_bump(mut k: u64, by: u64) -> u64 { k += by; k * 10 }
+fn lo_changed(mut log: str) -> (u64, str, u64, u64) {
+    let k: u64 = 1
+    let s = "abc"
+    let t = (k, s.clone(), lo_bump(mut k, s.len()), k)
+    log.push("$k")
+    t
+}
+fn lo_len(s: str, n: u64) -> u64 fails { LoErr } { if n == 9 { fail LoErr { at: 9 } }; s.len() / n }
+fn lo_moved_stop(x: u8, y: u8, n: u64) -> (u64, str, u64) fails { LoErr } { let s = "m$n"; (lo_add(x, y), s, lo_len(s, n)?) }
+/// The place that is lent for changing comes first. Its index stops before the parts behind it do anything.
+struct LoSet { cells: Vec<u64>, names: Vec<str>, base: u64 }
+fn lo_edit(mut x: u64, by: u64, more: u64) -> u64 { x += by; x * 100 + more }
+fn lo_lend(mut g: LoSet, i: u64, d: u64) -> u64 needs { std.sys.Stdio } { lo_edit(mut g.cells[i], lo_shout("by"), g.base / d) }
+
+pub fn case_list_order(mut r: Rec) needs { std.sys.Stdio } {
+    for i in 0..4 {
+        if r.on() { let b = LoBox { items: [5, 6], log: "" }; let log = ""; let t = lo_view(mut b, mut log, i); r.put("$t $log") }
+        if r.on() { let log = ""; let t = try { let (a, s, c, d) = lo_moved(mut log, i)?; "$a $s $c $d" } catch { LoErr { at } => "failed $at" }; r.put("$t $log") }
+        if r.on() { let log = ""; let t = try { let (a, b, c) = lo_tries(mut log, i)?; "$a $b $c" } catch { LoErr { at } => "failed $at" }; r.put("$t $log") }
+        if r.on() { let log = ""; let t = try { lo_args(mut log, "0;", i)? } catch { LoErr { at } => "failed $at" }; r.put("$t $log") }
+        if r.on() { r.put(try { let (a, s, c) = lo_moved_stop(200, i.to_u8() * 40, i % 3)?; "$a $s $c" } catch { LoErr { .. } => "failed" }) }
+    }
+    if r.on() { let log = ""; let (a, s, c, d) = lo_changed(mut log); r.put("$a $s $c $d $log") }
+    if r.on() { let b = LoBox { items: [5, 6], log: "" }; r.put(lo_stop_index(mut b, 1)) }
+    if r.on() { let b = LoBox { items: [5, 6], log: "" }; r.put(lo_stop_index(mut b, 9)) }
+    for i in 0..4 {
+        if r.on() { let g = LoSet { cells: [1, 2], names: ["a", "b"], base: 12 }; let x = lo_lend(mut g, i, 3 - i); r.put("$x"); r.list(g.cells) }
+    }
+}

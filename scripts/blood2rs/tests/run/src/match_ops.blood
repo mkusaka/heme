@@ -1,0 +1,59 @@
+namespace runcases
+
+@derive(Copy, Eq)
+enum Dir { N, E, S, W }
+fn turn(d: Dir) -> Dir {
+    match d {
+        .N => .E,
+        .E => .S,
+        .S => .W,
+        .W => .N,
+    }
+}
+fn digit(c: u8) -> str {
+    match c {
+        '0' | '1' => "bin",
+        _ if c >= '2' && c <= '7' => "oct",
+        _ if c == '8' || c == '9' => "dec",
+        n if (n | 0x20) >= 'a' && (n | 0x20) <= 'f' => "hex",
+        _ => "no",
+    }
+}
+fn pair(a: Option<u64>, b: Option<u64>) -> u64 {
+    match (a, b) {
+        (.Some(x), .Some(y)) if x == y => 1,
+        (.Some(x), .Some(y)) => x * y,
+        (.Some(x), .None) | (.None, .Some(x)) => x,
+        _ => 0,
+    }
+}
+fn word(s: str) -> u64 {
+    match s {
+        "one" => 1,
+        "two" | "deux" => 2,
+        other if other.len() > 5 => 100,
+        _ => 0,
+    }
+}
+fn signed_word(n: i64) -> str {
+    match n {
+        -1 => "minus one",
+        0 => "zero",
+        9223372036854775807 => "max",
+        _ => "other",
+    }
+}
+
+pub fn case_match_ops(mut r: Rec) needs { std.sys.Stdio } {
+    let d = Dir.N
+    for i in 0..5 {
+        if r.on() { r.b(d == .E) }
+        if r.on() { r.b(d is .N | .S) }
+        d = turn(d)
+    }
+    for c in b"0179afgFG" { if r.on() { r.put(digit(c)) } }
+    let os: [Option<u64>; 3] = [.None, .Some(3), .Some(4)]
+    for a in os { for b in os { if r.on() { r.u(pair(a, b)) } } }
+    for s in ["one", "two", "deux", "something", ""] { if r.on() { r.u(word(s)) } }
+    for n in [-1i64, 0, 1, 9223372036854775807] { if r.on() { r.put(signed_word(n)) } }
+}

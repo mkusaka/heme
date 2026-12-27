@@ -1,6 +1,7 @@
 //! Translated from `std.path.os_path_tests`.
 pub use crate::made::types::*;
 use crate::path::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -43,6 +44,19 @@ pub(crate) fn check_posix_parts(
 
 // std/path/os_path_tests.blood
 #[cfg(test)]
+#[cfg(test)]
+pub(crate) fn opt_bytes_eq(got: Option<&[u8]>, expected: Option<&[u8]>) -> bool {
+    match got {
+        Some(g) => match expected {
+            Some(e) => rt::bytes::eq(g, e),
+            None => false,
+        },
+        None => matches!(expected, None),
+    }
+}
+
+// std/path/os_path_tests.blood
+#[cfg(test)]
 /// Simple component-vector reference oracle for raw-byte lexical normalization.
 #[cfg(test)]
 pub(crate) fn ref_normalize_bytes(raw: &[u8]) -> Bytes {
@@ -61,7 +75,7 @@ pub(crate) fn ref_normalize_bytes(raw: &[u8]) -> Bytes {
             if seg.len() == 1 && seg[0] == b'.' {
             } else if seg.len() == 2 && seg[0] == b'.' && seg[1] == b'.' {
                 let len: u64 = parts.len() as u64;
-                if len > 0 && !(&parts[(len - 1) as usize] == b"..") {
+                if len > 0 && !rt::bytes::eq(&parts[(len - 1) as usize], b"..") {
                     parts.truncate((len - 1) as usize);
                 } else if !abs {
                     let mut dd: Bytes = Bytes::with_capacity(2);
@@ -93,19 +107,6 @@ pub(crate) fn ref_normalize_bytes(raw: &[u8]) -> Bytes {
 // std/path/os_path_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn opt_bytes_eq(got: Option<&[u8]>, expected: Option<&[u8]>) -> bool {
-    match got {
-        Some(g) => match expected {
-            Some(e) => g == e,
-            None => false,
-        },
-        None => matches!(expected, None),
-    }
-}
-
-// std/path/os_path_tests.blood
-#[cfg(test)]
-#[cfg(test)]
 pub(crate) fn os_path_readers_zero_alloc(
     posix_p: &OsPath,
     win_p: &OsPath,
@@ -121,7 +122,7 @@ pub(crate) fn os_path_readers_zero_alloc(
     let posix_bytes = *b"/0123456789abcdef0123456789abcdef/archive.tar.gz";
     let posix_dir = *b"/0123456789abcdef0123456789abcdef";
     let win_dir = *b"C:\\0123456789abcdef0123456789abcdef";
-    let basics = posix_p.view_of() == &posix_bytes
+    let basics = rt::bytes::eq(posix_p.view_of(), &posix_bytes)
         && posix_p.len() == posix_bytes.len() as u64
         && !posix_p.is_empty()
         && empty.is_empty()
@@ -167,7 +168,7 @@ pub(crate) fn os_path_readers_zero_alloc(
 #[cfg(test)]
 pub(crate) fn posix_part_matches(raw: Option<&[u8]>, expected: &Option<Str>) -> bool {
     match expected {
-        Some(text) => matches!(raw, Some(bytes) if bytes == text.as_bytes()),
+        Some(text) => matches!(raw, Some(bytes) if rt::bytes::eq(bytes, text.as_bytes())),
         None => matches!(raw, None),
     }
 }

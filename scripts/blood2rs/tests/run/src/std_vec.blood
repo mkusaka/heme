@@ -1,0 +1,38 @@
+namespace runcases
+
+fn sv() -> Vec<u64> { [5, 1, 5, 3, 3, 9] }
+fn sv_try(v: Vec<u64>, i: u64, k: u64) -> str {
+    let w = v.clone()
+    let x = match k {
+        0 => w.remove(i) ?? 777,
+        1 => w.swap_remove(i) ?? 777,
+        2 => std.Vec.replace(mut w, i, 8) ?? 777,
+        3 => if (try w.insert(i, 8)).is_ok() { 1 } else { 777 },
+        _ => if (try w.set(i, 8)).is_ok() { 1 } else { 777 },
+    }
+    let s = "$x:"
+    for y in w { s.push("$y,") }
+    s
+}
+
+pub fn case_std_vec(mut r: Rec) needs { std.sys.Stdio } {
+    let v = sv()
+    for k in 0..5 { for i in 0..8 { if r.on() { r.put(sv_try(v, i, k)) } } }
+    for x in [0u64, 1, 3, 5, 9, 10] {
+        if r.on() { r.u(v.index_of(x) ?? 777) }
+        if r.on() { let w = v.clone(); w.sort(); r.u(w.binary_search(x) ?? 777) }
+    }
+    if r.on() { let w = v.clone(); w.dedup(); r.list(w) }
+    if r.on() { let w = v.clone(); w.dedup_by(|a: u64, b: u64| -> bool { a / 2 == b / 2 }); r.list(w) }
+    if r.on() { let w = v.clone(); w.append_cloned(v); r.list(w) }
+    for n in [0u64, 2, 6, 7] { if r.on() { let w = v.clone(); w.drop_front(n); r.list(w) } }
+    if r.on() { let w = v.clone(); w.copy_within(1, 0, 4); r.list(w) }
+    if r.on() { let w = v.clone(); w.copy_within(0, 2, 5); r.list(w) }
+    if r.on() { let w = v.clone(); w.retain(|x: u64| -> bool { x > 3 }); r.list(w) }
+    if r.on() { r.list(std.Vec.from_fn<u64>(4, |i: u64| -> u64 { i * i })) }
+    if r.on() { let w: Vec<u64> = []; r.put("${w.try_pop() ?? 7} ${w.is_empty()}") }
+    for i in [0u64, 5, 6] { if r.on() { r.put("${v.get_view(i) is .Some(_)}") } }
+    if r.on() { r.list(v.view_of()[2..4]) }
+    if r.on() { r.list(v.slice(4, 2)) }
+    if r.on() { let w = v.clone(); let m = w.slice_mut(1, 3); m[0] = 70; r.list(w) }
+}

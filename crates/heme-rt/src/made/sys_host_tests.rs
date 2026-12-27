@@ -1,5 +1,6 @@
 //! Translated from `std.sys_host_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -91,6 +92,15 @@ pub(crate) fn check_prompt_ok(
 #[cfg(test)]
 pub(crate) fn mock_tty_zero_mode() -> TtyMode {
     TtyMode { words: [0u64; 9] }
+}
+
+// std/sys_host_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn host_test_win_env_map() -> EnvMap {
+    rt::EnvMap::from_in(EnvCase::Exact, &[(Str::lit("OS"), Str::lit("Windows_NT"))])
+        .ok()
+        .unwrap_or_else(|| rt::EnvMap::empty_in(EnvCase::Exact))
 }
 
 // std/sys_host_tests.blood

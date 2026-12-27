@@ -6,17 +6,22 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+autobins = false
+
+[lib]
+name = "heme_bat"
+path = "src/root.rs"
+doctest = false
 
 [[bin]]
 name = "hbat"
-path = "src/main.rs"
+path = "src/bin.rs"
 
 [dependencies]
-heme-simd = { path = "../heme-simd", version = "0.1.0" }
+heme-ansi = { path = "../heme-ansi", version = "0.1.0" }
+heme-cli = { path = "../heme-cli", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
 libc = "0.2"
-memchr = "2.8"
-memmap2 = "0.9"
-rustix = { version = "1.1", features = ["event", "fs", "termios"] }
 
 [dev-dependencies]
 rustix = { version = "1.1", features = ["pty", "termios"] }

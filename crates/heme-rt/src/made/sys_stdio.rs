@@ -12,8 +12,7 @@ use std::sync::{Arc, Mutex};
 pub struct BrokenPipe;
 impl BrokenPipe {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 impl Stdio for BrokenPipe {
@@ -132,8 +131,7 @@ impl CaptureControl for Capture {
 pub struct Full;
 impl Full {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 impl Stdio for Full {
@@ -168,8 +166,7 @@ impl Stdio for Full {
 pub struct Null;
 impl Null {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 impl Stdio for Null {
@@ -490,6 +487,17 @@ pub trait CaptureControl: Send + Sync {
 }
 pub static CAPTURE_CONTROL: rt::service::Service<dyn CaptureControl> = rt::service::Service::new();
 
+// std/io.blood
+pub(crate) fn flush_out(buf: &mut Bytes) -> Result<(), IoError> {
+    if buf.is_empty() {
+        return Ok(());
+    }
+    let mut written: u64 = 0;
+    let end_1__ = { rt::sys::stdio::write_out_progress(buf, &mut written) };
+    buf.drain(..written as usize);
+    end_1__
+}
+
 // std/io_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -497,8 +505,7 @@ pub struct Short;
 #[cfg(test)]
 impl Short {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 #[cfg(test)]
@@ -610,18 +617,6 @@ pub fn stdin_stat() -> Option<Stat> {
     rt::sys::stdin_stat()
 }
 
-// std/io.blood
-#[cfg(test)]
-pub(crate) fn flush_out(buf: &mut Bytes) -> Result<(), IoError> {
-    if buf.is_empty() {
-        return Ok(());
-    }
-    let mut written: u64 = 0;
-    let end_1__ = { rt::sys::stdio::write_out_progress(buf, &mut written) };
-    buf.drain(..written as usize);
-    end_1__
-}
-
 // std/sys_host_tests.blood
 #[cfg(test)]
 /// Custom `Stdio` layer omitting `write_out_no_sigpipe` so a forked POSIX child can verify the
@@ -631,8 +626,7 @@ pub struct UnmaskedOut;
 #[cfg(test)]
 impl UnmaskedOut {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        STDIO.provide(layer)
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
     }
 }
 #[cfg(test)]

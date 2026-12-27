@@ -6,6 +6,59 @@ use std::sync::{Arc, Mutex};
 // std/enc_tests.blood
 #[test]
 #[cfg(test)]
+fn hex_decode_fails_cleanly_on_short_output_buffer_without_mutating_out_or_trapping() {
+    rt::testing::check(|| {
+        let short = &mut rt::filled::<u8>(0xaa, 2)[..];
+        let at_short: Option<u64> = match 'try_1: {
+            let _ = match rt::enc::hex_decode("deadbeef", short) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(None)
+        } {
+            Ok(v) => v,
+            Err(Malformed { at }) => Some(at),
+        };
+        assert!(at_short == Some(4));
+        assert!(short[0] == 0xaa && short[1] == 0xaa);
+        let empty = &mut rt::filled::<u8>(0, 0)[..];
+        assert_eq!(rt::enc::hex_decode("", empty)?, 0);
+        let at_empty: Option<u64> = match 'try_2: {
+            let _ = match rt::enc::hex_decode("00", empty) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            Ok(None)
+        } {
+            Ok(v) => v,
+            Err(Malformed { at }) => Some(at),
+        };
+        assert!(at_empty == Some(0));
+        // Odd length still reports at s.len even when out is also short.
+        // Odd length still reports at s.len even when out is also short.
+        let at_odd: Option<u64> = match 'try_3: {
+            let _ = match rt::enc::hex_decode("abcde", empty) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            Ok(None)
+        } {
+            Ok(v) => v,
+            Err(Malformed { at }) => Some(at),
+        };
+        assert!(at_odd == Some(5));
+        // Exact-fit buffer succeeds.
+        // Exact-fit buffer succeeds.
+        let exact = &mut rt::filled::<u8>(0, 2)[..];
+        assert_eq!(rt::enc::hex_decode("cafe", exact)?, 2);
+        assert!(exact[0] == 0xca && exact[1] == 0xfe);
+        Ok(())
+    });
+}
+
+// std/enc_tests.blood
+#[test]
+#[cfg(test)]
 fn hex_digit_lower_and_hex_digit_upper_match_hex_digit_in_for_all_nibbles() {
     rt::testing::check(|| {
         let lo: Str = Str::lit("0123456789abcdef");

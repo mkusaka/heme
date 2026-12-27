@@ -1,5 +1,6 @@
 //! Translated from `std.fs_ops_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -65,6 +66,18 @@ pub(crate) fn run_sh_ok(script: &str, arg1: &str) -> bool {
         Ok(v) => v,
         Err(IoError { .. }) => false,
     }
+}
+
+// std/fs_ops_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn sort_entries(v: &mut Vec<DirEntry>) {
+    rt::sure(rt::vec_::sort_by(
+        v,
+        |a: &DirEntry, b: &DirEntry| -> Result<_, std::convert::Infallible> {
+            Ok(a.name.cmp(&b.name))
+        },
+    ));
 }
 
 // std/fs_ops_tests.blood

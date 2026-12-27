@@ -84,7 +84,7 @@ out
 pub(crate) fn pp_replace_byte(s: &str, idx: u64, ch: u8) -> Bytes {
 let mut b: Bytes = Bytes::new();
 rt::push_bytes(&mut b, s.as_bytes());
-let raw = &b;
+let raw = &b[..];
 let mut out: Bytes = Bytes::new();
 rt::push_bytes(&mut out, &raw[..idx as usize]);
 rt::push_byte(&mut out, ch);

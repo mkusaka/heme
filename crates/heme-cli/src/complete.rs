@@ -1,218 +1,570 @@
-//! Completion scripts for bash, zsh and fish.
-mod bash;
-mod fish;
-mod zsh;
+//! `std/cli/complete.blood`.
+use crate::*;
 
-use crate::spec::{Arg, CmdId, Kind, Name, Spec};
-use crate::text::is_exact_alias;
-
-/// A shell with a completion script.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// A shell whose completion script [[cli.complete]] can emit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shell {
+    /// A bash function registered with `complete -F`.
     Bash,
+    /// A zsh `_arguments` file with `#compdef`.
     Zsh,
+    /// A fish list of `complete` entries.
     Fish,
 }
-
-impl Shell {
-    pub(crate) fn parse(name: &str) -> Option<Shell> {
-        match name {
-            "bash" => Some(Shell::Bash),
-            "zsh" => Some(Shell::Zsh),
-            "fish" => Some(Shell::Fish),
-            _ => None,
+rt::shown_piece!(Shell);
+impl std::fmt::Display for Shell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Shell::Bash => f.write_str("Shell.Bash"),
+            Shell::Zsh => f.write_str("Shell.Zsh"),
+            Shell::Fish => f.write_str("Shell.Fish"),
         }
     }
 }
 
-/// What a shell offers as a value.
-#[derive(Clone, PartialEq, Eq, Debug)]
-enum Hint {
-    /// Whatever the shell offers by itself, which is files.
+/// The shell `--completions` names: `bash`, `zsh` or `fish`, or `.None` for anything else.
+pub(crate) fn parse_shell(text: &str) -> Option<Shell> {
+    if text == "bash" {
+        Some(Shell::Bash)
+    } else if text == "zsh" {
+        Some(Shell::Zsh)
+    } else if text == "fish" {
+        Some(Shell::Fish)
+    } else {
+        None
+    }
+}
+
+/// What a shell should offer as an option's value besides its own file completion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CompleteKind {
+    /// No hint: the shell completes files (bash's `-o default`, zsh's `_files`, fish's `-F`).
     Auto,
-    Words(Vec<String>),
+    /// Accepted values, listed in [[cli.ArgHint.words]].
+    Words,
+    /// Existing files.
     Files,
+    /// Existing directories.
     Dirs,
-    Nothing,
+    /// Nothing (a value the shell cannot guess, such as a free-form name).
+    None,
 }
-
-impl Hint {
-    fn of(a: &Arg) -> Hint {
-        let words: Vec<String> = a.a.complete.split_whitespace().map(String::from).collect();
-        match &a.a.complete[..] {
-            "files" => Hint::Files,
-            "dirs" => Hint::Dirs,
-            "none" => Hint::Nothing,
-            _ if !words.is_empty() => Hint::Words(words),
-            _ if !a.a.choices.is_empty() => Hint::Words(a.a.choices.clone()),
-            _ => Hint::Auto,
+rt::shown_piece!(CompleteKind);
+impl std::fmt::Display for CompleteKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CompleteKind::Auto => f.write_str("CompleteKind.Auto"),
+            CompleteKind::Words => f.write_str("CompleteKind.Words"),
+            CompleteKind::Files => f.write_str("CompleteKind.Files"),
+            CompleteKind::Dirs => f.write_str("CompleteKind.Dirs"),
+            CompleteKind::None => f.write_str("CompleteKind.None"),
         }
-    }
-    fn is_files(&self) -> bool {
-        matches!(self, Hint::Auto | Hint::Files)
     }
 }
 
-/// The name of the shell function: `_app_complete`.
-fn function(name: &str) -> String {
-    let safe = |b: u8| {
-        if b.is_ascii_alphanumeric() {
-            b as char
-        } else {
-            '_'
-        }
+/// One argument's value completion, resolved from the argument itself: its `complete:` text when
+/// it has one, else the `choices()` its value type declares, else the shell's own file completion.
+#[derive(Clone, Debug)]
+pub(crate) struct ArgHint {
+    /// Which completion to offer.
+    pub(crate) kind: CompleteKind,
+    /// The accepted values when `kind` is `Words`.
+    pub(crate) words: Vec<Str>,
+}
+
+pub(crate) const CMPL_CTRL: ByteSet = rt::ByteSet::ascii_ctrl_or(&[127]);
+
+pub(crate) const CMPL_ZDESC: ByteSet = rt::ByteSet::of(b"\\:[]");
+
+pub(crate) const CMPL_ZWORD: ByteSet =
+    rt::ByteSet::of(b"\\ \t'\"`()[]:;&|<>*?#!~{}=").union(rt::ByteSet::of(&[36]));
+
+pub(crate) const CMPL_FISH: ByteSet = rt::ByteSet::of(b"\\'\n");
+
+pub(crate) const CMPL_FISH_EVAL: ByteSet =
+    rt::ByteSet::of(b"\\'\"(); &|\n\r\t<>`*?[]{}~#").union(rt::ByteSet::of(&[36]));
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CmplEsc {
+    Drop,
+    Backslash,
+    Fish,
+    FishEval,
+}
+
+pub(crate) fn cmpl_escape(text: &str, set: ByteSet, slack: u64, mode: CmplEsc) -> Str {
+    let Some(first) = set.find_first(text.as_bytes(), 0) else {
+        return rt::owned(&text);
     };
-    let name: String = name.bytes().map(safe).collect();
-    format!("_{name}_complete")
-}
-
-/// `text` in single quotes for bash and zsh.
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-/// `text` in a comment. A line break would end the comment and run the rest.
-fn comment(text: &str) -> String {
-    text.chars().filter(|c| !c.is_ascii_control()).collect()
-}
-
-/// `text` with a backslash before each of `special`.
-fn escaped(text: &str, special: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        if special.contains(c) {
-            out.push('\\');
+    let mut out: Str = Str::with_capacity((text.len() as u64 + slack) as usize);
+    let mut run: u64 = 0;
+    let mut hit: u64 = first;
+    loop {
+        if hit > run {
+            out.push_str(&text[run as usize..hit as usize]);
         }
-        out.push(c);
+        let c: u8 = text.as_bytes()[hit as usize];
+        if c < 128 {
+            match mode {
+                CmplEsc::Drop => {}
+                CmplEsc::Backslash => {
+                    rt::text::push_byte(&mut out, b'\\');
+                    rt::text::push_byte(&mut out, c);
+                }
+                CmplEsc::Fish => {
+                    if c == b'\\' {
+                        out.push_str("\\\\");
+                    } else if c == b'\'' {
+                        out.push_str("\\'");
+                    } else {
+                        out.push_str("\\n");
+                    }
+                }
+                CmplEsc::FishEval => {
+                    if c == b'\\' {
+                        out.push_str("\\\\\\\\");
+                    } else if c == b'\'' {
+                        out.push_str("\\\\\\'");
+                    } else if c == b'\n' {
+                        out.push_str("\\\\\\n");
+                    } else {
+                        out.push_str("\\\\");
+                        rt::text::push_byte(&mut out, c);
+                    }
+                }
+            }
+        }
+        run = hit + 1;
+        match set.find_first(text.as_bytes(), run) {
+            Some(next) => {
+                hit = next;
+            }
+            None => break,
+        }
+    }
+    if run < text.len() as u64 {
+        out.push_str(&text[run as usize..text.len()]);
     }
     out
 }
 
-/// `--name`, or the alias itself when it is a whole argument.
-fn option_word(name: &str) -> String {
-    if is_exact_alias(name) {
-        name.into()
+/// `name` as a shell function identifier: `_<name>_complete`, every other byte folded to `_`.
+pub(crate) fn cmpl_ident(name: &str) -> Str {
+    let bs = name.as_bytes();
+    let n: u64 = bs.len() as u64;
+    let clean: bool = 'find_2: {
+        for i in 0..n {
+            let c: u8 = bs[i as usize];
+            if !((c >= b'a' && c <= b'z')
+                || (c >= b'A' && c <= b'Z')
+                || (c >= b'0' && c <= b'9')
+                || c == b'_')
+            {
+                break 'find_2 false;
+            }
+        }
+        true
+    };
+    let mut out: Str = Str::with_capacity((n + 10) as usize);
+    out.push_str("_");
+    if clean {
+        out.push_str(name);
     } else {
-        format!("--{name}")
+        for i in 0..n {
+            let c: u8 = bs[i as usize];
+            if c < 128
+                && ((c >= b'a' && c <= b'z')
+                    || (c >= b'A' && c <= b'Z')
+                    || (c >= b'0' && c <= b'9')
+                    || c == b'_')
+            {
+                rt::text::push_byte(&mut out, c);
+            } else {
+                out.push_str("_");
+            }
+        }
+    }
+    out.push_str("_complete");
+    out
+}
+
+/// `text` inside single quotes for bash or zsh: `'` closes, escapes and reopens the quote.
+pub(crate) fn cmpl_squote(text: &str) -> Str {
+    let bs = text.as_bytes();
+    if rt::bytes::find_byte(bs, 0, bs.len() as u64, 39) == bs.len() as u64 {
+        return rt::text(&[&"'", &text, &"'"]);
+    }
+    rt::text(&[&"'", &rt::text::replace(text, "'", "'\\''"), &"'"])
+}
+
+/// `text` for a `#` comment header: control bytes (a newline above all) are dropped, so a
+/// program name that carries one can never end the comment and let the rest of it run as a shell
+/// command. Only ASCII bytes are dropped, so slicing at those indices keeps UTF-8 scalars intact.
+pub(crate) fn cmpl_comment(text: &str) -> Str {
+    cmpl_escape(text, CMPL_CTRL, 0, CmplEsc::Drop)
+}
+
+/// A zsh `_arguments` description body or name, or a `_describe` entry's name: `]` ends a
+/// description, `:` separates an entry's name from its description, and `\` escapes, so each is
+/// backslash-escaped (a quote is the shell's problem, and [[cli.cmpl_squote]] handles it). Only
+/// ASCII bytes are escaped, so UTF-8 runs are copied whole.
+pub(crate) fn cmpl_zdesc(text: &str) -> Str {
+    cmpl_escape(text, CMPL_ZDESC, 4, CmplEsc::Backslash)
+}
+
+/// One word of a zsh `:(a b c)` action list, backslash-escaped: `_arguments` splits the list on
+/// whitespace and reads `:`, `]` and `(` as its own syntax, so a space, a quote, a `$`, a
+/// backtick or a shell metacharacter must never reach it unquoted. Only ASCII bytes are escaped,
+/// so UTF-8 runs are copied whole.
+pub(crate) fn cmpl_zword(text: &str) -> Str {
+    cmpl_escape(text, CMPL_ZWORD, 4, CmplEsc::Backslash)
+}
+
+/// `text` inside fish single quotes: `\` and `'` are escaped and a newline becomes `\n`; only
+/// ASCII bytes are escaped, so UTF-8 runs are copied whole.
+pub(crate) fn cmpl_fish(text: &str) -> Str {
+    cmpl_escape(text, CMPL_FISH, 4, CmplEsc::Fish)
+}
+
+/// `text` as the body of a fish `-a` word or `-n` condition: fish parses those strings again
+/// when the user asks for completions, so a `(` would start a subshell, a `$` would expand a
+/// variable, a `;`, `&`, `|` or a newline would end the word and start a new command, and a
+/// space or tab would split it in two. Emits the inner backslash-escape combined with
+/// [[cli.cmpl_fish]] single-quote escaping in one pass; UTF-8 runs are copied whole.
+pub(crate) fn cmpl_fish_eval(text: &str) -> Str {
+    cmpl_escape(text, CMPL_FISH_EVAL, 8, CmplEsc::FishEval)
+}
+
+/// The fish `-n` condition that requires subcommand `name`: the name is escaped by
+/// [[cli.cmpl_fish_eval]] so a TAB-time evaluation cannot run `(id)`, expand `$HOME` or split
+/// `a;id` into a second command.
+pub(crate) fn cmpl_fish_cond(name: &str) -> Str {
+    rt::text(&[&"__fish_seen_subcommand_from ", &cmpl_fish_eval(name)])
+}
+
+/// `v` with `x` appended unless already present, preserving insertion order. Spills membership
+/// checks into `seen` once `v` exceeds 16 entries.
+pub(crate) fn cmpl_push_seen(v: &mut Vec<Str>, seen: &mut Set<Str>, x: &str) {
+    if !seen.is_empty() {
+        if !seen.contains(x) {
+            let _ = seen.insert(rt::owned(&x));
+            v.push(rt::owned(&x));
+        }
+        return;
+    }
+    if v.iter().any(|item__| item__ == x) {
+        return;
+    }
+    if v.len() >= 16 {
+        seen.reserve(v.len() as u64 + 1);
+        for held in v.iter() {
+            let _ = seen.insert(rt::owned(&held));
+        }
+        let _ = seen.insert(rt::owned(&x));
+    }
+    v.push(rt::owned(&x));
+}
+
+/// `v` with `x` appended unless it already holds one (small per-option alias lists).
+pub(crate) fn cmpl_push(v: &mut Vec<Str>, x: &str) {
+    if !v.iter().any(|item__| item__ == x) {
+        v.push(rt::owned(&x));
     }
 }
 
-/// How many of the next words are values of `a`.
-fn value_words(a: &Arg) -> usize {
-    if a.is_option() && a.a.opts.default_missing.is_empty() {
-        a.arity()
-    } else {
-        0
-    }
+/// One value-taking option active at a command, carrying only its unshadowed spellings.
+#[derive(Clone, Debug)]
+pub(crate) struct ActiveOption {
+    pub(crate) arg: u64,
+    pub(crate) spellings: Vec<Str>,
 }
 
-fn is_many(a: &Arg) -> bool {
-    a.kind == Kind::Many
-}
-
-fn push_new(words: &mut Vec<String>, word: String) {
-    if !words.contains(&word) {
-        words.push(word);
-    }
-}
-
-impl Spec {
-    /// Commands with a name, and the root.
-    fn named_commands(&self) -> impl Iterator<Item = usize> {
-        (0..self.cmds.len()).filter(|c| !self.cmds[*c].is_default)
-    }
-    /// `serve deploy` of `app serve deploy`.
-    fn relative(&self, cmd: usize) -> String {
-        let name = self.full_name(cmd);
-        let rest = name.strip_prefix(&self.cmds[0].name[..]);
-        let rest = rest.and_then(|r| r.strip_prefix(' '));
-        rest.map_or(name.clone(), String::from)
-    }
-    /// The arguments of `cmd` and its default commands.
-    fn chain_args(&self, cmd: usize) -> Vec<&Arg> {
-        let of = |c: usize| self.args.iter().filter(move |a| a.cmd == c);
-        self.default_chain(cmd).into_iter().flat_map(of).collect()
-    }
-    fn chain_positionals(&self, cmd: usize) -> Vec<&Arg> {
-        let mut args = self.chain_args(cmd);
-        args.retain(|a| a.is_positional());
-        args
-    }
-    /// The names of a built-in option that `cmd` does not use otherwise.
-    fn builtin_words(&self, cmd: usize, short: &str, long: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        if !self.is_claimed(cmd, short, Name::Short) {
-            out.push(format!("-{short}"));
-        }
-        if !self.is_claimed(cmd, long, Name::Long) {
-            out.push(format!("--{long}"));
-        }
-        out
-    }
-
-    /// Every option and subcommand that can follow `cmd`.
-    pub(crate) fn complete_words(&self, cmd: CmdId) -> Vec<String> {
-        let mut out = Vec::new();
-        for a in self.chain_args(cmd.0).iter().filter(|a| !a.is_positional()) {
-            if let Some(s) = a.short() {
-                push_new(&mut out, format!("-{s}"));
-            }
-            push_new(&mut out, format!("--{}", a.a.long));
-            for alias in &a.a.aliases {
-                push_new(&mut out, option_word(alias));
-            }
-        }
-        for c in self.children(cmd.0) {
-            push_new(&mut out, self.cmds[c].name.clone());
-            for alias in &self.cmds[c].aliases {
-                push_new(&mut out, alias.clone());
-            }
-        }
-        for word in self.builtin_words(cmd.0, "h", "help") {
-            push_new(&mut out, word);
-        }
-        if !self.version.is_empty() && cmd.0 == 0 {
-            for word in self.builtin_words(0, "V", "version") {
-                push_new(&mut out, word);
-            }
-        }
-        out
-    }
-
-    /// The options with a value that `cmd` accepts, each with the names that a closer command does
-    /// not use otherwise.
-    fn active_options(&self, cmd: usize) -> Vec<(&Arg, Vec<String>)> {
-        let mut out = Vec::new();
-        let mut seen: Vec<String> = Vec::new();
-        for scope in self.scopes(cmd) {
-            for a in &self.args {
-                if a.cmd != scope || a.is_positional() {
-                    continue;
-                }
-                let mut words = vec![format!("--{}", a.a.long)];
-                words.extend(a.short().map(|s| format!("-{s}")));
-                words.extend(a.a.aliases.iter().map(|n| option_word(n)));
-                let mut own = Vec::new();
-                for word in words {
-                    if !seen.contains(&word) {
-                        seen.push(word.clone());
-                        own.push(word);
+/// Every word a shell may offer at command `cmd` (including its `default_child` chain): its short
+/// and long flags, aliases and child command names, plus `-h`/`--help` and, at the root,
+/// `-V`/`--version` when the spec has one and no spelling in `cmd`, an ancestor, or its
+/// `default_child` chain claims it.
+pub(crate) fn complete_words(s: &Spec, cmd: CmdId) -> Vec<Str> {
+    let c: u64 = cmd.id as u64;
+    let mut out: Vec<Str> = Vec::new();
+    let mut seen: Set<Str> = rt::Set::new();
+    let chain: Vec<u64> = cmd_default_chain(s, c);
+    for &scope in chain.iter() {
+        for a in s.args.iter() {
+            if a.cmd == scope {
+                match &a.form {
+                    ArgForm::Positional => {}
+                    ArgForm::Flag {
+                        short,
+                        long,
+                        aliases,
+                        ..
+                    }
+                    | ArgForm::Option {
+                        short,
+                        long,
+                        aliases,
+                        ..
+                    } => {
+                        if let Some(value) = short {
+                            cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"-", &value]));
+                        }
+                        cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &long]));
+                        for alias in aliases.iter() {
+                            if is_exact_alias(alias) {
+                                cmpl_push_seen(&mut out, &mut seen, alias);
+                            } else {
+                                cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &alias]));
+                            }
+                        }
                     }
                 }
-                if a.is_option() && !own.is_empty() {
-                    out.push((a, own));
+            }
+        }
+    }
+    for i in 1..s.cmds.len() as u64 {
+        if s.cmds[i as usize].parent == c && !s.cmds[i as usize].is_default {
+            cmpl_push_seen(&mut out, &mut seen, &s.cmds[i as usize].name);
+            for alias in s.cmds[i as usize].aliases.iter() {
+                cmpl_push_seen(&mut out, &mut seen, alias);
+            }
+        }
+    }
+    if !declared_above(s, c, "h", OptKind::Short) {
+        cmpl_push_seen(&mut out, &mut seen, "-h");
+    }
+    if !declared_above(s, c, "help", OptKind::Long) {
+        cmpl_push_seen(&mut out, &mut seen, "--help");
+    }
+    if !s.version.is_empty() && c == 0 {
+        if !declared_above(s, c, "V", OptKind::Short) {
+            cmpl_push_seen(&mut out, &mut seen, "-V");
+        }
+        if !declared_above(s, c, "version", OptKind::Long) {
+            cmpl_push_seen(&mut out, &mut seen, "--version");
+        }
+    }
+    out
+}
+
+/// The value completion `a` asks for: its own `complete:` text (`files`, `dirs`, `none`, or
+/// space-separated words), else the spellings its value type declares, else the shell's own file
+/// completion.
+pub(crate) fn cmpl_hint(a: &Arg) -> ArgHint {
+    let asked = &a.complete;
+    if asked == "files" {
+        return ArgHint {
+            kind: CompleteKind::Files,
+            words: Vec::new(),
+        };
+    }
+    if asked == "dirs" {
+        return ArgHint {
+            kind: CompleteKind::Dirs,
+            words: Vec::new(),
+        };
+    }
+    if asked == "none" {
+        return ArgHint {
+            kind: CompleteKind::None,
+            words: Vec::new(),
+        };
+    }
+    if !asked.is_empty() {
+        let words: Vec<Str> = rt::text::split_whitespace(asked);
+        if !words.is_empty() {
+            return ArgHint {
+                kind: CompleteKind::Words,
+                words,
+            };
+        }
+    }
+    if !a.choices.is_empty() {
+        return ArgHint {
+            kind: CompleteKind::Words,
+            words: rt::clone_vec(&a.choices),
+        };
+    }
+    ArgHint {
+        kind: CompleteKind::Auto,
+        words: Vec::new(),
+    }
+}
+
+/// Every argv spelling an option answers to (`--long`, `-s`, `--alias`), for the value-hint case.
+pub(crate) fn cmpl_spellings(a: &Arg) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    match &a.form {
+        ArgForm::Positional => {}
+        ArgForm::Flag {
+            short,
+            long,
+            aliases,
+            ..
+        }
+        | ArgForm::Option {
+            short,
+            long,
+            aliases,
+            ..
+        } => {
+            buf_reserve(&mut out, aliases.len() as u64 + 2);
+            out.push(rt::text(&[&"--", &long]));
+            if let Some(value) = short {
+                out.push(rt::text(&[&"-", &value]));
+            }
+            for alias in aliases.iter() {
+                if is_exact_alias(alias) {
+                    out.push(rt::owned(&alias));
+                } else {
+                    out.push(rt::text(&[&"--", &alias]));
                 }
             }
         }
-        out
     }
+    out
+}
 
-    /// The completion script for a shell.
-    pub fn complete(&self, shell: Shell) -> String {
-        match shell {
-            Shell::Bash => self.bash(),
-            Shell::Zsh => self.zsh(),
-            Shell::Fish => self.fish(),
+/// The non-default commands' canonical relative paths (`add`, `serve`, `serve deploy`), in
+/// declaration order.
+pub(crate) fn cmpl_paths(s: &Spec) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    for i in 1..s.cmds.len() as u64 {
+        if !s.cmds[i as usize].is_default {
+            out.push(cmd_path(s, i));
         }
+    }
+    out
+}
+
+/// Every `(alias_path, canonical_path)` pair for non-default commands that declare aliases: typing
+/// an alias at any depth maps `$path` onto the canonical relative path so all deeper subcommands
+/// and per-command option hints resolve without duplicating paths.
+pub(crate) fn cmpl_alias_paths(s: &Spec, prog: &str) -> Vec<(Str, Str)> {
+    let mut out: Vec<(Str, Str)> = Vec::new();
+    for i in 1..s.cmds.len() as u64 {
+        if s.cmds[i as usize].is_default || s.cmds[i as usize].aliases.is_empty() {
+            continue;
+        }
+        let canon: Str = cmpl_relative(prog, &cmd_path(s, i));
+        let parent_rel_own__;
+        let parent_rel: &str = if s.cmds[i as usize].parent == 0 {
+            ""
+        } else {
+            parent_rel_own__ = cmpl_relative(prog, &cmd_path(s, s.cmds[i as usize].parent));
+            &*parent_rel_own__
+        };
+        for alias in s.cmds[i as usize].aliases.iter() {
+            let ap: Str = if !parent_rel.is_empty() {
+                rt::text(&[&parent_rel, &" ", &alias])
+            } else {
+                rt::owned(&alias)
+            };
+            out.push((ap, canon.clone()));
+        }
+    }
+    out
+}
+
+/// Value-taking options active at command `cmd`, in lookup order (ancestors innermost first, then
+/// `cmd`'s `default_child` chain), each retaining only its unshadowed spellings so a partially
+/// shadowed parent option does not swallow the word after a child's flag.
+pub(crate) fn cmpl_cmd_options(s: &Spec, cmd: u64) -> Vec<ActiveOption> {
+    let mut out: Vec<ActiveOption> = Vec::new();
+    let mut seen: Vec<Str> = Vec::new();
+    let mut seen_set: Set<Str> = rt::Set::new();
+    let scopes: Vec<u64> = cmd_option_scopes(s, cmd);
+    for &scope in scopes.iter() {
+        for idx in 0..s.args.len() as u64 {
+            let a = &s.args[idx as usize];
+            if a.cmd == scope && !matches!(a.form, ArgForm::Positional) {
+                let is_opt: bool = matches!(a.form, ArgForm::Option { .. });
+                let mut spellings: Vec<Str> = cmpl_spellings(a);
+                let mut active: Vec<Str> = Vec::new();
+                for spelling in spellings.iter_mut() {
+                    if !seen_set.is_empty() {
+                        if !seen_set.contains(spelling) {
+                            if is_opt {
+                                active.push(spelling.clone());
+                            }
+                            let _ = seen_set.insert(std::mem::replace(spelling, Str::new()));
+                        }
+                    } else if !seen.iter().any(|item__| item__ == spelling) {
+                        if is_opt {
+                            active.push(spelling.clone());
+                        }
+                        let moved: Str = std::mem::replace(spelling, Str::new());
+                        if seen.len() >= 16 {
+                            seen_set.reserve(seen.len() as u64 + 1);
+                            for item in seen.iter_mut() {
+                                let _ = seen_set.insert(std::mem::replace(item, Str::new()));
+                            }
+                            seen.clear();
+                            let _ = seen_set.insert(moved);
+                        } else {
+                            seen.push(moved);
+                        }
+                    }
+                }
+                if is_opt && !active.is_empty() {
+                    out.push(ActiveOption {
+                        arg: idx,
+                        spellings: active,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Indices into `s.args` of positional arguments on `cmd` and its `default_child` chain.
+pub(crate) fn cmpl_cmd_positionals(s: &Spec, cmd: u64) -> Vec<u64> {
+    let mut out: Vec<u64> = Vec::new();
+    let chain: Vec<u64> = cmd_default_chain(s, cmd);
+    for &scope in chain.iter() {
+        for idx in 0..s.args.len() as u64 {
+            if s.args[idx as usize].cmd == scope
+                && matches!(s.args[idx as usize].form, ArgForm::Positional)
+            {
+                out.push(idx);
+            }
+        }
+    }
+    out
+}
+
+/// How many following argv words `a` consumes when written as a separate option token (`0` for
+/// flags or optional-value switches with `default_missing`, otherwise `a`'s declared `arity`).
+pub(crate) fn cmpl_option_arity(a: &Arg) -> u64 {
+    match a.form {
+        ArgForm::Option { .. } => {
+            if !a.opts.default_missing.is_empty() {
+                0
+            } else {
+                arg_arity(a)
+            }
+        }
+        ArgForm::Flag { .. } | ArgForm::Positional => 0,
+    }
+}
+
+/// `path` without the program name it starts with (`app serve deploy` -> `serve deploy`), the form
+/// bash's `case "${path:+$path }$w"` arm matches.
+pub(crate) fn cmpl_relative(prog: &str, path: &str) -> Str {
+    if path.len() > prog.len() && path.starts_with(prog) && path.as_bytes()[prog.len()] == b' ' {
+        Str::from(&path[prog.len() + 1..path.len()])
+    } else {
+        rt::owned(&path)
+    }
+}
+
+/// The completion script for `s` in `shell`: every option's value completes from the argument's
+/// own `complete:` text or its value type's `choices()`, and anything unhinted falls back to the
+/// shell's file completion.
+pub fn complete(s: &Spec, shell: Shell) -> Str {
+    match shell {
+        Shell::Bash => bash_script(s),
+        Shell::Zsh => zsh_script(s),
+        Shell::Fish => fish_script(s),
     }
 }

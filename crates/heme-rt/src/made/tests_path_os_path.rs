@@ -32,19 +32,19 @@ fn ospath_constructors_views_ownership_transfers_and_basic_predicates() {
         let rel: OsPath = rt::OsPath::from_bytes(b"src/main.blood");
         assert!(!rel.is_absolute());
         assert_eq!(rel.len(), 14);
-        assert!(rel.view_of() == b"src/main.blood");
-        assert!(rel.view_of() == b"src/main.blood");
+        assert!(rt::bytes::eq(rel.view_of(), b"src/main.blood"));
+        assert!(rt::bytes::eq(rel.view_of(), b"src/main.blood"));
         let mut raw_in: Bytes = Bytes::new();
         rt::push_bytes(&mut raw_in, &[47, 0x80, 0xFF]);
         let owned: OsPath = rt::OsPath::from_owned_bytes(raw_in);
         assert!(owned.is_absolute());
         assert_eq!(owned.len(), 3);
         assert!(!owned.is_valid_utf8());
-        assert!(owned.view_of() == &[47, 0x80, 0xFF]);
+        assert!(rt::bytes::eq(owned.view_of(), &[47, 0x80, 0xFF]));
         let cloned: OsPath = owned.clone();
         assert!(cloned == owned);
         let back: Bytes = rt::OsPath::into_bytes(owned);
-        assert!(&back == &[47, 0x80, 0xFF]);
+        assert!(rt::bytes::eq(&back, &[47, 0x80, 0xFF]));
         assert_eq!(cloned.len(), 3);
         Ok(())
     });
@@ -138,21 +138,24 @@ fn ospath_join_and_push_match_std_path_join_on_utf_8_and_non_utf_8_bytes() {
         // Non-UTF-8 join and push under POSIX rules: no double slashes, absolute segment replaces.
         let dir: OsPath = rt::OsPath::from_bytes(&[47, 0x80]);
         let joined: OsPath = dir.join_in(px, &[0xFF, 46, 98]);
-        assert!(joined.view_of() == &[47, 0x80, 47, 0xFF, 46, 98]);
+        assert!(rt::bytes::eq(
+            joined.view_of(),
+            &[47, 0x80, 47, 0xFF, 46, 98]
+        ));
         let dir_slash: OsPath = rt::OsPath::from_bytes(&[47, 0x80, 47]);
         let joined_slash: OsPath = dir_slash.join_in(px, &[0xFF]);
-        assert!(joined_slash.view_of() == &[47, 0x80, 47, 0xFF]);
+        assert!(rt::bytes::eq(joined_slash.view_of(), &[47, 0x80, 47, 0xFF]));
         let replaced: OsPath = dir.join_in(px, &[47, 0xFE]);
-        assert!(replaced.view_of() == &[47, 0xFE]);
+        assert!(rt::bytes::eq(replaced.view_of(), &[47, 0xFE]));
         let mut mut_p: OsPath = rt::OsPath::from_bytes(&[0x80]);
         mut_p.push_in(px, &[0x81]);
-        assert!(mut_p.view_of() == &[0x80, 47, 0x81]);
+        assert!(rt::bytes::eq(mut_p.view_of(), &[0x80, 47, 0x81]));
         mut_p.push_in(px, b"");
-        assert!(mut_p.view_of() == &[0x80, 47, 0x81]);
+        assert!(rt::bytes::eq(mut_p.view_of(), &[0x80, 47, 0x81]));
         mut_p.push_in(px, &[47, 0xFF]);
-        assert!(mut_p.view_of() == &[47, 0xFF]);
+        assert!(rt::bytes::eq(mut_p.view_of(), &[47, 0xFF]));
         mut_p.push_in(px, &[0x90]);
-        assert!(mut_p.view_of() == &[47, 0xFF, 47, 0x90]);
+        assert!(rt::bytes::eq(mut_p.view_of(), &[47, 0xFF, 47, 0x90]));
         Ok(())
     });
 }
@@ -191,7 +194,7 @@ fn ospath_parent_file_name_extension_and_file_stem_match_std_path_on_every_utf_8
             match rt::path::parent_view(s) {
                 Some(exp) => {
                     let exp_p: OsPath = rt::OsPath::from_str(&rt::owned(&exp));
-                    assert!(matches!(p.parent(), Some(got) if got == exp_p.view_of()));
+                    assert!(matches!(p.parent(), Some(got) if rt::bytes::eq(got, exp_p.view_of())));
                 }
                 None => {
                     assert!(matches!(p.parent(), None));
@@ -200,7 +203,9 @@ fn ospath_parent_file_name_extension_and_file_stem_match_std_path_on_every_utf_8
             match rt::path::file_name_view(s) {
                 Some(exp) => {
                     let exp_p: OsPath = rt::OsPath::from_str(&rt::owned(&exp));
-                    assert!(matches!(p.file_name(), Some(got) if got == exp_p.view_of()));
+                    assert!(
+                        matches!(p.file_name(), Some(got) if rt::bytes::eq(got, exp_p.view_of()))
+                    );
                 }
                 None => {
                     assert!(matches!(p.file_name(), None));
@@ -209,7 +214,9 @@ fn ospath_parent_file_name_extension_and_file_stem_match_std_path_on_every_utf_8
             match rt::path::extension_view(s) {
                 Some(exp) => {
                     let exp_p: OsPath = rt::OsPath::from_str(&rt::owned(&exp));
-                    assert!(matches!(p.extension(), Some(got) if got == exp_p.view_of()));
+                    assert!(
+                        matches!(p.extension(), Some(got) if rt::bytes::eq(got, exp_p.view_of()))
+                    );
                 }
                 None => {
                     assert!(matches!(p.extension(), None));
@@ -231,7 +238,7 @@ fn ospath_parent_file_name_extension_and_file_stem_match_std_path_on_every_utf_8
                     }
                     Some(stem) => match p.extension() {
                         None => {
-                            assert!(stem == name);
+                            assert!(rt::bytes::eq(stem, name));
                         }
                         Some(ext) => {
                             let mut rebuilt: Bytes =
@@ -239,7 +246,7 @@ fn ospath_parent_file_name_extension_and_file_stem_match_std_path_on_every_utf_8
                             rt::push_bytes(&mut rebuilt, stem);
                             rt::push_byte(&mut rebuilt, b'.');
                             rt::push_bytes(&mut rebuilt, ext);
-                            assert!(&rebuilt == name);
+                            assert!(rt::bytes::eq(&rebuilt, name));
                         }
                     },
                 },
@@ -321,6 +328,85 @@ fn posix_string_and_byte_readers_distinguish_missing_components_from_empty_ones_
 // std/path/os_path_tests.blood
 #[test]
 #[cfg(test)]
+fn ospath_parent_file_name_extension_and_file_stem_work_identically_on_non_utf_8_bytes() {
+    rt::testing::check(|| {
+        // `/\x80/\x90\xff.bin`
+        // `/\x80/\x90\xff.bin`
+        let p1: OsPath = rt::OsPath::from_bytes(&[47, 0x80, 47, 0x90, 0xFF, 46, 98, 105, 110]);
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p1.parent(),
+            Some(&[47, 0x80])
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p1.file_name(),
+            Some(&[0x90, 0xFF, 46, 98, 105, 110])
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p1.extension(),
+            Some(b"bin")
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p1.file_stem(),
+            Some(&[0x90, 0xFF])
+        ));
+        // Non-UTF-8 extension: `a/file.\xfe\xff`
+        // Non-UTF-8 extension: `a/file.\xfe\xff`
+        let p2: OsPath = rt::OsPath::from_bytes(&[97, 47, 102, 46, 0xFE, 0xFF]);
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p2.parent(),
+            Some(b"a")
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p2.file_name(),
+            Some(&[102, 46, 0xFE, 0xFF])
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p2.extension(),
+            Some(&[0xFE, 0xFF])
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            p2.file_stem(),
+            Some(b"f")
+        ));
+        // Non-UTF-8 dotfile: `/dir/.\x80\xff` -> extension is None, stem is `.\x80\xff`
+        // Non-UTF-8 dotfile: `/dir/.\x80\xff` -> extension is None, stem is `.\x80\xff`
+        let dot: OsPath = rt::OsPath::from_bytes(&[47, 100, 47, 46, 0x80, 0xFF]);
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            dot.parent(),
+            Some(b"/d")
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            dot.file_name(),
+            Some(&[46, 0x80, 0xFF])
+        ));
+        assert!(matches!(dot.extension(), None));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            dot.file_stem(),
+            Some(&[46, 0x80, 0xFF])
+        ));
+        // Trailing slashes on non-UTF-8 directory: `/\x80///\xff///`
+        // Trailing slashes on non-UTF-8 directory: `/\x80///\xff///`
+        let trail: OsPath = rt::OsPath::from_bytes(&[47, 0x80, 47, 47, 47, 0xFF, 47, 47]);
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            trail.parent(),
+            Some(&[47, 0x80])
+        ));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            trail.file_name(),
+            Some(&[0xFF])
+        ));
+        assert!(matches!(trail.extension(), None));
+        assert!(rt::path::os_path_tests::opt_bytes_eq(
+            trail.file_stem(),
+            Some(&[0xFF])
+        ));
+        Ok(())
+    });
+}
+
+// std/path/os_path_tests.blood
+#[test]
+#[cfg(test)]
 fn ospath_normalize_matches_std_path_normalize_and_reference_oracle_across_utf_8_non_utf_8_and_deep_spills()
  {
     rt::testing::check(|| {
@@ -365,7 +451,7 @@ fn ospath_normalize_matches_std_path_normalize_and_reference_oracle_across_utf_8
             let norm: OsPath = p.normalize_in(px);
             assert_eq!(&*norm.to_str()?, &*rt::path::normalize(s));
             let oracle: Bytes = rt::path::os_path_tests::ref_normalize_bytes(p.view_of());
-            assert!(norm.view_of() == &oracle);
+            assert!(rt::bytes::eq(norm.view_of(), &oracle));
             assert!(norm.normalize_in(px) == norm);
             assert_eq!(&*p.normalize().to_str()?, &*rt::path::normalize_in(host, s));
         }
@@ -386,7 +472,7 @@ fn ospath_normalize_matches_std_path_normalize_and_reference_oracle_across_utf_8
         for case_p in raw_cases.iter() {
             let norm: OsPath = case_p.normalize_in(px);
             let oracle: Bytes = rt::path::os_path_tests::ref_normalize_bytes(case_p.view_of());
-            assert!(norm.view_of() == &oracle);
+            assert!(rt::bytes::eq(norm.view_of(), &oracle));
             assert!(norm.normalize_in(px) == norm);
         }
         // Deep (> 24 inline segments) spill, pop to empty, and push fresh non-UTF-8 tail.
@@ -400,7 +486,7 @@ fn ospath_normalize_matches_std_path_normalize_and_reference_oracle_across_utf_8
         }
         deep.push_in(px, &[0xFF, 97]);
         let norm_deep: OsPath = deep.normalize_in(px);
-        assert!(norm_deep.view_of() == &[0xFF, 97]);
+        assert!(rt::bytes::eq(norm_deep.view_of(), &[0xFF, 97]));
         let mut deep_abs: OsPath = rt::OsPath::from_str("/");
         for i in 0u64..35 {
             deep_abs.push_str_in(px, &rt::text(&[&"s", &i]));
@@ -409,7 +495,7 @@ fn ospath_normalize_matches_std_path_normalize_and_reference_oracle_across_utf_8
         let norm_abs: OsPath = deep_abs.normalize_in(px);
         assert!(norm_abs.ends_with_bytes(b"/s33/leaf"));
         let abs_oracle: Bytes = rt::path::os_path_tests::ref_normalize_bytes(deep_abs.view_of());
-        assert!(norm_abs.view_of() == &abs_oracle);
+        assert!(rt::bytes::eq(norm_abs.view_of(), &abs_oracle));
         Ok(())
     });
 }
@@ -474,7 +560,7 @@ fn ospath_implements_default_eq_ord_hash_and_show_cleanly_ignoring_spare_capacit
             })
         );
         let mut sorted: Vec<OsPath> = vec![longer.clone(), hi.clone(), lo.clone()];
-        sorted.sort();
+        rt::vec_::sort(&mut sorted);
         assert!(sorted[0] == lo && sorted[1] == hi && sorted[2] == longer);
         let mut m: Map<OsPath, u64> = rt::Map::new();
         m.insert(a.clone(), 42);

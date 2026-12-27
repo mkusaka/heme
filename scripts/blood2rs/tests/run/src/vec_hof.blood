@@ -1,0 +1,37 @@
+namespace runcases
+
+fn nums(v: Vec<u64>) -> str {
+    let s = ""
+    for x in v { s.push("$x,") }
+    s
+}
+@derive(Copy)
+struct Item { key: u8, seq: u64 }
+
+pub fn case_vec_hof(mut r: Rec) needs { std.sys.Stdio } {
+    let v: Vec<u64> = [5, 3, 9, 4]
+    let limit: u64 = 4
+    if r.on() { r.put(nums(v.filter { x => x > limit })) }
+    if r.on() { r.put(nums(v.map(|x: u64| -> u64 { x * 2 }))) }
+    if r.on() { r.u(v.fold(1u64, |a: u64, b: u64| -> u64 { a * 10 + b })) }
+    if r.on() { r.b(v.any { x => x == 9 }) }
+    if r.on() { r.b(v.all { x => x > 3 }) }
+    if r.on() { r.put("${v.find_index { x => x % 3 == 0 } ?? 50}") }
+    if r.on() { let w = v.clone(); w.retain { x => x != 9 }; r.put(nums(w)) }
+    if r.on() {
+        let w = v.clone()
+        w.sort_by(|a: u64, b: u64| -> std.Ordering { b.cmp(a) })
+        r.put(nums(w))
+    }
+    if r.on() {
+        // Equal keys keep their order.
+        let w: Vec<Item> = [Item { key: 2, seq: 0 }, Item { key: 1, seq: 1 }, Item { key: 2, seq: 2 }, Item { key: 1, seq: 3 }]
+        w.sort_by(|a: Item, b: Item| -> std.Ordering { a.key.cmp(b.key) })
+        r.put(nums(w.map(|x: Item| -> u64 { x.seq })))
+    }
+    if r.on() {
+        let total: u64 = 0
+        v.for_each { x => total += x }
+        r.u(total)
+    }
+}

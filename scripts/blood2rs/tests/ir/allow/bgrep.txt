@@ -1,0 +1,49 @@
+# function | KIND | what | reason     (crates/heme-grep, checked by reading both sources)
+bgrep.aset_add | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.bs_add | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.case_names_no_literal | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.fold_mask | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.is_valid_type_name | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.is_word | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.lower_ascii_u8 | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.parse_term_color | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.pcre_tpl_is_ident | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.push_osc8_url_byte | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.scalar_is_upper | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.single_byte_invert_pair | LIMIT | * | the same test written as `is_ascii_lowercase` and similar
+bgrep.PreadBufPool.take | LIMIT | * | the same: `if a >= b { a - b } else { 0 }` is `saturating_sub`
+bgrep.elapsed_since | LIMIT | * | the same: `if a >= b { a - b } else { 0 }` is `saturating_sub`
+bgrep.finish_batch_chunk_state | LIMIT | * | the same: `if a >= b { a - b } else { 0 }` is `saturating_sub`
+bgrep.pop_work_item | LIMIT | * | the same: `if a >= b { a - b } else { 0 }` is `saturating_sub`
+bgrep.drain_frontier_into_coalesce | LIMIT | * | the same: `if a >= b { a - b } else { 0 }` is `saturating_sub`
+bgrep.compile_regex_engine | LIMIT | * | the same: `len() >= 1` or `len() > 0` is `is_empty`
+bgrep.merge_dir_records | LIMIT | * | the same: `a + 1 <= b` is `a < b`; `a` is far below the maximum
+bgrep.frontier_bounds | LIMIT | * | the same: `a + 1 <= b` is `a < b`; `a` is far below the maximum
+bgrep.publish_dir_plan | LIMIT | * | the same: `a + 1 <= b` is `a < b`; `a` is far below the maximum
+bgrep.split_line_slices | LIMIT | * | the same: two comparisons are `clamp(1, PAR_MAX_WORKERS)`
+bgrep.host_is_overloaded | LIMIT | * | the body only runs on Linux, and Blood takes it out on macOS
+bgrep.host_is_overloaded | WIDTH | * | the same
+bgrep.single_file_workers | LIMIT | * | a comparison behind `os::linux()`, which Blood takes out on macOS
+bgrep.huge_search_serial_from_core | LIMIT | * | HAND EDIT: reserves the exact size of the rest of the file, to match the memory of Blood
+bgrep.try_search_walked_mapped | WIDTH | * | the same test written as a range with `contains`
+bgrep.decode_utf8_at | CALLS | * | calls the function of std of the same name, as Blood does
+bgrep.load_pattern_files | CALLS | * | `os::open_bytes` is `std.os.open_bytes`, as in Blood
+bgrep.walk_opts | CALLS | * | `walker::Options::new` is `walk.Options.new`, as in Blood
+bgrep.emit_pread_prefix | CALLS | * | `mem::take` instead of `replace` with a new pool
+bgrep.run_pread_wave | CALLS | * | `mem::take` instead of `replace` with a new pool
+bgrep.next_gzip | CALLS | * | the second call goes through `gz_push_held`, which lends the chunk out of the stream
+bgrep.next_zstd | CALLS | * | the second call goes through `zs_push_held`, for the same reason
+bgrep.spawn_tool | CALLS | * | rewritten on `std::process::Command`
+bgrep.search_compressed_in_dir | CALLS | * | `DecompressStream` closes itself in `Drop`
+bgrep.search_compressed_path | CALLS | * | `DecompressStream` closes itself in `Drop`
+bgrep.search_compressed_stdin | CALLS | * | `DecompressStream` closes itself in `Drop`
+bgrep.finish_read_transcoded_fd | CALLS | * | `os::close_quiet` is `std.os.close_quiet`, as in Blood
+bgrep.lean_read_in_dir | CALLS | * | `os::close_quiet` is `std.os.close_quiet`, as in Blood
+bgrep.read_lean_fd | CALLS | * | `os::close_quiet` is `std.os.close_quiet`, as in Blood
+bgrep.read_lean_fd_body | CALLS | * | `os::close_quiet` is `std.os.close_quiet`, as in Blood
+bgrep.resolve_walk_errors | CALLS | * | `os::close_quiet` is `std.os.close_quiet`, as in Blood
+bgrep.search_sorted_batch | CALLS | * | `os::close_quiet` is `std.os.close_quiet`, as in Blood
+bgrep.try_inline_batch | CALLS | * | `os::close_quiet` is `std.os.close_quiet`, as in Blood
+apps/bgrep/file/decompress.blood | MISSING | * | `dup_above_stdio` and `lift_above_stdio`: `std::process::Command` does this; the other three are only used by tests, so they are not in the program
+apps/bgrep/main.blood | MISSING | * | `run_with_args` is only used by tests, so it is not in the program
+apps/bgrep/cli/parse.blood | MISSING | * | `check_argv_utf8` is only used by tests, so it is not in the program

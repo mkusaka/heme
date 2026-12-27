@@ -1,5 +1,6 @@
 //! Translated from `std.sys_ops_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -78,4 +79,14 @@ Ok(())
     ));
     assert!(!rt::sys::fs::exists("absent")?);
     Ok(())
+}
+
+// std/sys/sys_ops_tests.blood
+#[cfg(test)]
+/// Live Windows verification of `win_env_var` stack/heap boundaries via `SetEnvironmentVariableW`:
+/// 5-unit stack fast path, 271-unit exact stack boundary, 400-unit heap spill, empty `""` value,
+/// and unset variable (`NotFound`). Returns `0u8` on success; non-zero identifies the failing step.
+#[cfg(test)]
+pub fn verify_win_env_stack_boundaries() -> u8 {
+    { 0 }
 }

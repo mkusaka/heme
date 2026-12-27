@@ -1,0 +1,160 @@
+layer std.sys.Clock.Fixed
+layer std.sys.Env.Test
+layer std.sys.Fs.Empty
+layer std.sys.MemFs
+layer std.sys.Process.Test
+layer std.sys.Random.Fixed
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+std.Map.contains_str
+std.Map.get_cloned
+std.Map.insert
+std.Map.lookup_str
+std.Map.new
+std.Map.put
+std.Map.remove
+std.Map.with_capacity
+std.bytes.ByteSet.bitmap
+std.bytes.ByteSet.contains
+std.bytes.ByteSet.find_first
+std.bytes.ByteSet.find_first_not
+std.bytes.ByteSet.from_bitmap
+std.bytes.Bytes.push_i64
+std.bytes.Bytes.push_scalar
+std.bytes.Bytes.push_u64
+std.bytes.Bytes.to_str_ascii
+std.bytes.SpareWriter.push_bytes
+std.bytes.cmp
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.find_pair_offsets
+std.bytes.is_ascii
+std.bytes.is_valid_utf8
+std.bytes.mask64_2
+std.bytes.mask64_3
+std.bytes.utf8_step
+std.crypto.SipKey.from_bytes
+std.crypto.SipKey.hash13
+std.crypto.SipKey.hash13_le
+std.crypto.SipKey.random
+std.crypto.siphash13
+std.num.parse_f64_bytes
+std.os.args_bytes
+std.os.argv0_bytes
+std.path.OsPath.display_safe
+std.path.OsPath.eq_bytes
+std.path.OsPath.from_bytes
+std.path.OsPath.is_dash
+std.path.host_flavor
+std.sys.Clock.wall
+std.sys.Env.Test.set
+std.sys.Env.var
+std.sys.Env.vars_bytes
+std.sys.Fs.close
+std.sys.Fs.close_quiet
+std.sys.Fs.copy_file_with
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exists
+std.sys.Fs.exists_os
+std.sys.Fs.link_os
+std.sys.Fs.list
+std.sys.Fs.lock
+std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
+std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.open
+std.sys.Fs.open_mode_os
+std.sys.Fs.open_os
+std.sys.Fs.read
+std.sys.Fs.read_at
+std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_link
+std.sys.Fs.read_some
+std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_os
+std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
+std.sys.Fs.resolve
+std.sys.Fs.size
+std.sys.Fs.stat
+std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.temp_seed
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.Fs.write_at
+std.sys.Fs.write_os
+std.sys.PipeChild.close_exit
+std.sys.PipeChild.write_all
+std.sys.ReadPipeChild.close
+std.sys.ReadPipeChild.read_some
+std.sys.SigpipeGuard.owned
+std.sys.SigpipeGuard.restore
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.stderr_bytes
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_all_bytes
+std.sys.Stdio.read_in
+std.sys.Stdio.write_err_bytes
+std.sys.Stdio.write_out
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.ignore_sigpipe_scoped
+std.sys.io_of
+std.sys.raw_shell_command_for
+std.sys.run_raw_inherit
+std.sys.spawn_stdin_raw
+std.sys.spawn_stdout_raw
+std.sys.write_text
+std.text.Char
+std.text.decimal_len
+std.text.from_utf8_lossy
+std.text.lower_char
+std.text.replace
+std.text.upper_char
+type ByteSet
+type CopyOptions
+type DirEntry
+type Errno
+type Exit
+type Fd
+type FileKind
+type FlockMode
+type IoError
+type IoKind
+type Malformed
+type Map
+type NativeFileFd
+type OpenHow
+type Option
+type Ordering
+type OsPath
+type Overflow
+type PipeChild
+type RawCommand
+type ReadMap
+type ReadPipeChild
+type Result
+type SharedReadMap
+type SigpipeGuard
+type SipKey
+type SpareWriter
+type SpawnOptions
+type Stat
+type StdinMode
+type Stream
+type SyncMode
+type Vec

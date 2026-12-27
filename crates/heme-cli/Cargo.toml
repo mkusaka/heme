@@ -1,19 +1,20 @@
 [package]
 name = "heme-cli"
-description = "Command-line parsing, help, errors and completions, a Rust port of Blood's std/cli"
+description = "Rust port of Blood's std/cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[lib]
+doctest = false
+
 [dependencies]
-unicode-segmentation = "1"
-unicode-width = "0.2"
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
 
 [dev-dependencies]
-serde_json = "1"
-tempfile = "3"
+libc = "0.2"
 
 [lints]
 workspace = true

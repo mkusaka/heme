@@ -1,0 +1,27 @@
+namespace runcases
+
+fn float_std_values() -> Vec<f64> { [0.0, -0.0, 0.5, -0.5, 1.5, 2.5, -2.5, -3.7, 1e300, 1.0 / 0.0, 0.0 / 0.0] }
+fn same(mut r: Rec, x: f64) needs { std.sys.Stdio } { if x != x { r.put("nan") } else { r.f(x) } }
+
+pub fn case_float_std(mut r: Rec) needs { std.sys.Stdio } {
+    for x in float_std_values() {
+        if r.on() { same(mut r, std.f64.floor(x)) }
+        if r.on() { same(mut r, std.f64.ceil(x)) }
+        if r.on() { same(mut r, std.f64.trunc(x)) }
+        if r.on() { same(mut r, std.f64.round(x)) }
+        if r.on() { same(mut r, std.f64.round_ties_even(x)) }
+        if r.on() { same(mut r, std.f64.abs(x)) }
+        if r.on() { same(mut r, std.f64.sqrt(x)) }
+        if r.on() { same(mut r, x.floor()) }
+        if r.on() { same(mut r, x.abs()) }
+        if r.on() { same(mut r, std.f64.copysign(3.0, x)) }
+        if r.on() { same(mut r, std.f64.min(x, 1.0)) }
+        if r.on() { same(mut r, std.f64.max(x, 1.0)) }
+        if r.on() { same(mut r, std.f64.max(1.0, x)) }
+        if r.on() { r.b(std.f64.is_nan(x)) }
+        if r.on() { r.b(std.f64.is_infinite(x)) }
+        if r.on() { r.b(std.f64.is_finite(x)) }
+        if r.on() { same(mut r, std.f64.from_bits(x.to_bits() ^ 1)) }
+        if r.on() { same(mut r, std.f64.fma(x, 0.1, 0.3)) }
+    }
+}

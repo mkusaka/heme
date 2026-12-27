@@ -1,0 +1,74 @@
+namespace runcases
+
+/// Values that contain values of their own type: copied, taken apart, and freed at any depth.
+struct DtObj { keys: Vec<str>, values: Vec<DtVal>, tag: u64 }
+enum DtVal { Nil, Num { n: u64 }, Text(str), List { items: Vec<DtVal> }, Obj { obj: DtObj }, Pair { a: Vec<DtVal>, n: u64, b: Vec<DtVal> } }
+enum DtLink { End, Next { n: u64, next: Option<Box<DtLink>> } }
+
+fn dt_wrap(move v: DtVal, way: u64) -> DtVal {
+    let one: Vec<DtVal> = []
+    one.push(move v)
+    if way == 0 { return .List { items: move one } }
+    if way == 1 { return .Obj { obj: DtObj { keys: ["k"], values: move one, tag: 7 } } }
+    .Pair { a: [], n: 3, b: move one }
+}
+fn dt_deep(n: u64) -> DtVal {
+    let v = DtVal.Num { n: 1 }
+    for i in 0..n { v = dt_wrap(std.mem.replace(mut v, DtVal.Nil), i % 3) }
+    v
+}
+/// Counts the levels and takes every one of them apart.
+fn dt_depth(move v: DtVal) -> u64 {
+    let n: u64 = 0
+    let at = move v
+    loop {
+        let next: DtVal = match move at {
+            .Nil | .Num { .. } | .Text(_) => break n,
+            .List { items } => items.pop() ?? DtVal.Nil,
+            .Obj { obj } => { n += obj.tag - 7; let vs = obj.values; vs.pop() ?? DtVal.Nil },
+            .Pair { a, n: k, b } => { n += k - 3 + a.len(); b.pop() ?? DtVal.Nil },
+        }
+        n += 1
+        at = move next
+    }
+}
+fn dt_name(move v: DtVal) -> str {
+    match move v {
+        .Text(s) if s.len > 3 => s,
+        .Text(s) => s.concat("."),
+        .Num { n } => "${n}",
+        other => if other is .Nil { "nil" } else { "more" },
+    }
+}
+fn dt_first(move v: DtVal) -> u64 {
+    if move v is .List { items } { return items.len() }
+    0
+}
+fn dt_else(move v: DtVal) -> u64 {
+    let DtVal.Obj { obj } = move v else { return 100 }
+    obj.keys.len() * 10 + obj.values.len()
+}
+fn dt_links(n: u64) -> DtLink {
+    let l = DtLink.End
+    for i in 0..n { l = .Next { n: i, next: .Some(Box.new(std.mem.replace(mut l, DtLink.End))) } }
+    l
+}
+fn dt_kept(n: u64) -> u64 {
+    let v = dt_deep(n)
+    let c = v.clone()
+    let d = dt_depth(move v)
+    d * 2 + dt_depth(move c)
+}
+
+pub fn case_deep_types(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 1, 2, 3, 63, 64, 65, 66, 130, 1000, 300000] { if r.on() { r.u(dt_depth(dt_deep(n))) } }
+    for n in [0u64, 1, 64, 65, 200, 300000] { if r.on() { r.u(dt_kept(n)) } }
+    if r.on() { r.put(dt_name(.Text("four"))) }
+    if r.on() { r.put(dt_name(.Text("two"))) }
+    if r.on() { r.put(dt_name(.Num { n: 5 })) }
+    if r.on() { r.put(dt_name(.Nil)) }
+    if r.on() { r.put(dt_name(dt_deep(5))) }
+    for n in 0u64..4 { if r.on() { r.u(dt_first(dt_deep(n))) } }
+    for n in 0u64..4 { if r.on() { r.u(dt_else(dt_deep(n))) } }
+    for n in [0u64, 100, 300000] { if r.on() { let l = dt_links(n); let c = l.clone(); r.b((l is .End) == (c is .End)) } }
+}

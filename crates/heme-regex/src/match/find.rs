@@ -204,7 +204,7 @@ return td.matches_whole(d);
 }
 }
 match m.lead {
-LeadSkip::Exact { full: true, .. } => return d == m.prog.lead_lit.as_bytes(),
+LeadSkip::Exact { full: true, .. } => return rt::bytes::eq(d, m.prog.lead_lit.as_bytes()),
 LeadSkip::Fold { full: true, fmask, .. } => {
 return d.len() == m.prog.lead_lit.len() && eq_fold_lit(d, 0, m.prog.lead_lit.as_bytes(), fmask);
 },

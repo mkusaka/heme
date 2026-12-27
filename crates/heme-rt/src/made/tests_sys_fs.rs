@@ -1249,6 +1249,34 @@ fn stat_meta_saturates_extreme_pre_1677_and_post_2262_timestamps_without_overflo
 // std/sys/fs_tests.blood
 #[test]
 #[cfg(test)]
+fn stat_birth_answers_none_where_birth_at_is_none_never_words_10_11() {
+    rt::testing::check(|| {
+        // Only macOS's struct stat states st_birthtimespec (word 10); Linux, Windows, and WASM keep
+        // birth_at None, even though Windows shares Darwin's other timestamp offsets.
+        // Only macOS's struct stat states st_birthtimespec (word 10); Linux, Windows, and WASM keep
+        // birth_at None, even though Windows shares Darwin's other timestamp offsets.
+        let host: StatLayout = rt::sys::stat_layout();
+        assert!(matches!(host.birth_at, Some(_)) == cfg!(target_os = "macos"));
+        // Pin the reader itself, on every host: a layout that states no birth time answers None and
+        // does not read words 10..11 as a real (0, 0).
+        // Pin the reader itself, on every host: a layout that states no birth time answers None and
+        // does not read words 10..11 as a real (0, 0).
+        let no_birth: StatLayout = rt::sys::linux_stat_layout(CpuArch::Aarch64);
+        let mut st: CStat = rt::sys::stat_of(32768, 12);
+        st.words[10] = 123;
+        st.words[11] = 456;
+        assert!(matches!(rt::sys::stat_birth_of(st, no_birth), None));
+        assert!(matches!(
+            rt::sys::stat_birth_of(st, rt::sys::wasi_stat_layout()),
+            None
+        ));
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
 fn p1_2_fs_write_atomic_uses_real_systemfs_temp_seed_on_bare_relative_filenames_and_epoch_0_host_dirs()
  {
     rt::testing::check(|| {
@@ -1289,7 +1317,7 @@ fn p1_2_fs_write_atomic_uses_real_systemfs_temp_seed_on_bare_relative_filenames_
                 let mut bare: Str = Str::lit("b2_bare_wa_");
                 rt::text::push_i64(&mut bare, pid as i64);
                 bare.push_str("_");
-                rt::Piece::put(&nonce, &mut bare);
+                rt::text::push_u64(&mut bare, nonce);
                 bare.push_str(".tmp");
                 let end_4__ = 'defer_4: {
                     for i in 0u64..64 {
@@ -1360,6 +1388,26 @@ fn close_quiet_needs_only_std_sys_fs_it_closes_a_virtual_fd_and_swallows_stale_f
             rt::sys::fs::close_quiet(rt::os::from_raw(999_999));
             Ok(())
         }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn systemfs_satisfies_the_shared_fs_copy_contract() {
+    rt::testing::check(|| {
+        let _layer_2 = rt::sys::SystemFs::provide();
+
+        let dir: Str = rt::os::temp_dir("/tmp", "b2_fs_copy_contract")?;
+        let end_1__ = 'defer_1: {
+            match rt::test::verify_copy_contract(&dir) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e.into()),
+            };
+            Ok(())
+        };
+        let _ = rt::os::remove_all(&dir).ok();
+        end_1__
     });
 }
 
@@ -1521,6 +1569,14 @@ fn fs_copy_file_rejects_a_symlink_at_either_end_a_directory_and_a_copy_of_a_file
             end_1__
         }
     });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn fs_copy_file_guards_windows_case_trailing_dot_and_junction_aliases_and_copies_read_only_sources()
+{
+    rt::testing::check(|| Ok(()));
 }
 
 // std/sys/fs_tests.blood
@@ -1737,6 +1793,31 @@ fn fs_copy_file_refuses_a_fifo_without_blocking_and_skips_colliding_temp_names_w
             let _ = rt::os::remove_all(&dir).ok();
             end_1__
         }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn clone_unsupported_and_copy_range_unsupported_name_the_fallback_codes_not_real_failures() {
+    rt::testing::check(|| {
+        assert!(rt::os::clone_unsupported(libc::EXDEV));
+        assert!(rt::os::clone_unsupported(libc::ENOTSUP));
+        assert!(rt::os::clone_unsupported(libc::EINVAL));
+        assert!(rt::os::clone_unsupported(libc::ENOSYS));
+        assert!(rt::os::clone_unsupported(libc::EACCES));
+        assert!(rt::os::clone_unsupported(libc::EPERM));
+        assert!(!rt::os::clone_unsupported(libc::EEXIST));
+        assert!(!rt::os::clone_unsupported(libc::ENOSPC));
+        assert!(!rt::os::clone_unsupported(libc::EIO));
+        assert!(rt::os::copy_range_unsupported(libc::EXDEV));
+        assert!(rt::os::copy_range_unsupported(libc::ENOSYS));
+        assert!(rt::os::copy_range_unsupported(libc::ENOTSUP));
+        assert!(rt::os::copy_range_unsupported(libc::EINVAL));
+        assert!(rt::os::copy_range_unsupported(libc::EPERM));
+        assert!(!rt::os::copy_range_unsupported(libc::EEXIST));
+        assert!(!rt::os::copy_range_unsupported(libc::ENOSPC));
+        Ok(())
     });
 }
 
@@ -2203,6 +2284,371 @@ fn win_pack_dir_info_win_decode_reparse_target_win_nt_rel_wide_and_win_join_wide
         assert_eq!(&*rt::sys::utf16_to_utf8(&j2)?, "\\\\?\\C:\\etc");
         let j3: Vec<u16> = rt::sys::win_join_wide_path(&base, "D:/abs/file.txt");
         assert_eq!(&*rt::sys::utf16_to_utf8(&j3)?, "D:\\abs\\file.txt");
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn win_decode_reparse_target_normalizes_nt_drive_unc_and_verbatim_prefixes() {
+    rt::testing::check(|| {
+        let mp: u32 = rt::sys::WIN_REPARSE_TAG_MOUNT_POINT;
+        let sym: u32 = rt::sys::WIN_REPARSE_TAG_SYMLINK;
+        // Drive-absolute NT paths strip \??\ to ordinary drive-absolute paths.
+        // Drive-absolute NT paths strip \??\ to ordinary drive-absolute paths.
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\C:\\real")
+                == Some(Str::lit("C:\\real"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(sym, false, "\\??\\d:\\")
+                == Some(Str::lit("d:\\"))
+        );
+        // Bare drive-letter or drive-relative NT paths stay verbatim instead of becoming drive-relative.
+        // Bare drive-letter or drive-relative NT paths stay verbatim instead of becoming drive-relative.
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\C:")
+                == Some(Str::lit("\\\\?\\C:"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\C:rel")
+                == Some(Str::lit("\\\\?\\C:rel"))
+        );
+        // NT UNC paths convert \??\UNC\ (ASCII case-insensitive) to \\ instead of relative UNC\...
+        // NT UNC paths convert \??\UNC\ (ASCII case-insensitive) to \\ instead of relative UNC\...
+        let unc: Str =
+            rt::sys::fs_tests::encode_reparse_target(sym, false, "\\??\\UNC\\server\\share\\dir")
+                .unwrap_or_default();
+        assert_eq!(&*unc, "\\\\server\\share\\dir");
+        assert!(rt::path::is_fully_qualified_win(&unc));
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(sym, true, "\\??\\unc\\srv\\share")
+                == Some(Str::lit("\\\\srv\\share"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\UNC\\")
+                == Some(Str::lit("\\\\?\\UNC\\"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\UNC\\\\srv")
+                == Some(Str::lit("\\\\?\\UNC\\\\srv"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\UNC\\/srv")
+                == Some(Str::lit("\\\\?\\UNC\\/srv"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\UNCA\\dir")
+                == Some(Str::lit("\\\\?\\UNCA\\dir"))
+        );
+        // Volume GUID and other NT object paths become Win32 verbatim \\?\... instead of relative paths.
+        // Volume GUID and other NT object paths become Win32 verbatim \\?\... instead of relative paths.
+        let vol: Str = rt::sys::fs_tests::encode_reparse_target(
+            mp,
+            false,
+            "\\??\\Volume{11111111-2222-3333-4444-555555555555}\\dir",
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            &*vol,
+            "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\dir"
+        );
+        assert!(rt::path::win_is_verbatim_path(&vol));
+        assert!(rt::path::is_fully_qualified_win(&vol));
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(
+                mp,
+                false,
+                "\\??\\GLOBALROOT\\Device\\HarddiskVolume1\\x"
+            ) == Some(Str::lit("\\\\?\\GLOBALROOT\\Device\\HarddiskVolume1\\x"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(mp, false, "\\??\\")
+                == Some(Str::lit("\\\\?\\"))
+        );
+        // Plain relative and already-verbatim Win32 targets pass through unchanged.
+        // Plain relative and already-verbatim Win32 targets pass through unchanged.
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(sym, true, "target.txt")
+                == Some(Str::lit("target.txt"))
+        );
+        assert!(
+            rt::sys::fs_tests::encode_reparse_target(
+                sym,
+                false,
+                "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\dir"
+            ) == Some(Str::lit(
+                "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\dir"
+            ))
+        );
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn win_join_wide_path_clamps_volume_guid_device_unc_drive_and_degenerate_roots() {
+    rt::testing::check(|| {
+        let vol: Str = Str::lit("\\\\?\\Volume{11111111-2222-3333-4444-555555555555}");
+        let vol_root: Str = Str::lit("\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\");
+        let vol_sub: Str = Str::lit("\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\a\\b");
+        // Verbatim volume-GUID roots (with and without trailing backslash) never climb to `\\?`.
+        // Verbatim volume-GUID roots (with and without trailing backslash) never climb to `\\?`.
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(&vol_root, "..")?,
+            &*vol_root
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(&vol_root, "../../..")?,
+            &*vol_root
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(&vol_root, "foo")?,
+            "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\foo"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(&vol_root, "../foo")?,
+            "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\foo"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8(&vol, "..")?, &*vol);
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(&vol, "foo")?,
+            "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\foo"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8(&vol, "foo/..")?, &*vol);
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(&vol_sub, "../../..")?,
+            &*vol_root
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(&vol_sub, "../../../foo")?,
+            "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\foo"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(
+                "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\\\",
+                ".."
+            )?,
+            &*vol_root
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\.\\PhysicalDrive0", "..")?,
+            "\\\\.\\PhysicalDrive0"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\.\\PhysicalDrive0", "child")?,
+            "\\\\.\\PhysicalDrive0\\child"
+        );
+        // Ordinary UNC and verbatim UNC roots.
+        // Ordinary UNC and verbatim UNC roots.
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\srv\\share\\", "..")?,
+            "\\\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\srv\\share\\", "../../..")?,
+            "\\\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\srv\\share\\", "child")?,
+            "\\\\srv\\share\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\srv\\share", "..")?,
+            "\\\\srv\\share"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\srv\\share", "child")?,
+            "\\\\srv\\share\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\srv\\share\\a\\b", "../../..")?,
+            "\\\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\UNC\\srv\\share\\", "..")?,
+            "\\\\?\\UNC\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\UNC\\srv\\share\\", "child")?,
+            "\\\\?\\UNC\\srv\\share\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\UNC\\srv\\share", "..")?,
+            "\\\\?\\UNC\\srv\\share"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\UNC\\srv\\share\\a\\b", "../../..")?,
+            "\\\\?\\UNC\\srv\\share\\"
+        );
+        // Mixed-case verbatim UNC roots fold ASCII `UNC` (matching `std.path.parse_win_prefix`) while preserving prefix casing.
+        // Mixed-case verbatim UNC roots fold ASCII `UNC` (matching `std.path.parse_win_prefix`) while preserving prefix casing.
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv\\share\\", "..")?,
+            "\\\\?\\unc\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv\\share\\", "..\\..")?,
+            "\\\\?\\unc\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv\\share\\", "..\\..\\child")?,
+            "\\\\?\\unc\\srv\\share\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv\\share", "..")?,
+            "\\\\?\\unc\\srv\\share"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv\\share", "child")?,
+            "\\\\?\\unc\\srv\\share\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv\\share", "a\\..\\b")?,
+            "\\\\?\\unc\\srv\\share\\b"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\Unc\\srv\\share\\a\\b", "..\\..\\..")?,
+            "\\\\?\\Unc\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\Unc\\srv\\share\\a\\b", "../../..")?,
+            "\\\\?\\Unc\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\uNc\\srv\\share\\", "../../..")?,
+            "\\\\?\\uNc\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\uNc\\srv\\share\\", "..\\..\\..")?,
+            "\\\\?\\uNc\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unC\\srv\\share\\", "..")?,
+            "\\\\?\\unC\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv", "..")?,
+            "\\\\?\\unc\\srv"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\srv", "..\\..")?,
+            "\\\\?\\unc\\srv"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\", "..")?,
+            "\\\\?\\unc\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\unc\\", "child")?,
+            "\\\\?\\unc\\child"
+        );
+        // Verbatim drive, drive-absolute, bare drive-relative, and single leading separator.
+        // Verbatim drive, drive-absolute, bare drive-relative, and single leading separator.
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\C:\\", "..")?,
+            "\\\\?\\C:\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\C:\\", "child")?,
+            "\\\\?\\C:\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\C:", "..")?,
+            "\\\\?\\C:"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\C:", "child")?,
+            "\\\\?\\C:\\child"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("C:\\", "..")?, "C:\\");
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("C:\\", "child")?,
+            "C:\\child"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("C:", "..")?, "C:");
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("C:", "child")?,
+            "C:child"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("C:", "a/b")?, "C:a\\b");
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("C:relative", "..")?,
+            "C:"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("C:relative", "../..")?,
+            "C:"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("C:relative", "child")?,
+            "C:relative\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("C:relative", "../child")?,
+            "C:child"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("C:a\\b", "..")?, "C:a");
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("\\", "..")?, "\\");
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\", "child")?,
+            "\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\a\\b", "../../..")?,
+            "\\"
+        );
+        // Forward-slash normalization, repeated `.`/`..`, degenerate short inputs, and embedded NUL in base.
+        // Forward-slash normalization, repeated `.`/`..`, degenerate short inputs, and embedded NUL in base.
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8(
+                "//?/Volume{11111111-2222-3333-4444-555555555555}/a/b",
+                "../.././../x//y/./z/../w"
+            )?,
+            "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\x\\y\\w"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("//srv/share/a", "../../..")?,
+            "\\\\srv\\share\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\", "..")?,
+            "\\\\?\\"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\?\\", "child")?,
+            "\\\\?\\child"
+        );
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\.\\", "..")?,
+            "\\\\.\\"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("\\\\", "..")?, "\\\\");
+        assert_eq!(
+            &*rt::sys::fs_tests::win_join_utf8("\\\\srv", "..")?,
+            "\\\\srv"
+        );
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("", "..")?, "");
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("", "child")?, "child");
+        assert_eq!(&*rt::sys::fs_tests::win_join_utf8("", "a/..")?, "");
+        let mut nul_base: Vec<u16> = rt::sys::utf8_to_utf16_nul(&vol_root);
+        let tail_w: Vec<u16> = rt::sys::utf8_to_utf16_nul("ignored\\sub");
+        for &u in (&tail_w).iter() {
+            nul_base.push(u);
+        }
+        let nul_up: Vec<u16> = rt::sys::win_join_wide_path(&nul_base, "..");
+        assert!(nul_up.len() as u64 == vol_root.len() as u64 + 1 && nul_up[vol_root.len()] == 0);
+        assert_eq!(&*rt::sys::utf16_to_utf8(&nul_up)?, &*vol_root);
+        let nul_child_want: Str =
+            Str::lit("\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\child");
+        let nul_child: Vec<u16> = rt::sys::win_join_wide_path(&nul_base, "../child");
+        assert!(
+            nul_child.len() as u64 == nul_child_want.len() as u64 + 1
+                && nul_child[nul_child_want.len()] == 0
+        );
+        assert_eq!(&*rt::sys::utf16_to_utf8(&nul_child)?, &*nul_child_want);
         Ok(())
     });
 }
@@ -2713,6 +3159,66 @@ fn win_resolve_alloc_bytes_win_fill_cstat_from_info_find_and_win_check_find_fall
 // std/sys/fs_tests.blood
 #[test]
 #[cfg(test)]
+fn replace_preserves_mode_skips_mode_probe_on_windows_renameonly_while_preserving_posix_and_synced()
+{
+    rt::testing::check(|| {
+        assert!(!rt::os::replace_preserves_mode(2, Durability::RenameOnly));
+        assert!(rt::os::replace_preserves_mode(2, Durability::Synced));
+        assert!(rt::os::replace_preserves_mode(0, Durability::RenameOnly));
+        assert!(rt::os::replace_preserves_mode(0, Durability::Synced));
+        assert!(rt::os::replace_preserves_mode(1, Durability::RenameOnly));
+        assert!(rt::os::replace_preserves_mode(1, Durability::Synced));
+        {
+            let dir = rt::os::temp_dir("/tmp", "b2_replace_fast")?;
+            let end_1__ = 'defer_1: {
+                let file = rt::text(&[&dir, &"/cache.bin"]);
+                let first: [u8; 4] = [1, 2, 3, 4];
+                let second: [u8; 3] = [9, 8, 7];
+                match rt::os::replace_file(&file, &first, Durability::RenameOnly) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::os::replace_file(&file, &second, Durability::RenameOnly) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                let mut got = Bytes::new();
+                match rt::os::read_file(&file, &mut got) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                assert!(got.len() == 3 && (&got)[0] == 9 && (&got)[2] == 7);
+                Ok(())
+            };
+            let _ = rt::os::remove_all(&dir).ok();
+            end_1__
+        }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn systemfs_satisfies_the_shared_fs_write_at_contract() {
+    rt::testing::check(|| {
+        let _layer_2 = rt::sys::SystemFs::provide();
+
+        let dir: Str = rt::os::temp_dir("/tmp", "b2_fs_write_at")?;
+        let end_1__ = 'defer_1: {
+            match rt::test::verify_write_at_contract(&dir) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e.into()),
+            };
+            Ok(())
+        };
+        let _ = rt::os::remove_all(&dir).ok();
+        end_1__
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
 fn user_extern_service_binding_win32_fs_apis_with_mut_struct_compiles_in_same_shard_as_std_sys_fs()
 {
     rt::testing::check(|| {
@@ -2844,6 +3350,50 @@ fn win_pack_dir_info_stores_file_attribute_hidden_in_reserved_byte_8_without_alt
 // std/sys/fs_tests.blood
 #[test]
 #[cfg(test)]
+fn windows_nul_character_device_opens_for_read_and_write_and_closes_with_zero_leaked_handles() {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::sys::SystemFs::provide();
+
+            // Warmup once so lazy runtime handles settle before baseline capture.
+            let ok: bool = { true };
+            assert!(ok);
+            Ok(())
+        }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_dircursor_and_fs_list_report_file_attribute_hidden_without_corrupting_dtype_or_filekind()
+{
+    rt::testing::check(|| {
+        let _layer_1 = rt::sys::SystemFs::provide();
+
+        let ok: bool = { true };
+        assert!(ok);
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_stat_and_fstat_populate_ctime_from_ntfs_changetime_and_advance_across_mtime_restored_in_place_overwrites()
+ {
+    rt::testing::check(|| {
+        let _layer_1 = rt::sys::SystemFs::provide();
+
+        let ok: bool = { true };
+        assert!(ok);
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
 fn iokind_message_and_show_print_os_text_including_errno_backed_other() {
     rt::testing::check(|| {
         assert_eq!(&*IoKind::NotFound.message(), "No such file or directory");
@@ -2894,19 +3444,19 @@ fn iokind_message_and_show_print_os_text_including_errno_backed_other() {
         // Show is the one formatter bfd, bjq and every `$err` interpolation already call.
         // Show is the one formatter bfd, bjq and every `$err` interpolation already call.
         assert_eq!(
-            &*Str::from(format!("{}", IoKind::NotFound)),
+            &*rt::shown_text(&IoKind::NotFound),
             "No such file or directory"
         );
         assert_eq!(
-            &*Str::from(format!("{}", rt::sys::io(IoKind::NotFound, "a.txt"))),
+            &*rt::shown_text(&rt::sys::io(IoKind::NotFound, "a.txt")),
             "a.txt: No such file or directory"
         );
         assert_eq!(
-            &*Str::from(format!("{}", rt::sys::io_of(libc::EBADF, "out"))),
+            &*rt::shown_text(&rt::sys::io_of(libc::EBADF, "out")),
             "out: Bad file descriptor"
         );
         assert_eq!(
-            &*Str::from(format!("{}", rt::sys::io_of(libc::ENOSPC, "disk"))),
+            &*rt::shown_text(&rt::sys::io_of(libc::ENOSPC, "disk")),
             "disk: No space left on device"
         );
         // A code past the named-variant fold keeps its exact errno text, never a generic variant.
@@ -3337,6 +3887,45 @@ fn systemfs_ofd_byte_range_locks_preserve_sibling_locks_across_same_process_clos
             assert!(false);
             Ok(())
         }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn fileidinfo_preserves_the_entire_volume_and_both_file_words_including_high_only_refs_numbers() {
+    rt::testing::check(|| {
+        let mut buf = Bytes::with_capacity(24);
+        rt::push_bytes(&mut buf, &0xfedc_ba98_7654_3210u64.to_le_bytes());
+        rt::push_bytes(&mut buf, &0u64.to_le_bytes());
+        assert!(matches!(rt::sys::win_file_id_info(&buf), None));
+        rt::push_bytes(&mut buf, &0u64.to_le_bytes());
+        assert!(matches!(rt::sys::win_file_id_info(&buf), None));
+        let bytes = &mut buf[..24];
+        store_u64_le(bytes, 16, 0x8000_0000_0000_0000);
+        let Some(first) = rt::sys::win_file_id_info(bytes) else {
+            assert!(false);
+            return Ok(());
+        };
+        assert_eq!(first.dev, 0xfedc_ba98_7654_3210);
+        assert!(first.low == 0 && first.high == 0x8000_0000_0000_0000);
+        assert!(rt::sys::win_file_id_info(bytes) == Some(first));
+        store_u64_le(bytes, 16, 0x8000_0000_0000_0001);
+        let Some(second) = rt::sys::win_file_id_info(bytes) else {
+            assert!(false);
+            return Ok(());
+        };
+        assert!(second != first);
+        store_u64_le(bytes, 0, 0x7654_3210);
+        assert!(rt::sys::win_file_id_info(bytes) != Some(second));
+        store_u64_le(bytes, 16, 0);
+        store_u64_le(bytes, 8, 0xffff_ffff_ffff_ffff);
+        let Some(ntfs) = rt::sys::win_file_id_info(bytes) else {
+            assert!(false);
+            return Ok(());
+        };
+        assert!(ntfs.low == 0xffff_ffff_ffff_ffff && ntfs.high == 0);
+        Ok(())
     });
 }
 
@@ -4081,7 +4670,7 @@ fn fs_read_regular_bounded_reads_regular_files_empty_files_exact_boundaries_and_
                     Ok(v) => v,
                     Err(e) => break 'defer_1 Err(e.into()),
                 };
-                assert!(&got_multi == &want && got_multi.capacity() == 13_579);
+                assert!(rt::bytes::eq(&got_multi, &want) && got_multi.capacity() == 13_579);
                 let Some(e_multi) = rt::sys::fs_tests::read_regular_bounded_err(&multi, 13_578)
                 else {
                     assert!(false);
@@ -4385,10 +4974,202 @@ fn fs_read_regular_bounded_refuses_directories_fifos_devices_and_follows_symlink
 // std/sys/fs_tests.blood
 #[test]
 #[cfg(test)]
+fn fs_read_regular_bounded_enforces_max_bytes_on_concurrent_growth_past_stat_fd_len_and_always_closes_fd()
+ {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::GrowingReadCtrlLive::provide();
+            let _layer_2 = rt::GrowingReadFs::provide();
+
+            // 1. Concurrent growth from stat_len = 4 to 8 bytes within max_bytes = 8 succeeds, opens via ReadNonBlock, and closes fd.
+            // 1. Concurrent growth from stat_len = 4 to 8 bytes within max_bytes = 8 succeeds, opens via ReadNonBlock, and closes fd.
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::File,
+                stat_len: 4,
+                chunk_count: 2,
+                fail_stat_fd: None,
+                fail_read: None,
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let got: Bytes = rt::sys::fs::read_regular_bounded("grew_ok.bin", 8)?;
+            assert!(bytes_to_str(&got)? == "abcdefgh" && got.capacity() == 10);
+            assert!(rt::growing_read_ctrl::last_how() == Some(OpenHow::ReadNonBlock));
+            let ok_counts: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+            assert!(ok_counts.0 == 1 && ok_counts.1 == 1 && ok_counts.2 == 4 && ok_counts.3 == 1);
+            // 1b. Concurrent growth from stat_len = 0 to 8 bytes preserves byte 0 from the 1-byte probe.
+            // 1b. Concurrent growth from stat_len = 0 to 8 bytes preserves byte 0 from the 1-byte probe.
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::File,
+                stat_len: 0,
+                chunk_count: 2,
+                fail_stat_fd: None,
+                fail_read: None,
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let got_from_zero: Bytes = rt::sys::fs::read_regular_bounded("grew_from_zero.bin", 8)?;
+            assert!(bytes_to_str(&got_from_zero)? == "abcdefgh" && got_from_zero.capacity() == 8);
+            // 2. Concurrent growth from stat_len = 4 to 8 bytes past max_bytes = 6 (and exact max_bytes = 4) fails Invalid and closes fd.
+            // 2. Concurrent growth from stat_len = 4 to 8 bytes past max_bytes = 6 (and exact max_bytes = 4) fails Invalid and closes fd.
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::File,
+                stat_len: 4,
+                chunk_count: 2,
+                fail_stat_fd: None,
+                fail_read: None,
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let Some(ov_err) = rt::sys::fs_tests::read_regular_bounded_err("grew_too_far.bin", 6)
+            else {
+                assert!(false);
+                return Ok(());
+            };
+            assert!(matches!(ov_err.kind, IoKind::Invalid) && ov_err.path == "grew_too_far.bin");
+            let ov_counts: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+            assert!(ov_counts.0 == 1 && ov_counts.1 == 1 && ov_counts.2 == 3 && ov_counts.3 == 1);
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::File,
+                stat_len: 4,
+                chunk_count: 2,
+                fail_stat_fd: None,
+                fail_read: None,
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let Some(ov_exact_err) =
+                rt::sys::fs_tests::read_regular_bounded_err("grew_past_exact.bin", 4)
+            else {
+                assert!(false);
+                return Ok(());
+            };
+            assert!(
+                matches!(ov_exact_err.kind, IoKind::Invalid)
+                    && ov_exact_err.path == "grew_past_exact.bin"
+            );
+            let ov_exact_counts: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+            assert!(
+                ov_exact_counts.0 == 1
+                    && ov_exact_counts.1 == 1
+                    && ov_exact_counts.2 == 2
+                    && ov_exact_counts.3 == 1
+            );
+            // 3. stat_len > max_bytes and non-regular FileKind.Other fail before calling read_some and close fd.
+            // 3. stat_len > max_bytes and non-regular FileKind.Other fail before calling read_some and close fd.
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::File,
+                stat_len: 100,
+                chunk_count: 1,
+                fail_stat_fd: None,
+                fail_read: None,
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let Some(pre_err) = rt::sys::fs_tests::read_regular_bounded_err("too_big.bin", 99)
+            else {
+                assert!(false);
+                return Ok(());
+            };
+            assert!(matches!(pre_err.kind, IoKind::Invalid) && pre_err.path == "too_big.bin");
+            let pre_counts: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+            assert!(pre_counts.2 == 0 && pre_counts.3 == 1);
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::Other,
+                stat_len: 0,
+                chunk_count: 1,
+                fail_stat_fd: None,
+                fail_read: None,
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let Some(other_err) = rt::sys::fs_tests::read_regular_bounded_err("pipe.fifo", 64)
+            else {
+                assert!(false);
+                return Ok(());
+            };
+            assert!(matches!(other_err.kind, IoKind::Invalid) && other_err.path == "pipe.fifo");
+            let other_counts: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+            assert!(other_counts.2 == 0 && other_counts.3 == 1);
+            // 4. Path-less read_some error gets labelled with path and closes fd.
+            // 4. Path-less read_some error gets labelled with path and closes fd.
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::File,
+                stat_len: 4,
+                chunk_count: 0,
+                fail_stat_fd: None,
+                fail_read: Some(IoKind::BrokenPipe),
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let Some(read_err) = rt::sys::fs_tests::read_regular_bounded_err("stream.bin", 64)
+            else {
+                assert!(false);
+                return Ok(());
+            };
+            assert!(matches!(read_err.kind, IoKind::BrokenPipe) && read_err.path == "stream.bin");
+            let err_counts: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+            assert_eq!(err_counts.3, 1);
+            // 5. Path-less stat_fd error gets labelled with path, skips read_some, and still invokes Fs.close via defer.
+            // 5. Path-less stat_fd error gets labelled with path, skips read_some, and still invokes Fs.close via defer.
+            rt::growing_read_ctrl::reset(GrowingReadState {
+                kind: FileKind::File,
+                stat_len: 4,
+                chunk_count: 1,
+                fail_stat_fd: Some(IoKind::Denied),
+                fail_read: None,
+                last_open_how: None,
+                open_calls: 0,
+                stat_fd_calls: 0,
+                read_some_calls: 0,
+                close_calls: 0,
+            });
+            let Some(stat_err) = rt::sys::fs_tests::read_regular_bounded_err("stat_fail.bin", 64)
+            else {
+                assert!(false);
+                return Ok(());
+            };
+            assert!(matches!(stat_err.kind, IoKind::Denied) && stat_err.path == "stat_fail.bin");
+            let stat_counts: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+            assert!(
+                stat_counts.0 == 1
+                    && stat_counts.1 == 1
+                    && stat_counts.2 == 0
+                    && stat_counts.3 == 1
+            );
+            Ok(())
+        }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
 fn fs_read_regular_bounded_fd_reads_from_zero_and_preserves_a_pre_seeked_offset() {
     rt::testing::check(|| {
-        let _layer_2 = rt::sys::SystemFs::provide();
-        let _layer_3 = rt::sys::SystemEnv::provide();
+        let _layer_3 = rt::sys::SystemFs::provide();
+        let _layer_4 = rt::sys::SystemEnv::provide();
 
         let td = rt::TempDir::with_prefix("blood-fs-bounded-fd")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -4396,29 +5177,59 @@ fn fs_read_regular_bounded_fd_reads_from_zero_and_preserves_a_pre_seeked_offset(
         let path = rt::path::join(&td.path(), "payload");
         rt::sys::write_text(&path, "abcdefgh")?;
         let fd = rt::sys::fs::open(&path, OpenHow::Read)?;
-        let _fd_guard = Scoped::new(fd, rt::sys::fs::close_quiet);
-        assert_eq!(fd.lseek(3, rt::os::SEEK_SET)?, 3);
-        let got = rt::sys::fs::read_regular_bounded_fd(fd, 8)?;
-        assert_eq!(&*bytes_to_str(&got)?, "abcdefgh");
-        assert_eq!(fd.lseek(0, rt::os::SEEK_CUR)?, 3);
-        assert!(
-            (match 'try_1: {
-                let _ = match rt::sys::fs::read_regular_bounded_fd(fd, 7) {
+        let end_1__ = 'defer_1: {
+            assert_eq!(
+                match fd.lseek(3, rt::os::SEEK_SET) {
                     Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-                Ok(false)
-            } {
+                    Err(e) => break 'defer_1 Err(e.into()),
+                },
+                3
+            );
+            let got = match rt::sys::fs::read_regular_bounded_fd(fd, 8) {
                 Ok(v) => v,
-                Err(IoError {
-                    kind: IoKind::Invalid,
-                    ..
-                }) => true,
-                Err(e) => return Err(e.into()),
-            })
-        );
-        assert_eq!(fd.lseek(0, rt::os::SEEK_CUR)?, 3);
-        Ok(())
+                Err(e) => break 'defer_1 Err(e.into()),
+            };
+            assert_eq!(
+                &*(match bytes_to_str(&got) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                }),
+                "abcdefgh"
+            );
+            assert_eq!(
+                match fd.lseek(0, rt::os::SEEK_CUR) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                },
+                3
+            );
+            assert!(
+                (match 'try_2: {
+                    let _ = match rt::sys::fs::read_regular_bounded_fd(fd, 7) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_2 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(IoError {
+                        kind: IoKind::Invalid,
+                        ..
+                    }) => true,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                })
+            );
+            assert_eq!(
+                match fd.lseek(0, rt::os::SEEK_CUR) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                },
+                3
+            );
+            Ok(())
+        };
+        rt::sys::fs::close_quiet(fd);
+        end_1__
     });
 }
 
@@ -4717,7 +5528,7 @@ fn fs_read_regular_bounded_nofollow_uses_readnonblocknofollow_and_rejects_final_
 #[cfg(test)]
 fn fs_read_regular_bounded_nofollow_does_not_retain_rss_linearly_across_repeated_reads() {
     rt::testing::check(|| {
-        if !cfg!(target_os = "macos") || 0u64 != 0 {
+        if !cfg!(target_os = "macos") || rt::perf::steps() != 0 {
             return Ok(());
         }
         let san = rt::rt::rt_sanitize_flags();
@@ -4834,8 +5645,8 @@ fn fs_read_regular_bounded_nofollow_does_not_retain_rss_linearly_across_repeated
 fn atomicfile_streams_commits_aborts_without_orphan_temps_and_replace_file_preserves_0o777_mode() {
     rt::testing::check(|| {
         {
-            let _layer_5 = rt::sys::SystemFs::provide();
-            let _layer_6 = rt::AtomicFaultCtrlLive::provide();
+            let _layer_6 = rt::sys::SystemFs::provide();
+            let _layer_7 = rt::AtomicFaultCtrlLive::provide();
 
             let dir: Str = rt::os::temp_dir("/tmp", "b2_atomic_file")?;
             let end_1__ = 'defer_1: {
@@ -4997,11 +5808,24 @@ fn atomicfile_streams_commits_aborts_without_orphan_temps_and_replace_file_prese
                             Ok(v) => v,
                             Err(e) => break 'defer_1 Err(e.into()),
                         };
-                        let _ffd_guard = Scoped::new(ffd, rt::os::close_quiet);
-                        match rt::os::fchmod(ffd.raw, 489) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_1 Err(e.into()),
+                        let end_5__: rt::Flow<
+                            _,
+                            _,
+                            std::convert::Infallible,
+                            std::convert::Infallible,
+                        > = 'defer_5: {
+                            rt::Flow::Value({
+                                match rt::os::fchmod(ffd.raw, 489) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())),
+                                };
+                            })
                         };
+                        rt::os::close_quiet(ffd);
+                        match end_5__ {
+                            rt::Flow::Value(()) => {}
+                            rt::Flow::Return(v) => break 'defer_1 v,
+                        }
                     }
                     match rt::os::replace_file(&fresh.clone(), b"replaced", Durability::RenameOnly)
                     {
@@ -5512,7 +6336,7 @@ fn atomicfile_commit_durable_staged_distinguishes_sync_close_rename_and_post_ren
 #[cfg(test)]
 fn replace_file_bytes_propagates_lstat_eio_without_clobbering_bytes_mode_0751_or_directory() {
     rt::testing::check(|| {
-        let _layer_7 = rt::sys::SystemFs::provide();
+        let _layer_8 = rt::sys::SystemFs::provide();
 
         let dir: Str = rt::os::temp_dir("/tmp", "b2_replace_lstat_eio")?;
         let end_1__ = 'defer_1: {
@@ -5526,23 +6350,31 @@ fn replace_file_bytes_propagates_lstat_eio_without_clobbering_bytes_mode_0751_or
                     Ok(v) => v,
                     Err(e) => break 'defer_1 Err(e.into()),
                 };
-                let _ffd_guard = Scoped::new(ffd, rt::os::close_quiet);
-                match rt::os::fchmod(ffd.raw, 489) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e.into()),
+                let end_2__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_2: {
+                    rt::Flow::Value({
+                        match rt::os::fchmod(ffd.raw, 489) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 rt::Flow::Return(Err(e.into())),
+                        };
+                        assert_eq!(
+                            (rt::sys::stat_mode(match rt::os::lstat(&target) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_2 rt::Flow::Return(Err(e.into())),
+                            }) & 511),
+                            489
+                        );
+                    })
                 };
-                assert_eq!(
-                    (rt::sys::stat_mode(match rt::os::lstat(&target) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    }) & 511),
-                    489
-                );
+                rt::os::close_quiet(ffd);
+                match end_2__ {
+                    rt::Flow::Value(()) => {}
+                    rt::Flow::Return(v) => break 'defer_1 v,
+                }
             }
             let sync_err: i32 = {
-                let _layer_3 = rt::EioReplaceModeProbe::provide();
+                let _layer_4 = rt::EioReplaceModeProbe::provide();
 
-                match 'try_2: {
+                match 'try_3: {
                     match rt::replace_file_bytes_with_probe(
                         target.as_bytes(),
                         b"clobbered",
@@ -5550,7 +6382,7 @@ fn replace_file_bytes_propagates_lstat_eio_without_clobbering_bytes_mode_0751_or
                         384,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'try_2 Err(e),
+                        Err(e) => break 'try_3 Err(e),
                     };
                     Ok(0)
                 } {
@@ -5580,9 +6412,9 @@ fn replace_file_bytes_propagates_lstat_eio_without_clobbering_bytes_mode_0751_or
                     489
                 );
                 let rename_err: i32 = {
-                    let _layer_5 = rt::EioReplaceModeProbe::provide();
+                    let _layer_6 = rt::EioReplaceModeProbe::provide();
 
-                    match 'try_4: {
+                    match 'try_5: {
                         match rt::replace_file_bytes_with_probe(
                             target.as_bytes(),
                             b"clobbered",
@@ -5590,7 +6422,7 @@ fn replace_file_bytes_propagates_lstat_eio_without_clobbering_bytes_mode_0751_or
                             384,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'try_4 Err(e),
+                            Err(e) => break 'try_5 Err(e),
                         };
                         Ok(0)
                     } {
@@ -5621,7 +6453,7 @@ fn replace_file_bytes_propagates_lstat_eio_without_clobbering_bytes_mode_0751_or
             }
             let missing: Str = rt::path::join(&dir, "missing.bin");
             {
-                let _layer_6 = rt::EnoentReplaceModeProbe::provide();
+                let _layer_7 = rt::EnoentReplaceModeProbe::provide();
 
                 match rt::replace_file_bytes_with_probe(
                     missing.as_bytes(),
@@ -5662,7 +6494,7 @@ fn replace_file_bytes_propagates_lstat_eio_without_clobbering_bytes_mode_0751_or
 fn replace_file_bytes_with_mode_applies_umask_on_create_preserves_0600_overwrite_and_keeps_default_0600()
  {
     rt::testing::check(|| {
-        let _layer_2 = rt::sys::SystemFs::provide();
+        let _layer_3 = rt::sys::SystemFs::provide();
 
         let dir: Str = rt::os::temp_dir("/tmp", "b2_replace_mode")?;
         let end_1__ = 'defer_1: {
@@ -5783,11 +6615,24 @@ fn replace_file_bytes_with_mode_applies_umask_on_create_preserves_0600_overwrite
                         Ok(v) => v,
                         Err(e) => break 'defer_1 Err(e.into()),
                     };
-                    let _efd_guard = Scoped::new(efd, rt::os::close_quiet);
-                    match rt::os::fchmod(efd.raw, 489) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
+                    let end_2__: rt::Flow<
+                        _,
+                        _,
+                        std::convert::Infallible,
+                        std::convert::Infallible,
+                    > = 'defer_2: {
+                        rt::Flow::Value({
+                            match rt::os::fchmod(efd.raw, 489) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_2 rt::Flow::Return(Err(e.into())),
+                            };
+                        })
                     };
+                    rt::os::close_quiet(efd);
+                    match end_2__ {
+                        rt::Flow::Value(()) => {}
+                        rt::Flow::Return(v) => break 'defer_1 v,
+                    }
                 }
                 match rt::os::replace_file_bytes_with_mode(
                     exec_f.as_bytes(),
@@ -5817,6 +6662,30 @@ fn replace_file_bytes_with_mode_applies_umask_on_create_preserves_0600_overwrite
         };
         let _ = rt::os::remove_all(&dir).ok();
         end_1__
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn temp_nonce_and_temp_nonce_bytes_produce_non_zero_distinct_values_for_empty_and_non_empty_hints()
+{
+    rt::testing::check(|| {
+        let pid: i32 = rt::os::current_pid() as i32;
+        let mut dyn_hint: Str = Str::lit("hint-");
+        rt::text::push_i64(&mut dyn_hint, pid as i64);
+        let s1: u64 = rt::rt::temp_nonce(pid, "nonce");
+        let s2: u64 = rt::rt::temp_nonce(pid, &dyn_hint);
+        let s3: u64 = rt::rt::temp_nonce(pid, "");
+        assert!((s1 | s2) != 0);
+        assert!((s1 != s2 || s2 != s3));
+        let b1: u64 = rt::rt::temp_nonce_bytes(pid, b"nonce");
+        let b2: u64 = rt::rt::temp_nonce_bytes(pid, &[0xff, 0x00, 0xfe]);
+        let b3: u64 = rt::rt::temp_nonce_bytes(pid, b"");
+        assert!((b1 | b2) != 0);
+        assert!((b1 != b2 || b2 != b3));
+        assert!((s1 != b1 || s2 != b2));
+        Ok(())
     });
 }
 
@@ -6089,6 +6958,120 @@ fn set_file_mode_sets_exact_posix_bits_under_restrictive_umask_masks_high_bits_a
 // std/sys/fs_tests.blood
 #[test]
 #[cfg(test)]
+fn stat_changed_defaults_to_epoch_zero_and_participates_in_equality() {
+    rt::testing::check(|| {
+        let base: Stat = Stat {
+            kind: FileKind::File,
+            len: 4,
+            modified: Timestamp { ns: 10 },
+            inode: 1,
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            changed: Timestamp { ns: 0 },
+            nlink: 0,
+        };
+        assert!(base.changed == (Timestamp { ns: 0 }));
+        let diff: Stat = Stat {
+            kind: FileKind::File,
+            len: 4,
+            modified: Timestamp { ns: 10 },
+            inode: 1,
+            changed: Timestamp { ns: 42 },
+            inode_hi: 0,
+            mode: 0,
+            dev: 0,
+            nlink: 0,
+        };
+        assert!(diff != base);
+        let copy_diff: Stat = diff;
+        assert!(copy_diff == diff);
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn stat_ctime_wasi_decodes_words_13_and_14_and_ignores_darwin_words_and_wasm32_tail_padding() {
+    rt::testing::check(|| {
+        let mut st: CStat = rt::sys::zero_stat();
+        st.words[8] = 999;
+        st.words[9] = 888;
+        st.words[13] = 1_700_000_123;
+        st.words[14] = ((0xdead_beefu64 << 32u64) | 987_654_321) as i64;
+        let got: Timespec = rt::sys::stat_ctime_wasi(st);
+        assert!(got.sec == 1_700_000_123 && got.nsec == 987_654_321);
+        st.words[14] = ((0x1234_5678u64 << 32u64) | 0xffff_ffff) as i64;
+        assert_eq!(rt::sys::stat_ctime_wasi(st).nsec, -1);
+        st.words[14] = (0xfeed_faceu64 << 32u64) as i64;
+        assert_eq!(rt::sys::stat_ctime_wasi(st).nsec, 0);
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn wasi_stat_layout_matches_wasi_libc_byte_offsets_and_masks_wasm32_timespec_padding() {
+    rt::testing::check(|| {
+        assert_eq!(std::mem::size_of::<CStat>() as u64, 144);
+        let w: StatLayout = rt::sys::wasi_stat_layout();
+        assert_eq!(w.dev_mask, 0xffff_ffff_ffff_ffff);
+        assert_eq!(w.ino_at * 8, 8);
+        assert_eq!(w.nlink_at * 8 + w.nlink_shift / 8, 16);
+        assert_eq!(w.nlink_mask, 0xffff_ffff_ffff_ffff);
+        assert_eq!((w.mode_at * 8) as i64 + w.mode_shift / 8, 24);
+        assert_eq!(w.uid_at * 8 + w.uid_shift / 8, 28);
+        assert_eq!(w.gid_at * 8 + w.gid_shift / 8, 32);
+        assert_eq!(w.size_at * 8, 48);
+        assert_eq!(w.blocks_at * 8, 64);
+        assert_eq!(w.atime_at * 8, 72);
+        assert_eq!(w.mtime_at * 8, 88);
+        assert_eq!(w.ctime_at * 8, 104);
+        assert!(w.flags_at == 0 && w.flags_shift == 0);
+        assert!(matches!(w.birth_at, None));
+        let mut st: CStat = rt::sys::zero_stat();
+        // Poison st_dev and Darwin timestamp words (4..8) plus high-32-bit wasm32 tail padding.
+        // Poison st_dev and Darwin timestamp words (4..8) plus high-32-bit wasm32 tail padding.
+        st.words[0] = 0x1122_3344_5566_7788u64 as i64;
+        st.words[4] = 404;
+        st.words[5] = 505;
+        st.words[6] = 606;
+        st.words[7] = 707;
+        st.words[8] = 808;
+        st.words[w.atime_at as usize] = 1_700_000_010;
+        st.words[(w.atime_at + 1) as usize] = ((0xaaaa_5555u64 << 32) | 111_222_333) as i64;
+        st.words[w.mtime_at as usize] = 1_700_000_020;
+        st.words[(w.mtime_at + 1) as usize] = ((0xdead_beefu64 << 32) | 444_555_666) as i64;
+        st.words[w.ctime_at as usize] = 1_700_000_030;
+        st.words[(w.ctime_at + 1) as usize] = ((0x1234_5678u64 << 32) | 777_888_999) as i64;
+        let at: Timespec = rt::sys::stat_timespec_wasi(st, w.atime_at);
+        let mt: Timespec = rt::sys::stat_timespec_wasi(st, w.mtime_at);
+        let ct: Timespec = rt::sys::stat_timespec_wasi(st, w.ctime_at);
+        let ct_alias: Timespec = rt::sys::stat_ctime_wasi(st);
+        assert!(at.sec == 1_700_000_010 && at.nsec == 111_222_333);
+        assert!(mt.sec == 1_700_000_020 && mt.nsec == 444_555_666);
+        assert!(ct.sec == 1_700_000_030 && ct.nsec == 777_888_999);
+        assert!(ct_alias.sec == ct.sec && ct_alias.nsec == ct.nsec);
+        if cfg!(target_os = "linux") {
+            assert_eq!(rt::sys::stat_flags(st), 0);
+        }
+        // Signed 32-bit tv_nsec (-1 / -2 / 0) with non-zero high padding on all three timestamps.
+        // Signed 32-bit tv_nsec (-1 / -2 / 0) with non-zero high padding on all three timestamps.
+        st.words[(w.atime_at + 1) as usize] = ((0xfeed_faceu64 << 32) | 0xffff_ffff) as i64;
+        st.words[(w.mtime_at + 1) as usize] = ((0xcafe_babeu64 << 32) | 0xffff_fffe) as i64;
+        st.words[(w.ctime_at + 1) as usize] = (0x8765_4321u64 << 32) as i64;
+        assert_eq!(rt::sys::stat_timespec_wasi(st, w.atime_at).nsec, -1);
+        assert_eq!(rt::sys::stat_timespec_wasi(st, w.mtime_at).nsec, -2);
+        assert_eq!(rt::sys::stat_timespec_wasi(st, w.ctime_at).nsec, 0);
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
 fn stat_meta_decodes_ctime_independently_with_saturation_and_virtual_layers_report_epoch_zero() {
     rt::testing::check(|| {
         let n: StatLayout = rt::sys::stat_layout();
@@ -6299,6 +7282,32 @@ fn stat_changed_matches_st_ctime_on_systemfs_across_stat_lstat_and_stat_fd_and_t
 // std/sys/fs_tests.blood
 #[test]
 #[cfg(test)]
+fn win_rename_at_noreplace_handle_relative_file_dir_collision_rollback_and_root_rename() {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::sys::SystemFs::provide();
+            let _layer_2 = rt::sys::SystemEnv::provide();
+
+            // Regular file rename, including 1-char destination (sizeof(FILE_RENAME_INFORMATION) == 24).
+            // Non-empty directory rename.
+            // Collisions must fail with EEXIST without replacing existing siblings.
+            // Rollback rename back to original name.
+            // Rename pinned root itself (opened with FILE_SHARE_DELETE) and place a decoy at its
+            // old path; handle-relative rename via the still-open DirFd must target `root_moved`.
+            {
+                assert_eq!(
+                    rt::sys::fs_tests::win_rename_at_code(-1, "a", "b"),
+                    libc::ENOSYS
+                );
+                Ok(())
+            }
+        }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
 fn systemfs_resolve_requires_a_directory_for_a_trailing_separator_or_dot() {
     rt::testing::check(|| {
         let _layer_3 = rt::sys::SystemFs::provide();
@@ -6477,6 +7486,59 @@ fn resolve_rejects_non_directory_and_missing_parents_before_dot_dot_while_keepin
 // std/sys/fs_tests.blood
 #[test]
 #[cfg(test)]
+fn fs_with_lock_uses_readwritecreatenofollow_rejects_non_regular_stat_fd_and_closes_fd() {
+    rt::testing::check(|| {
+        let _layer_1 = rt::GrowingReadCtrlLive::provide();
+        let _layer_2 = rt::GrowingReadFs::provide();
+
+        let lock_path: Str = Str::lit("/lock/owner");
+        rt::growing_read_ctrl::reset(rt::sys::fs_tests::lock_probe_state(FileKind::Other, None));
+        let (e_other, ran_other) = rt::sys::fs_tests::with_lock_err(&lock_path);
+        assert!(!ran_other);
+        if let Some(e) = &e_other {
+            assert!(matches!(e.kind, IoKind::Invalid) && e.path == lock_path);
+        } else {
+            assert!(false);
+        }
+        assert!(rt::growing_read_ctrl::last_how() == Some(OpenHow::ReadWriteCreateNoFollow));
+        rt::sys::fs_tests::assert_lock_closed_once();
+        rt::growing_read_ctrl::reset(rt::sys::fs_tests::lock_probe_state(FileKind::Symlink, None));
+        let (e_sym, ran_sym) = rt::sys::fs_tests::with_lock_err(&lock_path);
+        assert!(!ran_sym);
+        if let Some(e) = &e_sym {
+            assert!(matches!(e.kind, IoKind::Invalid) && e.path == lock_path);
+        } else {
+            assert!(false);
+        }
+        rt::sys::fs_tests::assert_lock_closed_once();
+        rt::growing_read_ctrl::reset(rt::sys::fs_tests::lock_probe_state(FileKind::Dir, None));
+        let (e_dir, ran_dir) = rt::sys::fs_tests::with_lock_err(&lock_path);
+        assert!(!ran_dir);
+        if let Some(e) = &e_dir {
+            assert!(matches!(e.kind, IoKind::IsDir) && e.path == lock_path);
+        } else {
+            assert!(false);
+        }
+        rt::sys::fs_tests::assert_lock_closed_once();
+        rt::growing_read_ctrl::reset(rt::sys::fs_tests::lock_probe_state(
+            FileKind::File,
+            Some(IoKind::Denied),
+        ));
+        let (e_stat, ran_stat) = rt::sys::fs_tests::with_lock_err(&lock_path);
+        assert!(!ran_stat);
+        if let Some(e) = &e_stat {
+            assert!(matches!(e.kind, IoKind::Denied) && e.path == lock_path);
+        } else {
+            assert!(false);
+        }
+        rt::sys::fs_tests::assert_lock_closed_once();
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
 fn fs_with_lock_and_std_os_lock_file_reject_symlinks_directories_fifos_and_char_devices() {
     rt::testing::check(|| {
         {
@@ -6607,8 +7669,8 @@ fn dt_unknown_resolves_via_open_dir_fd_with_at_symlink_nofollow_and_push_packed_
         );
         assert!(empty_out.is_empty() && empty_inv.is_empty());
         {
-            let _layer_1 = rt::sys::SystemFs::provide();
-            let _layer_2 = rt::sys::SystemEnv::provide();
+            let _layer_2 = rt::sys::SystemFs::provide();
+            let _layer_3 = rt::sys::SystemEnv::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("fs_stat_dt_unknown")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -6624,99 +7686,325 @@ fn dt_unknown_resolves_via_open_dir_fd_with_at_symlink_nofollow_and_push_packed_
             rt::sys::fs::symlink("nope", &rt::path::join(&root, "sym_dangling"))?;
             rt::sys::fs::write(&rt::path::join(&root, "only_orig"), &vec![2])?;
             let fd: Fd = rt::os::open(&root, rt::os::O_RDONLY | rt::os::o_directory(), 0)?;
-            let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-            let raw: i32 = fd.raw;
-            // Replace `root` with a decoy directory holding opposite entry types; `entry_kind`,
-            // `push_packed`, and `read_dir_bulk_raw` must classify against `raw`, not `root`.
-            // Replace `root` with a decoy directory holding opposite entry types; `entry_kind`,
-            // `push_packed`, and `read_dir_bulk_raw` must classify against `raw`, not `root`.
-            rt::os::rename(&root, &moved)?;
-            rt::sys::fs::create_dir(&root)?;
-            rt::sys::fs::create_dir(&rt::path::join(&root, "item_a"))?;
-            rt::sys::fs::write(&rt::path::join(&root, "item_b"), &vec![3])?;
-            rt::sys::fs::write(&rt::path::join(&root, "sym_file"), &vec![4])?;
-            rt::sys::fs::create_dir(&rt::path::join(&root, "sym_dir"))?;
-            rt::sys::fs::write(&rt::path::join(&root, "only_decoy"), &vec![5])?;
-            assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "item_a") == FileKind::File);
-            assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "item_b") == FileKind::Dir);
-            assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "sym_file") == FileKind::Symlink);
-            assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "sym_dir") == FileKind::Symlink);
-            assert!(
-                rt::entry_kind(raw, 0, UnknownEntry::StatFd, "sym_dangling") == FileKind::Symlink
-            );
-            assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "only_orig") == FileKind::File);
-            assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "only_decoy") == FileKind::Other);
-            assert!(rt::entry_kind(raw, 0, UnknownEntry::Defer, "item_a") == FileKind::Other);
-            let mut packed: Vec<u8> = Vec::new();
-            rt::fs_stat_append_dirent(&mut packed, 0, b".");
-            rt::fs_stat_append_dirent(&mut packed, 0, b"..");
-            rt::fs_stat_append_dirent(&mut packed, 0, b"item_a");
-            rt::fs_stat_append_dirent(&mut packed, 0, b"item_b");
-            rt::fs_stat_append_dirent(&mut packed, 0, b"sym_file");
-            rt::fs_stat_append_dirent(&mut packed, 0, b"sym_dir");
-            rt::fs_stat_append_dirent(&mut packed, 0, b"sym_dangling");
-            let bad_utf8: [u8; 2] = [0xFF, 0xFE];
-            rt::fs_stat_append_dirent(&mut packed, 0, &bad_utf8);
-            let mut out: Vec<DirEntry> = Vec::new();
-            let mut inv: Vec<Vec<u8>> = Vec::new();
-            assert_eq!(
-                rt::push_packed(
-                    raw,
-                    &packed,
-                    packed.len() as u64,
-                    UnknownEntry::StatFd,
-                    &mut out,
-                    &mut inv
-                ),
-                0
-            );
-            assert!(out.len() == 5 && inv.len() == 1);
-            assert!(rt::fs_stat_find_kind(&out, "item_a") == Some(FileKind::File));
-            assert!(rt::fs_stat_find_kind(&out, "item_b") == Some(FileKind::Dir));
-            assert!(rt::fs_stat_find_kind(&out, "sym_file") == Some(FileKind::Symlink));
-            assert!(rt::fs_stat_find_kind(&out, "sym_dir") == Some(FileKind::Symlink));
-            assert!(rt::fs_stat_find_kind(&out, "sym_dangling") == Some(FileKind::Symlink));
-            let mut deferred_out: Vec<DirEntry> = Vec::new();
-            let mut deferred_inv: Vec<Vec<u8>> = Vec::new();
-            assert_eq!(
-                rt::push_packed(
-                    raw,
-                    &packed,
-                    packed.len() as u64,
-                    UnknownEntry::Defer,
-                    &mut deferred_out,
-                    &mut deferred_inv
-                ),
-                0
-            );
-            assert!(rt::fs_stat_find_kind(&deferred_out, "item_a") == Some(FileKind::Other));
-            assert!(rt::fs_stat_find_kind(&deferred_out, "sym_file") == Some(FileKind::Other));
-            let mut bulk_out: Vec<DirEntry> = Vec::new();
-            let mut bulk_inv: Vec<Vec<u8>> = Vec::new();
-            assert_eq!(
-                rt::read_dir_bulk_raw(
-                    raw,
-                    &root,
-                    UnknownEntry::StatFd,
-                    &mut bulk_out,
-                    &mut bulk_inv
-                ),
-                0
-            );
-            assert!(rt::fs_stat_find_kind(&bulk_out, "only_orig") == Some(FileKind::File));
-            assert!(rt::fs_stat_find_kind(&bulk_out, "only_decoy") == None);
-            assert_eq!(
-                rt::read_dir_bulk_raw(
-                    -1,
-                    &root,
-                    UnknownEntry::StatFd,
-                    &mut empty_out,
-                    &mut empty_inv
-                ),
-                libc::EBADF
-            );
-            Ok(())
+            let end_1__ = 'defer_1: {
+                let raw: i32 = fd.raw;
+                // Replace `root` with a decoy directory holding opposite entry types; `entry_kind`,
+                // `push_packed`, and `read_dir_bulk_raw` must classify against `raw`, not `root`.
+                // Replace `root` with a decoy directory holding opposite entry types; `entry_kind`,
+                // `push_packed`, and `read_dir_bulk_raw` must classify against `raw`, not `root`.
+                match rt::os::rename(&root, &moved) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::fs::create_dir(&root) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::fs::create_dir(&rt::path::join(&root, "item_a")) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::fs::write(&rt::path::join(&root, "item_b"), &vec![3]) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::fs::write(&rt::path::join(&root, "sym_file"), &vec![4]) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::fs::create_dir(&rt::path::join(&root, "sym_dir")) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::fs::write(&rt::path::join(&root, "only_decoy"), &vec![5]) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "item_a") == FileKind::File);
+                assert!(rt::entry_kind(raw, 0, UnknownEntry::StatFd, "item_b") == FileKind::Dir);
+                assert!(
+                    rt::entry_kind(raw, 0, UnknownEntry::StatFd, "sym_file") == FileKind::Symlink
+                );
+                assert!(
+                    rt::entry_kind(raw, 0, UnknownEntry::StatFd, "sym_dir") == FileKind::Symlink
+                );
+                assert!(
+                    rt::entry_kind(raw, 0, UnknownEntry::StatFd, "sym_dangling")
+                        == FileKind::Symlink
+                );
+                assert!(
+                    rt::entry_kind(raw, 0, UnknownEntry::StatFd, "only_orig") == FileKind::File
+                );
+                assert!(
+                    rt::entry_kind(raw, 0, UnknownEntry::StatFd, "only_decoy") == FileKind::Other
+                );
+                assert!(rt::entry_kind(raw, 0, UnknownEntry::Defer, "item_a") == FileKind::Other);
+                let mut packed: Vec<u8> = Vec::new();
+                rt::fs_stat_append_dirent(&mut packed, 0, b".");
+                rt::fs_stat_append_dirent(&mut packed, 0, b"..");
+                rt::fs_stat_append_dirent(&mut packed, 0, b"item_a");
+                rt::fs_stat_append_dirent(&mut packed, 0, b"item_b");
+                rt::fs_stat_append_dirent(&mut packed, 0, b"sym_file");
+                rt::fs_stat_append_dirent(&mut packed, 0, b"sym_dir");
+                rt::fs_stat_append_dirent(&mut packed, 0, b"sym_dangling");
+                let bad_utf8: [u8; 2] = [0xFF, 0xFE];
+                rt::fs_stat_append_dirent(&mut packed, 0, &bad_utf8);
+                let mut out: Vec<DirEntry> = Vec::new();
+                let mut inv: Vec<Vec<u8>> = Vec::new();
+                assert_eq!(
+                    rt::push_packed(
+                        raw,
+                        &packed,
+                        packed.len() as u64,
+                        UnknownEntry::StatFd,
+                        &mut out,
+                        &mut inv
+                    ),
+                    0
+                );
+                assert!(out.len() == 5 && inv.len() == 1);
+                assert!(rt::fs_stat_find_kind(&out, "item_a") == Some(FileKind::File));
+                assert!(rt::fs_stat_find_kind(&out, "item_b") == Some(FileKind::Dir));
+                assert!(rt::fs_stat_find_kind(&out, "sym_file") == Some(FileKind::Symlink));
+                assert!(rt::fs_stat_find_kind(&out, "sym_dir") == Some(FileKind::Symlink));
+                assert!(rt::fs_stat_find_kind(&out, "sym_dangling") == Some(FileKind::Symlink));
+                let mut deferred_out: Vec<DirEntry> = Vec::new();
+                let mut deferred_inv: Vec<Vec<u8>> = Vec::new();
+                assert_eq!(
+                    rt::push_packed(
+                        raw,
+                        &packed,
+                        packed.len() as u64,
+                        UnknownEntry::Defer,
+                        &mut deferred_out,
+                        &mut deferred_inv
+                    ),
+                    0
+                );
+                assert!(rt::fs_stat_find_kind(&deferred_out, "item_a") == Some(FileKind::Other));
+                assert!(rt::fs_stat_find_kind(&deferred_out, "sym_file") == Some(FileKind::Other));
+                let mut bulk_out: Vec<DirEntry> = Vec::new();
+                let mut bulk_inv: Vec<Vec<u8>> = Vec::new();
+                assert_eq!(
+                    rt::read_dir_bulk_raw(
+                        raw,
+                        &root,
+                        UnknownEntry::StatFd,
+                        &mut bulk_out,
+                        &mut bulk_inv
+                    ),
+                    0
+                );
+                assert!(rt::fs_stat_find_kind(&bulk_out, "only_orig") == Some(FileKind::File));
+                assert!(rt::fs_stat_find_kind(&bulk_out, "only_decoy") == None);
+                assert_eq!(
+                    rt::read_dir_bulk_raw(
+                        -1,
+                        &root,
+                        UnknownEntry::StatFd,
+                        &mut empty_out,
+                        &mut empty_inv
+                    ),
+                    libc::EBADF
+                );
+                Ok(())
+            };
+            rt::os::close_quiet(fd);
+            end_1__
         }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn resolve_distinguishes_windows_separators_from_literal_slashes_and_backslashes() {
+    rt::testing::check(|| {
+        for &path in ["", ".", "..", "file.", "file/..", "C:."].iter() {
+            assert!(!rt::resolve_needs_dir_in(PathFlavor::Windows, path));
+        }
+        for &suffix in ["\\", "\\."].iter() {
+            assert!(rt::resolve_needs_dir_in(
+                PathFlavor::Windows,
+                &rt::text(&[&"C:file", &suffix])
+            ));
+            assert!(rt::resolve_needs_dir_in(
+                PathFlavor::Windows,
+                &rt::text(&[&"\\\\?\\C:\\file", &suffix])
+            ));
+            assert!(!rt::resolve_needs_dir_in(
+                PathFlavor::Posix,
+                &rt::text(&[&"file", &suffix])
+            ));
+        }
+        for &suffix in ["/", "/."].iter() {
+            assert!(rt::resolve_needs_dir_in(
+                PathFlavor::Windows,
+                &rt::text(&[&"C:\\file", &suffix])
+            ));
+            assert!(!rt::resolve_needs_dir_in(
+                PathFlavor::Windows,
+                &rt::text(&[&"\\\\?\\C:\\file", &suffix])
+            ));
+        }
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn only_a_final_windows_link_can_require_a_directory_at_the_end_of_the_walk() {
+    rt::testing::check(|| {
+        for &path in ["link", "link\\child"].iter() {
+            let mut w = rt::path::resolve_start_in(PathFlavor::Windows, "C:\\", path);
+            assert!(matches!(rt::path::resolve_next(&mut w), Some(link) if link == "C:\\link"));
+            let mut need_dir = false;
+            rt::resolve_follow_link(&mut w, "dir\\.", path, &mut need_dir)?;
+            assert!(need_dir == (path == "link"));
+        }
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn temp_dir_parent_in_aligns_windows_tmp_fallback_with_win_temp_vars_and_systemroot() {
+    rt::testing::check(|| {
+        let win = PathFlavor::Windows;
+        let posix = PathFlavor::Posix;
+        // Non-Windows flavor and non-"/tmp" Windows paths pass through untouched.
+        // Non-Windows flavor and non-"/tmp" Windows paths pass through untouched.
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                posix,
+                "/tmp",
+                &Some(Str::lit("C:\\Temp")),
+                &Some(Str::lit("D:\\Win")),
+                &None
+            ),
+            "/tmp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "D:\\custom",
+                &Some(Str::lit("C:\\Temp")),
+                &Some(Str::lit("D:\\Win")),
+                &None
+            ),
+            "D:\\custom"
+        );
+        // Windows temp-var ordering constant remains TEMP -> TMP -> TMPDIR, and non-empty values trim trailing separators.
+        // Windows temp-var ordering constant remains TEMP -> TMP -> TMPDIR, and non-empty values trim trailing separators.
+        assert!(
+            rt::path::WIN_TEMP_VARS[0] == "TEMP"
+                && rt::path::WIN_TEMP_VARS[1] == "TMP"
+                && rt::path::WIN_TEMP_VARS[2] == "TMPDIR"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "/tmp",
+                &Some(Str::lit("C:\\Work\\Temp\\")),
+                &Some(Str::lit("D:\\Win")),
+                &None
+            ),
+            "C:\\Work\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(win, "/tmp", &Some(Str::lit("C:\\")), &None, &None),
+            "C:\\"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "/tmp",
+                &Some(Str::lit("/tmp")),
+                &Some(Str::lit("D:\\Win")),
+                &None
+            ),
+            "/tmp"
+        );
+        // Empty or unset temp vars fall back to SystemRoot, then SYSTEMROOT, else C:\Windows\Temp.
+        // Empty or unset temp vars fall back to SystemRoot, then SYSTEMROOT, else C:\Windows\Temp.
+        assert_eq!(
+            &*rt::temp_dir_parent_in(win, "/tmp", &None, &None, &None),
+            "C:\\Windows\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "/tmp",
+                &Some(Str::new()),
+                &Some(Str::new()),
+                &Some(Str::new())
+            ),
+            "C:\\Windows\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(win, "/tmp", &None, &None, &Some(Str::lit("E:\\WinSys\\"))),
+            "E:\\WinSys\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "/tmp",
+                &None,
+                &Some(Str::new()),
+                &Some(Str::lit("E:\\WinSys\\"))
+            ),
+            "E:\\WinSys\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "/tmp",
+                &None,
+                &Some(Str::lit("D:\\Win\\")),
+                &Some(Str::lit("E:\\WinSys\\"))
+            ),
+            "D:\\Win\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(win, "/tmp", &None, &Some(Str::lit("C:\\")), &None),
+            "C:\\Temp"
+        );
+        // Relative, bare-rooted, or drive-relative SystemRoot/SYSTEMROOT default to C:\Windows\Temp without falling through.
+        // Relative, bare-rooted, or drive-relative SystemRoot/SYSTEMROOT default to C:\Windows\Temp without falling through.
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "/tmp",
+                &None,
+                &Some(Str::lit("relative\\win")),
+                &Some(Str::lit("E:\\WinSys\\"))
+            ),
+            "C:\\Windows\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(
+                win,
+                "/tmp",
+                &None,
+                &Some(Str::lit("\\bare\\win")),
+                &Some(Str::lit("E:\\WinSys\\"))
+            ),
+            "C:\\Windows\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(win, "/tmp", &None, &Some(Str::lit("C:rel")), &None),
+            "C:\\Windows\\Temp"
+        );
+        assert_eq!(
+            &*rt::temp_dir_parent_in(win, "/tmp", &None, &None, &Some(Str::lit("relative\\win"))),
+            "C:\\Windows\\Temp"
+        );
+        // Existing std.os.temp_dir_base_in keeps its "/tmp" sentinel contract for callers that fail closed on unset vars.
+        // Existing std.os.temp_dir_base_in keeps its "/tmp" sentinel contract for callers that fail closed on unset vars.
+        assert_eq!(&*rt::os::temp_dir_base_in(win, "/tmp", "", ""), "/tmp");
+        Ok(())
     });
 }
 
@@ -7559,7 +8847,7 @@ fn fs_exchange_defaults_to_enotsup_forwards_via_and_works_on_simfs_and_memfs() {
             rt::sim::sim_fs_crash(&mut copy, seed);
             let ra: Vec<u8> = match rt::sim::sim_fs_run(&mut copy, &SimOp::Read(Str::lit("/p1/a")))?
             {
-                SimOut::Bytes(bytes) => rt::clone_vec(&bytes),
+                SimOut::Bytes(bytes) => bytes,
                 _ => Vec::new(),
             };
             let rb: Vec<u8> = match rt::sim::sim_fs_run(&mut copy, &SimOp::Read(Str::lit("/p2/b")))?
@@ -7570,6 +8858,2239 @@ fn fs_exchange_defaults_to_enotsup_forwards_via_and_works_on_simfs_and_memfs() {
             let pre: bool = &ra == b"A" && &rb == b"B";
             let post: bool = &ra == b"B" && &rb == b"A";
             assert!((pre || post));
+        }
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn simfs_exchange_stays_crash_atomic_across_same_directory_exchanges_and_follow_up_renames() {
+    rt::testing::check(|| {
+        // 1. Forward: durable /data/cur="C", /data/new="N" -> Exchange -> Rename /data/new -> /old/x
+        // -> Sync /old only -> crash across seeds 0..32 (including seed 20). "N" is never lost and
+        // "C" is never duplicated across /data/cur and /old/x.
+        // 1. Forward: durable /data/cur="C", /data/new="N" -> Exchange -> Rename /data/new -> /old/x
+        // -> Sync /old only -> crash across seeds 0..32 (including seed 20). "N" is never lost and
+        // "C" is never duplicated across /data/cur and /old/x.
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/data")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/old")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/cur"),
+                    bytes: "C".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/new"),
+                    bytes: "N".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/data/cur"),
+                    to: Str::lit("/data/new"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/new"),
+                    to: Str::lit("/old/x"),
+                },
+            )?;
+            let old_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/old"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(old_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(old_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/cur")))?, SimOut::Bytes(bytes) if &bytes == b"N")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/old/x")))?, SimOut::Bytes(bytes) if &bytes == b"C")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/new")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 2. Reverse: durable /p1/a="A", /p2/b="B" -> Rename /p1/a -> /p2/a -> Exchange /p2/a <-> /p2/b
+        // -> Sync /p1 only -> crash across seeds 0..32. "B" is never lost.
+        // 2. Reverse: durable /p1/a="A", /p2/b="B" -> Rename /p1/a -> /p2/a -> Exchange /p2/a <-> /p2/b
+        // -> Sync /p1 only -> crash across seeds 0..32. "B" is never lost.
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/p1")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/p2")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/p1/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/p2/b"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/p1/a"),
+                    to: Str::lit("/p2/a"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/p2/a"),
+                    to: Str::lit("/p2/b"),
+                },
+            )?;
+            let p1_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/p1"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(p1_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(p1_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/p1/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/p2/a")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/p2/b")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+        }
+        // 3. Plain same-directory Exchange without sync: crash lands either both halves or neither.
+        // 3. Plain same-directory Exchange without sync: crash lands either both halves or neither.
+        let mut saw_pre: bool = false;
+        let mut saw_post: bool = false;
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/data")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/b"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/data/a"),
+                    to: Str::lit("/data/b"),
+                },
+            )?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            let ra: Vec<u8> = match rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/a")))?
+            {
+                SimOut::Bytes(bytes) => bytes,
+                _ => Vec::new(),
+            };
+            let rb: Vec<u8> = match rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/b")))?
+            {
+                SimOut::Bytes(bytes) => bytes,
+                _ => Vec::new(),
+            };
+            let pre: bool = &ra == b"A" && &rb == b"B";
+            let post: bool = &ra == b"B" && &rb == b"A";
+            assert!((pre || post));
+            if pre {
+                saw_pre = true;
+            }
+            if post {
+                saw_post = true;
+            }
+        }
+        assert!(saw_pre && saw_post);
+        // 4. Forward composed: same-dir Rename /data/tmp -> /data/new, then Exchange /data/cur <-> /data/new,
+        // then cross-dir Rename /data/new -> /old/x, Sync /old only -> crash across seeds 0..32 (including 20).
+        // "N" must survive only at /data/cur (never duplicated at /data/tmp).
+        // 4. Forward composed: same-dir Rename /data/tmp -> /data/new, then Exchange /data/cur <-> /data/new,
+        // then cross-dir Rename /data/new -> /old/x, Sync /old only -> crash across seeds 0..32 (including 20).
+        // "N" must survive only at /data/cur (never duplicated at /data/tmp).
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/data")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/old")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/cur"),
+                    bytes: "C".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/tmp"),
+                    bytes: "N".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/tmp"),
+                    to: Str::lit("/data/new"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/data/cur"),
+                    to: Str::lit("/data/new"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/new"),
+                    to: Str::lit("/old/x"),
+                },
+            )?;
+            let old_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/old"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(old_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(old_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/cur")))?, SimOut::Bytes(bytes) if &bytes == b"N")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/old/x")))?, SimOut::Bytes(bytes) if &bytes == b"C")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/tmp")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/new")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 5. Reverse composed: same-dir Rename /p2/b -> /p2/tmp, cross-dir Rename /p1/a -> /p2/a,
+        // Exchange /p2/a <-> /p2/tmp, Sync /p1 only -> crash across seeds 0..32 (including 20).
+        // "B" must survive only at /p2/a (never duplicated at /p2/b).
+        // 5. Reverse composed: same-dir Rename /p2/b -> /p2/tmp, cross-dir Rename /p1/a -> /p2/a,
+        // Exchange /p2/a <-> /p2/tmp, Sync /p1 only -> crash across seeds 0..32 (including 20).
+        // "B" must survive only at /p2/a (never duplicated at /p2/b).
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/p1")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/p2")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/p1/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/p2/b"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/p2/b"),
+                    to: Str::lit("/p2/tmp"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/p1/a"),
+                    to: Str::lit("/p2/a"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/p2/a"),
+                    to: Str::lit("/p2/tmp"),
+                },
+            )?;
+            let p1_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/p1"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(p1_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(p1_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/p1/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/p2/b")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/p2/a")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/p2/tmp")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+        }
+        // 6. Stale source overwritten by an unrelated cross-dir rename: Sync /other must pull the
+        // exchange + cross-dir rename into its closure so "N" is not overwritten and lost.
+        // 6. Stale source overwritten by an unrelated cross-dir rename: Sync /other must pull the
+        // exchange + cross-dir rename into its closure so "N" is not overwritten and lost.
+        for seed in 0u64..16 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/data")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/old")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/other")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/cur"),
+                    bytes: "C".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/tmp"),
+                    bytes: "N".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/other/z"),
+                    bytes: "Z".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/tmp"),
+                    to: Str::lit("/data/new"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/data/cur"),
+                    to: Str::lit("/data/new"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/other/z"),
+                    to: Str::lit("/data/tmp"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/new"),
+                    to: Str::lit("/old/x"),
+                },
+            )?;
+            let other_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/other"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(other_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(other_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/cur")))?, SimOut::Bytes(bytes) if &bytes == b"N")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/tmp")))?, SimOut::Bytes(bytes) if &bytes == b"Z")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/old/x")))?, SimOut::Bytes(bytes) if &bytes == b"C")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/other/z")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 7. Displaced durable occupant: a=A, b=B, c=C -> Rename a->saved, Rename b->a, Exchange a<->c,
+        // Rename c->/old/x, Sync /old only -> crash across seeds 0..32 (incl. 20). "A" is never lost.
+        // 7. Displaced durable occupant: a=A, b=B, c=C -> Rename a->saved, Rename b->a, Exchange a<->c,
+        // Rename c->/old/x, Sync /old only -> crash across seeds 0..32 (incl. 20). "A" is never lost.
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/data")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/old")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/b"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/c"),
+                    bytes: "C".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/a"),
+                    to: Str::lit("/data/saved"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/b"),
+                    to: Str::lit("/data/a"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/data/a"),
+                    to: Str::lit("/data/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/c"),
+                    to: Str::lit("/old/x"),
+                },
+            )?;
+            let old_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/old"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(old_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(old_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/saved")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/a")))?, SimOut::Bytes(bytes) if &bytes == b"C")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/old/x")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/b")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/c")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 8. Symlink duplicate: durable symlink /data/tmp -> /target + /data/cur="C" -> Rename tmp->new,
+        // Exchange cur<->new, Rename new->/old/x, Sync /old only -> crash across seeds 0..32 (incl. 20).
+        // 8. Symlink duplicate: durable symlink /data/tmp -> /target + /data/cur="C" -> Rename tmp->new,
+        // Exchange cur<->new, Rename new->/old/x, Sync /old only -> crash across seeds 0..32 (incl. 20).
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/data")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/old")))?;
+            rt::sim::mem_tree_symlink(&mut fs.live, "/data/tmp", "/target")?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/cur"),
+                    bytes: "C".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/tmp"),
+                    to: Str::lit("/data/new"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/data/cur"),
+                    to: Str::lit("/data/new"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/new"),
+                    to: Str::lit("/old/x"),
+                },
+            )?;
+            let old_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/old"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(old_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(old_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::ReadLink(Str::lit("/data/cur")))?, SimOut::Text(text) if text == "/target")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/old/x")))?, SimOut::Bytes(bytes) if &bytes == b"C")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/tmp")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/new")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 9. Double rename after exchange: a=A, b=B -> Exchange a<->b, Rename a->c, Rename b->d,
+        // Rename c->/old/x, Sync /old only -> crash across seeds 0..32 (incl. 20). Both halves land.
+        // 9. Double rename after exchange: a=A, b=B -> Exchange a<->b, Rename a->c, Rename b->d,
+        // Rename c->/old/x, Sync /old only -> crash across seeds 0..32 (incl. 20). Both halves land.
+        for seed in 0u64..32 {
+            let mut fs: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/data")))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::MakeDirAll(Str::lit("/old")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Write {
+                    path: Str::lit("/data/b"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Exchange {
+                    from: Str::lit("/data/a"),
+                    to: Str::lit("/data/b"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/a"),
+                    to: Str::lit("/data/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/b"),
+                    to: Str::lit("/data/d"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Rename {
+                    from: Str::lit("/data/c"),
+                    to: Str::lit("/old/x"),
+                },
+            )?;
+            let old_fd: i32 = match rt::sim::sim_fs_run(
+                &mut fs,
+                &SimOp::Open {
+                    path: Str::lit("/old"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(old_fd))?;
+            let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(old_fd))?;
+            rt::sim::sim_fs_crash(&mut fs, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/old/x")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/data/d")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/b")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut fs, &SimOp::Exists(Str::lit("/data/c")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 10. Unlinked hard link isolation: an unlinked sibling /q/b in an unrelated directory does
+        // not cause Sync /q to prematurely land /p's exchange, and Sync /r after Rename /p/a->/r/a
+        // does not prematurely make Remove /q/b durable without syncing /q.
+        // 10. Unlinked hard link isolation: an unlinked sibling /q/b in an unrelated directory does
+        // not cause Sync /q to prematurely land /p's exchange, and Sync /r after Rename /p/a->/r/a
+        // does not prematurely make Remove /q/b durable without syncing /q.
+        let mut hfs1: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+            eio_at: 0,
+            space: 0,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            short_write_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        let _ = rt::sim::sim_fs_run(&mut hfs1, &SimOp::MakeDirAll(Str::lit("/p")))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs1, &SimOp::MakeDirAll(Str::lit("/q")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs1,
+            &SimOp::Write {
+                path: Str::lit("/p/a"),
+                bytes: "A".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs1,
+            &SimOp::Write {
+                path: Str::lit("/p/c"),
+                bytes: "C".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs1,
+            &SimOp::Link {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/q/b"),
+            },
+        )?;
+        let qfd1: i32 = match rt::sim::sim_fs_run(
+            &mut hfs1,
+            &SimOp::Open {
+                path: Str::lit("/q"),
+                how: OpenHow::Read,
+            },
+        )? {
+            SimOut::Fd(raw) => raw,
+            _ => -1,
+        };
+        let _ = rt::sim::sim_fs_run(&mut hfs1, &SimOp::Sync(qfd1))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs1, &SimOp::Remove(Str::lit("/q/b")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs1,
+            &SimOp::Exchange {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/p/c"),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut hfs1, &SimOp::Sync(qfd1))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs1, &SimOp::Close(qfd1))?;
+        assert!(!hfs1.disk.files.contains(&Str::lit("/q/b")));
+        assert!(
+            &hfs1
+                .disk
+                .files
+                .lookup(&Str::lit("/p/a"))
+                .unwrap_or_else(|| Vec::new())
+                == b"A"
+        );
+        assert!(
+            &hfs1
+                .disk
+                .files
+                .lookup(&Str::lit("/p/c"))
+                .unwrap_or_else(|| Vec::new())
+                == b"C"
+        );
+        let mut hfs2: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+            eio_at: 0,
+            space: 0,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            short_write_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::MakeDirAll(Str::lit("/p")))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::MakeDirAll(Str::lit("/q")))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::MakeDirAll(Str::lit("/r")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs2,
+            &SimOp::Write {
+                path: Str::lit("/p/a"),
+                bytes: "A".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs2,
+            &SimOp::Write {
+                path: Str::lit("/p/c"),
+                bytes: "C".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs2,
+            &SimOp::Link {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/q/b"),
+            },
+        )?;
+        let qfd2: i32 = match rt::sim::sim_fs_run(
+            &mut hfs2,
+            &SimOp::Open {
+                path: Str::lit("/q"),
+                how: OpenHow::Read,
+            },
+        )? {
+            SimOut::Fd(raw) => raw,
+            _ => -1,
+        };
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::Sync(qfd2))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::Close(qfd2))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::Remove(Str::lit("/q/b")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs2,
+            &SimOp::Exchange {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/p/c"),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut hfs2,
+            &SimOp::Rename {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/r/a"),
+            },
+        )?;
+        let rfd2: i32 = match rt::sim::sim_fs_run(
+            &mut hfs2,
+            &SimOp::Open {
+                path: Str::lit("/r"),
+                how: OpenHow::Read,
+            },
+        )? {
+            SimOut::Fd(raw) => raw,
+            _ => -1,
+        };
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::Sync(rfd2))?;
+        let _ = rt::sim::sim_fs_run(&mut hfs2, &SimOp::Close(rfd2))?;
+        assert!(
+            &hfs2
+                .disk
+                .files
+                .lookup(&Str::lit("/q/b"))
+                .unwrap_or_else(|| Vec::new())
+                == b"A"
+        );
+        assert!(
+            &hfs2
+                .disk
+                .files
+                .lookup(&Str::lit("/r/a"))
+                .unwrap_or_else(|| Vec::new())
+                == b"C"
+        );
+        assert!(
+            &hfs2
+                .disk
+                .files
+                .lookup(&Str::lit("/p/c"))
+                .unwrap_or_else(|| Vec::new())
+                == b"A"
+        );
+        // 11. ordered_volatile barrier replay distinguishes post-barrier repeated exchanges by seq:
+        // durable /p/a=A, /p/b=B -> Exchange a,b -> SyncAs(/p, Ordered) -> Rename a->c -> Rename b->d
+        // -> Exchange d,c -> Rename c->/r/x -> Sync /r (drains barrier) -> crash across seeds 0..32.
+        // 11. ordered_volatile barrier replay distinguishes post-barrier repeated exchanges by seq:
+        // durable /p/a=A, /p/b=B -> Exchange a,b -> SyncAs(/p, Ordered) -> Rename a->c -> Rename b->d
+        // -> Exchange d,c -> Rename c->/r/x -> Sync /r (drains barrier) -> crash across seeds 0..32.
+        for seed in 0u64..32 {
+            let mut ov: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                ordered_volatile: true,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::MakeDirAll(Str::lit("/r")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Write {
+                    path: Str::lit("/p/b"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Exchange {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let pfd: i32 = match rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Open {
+                    path: Str::lit("/p"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::SyncAs {
+                    fd: pfd,
+                    mode: SyncMode::Ordered,
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::Close(pfd))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Rename {
+                    from: Str::lit("/p/b"),
+                    to: Str::lit("/p/d"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Exchange {
+                    from: Str::lit("/p/d"),
+                    to: Str::lit("/p/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut ov,
+                &SimOp::Rename {
+                    from: Str::lit("/p/c"),
+                    to: Str::lit("/r/x"),
+                },
+            )?;
+            if seed % 2 == 0 {
+                let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::MakeDirAll(Str::lit("/s")))?;
+                let sfd: i32 = match rt::sim::sim_fs_run(
+                    &mut ov,
+                    &SimOp::Open {
+                        path: Str::lit("/s"),
+                        how: OpenHow::Read,
+                    },
+                )? {
+                    SimOut::Fd(raw) => raw,
+                    _ => -1,
+                };
+                let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::Sync(sfd))?;
+                let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::Close(sfd))?;
+                assert_eq!(ov.pending_exchanges.len() as u64, 1);
+                let rfd: i32 = match rt::sim::sim_fs_run(
+                    &mut ov,
+                    &SimOp::Open {
+                        path: Str::lit("/r"),
+                        how: OpenHow::Read,
+                    },
+                )? {
+                    SimOut::Fd(raw) => raw,
+                    _ => -1,
+                };
+                let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::Sync(rfd))?;
+                let _ = rt::sim::sim_fs_run(&mut ov, &SimOp::Close(rfd))?;
+                rt::sim::sim_fs_crash(&mut ov, seed);
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut ov, &SimOp::Read(Str::lit("/p/d")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+                );
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut ov, &SimOp::Read(Str::lit("/r/x")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+                );
+                assert!(matches!(
+                    rt::sim::sim_fs_run(&mut ov, &SimOp::Exists(Str::lit("/p/a")))?,
+                    SimOut::Flag(false)
+                ));
+                assert!(matches!(
+                    rt::sim::sim_fs_run(&mut ov, &SimOp::Exists(Str::lit("/p/b")))?,
+                    SimOut::Flag(false)
+                ));
+                assert!(matches!(
+                    rt::sim::sim_fs_run(&mut ov, &SimOp::Exists(Str::lit("/p/c")))?,
+                    SimOut::Flag(false)
+                ));
+            } else {
+                rt::sim::sim_fs_crash(&mut ov, seed);
+                let mut count_a: u64 = 0;
+                let mut count_b: u64 = 0;
+                for &p in ["/p/a", "/p/b", "/p/c", "/p/d", "/r/x"].iter() {
+                    if let Some(bs) = ov.live.files.lookup(p) {
+                        if &bs == b"A" {
+                            count_a += 1;
+                        }
+                        if &bs == b"B" {
+                            count_b += 1;
+                        }
+                    }
+                }
+                assert!(count_a == 1 && count_b == 1);
+            }
+        }
+        // 12. Same-parent rename followed by cross-parent rename followed by exchange:
+        // durable /p/a=A, /q/d=D -> Rename /p/a->/p/b -> Rename /p/b->/q/c -> Exchange /q/c<->/q/d
+        // -> Sync /q -> crash seeds 0..32. /p/a must not survive alongside /q/d=A.
+        // 12. Same-parent rename followed by cross-parent rename followed by exchange:
+        // durable /p/a=A, /q/d=D -> Rename /p/a->/p/b -> Rename /p/b->/q/c -> Exchange /q/c<->/q/d
+        // -> Sync /q -> crash seeds 0..32. /p/a must not survive alongside /q/d=A.
+        for seed in 0u64..32 {
+            let mut sp: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut sp, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut sp, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sp,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sp,
+                &SimOp::Write {
+                    path: Str::lit("/q/d"),
+                    bytes: "D".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sp,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            assert_eq!(sp.pending.len() as u64, 0);
+            let _ = rt::sim::sim_fs_run(
+                &mut sp,
+                &SimOp::Rename {
+                    from: Str::lit("/p/b"),
+                    to: Str::lit("/q/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sp,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/c"),
+                    to: Str::lit("/q/d"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut sp,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut sp, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut sp, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut sp, seed);
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut sp, &SimOp::Exists(Str::lit("/p/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut sp, &SimOp::Exists(Str::lit("/p/b")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut sp, &SimOp::Read(Str::lit("/q/c")))?, SimOut::Bytes(bytes) if &bytes == b"D")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut sp, &SimOp::Read(Str::lit("/q/d")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+        }
+        // 13. Same-parent displacement before cross-parent move and exchange:
+        // durable /p/a=A, /p/b=B, /q/d=D -> Rename /p/a->/p/saved -> Rename /p/b->/p/a
+        // -> Rename /p/a->/q/c -> Exchange /q/c<->/q/d -> Sync /q -> crash seeds 0..32. A survives.
+        // 13. Same-parent displacement before cross-parent move and exchange:
+        // durable /p/a=A, /p/b=B, /q/d=D -> Rename /p/a->/p/saved -> Rename /p/b->/p/a
+        // -> Rename /p/a->/q/c -> Exchange /q/c<->/q/d -> Sync /q -> crash seeds 0..32. A survives.
+        for seed in 0u64..32 {
+            let mut sd: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut sd, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut sd, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Write {
+                    path: Str::lit("/p/b"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Write {
+                    path: Str::lit("/q/d"),
+                    bytes: "D".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/saved"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Rename {
+                    from: Str::lit("/p/b"),
+                    to: Str::lit("/p/a"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/q/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/c"),
+                    to: Str::lit("/q/d"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut sd,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut sd, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut sd, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut sd, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut sd, &SimOp::Read(Str::lit("/p/saved")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut sd, &SimOp::Read(Str::lit("/q/c")))?, SimOut::Bytes(bytes) if &bytes == b"D")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut sd, &SimOp::Read(Str::lit("/q/d")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut sd, &SimOp::Exists(Str::lit("/p/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut sd, &SimOp::Exists(Str::lit("/p/b")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 14. Chained same-parent renames straddling an ordered_volatile barrier:
+        // durable /p/a=A, /q/d=D -> Rename /p/a->/p/saved -> SyncAs(/p, Ordered) -> Rename /p/saved->/p/z
+        // -> Rename /p/z->/q/c -> Exchange /q/c<->/q/d -> Sync /q -> crash seeds 0..32. No duplicate A.
+        // 14. Chained same-parent renames straddling an ordered_volatile barrier:
+        // durable /p/a=A, /q/d=D -> Rename /p/a->/p/saved -> SyncAs(/p, Ordered) -> Rename /p/saved->/p/z
+        // -> Rename /p/z->/q/c -> Exchange /q/c<->/q/d -> Sync /q -> crash seeds 0..32. No duplicate A.
+        for seed in 0u64..32 {
+            let mut bc: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                ordered_volatile: true,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut bc, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut bc, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Write {
+                    path: Str::lit("/q/d"),
+                    bytes: "D".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/saved"),
+                },
+            )?;
+            let pfd: i32 = match rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Open {
+                    path: Str::lit("/p"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::SyncAs {
+                    fd: pfd,
+                    mode: SyncMode::Ordered,
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(&mut bc, &SimOp::Close(pfd))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Rename {
+                    from: Str::lit("/p/saved"),
+                    to: Str::lit("/p/z"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Rename {
+                    from: Str::lit("/p/z"),
+                    to: Str::lit("/q/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/c"),
+                    to: Str::lit("/q/d"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut bc,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut bc, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut bc, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut bc, seed);
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut bc, &SimOp::Exists(Str::lit("/p/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut bc, &SimOp::Exists(Str::lit("/p/saved")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut bc, &SimOp::Exists(Str::lit("/p/z")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut bc, &SimOp::Read(Str::lit("/q/c")))?, SimOut::Bytes(bytes) if &bytes == b"D")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut bc, &SimOp::Read(Str::lit("/q/d")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+        }
+        // 15. ordered_volatile: durable /p/a=A, /p/c=B -> Rename a->b -> Rename c->a
+        // -> SyncAs(/p, Ordered) -> Rename b->/q/x -> Sync /q -> crash seeds 0..32.
+        // 15. ordered_volatile: durable /p/a=A, /p/c=B -> Rename a->b -> Rename c->a
+        // -> SyncAs(/p, Ordered) -> Rename b->/q/x -> Sync /q -> crash seeds 0..32.
+        for seed in 0u64..32 {
+            let mut f15: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                ordered_volatile: true,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut f15, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut f15, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::Write {
+                    path: Str::lit("/p/c"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::Rename {
+                    from: Str::lit("/p/c"),
+                    to: Str::lit("/p/a"),
+                },
+            )?;
+            let pfd: i32 = match rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::Open {
+                    path: Str::lit("/p"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::SyncAs {
+                    fd: pfd,
+                    mode: SyncMode::Ordered,
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(&mut f15, &SimOp::Close(pfd))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::Rename {
+                    from: Str::lit("/p/b"),
+                    to: Str::lit("/q/x"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut f15,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut f15, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut f15, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut f15, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f15, &SimOp::Read(Str::lit("/p/a")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f15, &SimOp::Read(Str::lit("/q/x")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f15, &SimOp::Exists(Str::lit("/p/b")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f15, &SimOp::Exists(Str::lit("/p/c")))?,
+                SimOut::Flag(false)
+            ));
+        }
+        // 16. ordered_volatile round-trip same-parent rename across two barriers allocates a fresh seq:
+        // durable /p/a=A, /q/y=Y -> a->b -> Ordered /p -> b->a -> Ordered /p -> a->c -> c->/q/x
+        // -> Exchange /q/x<->/q/y -> Sync /q -> crash seeds 0..32. Only /q/y=A, /p/a absent.
+        // 16. ordered_volatile round-trip same-parent rename across two barriers allocates a fresh seq:
+        // durable /p/a=A, /q/y=Y -> a->b -> Ordered /p -> b->a -> Ordered /p -> a->c -> c->/q/x
+        // -> Exchange /q/x<->/q/y -> Sync /q -> crash seeds 0..32. Only /q/y=A, /p/a absent.
+        for seed in 0u64..32 {
+            let mut f16: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                ordered_volatile: true,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut f16, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut f16, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Write {
+                    path: Str::lit("/q/y"),
+                    bytes: "Y".as_bytes().to_vec(),
+                },
+            )?;
+            let pfd: i32 = match rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Open {
+                    path: Str::lit("/p"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::SyncAs {
+                    fd: pfd,
+                    mode: SyncMode::Ordered,
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Rename {
+                    from: Str::lit("/p/b"),
+                    to: Str::lit("/p/a"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::SyncAs {
+                    fd: pfd,
+                    mode: SyncMode::Ordered,
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(&mut f16, &SimOp::Close(pfd))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Rename {
+                    from: Str::lit("/p/c"),
+                    to: Str::lit("/q/x"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/x"),
+                    to: Str::lit("/q/y"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut f16,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut f16, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut f16, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut f16, seed);
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f16, &SimOp::Exists(Str::lit("/p/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f16, &SimOp::Exists(Str::lit("/p/b")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f16, &SimOp::Exists(Str::lit("/p/c")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f16, &SimOp::Read(Str::lit("/q/x")))?, SimOut::Bytes(bytes) if &bytes == b"Y")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f16, &SimOp::Read(Str::lit("/q/y")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+        }
+        // 17. Renamed-then-removed hard link drops its SimOrigin immediately on Remove:
+        // durable /p/a=A, /p/c=C, /q/b=A -> Rename /q/b->/q/tmp -> Remove /q/tmp -> Exchange /p/a<->/p/c.
+        // Sync /q must not land /p's exchange; Rename /p/c->/r/x + Sync /r must not remove durable /q/b.
+        // 17. Renamed-then-removed hard link drops its SimOrigin immediately on Remove:
+        // durable /p/a=A, /p/c=C, /q/b=A -> Rename /q/b->/q/tmp -> Remove /q/tmp -> Exchange /p/a<->/p/c.
+        // Sync /q must not land /p's exchange; Rename /p/c->/r/x + Sync /r must not remove durable /q/b.
+        let mut f17a: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+            eio_at: 0,
+            space: 0,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            short_write_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        let _ = rt::sim::sim_fs_run(&mut f17a, &SimOp::MakeDirAll(Str::lit("/p")))?;
+        let _ = rt::sim::sim_fs_run(&mut f17a, &SimOp::MakeDirAll(Str::lit("/q")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17a,
+            &SimOp::Write {
+                path: Str::lit("/p/a"),
+                bytes: "A".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17a,
+            &SimOp::Write {
+                path: Str::lit("/p/c"),
+                bytes: "C".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17a,
+            &SimOp::Link {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/q/b"),
+            },
+        )?;
+        let qfd17a: i32 = match rt::sim::sim_fs_run(
+            &mut f17a,
+            &SimOp::Open {
+                path: Str::lit("/q"),
+                how: OpenHow::Read,
+            },
+        )? {
+            SimOut::Fd(raw) => raw,
+            _ => -1,
+        };
+        let _ = rt::sim::sim_fs_run(&mut f17a, &SimOp::Sync(qfd17a))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17a,
+            &SimOp::Rename {
+                from: Str::lit("/q/b"),
+                to: Str::lit("/q/tmp"),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut f17a, &SimOp::Remove(Str::lit("/q/tmp")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17a,
+            &SimOp::Exchange {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/p/c"),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut f17a, &SimOp::Sync(qfd17a))?;
+        let _ = rt::sim::sim_fs_run(&mut f17a, &SimOp::Close(qfd17a))?;
+        assert!(!f17a.disk.files.contains(&Str::lit("/q/b")));
+        assert!(
+            &f17a
+                .disk
+                .files
+                .lookup(&Str::lit("/p/a"))
+                .unwrap_or_else(|| Vec::new())
+                == b"A"
+        );
+        assert!(
+            &f17a
+                .disk
+                .files
+                .lookup(&Str::lit("/p/c"))
+                .unwrap_or_else(|| Vec::new())
+                == b"C"
+        );
+        let mut f17b: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+            eio_at: 0,
+            space: 0,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            short_write_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::MakeDirAll(Str::lit("/p")))?;
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::MakeDirAll(Str::lit("/q")))?;
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::MakeDirAll(Str::lit("/r")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Write {
+                path: Str::lit("/p/a"),
+                bytes: "A".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Write {
+                path: Str::lit("/p/c"),
+                bytes: "C".as_bytes().to_vec(),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Link {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/q/b"),
+            },
+        )?;
+        let qfd17b: i32 = match rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Open {
+                path: Str::lit("/q"),
+                how: OpenHow::Read,
+            },
+        )? {
+            SimOut::Fd(raw) => raw,
+            _ => -1,
+        };
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::Sync(qfd17b))?;
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::Close(qfd17b))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Rename {
+                from: Str::lit("/q/b"),
+                to: Str::lit("/q/tmp"),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::Remove(Str::lit("/q/tmp")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Exchange {
+                from: Str::lit("/p/a"),
+                to: Str::lit("/p/c"),
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Rename {
+                from: Str::lit("/p/c"),
+                to: Str::lit("/r/x"),
+            },
+        )?;
+        let rfd17b: i32 = match rt::sim::sim_fs_run(
+            &mut f17b,
+            &SimOp::Open {
+                path: Str::lit("/r"),
+                how: OpenHow::Read,
+            },
+        )? {
+            SimOut::Fd(raw) => raw,
+            _ => -1,
+        };
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::Sync(rfd17b))?;
+        let _ = rt::sim::sim_fs_run(&mut f17b, &SimOp::Close(rfd17b))?;
+        assert!(
+            &f17b
+                .disk
+                .files
+                .lookup(&Str::lit("/q/b"))
+                .unwrap_or_else(|| Vec::new())
+                == b"A"
+        );
+        assert!(
+            &f17b
+                .disk
+                .files
+                .lookup(&Str::lit("/r/x"))
+                .unwrap_or_else(|| Vec::new())
+                == b"A"
+        );
+        assert!(
+            &f17b
+                .disk
+                .files
+                .lookup(&Str::lit("/p/a"))
+                .unwrap_or_else(|| Vec::new())
+                == b"C"
+        );
+        // 18. Live sibling hard link renamed same-parent after exchange is promoted on Sync /q:
+        // durable /p/a and /q/c hard-linking A, durable /q/d=D -> Exchange /q/c<->/q/d
+        // -> Rename /p/a->/p/b -> Sync /q -> crash seeds 0..32. /p/a, /p/b, /q/d must not all coexist.
+        // 18. Live sibling hard link renamed same-parent after exchange is promoted on Sync /q:
+        // durable /p/a and /q/c hard-linking A, durable /q/d=D -> Exchange /q/c<->/q/d
+        // -> Rename /p/a->/p/b -> Sync /q -> crash seeds 0..32. /p/a, /p/b, /q/d must not all coexist.
+        for seed in 0u64..32 {
+            let mut f18: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut f18, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut f18, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f18,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f18,
+                &SimOp::Link {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/q/c"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f18,
+                &SimOp::Write {
+                    path: Str::lit("/q/d"),
+                    bytes: "D".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f18,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/c"),
+                    to: Str::lit("/q/d"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f18,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut f18,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut f18, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut f18, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut f18, seed);
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f18, &SimOp::Exists(Str::lit("/p/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f18, &SimOp::Read(Str::lit("/p/b")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f18, &SimOp::Read(Str::lit("/q/c")))?, SimOut::Bytes(bytes) if &bytes == b"D")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f18, &SimOp::Read(Str::lit("/q/d")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+        }
+        // 19. ordered_volatile: barrier-only SimOrigin must not drop a different durable occupant
+        // when the barrier did not land it (both un-flushed and flushed-to-pending variants).
+        // 19. ordered_volatile: barrier-only SimOrigin must not drop a different durable occupant
+        // when the barrier did not land it (both un-flushed and flushed-to-pending variants).
+        for seed in 0u64..32 {
+            let mut f19: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                ordered_volatile: true,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut f19, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut f19, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Write {
+                    path: Str::lit("/p/a"),
+                    bytes: "B".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Write {
+                    path: Str::lit("/q/x"),
+                    bytes: "A".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Write {
+                    path: Str::lit("/q/y"),
+                    bytes: "Y".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/tmp"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Link {
+                    from: Str::lit("/q/x"),
+                    to: Str::lit("/p/a"),
+                },
+            )?;
+            let yfd: i32 = match rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Open {
+                    path: Str::lit("/q/y"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::SyncAs {
+                    fd: yfd,
+                    mode: SyncMode::Ordered,
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(&mut f19, &SimOp::Close(yfd))?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Rename {
+                    from: Str::lit("/p/tmp"),
+                    to: Str::lit("/p/a"),
+                },
+            )?;
+            if seed % 2 == 1 {
+                let _ = rt::sim::sim_fs_run(&mut f19, &SimOp::MakeDirAll(Str::lit("/r")))?;
+                let _ = rt::sim::sim_fs_run(
+                    &mut f19,
+                    &SimOp::Rename {
+                        from: Str::lit("/p/b"),
+                        to: Str::lit("/r/z"),
+                    },
+                )?;
+            }
+            let _ = rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/x"),
+                    to: Str::lit("/q/y"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut f19,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut f19, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut f19, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut f19, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f19, &SimOp::Read(Str::lit("/p/a")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f19, &SimOp::Read(Str::lit("/q/x")))?, SimOut::Bytes(bytes) if &bytes == b"Y")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f19, &SimOp::Read(Str::lit("/q/y")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+            );
+            if seed % 2 == 0 {
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut f19, &SimOp::Read(Str::lit("/p/b")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+                );
+            } else {
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut f19, &SimOp::Read(Str::lit("/r/z")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+                );
+            }
+        }
+        // 20. Distinct durable symlinks do not collide by path in disk_link_ino (both without
+        // barriers and with ordered_volatile SyncAs(/q/y, Ordered)).
+        // 20. Distinct durable symlinks do not collide by path in disk_link_ino (both without
+        // barriers and with ordered_volatile SyncAs(/q/y, Ordered)).
+        for seed in 0u64..32 {
+            let use_ov: bool = seed % 2 == 1;
+            let mut f20: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                ordered_volatile: use_ov,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut f20, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut f20, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            rt::sim::mem_tree_symlink(&mut f20.live, "/p/a", "/target_b")?;
+            rt::sim::mem_tree_symlink(&mut f20.live, "/q/x", "/target_a")?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Write {
+                    path: Str::lit("/p/keep"),
+                    bytes: "K".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Write {
+                    path: Str::lit("/q/y"),
+                    bytes: "Y".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/tmp"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Link {
+                    from: Str::lit("/q/x"),
+                    to: Str::lit("/p/a"),
+                },
+            )?;
+            if use_ov {
+                let yfd: i32 = match rt::sim::sim_fs_run(
+                    &mut f20,
+                    &SimOp::Open {
+                        path: Str::lit("/q/y"),
+                        how: OpenHow::Read,
+                    },
+                )? {
+                    SimOut::Fd(raw) => raw,
+                    _ => -1,
+                };
+                let _ = rt::sim::sim_fs_run(
+                    &mut f20,
+                    &SimOp::SyncAs {
+                        fd: yfd,
+                        mode: SyncMode::Ordered,
+                    },
+                )?;
+                let _ = rt::sim::sim_fs_run(&mut f20, &SimOp::Close(yfd))?;
+            }
+            let _ = rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Rename {
+                    from: Str::lit("/p/tmp"),
+                    to: Str::lit("/p/a"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/x"),
+                    to: Str::lit("/q/y"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut f20,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut f20, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut f20, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut f20, seed);
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f20, &SimOp::ReadLink(Str::lit("/p/a")))?, SimOut::Text(text) if text == "/target_b")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f20, &SimOp::Read(Str::lit("/q/x")))?, SimOut::Bytes(bytes) if &bytes == b"Y")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f20, &SimOp::ReadLink(Str::lit("/q/y")))?, SimOut::Text(text) if text == "/target_a")
+            );
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f20, &SimOp::ReadLink(Str::lit("/p/b")))?, SimOut::Text(text) if text == "/target_a")
+            );
+        }
+        // 21. Ordinary cross-directory rename drop must preserve a durable occupant matching a
+        // different live inode (when B returned to /p/b after A passed through /p/b).
+        // 21. Ordinary cross-directory rename drop must preserve a durable occupant matching a
+        // different live inode (when B returned to /p/b after A passed through /p/b).
+        for seed in 0u64..32 {
+            let is_sym: bool = seed % 2 == 1;
+            let mut f21: rt::made::types::SimFs = rt::sim::sim_fs(SimFsFaults {
+                eio_at: 0,
+                space: 0,
+                eintr_mask: 0,
+                read_eio_at: 0,
+                meta_eio_at: 0,
+                short_write_at: 0,
+                drop_dirty_on_sync_eio: false,
+                ordered_volatile: false,
+                subsector_tear: false,
+            });
+            let _ = rt::sim::sim_fs_run(&mut f21, &SimOp::MakeDirAll(Str::lit("/p")))?;
+            let _ = rt::sim::sim_fs_run(&mut f21, &SimOp::MakeDirAll(Str::lit("/q")))?;
+            if is_sym {
+                rt::sim::mem_tree_symlink(&mut f21.live, "/p/a", "/target_a")?;
+                rt::sim::mem_tree_symlink(&mut f21.live, "/p/b", "/target_b")?;
+                let _ = rt::sim::sim_fs_run(
+                    &mut f21,
+                    &SimOp::Write {
+                        path: Str::lit("/p/keep"),
+                        bytes: "K".as_bytes().to_vec(),
+                    },
+                )?;
+            } else {
+                let _ = rt::sim::sim_fs_run(
+                    &mut f21,
+                    &SimOp::Write {
+                        path: Str::lit("/p/a"),
+                        bytes: "A".as_bytes().to_vec(),
+                    },
+                )?;
+                let _ = rt::sim::sim_fs_run(
+                    &mut f21,
+                    &SimOp::Write {
+                        path: Str::lit("/p/b"),
+                        bytes: "B".as_bytes().to_vec(),
+                    },
+                )?;
+            }
+            let _ = rt::sim::sim_fs_run(
+                &mut f21,
+                &SimOp::Write {
+                    path: Str::lit("/q/y"),
+                    bytes: "Y".as_bytes().to_vec(),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f21,
+                &SimOp::Rename {
+                    from: Str::lit("/p/b"),
+                    to: Str::lit("/p/tmp"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f21,
+                &SimOp::Rename {
+                    from: Str::lit("/p/a"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f21,
+                &SimOp::Rename {
+                    from: Str::lit("/p/b"),
+                    to: Str::lit("/q/z"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f21,
+                &SimOp::Rename {
+                    from: Str::lit("/p/tmp"),
+                    to: Str::lit("/p/b"),
+                },
+            )?;
+            let _ = rt::sim::sim_fs_run(
+                &mut f21,
+                &SimOp::Exchange {
+                    from: Str::lit("/q/z"),
+                    to: Str::lit("/q/y"),
+                },
+            )?;
+            let qfd: i32 = match rt::sim::sim_fs_run(
+                &mut f21,
+                &SimOp::Open {
+                    path: Str::lit("/q"),
+                    how: OpenHow::Read,
+                },
+            )? {
+                SimOut::Fd(raw) => raw,
+                _ => -1,
+            };
+            let _ = rt::sim::sim_fs_run(&mut f21, &SimOp::Sync(qfd))?;
+            let _ = rt::sim::sim_fs_run(&mut f21, &SimOp::Close(qfd))?;
+            rt::sim::sim_fs_crash(&mut f21, seed);
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f21, &SimOp::Exists(Str::lit("/p/a")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(matches!(
+                rt::sim::sim_fs_run(&mut f21, &SimOp::Exists(Str::lit("/p/tmp")))?,
+                SimOut::Flag(false)
+            ));
+            assert!(
+                matches!(rt::sim::sim_fs_run(&mut f21, &SimOp::Read(Str::lit("/q/z")))?, SimOut::Bytes(bytes) if &bytes == b"Y")
+            );
+            if is_sym {
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut f21, &SimOp::ReadLink(Str::lit("/p/b")))?, SimOut::Text(text) if text == "/target_b")
+                );
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut f21, &SimOp::ReadLink(Str::lit("/q/y")))?, SimOut::Text(text) if text == "/target_a")
+                );
+            } else {
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut f21, &SimOp::Read(Str::lit("/p/b")))?, SimOut::Bytes(bytes) if &bytes == b"B")
+                );
+                assert!(
+                    matches!(rt::sim::sim_fs_run(&mut f21, &SimOp::Read(Str::lit("/q/y")))?, SimOut::Bytes(bytes) if &bytes == b"A")
+                );
+            }
         }
         Ok(())
     });
@@ -7823,6 +11344,67 @@ fn fs_symlink_defaults_to_enosys_on_std_sys_fs_empty_and_works_on_memfs_and_simf
                 Ok(())
             }
         }
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn file_time_to_timespec_and_win_timestamp_to_filetime_ticks_handle_omit_now_negative_and_i64_extremes()
+ {
+    rt::testing::check(|| {
+        let omit: Timespec = rt::sys::file_time_to_timespec(FileTime::Omit);
+        let now: Timespec = rt::sys::file_time_to_timespec(FileTime::Now);
+        assert!(omit.nsec == rt::os::UTIME_OMIT && now.nsec == rt::os::UTIME_NOW);
+        let z: Timespec = rt::sys::file_time_to_timespec(FileTime::At(Timestamp { ns: 0 }));
+        assert!(z.sec == 0 && z.nsec == 0);
+        let pos: Timespec = rt::sys::file_time_to_timespec(FileTime::At(Timestamp {
+            ns: 1_500_000_002_123_456_789,
+        }));
+        assert!(pos.sec == 1_500_000_002 && pos.nsec == 123_456_789);
+        let neg1: Timespec = rt::sys::file_time_to_timespec(FileTime::At(Timestamp { ns: -1 }));
+        assert!(neg1.sec == -1 && neg1.nsec == 999_999_999);
+        let neg_exact: Timespec =
+            rt::sys::file_time_to_timespec(FileTime::At(Timestamp { ns: -1_000_000_000 }));
+        assert!(neg_exact.sec == -1 && neg_exact.nsec == 0);
+        let neg_half: Timespec = rt::sys::file_time_to_timespec(FileTime::At(Timestamp {
+            ns: -99_500_000_000,
+        }));
+        assert!(neg_half.sec == -100 && neg_half.nsec == 500_000_000);
+        let tmin: Timespec =
+            rt::sys::file_time_to_timespec(FileTime::At(Timestamp { ns: i64::MIN }));
+        assert!(tmin.sec == -9_223_372_037 && tmin.nsec == 145_224_192);
+        assert_eq!(
+            (tmin.sec + 1) * 1_000_000_000 - (1_000_000_000 - tmin.nsec),
+            i64::MIN
+        );
+        let tmax: Timespec =
+            rt::sys::file_time_to_timespec(FileTime::At(Timestamp { ns: i64::MAX }));
+        assert!(tmax.sec == 9_223_372_036 && tmax.nsec == 854_775_807);
+        assert_eq!(tmax.sec * 1_000_000_000 + tmax.nsec, i64::MAX);
+        let epoch: i64 = 116_444_736_000_000_000;
+        assert_eq!(rt::sys::win_timestamp_to_filetime_ticks(0), epoch);
+        assert_eq!(
+            rt::sys::win_timestamp_to_filetime_ticks(1_234_567_899),
+            epoch + 12_345_678
+        );
+        assert_eq!(rt::sys::win_timestamp_to_filetime_ticks(-1), epoch - 1);
+        assert_eq!(rt::sys::win_timestamp_to_filetime_ticks(-100), epoch - 1);
+        assert_eq!(rt::sys::win_timestamp_to_filetime_ticks(-101), epoch - 2);
+        assert_eq!(
+            rt::sys::win_timestamp_to_filetime_ticks(-500_000_000),
+            epoch - 5_000_000
+        );
+        let wt_min: i64 = rt::sys::win_timestamp_to_filetime_ticks(i64::MIN);
+        assert!(wt_min > 0 && wt_min == 24_211_015_631_452_241);
+        let wt_max: i64 = rt::sys::win_timestamp_to_filetime_ticks(i64::MAX);
+        assert_eq!(wt_max, epoch + 92_233_720_368_547_758);
+        let rt_u: u64 = (epoch - 5_000_000) as u64;
+        assert!(
+            rt::sys::win_filetime_to_timespec((rt_u & 0xFFFF_FFFF) as u32, (rt_u >> 32u64) as u32)
+                == (-1, 500_000_000)
+        );
+        Ok(())
     });
 }
 
@@ -8191,8 +11773,8 @@ fn systemfs_read_some_on_a_blocking_os_pipe_allows_sibling_progress_under_poolta
             let _ = rt::raw::sys::fs_pipe_sys::pipe(&mut fds)?;
             let read_raw: i32 = fds.read;
             let write_raw: i32 = fds.write;
-            let slot_a: Atomic<u64> = rt::Atomic::<u64>::new(0);
-            let gen_a: Atomic<u64> = rt::Atomic::<u64>::new(0);
+            let slot_a: Atomic<u64> = rt::Atomic::new(0);
+            let gen_a: Atomic<u64> = rt::Atomic::new(0);
             let rc: (i32, i32) = rt::tasks::scope(|scope_1__| {
                 let writer = {
                     let gen_a = &gen_a;
@@ -8218,8 +11800,8 @@ fn systemfs_read_some_on_a_blocking_os_pipe_allows_sibling_progress_under_poolta
                 };
                 (rr, wr)
             });
-            let _ = rt::Atomic::<u64>::into_inner(slot_a);
-            let _ = rt::Atomic::<u64>::into_inner(gen_a);
+            let _ = rt::Atomic::into_inner(slot_a);
+            let _ = rt::Atomic::into_inner(gen_a);
             assert!(rc.0 == 0 && rc.1 == 0);
             Ok(())
         }

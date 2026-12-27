@@ -1,6 +1,7 @@
 //! Translated from `std.sys.fs_tests`.
 pub use crate::made::types::*;
 use crate::sys::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -133,6 +134,44 @@ pub(crate) fn same_bytes(a: &Vec<u8>, b: &Vec<u8>) -> bool {
         }
     }
     true
+}
+
+// std/sys/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn encode_reparse_target(tag: u32, use_print: bool, target: &str) -> Option<Str> {
+    let base: u64 = if tag == rt::sys::WIN_REPARSE_TAG_SYMLINK {
+        20
+    } else {
+        16
+    };
+    let wide: Vec<u16> = rt::sys::utf8_to_utf16_nul(target);
+    let units: u64 = wide.len() as u64 - 1;
+    let byte_len: u64 = units * 2;
+    let total: u64 = base + byte_len;
+    let mut buf: Bytes = vec![0; total as usize];
+    {
+        let s = &mut buf[..total as usize];
+        store_u32_le(s, 0, tag);
+        let len_off: u64 = if use_print { 14 } else { 10 };
+        s[len_off as usize] = (byte_len & 255) as u8;
+        s[(len_off + 1) as usize] = ((byte_len >> 8u64) & 255) as u8;
+        for i in 0u64..units {
+            s[(base + (i * 2)) as usize] = (wide[i as usize] & 255) as u8;
+            s[(base + (i * 2) + 1) as usize] = (wide[i as usize] >> 8u16) as u8;
+        }
+    }
+    rt::sys::win_decode_reparse_target(&buf, total)
+}
+
+// std/sys/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn win_join_utf8(base: &str, rel: &str) -> Result<Str, Utf16Invalid> {
+    let base_w: Vec<u16> = rt::sys::utf8_to_utf16_nul(base);
+    let got: Vec<u16> = rt::sys::win_join_wide_path(&base_w, rel);
+    assert!(!got.is_empty() && got[got.len() - 1] == 0);
+    rt::sys::utf16_to_utf8(&got)
 }
 
 // std/sys/fs_tests.blood
@@ -375,6 +414,24 @@ pub fn set_mode_kind(fd: Fd, mode: u32) -> Option<IoKind> {
 // std/sys/fs_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub(crate) fn win_rename_at_code(raw_dir: i32, old_name: &str, new_name: &str) -> i32 {
+    let ob: Vec<u8> = old_name.as_bytes().to_vec();
+    let nb: Vec<u8> = new_name.as_bytes().to_vec();
+    match 'try_1: {
+        match rt::rt::win_rename_at_noreplace(raw_dir, &ob, &nb) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(0)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code,
+    }
+}
+
+// std/sys/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub fn resolve_err_is(path: &str, want: IoKind) -> bool {
     match 'try_1: {
         let _ = match rt::sys::fs::resolve(path) {
@@ -394,17 +451,26 @@ pub fn resolve_err_is(path: &str, want: IoKind) -> bool {
 // std/sys/fs_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn lock_file_err(path: &str) -> i32 {
-    match 'try_1: {
-        let fd: Fd = match rt::os::lock_file(path) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        rt::os::close_quiet(fd);
-        Ok(0)
-    } {
-        Ok(v) => v,
-        Err(Errno { code }) => code,
+pub(crate) fn assert_lock_closed_once() {
+    let c: (u64, u64, u64, u64) = rt::growing_read_ctrl::counts();
+    assert!(c.0 == 1 && c.1 == 1 && c.2 == 0 && c.3 == 1);
+}
+
+// std/sys/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn lock_probe_state(kind: FileKind, fail_stat_fd: Option<IoKind>) -> GrowingReadState {
+    GrowingReadState {
+        kind,
+        stat_len: 0,
+        chunk_count: 0,
+        fail_stat_fd,
+        fail_read: None,
+        last_open_how: None,
+        open_calls: 0,
+        stat_fd_calls: 0,
+        read_some_calls: 0,
+        close_calls: 0,
     }
 }
 
@@ -436,6 +502,23 @@ pub(crate) fn with_lock_err(path: &str) -> (Option<IoError>, bool) {
         Err(e) => Some(e),
     };
     (err, ran)
+}
+
+// std/sys/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn lock_file_err(path: &str) -> i32 {
+    match 'try_1: {
+        let fd: Fd = match rt::os::lock_file(path) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        rt::os::close_quiet(fd);
+        Ok(0)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code,
+    }
 }
 
 // std/sys/fs_tests.blood

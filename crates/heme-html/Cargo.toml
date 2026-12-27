@@ -1,0 +1,19 @@
+[package]
+name = "heme-html"
+description = "The named and numeric characters of Blood's pkg/html"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+autobins = false
+
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[lints]
+workspace = true

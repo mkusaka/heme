@@ -1,0 +1,35 @@
+namespace runcases
+
+fn be_text(b: std.bytes.Bytes) -> str {
+    let s = ""
+    for x in b.view_of() { s.push("$x ") }
+    s
+}
+fn be() -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([1, 2, 3, 4, 5, 6])
+    b
+}
+
+pub fn case_std_bytes_edit(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 3, 6, 7] {
+        if r.on() { let b = be(); b.consume(n); r.put(be_text(b)) }
+        if r.on() { let b = be(); b.truncate(n); r.put(be_text(b)) }
+        if r.on() { let b = be(); b.resize(n, 9); r.put(be_text(b)) }
+        if r.on() { let b = be(); b.put_u16_be(n, 0x0102); r.put(be_text(b)) }
+        if r.on() { let b = be(); b.put_u32_le(n, 0x01020304); r.put(be_text(b)) }
+        if r.on() { let b = be(); b.copy_within(n, 0, 3); r.put(be_text(b)) }
+        if r.on() { let b = be(); b.copy_from_str(n, "xyz", 1, 2); r.put(be_text(b)) }
+        if r.on() { let b = be(); r.u(b.byte(n).to_u64()) }
+        if r.on() { let b = be(); r.put("${b.view_range(n, 6).len()}") }
+    }
+    for c in [0x41u32, 0xe9, 0x3042, 0x1f600, 0xd800, 0x110000] {
+        if r.on() { let b = be(); let k = b.push_scalar(c); r.put("$k ${be_text(b)}") }
+    }
+    for x in [0u64, 9, 10, 99, 100, 12345678901234567890] {
+        if r.on() { let b = be(); b.push_u64(x); r.put(be_text(b)) }
+        if r.on() { let b = be(); b.push_i64(0 - (x >> 1).to_i64()); r.put(be_text(b)) }
+    }
+    if r.on() { r.put(std.bytes.Bytes.into_str(be()) ?? "bad") }
+    if r.on() { let b = be(); b.push_byte(255); r.put(b.to_str() ?? "bad") }
+}

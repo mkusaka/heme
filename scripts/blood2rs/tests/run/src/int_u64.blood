@@ -1,0 +1,300 @@
+namespace runcases
+
+const S_U64: [u64; 3] = [0, 3, 18446744073709551615]
+const V_U64: [u64; 6] = [0, 1, 3, 9223372036854775807, 9223372036854775808, 18446744073709551615]
+const C_U64: [u64; 7] = [0, 1, 32, 63, 64, 65, 100]
+struct CellU64 { x: u64, y: u64 }
+
+fn u64_add(a: u64, b: u64) -> u64 { a + b }
+fn u64_add_set(a: u64, b: u64) -> u64 { let x = a; x += b; x }
+fn u64_add_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] += x[1]; x[0] }
+fn u64_add_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x += c.y; c.x }
+fn u64_sub(a: u64, b: u64) -> u64 { a - b }
+fn u64_sub_set(a: u64, b: u64) -> u64 { let x = a; x -= b; x }
+fn u64_sub_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] -= x[1]; x[0] }
+fn u64_sub_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x -= c.y; c.x }
+fn u64_mul(a: u64, b: u64) -> u64 { a * b }
+fn u64_mul_set(a: u64, b: u64) -> u64 { let x = a; x *= b; x }
+fn u64_mul_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] *= x[1]; x[0] }
+fn u64_mul_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x *= c.y; c.x }
+fn u64_div(a: u64, b: u64) -> u64 { a / b }
+fn u64_div_set(a: u64, b: u64) -> u64 { let x = a; x /= b; x }
+fn u64_div_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] /= x[1]; x[0] }
+fn u64_div_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x /= c.y; c.x }
+fn u64_rem(a: u64, b: u64) -> u64 { a % b }
+fn u64_rem_set(a: u64, b: u64) -> u64 { let x = a; x %= b; x }
+fn u64_rem_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] %= x[1]; x[0] }
+fn u64_rem_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x %= c.y; c.x }
+fn u64_and(a: u64, b: u64) -> u64 { a & b }
+fn u64_and_set(a: u64, b: u64) -> u64 { let x = a; x &= b; x }
+fn u64_and_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] &= x[1]; x[0] }
+fn u64_and_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x &= c.y; c.x }
+fn u64_or(a: u64, b: u64) -> u64 { a | b }
+fn u64_or_set(a: u64, b: u64) -> u64 { let x = a; x |= b; x }
+fn u64_or_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] |= x[1]; x[0] }
+fn u64_or_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x |= c.y; c.x }
+fn u64_xor(a: u64, b: u64) -> u64 { a ^ b }
+fn u64_xor_set(a: u64, b: u64) -> u64 { let x = a; x ^= b; x }
+fn u64_xor_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] ^= x[1]; x[0] }
+fn u64_xor_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x ^= c.y; c.x }
+fn u64_shl(a: u64, b: u64) -> u64 { a << b }
+fn u64_shl_set(a: u64, b: u64) -> u64 { let x = a; x <<= b; x }
+fn u64_shr(a: u64, b: u64) -> u64 { a >> b }
+fn u64_shr_set(a: u64, b: u64) -> u64 { let x = a; x >>= b; x }
+fn u64_mix(a: u64, b: u64) -> u64 { (a + b) * 2 - a / 2 }
+fn u64_not(a: u64) -> u64 { ~a }
+@overflow(trap)
+fn u64_add_t(a: u64, b: u64) -> u64 { a + b }
+@overflow(trap)
+fn u64_add_t_set(a: u64, b: u64) -> u64 { let x = a; x += b; x }
+@overflow(trap)
+fn u64_add_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] += x[1]; x[0] }
+@overflow(trap)
+fn u64_add_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x += c.y; c.x }
+@overflow(trap)
+fn u64_sub_t(a: u64, b: u64) -> u64 { a - b }
+@overflow(trap)
+fn u64_sub_t_set(a: u64, b: u64) -> u64 { let x = a; x -= b; x }
+@overflow(trap)
+fn u64_sub_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] -= x[1]; x[0] }
+@overflow(trap)
+fn u64_sub_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x -= c.y; c.x }
+@overflow(trap)
+fn u64_mul_t(a: u64, b: u64) -> u64 { a * b }
+@overflow(trap)
+fn u64_mul_t_set(a: u64, b: u64) -> u64 { let x = a; x *= b; x }
+@overflow(trap)
+fn u64_mul_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] *= x[1]; x[0] }
+@overflow(trap)
+fn u64_mul_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x *= c.y; c.x }
+@overflow(trap)
+fn u64_div_t(a: u64, b: u64) -> u64 { a / b }
+@overflow(trap)
+fn u64_div_t_set(a: u64, b: u64) -> u64 { let x = a; x /= b; x }
+@overflow(trap)
+fn u64_div_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] /= x[1]; x[0] }
+@overflow(trap)
+fn u64_div_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x /= c.y; c.x }
+@overflow(trap)
+fn u64_rem_t(a: u64, b: u64) -> u64 { a % b }
+@overflow(trap)
+fn u64_rem_t_set(a: u64, b: u64) -> u64 { let x = a; x %= b; x }
+@overflow(trap)
+fn u64_rem_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] %= x[1]; x[0] }
+@overflow(trap)
+fn u64_rem_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x %= c.y; c.x }
+@overflow(trap)
+fn u64_and_t(a: u64, b: u64) -> u64 { a & b }
+@overflow(trap)
+fn u64_and_t_set(a: u64, b: u64) -> u64 { let x = a; x &= b; x }
+@overflow(trap)
+fn u64_and_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] &= x[1]; x[0] }
+@overflow(trap)
+fn u64_and_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x &= c.y; c.x }
+@overflow(trap)
+fn u64_or_t(a: u64, b: u64) -> u64 { a | b }
+@overflow(trap)
+fn u64_or_t_set(a: u64, b: u64) -> u64 { let x = a; x |= b; x }
+@overflow(trap)
+fn u64_or_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] |= x[1]; x[0] }
+@overflow(trap)
+fn u64_or_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x |= c.y; c.x }
+@overflow(trap)
+fn u64_xor_t(a: u64, b: u64) -> u64 { a ^ b }
+@overflow(trap)
+fn u64_xor_t_set(a: u64, b: u64) -> u64 { let x = a; x ^= b; x }
+@overflow(trap)
+fn u64_xor_t_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] ^= x[1]; x[0] }
+@overflow(trap)
+fn u64_xor_t_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x ^= c.y; c.x }
+@overflow(trap)
+fn u64_shl_t(a: u64, b: u64) -> u64 { a << b }
+@overflow(trap)
+fn u64_shl_t_set(a: u64, b: u64) -> u64 { let x = a; x <<= b; x }
+@overflow(trap)
+fn u64_shr_t(a: u64, b: u64) -> u64 { a >> b }
+@overflow(trap)
+fn u64_shr_t_set(a: u64, b: u64) -> u64 { let x = a; x >>= b; x }
+@overflow(trap)
+fn u64_mix_t(a: u64, b: u64) -> u64 { (a + b) * 2 - a / 2 }
+@overflow(trap)
+fn u64_not_t(a: u64) -> u64 { ~a }
+@overflow(wrap)
+fn u64_add_w(a: u64, b: u64) -> u64 { a + b }
+@overflow(wrap)
+fn u64_add_w_set(a: u64, b: u64) -> u64 { let x = a; x += b; x }
+@overflow(wrap)
+fn u64_add_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] += x[1]; x[0] }
+@overflow(wrap)
+fn u64_add_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x += c.y; c.x }
+@overflow(wrap)
+fn u64_sub_w(a: u64, b: u64) -> u64 { a - b }
+@overflow(wrap)
+fn u64_sub_w_set(a: u64, b: u64) -> u64 { let x = a; x -= b; x }
+@overflow(wrap)
+fn u64_sub_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] -= x[1]; x[0] }
+@overflow(wrap)
+fn u64_sub_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x -= c.y; c.x }
+@overflow(wrap)
+fn u64_mul_w(a: u64, b: u64) -> u64 { a * b }
+@overflow(wrap)
+fn u64_mul_w_set(a: u64, b: u64) -> u64 { let x = a; x *= b; x }
+@overflow(wrap)
+fn u64_mul_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] *= x[1]; x[0] }
+@overflow(wrap)
+fn u64_mul_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x *= c.y; c.x }
+@overflow(wrap)
+fn u64_div_w(a: u64, b: u64) -> u64 { a / b }
+@overflow(wrap)
+fn u64_div_w_set(a: u64, b: u64) -> u64 { let x = a; x /= b; x }
+@overflow(wrap)
+fn u64_div_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] /= x[1]; x[0] }
+@overflow(wrap)
+fn u64_div_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x /= c.y; c.x }
+@overflow(wrap)
+fn u64_rem_w(a: u64, b: u64) -> u64 { a % b }
+@overflow(wrap)
+fn u64_rem_w_set(a: u64, b: u64) -> u64 { let x = a; x %= b; x }
+@overflow(wrap)
+fn u64_rem_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] %= x[1]; x[0] }
+@overflow(wrap)
+fn u64_rem_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x %= c.y; c.x }
+@overflow(wrap)
+fn u64_and_w(a: u64, b: u64) -> u64 { a & b }
+@overflow(wrap)
+fn u64_and_w_set(a: u64, b: u64) -> u64 { let x = a; x &= b; x }
+@overflow(wrap)
+fn u64_and_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] &= x[1]; x[0] }
+@overflow(wrap)
+fn u64_and_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x &= c.y; c.x }
+@overflow(wrap)
+fn u64_or_w(a: u64, b: u64) -> u64 { a | b }
+@overflow(wrap)
+fn u64_or_w_set(a: u64, b: u64) -> u64 { let x = a; x |= b; x }
+@overflow(wrap)
+fn u64_or_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] |= x[1]; x[0] }
+@overflow(wrap)
+fn u64_or_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x |= c.y; c.x }
+@overflow(wrap)
+fn u64_xor_w(a: u64, b: u64) -> u64 { a ^ b }
+@overflow(wrap)
+fn u64_xor_w_set(a: u64, b: u64) -> u64 { let x = a; x ^= b; x }
+@overflow(wrap)
+fn u64_xor_w_at(a: u64, b: u64) -> u64 { let x: [u64; 2] = [a, b]; x[0] ^= x[1]; x[0] }
+@overflow(wrap)
+fn u64_xor_w_field(a: u64, b: u64) -> u64 { let c = CellU64 { x: a, y: b }; c.x ^= c.y; c.x }
+@overflow(wrap)
+fn u64_shl_w(a: u64, b: u64) -> u64 { a << b }
+@overflow(wrap)
+fn u64_shl_w_set(a: u64, b: u64) -> u64 { let x = a; x <<= b; x }
+@overflow(wrap)
+fn u64_shr_w(a: u64, b: u64) -> u64 { a >> b }
+@overflow(wrap)
+fn u64_shr_w_set(a: u64, b: u64) -> u64 { let x = a; x >>= b; x }
+@overflow(wrap)
+fn u64_mix_w(a: u64, b: u64) -> u64 { (a + b) * 2 - a / 2 }
+@overflow(wrap)
+fn u64_not_w(a: u64) -> u64 { ~a }
+fn u64_lt(a: u64, b: u64) -> bool { a < b }
+fn u64_le(a: u64, b: u64) -> bool { a <= b }
+fn u64_eq(a: u64, b: u64) -> bool { a == b }
+fn u64_ne(a: u64, b: u64) -> bool { a != b }
+fn u64_gt(a: u64, b: u64) -> bool { a > b }
+fn u64_ge(a: u64, b: u64) -> bool { a >= b }
+
+pub fn case_int_u64(mut r: Rec) needs { std.sys.Stdio } {
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_add(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_add_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_add_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_add_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_sub(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_sub_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_sub_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_sub_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_mul(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_mul_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_mul_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_mul_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_div(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_div_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_div_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_div_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_rem(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_rem_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_rem_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_rem_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_and(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_and_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_and_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_and_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_or(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_or_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_or_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_or_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_xor(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_xor_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_xor_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_xor_field(a, b)) } } }
+    for a in V_U64 { for b in C_U64 { if r.on() { r.u(u64_shl(a, b)) } } }
+    for a in S_U64 { for b in C_U64 { if r.on() { r.u(u64_shl_set(a, b)) } } }
+    for a in V_U64 { for b in C_U64 { if r.on() { r.u(u64_shr(a, b)) } } }
+    for a in S_U64 { for b in C_U64 { if r.on() { r.u(u64_shr_set(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_mix(a, b)) } } }
+    for a in V_U64 { if r.on() { r.u(u64_not(a)) } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_add_t(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_sub_t(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_mul_t(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_div_t(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_rem_t(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_and_t(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_or_t(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_xor_t(a, b)) } } }
+    for a in S_U64 { for b in C_U64 { if r.on() { r.u(u64_shl_t(a, b)) } } }
+    for a in S_U64 { for b in C_U64 { if r.on() { r.u(u64_shr_t(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_mix_t(a, b)) } } }
+    for a in V_U64 { if r.on() { r.u(u64_not_t(a)) } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_add_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_add_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_add_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_add_w_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_sub_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_sub_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_sub_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_sub_w_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_mul_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_mul_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_mul_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_mul_w_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_div_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_div_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_div_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_div_w_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_rem_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_rem_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_rem_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_rem_w_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_and_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_and_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_and_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_and_w_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_or_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_or_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_or_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_or_w_field(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_xor_w(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_xor_w_set(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_xor_w_at(a, b)) } } }
+    for a in S_U64 { for b in S_U64 { if r.on() { r.u(u64_xor_w_field(a, b)) } } }
+    for a in V_U64 { for b in C_U64 { if r.on() { r.u(u64_shl_w(a, b)) } } }
+    for a in S_U64 { for b in C_U64 { if r.on() { r.u(u64_shl_w_set(a, b)) } } }
+    for a in V_U64 { for b in C_U64 { if r.on() { r.u(u64_shr_w(a, b)) } } }
+    for a in S_U64 { for b in C_U64 { if r.on() { r.u(u64_shr_w_set(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.u(u64_mix_w(a, b)) } } }
+    for a in V_U64 { if r.on() { r.u(u64_not_w(a)) } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.b(u64_lt(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.b(u64_le(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.b(u64_eq(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.b(u64_ne(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.b(u64_gt(a, b)) } } }
+    for a in V_U64 { for b in V_U64 { if r.on() { r.b(u64_ge(a, b)) } } }
+}

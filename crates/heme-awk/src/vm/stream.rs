@@ -1,968 +1,1077 @@
-//! Main rules that need no interpreter: they run over a whole buffer of records.
-//!
-//! The compiled code of the main rules is compared with a few common forms. Each has a
-//! loop that finds lines and fields with block masks and touches only what the form needs.
-//! Anything unusual (another `RS` or `FS`, long buffers, odd values) falls back to the
-//! general path one record at a time, so both must agree exactly.
+//! `apps/bawk2/vm/stream.blood`.
+use crate::*;
 
-use heme_regex::ByteSet;
-use memchr::memmem::{self, Finder};
-
-use super::{Ctx, Res, Value, View, Vm, put_num, rel};
-use crate::array::{Array, Key};
-use crate::ast::{ArithOp, Func, Incr, Redir, RelOp, Special};
-use crate::code::{Const, NONE, Op, Opd, Place, Program, Tag};
-use crate::num;
-use crate::prefilter::{Plan, Prefilter};
-use crate::record::Split;
-use crate::regex::Regex;
-use crate::scan::{self, Line};
-
-/// Buffers longer than this are left to the general path.
-const MAX_CHUNK: usize = 1 << 20;
-const MAX_FIELD: usize = 32;
-/// How much longer than its input a substituted text may get before the buffer grows.
-const SLACK: usize = 64 * 1024;
-/// The largest count a number holds exactly.
-const EXACT: f64 = 9_007_199_254_740_992.0;
-
-pub(super) enum Shape {
-    None,
-    /// `{ gsub(/literal/, "text"); print }`
-    GsubLiteral(u32, Vec<u8>),
-    /// `{ gsub(/[set]/, "text"); print }`
-    GsubSet(u32, Vec<u8>),
-    /// The same with `sub`.
-    Sub(u32, Vec<u8>),
-    Print,
-    /// `{ print toupper($0) }` when true, or `tolower`.
-    Case(bool),
-    /// `{ n += length($0) }`
-    SumLength(Opd),
-    /// `{ n++ }`
-    Count(Opd),
-    /// `NF > 0 { n++ }`
-    CountNonEmpty(Opd),
-    Fields(Fields),
+// ============================================================================
+// Sound SIMD Prefilter
+// ============================================================================
+pub(crate) fn vm_needle_safe(needle: &[u8], rs_byte: u8) -> bool {
+!needle.is_empty() && rt::bytes::find_byte(needle, 0, needle.len() as u64, rs_byte) >= needle.len() as u64
 }
 
-/// A form that reads a few fields with constant numbers.
-pub(super) struct Fields {
-    /// `$k op x` must hold.
-    cond: Option<(RelOp, usize, f64)>,
-    what: What,
+pub(crate) fn vm_prefilter_valid_for_rs(pf: &Prefilter, rs_byte: u8) -> bool {
+match pf {
+Prefilter::Any => false,
+Prefilter::Never => true,
+Prefilter::ReqLit { needle, .. } => vm_needle_safe(needle, rs_byte),
+Prefilter::All(needles) => {
+if needles.is_empty() {
+return false;
+}
+for i in 0..needles.len() as u64 {
+if !vm_needle_safe(&needles[i as usize], rs_byte) {
+return false;
+}
+}
+true
+},
+Prefilter::AnyOf { needles, .. } => {
+if needles.is_empty() || needles.len() > 16 {
+return false;
+}
+for i in 0..needles.len() as u64 {
+if !vm_needle_safe(&needles[i as usize], rs_byte) {
+return false;
+}
+}
+true
+},
+}
 }
 
-enum What {
-    /// `n += $k`
-    Sum(Opd, usize),
-    /// `n++`
-    Count(Opd),
-    /// `a[$key] += $k`
-    GroupField(usize, usize, usize),
-    /// `a[$key] += x`
-    GroupConst(usize, usize, f64),
-    /// `print $a, $b` or `print $a, $b, $c`
-    Print(Vec<usize>),
-}
-
-struct Code<'p> {
-    prog: &'p Program,
-    lits: &'p [std::rc::Rc<Regex>],
-    utf8: bool,
-}
-
-impl Code<'_> {
-    fn num(&self, o: Opd) -> Option<f64> {
-        match (o.tag(), &self.prog.consts[..]) {
-            (Tag::Const, c) => match c[o.index()] {
-                Const::Num(x) => Some(x),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    fn field(o: Opd) -> Option<usize> {
-        (o.tag() == Tag::Field && (1..=MAX_FIELD).contains(&o.index())).then(|| o.index())
-    }
-
-    fn is_record(o: Opd) -> bool {
-        o == Opd::new(Tag::Field, 0)
-    }
-
-    fn args(&self, at: u32, n: u32) -> &[Opd] {
-        &self.prog.args[at as usize..(at + n) as usize]
-    }
-
-    /// The global that an instruction adds one to.
-    fn counter(&self, op: &Op) -> Option<Opd> {
-        match *op {
-            Op::Incr {
-                how: Incr::PreInc | Incr::PostInc,
-                to,
-                d: NONE,
-            } if to.tag() == Tag::Global => Some(to),
-            Op::Aug {
-                op: ArithOp::Add,
-                to,
-                b,
-                d: NONE,
-            } if to.tag() == Tag::Global && self.num(b) == Some(1.0) => Some(to),
-            _ => None,
-        }
-    }
-
-    fn is_print_record(&self, op: &Op) -> bool {
-        match *op {
-            Op::Print {
-                redir: Redir::None,
-                at,
-                n,
-                ..
-            } => n == 0 || (n == 1 && Self::is_record(self.args(at, n)[0])),
-            _ => false,
-        }
-    }
-
-    fn whole(&self, code: &[Op]) -> Shape {
-        if let [op] = code {
-            if self.is_print_record(op) {
-                return Shape::Print;
-            }
-            if let Some(to) = self.counter(op) {
-                return Shape::Count(to);
-            }
-        }
-        let [a, b] = code else {
-            if let [
-                Op::Special { sv: Special::Nf, d },
-                Op::JCmp {
-                    op,
-                    want: false,
-                    a,
-                    b,
-                    ..
-                },
-                last,
-            ] = code
-                && let Some(to) = self.counter(last)
-            {
-                let nf = Opd::new(Tag::V, *d);
-                if (*op, *a, self.num(*b)) == (RelOp::Gt, nf, Some(0.0))
-                    || (*op, self.num(*a), *b) == (RelOp::Lt, Some(0.0), nf)
-                {
-                    return Shape::CountNonEmpty(to);
-                }
-            }
-            return Shape::None;
-        };
-        match (*a, *b) {
-            (
-                Op::Text {
-                    f: f @ (Func::Tolower | Func::Toupper),
-                    d,
-                    at,
-                    n: 1,
-                },
-                Op::Print {
-                    redir: Redir::None,
-                    at: out,
-                    n: 1,
-                    ..
-                },
-            ) if Self::is_record(self.args(at, 1)[0])
-                && self.args(out, 1)[0] == Opd::new(Tag::V, d) =>
-            {
-                Shape::Case(f == Func::Toupper)
-            }
-            (
-                Op::Num {
-                    f: Func::Length,
-                    d,
-                    at,
-                    n: 1,
-                },
-                Op::Aug {
-                    op: ArithOp::Add,
-                    to,
-                    b,
-                    d: NONE,
-                },
-            ) if Self::is_record(self.args(at, 1)[0])
-                && to.tag() == Tag::Global
-                && b == Opd::new(Tag::F, d) =>
-            {
-                Shape::SumLength(to)
-            }
-            (Op::Sub { meta, .. }, print) if self.is_print_record(&print) => {
-                self.substitution(meta)
-            }
-            _ => Shape::None,
-        }
-    }
-
-    fn substitution(&self, meta: u32) -> Shape {
-        let m = &self.prog.subs[meta as usize];
-        let (Tag::Regex, Tag::Const, Place::Field(k)) = (m.pat.tag(), m.repl.tag(), m.target)
-        else {
-            return Shape::None;
-        };
-        let Const::Str(repl) = &self.prog.consts[m.repl.index()] else {
-            return Shape::None;
-        };
-        if !Self::is_record(k) || memchr::memchr2(b'&', b'\\', repl).is_some() {
-            return Shape::None;
-        }
-        let id = m.pat.index() as u32;
-        let re = &self.lits[id as usize];
-        let is_literal = re
-            .as_literal()
-            .is_some_and(|f| !f.needle().is_empty() && !f.needle().contains(&b'\n'));
-        let is_set = re.as_set().is_some_and(|s| !s.0.contains(b'\n'));
-        if !is_literal && !is_set {
-            return Shape::None;
-        }
-        let repl = repl.clone();
-        match (m.global, is_set) {
-            (true, true) if repl.len() <= 16 => Shape::GsubSet(id, repl),
-            (true, false) if repl.len() <= 4096 => Shape::GsubLiteral(id, repl),
-            (false, _) if repl.len() <= 4096 => Shape::Sub(id, repl),
-            _ => Shape::None,
-        }
-    }
-
-    fn fields(&self, mut code: &[Op], end: u32) -> Option<Fields> {
-        let mut cond = None;
-        if let [
-            Op::JCmp {
-                op,
-                want: false,
-                a,
-                b,
-                t,
-            },
-            rest @ ..,
-        ] = code
-            && *t == end
-        {
-            cond = Some(match (Self::field(*a), self.num(*b)) {
-                (Some(k), Some(x)) => (*op, k, x),
-                _ => (op.flip(), Self::field(*b)?, self.num(*a)?),
-            });
-            code = rest;
-        }
-        let [op] = code else { return None };
-        let what = match *op {
-            _ if cond.is_some() && self.counter(op).is_some() => What::Count(self.counter(op)?),
-            Op::Aug {
-                op: ArithOp::Add,
-                to,
-                b,
-                d: NONE,
-            } if to.tag() == Tag::Global => What::Sum(to, Self::field(b)?),
-            Op::AugElem {
-                op: ArithOp::Add,
-                arr,
-                k,
-                b,
-            } => {
-                let (arr, key) = (arr.split().ok()?, Self::field(k)?);
-                match (Self::field(b), self.num(b)) {
-                    (Some(b), _) => What::GroupField(arr, key, b),
-                    (_, Some(x)) => What::GroupConst(arr, key, x),
-                    _ => return None,
-                }
-            }
-            Op::IncrElem {
-                how: Incr::PreInc | Incr::PostInc,
-                arr,
-                k,
-                d: NONE,
-            } => What::GroupConst(arr.split().ok()?, Self::field(k)?, 1.0),
-            Op::Print {
-                redir: Redir::None,
-                at,
-                n: n @ 2..=3,
-                ..
-            } => {
-                let ks = self.args(at, n).iter().map(|o| Self::field(*o));
-                What::Print(ks.collect::<Option<_>>()?)
-            }
-            _ => return None,
-        };
-        Some(Fields { cond, what })
-    }
-
-    fn shape(&self, code: &[Op], end: u32) -> Shape {
-        match self.whole(code) {
-            Shape::None => self.fields(code, end).map_or(Shape::None, Shape::Fields),
-            // Case mapping and lengths work on bytes only.
-            Shape::Case(_) | Shape::SumLength(_) if self.utf8 => Shape::None,
-            s => s,
-        }
-    }
-}
-
-impl Fields {
-    /// Calls `run` for each line from `lo` that passes. Returns the number of lines.
-    #[inline(always)]
-    fn each(
-        &self,
-        text: &[u8],
-        lo: usize,
-        convfmt: &[u8],
-        utf8: bool,
-        mut run: impl FnMut(&Line),
-    ) -> usize {
-        let (mut at, mut lines) = (lo, 0);
-        while at < text.len() {
-            let line = Line::new(text, at);
-            at = line.end + 1;
-            lines += 1;
-            if self.passes(text, &line, convfmt, utf8) {
-                run(&line);
-            }
-        }
-        lines
-    }
-
-    /// Returns the number of lines, and of those that pass. The condition is added up, not
-    /// branched on, because nothing about it is predictable.
-    fn count(&self, text: &[u8], lo: usize, convfmt: &[u8], utf8: bool) -> (usize, usize) {
-        let (mut at, mut lines, mut n) = (lo, 0, 0);
-        while at < text.len() {
-            let line = Line::new(text, at);
-            at = line.end + 1;
-            lines += 1;
-            n += usize::from(self.passes(text, &line, convfmt, utf8));
-        }
-        (lines, n)
-    }
-
-    #[inline(always)]
-    fn passes(&self, text: &[u8], line: &Line, convfmt: &[u8], utf8: bool) -> bool {
-        let Some((op, k, x)) = self.cond else {
-            return true;
-        };
-        let (lo, hi) = line.word(text, k);
-        let s = &text[lo..hi];
-        match num::parse_short(s) {
-            Some(v) => rel(op, &v, &x),
-            None => compare_slow(op, s, x, convfmt, utf8),
-        }
-    }
-}
-
-#[inline(never)]
-fn compare_slow(op: RelOp, s: &[u8], x: f64, convfmt: &[u8], utf8: bool) -> bool {
-    if s.is_empty() {
-        return rel(op, &0.0, &x);
-    }
-    match View::Input(s).is_numeric_looking() {
-        Some(v) => rel(op, &v, &x),
-        None => {
-            let mut text = vec![];
-            num::push_num(&mut text, x, convfmt, utf8);
-            rel(op, s, &text[..])
-        }
-    }
-}
-
-/// The value of a number variable, or `None` if it holds text.
-fn plain(v: &Value) -> Option<f64> {
-    match v {
-        Value::Num(x) => Some(*x),
-        Value::Uninit => Some(0.0),
-        _ => None,
-    }
-}
-
-/// Adds `n` to a counter if the result is what counting one by one would give.
-pub(super) fn add_count(v: &mut Value, n: usize) -> bool {
-    match plain(v) {
-        Some(x)
-            if (0.0..=EXACT).contains(&x) && x.trunc() == x && n <= EXACT as usize - x as usize =>
-        {
-            if n > 0 {
-                put_num(v, x + n as f64);
-            }
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Appends `text[lo..hi]`. Short pieces are copied as one block of fixed size, without a
-/// call.
 #[inline(always)]
-fn push_piece(out: &mut Vec<u8>, text: &[u8], (lo, hi): (usize, usize)) {
-    const WIDE: usize = 32;
-    let n = hi - lo;
-    if n > WIDE || text.len() - lo < WIDE || out.capacity() - out.len() < WIDE {
-        out.extend_from_slice(&text[lo..hi]);
-        return;
-    }
-    // SAFETY: `text` has 32 bytes from `lo` and `out` has room for 32 after its length.
-    // They are separate allocations. The length then covers `n <= 32` of the new bytes.
-    unsafe {
-        let to = out.as_mut_ptr().add(out.len());
-        std::ptr::copy_nonoverlapping(text.as_ptr().add(lo), to, WIDE);
-        out.set_len(out.len() + n);
-    }
+pub(crate) fn vm_mask64(s: &[u8], at: u64, vb: U8x32) -> u64 {
+let w0_: &[_; 64] = rt::window(s, at);
+let m0: u32 = U8x32::load(w0_, 0).eq(vb).bitmask();
+let m1: u32 = U8x32::load(w0_, 32).eq(vb).bitmask();
+m0 as u64 | ((m1 as u64) << 32)
 }
 
-/// Adds to array elements chosen by a short key, remembering where recent keys are.
-struct Groups<'a> {
-    arr: &'a mut Array,
-    recent: [u32; 64],
-    on: bool,
+pub(crate) fn vm_count_byte_in(buf: &[u8], lo: u64, hi: u64, b: u8) -> u64 {
+if lo >= hi || hi > buf.len() as u64 {
+return 0;
+}
+let mut cnt: u64 = 0;
+let mut at: u64 = lo;
+if hi.wrapping_sub(at) >= 64 {
+let vb: U8x32 = U8x32::splat(b);
+let lim: u64 = hi.wrapping_sub(64);
+while at <= lim {
+cnt = cnt.wrapping_add(vm_mask64(buf, at, vb).count_ones() as u64);
+at = at.wrapping_add(64);
+}
+}
+while at < hi {
+if buf[at as usize] == b {
+cnt = cnt.wrapping_add(1);
+}
+at = at.wrapping_add(1);
+}
+cnt
 }
 
-impl Groups<'_> {
-    const MAX: usize = 256;
-
-    #[inline(always)]
-    fn slot(key: &[u8]) -> usize {
-        let n = key.len();
-        let word = |s: &[u8]| u64::from_le_bytes(s.try_into().expect("eight bytes"));
-        let half = |s: &[u8]| u64::from(u32::from_le_bytes(s.try_into().expect("four bytes")));
-        let x = if n >= 8 {
-            word(&key[..8]) ^ word(&key[n - 8..])
-        } else if n >= 4 {
-            half(&key[..4]) ^ half(&key[n - 4..]) << 32
-        } else if n > 0 {
-            u64::from(key[0]) | u64::from(key[n / 2]) << 8 | u64::from(key[n - 1]) << 16
-        } else {
-            0
-        };
-        ((x ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58) as usize
-    }
-
-    #[inline(always)]
-    fn add(&mut self, key: &[u8], x: f64) {
-        let slot = if self.on { Self::slot(key) } else { 0 };
-        if self.on
-            && let Some(v) = self.arr.at(self.recent[slot] as usize, key)
-        {
-            let new = v.num() + x;
-            return put_num(v, new);
-        }
-        let i = self.arr.position(Key::Text(key));
-        self.on = self.arr.is_solid() && self.arr.len() <= Self::MAX;
-        self.recent[slot] = i as u32;
-        let v = self.arr.value_at(i);
-        let new = v.num() + x;
-        put_num(v, new);
-    }
+#[inline(always)]
+pub(crate) fn vm_rfind_byte(buf: &[u8], lo: u64, hi: u64, b: u8) -> Option<u64> {
+if lo >= hi || hi > buf.len() as u64 {
+return None;
+}
+if buf[hi.wrapping_sub(1) as usize] == b {
+return Some(hi.wrapping_sub(1));
+}
+let mut i: u64 = hi.wrapping_sub(1);
+if i.wrapping_sub(lo) >= 64 {
+let vb: U8x32 = U8x32::splat(b);
+while i.wrapping_sub(lo) >= 64 {
+i = i.wrapping_sub(64);
+let m: u64 = vm_mask64(buf, i, vb);
+if m != 0 {
+return Some(i.wrapping_add(63).wrapping_sub(m.leading_zeros() as u64));
+}
+}
+}
+while i > lo {
+i = i.wrapping_sub(1);
+if buf[i as usize] == b {
+return Some(i);
+}
+}
+None
 }
 
-/// A replacement, padded so that a short one can be copied as a block.
-struct Piece(Vec<u8>, usize);
-
-impl Piece {
-    fn new(s: &[u8]) -> Piece {
-        let mut v = s.to_vec();
-        v.resize(s.len().max(32), 0);
-        Piece(v, s.len())
-    }
-
-    #[inline(always)]
-    fn push(&self, out: &mut Vec<u8>) {
-        push_piece(out, &self.0, (0, self.1));
-    }
+pub(crate) fn vm_add_skipped_nr(vm: &mut Vm, skipped: u64) {
+vm.nr = vm_wrap_add(vm.nr, skipped as i64);
+vm.fnr = vm_wrap_add(vm.fnr, skipped as i64);
+if (vm.ov_mask & 3) != 0 {
+vm_drop_opt_val(&mut vm.str_pool, &mut vm.nr_ov);
+vm_drop_opt_val(&mut vm.str_pool, &mut vm.fnr_ov);
+vm.ov_mask = vm.ov_mask & 0xfc;
+}
 }
 
-pub(super) fn gsub_literal(f: &Finder, repl: &[u8], text: &[u8], out: &mut Vec<u8>) {
-    let needle = f.needle();
-    if let ([a], [b]) = (needle, repl) {
-        out.extend(text.iter().map(|c| if c == a { *b } else { *c }));
-        return;
-    }
-    if needle.len() == repl.len() {
-        let base = out.len();
-        out.extend_from_slice(text);
-        for at in scan::Pairs::new(text, needle) {
-            scan::overwrite(&mut out[base + at..][..repl.len()], repl);
-        }
-        return;
-    }
-    let mut from = 0;
-    let repl = Piece::new(repl);
-    // Room for some growth; a buffer that doubled for a few longer pieces would stay big.
-    out.reserve(text.len() + SLACK);
-    for at in scan::Pairs::new(text, needle) {
-        push_piece(out, text, (from, at));
-        repl.push(out);
-        from = at + needle.len();
-    }
-    out.extend_from_slice(&text[from..]);
+/// Skips complete non-matching records already buffered in `vm.reader.buf`, counting skipped `RS`
+/// bytes into `NR` and `FNR` only when `needs_nr` is true. Returns `true` when the next record
+/// is already guaranteed to satisfy `plan` (every needle is `RS`-free).
+/// Returns `0` if no candidate remains in buffer, `1` if positioned at a candidate needing `matches_rec_rest`,
+/// or `2` if positioned at a candidate guaranteed to satisfy `plan`.
+pub(crate) fn vm_prefilter_skip_buffered(vm: &mut Vm, plan: &PrefilterPlan, rs_byte: u8, needs_nr: bool) -> u8 {
+let blen: u64 = vm.reader.buf.len() as u64;
+let pos: u64 = vm.reader.pos;
+if pos >= blen {
+return 0;
+}
+let held_1 = std::rc::Rc::clone(&vm.reader.buf);
+let buf = &held_1[..];
+match plan.first_hit(buf, pos) {
+Some(hit) => {
+let rec_start: u64 = match vm_rfind_byte(buf, pos, hit, rs_byte) {
+Some(rs_pos) => rs_pos + 1,
+None => pos,
+};
+if rec_start > pos {
+if needs_nr {
+{ let skipped = vm_count_byte_in(buf, pos, rec_start, rs_byte); vm_add_skipped_nr(vm, skipped) };
+}
+vm.reader.pos = rec_start;
+vm.reader.at_stream_start = false;
+}
+if plan.hit_proves_match() {
+2
+} else {
+1
+}
+},
+None => {
+if vm.reader.eof {
+if needs_nr {
+let mut mut_skip: u64 = vm_count_byte_in(buf, pos, blen, rs_byte);
+if buf[(blen - 1) as usize] != rs_byte {
+mut_skip += 1;
+}
+vm_add_skipped_nr(vm, mut_skip);
+}
+vm.reader.pos = blen;
+vm.reader.at_stream_start = false;
+} else if let Some(last_rs) = vm_rfind_byte(buf, pos, blen, rs_byte) {
+let skip_end: u64 = last_rs + 1;
+if needs_nr {
+{ let skipped = vm_count_byte_in(buf, pos, skip_end, rs_byte); vm_add_skipped_nr(vm, skipped) };
+}
+vm.reader.pos = skip_end;
+vm.reader.at_stream_start = false;
+}
+0
+},
+}
 }
 
-pub(super) fn gsub_set(set: &ByteSet, plus: bool, repl: &[u8], text: &[u8], out: &mut Vec<u8>) {
-    let mut from = 0;
-    let repl = Piece::new(repl);
-    // Room for some growth; a buffer that doubled for a few longer pieces would stay big.
-    out.reserve(text.len() + SLACK);
-    while let Some(at) = set.find_first(text, from) {
-        push_piece(out, text, (from, at));
-        repl.push(out);
-        from = at + 1;
-        while plus && from < text.len() && set.contains(text[from]) {
-            from += 1;
-        }
-    }
-    out.extend_from_slice(&text[from..]);
+pub(crate) fn vm_rule_is_empty(code: &[Instr], entry: u32, end: u32) -> bool {
+for i in entry as u64..end as u64 {
+if code[i as usize].op != OP_NOP && !(code[i as usize].op == OP_EXIT_PROG && code[i as usize].flags == 0) {
+return false;
+}
+}
+true
 }
 
-/// Replaces the first match in each line.
-fn sub_each(re: &Regex, repl: &[u8], text: &[u8], out: &mut Vec<u8>) {
-    let mut from = 0;
-    while let Some(m) = re.find_at(text, from) {
-        out.extend_from_slice(&text[from..m.start]);
-        out.extend_from_slice(repl);
-        let end = m.end + memchr::memchr(b'\n', &text[m.end..]).map_or(0, |n| n + 1);
-        out.extend_from_slice(&text[m.end..end]);
-        from = end;
-    }
-    out.extend_from_slice(&text[from..]);
+pub(crate) fn vm_skip_buffered_records(vm: &mut Vm, rs_b: u8, needs_nr: bool) -> bool {
+let blen: u64 = vm.reader.buf.len() as u64;
+let pos: u64 = vm.reader.pos;
+if pos >= blen {
+return false;
+}
+let held_1 = std::rc::Rc::clone(&vm.reader.buf);
+let rbuf = &held_1[..];
+let Some(last_rs) = vm_rfind_byte(rbuf, pos, blen, rs_b) else {
+return false;
+};
+if needs_nr {
+{ let skipped = vm_count_byte_in(rbuf, pos, last_rs + 1, rs_b); vm_add_skipped_nr(vm, skipped) };
+}
+vm.reader.pos = last_rs + 1;
+vm.reader.at_stream_start = false;
+true
 }
 
-/// The prefilter of the main rules and what can be done with it.
-pub(super) struct Filter {
-    needs: Prefilter,
-    pub plan: Plan,
-    /// The separator the plan was last checked against.
-    sep: Option<(u8, bool)>,
-    /// What an exactly matching record leads to.
-    exact: Exact,
-    /// Consecutive records that all had a hit. Searching stops paying off then.
-    streak: u8,
+// ============================================================================
+// Top-Level Execution, Cleanup & Pool-Balance Verification
+// ============================================================================
+/// Returns `true` iff `code[entry..end]` (ignoring a single trailing `OP_EXIT_PROG 0`) is
+/// strictly `print` or `print $0` with no redirection and no wide operands.
+pub(crate) fn vm_rule_is_print_rec(code: &[Instr], entry: u32, end: u32) -> bool {
+let mut e: u64 = end as u64;
+let s: u64 = entry as u64;
+if e > s && code[(e - 1) as usize].op == OP_EXIT_PROG && code[(e - 1) as usize].flags == 0 {
+e -= 1;
+}
+if e == s + 1 {
+let ins: Instr = code[s as usize];
+return ins.op == OP_PRINT_REC && ins.flags == 0;
+}
+if e == s + 2 {
+let i0: Instr = code[s as usize];
+let i1: Instr = code[(s + 1) as usize];
+return i0.op == OP_LD_FLD_V && (i0.flags & 1) != 0 && i0.a == 0 && i0.dst != WIDE_OPERAND && i1.op == OP_PRINT_ARGS && i1.flags == 0 && i1.a == i0.dst && i1.b == 1;
+}
+false
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Exact {
-    /// Nothing special: the rule runs.
-    Rule,
-    Print,
-    Count(Opd),
+pub(crate) fn vm_is_inc_fg(vm: &Vm, code: &[Instr], p: u64, e: u64) -> Option<u32> {
+if e != p + 4 {
+return None;
+}
+let i0: Instr = code[p as usize];
+let i1: Instr = code[(p + 1) as usize];
+let i2: Instr = code[(p + 2) as usize];
+let i3: Instr = code[(p + 3) as usize];
+if i0.op == OP_LD_G && i0.flags == BANK_F && i0.dst != WIDE_OPERAND && i0.a != WIDE_OPERAND && i1.op == OP_CONST_F && i1.dst != WIDE_OPERAND && i1.a != WIDE_OPERAND && i1.dst != i0.dst && vm.prog.f_consts[i1.a as u64 as usize] == 1.0 && i2.op == OP_ADD_F && ((i2.a == i0.dst && i2.b == i1.dst) || (i2.a == i1.dst && i2.b == i0.dst)) && i2.dst != WIDE_OPERAND && i3.op == OP_ST_G && (i3.flags & 0x0f) == BANK_F && i3.dst == i0.a && i3.a == i2.dst {
+Some(i0.a as u32)
+} else {
+None
+}
 }
 
-/// What is known about the next record after searching the buffer.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Hit {
-    /// It was not searched.
-    Unknown,
-    /// It contains the first needle but may lack others.
-    Maybe,
-    /// It passes the prefilter.
-    Yes,
+/// Modes: 1=gsub_lit, 2=sub_chunk, 3=gsub_bs, 4=print_rec, 5=tolower, 6=toupper, 7=sum_len, 8=inc, 9=inc_nonempty.
+pub(crate) fn vm_detect_chunk_mode(vm: &Vm, code: &[Instr], entry: u32, end: u32) -> (u32, u32, u8) {
+let s: u64 = entry as u64;
+let mut e: u64 = end as u64;
+if e > s && code[(e - 1) as usize].op == OP_EXIT_PROG && code[(e - 1) as usize].flags == 0 {
+e -= 1;
+}
+if vm_rule_is_print_rec(code, s as u32, e as u32) {
+return (0, 0, 4);
+}
+if let Some(gid) = vm_is_inc_fg(vm, code, s, e) {
+return (gid, 0, 8);
+}
+if e == s + 9 && let Some(gid) = vm_is_inc_fg(vm, code, s + 5, e) {
+let i0: Instr = code[s as usize];
+let i1: Instr = code[(s + 1) as usize];
+let i2: Instr = code[(s + 2) as usize];
+let i3: Instr = code[(s + 3) as usize];
+let i4: Instr = code[(s + 4) as usize];
+let rel: u8 = i3.flags & 0x3f;
+if i0.op == OP_LD_SPEC && i0.a as u32 == VM_SPEC_NF && i0.dst != WIDE_OPERAND && i1.op == OP_CONST_I && i1.a != WIDE_OPERAND && vm.prog.i_consts[i1.a as u64 as usize] == 0 && i1.dst != WIDE_OPERAND && i2.op == OP_I2V && i2.a == i1.dst && i2.dst != WIDE_OPERAND && i2.dst != i0.dst && i3.op == OP_CMP_V && i3.dst != WIDE_OPERAND && ((rel == 2 && i3.a == i2.dst && i3.b == i0.dst) || (rel == 4 && i3.a == i0.dst && i3.b == i2.dst)) && i4.op == OP_JMP_FALSE && i4.dst == i3.dst && decode_jump_target(i4.a, i4.b) as u64 == e {
+return (gid, 0, 9);
+}
+}
+if e >= s + 3 && code[s as usize].op == OP_LD_FLD_V && (code[s as usize].flags & 1) != 0 && code[s as usize].a == 0 && code[s as usize].dst != WIDE_OPERAND {
+let i1: Instr = code[(s + 1) as usize];
+let bt: u8 = i1.flags & 0x7f;
+if i1.op == OP_CALL_BUILTIN && i1.a == code[s as usize].dst && i1.b == 1 && i1.dst != WIDE_OPERAND {
+if e == s + 3 && (bt == VM_BUILTIN_TOLOWER || bt == VM_BUILTIN_TOUPPER) && code[(s + 2) as usize].op == OP_PRINT_ARGS && code[(s + 2) as usize].flags == 0 && code[(s + 2) as usize].a == i1.dst && code[(s + 2) as usize].b == 1 {
+return (0, 0, if bt == VM_BUILTIN_TOLOWER {
+5
+} else {
+6
+});
+}
+if e == s + 6 && bt == VM_BUILTIN_LENGTH {
+let i2: Instr = code[(s + 2) as usize];
+let i3: Instr = code[(s + 3) as usize];
+let i4: Instr = code[(s + 4) as usize];
+let i5: Instr = code[(s + 5) as usize];
+if i2.op == OP_LD_G && i2.flags == BANK_F && i2.dst != WIDE_OPERAND && i2.a != WIDE_OPERAND && i3.op == OP_V2F && i3.a == i1.dst && i3.dst != WIDE_OPERAND && i3.dst != i2.dst && i4.op == OP_ADD_F && i4.dst != WIDE_OPERAND && ((i4.a == i2.dst && i4.b == i3.dst) || (i4.a == i3.dst && i4.b == i2.dst)) && i5.op == OP_ST_G && (i5.flags & 0x0f) == BANK_F && i5.dst == i2.a && i5.a == i4.dst {
+return (i2.a as u32, 0, 7);
+}
+}
+}
+}
+if e < s + 3 || e > s + 4 {
+return (0, 0, 0);
+}
+let i0: Instr = code[s as usize];
+let i1: Instr = code[(s + 1) as usize];
+let aoff: u64 = i1.a as u64;
+if i0.op != OP_CONST_S || i0.dst == WIDE_OPERAND || i0.a == WIDE_OPERAND || i1.op != OP_SUB_OP || (i1.flags != 0 && i1.flags != 1) || i1.b != 0 || i1.a == WIDE_OPERAND || !vm_rule_is_print_rec(code, (s + 2) as u32, e as u32) || aoff + 4 >= vm.prog.aux.len() as u64 || vm.prog.aux[aoff as usize] != 0 || vm.prog.aux[(aoff + 3) as usize] != VM_TGT_FLD_CONST || vm.prog.aux[(aoff + 4) as usize] != 0 || vm.prog.aux[(aoff + 2) as usize] != i0.dst as u32 {
+return (0, 0, 0);
+}
+let re_idx: u32 = vm.prog.aux[(aoff + 1) as usize];
+if re_idx as u64 >= vm.prog.regex_handles.len() as u64 {
+return (0, 0, 0);
+}
+let h: RegexHandle = vm.prog.regex_handles[re_idx as u64 as usize];
+let is_lit: bool = vm.re_cache.is_nl_free_literal(h);
+let is_bs: bool = (if !is_lit && let Some(ri) = vm.re_cache.resolve_live_idx(h) && let Some((set, _)) = vm.re_cache.byteset_at_idx(ri) && !set.contains(b'\n') { true } else { false });
+if !is_lit && !is_bs {
+return (0, 0, 0);
+}
+let sid: StrId = StrId::from_const(i0.a as u32);
+let repl = const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid);
+if repl.len() as u64 > (if is_bs && i1.flags == 1 {
+16
+} else {
+4_096
+}) || rt::bytes::find_byte2(repl, 0, repl.len() as u64, b'&', b'\\') < repl.len() as u64 {
+return (0, 0, 0);
+}
+(re_idx, sid.raw, if i1.flags == 0 {
+2
+} else if is_bs {
+3
+} else {
+1
+})
 }
 
-/// Whether the main rules have to see a record.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Passed {
-    /// The prefilter does not apply.
-    Unknown,
-    /// It was not used because every recent record passed.
-    Skipped,
-    No,
-    Yes,
+/// Maximum buffered span eligible for chunk mode. For expanding literal `gsub` (`cm_mode == 1`),
+/// caps the chunk so worst-case output stays `<= MAX_STR_BYTES`, letting larger chunks fall
+/// through to per-record `ere_subst_into(..., MAX_STR_BYTES)`.
+pub(crate) fn vm_chunk_max_bytes(vm: &Vm, cm_arg: u32, cm_sid: u32, cm_mode: u8) -> u64 {
+if cm_mode == 3 {
+return 131_072;
+}
+if cm_mode != 1 {
+return 1_048_576;
+}
+if cm_arg as u64 >= vm.prog.regex_handles.len() as u64 {
+return 0;
+}
+let repl = const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, StrId { raw: cm_sid });
+let rlen: u64 = repl.len() as u64;
+let h: RegexHandle = vm.prog.regex_handles[cm_arg as u64 as usize];
+let Some(m) = ere_literal_len(&vm.re_cache, h) else {
+return 0;
+};
+if m == 0 {
+return 0;
+}
+if rlen > m {
+let cap_c: u64 = (MAX_STR_BYTES / rlen) * m;
+if cap_c < 1_048_576 {
+return cap_c;
+}
+}
+1_048_576
 }
 
-impl Filter {
-    const LONG_STREAK: u8 = 32;
-
-    fn applies(&mut self, sep: u8) -> bool {
-        match self.sep {
-            Some((s, ok)) if s == sep => ok,
-            _ => {
-                let ok = Plan::fits(&self.needs, sep);
-                self.sep = Some((sep, ok));
-                ok
-            }
-        }
-    }
+pub(crate) fn vm_sub_chunk_into(cache: &mut RegexCache, h: RegexHandle, repl: &[u8], src: &[u8], out: &mut Bytes) -> Option<u64> {
+let Some(ri) = cache.resolve_live_idx(h) else {
+return None;
+};
+let Some(mut m) = cache.find_from_idx(ri, src, 0, 0) else {
+return None;
+};
+let n: u64 = src.len() as u64;
+out.clear();
+if (out.capacity() as u64) < n.wrapping_add(256) {
+bytes_reserve(out, n.wrapping_add(256));
+}
+let mut cur: u64 = 0;
+loop {
+if m.lo > cur {
+rt::push_bytes(out, &src[cur as usize..m.lo as usize]);
+}
+if !repl.is_empty() {
+rt::push_bytes(out, repl);
+}
+let nl: u64 = rt::bytes::find_byte(src, m.hi, n, b'\n');
+if nl >= n {
+cur = m.hi;
+break;
+}
+rt::push_bytes(out, &src[m.hi as usize..nl.wrapping_add(1) as usize]);
+cur = nl.wrapping_add(1);
+if cur >= n {
+break;
+}
+let Some(nxt) = cache.find_from_idx(ri, src, cur, cur) else {
+break;
+};
+m = nxt;
+}
+if cur < n {
+rt::push_bytes(out, &src[cur as usize..n as usize]);
+}
+Some(out.len() as u64)
 }
 
-impl Vm<'_> {
-    /// Looks for a form that needs no interpreter.
-    pub(super) fn shape(&self) -> Shape {
-        let code = Code {
-            prog: self.prog,
-            lits: self.lits,
-            utf8: self.opt.utf8,
-        };
-        match &self.prog.main {
-            Some(s) if !self.prog.end_uses_record => {
-                code.shape(&self.prog.code[s.entry..s.end], s.end as u32)
-            }
-            _ => Shape::None,
-        }
-    }
+pub(crate) fn vm_count_nonempty_lines(buf: &[u8], lo: u64, hi: u64, is_ws: bool) -> u64 {
+let mut cnt: u64 = 0;
+let mut at: u64 = lo;
+let vnl: U8x32 = U8x32::splat(b'\n');
+let mut has_tok: bool = false;
+while at.wrapping_add(64) <= hi {
+let nl: u64 = vm_mask64(buf, at, vnl);
+if !is_ws {
+cnt = cnt.wrapping_add((nl.count_ones() as u64).wrapping_sub((nl & ((nl << 1) | (if has_tok {
+0
+} else {
+1
+}))).count_ones() as u64));
+has_tok = (nl >> 63) == 0;
+} else {
+let non: u64 = rt::bytes::mask64_3(buf, at, b' ', b'\t', b'\n') ^ 0xffff_ffff_ffff_ffff;
+if non == 0 {
+if nl != 0 && has_tok {
+cnt = cnt.wrapping_add(1);
+has_tok = false;
+}
+} else {
+let mut prev: u64 = 0;
+let mut rem: u64 = nl;
+while rem != 0 {
+let b: u64 = rem.trailing_zeros() as u64;
+rem = rem & rem.wrapping_sub(1);
+if has_tok || (non.wrapping_shr(prev as u32) & 1u64.wrapping_shl(b.wrapping_sub(prev) as u32).wrapping_sub(1)) != 0 {
+cnt = cnt.wrapping_add(1);
+}
+has_tok = false;
+prev = b.wrapping_add(1);
+}
+if prev < 64 && non.wrapping_shr(prev as u32) != 0 {
+has_tok = true;
+}
+}
+}
+at = at.wrapping_add(64);
+}
+while at < hi {
+let c: u8 = buf[at as usize];
+if c == b'\n' {
+if has_tok {
+cnt = cnt.wrapping_add(1);
+}
+has_tok = false;
+} else if !is_ws || (c != b' ' && c != b'\t') {
+has_tok = true;
+}
+at = at.wrapping_add(1);
+}
+cnt
+}
 
-    pub(super) fn filter(&self) -> Option<Filter> {
-        let prog = self.prog;
-        let main = prog.main.as_ref().filter(|_| !prog.end_uses_record)?;
-        let plan = Plan::new(&prog.prefilter)?;
-        let code = Code {
-            prog,
-            lits: self.lits,
-            utf8: self.opt.utf8,
-        };
-        let exact = match prog.exact_body {
-            Some(at) if plan.hit_is_enough() => match &prog.code[at..main.end] {
-                [op] if code.is_print_record(op) => Exact::Print,
-                [op] => code.counter(op).map_or(Exact::Rule, Exact::Count),
-                _ => Exact::Rule,
-            },
-            _ => Exact::Rule,
-        };
-        Some(Filter {
-            needs: prog.prefilter.clone(),
-            plan,
-            sep: None,
-            exact,
-            streak: 0,
-        })
-    }
+/// Single-pass default-whitespace chunk plan (`RS == "\n"`, `FS == " "`).
+/// `kind`: 0=none, 1=sum_fld, 2=cnt_cmp, 3=grp_add_fld, 4=grp_add_const, 5=print_2, 6=print_3.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FieldStreamPlan {
+pub kind: u8,
+pub rel_tag: u8,
+pub has_cmp: bool,
+pub has_int_cmp: bool,
+pub cmp_k: u8,
+pub k0: u8,
+pub k1: u8,
+pub k2: u8,
+pub slot: u32,
+pub cmp_val: f64,
+pub cmp_i: i64,
+}
 
-    fn count_seps(&self, sep: u8, lo: usize, hi: usize) -> usize {
-        if !self.prog.uses_nr {
-            return 0;
-        }
-        memchr::memchr_iter(sep, &self.c.rdr.data()[lo..hi]).count()
-    }
+pub(crate) fn field_stream_plan_none() -> FieldStreamPlan {
+FieldStreamPlan { kind: 0, rel_tag: 0, has_cmp: false, has_int_cmp: false, cmp_k: 0, k0: 0, k1: 0, k2: 0, slot: 0, cmp_val: 0.0, cmp_i: 0 }
+}
 
-    /// Consumes input up to `to`, which contains `n` records.
-    fn consume(&mut self, to: usize, n: usize) {
-        self.c.rdr.pos = to;
-        self.skipped(n);
-    }
+#[inline(always)]
+pub(crate) fn fs_is_const_fld(ins: Instr, op: u8) -> bool {
+ins.op == op && (ins.flags & 1) != 0 && ins.dst != WIDE_OPERAND && ins.a >= 1 && ins.a <= 32
+}
 
-    /// Consumes every complete record in the buffer unseen.
-    pub(super) fn skip_all(&mut self, sep: u8) {
-        if let Some((lo, hi)) = self.c.rdr.complete(sep, usize::MAX) {
-            let n = self.count_seps(sep, lo, hi);
-            self.consume(hi, n);
-        }
-    }
+#[inline(always)]
+pub(crate) fn vm_fs_applies(vm: &Vm, p: FieldStreamPlan) -> bool {
+p.kind != 0 && vm.rs.len() == 1 && (&vm.rs)[0] == b'\n' && matches!(vm.fs_snap, FsSnap::DefaultSpace) && (p.kind < 5 || (vm.ofs.len() == 1 && vm.ors.len() == 1))
+}
 
-    /// How much input `shape` takes at once.
-    pub(super) fn max_chunk(&self, shape: &Shape) -> usize {
-        match shape {
-            Shape::GsubLiteral(re, repl) => {
-                let n = self.lits[*re as usize].as_literal();
-                let n = n.map_or(1, |f| f.needle().len());
-                // The longest possible result must stay within the limit for strings.
-                (super::MAX_STR / repl.len().max(1) * n).min(MAX_CHUNK)
-            }
-            Shape::GsubSet(..) => 128 * 1024,
-            _ => MAX_CHUNK,
-        }
-    }
+pub(crate) fn vm_detect_field_stream(vm: &Vm, code: &[Instr], entry: u32, end: u32) -> FieldStreamPlan {
+let mut p: FieldStreamPlan = field_stream_plan_none();
+let mut s: u64 = entry as u64;
+let mut e: u64 = end as u64;
+if e > s && code[(e - 1) as usize].op == OP_EXIT_PROG && code[(e - 1) as usize].flags == 0 {
+e -= 1;
+}
+if e >= s + 6 {
+let i0: Instr = code[s as usize];
+let i1: Instr = code[(s + 1) as usize];
+let i2: Instr = code[(s + 2) as usize];
+let rt: u8 = i1.flags & 0x0f;
+let jt: i32 = decode_jump_target(i2.a, i2.b);
+if i0.op == OP_CONST_F && i0.dst != WIDE_OPERAND && i0.a != WIDE_OPERAND && (i0.a as u64) < vm.prog.f_consts.len() as u64 && i1.op == OP_CMP_FIELD_NUM && (i1.flags & 0x10) != 0 && rt <= 5 && i1.a >= 1 && i1.a <= 32 && i1.b == i0.dst && i1.dst != WIDE_OPERAND && i2.op == OP_JMP_FALSE && i2.dst == i1.dst && jt >= 0 && jt as u64 == e {
+let cv: f64 = vm.prog.f_consts[i0.a as u64 as usize];
+p.has_cmp = true;
+p.rel_tag = rt;
+p.cmp_k = i1.a as u8;
+p.cmp_val = cv;
+p.has_int_cmp = vm_is_exact_i53(cv);
+p.cmp_i = if p.has_int_cmp {
+cv as i64
+} else {
+0
+};
+s += 3;
+}
+}
+let rem: u64 = e - s;
+if rem == 4 {
+if p.has_cmp && let Some(gid) = vm_is_inc_fg(vm, code, s, e) && (gid as u64) < vm.g_f.len() as u64 {
+p.kind = 2;
+p.slot = gid;
+return p;
+}
+let i0: Instr = code[s as usize];
+let i1: Instr = code[(s + 1) as usize];
+let i2: Instr = code[(s + 2) as usize];
+let i3: Instr = code[(s + 3) as usize];
+if i0.dst != i1.dst && i2.op == OP_ADD_F && i2.dst != WIDE_OPERAND && ((i2.a == i0.dst && i2.b == i1.dst) || (i2.a == i1.dst && i2.b == i0.dst)) && i3.op == OP_ST_G && (i3.flags & 0x0f) == BANK_F && i3.a == i2.dst && i3.dst != WIDE_OPERAND && (i3.dst as u64) < vm.g_f.len() as u64 {
+if i0.op == OP_LD_G && i0.flags == BANK_F && i0.dst != WIDE_OPERAND && i0.a == i3.dst && fs_is_const_fld(i1, OP_LD_FLD_NUM) {
+p.kind = 1;
+p.k0 = i1.a as u8;
+p.slot = i3.dst as u32;
+return p;
+}
+if i1.op == OP_LD_G && i1.flags == BANK_F && i1.dst != WIDE_OPERAND && i1.a == i3.dst && fs_is_const_fld(i0, OP_LD_FLD_NUM) {
+p.kind = 1;
+p.k0 = i0.a as u8;
+p.slot = i3.dst as u32;
+return p;
+}
+}
+if i3.op == OP_PRINT_ARGS && i3.flags == 0 && i3.a != WIDE_OPERAND && i3.b == 3 && fs_is_const_fld(i0, OP_LD_FLD_V) && fs_is_const_fld(i1, OP_LD_FLD_V) && fs_is_const_fld(i2, OP_LD_FLD_V) && i0.dst == i3.a && i1.dst as u32 == i3.a as u32 + 1 && i2.dst as u32 == i3.a as u32 + 2 {
+p.kind = 6;
+p.k0 = i0.a as u8;
+p.k1 = i1.a as u8;
+p.k2 = i2.a as u8;
+return p;
+}
+} else if rem == 3 {
+let i0: Instr = code[s as usize];
+let i1: Instr = code[(s + 1) as usize];
+let i2: Instr = code[(s + 2) as usize];
+if fs_is_const_fld(i0, OP_LD_FLD_V) && i2.op == OP_ARR_ADD && (i2.flags & 3) == VM_ARR_GLOBAL && i2.a == i0.dst && i2.b == i1.dst && i2.dst != WIDE_OPERAND && (i2.dst as u64) < vm.globals_arr.len() as u64 {
+if fs_is_const_fld(i1, OP_LD_FLD_NUM) {
+p.kind = 3;
+p.k0 = i0.a as u8;
+p.k1 = i1.a as u8;
+p.slot = i2.dst as u32;
+return p;
+}
+if !p.has_cmp && i1.op == OP_CONST_F && i1.dst != WIDE_OPERAND && i1.a != WIDE_OPERAND && (i1.a as u64) < vm.prog.f_consts.len() as u64 {
+p.kind = 4;
+p.k0 = i0.a as u8;
+p.slot = i2.dst as u32;
+p.cmp_val = vm.prog.f_consts[i1.a as u64 as usize];
+return p;
+}
+}
+if i2.op == OP_PRINT_ARGS && i2.flags == 0 && i2.a != WIDE_OPERAND && i2.b == 2 && fs_is_const_fld(i0, OP_LD_FLD_V) && fs_is_const_fld(i1, OP_LD_FLD_V) && i0.dst == i2.a && i1.dst as u32 == i2.a as u32 + 1 {
+p.kind = 5;
+p.k0 = i0.a as u8;
+p.k1 = i1.a as u8;
+return p;
+}
+}
+field_stream_plan_none()
+}
 
-    /// Runs the whole buffer through `shape`. Returns whether it did.
-    pub(super) fn run_shape(&mut self, shape: &Shape) -> Res<bool> {
-        if self.split_stale || !self.c.rdr.is_open() {
-            return Ok(false);
-        }
-        let sep = match (&self.rs[..], shape) {
-            ([sep], _) => *sep,
-            ([a, b], Shape::Count(to)) => return Ok(self.count_pairs([*a, *b], *to)),
-            _ => return Ok(false),
-        };
-        let same_ors = self.ors == [sep];
-        let ok = match shape {
-            Shape::None => false,
-            Shape::GsubLiteral(..) | Shape::GsubSet(..) | Shape::Sub(..) => {
-                sep == b'\n' && same_ors
-            }
-            Shape::Print => same_ors,
-            Shape::Case(_) => same_ors && !sep.is_ascii_alphabetic(),
-            Shape::SumLength(_) | Shape::Count(_) => true,
-            Shape::CountNonEmpty(_) => {
-                sep == b'\n' && matches!(self.split, Split::Blanks | Split::Byte(_))
-            }
-            Shape::Fields(_) => sep == b'\n' && matches!(self.split, Split::Blanks),
-        };
-        if !ok {
-            return Ok(false);
-        }
-        let Some((lo, hi)) = self.c.rdr.complete(sep, self.max_chunk(shape)) else {
-            return Ok(false);
-        };
-        if let Shape::Fields(f) = shape {
-            return self.run_fields(f, lo, hi);
-        }
-        let text = &self.c.rdr.data()[lo..hi];
-        let lines = || memchr::memchr_iter(sep, text).count();
-        let out = &mut self.streams.out;
-        match shape {
-            Shape::Print => out.extend_from_slice(text),
-            Shape::Case(upper) => {
-                let base = out.len();
-                out.extend_from_slice(text);
-                if *upper {
-                    out[base..].make_ascii_uppercase();
-                } else {
-                    out[base..].make_ascii_lowercase();
-                }
-            }
-            Shape::GsubLiteral(re, repl) => {
-                let re = self.lits[*re as usize].as_literal();
-                gsub_literal(re.expect("checked before"), repl, text, out);
-            }
-            Shape::GsubSet(re, repl) => {
-                let (set, plus) = self.lits[*re as usize].as_set().expect("checked before");
-                gsub_set(set, plus, repl, text, out);
-            }
-            Shape::Sub(re, repl) => sub_each(&self.lits[*re as usize], repl, text, out),
-            Shape::Count(to) | Shape::SumLength(to) | Shape::CountNonEmpty(to) => {
-                let n = match shape {
-                    Shape::Count(_) => lines(),
-                    Shape::SumLength(_) => text.len() - lines(),
-                    _ => scan::count_nonempty(text, matches!(self.split, Split::Blanks)),
-                };
-                let v = &mut self.c.globals[to.index()];
-                // A sum exists even when every record is empty.
-                if !matches!(shape, Shape::CountNonEmpty(_)) && matches!(v, Value::Uninit) {
-                    *v = Value::Num(0.0);
-                }
-                if !add_count(v, n) {
-                    return Ok(false);
-                }
-            }
-            Shape::None | Shape::Fields(_) => unreachable!("handled above"),
-        }
-        let n = self.count_seps(sep, lo, hi);
-        self.consume(hi, n);
-        self.streams.check_out()?;
-        Ok(true)
-    }
+#[inline(always)]
+pub(crate) fn fs_scan_line(rbuf: &[u8], at: u64, chunk_end: u64, line_end: &mut u64, starts: &mut u64, ws_sent: &mut u64) -> bool {
+assert!(at <= chunk_end && chunk_end <= rbuf.len() as u64);
+if chunk_end.wrapping_sub(at) >= 64 {
+let (nl_m, ws_m) = ws_line_masks64(rbuf, at);
+if nl_m != 0 {
+let nl_off: u64 = nl_m.trailing_zeros() as u64;
+let lm: u64 = 1u64.wrapping_shl(nl_off as u32).wrapping_sub(1);
+let non: u64 = (ws_m ^ 0xffff_ffff_ffff_ffff) & lm;
+*line_end = at.wrapping_add(nl_off);
+*starts = non & ((non << 1) ^ 0xffff_ffff_ffff_ffff);
+*ws_sent = ws_m | (lm ^ 0xffff_ffff_ffff_ffff);
+return true;
+}
+*line_end = rt::bytes::find_byte(rbuf, at.wrapping_add(64), chunk_end, b'\n');
+return false;
+}
+*line_end = rt::bytes::find_byte(rbuf, at, chunk_end, b'\n');
+false
+}
 
-    /// `{ n++ }` with a separator of two ordinary characters.
-    fn count_pairs(&mut self, sep: [u8; 2], to: Opd) -> bool {
-        let meta = |b: u8| b"^$.*+?()[]{}|\\".contains(&b);
-        if sep
-            .iter()
-            .any(|b| meta(*b) || (self.opt.utf8 && !b.is_ascii()))
-        {
-            return false;
-        }
-        let pos = self.c.rdr.pos;
-        let (mut n, mut end) = (0, pos);
-        for at in memmem::find_iter(&self.c.rdr.data()[pos..], &sep) {
-            n += 1;
-            end = pos + at + 2;
-        }
-        if n == 0 || !add_count(&mut self.c.globals[to.index()], n) {
-            return false;
-        }
-        self.consume(end, n);
-        true
-    }
+#[inline(always)]
+pub(crate) fn fs_field_span(rbuf: &[u8], at: u64, line_end: u64, fast: bool, starts: u64, ws_sent: u64, k: u64) -> (u64, u64) {
+if fast {
+let mut s: u64 = starts;
+let mut i: u64 = 1;
+while i < k {
+s = s & s.wrapping_sub(1);
+i = i.wrapping_add(1);
+}
+if s == 0 {
+return (0, 0);
+}
+let lo: u64 = s.trailing_zeros() as u64;
+return (at.wrapping_add(lo), at.wrapping_add(lo).wrapping_add(ws_sent.wrapping_shr(lo as u32).trailing_zeros() as u64));
+}
+let (lo, hi) = find_nth_field_ws(&rbuf[at as usize..line_end as usize], k);
+if lo < hi {
+(at.wrapping_add(lo), at.wrapping_add(hi))
+} else {
+(0, 0)
+}
+}
 
-    fn run_fields(&mut self, f: &Fields, lo: usize, hi: usize) -> Res<bool> {
-        let Ctx {
-            rdr,
-            globals,
-            convfmt,
-            ofs,
-            utf8,
-            ..
-        } = &mut self.c;
-        let text = &rdr.data()[..hi];
-        let (convfmt, utf8) = (&convfmt[..], *utf8);
-        let word = |line: &Line, k: usize| {
-            let (lo, hi) = line.word(text, k);
-            &text[lo..hi]
-        };
-        let lines = match &f.what {
-            What::Sum(to, k) => {
-                let v = &mut globals[to.index()];
-                let Some(mut sum) = plain(v) else {
-                    return Ok(false);
-                };
-                let mut any = false;
-                let lines = f.each(text, lo, convfmt, utf8, |line| {
-                    sum += num::to_num(word(line, *k));
-                    any = true;
-                });
-                if any {
-                    put_num(v, sum);
-                }
-                lines
-            }
-            What::Count(to) => {
-                let v = &mut globals[to.index()];
-                let Some(mut sum) = plain(v) else {
-                    return Ok(false);
-                };
-                let (lines, n) = f.count(text, lo, convfmt, utf8);
-                if !add_count(v, n) {
-                    (0..n).for_each(|_| sum += 1.0);
-                    put_num(v, sum);
-                }
-                lines
-            }
-            What::GroupField(id, key, k) => {
-                let mut g = Groups {
-                    arr: &mut self.arrs[*id],
-                    recent: [u32::MAX; 64],
-                    on: false,
-                };
-                f.each(text, lo, convfmt, utf8, |line| {
-                    g.add(word(line, *key), num::to_num(word(line, *k)));
-                })
-            }
-            What::GroupConst(id, key, x) => {
-                let mut g = Groups {
-                    arr: &mut self.arrs[*id],
-                    recent: [u32::MAX; 64],
-                    on: false,
-                };
-                f.each(text, lo, convfmt, utf8, |line| {
-                    g.add(word(line, *key), *x);
-                })
-            }
-            What::Print(ks) => {
-                let ([ofs], [ors]) = (&ofs[..], &self.ors[..]) else {
-                    return Ok(false);
-                };
-                let out = &mut self.streams.out;
-                let last = ks.len() - 1;
-                f.each(text, lo, convfmt, utf8, |line| {
-                    out.reserve(128);
-                    for (i, k) in ks.iter().enumerate() {
-                        let end = if i == last { *ors } else { *ofs };
-                        push_piece(out, text, line.word(text, *k));
-                        out.push(end);
-                    }
-                })
-            }
-        };
-        self.consume(hi, lines);
-        self.streams.check_out()?;
-        Ok(true)
-    }
+#[inline(always)]
+pub(crate) fn fs_parse_u64_15(buf: &[u8], lo: u64, hi: u64) -> i64 {
+if hi < lo || hi > buf.len() as u64 {
+return -1;
+}
+let n: u64 = hi.wrapping_sub(lo);
+if n == 0 || n > 15 {
+return -1;
+}
+let mut v: u64 = 0;
+let mut i: u64 = lo;
+while i < hi {
+let d: u8 = buf[i as usize].wrapping_sub(b'0');
+if d > 9 {
+return -1;
+}
+v = v.wrapping_mul(10).wrapping_add(d as u64);
+i = i.wrapping_add(1);
+}
+v as i64
+}
 
-    /// Uses the prefilter on the buffer. Returns what is known about the next record.
-    pub(super) fn apply_filter(&mut self, f: &mut Filter) -> Res<Hit> {
-        let [sep] = self.rs[..] else {
-            return Ok(Hit::Unknown);
-        };
-        if !f.applies(sep) || !self.c.rdr.is_open() {
-            return Ok(Hit::Unknown);
-        }
-        match f.exact {
-            Exact::Print if self.ors == [sep] => {
-                self.print_hits(&f.plan, sep)?;
-                return Ok(Hit::Unknown);
-            }
-            Exact::Count(to) if self.nf_text.is_none() && self.count_hits(&f.plan, sep, to) => {
-                return Ok(Hit::Unknown);
-            }
-            _ => {}
-        }
-        if f.streak >= Filter::LONG_STREAK {
-            return Ok(Hit::Unknown);
-        }
-        let before = self.c.rdr.pos;
-        let hit = self.skip_to_hit(&f.plan, sep);
-        f.streak = if hit != Hit::Unknown && self.c.rdr.pos == before {
-            f.streak + 1
-        } else {
-            0
-        };
-        Ok(hit)
-    }
+#[cold]
+pub(crate) fn fs_cmp_cold(vm: &mut Vm, rbuf: &[u8], flo: u64, fhi: u64, p: FieldStreamPlan) -> bool {
+let rel: RelOp = vm_rel_from_tag(p.rel_tag);
+if flo >= fhi {
+return eval_float_rel(rel, 0.0, p.cmp_val);
+}
+{ let bytes = &rbuf[flo as usize..fhi as usize]; let enc = vm.enc; vm_cmp_field_bytes_vs_num(rel, p.cmp_val, bytes, true, &mut vm.scratch_a, &vm.convfmt, enc) }
+}
 
-    /// Decides what to do with the current record after `apply_filter` said `hit`.
-    pub(super) fn check(&self, f: &mut Filter, hit: Hit) -> Passed {
-        let [sep] = self.rs[..] else {
-            return Passed::Unknown;
-        };
-        if hit == Hit::Yes {
-            return Passed::Yes;
-        }
-        if !f.applies(sep) {
-            return Passed::Unknown;
-        }
-        if f.streak >= Filter::LONG_STREAK {
-            f.streak = 0;
-            return Passed::Skipped;
-        }
-        let text = self.c.rec.raw(self.c.rdr.data());
-        let passes = if hit == Hit::Maybe {
-            f.plan.matches_rest(text)
-        } else {
-            f.plan.matches(text)
-        };
-        if passes { Passed::Yes } else { Passed::No }
-    }
+#[inline(always)]
+pub(crate) fn fs_cmp_match(vm: &mut Vm, rbuf: &[u8], flo: u64, fhi: u64, p: FieldStreamPlan) -> bool {
+if p.has_int_cmp && flo < fhi {
+let v: i64 = fs_parse_u64_15(rbuf, flo, fhi);
+if v >= 0 {
+return vm_eval_int_rel_tag(p.rel_tag, v, p.cmp_i);
+}
+}
+fs_cmp_cold(vm, rbuf, flo, fhi, p)
+}
 
-    fn skip_to_hit(&mut self, plan: &Plan, sep: u8) -> Hit {
-        let (pos, end) = (self.c.rdr.pos, self.c.rdr.buf.len());
-        if pos >= end {
-            return Hit::Unknown;
-        }
-        let text = &self.c.rdr.data()[pos..];
-        let hit = plan.first_hit(text);
-        let limit = hit.unwrap_or(text.len());
-        if let Some(last) = memchr::memrchr(sep, &text[..limit]) {
-            let n = self.count_seps(sep, pos, pos + last + 1);
-            self.consume(pos + last + 1, n);
-        }
-        match hit {
-            None => Hit::Unknown,
-            Some(_) if plan.hit_is_enough() => Hit::Yes,
-            Some(_) => Hit::Maybe,
-        }
-    }
+#[inline(always)]
+pub(crate) fn fs_key_slot(buf: &[u8], lo: u64, hi: u64, seed: u64) -> u64 {
+let n: u64 = hi.wrapping_sub(lo);
+let x: u64 = if n >= 8 {
+load_u64_le(buf, lo) ^ load_u64_le(buf, hi.wrapping_sub(8))
+} else if n >= 4 {
+load_u32_le(buf, lo) as u64 ^ ((load_u32_le(buf, hi.wrapping_sub(4)) as u64) << 32)
+} else if n > 0 {
+buf[lo as usize] as u64 | ((buf[lo.wrapping_add((n >> 1)) as usize] as u64) << 8) | ((buf[hi.wrapping_sub(1) as usize] as u64) << 16)
+} else {
+0
+};
+(x ^ n ^ seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58
+}
 
-    /// Prints every complete record with a hit; neighbours are copied together.
-    fn print_hits(&mut self, plan: &Plan, sep: u8) -> Res<()> {
-        let Some((lo, hi)) = self.c.rdr.complete(sep, usize::MAX) else {
-            return Ok(());
-        };
-        let text = &self.c.rdr.data()[lo..hi];
-        let (mut at, mut run) = (0, 0..0);
-        while let Some(hit) = plan.first_hit(&text[at..]) {
-            let hit = at + hit;
-            let from = memchr::memrchr(sep, &text[at..hit]).map_or(at, |n| at + n + 1);
-            let to = hit + memchr::memchr(sep, &text[hit..]).map_or(0, |n| n + 1);
-            if run.end == from {
-                run.end = to;
-            } else {
-                self.streams.put(&text[run])?;
-                run = from..to;
-            }
-            at = to;
-        }
-        self.streams.put(&text[run])?;
-        let n = self.count_seps(sep, lo, hi);
-        self.consume(hi, n);
-        self.streams.check_out()
-    }
+#[cold]
+pub(crate) fn fs_grp_add_slow(vm: &mut Vm, aid: u64, eidx: u64, delta: f64) {
+let _ = vm.globals_arr[aid as usize].add_num_at(&mut vm.str_pool, eidx, delta, &vm.prog.str_blob, &vm.prog.str_spans);
+}
 
-    /// Counts the complete records with a hit.
-    fn count_hits(&mut self, plan: &Plan, sep: u8, to: Opd) -> bool {
-        let Some((lo, hi)) = self.c.rdr.complete(sep, usize::MAX) else {
-            return true;
-        };
-        let text = &self.c.rdr.data()[lo..hi];
-        let (mut at, mut n) = (0, 0);
-        while let Some(hit) = plan.first_hit(&text[at..]) {
-            n += 1;
-            at += hit;
-            at += memchr::memchr(sep, &text[at..]).map_or(0, |n| n + 1);
-        }
-        if !add_count(&mut self.c.globals[to.index()], n) {
-            return false;
-        }
-        let n = self.count_seps(sep, lo, hi);
-        self.consume(hi, n);
-        true
-    }
+#[cold]
+pub(crate) fn fs_print_long_3(vm: &mut Vm, rbuf: &[u8], s0: &[u8], s1: &[u8], s2: &[u8], ofs_b: u8, ors_b: u8) -> u8 {
+if vm.streams.stdout.pending_len > 0 {
+vm.streams.stdout.flush_pending_borrow(rbuf);
+} else if vm.streams.stdout.slab_len > 0 {
+vm.streams.stdout.drain_slab();
+}
+if !s0.is_empty() {
+rt::push_bytes(&mut vm.streams.stdout.buf, s0);
+}
+rt::push_byte(&mut vm.streams.stdout.buf, ofs_b);
+if !s1.is_empty() {
+rt::push_bytes(&mut vm.streams.stdout.buf, s1);
+}
+rt::push_byte(&mut vm.streams.stdout.buf, ofs_b);
+if !s2.is_empty() {
+rt::push_bytes(&mut vm.streams.stdout.buf, s2);
+}
+rt::push_byte(&mut vm.streams.stdout.buf, ors_b);
+if vm.streams.stdout.buf.len() as u64 >= OUT_BUF_CAP {
+return vm_flush_stdout_checked(vm);
+}
+0
+}
+
+pub(crate) fn vm_fs_sum(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64) -> u64 {
+let held_1 = std::rc::Rc::clone(&vm.reader.buf);
+let rbuf = &held_1[..];
+if chunk_end > rbuf.len() as u64 {
+return 0;
+}
+let gid: u64 = p.slot as u64;
+let k0: u64 = p.k0 as u64;
+let ck: u64 = p.cmp_k as u64;
+let mut sum_f: f64 = vm.g_f[gid as usize];
+let mut in_int: bool = vm_is_exact_i53(sum_f);
+let mut sum_i: i64 = if in_int {
+sum_f as i64
+} else {
+0
+};
+let mut at: u64 = pos;
+let mut lines: u64 = 0;
+let mut hits: u64 = 0;
+while at < chunk_end {
+let mut le: u64 = 0;
+let mut st: u64 = 0;
+let mut ws: u64 = 0;
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+lines = lines.wrapping_add(1);
+if p.has_cmp {
+let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
+if !fs_cmp_match(vm, rbuf, clo, chi, p) {
+at = le.wrapping_add(1);
+continue;
+}
+}
+hits = hits.wrapping_add(1);
+let (flo, fhi) = fs_field_span(rbuf, at, le, fast, st, ws, k0);
+if in_int {
+if flo < fhi {
+let v: i64 = fs_parse_u64_15(rbuf, flo, fhi);
+if v >= 0 && sum_i <= I53_MAX.wrapping_sub(v) {
+sum_i = sum_i.wrapping_add(v);
+} else {
+sum_f = sum_i as f64 + parse_field_f64_fast(&rbuf[flo as usize..fhi as usize]);
+in_int = false;
+}
+}
+} else {
+sum_f = sum_f + (if flo < fhi {
+parse_field_f64_fast(&rbuf[flo as usize..fhi as usize])
+} else {
+0.0
+});
+}
+at = le.wrapping_add(1);
+}
+if hits > 0 {
+vm.g_f[gid as usize] = if in_int {
+sum_i as f64
+} else {
+sum_f
+};
+vm.g_f_init[gid as usize] = 1;
+}
+lines
+}
+
+pub(crate) fn vm_fs_cnt(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64) -> u64 {
+let held_1 = std::rc::Rc::clone(&vm.reader.buf);
+let rbuf = &held_1[..];
+if chunk_end > rbuf.len() as u64 {
+return 0;
+}
+let gid: u64 = p.slot as u64;
+let ck: u64 = p.cmp_k as u64;
+let mut at: u64 = pos;
+let mut lines: u64 = 0;
+let mut hits: u64 = 0;
+while at < chunk_end {
+let mut le: u64 = 0;
+let mut st: u64 = 0;
+let mut ws: u64 = 0;
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+lines = lines.wrapping_add(1);
+let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
+if fs_cmp_match(vm, rbuf, clo, chi, p) {
+hits = hits.wrapping_add(1);
+}
+at = le.wrapping_add(1);
+}
+if hits > 0 {
+let cur_f: f64 = vm.g_f[gid as usize];
+if vm_is_exact_i53(cur_f) && hits <= I53_MAX as u64 && (cur_f as i64) <= I53_MAX.wrapping_sub(hits as i64) {
+vm.g_f[gid as usize] = (cur_f as i64).wrapping_add(hits as i64) as f64;
+} else {
+let mut acc: f64 = cur_f;
+for _ in 0..hits {
+acc = acc + 1.0;
+}
+vm.g_f[gid as usize] = acc;
+}
+vm.g_f_init[gid as usize] = 1;
+}
+lines
+}
+
+pub(crate) fn vm_fs_grp(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64) -> u64 {
+let held_1 = std::rc::Rc::clone(&vm.reader.buf);
+let rbuf = &held_1[..];
+if chunk_end > rbuf.len() as u64 {
+return 0;
+}
+let aid: u64 = p.slot as u64;
+let k0: u64 = p.k0 as u64;
+let k1: u64 = p.k1 as u64;
+let ck: u64 = p.cmp_k as u64;
+let sip: SipKey = vm.sip_key;
+let seed: u64 = awk_hash_key(b"", sip);
+let mut cache: [u32; 64] = [u32::MAX; 64];
+let mut use_cache: bool = vm.globals_arr[aid as usize].active_iters == 0 && !vm.globals_arr[aid as usize].split_keys && vm.globals_arr[aid as usize].live_count == vm.globals_arr[aid as usize].entry_count && vm.globals_arr[aid as usize].live_count <= 256;
+let is_fld: bool = p.kind == 3;
+let c_is_i: bool = !is_fld && vm_is_exact_i53(p.cmp_val) && p.cmp_val >= 0.0;
+let c_i: i64 = if c_is_i {
+p.cmp_val as i64
+} else {
+0
+};
+let mut at: u64 = pos;
+let mut lines: u64 = 0;
+while at < chunk_end {
+let mut le: u64 = 0;
+let mut st: u64 = 0;
+let mut ws: u64 = 0;
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+lines = lines.wrapping_add(1);
+if p.has_cmp {
+let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
+if !fs_cmp_match(vm, rbuf, clo, chi, p) {
+at = le.wrapping_add(1);
+continue;
+}
+}
+let (klo, khi) = fs_field_span(rbuf, at, le, fast, st, ws, k0);
+let key: &[u8] = if klo < khi {
+&rbuf[klo as usize..khi as usize]
+} else {
+b""
+};
+let mut eidx: u64 = u64::MAX;
+let mut cslot: u64 = 0;
+if use_cache {
+cslot = fs_key_slot(rbuf, klo, khi, seed);
+let ce: u32 = cache[cslot as usize];
+if ce != u32::MAX && vm.globals_arr[aid as usize].key_eq_at(ce as u64, key) {
+eidx = ce as u64;
+}
+}
+if eidx == u64::MAX {
+eidx = vm.globals_arr[aid as usize].ensure_entry_h(key, 0, sip);
+if use_cache {
+if vm.globals_arr[aid as usize].live_count <= 256 && !vm.globals_arr[aid as usize].split_keys && vm.globals_arr[aid as usize].live_count == vm.globals_arr[aid as usize].entry_count && eidx < u32::MAX as u64 {
+cache[cslot as usize] = eidx as u32;
+} else {
+use_cache = false;
+}
+}
+}
+if is_fld {
+let (vlo, vhi) = fs_field_span(rbuf, at, le, fast, st, ws, k1);
+let vi: i64 = if vlo < vhi {
+fs_parse_u64_15(rbuf, vlo, vhi)
+} else {
+0
+};
+if vi < 0 || !vm.globals_arr[aid as usize].add_int_at(eidx, vi) {
+{ let delta = if vlo < vhi {
+parse_field_f64_fast(&rbuf[vlo as usize..vhi as usize])
+} else {
+0.0
+}; fs_grp_add_slow(vm, aid, eidx, delta) };
+}
+} else if !c_is_i || !vm.globals_arr[aid as usize].add_int_at(eidx, c_i) {
+fs_grp_add_slow(vm, aid, eidx, p.cmp_val);
+}
+at = le.wrapping_add(1);
+}
+lines
+}
+
+pub(crate) fn vm_fs_print(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64, needs_nr: bool) -> u8 {
+let held_1 = std::rc::Rc::clone(&vm.reader.buf);
+let rbuf = &held_1[..];
+if chunk_end > rbuf.len() as u64 {
+return 0;
+}
+let ofs_b: u8 = (&vm.ofs)[0];
+let ors_b: u8 = (&vm.ors)[0];
+let is3: bool = p.kind == 6;
+let k0: u64 = p.k0 as u64;
+let k1: u64 = p.k1 as u64;
+let k2: u64 = p.k2 as u64;
+let ck: u64 = p.cmp_k as u64;
+if vm.streams.stdout.pending_len > 0 {
+vm.streams.stdout.flush_pending_borrow(rbuf);
+}
+let mut at: u64 = pos;
+let mut lines: u64 = 0;
+while at < chunk_end {
+let mut le: u64 = 0;
+let mut st: u64 = 0;
+let mut ws: u64 = 0;
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+lines = lines.wrapping_add(1);
+if p.has_cmp {
+let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
+if !fs_cmp_match(vm, rbuf, clo, chi, p) {
+at = le.wrapping_add(1);
+continue;
+}
+}
+let (o0, h0) = fs_field_span(rbuf, at, le, fast, st, ws, k0);
+let (o1, h1) = fs_field_span(rbuf, at, le, fast, st, ws, k1);
+let l0: u64 = h0.wrapping_sub(o0);
+let l1: u64 = h1.wrapping_sub(o1);
+let mut rc: u8 = 0;
+if !is3 {
+if l0 <= 32 && l1 <= 32 {
+if !vm.streams.stdout.try_slab_2(rbuf, o0, l0, ofs_b, o1, l1, ors_b) {
+rc = vm_slab_prepare(vm, rbuf, 96);
+if rc == 0 && !vm.streams.stdout.try_slab_2(rbuf, o0, l0, ofs_b, o1, l1, ors_b) {
+rc = vm_print_long_2(vm, rbuf, if l0 > 0 {
+&rbuf[o0 as usize..h0 as usize]
+} else {
+b""
+}, ofs_b, if l1 > 0 {
+&rbuf[o1 as usize..h1 as usize]
+} else {
+b""
+}, ors_b);
+}
+}
+} else {
+rc = vm_print_long_2(vm, rbuf, if l0 > 0 {
+&rbuf[o0 as usize..h0 as usize]
+} else {
+b""
+}, ofs_b, if l1 > 0 {
+&rbuf[o1 as usize..h1 as usize]
+} else {
+b""
+}, ors_b);
+}
+} else {
+let (o2, h2) = fs_field_span(rbuf, at, le, fast, st, ws, k2);
+let l2: u64 = h2.wrapping_sub(o2);
+let s0: &[u8] = if l0 > 0 {
+&rbuf[o0 as usize..h0 as usize]
+} else {
+b""
+};
+let s1: &[u8] = if l1 > 0 {
+&rbuf[o1 as usize..h1 as usize]
+} else {
+b""
+};
+let s2: &[u8] = if l2 > 0 {
+&rbuf[o2 as usize..h2 as usize]
+} else {
+b""
+};
+if l0 <= 32 && l1 <= 32 && l2 <= 32 {
+if !vm.streams.stdout.try_slab_3_slices(s0, s1, s2, ofs_b, ors_b) {
+rc = vm_slab_prepare(vm, rbuf, 128);
+if rc == 0 && !vm.streams.stdout.try_slab_3_slices(s0, s1, s2, ofs_b, ors_b) {
+rc = fs_print_long_3(vm, rbuf, s0, s1, s2, ofs_b, ors_b);
+}
+}
+} else {
+rc = fs_print_long_3(vm, rbuf, s0, s1, s2, ofs_b, ors_b);
+}
+}
+at = le.wrapping_add(1);
+if rc != 0 {
+if needs_nr {
+vm_add_skipped_nr(vm, lines);
+}
+vm.reader.pos = at;
+vm.reader.at_stream_start = false;
+return rc;
+}
+}
+if needs_nr {
+vm_add_skipped_nr(vm, lines);
+}
+vm.reader.pos = chunk_end;
+vm.reader.at_stream_start = false;
+0
+}
+
+pub(crate) fn vm_run_field_stream(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64, needs_nr: bool) -> u8 {
+if p.kind >= 5 {
+return vm_fs_print(vm, p, pos, chunk_end, needs_nr);
+}
+let lines: u64 = if p.kind == 1 {
+vm_fs_sum(vm, p, pos, chunk_end)
+} else if p.kind == 2 {
+vm_fs_cnt(vm, p, pos, chunk_end)
+} else {
+vm_fs_grp(vm, p, pos, chunk_end)
+};
+if needs_nr {
+vm_add_skipped_nr(vm, lines);
+}
+vm.reader.pos = chunk_end;
+vm.reader.at_stream_start = false;
+0
+}
+
+pub(crate) fn vm_pf_count_buffered(vm: &mut Vm, plan: &PrefilterPlan, rs_b: u8, gid: u64, needs_nr: bool) -> bool {
+let blen: u64 = vm.reader.buf.len() as u64;
+let start_pos: u64 = vm.reader.pos;
+if start_pos >= blen {
+return true;
+}
+let cur_f: f64 = vm.g_f[gid as usize];
+if !vm_is_exact_i53(cur_f) || cur_f < 0.0 || blen.wrapping_sub(start_pos) > I53_MAX.wrapping_sub(cur_f as i64) as u64 {
+return false;
+}
+let held_1 = std::rc::Rc::clone(&vm.reader.buf);
+let rbuf = &held_1[..];
+let vrs: U8x32 = U8x32::splat(rs_b);
+let mut cur_pos: u64 = start_pos;
+let mut end_pos: u64 = start_pos;
+let mut cnt: u64 = 0;
+let mut extra_nr: u64 = 0;
+while cur_pos < blen {
+match plan.first_hit(rbuf, cur_pos) {
+Some(hit) => {
+let nl_pos: u64 = if blen.wrapping_sub(hit) >= 64 {
+let m0: u64 = vm_mask64(rbuf, hit, vrs);
+if m0 != 0 {
+hit.wrapping_add(m0.trailing_zeros() as u64)
+} else {
+rt::bytes::find_byte(rbuf, hit.wrapping_add(64), blen, rs_b)
+}
+} else {
+rt::bytes::find_byte(rbuf, hit, blen, rs_b)
+};
+if nl_pos >= blen {
+end_pos = match vm_rfind_byte(rbuf, cur_pos, hit, rs_b) {
+Some(rp) => rp.wrapping_add(1),
+None => cur_pos,
+};
+break;
+}
+cnt = cnt.wrapping_add(1);
+cur_pos = nl_pos.wrapping_add(1);
+end_pos = cur_pos;
+},
+None => {
+if vm.reader.eof {
+end_pos = blen;
+if needs_nr && blen > cur_pos && rbuf[blen.wrapping_sub(1) as usize] != rs_b {
+extra_nr = 1;
+}
+} else if let Some(last_rs) = vm_rfind_byte(rbuf, cur_pos, blen, rs_b) {
+end_pos = last_rs.wrapping_add(1);
+} else {
+end_pos = cur_pos;
+}
+break;
+},
+}
+}
+if end_pos > start_pos {
+if cnt > 0 {
+vm.g_f[gid as usize] = (cur_f as i64).wrapping_add(cnt as i64) as f64;
+vm.g_f_init[gid as usize] = 1;
+}
+if needs_nr {
+{ let skipped = vm_count_byte_in(rbuf, start_pos, end_pos, rs_b).wrapping_add(extra_nr); vm_add_skipped_nr(vm, skipped) };
+}
+vm.reader.pos = end_pos;
+vm.reader.at_stream_start = false;
+}
+true
 }

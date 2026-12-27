@@ -1,0 +1,16 @@
+namespace runcases
+
+/// The lesser and the greater of two floats: with both zeros and NaN on either side.
+pub fn case_float_minmax(mut r: Rec) needs { std.sys.Stdio } {
+    let xs = [0.0f64, -0.0, 1.0, -1.0, std.f64.INFINITY, std.f64.NEG_INFINITY, std.f64.NAN, 1.0e-310]
+    for a in xs {
+        for b in xs {
+            if r.on() { let y = std.f64.min(a, b); r.put(if y.is_nan() { "nan" } else { "${y.to_bits()}" }) }
+            if r.on() { r.u(std.num.min(a, b).to_bits()) }
+            if r.on() { r.u(std.num.max<f64>(a, b).to_bits()) }
+            if r.on() { let y = a.max(b); r.put(if y.is_nan() { "nan" } else { "${y.to_bits()}" }) }
+            if r.on() { let y = a.to_f32().min(b.to_f32()); r.put(if y.is_nan() { "nan" } else { "${y.to_bits()}" }) }
+            if r.on() { let y = std.f32.max(a.to_f32(), b.to_f32()); r.put(if y.is_nan() { "nan" } else { "${y.to_bits()}" }) }
+        }
+    }
+}

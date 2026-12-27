@@ -341,9 +341,9 @@ pub(crate) fn pcre_run_sub_scratch(m: &PcreMatcher, hay: &[u8], entry_pc: u32, s
 if depth == 0 && m.has_reset_start {
 sc.caps[0] = Some(match_start);
 }
-let ops = &m.ops;
-let sets = &m.sets;
-let lits = &m.lit_pool;
+let ops = &m.ops[..];
+let sets = &m.sets[..];
+let lits = &m.lit_pool[..];
 let choice_base: u64 = sc.choices.len() as u64;
 let mut pc: u32 = entry_pc;
 let mut pos: u64 = start_pos;

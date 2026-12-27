@@ -1,0 +1,31 @@
+namespace runcases
+
+pub fn case_map_ops(mut r: Rec) needs { std.sys.Stdio } {
+    let m: Map<str, u64> = Map.new()
+    m.insert("b", 1)
+    m.insert("a", 2)
+    m.insert("c", 3)
+    m.insert("b", 4)
+    if r.on() { r.u(m.len()) }
+    if r.on() { r.put("${m.lookup("b") ?? 9} ${m.lookup("x") ?? 9}") }
+    if r.on() { r.put("${m.get("c") ?? 9}") }
+    if r.on() { r.b(m.contains("a")) }
+    if r.on() {
+        // Insertion order.
+        let s = ""
+        for k in m.keys_view() { s.push("$k,") }
+        r.put(s)
+    }
+    if r.on() {
+        let s = ""
+        m.for_each { k, v => s.push("$k=$v,") }
+        r.put(s)
+    }
+    if r.on() { let old = m.remove("a"); r.put("${old ?? 0} ${m.len()} ${m.contains("a")}") }
+    if r.on() {
+        let s: Set<u64> = Set.new()
+        let a = s.insert(5)
+        let b = s.insert(5)
+        r.put("$a $b ${s.len()} ${s.contains(5)}")
+    }
+}

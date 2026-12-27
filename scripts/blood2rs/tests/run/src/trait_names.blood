@@ -1,0 +1,38 @@
+namespace runcases
+
+/// Two traits, and a type itself, have a function of one name. The name in front says which one is called.
+trait TnLoud { fn say(s: Self, n: u64) -> str }
+trait TnQuiet { fn say(s: Self, n: u64) -> str }
+trait TnGrow {
+    fn add(mut s: Self, by: u64)
+}
+trait TnShrink {
+    fn add(mut s: Self, by: u64, twice: bool)
+}
+struct TnBox { v: u64 }
+fn TnBox.say(s: TnBox, n: u64) -> str { "own ${s.v + n}" }
+impl TnLoud for TnBox { fn say(s: TnBox, n: u64) -> str { "loud ${s.v + n}" } }
+impl TnQuiet for TnBox { fn say(s: TnBox, n: u64) -> str { "quiet ${s.v + n}" } }
+impl TnGrow for TnBox { fn add(mut s: TnBox, by: u64) { s.v += by } }
+impl TnShrink for TnBox { fn add(mut s: TnBox, by: u64, twice: bool) { s.v -= if twice { by * 2 } else { by } } }
+trait TnOnce { fn once(s: Self) -> str }
+struct TnTwo { v: u64 }
+fn TnTwo.once(s: TnTwo) -> str { "own ${s.v}" }
+impl TnOnce for TnTwo { fn once(s: TnTwo) -> str { "trait ${s.v}" } }
+fn tn_any<T: TnQuiet + TnShrink>(mut x: T) -> str {
+    TnShrink.add(mut x, 3, true)
+    TnQuiet.say(x, 1)
+}
+
+pub fn case_trait_names(mut r: Rec) needs { std.sys.Stdio } {
+    let b = TnBox { v: 10 }
+    if r.on() { r.put(b.say(1)) }
+    if r.on() { r.put(TnLoud.say(b, 1)) }
+    if r.on() { r.put(TnQuiet.say(b, 1)) }
+    TnGrow.add(mut b, 5)
+    if r.on() { r.put("${b.v}") }
+    if r.on() { r.put(tn_any(mut b)) }
+    let t = TnTwo { v: 4 }
+    if r.on() { r.put(t.once()) }
+    if r.on() { r.put(TnOnce.once(t)) }
+}

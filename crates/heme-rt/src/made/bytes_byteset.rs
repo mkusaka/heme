@@ -6,6 +6,24 @@ use std::sync::{Arc, Mutex};
 
 // std/bytes/set.blood
 impl ByteSet {
+    /// A byte set containing all ASCII control bytes `0x00..=0x1F` plus every byte in `extra`
+    /// (`const`-compatible: ideal for Windows invalid path characters `<>:"/\|?*`, JSON escapes `"\`,
+    /// and HTTP/URI control+delimiter sets).
+    pub const fn ascii_ctrl_or(extra: &[u8]) -> ByteSet {
+        let mut bm: [u64; 4] = [0x0000_0000_ffff_ffff, 0, 0, 0];
+        let mut i_next__: u64 = 0;
+        while i_next__ < extra.len() as u64 {
+            let i = i_next__;
+            i_next__ += 1;
+
+            rt::bitmap_set(&mut bm, extra[i as usize]);
+        }
+        rt::ByteSet::from_bitmap(bm)
+    }
+}
+
+// std/bytes/set.blood
+impl ByteSet {
     /// The canonical 256-bit membership bitmap of `set` (`4 x u64` little-endian bit words).
     #[inline]
     pub fn bitmap(self) -> [u64; 4] {
@@ -219,7 +237,6 @@ impl ByteSet {
 }
 
 // std/bytes/set.blood
-#[cfg(test)]
 impl ByteSet {
     /// A byte set containing every byte in `bytes` (`const`-compatible).
     pub const fn of(bytes: &[u8]) -> ByteSet {
@@ -232,6 +249,19 @@ impl ByteSet {
             rt::bitmap_set(&mut bm, bytes[i as usize]);
         }
         rt::ByteSet::from_bitmap(bm)
+    }
+}
+
+// std/bytes/set.blood
+impl ByteSet {
+    /// The set union of `a` and `b` (`const`-compatible).
+    pub const fn union(self, b: ByteSet) -> ByteSet {
+        rt::ByteSet::from_bitmap([
+            self.bitmap[0] | b.bitmap[0],
+            self.bitmap[1] | b.bitmap[1],
+            self.bitmap[2] | b.bitmap[2],
+            self.bitmap[3] | b.bitmap[3],
+        ])
     }
 }
 
@@ -254,20 +284,6 @@ impl ByteSet {
 // std/bytes/set.blood
 #[cfg(test)]
 impl ByteSet {
-    /// The set union of `a` and `b` (`const`-compatible).
-    pub fn union(self, b: ByteSet) -> ByteSet {
-        rt::ByteSet::from_bitmap([
-            self.bitmap[0] | b.bitmap[0],
-            self.bitmap[1] | b.bitmap[1],
-            self.bitmap[2] | b.bitmap[2],
-            self.bitmap[3] | b.bitmap[3],
-        ])
-    }
-}
-
-// std/bytes/set.blood
-#[cfg(test)]
-impl ByteSet {
     /// Whether `data` contains any byte in `set`.
     #[inline]
     pub fn contains_any(self, data: &[u8]) -> bool {
@@ -281,25 +297,6 @@ impl ByteSet {
     /// An empty byte set matching no byte.
     pub fn new() -> ByteSet {
         rt::ByteSet::from_bitmap([0u64; 4])
-    }
-}
-
-// std/bytes/set.blood
-#[cfg(test)]
-impl ByteSet {
-    /// A byte set containing all ASCII control bytes `0x00..=0x1F` plus every byte in `extra`
-    /// (`const`-compatible: ideal for Windows invalid path characters `<>:"/\|?*`, JSON escapes `"\`,
-    /// and HTTP/URI control+delimiter sets).
-    pub const fn ascii_ctrl_or(extra: &[u8]) -> ByteSet {
-        let mut bm: [u64; 4] = [0x0000_0000_ffff_ffff, 0, 0, 0];
-        let mut i_next__: u64 = 0;
-        while i_next__ < extra.len() as u64 {
-            let i = i_next__;
-            i_next__ += 1;
-
-            rt::bitmap_set(&mut bm, extra[i as usize]);
-        }
-        rt::ByteSet::from_bitmap(bm)
     }
 }
 

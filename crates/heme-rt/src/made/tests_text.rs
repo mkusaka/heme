@@ -28,7 +28,76 @@ fn seed_builds_inline_and_heap_strings() {
         rt::text_tests::check_repeated_string(&mut random);
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn lines_splits_at_every_ending_and_drops_one_carriage_return() {
+    rt::testing::check(|| {
+        let ls: Vec<Str> = rt::text::lines("a\r\nb\nc\r\nd\r");
+        assert_eq!(ls.len() as u64, 4);
+        assert!(ls[0] == "a" && ls[1] == "b" && ls[2] == "c" && ls[3] == "d");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn lines_of_empty_text_one_newline_and_a_final_newline() {
+    rt::testing::check(|| {
+        assert_eq!(rt::text::lines("").len() as u64, 0);
+        let one: Vec<Str> = rt::text::lines("\n");
+        assert!(one.len() == 1 && one[0].is_empty());
+        let two: Vec<Str> = rt::text::lines("x\n");
+        assert!(two.len() == 1 && two[0] == "x");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn lines_reads_a_line_that_crosses_a_word_boundary_whole() {
+    rt::testing::check(|| {
+        let long: Str =
+            Str::lit("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+        let text: Str = rt::text(&[&long, &"\n", &long, &"\n"]);
+        let ls: Vec<Str> = rt::text::lines(&text);
+        assert_eq!(ls.len() as u64, 2);
+        assert!(ls[0].len() == long.len() && ls[1] == long);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn find_from_finds_a_one_byte_needle_in_every_word_and_reports_none() {
+    rt::testing::check(|| {
+        let s: Str = Str::lit("0123456789abcdefg");
+        assert_eq!(rt::text::find_from(&s, "g", 0).unwrap_or(99), 16);
+        assert_eq!(rt::text::find_from(&s, "0", 0).unwrap_or(99), 0);
+        assert_eq!(rt::text::find_from(&s, "a", 8).unwrap_or(99), 10);
+        assert_eq!(rt::text::find_from(&s, "g", 16).unwrap_or(99), 16);
+        assert_eq!(rt::text::find_from(&s, "g", 17).unwrap_or(99), 99);
+        assert_eq!(rt::text::find_from(&s, "z", 0).unwrap_or(99), 99);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn find_from_still_reads_a_longer_needle_and_an_empty_one_at_the_start() {
+    rt::testing::check(|| {
+        assert_eq!(rt::text::find_from("abcabc", "bc", 2).unwrap_or(99), 4);
+        assert_eq!(rt::text::find_from("abc", "cab", 0).unwrap_or(99), 99);
+        assert_eq!(rt::text::find_from("abc", "", 1).unwrap_or(99), 1);
+        Ok(())
+    });
 }
 
 // std/text_tests.blood
@@ -62,6 +131,38 @@ fn find_from_and_contains_route_multibyte_empty_and_out_of_range_needles_the_sam
 // std/text_tests.blood
 #[test]
 #[cfg(test)]
+fn push_u64_appends_every_width_of_decimal() {
+    rt::testing::check(|| {
+        let mut s: Str = Str::new();
+        rt::text::push_u64(&mut s, 0);
+        rt::text::push_u64(&mut s, 7);
+        rt::text::push_u64(&mut s, 10);
+        rt::text::push_u64(&mut s, 999);
+        rt::text::push_u64(&mut s, 1000);
+        rt::text::push_u64(&mut s, 4294967296);
+        rt::text::push_u64(&mut s, 18446744073709551615);
+        assert_eq!(&*s, "07109991000429496729618446744073709551615");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn push_i64_keeps_the_sign_and_the_most_negative_value() {
+    rt::testing::check(|| {
+        let mut s: Str = Str::lit("x");
+        rt::text::push_i64(&mut s, 0);
+        rt::text::push_i64(&mut s, -5);
+        rt::text::push_i64(&mut s, -9223372036854775808);
+        assert_eq!(&*s, "x0-5-9223372036854775808");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
 fn bytes_eq_follows_the_length_every_word_and_the_tail() {
     rt::testing::check(|| {
         let mut a: Vec<u8> = Vec::new();
@@ -69,15 +170,15 @@ fn bytes_eq_follows_the_length_every_word_and_the_tail() {
             a.push(i as u8);
         }
         let mut b: Vec<u8> = rt::text_tests::copy_of(&a);
-        assert!(&a == &b);
-        assert!(&a == &a);
-        assert!(&(&a)[..0] == &(&b)[..0]);
-        assert!(!(&a == &(&b)[..99]));
+        assert!(rt::bytes::eq(&a, &b));
+        assert!(rt::bytes::eq(&a, &a));
+        assert!(rt::bytes::eq(&(&a)[..0], &(&b)[..0]));
+        assert!(!rt::bytes::eq(&a, &(&b)[..99]));
         b[70] = 0;
-        assert!(!(&a == &b));
+        assert!(!rt::bytes::eq(&a, &b));
         b[70] = 70;
         b[99] = 0;
-        assert!(!(&a == &b));
+        assert!(!rt::bytes::eq(&a, &b));
         Ok(())
     });
 }
@@ -89,9 +190,9 @@ fn bytes_eq_compares_a_two_byte_pair_at_every_offset() {
     rt::testing::check(|| {
         let a: Vec<u8> = vec![1, 2];
         let mut b: Vec<u8> = vec![1, 2];
-        assert!(&a == &b);
+        assert!(rt::bytes::eq(&a, &b));
         b[1] = 3;
-        assert!(!(&a == &b));
+        assert!(!rt::bytes::eq(&a, &b));
         Ok(())
     });
 }
@@ -169,6 +270,215 @@ fn to_str_takes_ascii_past_the_32_byte_step_and_rejects_a_tail_byte() {
         assert_eq!(t.len() as u64, 70);
         mixed[65] = 40;
         assert_eq!(&*bytes_to_str(&mixed).unwrap_or_default(), "");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn parse_u64_handles_swar_8_9_digit_paths_signs_overflow_and_exact_error_offsets() {
+    rt::testing::check(|| {
+        assert_eq!(rt::num::parse_u64("0").unwrap_or(99), 0);
+        assert_eq!(rt::num::parse_u64("+0").unwrap_or(99), 0);
+        assert_eq!(rt::num::parse_u64("00000000").unwrap_or(99), 0);
+        assert_eq!(rt::num::parse_u64("12345678").unwrap_or(0), 12345678);
+        assert_eq!(rt::num::parse_u64("99999999").unwrap_or(0), 99999999);
+        assert_eq!(rt::num::parse_u64("000000000").unwrap_or(99), 0);
+        assert_eq!(rt::num::parse_u64("123456789").unwrap_or(0), 123456789);
+        assert_eq!(rt::num::parse_u64("999999999").unwrap_or(0), 999999999);
+        assert_eq!(rt::num::parse_u64("+1234567").unwrap_or(0), 1234567);
+        assert_eq!(rt::num::parse_u64("+12345678").unwrap_or(0), 12345678);
+        assert_eq!(rt::num::parse_u64("+123456789").unwrap_or(0), 123456789);
+        assert_eq!(
+            rt::num::parse_u64("9999999999999999999").unwrap_or(0),
+            9999999999999999999
+        );
+        assert_eq!(
+            rt::num::parse_u64("+9999999999999999999").unwrap_or(0),
+            9999999999999999999
+        );
+        assert_eq!(
+            rt::num::parse_u64("18446744073709551615").unwrap_or(0),
+            18446744073709551615
+        );
+        assert_eq!(
+            rt::num::parse_u64("+18446744073709551615").unwrap_or(0),
+            18446744073709551615
+        );
+        assert_eq!(rt::num::parse_u64("0000000000000000000001").unwrap_or(0), 1);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at(""), 0);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("+"), 1);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("-0"), 0);
+        assert_eq!(
+            rt::text_tests::parse_u64_malformed_at("18446744073709551616"),
+            -2
+        );
+        assert_eq!(
+            rt::text_tests::parse_u64_malformed_at("99999999999999999999"),
+            -2
+        );
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("a2345678"), 0);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("1a345678"), 1);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("12a45678"), 2);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("123a5678"), 3);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("1234a678"), 4);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("12345a78"), 5);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("123456a8"), 6);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("1234567a"), 7);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("1234567/"), 7);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("1234567:"), 7);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("a23456789"), 0);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("123a5678b"), 3);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("12345678a"), 8);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("12345678/"), 8);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("12345678:"), 8);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("+1234a67"), 5);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("+1234567a"), 8);
+        assert_eq!(rt::text_tests::parse_u64_malformed_at("++2345678"), 1);
+        assert_eq!(
+            rt::text_tests::parse_u64_malformed_at("12345678901234567a9"),
+            17
+        );
+        assert_eq!(
+            rt::num::parse_i64("-9223372036854775808").unwrap_or(0),
+            -9223372036854775808
+        );
+        assert_eq!(
+            rt::num::parse_i64("9223372036854775807").unwrap_or(0),
+            9223372036854775807
+        );
+        assert_eq!(rt::num::parse_i64("-123456789").unwrap_or(0), -123456789);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn push_u64_decimal_len_and_write_decimal_match_across_every_power_of_10_boundary() {
+    rt::testing::check(|| {
+        let mut p: u64 = 1;
+        for d in 1u64..20 {
+            let lo: u64 = p - 1;
+            let hi: u64 = p;
+            let up: u64 = p + 1;
+            let mut slo: Str = Str::new();
+            rt::text::push_u64(&mut slo, lo);
+            let mut shi: Str = Str::new();
+            rt::text::push_u64(&mut shi, hi);
+            let mut sup: Str = Str::new();
+            rt::text::push_u64(&mut sup, up);
+            assert!(
+                slo.len() as u64 == rt::text::decimal_len(lo)
+                    && rt::num::parse_u64(&slo).unwrap_or(999999) == lo
+            );
+            assert!(
+                shi.len() as u64 == d
+                    && shi.len() as u64 == rt::text::decimal_len(hi)
+                    && rt::num::parse_u64(&shi).unwrap_or(0) == hi
+            );
+            assert!(
+                sup.len() as u64 == rt::text::decimal_len(up)
+                    && rt::num::parse_u64(&sup).unwrap_or(0) == up
+            );
+            p = p * 10;
+        }
+        let bigs: [u64; 7] = [
+            9999999999999999,
+            10000000000000000,
+            100000000000000000,
+            1000000000000000000,
+            9999999999999999999,
+            10000000000000000000,
+            18446744073709551615,
+        ];
+        for i in 0u64..7 {
+            let mut s: Str = Str::new();
+            rt::text::push_u64(&mut s, bigs[i as usize]);
+            let mut pre: Str = Str::lit("x=");
+            rt::text::push_u64(&mut pre, bigs[i as usize]);
+            assert_eq!(s.len() as u64, rt::text::decimal_len(bigs[i as usize]));
+            assert_eq!(rt::num::parse_u64(&s).unwrap_or(0), bigs[i as usize]);
+            assert_eq!(&*pre, &*rt::str_concat("x=", &s));
+        }
+        {
+            let short = &mut rt::filled::<u8>(0, 3)[..];
+            assert_eq!(rt::text::write_decimal(short, 0, 123456), 6);
+            assert!(short[0] == 49 && short[1] == 50 && short[2] == 51);
+            Ok(())
+        }
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn trim_views_match_the_owned_trims_on_empty_ascii_and_utf_8_text() {
+    rt::testing::check(|| {
+        let empty: Str = Str::new();
+        assert!(rt::text_tests::trim_views_match(
+            &empty,
+            empty.trim_ascii(),
+            &rt::text::trim_start(&empty),
+            &rt::text::trim_end(&empty)
+        ));
+        let spaces: Str = Str::lit(" \t\r\n ");
+        assert!(rt::text_tests::trim_views_match(
+            &spaces,
+            spaces.trim_ascii(),
+            &rt::text::trim_start(&spaces),
+            &rt::text::trim_end(&spaces)
+        ));
+        let ascii: Str = Str::lit("  hello world  ");
+        assert!(rt::text_tests::trim_views_match(
+            &ascii,
+            ascii.trim_ascii(),
+            &rt::text::trim_start(&ascii),
+            &rt::text::trim_end(&ascii)
+        ));
+        let utf8: Str = Str::lit("\t\n  café \r\n");
+        assert!(rt::text_tests::trim_views_match(
+            &utf8,
+            utf8.trim_ascii(),
+            &rt::text::trim_start(&utf8),
+            &rt::text::trim_end(&utf8)
+        ));
+        let plain: Str = Str::lit("abc");
+        assert!(rt::text_tests::trim_views_match(
+            &plain,
+            plain.trim_ascii(),
+            &rt::text::trim_start(&plain),
+            &rt::text::trim_end(&plain)
+        ));
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn trim_views_lend_the_same_bytes_without_copying_or_allocating() {
+    rt::testing::check(|| {
+        let sample: Str = Str::lit("   hello world   ");
+        let t0 = sample.trim_ascii();
+        let t1: Str = rt::text::trim_start(&sample);
+        let t2: Str = rt::text::trim_end(&sample);
+        let ok: bool = rt::text_tests::trim_views_match_zero_alloc(&sample, t0, &t1, &t2);
+        assert!(ok);
+        assert_eq!(rt::text_tests::text_len(rt::text::trim_view(&sample)), 11);
+        assert_eq!(
+            rt::text_tests::text_len(rt::text::trim_start_view(&sample)),
+            14
+        );
+        assert_eq!(
+            rt::text_tests::text_len(rt::text::trim_end_view(&sample)),
+            14
+        );
+        assert_eq!(
+            &*rt::text_tests::text_of(rt::text::trim_view(&sample)),
+            "hello world"
+        );
         Ok(())
     });
 }
@@ -276,6 +586,47 @@ fn join_copies_every_part_length_across_the_word_classes_exactly() {
 // std/text_tests.blood
 #[test]
 #[cfg(test)]
+fn join_inside_the_small_string_class_performs_zero_heap_allocations() {
+    rt::testing::check(|| {
+        let parts: Vec<Str> = vec![Str::lit("ab"), Str::lit("cd"), Str::lit("ef")];
+        let joined: Str = rt::text_tests::join_zero_alloc(&parts, "-");
+        assert_eq!(&*joined, "ab-cd-ef");
+        let mid: Vec<Str> = vec![
+            Str::lit("abcdef"),
+            Str::lit("ghijkl"),
+            Str::lit("mnopqr"),
+            Str::lit("stuvwx"),
+        ];
+        let joined_mid: Str = rt::text_tests::join_at_most_one_alloc(&mid, "-");
+        assert_eq!(joined_mid.len() as u64, 27);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+/// `"aé€𝄞"`: `a` at 0, `é` at 1, `€` at 3, `𝄞` at 6, ten bytes in all.
+#[test]
+#[cfg(test)]
+fn floor_char_boundary_stops_at_or_before_a_scalar_s_start() {
+    rt::testing::check(|| {
+        let s: Str = Str::lit("aé€𝄞");
+        let want: [u64; 11] = [0, 1, 1, 3, 3, 3, 6, 6, 6, 6, 10];
+        for at in 0u64..11 {
+            let got: u64 = rt::text::floor_char_boundary(&s, at);
+            assert_eq!(got, want[at as usize]);
+            assert!(rt::text::is_char_boundary(&s, got));
+            assert_eq!((&s[..got as usize]).len() as u64, got);
+        }
+        assert_eq!(rt::text::floor_char_boundary(&s, 99), s.len() as u64);
+        assert_eq!(rt::text::floor_char_boundary("abc", 2), 2);
+        assert_eq!(rt::text::floor_char_boundary("", 0), 0);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
 fn clear_keeps_the_heap_block_with_no_allocation_and_the_block_stays_ours() {
     rt::testing::check(|| {
         let mut s: Str = Str::with_capacity(256);
@@ -345,6 +696,354 @@ fn clear_empties_empty_static_inline_and_heap_strings_while_preserving_heap_capa
                 && big.starts_with("fedcba9876543210")
                 && allocs_after == allocs_before
         );
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+/// Each probe rounds its own copy of the decimal point: 9.999999999999999e40 carries on every one-
+/// to nine-digit prefix, and a shared point would print it ten times too high.
+#[test]
+#[cfg(test)]
+fn push_f64_shortest_keeps_the_decimal_point_across_probes_that_carry() {
+    rt::testing::check(|| {
+        let xs: Vec<f64> = vec![
+            9.999999999999999e40,
+            1e36,
+            1e100,
+            1e300,
+            1.2345e50,
+            2.5e-320,
+            1e-310,
+        ];
+        let want: [Str; 7] = [
+            Str::lit("9.999999999999998e40"),
+            Str::lit("1e36"),
+            Str::lit("1e100"),
+            Str::lit("1e300"),
+            Str::lit("1.2345e50"),
+            Str::lit("2.5e-320"),
+            Str::lit("1e-310"),
+        ];
+        for i in 0..xs.len() as u64 {
+            let mut got: Str = Str::new();
+            rt::text::push_f64_shortest(&mut got, xs[i as usize]);
+            assert_eq!(&*got, &*want[i as usize]);
+        }
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn push_f64_shortest_names_the_shortest_text_of_every_edge_and_hard_case() {
+    rt::testing::check(|| {
+        let mut xs: Vec<f64> = Vec::new();
+        xs.push(0.0);
+        xs.push(-0.0);
+        xs.push(f64::NAN);
+        xs.push(1.0 / 0.0);
+        xs.push(-1.0 / 0.0);
+        xs.push(1.0);
+        xs.push(-1.0);
+        xs.push(0.1);
+        xs.push(0.2);
+        xs.push(0.3);
+        xs.push(1e-10);
+        xs.push(1e20);
+        xs.push(5e-324);
+        xs.push(1.7976931348623157e308);
+        xs.push(3.141592653589793);
+        xs.push(0.30000000000000004);
+        xs.push(1e16);
+        xs.push(1e15);
+        xs.push(123456789012345680.0);
+        xs.push(2.2250738585072014e-308);
+        xs.push(1.5e-7);
+        xs.push(100.0);
+        xs.push(0.0001);
+        xs.push(0.00001);
+        xs.push(9007199254740992.0);
+        xs.push(2.5);
+        xs.push(1.0 / 3.0);
+        xs.push(2.0 / 3.0);
+        xs.push(1e23);
+        xs.push(1e-300);
+        xs.push(1.23e-4);
+        xs.push(8432736576.0);
+        xs.push(0.000030000000000000004);
+        let want: [Str; 33] = [
+            Str::lit("0.0"),
+            Str::lit("-0.0"),
+            Str::lit("NaN"),
+            Str::lit("inf"),
+            Str::lit("-inf"),
+            Str::lit("1.0"),
+            Str::lit("-1.0"),
+            Str::lit("0.1"),
+            Str::lit("0.2"),
+            Str::lit("0.3"),
+            Str::lit("1e-10"),
+            Str::lit("1e20"),
+            Str::lit("5e-324"),
+            Str::lit("1.7976931348623157e308"),
+            Str::lit("3.141592653589793"),
+            Str::lit("0.30000000000000004"),
+            Str::lit("1e16"),
+            Str::lit("1000000000000000.0"),
+            Str::lit("1.2345678901234568e17"),
+            Str::lit("2.2250738585072014e-308"),
+            Str::lit("1.5e-7"),
+            Str::lit("100.0"),
+            Str::lit("0.0001"),
+            Str::lit("1e-5"),
+            Str::lit("9007199254740992.0"),
+            Str::lit("2.5"),
+            Str::lit("0.3333333333333333"),
+            Str::lit("0.6666666666666666"),
+            Str::lit("1e23"),
+            Str::lit("1e-300"),
+            Str::lit("0.000123"),
+            Str::lit("8432736576.0"),
+            Str::lit("3.0000000000000004e-5"),
+        ];
+        for i in 0..xs.len() as u64 {
+            let mut got: Str = Str::new();
+            rt::text::push_f64_shortest(&mut got, xs[i as usize]);
+            assert_eq!(&*got, &*want[i as usize]);
+        }
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn t_5000_deterministic_floats_print_text_that_reads_back_bit_for_bit() {
+    rt::testing::check(|| {
+        let mut seed: u64 = 20261201;
+        for _i in 0..5000u64 {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let x: f64 = f64::from_bits(seed);
+            let mut got: Str = Str::new();
+            rt::text::push_f64_shortest(&mut got, x);
+            if x.is_nan() {
+                assert_eq!(&*got, "NaN");
+            } else if x == 1.0 / 0.0 || x == -1.0 / 0.0 {
+                assert_eq!(
+                    &*got,
+                    &*(if x > 0.0 {
+                        Str::lit("inf")
+                    } else {
+                        Str::lit("-inf")
+                    })
+                );
+            } else {
+                let back: f64 = match rt::num::parse_f64(&got) {
+                    Ok(v) => v,
+                    Err(Malformed { at: _ }) => 0.0,
+                };
+                assert_eq!(back.to_bits(), x.to_bits());
+            }
+        }
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn t_5000_deterministic_f32_values_print_their_own_shortest_text() {
+    rt::testing::check(|| {
+        let mut seed: u64 = 991;
+        for _i in 0..5000u64 {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let x: f32 = f32::from_bits((seed >> 32u64) as u32);
+            let mut got: Str = Str::new();
+            rt::text::push_f32_shortest(&mut got, x);
+            if x != x {
+                assert_eq!(&*got, "NaN");
+            } else if x == 1.0f32 / 0.0f32 || x == -1.0f32 / 0.0f32 {
+                assert_eq!(
+                    &*got,
+                    &*(if x > 0.0f32 {
+                        Str::lit("inf")
+                    } else {
+                        Str::lit("-inf")
+                    })
+                );
+            } else {
+                let back: f64 = match rt::num::parse_f64(&got) {
+                    Ok(v) => v,
+                    Err(Malformed { at: _ }) => 0.0,
+                };
+                assert_eq!((back as f32).to_bits(), x.to_bits());
+            }
+        }
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn push_f32_shortest_handles_every_exponent_ceiling_subnormal_and_18_byte_plain_edge() {
+    rt::testing::check(|| {
+        let edges: [u32; 8] = [
+            0x0000_0000,
+            0x8000_0000,
+            0x0000_0001,
+            0x8000_0001,
+            0x38d1_b717,
+            0x3727_c5ac,
+            0x5a0e1bc9,
+            0x5a0e1bca,
+        ];
+        let want: [Str; 8] = [
+            Str::lit("0.0"),
+            Str::lit("-0.0"),
+            Str::lit("1e-45"),
+            Str::lit("-1e-45"),
+            Str::lit("0.0001"),
+            Str::lit("1e-5"),
+            Str::lit("9999999000000000.0"),
+            Str::lit("1e16"),
+        ];
+        for i in 0..8u64 {
+            let mut s: Str = Str::new();
+            rt::text::push_f32_shortest(&mut s, f32::from_bits(edges[i as usize]));
+            assert_eq!(&*s, &*want[i as usize]);
+        }
+        for e in 0u32..255 {
+            let lo: u32 = e << 23u32;
+            for &b in [if lo == 0 { 1u32 } else { lo }, lo | 1, lo | 0x007f_ffff].iter() {
+                let mut s: Str = Str::new();
+                rt::text::push_f32_shortest(&mut s, f32::from_bits(b));
+                let back: f64 = match rt::num::parse_f64(&s) {
+                    Ok(v) => v,
+                    Err(Malformed { .. }) => 0.0,
+                };
+                assert_eq!((back as f32).to_bits(), b);
+            }
+        }
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn push_f64_trimmed_drops_trailing_zeros_and_a_bare_point() {
+    rt::testing::check(|| {
+        let mut a: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut a, 2.5, 3);
+        let mut b: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut b, 2.0, 3);
+        let mut c: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut c, 0.0, 2);
+        let mut d: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut d, -1.25, 4);
+        let mut e: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut e, 1.0 / 3.0, 4);
+        let mut f: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut f, 100.0, 0);
+        let mut g: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut g, 1.0 / 0.0, 3);
+        let mut h: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut h, f64::NAN, 3);
+        let mut i: Str = Str::new();
+        rt::text::push_f64_trimmed(&mut i, 1234.5678, 2);
+        let mut p: Str = Str::lit("v=");
+        rt::text::push_f64_trimmed(&mut p, 3.0, 2);
+        assert_eq!(&*a, "2.5");
+        assert_eq!(&*b, "2");
+        assert_eq!(&*c, "0");
+        assert_eq!(&*d, "-1.25");
+        assert_eq!(&*e, "0.3333");
+        assert_eq!(&*f, "100");
+        assert_eq!(&*g, "inf");
+        assert_eq!(&*h, "NaN");
+        assert_eq!(&*i, "1234.57");
+        assert_eq!(&*p, "v=3");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn split_views_and_lines_views_match_the_owned_splits_on_empty_crlf_multi_byte_and_utf_8_text() {
+    rt::testing::check(|| {
+        assert!(rt::text_tests::split_views_match("", Str::lit(",")));
+        assert!(rt::text_tests::split_views_match("a", Str::lit(",")));
+        assert!(rt::text_tests::split_views_match(",", Str::lit(",")));
+        assert!(rt::text_tests::split_views_match("a,b,c", Str::lit(",")));
+        assert!(rt::text_tests::split_views_match("a,,c,", Str::lit(",")));
+        assert!(rt::text_tests::split_views_match("a::b::c", Str::lit("::")));
+        assert!(rt::text_tests::split_views_match("a::b::c", Str::new()));
+        assert!(rt::text_tests::split_views_match("α,β,γ", Str::lit(",")));
+        assert!(rt::text_tests::split_views_match("a·b·c", Str::lit("·")));
+        assert!(rt::text_tests::split_views_match(
+            "no separator",
+            Str::lit(",")
+        ));
+        assert!(rt::text_tests::lines_views_match(""));
+        assert!(rt::text_tests::lines_views_match("\n"));
+        assert!(rt::text_tests::lines_views_match("one"));
+        assert!(rt::text_tests::lines_views_match("one\n"));
+        assert!(rt::text_tests::lines_views_match("a\r\nb\nc\r\nd\r"));
+        assert!(rt::text_tests::lines_views_match("\n\n"));
+        assert!(rt::text_tests::lines_views_match("café\nελληνικά\r\n𝄞"));
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+/// The parts of `split_views` name bytes of `s`; the only allocation is the vector's
+/// spine, exactly what pushing the same number of view elements costs.
+#[test]
+#[cfg(test)]
+fn split_views_and_lines_views_lend_every_part_allocating_only_the_vector_spine() {
+    rt::testing::check(|| {
+        let sample: Str = Str::lit("a,bb,ccc,dddd");
+        let spine_before: u64 = heap_allocs();
+        let mut spine = Vec::new();
+        for i in 0u64..4 {
+            let v = &sample[..0];
+            spine.push(v);
+        }
+        let spine_cost: u64 = heap_allocs() - spine_before;
+        let split_before: u64 = heap_allocs();
+        let parts = rt::text::split_views(&sample, Str::lit(","));
+        let split_cost: u64 = heap_allocs() - split_before;
+        assert_eq!(spine.len() as u64, 4);
+        assert!(
+            parts.len() == 4
+                && parts[0] == "a"
+                && parts[1] == "bb"
+                && parts[2] == "ccc"
+                && parts[3] == "dddd"
+        );
+        assert_eq!(split_cost, spine_cost);
+        let text: Str = Str::lit("a\r\nbb\nccc");
+        let lspine_before: u64 = heap_allocs();
+        let mut lspine = Vec::new();
+        for i in 0u64..3 {
+            let v = &text[..0];
+            lspine.push(v);
+        }
+        let lspine_cost: u64 = heap_allocs() - lspine_before;
+        let lines_before: u64 = heap_allocs();
+        let ls = rt::text::lines_views(&text);
+        let lines_cost: u64 = heap_allocs() - lines_before;
+        assert_eq!(lspine.len() as u64, 3);
+        assert!(ls.len() == 3 && ls[0] == "a" && ls[1] == "bb" && ls[2] == "ccc");
+        assert_eq!(lines_cost, lspine_cost);
         Ok(())
     });
 }
@@ -480,7 +1179,7 @@ fn join_is_exact_across_each_small_class_edge_and_the_248_byte_cutover() {
             let mut want: Str = Str::new();
             for i in 0..k {
                 let mut p: Str = Str::lit("a");
-                rt::Piece::put(&(i % 10), &mut p);
+                rt::text::push_u64(&mut p, i % 10);
                 if i + 1 == k {
                     p.push_str(&rt::text::repeat("q", total + 1 - 3 * k));
                 }
@@ -496,7 +1195,7 @@ fn join_is_exact_across_each_small_class_edge_and_the_248_byte_cutover() {
         let mut bench: Vec<Str> = Vec::new();
         for i in 0u64..8 {
             let mut p: Str = Str::lit("part");
-            rt::Piece::put(&i, &mut p);
+            rt::text::push_u64(&mut p, i);
             bench.push(p);
         }
         let before: u64 = heap_allocs();
@@ -933,6 +1632,32 @@ fn join_long_path_copies_every_length_class_and_utf_8_exactly_in_one_allocation(
 }
 
 // std/text_tests.blood
+/// `split_views` reads its separator by value, so a literal that dies with the call is enough:
+/// this test is the live proof that the call compiles, and it names the parts it lends.
+#[test]
+#[cfg(test)]
+fn split_views_takes_a_literal_separator_and_lends_the_parts_of_its_own_s() {
+    rt::testing::check(|| {
+        let line: Str = Str::lit("a,bb,,ccc");
+        let parts = rt::text::split_views(&line, Str::lit(","));
+        assert_eq!(parts.len() as u64, 4);
+        assert!(parts[0] == "a" && parts[1] == "bb" && parts[2].is_empty() && parts[3] == "ccc");
+        let tail = parts[3];
+        assert!(tail.len() == 3 && tail == "ccc");
+        let pair: Str = Str::lit("x::y::");
+        let long = rt::text::split_views(&pair, Str::lit("::"));
+        assert!(long.len() == 3 && long[0] == "x" && long[1] == "y" && long[2].is_empty());
+        let plain: Str = Str::lit("abc");
+        let one = rt::text::split_views(&plain, Str::new());
+        assert!(one.len() == 1 && one[0] == "abc");
+        let blank: Str = Str::new();
+        let none = rt::text::split_views(&blank, Str::lit(","));
+        assert!(none.len() == 1 && none[0].is_empty());
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
 /// `push_byte` and the ASCII halves of `push_char`/`push_ascii` append one byte each with no
 /// heap block, so a byte loop builds `s` in place; a non-ASCII scalar still goes through
 /// `from_scalar`.
@@ -973,7 +1698,7 @@ fn an_append_into_an_empty_str_owns_its_bytes_so_the_arena_that_made_them_cannot
             rt::text::push_byte(&mut b, item_1__)
         };
         let mut u: Str = Str::new();
-        rt::Piece::put(&12345678901234567890u64, &mut u);
+        rt::text::push_u64(&mut u, 12345678901234567890);
         let mut i: Str = Str::new();
         rt::text::push_i64(&mut i, 0 - 9007199254740993);
         let mut p: Str = Str::new();
@@ -1079,6 +1804,101 @@ fn two_byte_count_matches_a_scalar_scan_on_mixed_utf_8() {
 }
 
 // std/text_tests.blood
+/// Covers SWAR word boundaries and UTF-8 edge cases for rfind, eq_ignore_ascii_case, lower/upper,
+/// char_count, matches_at, count, replace (1-byte fast path) and camel_case.
+#[test]
+#[cfg(test)]
+fn swar_text_scans_match_byte_semantics_across_word_boundaries_and_utf_8() {
+    rt::testing::check(|| {
+        assert_eq!(
+            (match rt::text::rfind("abcabc", "a") {
+                Ok(v) => v,
+                Err(NotFound {}) => 99,
+            }),
+            3
+        );
+        assert_eq!(
+            (match rt::text::rfind("0123456789abcdef0123456789abcdef", "0") {
+                Ok(v) => v,
+                Err(NotFound {}) => 99,
+            }),
+            16
+        );
+        assert_eq!(
+            (match rt::text::rfind("0123456789abcdef", "0123") {
+                Ok(v) => v,
+                Err(NotFound {}) => 99,
+            }),
+            0
+        );
+        assert_eq!(
+            (match rt::text::rfind("0123456789abcdef", "cdef") {
+                Ok(v) => v,
+                Err(NotFound {}) => 99,
+            }),
+            12
+        );
+        assert_eq!(
+            (match rt::text::rfind("0123456789abcdef", "") {
+                Ok(v) => v,
+                Err(NotFound {}) => 99,
+            }),
+            16
+        );
+        assert_eq!(
+            (match rt::text::rfind("0123456789abcdef", "z") {
+                Ok(v) => v,
+                Err(NotFound {}) => 99,
+            }),
+            99
+        );
+        assert!(
+            "HelloWorld_0123456789_AbCdEf".eq_ignore_ascii_case("helloworld_0123456789_abcdef")
+        );
+        assert!(
+            !"HelloWorld_0123456789_AbCdEf".eq_ignore_ascii_case("helloworld_0123456789_abcdeX")
+        );
+        assert!(!"@[`{0123456789".eq_ignore_ascii_case("`{@[{123456789"));
+        assert!(!"ÀÀÀÀÀÀÀÀ".eq_ignore_ascii_case("àààààààà"));
+        let edge: Str = Str::lit("@AZ[`az{0123456789_HelloWorld_XYZ!");
+        assert_eq!(
+            &*rt::text::lower(&edge),
+            "@az[`az{0123456789_helloworld_xyz!"
+        );
+        assert_eq!(
+            &*rt::text::upper(&edge),
+            "@AZ[`AZ{0123456789_HELLOWORLD_XYZ!"
+        );
+        assert!(
+            rt::text::upper("a") == "A"
+                && rt::text::lower("Z") == "z"
+                && rt::text::lower("") == ""
+                && rt::text::upper("") == ""
+        );
+        assert!(rt::text::lower("ÄBC_xyz") == "äbc_xyz" && rt::text::upper("äbc_XYZ") == "ÄBC_XYZ");
+        let ascii40: Str = Str::lit("0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(rt::text::char_count(&ascii40), 40);
+        let utf40: Str = Str::lit("résumé_naïve_café_αβγδ_日本語_0123456789_end!");
+        assert_eq!(rt::text::char_count(&utf40), 42);
+        assert!(!rt::text::matches_at("éx", 1, "x"));
+        assert_eq!(
+            &*rt::text::replace("a,b,c,d,e,f,g,h,i,j", ",", ";"),
+            "a;b;c;d;e;f;g;h;i;j"
+        );
+        assert_eq!(
+            &*rt::text::replace("no_match_here", ",", ";"),
+            "no_match_here"
+        );
+        assert_eq!(
+            &*rt::text::camel_case("HTTPServer_MaxIdle", 45),
+            "h-t-t-p-server--max-idle"
+        );
+        assert!(rt::text::count("aaabaaa", "a") == 6 && rt::text::count("aaabaaa", "aa") == 2);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
 /// Covers push_u64's zero-Arena <100 fast path, empty-target single-copy path, non-empty appends,
 /// negative push_i64 empty/non-empty paths, and write_decimal's <100 fast path (including short buffers).
 #[test]
@@ -1088,9 +1908,9 @@ fn push_u64_push_i64_and_write_decimal_match_across_0_105_empty_non_empty_target
     rt::testing::check(|| {
         for n in 0u64..105 {
             let mut empty: Str = Str::new();
-            rt::Piece::put(&n, &mut empty);
+            rt::text::push_u64(&mut empty, n);
             let mut pref: Str = Str::lit("x=");
-            rt::Piece::put(&n, &mut pref);
+            rt::text::push_u64(&mut pref, n);
             assert_eq!(&*pref, &*rt::str_concat("x=", &empty));
             assert_eq!(
                 (match rt::num::parse_u64(&empty) {
@@ -1128,15 +1948,51 @@ fn push_u64_push_i64_and_write_decimal_match_across_0_105_empty_non_empty_target
             }
         }
         let mut big_e: Str = Str::new();
-        rt::Piece::put(&18446744073709551615u64, &mut big_e);
+        rt::text::push_u64(&mut big_e, 18446744073709551615);
         let mut big_p: Str = Str::lit("max=");
-        rt::Piece::put(&18446744073709551615u64, &mut big_p);
+        rt::text::push_u64(&mut big_p, 18446744073709551615);
         assert!(big_e == "18446744073709551615" && big_p == "max=18446744073709551615");
         let mut min_e: Str = Str::new();
         rt::text::push_i64(&mut min_e, 0 - 9223372036854775807 - 1);
         let mut min_p: Str = Str::lit("min=");
         rt::text::push_i64(&mut min_p, 0 - 9223372036854775807 - 1);
         assert!(min_e == "-9223372036854775808" && min_p == "min=-9223372036854775808");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn swar_text_predicates_are_total_in_refined_type_laws_across_word_and_utf_8_boundaries() {
+    rt::testing::check(|| {
+        assert_eq!(
+            rt::text_tests::req_text_laws(
+                "/usr/local/bin/blood",
+                "std/text_tests.blood",
+                "YeS_LoNg_WoRd",
+                "café_123"
+            ),
+            8
+        );
+        assert!(rt::text::matches_at(
+            "0123456789abcdef",
+            0,
+            "0123456789abcdef"
+        ));
+        assert!(!rt::text::matches_at(
+            "0123456789abcdef",
+            0,
+            "0123456789abcdeX"
+        ));
+        assert!("AbCdEfGh".eq_ignore_ascii_case("abcdefgh"));
+        assert!(!"AbCdEfGh".eq_ignore_ascii_case("abcdefgX"));
+        assert!("AbCdEfGhI".eq_ignore_ascii_case("abcdefghi"));
+        assert_eq!(rt::text::char_count("0123456789abcdef0123456789abcdef"), 32);
+        assert_eq!(
+            rt::text::char_count("0123456789abcdef0123456789abcdefé"),
+            33
+        );
         Ok(())
     });
 }
@@ -1338,9 +2194,9 @@ fn push_u64_and_push_i64_match_exact_boundaries_across_const_eval_and_native_wit
                 let v: u64 = vals[j as usize];
                 let before_sso: u64 = heap_allocs();
                 let mut e: Str = Str::new();
-                rt::Piece::put(&v, &mut e);
+                rt::text::push_u64(&mut e, v);
                 let mut pre: Str = Str::lit("x=");
-                rt::Piece::put(&v, &mut pre);
+                rt::text::push_u64(&mut pre, v);
                 assert_eq!(heap_allocs() - before_sso, 0);
                 assert_eq!(&*pre, &*rt::str_concat("x=", &e));
                 assert_eq!(e.len() as u64, rt::text::decimal_len(v));
@@ -1363,7 +2219,7 @@ fn push_u64_and_push_i64_match_exact_boundaries_across_const_eval_and_native_wit
                 heap_buf.clear();
                 heap_buf.push_str("012345678901234567890123=");
                 let before_heap: u64 = heap_allocs();
-                rt::Piece::put(&v, &mut heap_buf);
+                rt::text::push_u64(&mut heap_buf, v);
                 assert_eq!(heap_allocs() - before_heap, 0);
                 assert_eq!(
                     &*heap_buf,
@@ -1406,16 +2262,16 @@ fn push_u64_and_push_i64_match_exact_boundaries_across_const_eval_and_native_wit
         let before_small: u64 = heap_allocs();
         for n in 0u64..101 {
             let mut s: Str = Str::new();
-            rt::Piece::put(&n, &mut s);
+            rt::text::push_u64(&mut s, n);
             let mut ps: Str = Str::lit("x=");
-            rt::Piece::put(&n, &mut ps);
+            rt::text::push_u64(&mut ps, n);
             assert!(
                 s.len() as u64 == rt::text::decimal_len(n) && ps.len() as u64 == s.len() as u64 + 2
             );
         }
         for n in 999u64..1002 {
             let mut s: Str = Str::new();
-            rt::Piece::put(&n, &mut s);
+            rt::text::push_u64(&mut s, n);
             assert_eq!(
                 (match rt::num::parse_u64(&s) {
                     Ok(v) => v,
@@ -1426,9 +2282,9 @@ fn push_u64_and_push_i64_match_exact_boundaries_across_const_eval_and_native_wit
             );
         }
         let mut umax: Str = Str::new();
-        rt::Piece::put(&18446744073709551615u64, &mut umax);
+        rt::text::push_u64(&mut umax, 18446744073709551615);
         let mut umax_p: Str = Str::lit("x=");
-        rt::Piece::put(&18446744073709551615u64, &mut umax_p);
+        rt::text::push_u64(&mut umax_p, 18446744073709551615);
         let imin_v: i64 = 0 - 9223372036854775807 - 1;
         let mut imin: Str = Str::new();
         rt::text::push_i64(&mut imin, imin_v);
@@ -1445,7 +2301,7 @@ fn push_u64_and_push_i64_match_exact_boundaries_across_const_eval_and_native_wit
         for v in 0u64..10000 {
             let mut s20: Str = Str::new();
             let x20: u64 = 10000000000000000000 + v * 1000000000000 + v * 100000000 + v * 10000 + v;
-            rt::Piece::put(&x20, &mut s20);
+            rt::text::push_u64(&mut s20, x20);
             assert_eq!(s20.len() as u64, 20);
             assert_eq!(
                 (match rt::num::parse_u64(&s20) {
@@ -1457,7 +2313,7 @@ fn push_u64_and_push_i64_match_exact_boundaries_across_const_eval_and_native_wit
             );
             let mut s19: Str = Str::new();
             let x19: u64 = 1000000000000000000 + (9999 - v) * 10000 + v;
-            rt::Piece::put(&x19, &mut s19);
+            rt::text::push_u64(&mut s19, x19);
             assert_eq!(s19.len() as u64, 19);
             assert_eq!(
                 (match rt::num::parse_u64(&s19) {
@@ -1468,6 +2324,49 @@ fn push_u64_and_push_i64_match_exact_boundaries_across_const_eval_and_native_wit
                 x19
             );
         }
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn find_fold_from_and_next_field_cover_ascii_folding_utf_8_bytes_empties_and_bounds() {
+    rt::testing::check(|| {
+        assert_eq!(
+            rt::text::find_fold_from("Hello, HELLO", "hello", 0).unwrap_or(99),
+            0
+        );
+        assert_eq!(
+            rt::text::find_fold_from("Hello, HELLO", "hello", 1).unwrap_or(99),
+            7
+        );
+        assert_eq!(
+            rt::text::find_fold_from("Hello, HELLO", "hello", 8).unwrap_or(99),
+            99
+        );
+        assert_eq!(rt::text::find_fold_from("abc", "", 3).unwrap_or(99), 3);
+        assert_eq!(rt::text::find_fold_from("abc", "", 4).unwrap_or(99), 99);
+        assert_eq!(rt::text::find_fold_from("€AbC", "aBc", 0).unwrap_or(99), 3);
+        assert_eq!(rt::text::rfind("abcdefgh", "a").unwrap_or(99), 0);
+        assert_eq!(rt::text::rfind("ab______", "a").unwrap_or(99), 0);
+        let mut at: u64 = 0;
+        assert_eq!(
+            &*rt::text::next_field("a,,b", ",", &mut at).unwrap_or_else(|_| Str::lit("!")),
+            "a"
+        );
+        assert_eq!(
+            &*rt::text::next_field("a,,b", ",", &mut at).unwrap_or_else(|_| Str::lit("!")),
+            ""
+        );
+        assert_eq!(
+            &*rt::text::next_field("a,,b", ",", &mut at).unwrap_or_else(|_| Str::lit("!")),
+            "b"
+        );
+        assert_eq!(
+            &*rt::text::next_field("a,,b", ",", &mut at).unwrap_or_else(|_| Str::lit("!")),
+            "!"
+        );
         Ok(())
     });
 }
@@ -1589,6 +2488,64 @@ fn std_text_cmp_handles_every_length_0_40_single_byte_flips_nul_utf_8_aliasing_a
 // std/text_tests.blood
 #[test]
 #[cfg(test)]
+fn push_f64_shortest_matches_dragonbox_shorter_interval_clamps_exact_ties_and_boundaries() {
+    rt::testing::check(|| {
+        // Shorter-interval normal powers of 2 where nearest center lies below left endpoint (1/4 vs 1/2 ulp)
+        // or carries trailing zeros: exp = 6, 16, 47, 66, 1022, 1023, 1999, 2045.
+        // Shorter-interval normal powers of 2 where nearest center lies below left endpoint (1/4 vs 1/2 ulp)
+        // or carries trailing zeros: exp = 6, 16, 47, 66, 1022, 1023, 1999, 2045.
+        let exps: [u64; 8] = [6, 16, 47, 66, 1022, 1023, 1999, 2045];
+        let want: [Str; 8] = [
+            Str::lit("7.120236347223045e-307"),
+            Str::lit("7.291122019556398e-304"),
+            Str::lit("1.56575653125701e-294"),
+            Str::lit("8.209073602596753e-289"),
+            Str::lit("0.5"),
+            Str::lit("1.0"),
+            Str::lit("6.386688990511104e293"),
+            Str::lit("4.49423283715579e307"),
+        ];
+        for i in 0..8u64 {
+            let mut s: Str = Str::new();
+            rt::text::push_f64_shortest(&mut s, f64::from_bits(exps[i as usize] << 52u64));
+            assert_eq!(&*s, &*want[i as usize]);
+        }
+        // Exact integer fast-path boundaries (1..9 digits) and negative 2^53.
+        // Exact integer fast-path boundaries (1..9 digits) and negative 2^53.
+        let ints: [f64; 6] = [1.0, -9.0, 9999999.0, -9999999.0, 99999999.0, -99999999.0];
+        let iwant: [Str; 6] = [
+            Str::lit("1.0"),
+            Str::lit("-9.0"),
+            Str::lit("9999999.0"),
+            Str::lit("-9999999.0"),
+            Str::lit("99999999.0"),
+            Str::lit("-99999999.0"),
+        ];
+        for i in 0..6u64 {
+            let mut s: Str = Str::new();
+            rt::text::push_f64_shortest(&mut s, ints[i as usize]);
+            assert_eq!(&*s, &*iwant[i as usize]);
+        }
+        // Mode B max 23-byte negative (-0.000 + 17 digits) and Mode A at=16 (4503599627370495.5).
+        // Mode B max 23-byte negative (-0.000 + 17 digits) and Mode A at=16 (4503599627370495.5).
+        let mut b1: Str = Str::new();
+        rt::text::push_f64_shortest(&mut b1, 4503599627370495.5);
+        assert_eq!(&*b1, "4503599627370495.5");
+        let mut b2: Str = Str::new();
+        let tiny: f64 = -0.00012345678901234567;
+        rt::text::push_f64_shortest(&mut b2, tiny);
+        let back: f64 = match rt::num::parse_f64(&b2) {
+            Ok(v) => v,
+            Err(Malformed { .. }) => 0.0,
+        };
+        assert!(back.to_bits() == tiny.to_bits() && b2.len() <= 23);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
 fn find_byte_in_long_avx2_tails_find_sub_in_swar_borrow_lanes_and_adversarial_fallback() {
     rt::testing::check(|| {
         // Long find_byte_in across the 256-byte threshold and 32-byte tail alignments.
@@ -1657,12 +2614,35 @@ fn trim_matches_ascii_bitset_preserves_utf_8_and_push_hex_u64_push_row_avoid_tem
 // std/text_tests.blood
 #[test]
 #[cfg(test)]
+fn write_decimal_and_write_i64_guard_u64_max_offsets_and_short_measuring_buffers() {
+    rt::testing::check(|| {
+        let buf = &mut rt::filled::<u8>(0x5a, 8)[..];
+        let umax: u64 = 18446744073709551615;
+        assert_eq!(rt::text::write_decimal(buf, umax, 42), 1);
+        assert_eq!(rt::text::write_decimal(buf, umax, 12345), 4);
+        assert_eq!(rt::text::write_decimal(buf, umax - 1, 999), 1);
+        assert_eq!(rt::text::write_i64(buf, umax, -99), 2);
+        assert_eq!(rt::text::write_i64(buf, umax, -9223372036854775807 - 1), 19);
+        for i in 0u64..8 {
+            assert_eq!(buf[i as usize], 0x5a);
+        }
+        let empty = &mut rt::filled::<u8>(0, 0)[..];
+        assert_eq!(rt::text::write_decimal(empty, 0, 0), 1);
+        assert_eq!(rt::text::write_decimal(empty, 0, umax), 20);
+        assert_eq!(rt::text::write_i64(empty, 0, -9223372036854775807 - 1), 20);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
 fn push_u64_and_push_i64_cover_0_999_17_20_digit_edges_and_sso_23_24_byte_boundary_without_heap_allocs()
  {
     rt::testing::check(|| {
         let (umax, imin) = rt::text_tests::check_push_u64_i64_range_zero_alloc();
         let mut su24: Str = Str::lit("abcd");
-        rt::Piece::put(&umax, &mut su24);
+        rt::text::push_u64(&mut su24, umax);
         assert!(su24.len() == 24 && su24 == "abcd18446744073709551615");
         let mut si24: Str = Str::lit("abcd");
         rt::text::push_i64(&mut si24, imin);
@@ -1689,9 +2669,9 @@ fn push_u64_and_push_i64_cover_0_999_17_20_digit_edges_and_sso_23_24_byte_bounda
         ];
         for i in 0u64..8 {
             let mut e: Str = Str::new();
-            rt::Piece::put(&u_vals[i as usize], &mut e);
+            rt::text::push_u64(&mut e, u_vals[i as usize]);
             let mut p: Str = Str::lit("k=");
-            rt::Piece::put(&u_vals[i as usize], &mut p);
+            rt::text::push_u64(&mut p, u_vals[i as usize]);
             assert!(e == u_want[i as usize] && p == rt::str_concat("k=", &u_want[i as usize]));
         }
         let i_vals: [i64; 7] = [
@@ -1926,6 +2906,162 @@ fn std_text_from_utf8_lossy_conforms_to_unicode_table_3_7_across_valid_overlong_
         want_bad.push_str(&rt::text::repeat("y", 70));
         want_bad.push_str(&rep);
         assert_eq!(&*lb_out, &*want_bad);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn std_text_from_utf8_slice_validates_utf_8_boundaries_rejects_malformed_bytes_with_exact_offsets_and_returns_owned_str()
+ {
+    rt::testing::check(|| {
+        // Empty, ASCII, and exact 2/3/4-byte scalar boundaries.
+        // Empty, ASCII, and exact 2/3/4-byte scalar boundaries.
+        assert_eq!(&*rt::text_tests::utf8_slice_ok(&Vec::new())?, "");
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![104, 101, 108, 108, 111])?,
+            "hello"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xC2, 0x80])?,
+            "\u{0080}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xDF, 0xBF])?,
+            "\u{07FF}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xE0, 0xA0, 0x80])?,
+            "\u{0800}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xED, 0x9F, 0xBF])?,
+            "\u{D7FF}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xEE, 0x80, 0x80])?,
+            "\u{E000}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xEF, 0xBF, 0xBF])?,
+            "\u{FFFF}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xF0, 0x90, 0x80, 0x80])?,
+            "\u{10000}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![0xF4, 0x8F, 0xBF, 0xBF])?,
+            "\u{10FFFF}"
+        );
+        assert_eq!(
+            &*rt::text_tests::utf8_slice_ok(&vec![
+                0xC3, 0xA9, 0xE2, 0x82, 0xAC, 0xF0, 0x9F, 0x94, 0xA5
+            ])?,
+            "é€🔥"
+        );
+        // Invalid lead and lone continuation bytes -> exact byte offsets.
+        // Invalid lead and lone continuation bytes -> exact byte offsets.
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0x80]), 0);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xBF]), 0);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xC0]), 0);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xC1]), 0);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xF5]), 0);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xFF]), 0);
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![97, 98, 99, 0x80, 100]),
+            3
+        );
+        // Overlong encodings (2, 3, and 4 byte): `at` names the exact offending byte.
+        // Overlong encodings (2, 3, and 4 byte): `at` names the exact offending byte.
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xC0, 0xAF]), 0);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xC1, 0xBF]), 0);
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![65, 0xE0, 0x80, 0xAF]),
+            2
+        );
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![65, 66, 0xE0, 0x9F, 0xBF]),
+            3
+        );
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![0xF0, 0x80, 0x80, 0xAF]),
+            1
+        );
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![0xC3, 0xA9, 0xF0, 0x8F, 0xBF, 0xBF]),
+            3
+        );
+        // UTF-16 surrogates (U+D800..U+DFFF) and scalars past U+10FFFF.
+        // UTF-16 surrogates (U+D800..U+DFFF) and scalars past U+10FFFF.
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![0xED, 0xA0, 0x80]),
+            1
+        );
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![65, 0xED, 0xBF, 0xBF]),
+            2
+        );
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![0xE2, 0x82, 0xAC, 0xF4, 0x90, 0x80, 0x80]),
+            4
+        );
+        // Truncated sequences at end of slice and interrupted by ASCII.
+        // Truncated sequences at end of slice and interrupted by ASCII.
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xC3]), 1);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![65, 0xC3, 66]), 2);
+        assert_eq!(rt::text_tests::utf8_slice_err_at(&vec![0xE2, 0x82]), 2);
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![0xC3, 0xA9, 0xE2, 0x82, 65]),
+            4
+        );
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![0xF0, 0x9F, 0x94]),
+            3
+        );
+        assert_eq!(
+            rt::text_tests::utf8_slice_err_at(&vec![65, 0xF0, 0x9F, 0x94, 66]),
+            4
+        );
+        // Long (> 128 B) buffers exercise SIMD validation fast path + exact offset past 128 B.
+        // Long (> 128 B) buffers exercise SIMD validation fast path + exact offset past 128 B.
+        let mut long_ok: Bytes = Bytes::with_capacity(200);
+        for _i in 0..80u64 {
+            rt::push_byte(&mut long_ok, b'a');
+        }
+        rt::push_bytes(&mut long_ok, "café-🔥-".as_bytes());
+        for _i in 0..80u64 {
+            rt::push_byte(&mut long_ok, b'z');
+        }
+        assert_eq!(&*bytes_to_str(&long_ok)?, &*bytes_to_str(&long_ok)?);
+        let mut long_bad: Bytes = Bytes::with_capacity(200);
+        for _i in 0..135u64 {
+            rt::push_byte(&mut long_bad, b'x');
+        }
+        rt::push_byte(&mut long_bad, 0xED);
+        rt::push_byte(&mut long_bad, 0xA0);
+        rt::push_byte(&mut long_bad, 0x80);
+        for _i in 0..20u64 {
+            rt::push_byte(&mut long_bad, b'y');
+        }
+        let bad_off: u64 = match 'try_5: {
+            let _ = match bytes_to_str(&long_bad) {
+                Ok(v) => v,
+                Err(e) => break 'try_5 Err(e),
+            };
+            Ok(0)
+        } {
+            Ok(v) => v,
+            Err(Malformed { at }) => at,
+        };
+        assert_eq!(bad_off, 136);
+        // Returned `str` owns its bytes independently of subsequent source mutation.
+        // Returned `str` owns its bytes independently of subsequent source mutation.
+        let mut owned_src: Vec<u8> = vec![111, 107, 33];
+        let decoded: Str = bytes_to_str(&owned_src)?;
+        owned_src[0] = 88;
+        assert_eq!(&*decoded, "ok!");
         Ok(())
     });
 }
@@ -2191,6 +3327,170 @@ fn swar_write_decimal_and_write_i64_match_every_digit_band_preserve_sentinels_an
 // std/text_tests.blood
 #[test]
 #[cfg(test)]
+fn text_parse_u64_and_parse_i64_read_a_whole_string_and_refuse_junk_empty_input_and_overflow() {
+    rt::testing::check(|| {
+        assert_eq!(rt::text::parse_u64("0")?, 0);
+        assert_eq!(rt::text::parse_u64("80")?, 80);
+        assert_eq!(rt::text::parse_u64("+80")?, 80);
+        assert_eq!(rt::text::parse_u64("18446744073709551615")?, u64::MAX);
+        assert_eq!(rt::text::parse_i64("0")?, 0);
+        assert_eq!(
+            rt::text::parse_i64("-9223372036854775808")?,
+            0 - 9223372036854775807 - 1
+        );
+        assert_eq!(
+            rt::text::parse_i64("+9223372036854775807")?,
+            9223372036854775807
+        );
+        assert_eq!(rt::text::parse_i64("-1")?, 0 - 1);
+        // Trailing junk, a leading space and the empty string are whole-string failures, never a
+        // prefix parse: "80x" is the port typo a cursor parser used to answer as 80.
+        // Trailing junk, a leading space and the empty string are whole-string failures, never a
+        // prefix parse: "80x" is the port typo a cursor parser used to answer as 80.
+        let junk_cases: [Str; 6] = [
+            Str::lit("80x"),
+            Str::lit("x80"),
+            Str::lit("80 "),
+            Str::lit(" 80"),
+            Str::new(),
+            Str::lit("+"),
+        ];
+        for s in junk_cases.iter() {
+            let unsigned_ok: bool = match 'try_2: {
+                let _ = match rt::text::parse_u64(s) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                Ok(true)
+            } {
+                Ok(v) => v,
+                Err(rt::OneOf2::A(Malformed { at })) => {
+                    assert!(at <= s.len() as u64);
+                    false
+                }
+                Err(rt::OneOf2::B(Overflow {})) => false,
+            };
+            assert!(!unsigned_ok);
+            let signed_ok: bool = match 'try_3: {
+                let _ = match rt::text::parse_i64(s) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                Ok(true)
+            } {
+                Ok(v) => v,
+                Err(rt::OneOf2::A(Malformed { at })) => {
+                    assert!(at <= s.len() as u64);
+                    false
+                }
+                Err(rt::OneOf2::B(Overflow {})) => false,
+            };
+            assert!(!signed_ok);
+        }
+        let over: bool = match 'try_4: {
+            let _ = match rt::text::parse_u64("18446744073709551616") {
+                Ok(v) => v,
+                Err(e) => break 'try_4 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(rt::OneOf2::B(Overflow {})) => true,
+            Err(rt::OneOf2::A(Malformed { .. })) => false,
+        };
+        assert!(over);
+        let over_signed: bool = match 'try_5: {
+            let _ = match rt::text::parse_i64("9223372036854775808") {
+                Ok(v) => v,
+                Err(e) => break 'try_5 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(rt::OneOf2::B(Overflow {})) => true,
+            Err(rt::OneOf2::A(Malformed { .. })) => false,
+        };
+        assert!(over_signed);
+        // A sign the type cannot carry and a magnitude past the signed range are whole-string
+        // failures too: `-1` is no `u64` and `-9223372036854775809` underflows `i64` (the bound is
+        // `i64.MIN`, one past `i64.MAX` of magnitude), never a wrapped positive.
+        // A sign the type cannot carry and a magnitude past the signed range are whole-string
+        // failures too: `-1` is no `u64` and `-9223372036854775809` underflows `i64` (the bound is
+        // `i64.MIN`, one past `i64.MAX` of magnitude), never a wrapped positive.
+        let negative_unsigned: bool = match 'try_6: {
+            let _ = match rt::text::parse_u64("-1") {
+                Ok(v) => v,
+                Err(e) => break 'try_6 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(rt::OneOf2::A(Malformed { at })) => {
+                assert_eq!(at, 0);
+                false
+            }
+            Err(rt::OneOf2::B(Overflow {})) => false,
+        };
+        assert!(!negative_unsigned);
+        let signed_underflow: bool = match 'try_7: {
+            let _ = match rt::text::parse_i64("-9223372036854775809") {
+                Ok(v) => v,
+                Err(e) => break 'try_7 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(rt::OneOf2::B(Overflow {})) => true,
+            Err(rt::OneOf2::A(Malformed { .. })) => false,
+        };
+        assert!(signed_underflow);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+/// `ascii_lower_str` folds only `A`..`Z`; every non-ASCII UTF-8 byte is copied as written, so a
+/// multi-byte scalar can never reach `push_byte`'s `b < 128` check.
+#[test]
+#[cfg(test)]
+fn ascii_lower_str_folds_ascii_letters_only_and_copies_non_ascii_scalars_intact() {
+    rt::testing::check(|| {
+        let s: Str = Str::lit("日本語/CAFÉ/🔥/Foo");
+        assert_eq!(&*rt::text::ascii_lower_str(&s), "日本語/cafÉ/🔥/foo");
+        assert!(rt::text::ascii_lower_str("") == "" && rt::text::ascii_lower_str("abc") == "abc");
+        assert!(
+            rt::text::ascii_lower_str("ABC") == "abc"
+                && rt::text::ascii_lower_str("MiXeD") == "mixed"
+        );
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+/// `replace_ascii_byte` replaces one ASCII byte and copies every other byte — including every
+/// byte of a multi-byte scalar — unchanged, so a non-ASCII path or identifier cannot trap.
+#[test]
+#[cfg(test)]
+fn replace_ascii_byte_replaces_one_ascii_byte_and_copies_non_ascii_bytes_whole() {
+    rt::testing::check(|| {
+        let s: Str = Str::lit("日本語/CAFÉ/🔥/Foo");
+        assert_eq!(
+            &*rt::text::replace_ascii_byte(&s, 47, 95),
+            "日本語_CAFÉ_🔥_Foo"
+        );
+        assert_eq!(
+            &*rt::text::replace_ascii_byte(&s, 65, 97),
+            "日本語/CaFÉ/🔥/Foo"
+        );
+        assert_eq!(&*rt::text::replace_ascii_byte(&s, 92, 47), &*s);
+        assert_eq!(&*rt::text::replace_ascii_byte("", 47, 95), "");
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
 fn len_and_is_empty_answer_a_literal_an_owned_str_and_a_view_str_at_one_header_read() {
     rt::testing::check(|| {
         let lit: Str = Str::lit("hello");
@@ -2280,20 +3580,20 @@ fn push_u64_and_push_i64_exact_strings_across_boundaries_and_destination_str_lay
         let h0: u64 = heap_allocs();
         for i in 0u64..21 {
             let mut s: Str = Str::new();
-            rt::Piece::put(&uvals[i as usize], &mut s);
+            rt::text::push_u64(&mut s, uvals[i as usize]);
             assert!(s == ustrs[i as usize] && rt::str_cap(&s) == 0);
         }
         assert_eq!(heap_allocs(), h0);
         // Sample non-trivial 18..=20-digit values exercising every digit slot in swar_pack_4x8.
         // Sample non-trivial 18..=20-digit values exercising every digit slot in swar_pack_4x8.
         let mut s18: Str = Str::new();
-        rt::Piece::put(&123456789012345678u64, &mut s18);
+        rt::text::push_u64(&mut s18, 123456789012345678);
         assert_eq!(&*s18, "123456789012345678");
         let mut s19: Str = Str::new();
-        rt::Piece::put(&1234567890123456789u64, &mut s19);
+        rt::text::push_u64(&mut s19, 1234567890123456789);
         assert_eq!(&*s19, "1234567890123456789");
         let mut s20: Str = Str::new();
-        rt::Piece::put(&12345678901234567890u64, &mut s20);
+        rt::text::push_u64(&mut s20, 12345678901234567890);
         assert_eq!(&*s20, "12345678901234567890");
         // Signed extremes and boundaries (including 17..=19-digit magnitudes through swar_write_20).
         // Signed extremes and boundaries (including 17..=19-digit magnitudes through swar_write_20).
@@ -2334,13 +3634,13 @@ fn push_u64_and_push_i64_exact_strings_across_boundaries_and_destination_str_lay
         let cap0: u64 = rt::str_cap(&buf);
         let h1: u64 = heap_allocs();
         for i in 0u64..21 {
-            rt::Piece::put(&uvals[i as usize], &mut buf);
+            rt::text::push_u64(&mut buf, uvals[i as usize]);
             assert!(buf == ustrs[i as usize] && rt::str_cap(&buf) == cap0);
             buf.clear();
         }
-        rt::Piece::put(&123456789012345678u64, &mut buf);
-        rt::Piece::put(&1234567890123456789u64, &mut buf);
-        rt::Piece::put(&18446744073709551615u64, &mut buf);
+        rt::text::push_u64(&mut buf, 123456789012345678);
+        rt::text::push_u64(&mut buf, 1234567890123456789);
+        rt::text::push_u64(&mut buf, 18446744073709551615);
         assert!(
             buf == "123456789012345678123456789012345678918446744073709551615"
                 && rt::str_cap(&buf) == cap0
@@ -2350,7 +3650,7 @@ fn push_u64_and_push_i64_exact_strings_across_boundaries_and_destination_str_lay
         // Heap growth when spare capacity is insufficient.
         let mut tight: Str = Str::with_capacity(24);
         tight.push_str("123456");
-        rt::Piece::put(&1000000000000000000u64, &mut tight);
+        rt::text::push_u64(&mut tight, 1000000000000000000);
         assert!(tight == "1234561000000000000000000" && rt::str_cap(&tight) >= 25);
         // SSO prefix lengths 1..=22 crossing 23 -> 24 with 18- and 20-digit values.
         // SSO prefix lengths 1..=22 crossing 23 -> 24 with 18- and 20-digit values.
@@ -2359,29 +3659,29 @@ fn push_u64_and_push_i64_exact_strings_across_boundaries_and_destination_str_lay
             let pfx: Str = Str::from(&pad[..plen as usize]);
             let mut t18: Str = Str::new();
             t18.push_str(&pfx);
-            rt::Piece::put(&123456789012345678u64, &mut t18);
+            rt::text::push_u64(&mut t18, 123456789012345678);
             assert_eq!(&*t18, &*rt::str_concat(&pfx, "123456789012345678"));
             assert!((plen + 18 <= 23) == (rt::str_cap(&t18) == 0));
             let mut t19: Str = Str::new();
             t19.push_str(&pfx);
-            rt::Piece::put(&1234567890123456789u64, &mut t19);
+            rt::text::push_u64(&mut t19, 1234567890123456789);
             assert_eq!(&*t19, &*rt::str_concat(&pfx, "1234567890123456789"));
             assert!((plen + 19 <= 23) == (rt::str_cap(&t19) == 0));
             let mut t20: Str = Str::new();
             t20.push_str(&pfx);
-            rt::Piece::put(&18446744073709551615u64, &mut t20);
+            rt::text::push_u64(&mut t20, 18446744073709551615);
             assert_eq!(&*t20, &*rt::str_concat(&pfx, "18446744073709551615"));
             assert!((plen + 20 <= 23) == (rt::str_cap(&t20) == 0));
         }
         // Static literal and borrowed slice targets.
         // Static literal and borrowed slice targets.
         let mut lit: Str = Str::lit("abc");
-        rt::Piece::put(&18446744073709551615u64, &mut lit);
+        rt::text::push_u64(&mut lit, 18446744073709551615);
         assert_eq!(&*lit, "abc18446744073709551615");
         let mut backing: Str = Str::with_capacity(40);
         backing.push_str("prefix_payload_for_borrow_test_012345");
         let mut brw: Str = Str::from(&backing[..30]);
-        rt::Piece::put(&18446744073709551615u64, &mut brw);
+        rt::text::push_u64(&mut brw, 18446744073709551615);
         assert!(
             brw == "prefix_payload_for_borrow_test18446744073709551615"
                 && backing == "prefix_payload_for_borrow_test_012345"
@@ -2689,9 +3989,9 @@ fn str_dot_call_builder_helpers_compose_across_empty_sso_reserve_and_integer_ext
         rt::text_reserve(&mut s, 0);
         rt::text_reserve(&mut s, 20);
         s.push_str("u=");
-        rt::Piece::put(&0u64, &mut s);
+        rt::text::push_u64(&mut s, 0);
         rt::text::push_byte(&mut s, b',');
-        rt::Piece::put(&18446744073709551615u64, &mut s);
+        rt::text::push_u64(&mut s, 18446744073709551615);
         s.push_str(" i=");
         rt::text::push_i64(&mut s, 0 - 9223372036854775807 - 1);
         rt::text::push_byte(&mut s, b',');
@@ -2723,6 +4023,67 @@ fn str_dot_call_builder_helpers_compose_across_empty_sso_reserve_and_integer_ext
         let a1: u64 = heap_allocs();
         rt::text::push_utf8(&mut small, b"reused")?;
         assert!(small == "reused" && heap_allocs() == a1);
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn damerau_levenshtein_cap_0_and_1_match_cap_2_exhaustively_over_abc_up_to_length_5_and_utf_8() {
+    rt::testing::check(|| {
+        let mut words: Vec<Str> = vec![Str::new()];
+        let mut level_start: u64 = 0;
+        for _len in 0u64..5 {
+            let level_end: u64 = words.len() as u64;
+            for i in level_start..level_end {
+                words.push(rt::str_concat(&words[i as usize], "a"));
+                words.push(rt::str_concat(&words[i as usize], "b"));
+                words.push(rt::str_concat(&words[i as usize], "c"));
+            }
+            level_start = level_end;
+        }
+        assert_eq!(words.len() as u64, 364);
+        for i in 0u64..words.len() as u64 {
+            for j in 0u64..words.len() as u64 {
+                let ref2: Option<u64> =
+                    rt::text::damerau_levenshtein(&words[i as usize], &words[j as usize], 2);
+                let d0: Option<u64> =
+                    rt::text::damerau_levenshtein(&words[i as usize], &words[j as usize], 0);
+                let d1: Option<u64> =
+                    rt::text::damerau_levenshtein(&words[i as usize], &words[j as usize], 1);
+                assert!(rt::text_tests::opt_u64_eq(
+                    d0,
+                    rt::text_tests::clamp_opt_u64(ref2, 0)
+                ));
+                assert!(rt::text_tests::opt_u64_eq(
+                    d1,
+                    rt::text_tests::clamp_opt_u64(ref2, 1)
+                ));
+            }
+        }
+        // Multi-byte UTF-8 pairs whose first differing byte falls mid-scalar.
+        // Multi-byte UTF-8 pairs whose first differing byte falls mid-scalar.
+        assert!(rt::text_tests::opt_u64_eq(
+            rt::text::damerau_levenshtein("é", "è", 0),
+            None
+        ));
+        assert!(rt::text_tests::opt_u64_eq(
+            rt::text::damerau_levenshtein("é", "è", 1),
+            Some(1)
+        ));
+        assert!(rt::text_tests::opt_u64_eq(
+            rt::text::damerau_levenshtein("café", "cafè", 1),
+            Some(1)
+        ));
+        assert!(rt::text_tests::opt_u64_eq(
+            rt::text::damerau_levenshtein("éa", "aé", 1),
+            None
+        ));
+        assert!(rt::text_tests::opt_u64_eq(
+            rt::text::damerau_levenshtein("é", "😀", 1),
+            None
+        ));
         Ok(())
     });
 }
@@ -2843,6 +4204,209 @@ fn text_replace_1b_1b_delete_replace_ascii_byte_and_repeat_23_byte_sso_boundarie
 // std/text_tests.blood
 #[test]
 #[cfg(test)]
+fn std_text_replace_23_byte_sso_stack_paths_across_1b_grow_equal_shrink_and_multi_grow_spill() {
+    rt::testing::check(|| {
+        // 1b-grow: exact 23 B (SSO fit) and 24 B (heap).
+        // 1b-grow: exact 23 B (SSO fit) and 24 B (heap).
+        assert_eq!(
+            &*rt::text::replace("a/b/c/d/e/f/g/h/", "/", ":"),
+            "a:b:c:d:e:f:g:h:"
+        );
+        assert_eq!(
+            &*rt::text::replace("01234567890123456789a", "a", "xyz"),
+            "01234567890123456789xyz"
+        ); // 23 B
+        assert_eq!(
+            &*rt::text::replace("012345678901234567890a", "a", "xyz"),
+            "012345678901234567890xyz"
+        ); // 24 B
+        assert_eq!(&*rt::text::replace("a/b/c/d", "/", "::"), "a::b::c::d");
+        assert_eq!(
+            &*rt::text::replace("/", "/", "01234567890123456789012"),
+            "01234567890123456789012"
+        ); // 23 B
+        assert_eq!(
+            &*rt::text::replace("/", "/", "012345678901234567890123"),
+            "012345678901234567890123"
+        ); // 24 B
+        // Multi-byte equal length: 23 B and 24 B, multiple + adjacent matches.
+        // Multi-byte equal length: 23 B and 24 B, multiple + adjacent matches.
+        assert_eq!(&*rt::text::replace("foobarfoo", "foo", "qux"), "quxbarqux");
+        assert_eq!(
+            &*rt::text::replace("01234567890123456789abc", "abc", "xyz"),
+            "01234567890123456789xyz"
+        ); // 23 B
+        assert_eq!(
+            &*rt::text::replace("012345678901234567890abc", "abc", "xyz"),
+            "012345678901234567890xyz"
+        ); // 24 B
+        // Multi-byte shrink (including delete tlen == 0) at 23 B and 24 B.
+        // Multi-byte shrink (including delete tlen == 0) at 23 B and 24 B.
+        assert_eq!(&*rt::text::replace("foo_bar_foo", "foo", "x"), "x_bar_x");
+        assert_eq!(&*rt::text::replace("foo_foo", "foo", ""), "_");
+        assert_eq!(&*rt::text::replace("foofoo", "foo", ""), "");
+        assert_eq!(
+            &*rt::text::replace("01234567890123456789abc", "abc", "z"),
+            "01234567890123456789z"
+        );
+        assert_eq!(
+            &*rt::text::replace("012345678901234567890abc", "abc", "z"),
+            "012345678901234567890z"
+        );
+        // Multi-byte grow: exact 23 B fit, spill on segment copy (seg > 23 - w), and spill on replacement (tlen > 23 - w).
+        // Multi-byte grow: exact 23 B fit, spill on segment copy (seg > 23 - w), and spill on replacement (tlen > 23 - w).
+        assert_eq!(&*rt::text::replace("ab_cd_ab", "ab", "xyz"), "xyz_cd_xyz");
+        assert_eq!(
+            &*rt::text::replace("01234567890123456789ab", "ab", "xyz"),
+            "01234567890123456789xyz"
+        ); // 23 B
+        assert_eq!(
+            &*rt::text::replace("ab012345678901234567890", "ab", "xyz"),
+            "xyz012345678901234567890"
+        ); // 24 B seg spill
+        assert_eq!(
+            &*rt::text::replace("ab01234567890123456ab", "ab", "xyz"),
+            "xyz01234567890123456xyz"
+        ); // 23 B
+        assert_eq!(
+            &*rt::text::replace("ab012345678901234567ab", "ab", "xyz"),
+            "xyz012345678901234567xyz"
+        ); // 24 B tlen spill (must not drop 2nd ab!)
+        assert_eq!(
+            &*rt::text::replace("ab_ab_ab", "ab", "0123456789"),
+            "0123456789_0123456789_0123456789"
+        );
+        assert_eq!(
+            &*rt::text::replace("ababab", "ab", "0123456789"),
+            "012345678901234567890123456789"
+        ); // adjacent seg==0 spill // tlen spill with remaining matches
+        assert_eq!(
+            &*rt::text::replace("012345678901234567890ab", "ab", "xyz"),
+            "012345678901234567890xyz"
+        ); // first + tlen == 24
+        // Multi-byte UTF-8 preserved.
+        // Multi-byte UTF-8 preserved.
+        assert_eq!(&*rt::text::replace("café_café", "café", "thé"), "thé_thé");
+        assert_eq!(&*rt::text::replace("thé_thé", "thé", "café"), "café_café");
+        // Zero heap allocations for all 4 SSO paths, and results survive an intervening heap allocation.
+        // Zero heap allocations for all 4 SSO paths, and results survive an intervening heap allocation.
+        let s1: Str = Str::lit("a/b/c/d");
+        let s2: Str = Str::lit("01234567890123456789abc");
+        let s3: Str = Str::lit("foo_bar_foo");
+        let s4: Str = Str::lit("ab01234567890123456ab");
+        let (r1, r2, r3, r4) = rt::text_tests::replace_sso_stack_zero_alloc(&s1, &s2, &s3, &s4);
+        let _clobber: Str = rt::text::replace("ab_ab_ab", "ab", "0123456789");
+        assert!(
+            r1 == "a::b::c::d"
+                && r2 == "01234567890123456789xyz"
+                && r3 == "x_bar_x"
+                && r4 == "xyz01234567890123456xyz"
+        );
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
+fn std_text_replace_covers_all_six_dispatch_paths_for_constant_and_dynamic_arguments() {
+    rt::testing::check(|| {
+        let pairs: [(Str, Str, Str, Str); 12] = [
+            (
+                Str::lit("hello"),
+                Str::new(),
+                Str::lit("x"),
+                Str::lit("hello"),
+            ),
+            (Str::new(), Str::lit("a"), Str::lit("b"), Str::new()),
+            (
+                Str::lit("hi"),
+                Str::lit("hello"),
+                Str::lit("x"),
+                Str::lit("hi"),
+            ),
+            (
+                Str::lit("a,b,c"),
+                Str::lit(","),
+                Str::lit(","),
+                Str::lit("a,b,c"),
+            ),
+            (
+                Str::lit("a,b,c"),
+                Str::lit(","),
+                Str::lit(";"),
+                Str::lit("a;b;c"),
+            ),
+            (
+                Str::lit("a,b,c"),
+                Str::lit(","),
+                Str::new(),
+                Str::lit("abc"),
+            ),
+            (
+                Str::lit("1+1=2"),
+                Str::lit("1"),
+                Str::lit("one"),
+                Str::lit("one+one=2"),
+            ),
+            (
+                Str::lit("foobarfoo"),
+                Str::lit("foo"),
+                Str::lit("foo"),
+                Str::lit("foobarfoo"),
+            ),
+            (
+                Str::lit("foobarfoo"),
+                Str::lit("foo"),
+                Str::lit("baz"),
+                Str::lit("bazbarbaz"),
+            ),
+            (
+                Str::lit("foobarfoo"),
+                Str::lit("foo"),
+                Str::lit("x"),
+                Str::lit("xbarx"),
+            ),
+            (
+                Str::lit("foobarfoo"),
+                Str::lit("foo"),
+                Str::new(),
+                Str::lit("bar"),
+            ),
+            (
+                Str::lit("ab_ab"),
+                Str::lit("ab"),
+                Str::lit("wxyz"),
+                Str::lit("wxyz_wxyz"),
+            ),
+        ];
+        for p in pairs.iter() {
+            assert_eq!(&*rt::text::replace(&p.0, &p.1, &p.2), &*p.3);
+        }
+        assert_eq!(&*rt::text::replace("", "", ""), "");
+        assert_eq!(&*rt::text::replace("", "a", ""), "");
+        assert_eq!(&*rt::text::replace("", "a", "xy"), "");
+        assert_eq!(&*rt::text::replace("a", "a", "a"), "a");
+        assert_eq!(&*rt::text::replace("a,b,c", ",", ";"), "a;b;c");
+        assert_eq!(&*rt::text::replace("a,b,c", ",", ""), "abc");
+        assert_eq!(&*rt::text::replace("1+1=2", "1", "one"), "one+one=2");
+        assert_eq!(
+            &*rt::text::replace("a,b,c,d,e,f,g,h,i,j,k,l,m,n,o", ",", "::"),
+            "a::b::c::d::e::f::g::h::i::j::k::l::m::n::o"
+        );
+        assert_eq!(&*rt::text::replace("foobarfoo", "foo", "baz"), "bazbarbaz");
+        assert_eq!(&*rt::text::replace("foobarfoo", "foo", "x"), "xbarx");
+        assert_eq!(
+            &*rt::text::replace("ab012345678901234567ab", "ab", "xyz"),
+            "xyz012345678901234567xyz"
+        );
+        Ok(())
+    });
+}
+
+// std/text_tests.blood
+#[test]
+#[cfg(test)]
 fn windows_1252_decodes_all_256_byte_values_per_whatwg_encoding_standard() {
     rt::testing::check(|| {
         // WHATWG Encoding Standard table for 0x80..=0x9F (27 mapped graphics + 5 C1 controls).
@@ -2901,7 +4465,7 @@ fn windows_1252_decodes_all_256_byte_values_per_whatwg_encoding_standard() {
         // Concatenated C1 range matches independent UTF-8 byte sequence byte-for-byte.
         let c1_out: Str = rt::text::from_windows_1252(&c1_in);
         let c1_bytes = c1_out.as_bytes();
-        assert!(c1_bytes == &c1_utf8);
+        assert!(rt::bytes::eq(c1_bytes, &c1_utf8));
         // Full 256-byte table: 128*1 + 81 + 96*2 = 401 UTF-8 bytes, 256 scalars, valid UTF-8.
         // Full 256-byte table: 128*1 + 81 + 96*2 = 401 UTF-8 bytes, 256 scalars, valid UTF-8.
         let full: Str = rt::text::from_windows_1252(&all_in);
@@ -3255,8 +4819,8 @@ fn owned_split_strip_and_trim_preserve_utf_8_boundaries_across_sso_simd_and_non_
         let s23: Str = Str::lit("01234567890123456789012");
         let s24: Str = Str::lit("012345678901234567890123");
         assert!(
-            *rt::text(&[&"  ", &s23, &"  "]).trim_ascii() == s23
-                && *rt::text(&[&"  ", &s24, &"  "]).trim_ascii() == s24
+            Str::from(rt::text(&[&"  ", &s23, &"  "]).trim_ascii()) == s23
+                && Str::from(rt::text(&[&"  ", &s24, &"  "]).trim_ascii()) == s24
         );
         assert!(
             rt::text::trim_end(&rt::text(&[&"  ", &s23, &"  "])) == rt::text(&[&"  ", &s23])

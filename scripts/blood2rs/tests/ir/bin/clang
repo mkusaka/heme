@@ -1,0 +1,5 @@
+#!/bin/sh
+# Keeps the LLVM IR that `blood test` hands to clang.
+for a in "$@"; do case $a in *.ll) mkdir -p "$KEEP_LL"; cp "$a" "$KEEP_LL/$(printf %s "$a" | shasum | cut -c1-12)-$(basename "$a")";; esac; done
+echo "$@" >> "$KEEP_LL.log"
+exec /usr/bin/clang "$@"

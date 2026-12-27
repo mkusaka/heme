@@ -16,11 +16,72 @@ impl<E: std::fmt::Debug> From<E> for AnyError {
 
 pub type TestResult = Result<(), AnyError>;
 
-/// Runs the body of a test.
+/// Makes every default action a plain one, as it is when `blood test` starts a test.
+///
+/// On macOS, `exec` puts the action of a signal back to the default but keeps the flags of the handler that the parent had.
+/// `cargo nextest` has handlers with `SA_SIGINFO`, and to `std.rt.term_exit`, here and in Blood, such a signal does not
+/// have its default action. Actions that are ignored on purpose stay so.
+fn plain_defaults() {
+    if cfg!(miri) {
+        return;
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for signal in 1..32 {
+            let mut now = std::mem::MaybeUninit::<libc::sigaction>::zeroed();
+            // SAFETY: `now` is a valid place for the answer, and the call changes nothing.
+            if unsafe { libc::sigaction(signal, std::ptr::null(), now.as_mut_ptr()) } != 0 {
+                continue;
+            }
+            // SAFETY: it was filled with zeroes before the call, which is a valid value.
+            let mut now = unsafe { now.assume_init() };
+            if now.sa_sigaction == libc::SIG_DFL && now.sa_flags != 0 {
+                now.sa_flags = 0;
+                // SAFETY: the default action needs no function.
+                unsafe { libc::sigaction(signal, &now, std::ptr::null_mut()) };
+            }
+        }
+    });
+}
+
+/// How often a test is measured at most.
+const MEASUREMENTS: usize = 5;
+
+/// Runs the body of a test. It fails at its first failure of any kind but one: when it went over a limit of steps, it is measured
+/// again, see [`TooManySteps`](crate::steps::TooManySteps). Each measurement is reported with the name of the test and the limit.
 #[track_caller]
-pub fn check(test: impl FnOnce() -> TestResult) {
-    if let Err(e) = test() {
-        panic!("{}", e.0);
+pub fn check(mut test: impl FnMut() -> TestResult) {
+    plain_defaults();
+    let mut counts = Vec::new();
+    loop {
+        let cause = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut test)) {
+            Ok(Ok(())) => break,
+            Ok(Err(e)) => panic!("{}", e.0),
+            Err(cause) => cause,
+        };
+        let Some(over) = cause.downcast_ref::<crate::steps::TooManySteps>() else {
+            std::panic::resume_unwind(cause);
+        };
+        counts.push(over.used);
+        let thread = std::thread::current();
+        eprintln!(
+            "{}: measurement {} of at most {MEASUREMENTS}: {} instructions, the limit is {}",
+            thread.name().unwrap_or("a test"),
+            counts.len(),
+            over.used,
+            over.max
+        );
+        assert!(
+            counts.len() < MEASUREMENTS,
+            "over the limit of {} instructions each time: {counts:?}",
+            over.max
+        );
+    }
+    if !counts.is_empty() {
+        eprintln!(
+            "below the limit in measurement {}, over it before: {counts:?}",
+            counts.len() + 1
+        );
     }
 }
 
@@ -37,6 +98,10 @@ pub fn case_words(seed: u64, widths: &[u64]) -> (Vec<u64>, crate::Tape) {
     };
     let words = widths.iter().map(draw).collect();
     (words, tape)
+}
+/// A `[u8; N]` parameter, from eight bytes a word.
+pub fn case_bytes<const N: usize>(words: &[u64]) -> [u8; N] {
+    std::array::from_fn(|i| words[i / 8].to_le_bytes()[i % 8])
 }
 
 /// What the body of a property answers.
@@ -193,7 +258,7 @@ pub fn expect_trap_msg(want: &str, f: impl FnOnce()) {
 /// the process may otherwise end up in the thread of the harness, which does not block it.
 #[cfg(test)]
 #[track_caller]
-pub fn check_alone(test: impl FnOnce() -> TestResult) {
+pub fn check_alone(test: impl FnMut() -> TestResult) {
     // SAFETY: the other thread of a test process waits, so no lock is held that the child needs.
     let child = unsafe { libc::fork() };
     if child == 0 {

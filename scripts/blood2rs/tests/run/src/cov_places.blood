@@ -1,0 +1,98 @@
+namespace runcases
+
+/// Names for a part of a value, read again after or beside a change of that value, in `if`, arms and guards; `is` with a text
+/// inside; arms that are arrays of different lengths; a last statement without a value in `try`; comments inside a statement.
+struct CwRow { name: str, tags: Vec<str>, n: u64 }
+enum CwNode { Leaf, Named { text: Option<str>, n: u64 }, Two(u64, u64) }
+@derive(Copy)
+struct CwStop { n: u64 }
+fn cw_stop(n: u64) -> u64 fails { CwStop } { if n == 2 { fail CwStop { n: n } }; n }
+fn cw_part_if(n: u64) -> str {
+    let row = CwRow { name: "ann", tags: ["x", "y"], n: n }
+    let t = row.name
+    let l: u64 = 0
+    if t.len() + n == 3 { row.name = "bob"; row.n += 5 } else if t == "ann" && n == 1 { row.name.push("!") } else { l = t.len(); row.n = l }
+    "${row.name} ${row.n} $l"
+}
+fn cw_part_arm(n: u64) -> str {
+    let row = CwRow { name: "ann", tags: ["x", "y"], n: n }
+    let t = row.tags[0]
+    let out = ""
+    match n {
+        0 => { out.push(t); row.tags[0] = "z" },
+        k if k == t.len() => { row.tags.push("w"); out.push("${row.tags.len()}") },
+        _ => { out.push(t); row.tags.clear() },
+    }
+    "$out ${row.tags.len()}"
+}
+fn cw_part_block(n: u64) -> str {
+    let row = CwRow { name: "ann", tags: ["x", "y"], n: n }
+    let t = row.name
+    let u = t
+    {
+        let l = u.len()
+        if n > 0 { row.name.push("$n") }
+        row.n += l
+    }
+    match row.tags[1] {
+        "y" if n == 3 => { row.tags.clear() },
+        v => { let k = v.len(); row.n += k; row.tags.push("e") },
+    }
+    "${row.name} ${row.n} ${row.tags.len()}"
+}
+fn cw_part_dead(n: u64) -> str {
+    let row = CwRow { name: "ann", tags: ["x", "y"], n: n }
+    let t = row.name
+    let l = t.len()
+    row.name = "$l"
+    row.name
+}
+fn cw_is(x: CwNode) -> str {
+    if x is .Named { text: .Some("alpha"), n } { return "alpha $n" }
+    if x is .Two(_, _) { return "two" }
+    if x is .Named { .. } { return "named" }
+    "leaf"
+}
+fn cw_arm_bytes(n: u64) -> u64 {
+    let b: [u8] = match n { 0 => "ab", 1 => "xyz", _ => "" }
+    let c: [u8] = if n == 0 { "long text" } else { "s" }
+    let s: u64 = 0
+    for x in b { s = s * 5 + x.to_u64() }
+    s * 100 + c.len
+}
+fn cw_unit_last(n: u64) -> str {
+    let out = ""
+    let r = try {
+        let k = cw_stop(n)?
+        out.push("$k")
+        if k > 0 { out.push("+") } else { out.push("-") }
+    }
+    if r is .Err(_) { out.push("bad") }
+    let q = try { let k = cw_stop(n + 1)?; out.push("[$k]") }
+    if q is .Ok(_) { out.push("ok") }
+    out
+}
+fn cw_comments(n: u64) -> u64 {
+    let a = n + // the first
+        2 + // the second
+        3
+    let b = cw_sum3(
+        a, // one
+        // before two
+        4,
+        5,
+    )
+    b
+}
+fn cw_sum3(a: u64, b: u64, c: u64) -> u64 { a * 100 + b * 10 + c }
+
+pub fn case_cov_places(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..4 {
+        if r.on() { r.put(cw_part_if(n)) }
+        if r.on() { r.put(cw_part_arm(n)) }
+        if r.on() { r.put("${cw_part_block(n)} ${cw_part_dead(n)}") }
+        if r.on() { r.put("${cw_arm_bytes(n)} ${cw_unit_last(n)} ${cw_comments(n)}") }
+    }
+    let all: Vec<CwNode> = [.Leaf, .Named { text: .Some("alpha"), n: 4 }, .Named { text: .None, n: 5 }, .Two(1, 2)]
+    for x in all { if r.on() { r.put(cw_is(x)) } }
+}

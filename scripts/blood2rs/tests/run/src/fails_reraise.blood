@@ -1,0 +1,25 @@
+namespace runcases
+
+@derive(Copy, Eq, Show)
+enum Bad3 { Small, Big { by: u64 }, Text(u8) }
+@derive(Copy, Show)
+struct Late3 { at: u64 }
+
+fn check3(n: u64) -> u64 fails { Bad3 } {
+    if n < 2 { fail .Small }
+    if n > 5 { fail .Big { by: n - 5 } }
+    if n == 4 { fail Bad3.Text(9) }
+    n * 10
+}
+fn pass_on(n: u64) -> u64 fails { Bad3 } {
+    try { check3(n)? } catch {
+        Bad3.Small => 7,
+        _ => ?,
+    }
+}
+
+pub fn case_fails_reraise(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..9 {
+        if r.on() { r.put(try { "${pass_on(n)?}" } catch { b => "$b" }) }
+    }
+}

@@ -15,7 +15,7 @@ path = "src/main.rs"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 heme-alloc = { path = "../heme-alloc", version = "0.1.0" }
 heme-regex = { package = "heme-regex-v1", path = "../heme-regex-v1", version = "0.1.0" }
-heme-walk = { path = "../heme-walk", version = "0.1.0" }
+heme-walk = { package = "heme-walk-v1", path = "../heme-walk-v1", version = "0.1.0" }
 libc = "0.2"
 memchr = "2"
 ruzstd = "0.8"

@@ -1,278 +1,260 @@
-//! Reads the values of a matched command line.
-use crate::error::ParseError;
-use crate::parse::Usage;
-use crate::spec::{Arg, ArgId, CmdId, EnvVal, Hit, Spec};
-use crate::value::Value;
+//! `std/cli/matches.blood`.
+use crate::*;
 
-/// What a command line says.
-#[derive(Clone, Debug)]
-pub struct Matches<'s> {
-    pub spec: &'s Spec,
-    pub hits: Vec<Hit>,
-    /// The commands that were entered, the root first.
-    path: Vec<usize>,
-    pub env_vals: Vec<EnvVal>,
-    /// The hits of argument `a` are `order[start[a]..start[a + 1]]`.
-    start: Vec<usize>,
-    order: Vec<usize>,
-}
-
-/// An operand as it was given.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct RawOperand {
-    pub path: Vec<u8>,
-    /// Tells `-- -`, which is a file, from `-`.
-    pub after_double_dash: bool,
-}
-
-impl RawOperand {
-    /// Whether it means standard input: a `-` before `--`.
-    pub fn is_stdin(&self) -> bool {
-        self.path == b"-" && !self.after_double_dash
-    }
-}
-
-/// The value of the variable that stands in for `a`.
-pub(crate) fn env_value<'e>(a: &Arg, vals: &'e [EnvVal]) -> Option<&'e str> {
-    let name = &a.a.opts.env;
-    let own = vals.iter().find(|v| !name.is_empty() && v.name == *name);
-    own.filter(|_| a.arity() == 1).map(|v| &v.value[..])
-}
-
-impl<'s> Matches<'s> {
-    pub(crate) fn new(
-        spec: &'s Spec,
-        hits: Vec<Hit>,
-        path: Vec<usize>,
-        env_vals: Vec<EnvVal>,
-    ) -> Matches<'s> {
-        let mut start = vec![0; spec.args.len() + 1];
-        for h in &hits {
-            start[h.arg.0 + 1] += 1;
-        }
-        for k in 1..start.len() {
-            start[k] += start[k - 1];
-        }
-        let mut next = start.clone();
-        let mut order = vec![0; hits.len()];
-        for (i, h) in hits.iter().enumerate() {
-            order[next[h.arg.0]] = i;
-            next[h.arg.0] += 1;
-        }
-        Matches {
-            spec,
-            hits,
-            path,
-            env_vals,
-            start,
-            order,
-        }
-    }
-
-    fn positions(&self, arg: usize) -> &[usize] {
-        &self.order[self.start[arg]..self.start[arg + 1]]
-    }
-    /// The uses of `field` that no negation took back.
-    fn active(&self, cmd: CmdId, field: &str) -> impl Iterator<Item = &Hit> {
-        let arg = self.spec.find_arg(cmd, field);
-        let all = arg.map_or(&[][..], |a| self.positions(a.0));
-        let reset = all.iter().rposition(|i| self.hits[*i].reset);
-        all[reset.map_or(0, |r| r + 1)..]
-            .iter()
-            .map(|i| &self.hits[*i])
-    }
-    /// The value of an argument that is not given: a variable, or else the default.
-    fn fallback(&self, cmd: CmdId, field: &str) -> Option<&str> {
-        let a = &self.spec.args[self.spec.find_arg(cmd, field)?.0];
-        // One text cannot stand for several values.
-        let default = a.a.default.as_deref().filter(|_| a.arity() == 1);
-        env_value(a, &self.env_vals).or(default)
-    }
-    /// Reads every use, or else the fallback.
-    fn collect<T>(
-        &self,
-        cmd: CmdId,
-        field: &str,
-        read: impl Fn(&Hit, &mut Vec<T>),
-        fallback: impl Fn(&str) -> T,
-    ) -> Vec<T> {
-        let mut out = Vec::new();
-        let mut any = false;
-        for h in self.active(cmd, field) {
-            any = true;
-            read(h, &mut out);
-        }
-        if !any {
-            out.extend(self.fallback(cmd, field).map(fallback));
-        }
-        out
-    }
-
-    /// Every value of `field`, a bare flag as `true`. The fallback when there is none.
-    pub fn texts(&self, cmd: CmdId, field: &str) -> Vec<String> {
-        self.groups(cmd, field).into_iter().flatten().collect()
-    }
-    /// The last value of `field`.
-    pub fn text(&self, cmd: CmdId, field: &str) -> Option<String> {
-        self.texts(cmd, field).pop()
-    }
-    /// Whether a flag is on.
-    pub fn has(&self, cmd: CmdId, field: &str) -> bool {
-        self.text(cmd, field).as_deref() == Some("true")
-    }
-    /// The same as [`Matches::texts`], with the values of each use together.
-    pub fn groups(&self, cmd: CmdId, field: &str) -> Vec<Vec<String>> {
-        let read = |h: &Hit, out: &mut Vec<Vec<String>>| {
-            let mut row = vec![h.text.clone().unwrap_or("true".into())];
-            row.extend(h.extra.iter().cloned());
-            out.push(row);
-        };
-        self.collect(cmd, field, read, |d| vec![d.into()])
-    }
-    /// The first two values of each use. There is no fallback.
-    pub fn pairs(&self, cmd: CmdId, field: &str) -> Vec<(String, String)> {
-        let pair = |h: &Hit| {
-            let second = h.extra.first().cloned();
-            (
-                h.text.clone().unwrap_or_default(),
-                second.unwrap_or_default(),
-            )
-        };
-        self.active(cmd, field).map(pair).collect()
-    }
-    /// Every value of `field` as bytes.
-    pub fn os_paths(&self, cmd: CmdId, field: &str) -> Vec<Vec<u8>> {
-        let read = |h: &Hit, out: &mut Vec<Vec<u8>>| {
-            out.push(h.bytes());
-            if h.raw_extra.is_empty() {
-                out.extend(h.extra.iter().map(|e| e.as_bytes().to_vec()));
+/// The number of occurrences of `arg` that are set right now: a `--no-<option>` reset clears
+/// the running count, so `-E a --no-encoding -E b` counts one and a reset arg is missing again.
+/// Every duplicate and required check reads this, never the raw hit count.
+pub(crate) fn set_hits(hits: &Vec<Hit>, arg: u64) -> u64 {
+    let mut c: u64 = 0;
+    for h in hits.iter() {
+        if h.arg.id as u64 == arg {
+            if h.reset {
+                c = 0;
             } else {
-                out.extend(h.raw_extra.iter().cloned());
+                c += 1;
             }
-        };
-        self.collect(cmd, field, read, |d| d.as_bytes().to_vec())
+        }
     }
-    /// The first two values of each use, the second one as bytes.
-    pub fn os_path_pairs(&self, cmd: CmdId, field: &str) -> Vec<(String, Vec<u8>)> {
-        let pair = |h: &Hit| {
-            let raw = h.raw_extra.first().cloned();
-            let text = || h.extra.first().map(|e| e.as_bytes().to_vec());
-            let second = raw.or_else(text).unwrap_or_default();
-            (h.text.clone().unwrap_or_default(), second)
-        };
-        self.active(cmd, field).map(pair).collect()
-    }
-    /// The operands of `field`.
-    pub fn raw_operands(&self, cmd: CmdId, field: &str) -> Vec<RawOperand> {
-        let read = |h: &Hit, out: &mut Vec<RawOperand>| {
-            out.push(RawOperand {
-                path: h.bytes(),
-                after_double_dash: h.after_double_dash,
-            });
-        };
-        self.collect(cmd, field, read, |d| RawOperand {
-            path: d.into(),
-            after_double_dash: false,
-        })
-    }
+    c
+}
 
-    /// The position of every value of `field` on the command line from 1. Expansions have 0.
-    pub fn hit_arg_nos(&self, cmd: CmdId, field: &str) -> Vec<usize> {
-        let numbers = |h: &Hit| {
-            let more = h.extra.len().max(h.raw_extra.len());
-            std::iter::repeat_n(h.arg_no, 1 + more)
-        };
-        self.active(cmd, field).flat_map(numbers).collect()
+/// Whether `arg` is set right now, the state `require`/`conflicts` read: a later reset clears a
+/// value option, and a flag's last hit decides it, so a `--no-<flag>` spelling ("false") turns
+/// the flag off instead of counting as a use.
+pub(crate) fn active(s: &Spec, hits: &Vec<Hit>, arg: u64) -> bool {
+    let flag: bool = !takes_value(s.args[arg as usize].kind);
+    let mut on: bool = false;
+    for h in hits.iter() {
+        if h.arg.id as u64 == arg {
+            if h.reset {
+                on = false;
+            } else if flag
+                && let Some(t) = &h.text
+                && t == "false"
+            {
+                on = false;
+            } else {
+                on = true;
+            }
+        }
     }
-    /// Whether the `index`-th operand came after `--`.
-    pub fn positional_after_dd(&self, index: usize) -> bool {
-        let operand = |h: &&Hit| self.spec.args[h.arg.0].is_positional();
-        let hit = self.hits.iter().filter(operand).nth(index);
-        hit.is_some_and(|h| h.after_double_dash)
+    on
+}
+
+/// Groups hit positions by argument in one counting pass: `start[a]..start[a + 1]` indexes
+/// `order`, whose values are hit positions in argv order.
+pub(crate) fn build_index(s: &Spec, hits: &Vec<Hit>) -> HitIndex {
+    let n: u64 = s.args.len() as u64;
+    let mut start: Vec<u64> = vec![0; (n + 1) as usize];
+    for h in hits.iter() {
+        let slot: u64 = h.arg.id as u64;
+        start[(slot + 1) as usize] = start[(slot + 1) as usize] + 1;
     }
-    /// How often `field` was given.
-    pub fn count(&self, cmd: CmdId, field: &str) -> usize {
-        let arg = self.spec.find_arg(cmd, field);
-        arg.map_or(0, |a| self.positions(a.0).len())
+    for k in 1..n + 1 {
+        start[k as usize] = start[k as usize] + start[(k - 1) as usize];
     }
-    pub fn count_u8(&self, cmd: CmdId, field: &str) -> u8 {
-        self.count(cmd, field).try_into().unwrap_or(u8::MAX)
+    let mut cursor: Vec<u64> = rt::clone_vec(&start);
+    let mut order: Vec<u64> = vec![0; hits.len()];
+    let mut pos: u64 = 0;
+    for h in hits.iter() {
+        let slot: u64 = h.arg.id as u64;
+        order[cursor[slot as usize] as usize] = pos;
+        cursor[slot as usize] = cursor[slot as usize] + 1;
+        pos += 1;
     }
-    pub fn count_u16(&self, cmd: CmdId, field: &str) -> u16 {
-        self.count(cmd, field).try_into().unwrap_or(u16::MAX)
+    HitIndex { start, order }
+}
+
+/// Every text given for `field` of `cmd`, in order; its default when none is set right now; none
+/// when `cmd` declares no argument for `field`. An empty value is one text like any other, a bare
+/// flag contributes `"true"` (`"false"` when negated), and a multi-arity option contributes each
+/// occurrence's tokens in order. A `--no-<option>` reset clears what came before it, so a reset
+/// argument is as unset as one never given and falls back to `env` then its declared default.
+pub fn texts(m: &Matches, cmd: CmdId, field: &str) -> Vec<Str> {
+    collect_active::<Str>(
+        m,
+        cmd,
+        field,
+        true,
+        |k, out| {
+            out.push(match &m.hits[k as usize].text {
+                Some(t) => rt::owned(&t),
+                None => Str::lit("true"),
+            });
+            for e in m.hits[k as usize].extra.iter() {
+                out.push(rt::owned(&e));
+            }
+        },
+        |d| Some(d),
+    )
+}
+
+/// 1-based `argv[1..]` indices for each active occurrence of `field` on `cmd` (`0` for
+/// `expand`-injected tokens or default fallbacks), clearing on `--no-<option>` resets.
+pub fn hit_arg_nos(m: &Matches, cmd: CmdId, field: &str) -> Vec<u64> {
+    collect_active::<u64>(
+        m,
+        cmd,
+        field,
+        false,
+        |k, out| {
+            let extra: u64 = if !m.hits[k as usize].raw_extra.is_empty() {
+                m.hits[k as usize].raw_extra.len() as u64
+            } else {
+                m.hits[k as usize].extra.len() as u64
+            };
+            for _ in 0..(1 + extra) {
+                out.push(m.hits[k as usize].arg_no);
+            }
+        },
+        |_d| None,
+    )
+}
+
+/// Whether the `index`-th positional hit in `m` (0-based across all positional hits in parse
+/// order) appeared after `--`, or `false` when `index` is out of range.
+pub fn positional_after_dd(m: &Matches, index: u64) -> bool {
+    let mut seen: u64 = 0;
+    for h in m.hits.iter() {
+        if matches!(
+            m.spec.args[h.arg.id as u64 as usize].form,
+            ArgForm::Positional
+        ) {
+            if seen == index {
+                return h.after_double_dash;
+            }
+            seen += 1;
+        }
     }
-    pub fn count_u32(&self, cmd: CmdId, field: &str) -> u32 {
-        self.count(cmd, field).try_into().unwrap_or(u32::MAX)
+    false
+}
+
+/// Number of times `field` of `cmd` appeared on the command line (`0` when absent or undeclared).
+pub fn count_hits(m: &Matches, cmd: CmdId, field: &str) -> u64 {
+    match m.spec.find_arg(cmd, field) {
+        Some(arg) => count_positions_of(m, arg),
+        None => 0,
     }
-    /// Which of `fields` was given last.
-    pub fn last_of(&self, cmd: CmdId, fields: &[&str]) -> Option<&'s str> {
-        let spec = self.spec;
-        let mut reset = Vec::new();
-        for h in self.hits.iter().rev() {
-            let a = &spec.args[h.arg.0];
-            if a.cmd != cmd.0 || !fields.contains(&&a.field[..]) {
+}
+
+/// The field name in `fields` hit last on `cmd`, or `None` when none appeared.
+pub fn last_of(m: &Matches, cmd: CmdId, fields: &Vec<Str>) -> Option<Str> {
+    let n: u64 = m.hits.len() as u64;
+    if n == 0 || fields.is_empty() {
+        return None;
+    }
+    let mut reset_args: Set<ArgId> = rt::Set::new();
+    if fields.len() > 16 {
+        let mut wanted: Set<Str> = rt::Set::with_capacity(fields.len() as u64);
+        for f in fields.iter() {
+            let _ = wanted.insert(rt::owned(&f));
+        }
+        for k in 0..n {
+            let h = &m.hits[(n - 1 - k) as usize];
+            let a = &m.spec.args[h.arg.id as u64 as usize];
+            if a.cmd != cmd.id as u64 || !wanted.contains(&a.field) {
                 continue;
             }
             if h.reset {
-                reset.push(h.arg);
-            } else if !reset.contains(&h.arg) {
-                return Some(&a.field);
+                let _ = reset_args.insert(h.arg);
+                continue;
+            }
+            if reset_args.contains(&h.arg) {
+                continue;
+            }
+            return Some(a.field.clone());
+        }
+        return None;
+    }
+    for k in 0..n {
+        let h = &m.hits[(n - 1 - k) as usize];
+        let a = &m.spec.args[h.arg.id as u64 as usize];
+        if a.cmd != cmd.id as u64 || !fields.iter().any(|item__| item__ == &a.field) {
+            continue;
+        }
+        if h.reset {
+            let _ = reset_args.insert(h.arg);
+            continue;
+        }
+        if reset_args.contains(&h.arg) {
+            continue;
+        }
+        return Some(a.field.clone());
+    }
+    None
+}
+
+/// The subcommand entered under `cmd` (`cmd` itself when none was).
+pub fn chosen(m: &Matches, cmd: CmdId) -> CmdId {
+    let mut found: u64 = cmd.id as u64;
+    for i in 1..m.path.len() as u64 {
+        if m.path[(i - 1) as usize] == cmd.id as u64 {
+            found = m.path[i as usize];
+        }
+    }
+    at_cmd(found)
+}
+
+/// The refusal of an option-group field given more than one arm: the first two arms set are the
+/// conflict, named as the user spelled them. The field names are the group's own keys, so no
+/// caller has to remember which arm came first.
+pub fn conflicts_of(m: &Matches, cmd: CmdId, fields: Vec<Str>) -> Usage {
+    let mut first: Option<ArgId> = None;
+    let mut second: Option<ArgId> = None;
+    for name in fields.iter() {
+        if let Some(a) = m.spec.find_arg(cmd, name)
+            && active(&m.spec, &m.hits, a.id as u64)
+        {
+            if matches!(first, None) {
+                first = Some(a);
+            } else if matches!(second, None) {
+                second = Some(a);
             }
         }
-        None
     }
-    /// The subcommand of `cmd` that was entered, or `cmd`.
-    pub fn chosen(&self, cmd: CmdId) -> CmdId {
-        let step = self.path.windows(2).rfind(|w| w[0] == cmd.0);
-        step.map_or(cmd, |w| CmdId(w[1]))
+    match (first, second) {
+        (Some(x), Some(y)) => usage_error(
+            &m.spec,
+            ParseError::Conflict {
+                cmd,
+                first: x,
+                first_flag: shown_of(&m.spec, &m.hits, x.id as u64),
+                second: y,
+                second_flag: shown_of(&m.spec, &m.hits, y.id as u64),
+            },
+        ),
+        _ => usage_error(
+            &m.spec,
+            ParseError::Custom {
+                cmd,
+                message: Str::lit("only one arm of an option group may be used"),
+            },
+        ),
     }
+}
 
-    /// The value of `field` as a `T`.
-    pub fn read<T: Value>(&self, cmd: CmdId, field: &str) -> Result<T, Box<Usage>> {
-        T::read(&self.texts(cmd, field))
-            .map_err(|e| self.invalid(cmd, field, &e.text, &e.expected, &e.detail))
-    }
-    /// The error for a value of `field` that the program does not accept.
-    pub fn invalid(
-        &self,
-        cmd: CmdId,
-        field: &str,
-        text: &str,
-        expected: &str,
-        detail: &str,
-    ) -> Box<Usage> {
-        let s = self.spec;
-        let Some(arg) = s.find_arg(cmd, field) else {
-            let path = s.full_name(cmd.0);
-            return s.custom(cmd.0, format!("'{field}' is not an argument of '{path}'"));
-        };
-        s.error(ParseError::InvalidValue {
-            cmd,
-            arg,
-            flag: s.shown(&self.hits, arg.0),
-            raw: text.into(),
-            expected: expected.into(),
-            detail: detail.into(),
-        })
-    }
-    /// The error for more than one of `fields`.
-    pub fn conflicts_of(&self, cmd: CmdId, fields: &[&str]) -> Box<Usage> {
-        let s = self.spec;
-        let is_on = |a: &ArgId| {
-            let last = self.positions(a.0).last();
-            last.is_some_and(|i| !self.hits[*i].is_off(&s.args[a.0]))
-        };
-        let on = fields.iter().filter_map(|f| s.find_arg(cmd, f));
-        let on: Vec<ArgId> = on.filter(is_on).collect();
-        let [first, second, ..] = on[..] else {
-            return s.custom(cmd.0, "only one arm of an option group may be used".into());
-        };
-        s.error(ParseError::Conflict {
-            cmd,
-            first,
-            first_flag: s.shown(&self.hits, first.0),
-            second,
-            second_flag: s.shown(&self.hits, second.0),
-        })
+/// `invalid value 'TEXT' for '--name <NAME>': expected E`, for `field` of `cmd`; the undeclared
+/// refusal when `cmd` declares no argument for `field`.
+pub fn invalid(
+    m: &Matches,
+    cmd: CmdId,
+    field: &str,
+    text: &str,
+    expected: &str,
+    detail: &str,
+) -> Usage {
+    match m.spec.find_arg(cmd, field) {
+        Some(value) => usage_error(
+            &m.spec,
+            ParseError::InvalidValue {
+                cmd,
+                arg: value,
+                flag: shown_of(&m.spec, &m.hits, value.id as u64),
+                raw: rt::owned(&text),
+                expected: rt::owned(&expected),
+                detail: rt::owned(&detail),
+            },
+        ),
+        None => undeclared(&m.spec, cmd.id as u64, field),
     }
 }

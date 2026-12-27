@@ -1,5 +1,7 @@
 //! Translated from `std.io_tests`.
+pub use crate::made::io_tests_chunk_tape as chunk_tape;
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -66,6 +68,120 @@ pub(crate) fn stdin_lines(
 
 // std/io_tests.blood
 #[cfg(test)]
+/// Standard input answered from [[std.io_tests.ChunkTape]], at most one chunk a read, so a test
+/// can split a line at any byte boundary.
+#[cfg(test)]
+pub struct ChunkStdio;
+#[cfg(test)]
+impl ChunkStdio {
+    pub fn provide() -> rt::service::Provided {
+        STDIO.provide_fixed(&(&Self as &dyn Stdio))
+    }
+}
+#[cfg(test)]
+impl Stdio for ChunkStdio {
+    fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
+        Ok(rt::io_tests::chunk_tape::next(into))
+    }
+    fn write_out(&self, bytes: &[u8]) -> Result<(), IoError> {
+        let _ = bytes;
+        Ok(())
+    }
+    fn write_err_bytes(&self, bytes: &[u8]) -> Result<(), IoError> {
+        let _ = bytes;
+        Ok(())
+    }
+    fn eprintln(&self, s: &str) {
+        let _ = s;
+    }
+    fn is_tty(&self, fd: i32) -> bool {
+        let _ = fd;
+        false
+    }
+}
+
+// std/io_tests.blood
+#[cfg(test)]
+/// The state one `ChunkTape` answers from: one fresh, empty tape per `provide`.
+#[cfg(test)]
+pub struct ChunkTapeMem {
+    state: std::sync::Arc<rt::sync::Mutex<ChunkState>>,
+}
+#[cfg(test)]
+impl ChunkTapeMem {
+    pub fn provide() -> rt::service::Provided {
+        let state = std::sync::Arc::new(rt::sync::Mutex::new(ChunkState {
+            data: Vec::new(),
+            pos: 0,
+            chunk: 1,
+            reads: 0,
+        }));
+        let layer = std::sync::Arc::new(Self { state });
+        CHUNK_TAPE.provide(layer)
+    }
+}
+#[cfg(test)]
+impl ChunkTape for ChunkTapeMem {
+    fn feed(&self, bytes: &[u8]) {
+        (|st: &mut ChunkState| st.data.extend_from_slice(bytes))(&mut *self.state.lock());
+    }
+    fn set_chunk(&self, n: u64) {
+        (|st: &mut ChunkState| -> () {
+            st.chunk = if n == 0 { 1 } else { n };
+        })(&mut *self.state.lock());
+    }
+    fn reads(&self) -> u64 {
+        (|st: &mut ChunkState| st.reads)(&mut *self.state.lock())
+    }
+    fn left(&self) -> u64 {
+        (|st: &mut ChunkState| st.data.len() as u64 - st.pos)(&mut *self.state.lock())
+    }
+    fn next(&self, into: &mut Bytes) -> u64 {
+        let mut got: Vec<u8> = Vec::new();
+        (|st: &mut ChunkState| -> () {
+            st.reads += 1;
+            let room: u64 = st.data.len() as u64 - st.pos;
+            let take: u64 = if room < st.chunk { room } else { st.chunk };
+            got = st.data[st.pos as usize..(st.pos + take) as usize].to_vec();
+            st.pos += take;
+        })(&mut *self.state.lock());
+        let n: u64 = got.len() as u64;
+        rt::push_bytes(into, &got);
+        n
+    }
+}
+
+// std/io_tests.blood
+#[cfg(test)]
+/// Seeds the chunked standard input with `text`.
+#[cfg(test)]
+pub(crate) fn chunk_feed(text: &str) {
+    let bytes: Vec<u8> = text.as_bytes().to_vec();
+    rt::io_tests::chunk_tape::feed(&bytes);
+}
+
+// std/io_tests.blood
+#[cfg(test)]
+/// Every line still to come from `r` (stdin), as owned text. Needs only `std.sys.Stdio`.
+#[cfg(test)]
+pub(crate) fn stdin_rest_lines(
+    r: &mut StdinLineReader,
+) -> Result<Vec<Str>, rt::OneOf3<IoError, Malformed, TooLong>> {
+    let mut out: Vec<Str> = Vec::new();
+    loop {
+        match r.next_line()? {
+            Some(line) => {
+                out.push(line);
+                continue;
+            }
+            None => break,
+        }
+    }
+    Ok(out)
+}
+
+// std/io_tests.blood
+#[cfg(test)]
 /// The bytes of an optional byte line, empty when it is absent.
 #[cfg(test)]
 pub(crate) fn bytes_of(o: &Option<Vec<u8>>) -> Vec<u8> {
@@ -125,6 +241,25 @@ pub(crate) fn file_refuses_too_long(data: &str, max: u64) -> bool {
 /// Whether `r.next_line()` (fd) fails `TooLong` with `max`, and nothing else.
 #[cfg(test)]
 pub(crate) fn fd_next_line_refused(r: &mut FdLineReader, max: u64) -> bool {
+    match 'try_1: {
+        let _ = match r.next_line() {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(false)
+    } {
+        Ok(v) => v,
+        Err(rt::OneOf3::A(IoError { .. })) => false,
+        Err(rt::OneOf3::B(Malformed { .. })) => false,
+        Err(rt::OneOf3::C(TooLong { max: seen })) => seen == max,
+    }
+}
+
+// std/io_tests.blood
+#[cfg(test)]
+/// Whether `r.next_line()` (stdin) fails `TooLong` with `max`, and nothing else.
+#[cfg(test)]
+pub(crate) fn stdin_next_line_refused(r: &mut StdinLineReader, max: u64) -> bool {
     match 'try_1: {
         let _ = match r.next_line() {
             Ok(v) => v,
@@ -589,23 +724,33 @@ pub(crate) fn check_stdout_pipe() -> Result<bool, Errno> {
 
 // std/io_tests.blood
 #[cfg(test)]
-/// Every line still to come from `r` (stdin), as owned text. Needs only `std.sys.Stdio`.
+/// The control and read side of one chunked standard input: the bytes a test seeds, handed out
+/// `chunk` bytes at a time, with the number of reads and the bytes still to come.
 #[cfg(test)]
-pub(crate) fn stdin_rest_lines(
-    r: &mut StdinLineReader,
-) -> Result<Vec<Str>, rt::OneOf3<IoError, Malformed, TooLong>> {
-    let mut out: Vec<Str> = Vec::new();
-    loop {
-        match r.next_line()? {
-            Some(line) => {
-                out.push(line);
-                continue;
-            }
-            None => break,
-        }
+pub trait ChunkTape: Send + Sync {
+    /// Appends `bytes` to the input a later read hands out.
+    fn feed(&self, bytes: &[u8]) {
+        rt::service::undefined("std.io_tests.ChunkTape.feed")
     }
-    Ok(out)
+    /// Makes every later read hand out at most `n` bytes (`0` means `1`).
+    fn set_chunk(&self, n: u64) {
+        rt::service::undefined("std.io_tests.ChunkTape.set_chunk")
+    }
+    /// How many reads have happened.
+    fn reads(&self) -> u64 {
+        rt::service::undefined("std.io_tests.ChunkTape.reads")
+    }
+    /// How many seeded bytes are still to be read.
+    fn left(&self) -> u64 {
+        rt::service::undefined("std.io_tests.ChunkTape.left")
+    }
+    /// Hands the next chunk to `into`: how many bytes landed, `0` at the end of input.
+    fn next(&self, into: &mut Bytes) -> u64 {
+        rt::service::undefined("std.io_tests.ChunkTape.next")
+    }
 }
+#[cfg(test)]
+pub static CHUNK_TAPE: rt::service::Service<dyn ChunkTape> = rt::service::Service::new();
 
 // std/io_tests.blood
 #[cfg(test)]

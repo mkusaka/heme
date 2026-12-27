@@ -1,0 +1,25 @@
+namespace runcases
+
+enum MoPlace { Nowhere, Later { path: str }, Now { h: EdHeld } }
+struct MoOut { place: MoPlace, n: u64 }
+fn mo_text(p: MoPlace) -> str {
+    match p { .Nowhere => "nowhere", .Later { path } => "later $path", .Now { h } => "now ${h.name}" }
+}
+/// The place is empty between `move` and the next assignment. Blood refuses a function that may fail or return in between
+/// (`mut_place_empty`), so nobody can see what stands there meanwhile.
+fn mo_go_on(mut o: MoOut, n: u64) needs { std.sys.Stdio } fails { Stop } {
+    let prev: MoPlace = move o.place
+    let text = mo_text(prev)
+    o.place = if n == 2 { .Later { path: "$text+" } } else { .Now { h: ed_held(text) } }
+    let _ = maybe(n, 1)?
+    o.n += 1
+}
+pub fn case_move_out(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..3 {
+        if r.on() {
+            let o = MoOut { place: .Later { path: "p" }, n: 0 }
+            let ok = try { mo_go_on(mut o, n)?; true } catch { Stop { .. } => false }
+            r.put("$ok ${o.n} ${mo_text(o.place)}")
+        }
+    }
+}

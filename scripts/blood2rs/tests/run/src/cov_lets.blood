@@ -1,0 +1,41 @@
+namespace runcases
+
+/// `let` of a part that the next statement fills again, and functions whose result looks at one of several arguments.
+struct CxState { name: str, list: Vec<u64>, n: u64 }
+fn cx_state() -> CxState { CxState { name: "first", list: [1, 2, 3], n: 0 } }
+fn cx_swap(mut s: CxState, move x: str) -> str { let old = move s.name; s.name = x; s.n += 1; old }
+fn cx_list(mut s: CxState) -> Vec<u64> { let old: Vec<u64> = move s.list; s.list = [s.n, 9]; old }
+fn cx_whole(mut v: Vec<u64>) -> u64 { let old: Vec<u64> = move v; v = [7]; old.len() * 10 + v.len() }
+fn cx_index(mut v: Vec<str>) -> str { let old = std.mem.replace(mut v[1], "new"); old }
+/// The owner is handed on together with a part of it. Blood allows that where the function leaves the part alone.
+fn cx_count(mut s: CxState, by: str) -> u64 { s.n += by.len(); s.n }
+fn cx_count_list(mut s: CxState, by: Vec<u64>) -> u64 { s.n += by.len(); s.n }
+fn cx_keep(mut s: CxState) -> str { let was = s.name; let n = cx_count(mut s, was); "$was>$n" }
+fn cx_keep_list(mut s: CxState) -> u64 { let was = s.list; let n = cx_count_list(mut s, was); was.len() * 10 + n }
+fn cx_look(s: CxState) -> u64 { let l = s.list; l.len() + l[0] }
+
+fn cx_pick(a: std.bytes.Bytes, b: std.bytes.Bytes, first: bool) -> [u8] from { a, b } { if first { a.view_of() } else { b.view_of() } }
+fn cx_one_of(a: std.bytes.Bytes, skip: std.bytes.Bytes) -> [u8] from { a } { if skip.len() > 2 { a.view_of()[1..] } else { a.view_of() } }
+fn cx_word(n: u64) -> [u8] { if n == 0 { "zero" } else { "more" } }
+fn cx_part(a: std.bytes.Bytes, mut n: u64) -> [u8] { n += 1; a.view_of()[..n] }
+/// A choice between a text and bytes, and one between texts, as a `[u8]` argument.
+fn cx_len(d: [u8]) -> u64 { d.len() }
+fn cx_mixed(on: bool, d: [u8]) -> u64 { cx_len(if on { "" } else { d }) * 10 + cx_len(if on { "abc" } else { "de" }) }
+fn cx_b(s: str) -> std.bytes.Bytes { let b = std.bytes.Bytes.new(); b.push_str(s); b }
+
+pub fn case_cov_lets(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let s = cx_state(); let a = cx_swap(mut s, move "second"); let b = cx_swap(mut s, move "third"); r.put("$a $b ${s.name} ${s.n}") }
+    if r.on() { let s = cx_state(); let a = cx_list(mut s); let b = cx_list(mut s); r.put("${a.len()} ${b.len()} ${s.list[1]}") }
+    if r.on() { let v: Vec<u64> = [1, 2, 3]; let n = cx_whole(mut v); r.put("$n ${v[0]}") }
+    if r.on() { let v: Vec<str> = ["a", "b"]; let o = cx_index(mut v); r.put("$o ${v[0]} ${v[1]}") }
+    if r.on() { let v: Vec<str> = ["a"]; let o = cx_index(mut v); r.put("$o") }
+    if r.on() { let s = cx_state(); r.put(cx_keep(mut s)) }
+    if r.on() { let s = cx_state(); r.u(cx_keep_list(mut s)) }
+    if r.on() { r.u(cx_look(cx_state())) }
+    if r.on() { let a = cx_b("left"); let b = cx_b("right!"); r.u(cx_pick(a, b, true).len() * 10 + cx_pick(a, b, false).len()) }
+    if r.on() { let a = cx_b("left"); let b = cx_b("right!"); r.u(cx_one_of(a, b).len() * 10 + cx_one_of(b, a).len()) }
+    if r.on() { r.u(cx_word(0)[0].to_u64() * 1000 + cx_word(1)[0].to_u64()) }
+    if r.on() { let a = cx_b("left"); let n: u64 = 2; let k = cx_part(a, mut n).len(); r.u(k * 10 + n) }
+    if r.on() { let a = cx_b("left"); let n: u64 = 4; let k = cx_part(a, mut n).len(); r.u(k * 10 + n) }
+    if r.on() { let d: Vec<u8> = [1, 2, 3, 4]; r.u(cx_mixed(true, d[..]) * 100 + cx_mixed(false, d[..])) }
+}

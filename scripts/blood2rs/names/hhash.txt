@@ -1,0 +1,131 @@
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+std.ReadMap.close
+std.ReadMap.view_of
+std.bytes.Bytes.push_u64
+std.bytes.Bytes.read_at
+std.bytes.Bytes.read_from_borrowed_fd
+std.bytes.Bytes.read_from_borrowed_fd_upto
+std.bytes.eq
+std.bytes.find_byte
+std.crypto.Sha256.finish
+std.crypto.Sha256.new
+std.crypto.Sha256.update
+std.crypto.ed_key_equal
+std.crypto.sha256
+std.enc.HEX_VALUES
+std.enc.hex_32
+std.enc.hex_digit_lower
+std.hash.BLAKE3_CHUNK_LEN
+std.hash.Blake3.finish
+std.hash.Blake3.new
+std.hash.Blake3.update
+std.hash.blake3
+std.hash.blake3_chunk_cv
+std.hash.blake3_parent_cv
+std.hash.blake3_parent_root
+std.hash.blake3_subtree_cv
+std.io.StdoutWriter.flush
+std.io.StdoutWriter.is_empty
+std.io.StdoutWriter.len
+std.io.StdoutWriter.with_capacity
+std.io.StdoutWriter.write_with
+std.os.AT_FDCWD
+std.os.BorrowedDirFd.raw_fd
+std.os.DirFd.borrow_dir
+std.os.DirFd.close_quiet
+std.os.DirFd.from_raw
+std.os.DirFd.fstatat_bytes
+std.os.DirFd.into_raw
+std.os.DirFd.open_at_bytes
+std.os.DirFd.open_dir
+std.os.DirFd.unlink_at_bytes
+std.os.Fd.fstat
+std.os.Fd.lseek
+std.os.O_CREAT
+std.os.O_NONBLOCK
+std.os.O_RDONLY
+std.os.O_TRUNC
+std.os.O_WRONLY
+std.os.SEEK_CUR
+std.os.SEEK_END
+std.os.SEEK_SET
+std.os.args_bytes
+std.os.close
+std.os.cpu_count
+std.os.from_raw
+std.os.into_raw
+std.os.mmap_ro_fd
+std.os.write_stderr
+std.sync.Atomic.into_inner
+std.sync.Atomic.new
+std.sync.Atomic.store
+std.sys.Fs.close
+std.sys.Fs.close_quiet
+std.sys.Fs.create_dir
+std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
+std.sys.Fs.read_some
+std.sys.Fs.remove_tree
+std.sys.Fs.stat_fd
+std.sys.Fs.symlink
+std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.MAX_FILE_LEN
+std.sys.Process.ignore_sigpipe
+std.sys.Process.run
+std.sys.Process.run_status
+std.sys.READ_SPARE
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdin_left
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.is_tty
+std.sys.Stdio.read_in
+std.sys.Stdio.write_out
+std.sys.arg
+std.sys.command
+std.sys.io_of
+std.sys.stat_mode
+std.sys.stat_size
+std.tasks.par_for_chunks_mut
+std.test.TempDir.keep
+std.test.TempDir.with_prefix
+std.text.lines
+type ArgOptions
+type ArgRole
+type Atomic
+type Attrs
+type Blake3
+type BorrowedFd
+type CStat
+type CmdId
+type Command
+type DirFd
+type Errno
+type Fd
+type FileKind
+type Header
+type IoError
+type IoKind
+type Malformed
+type Matches
+type Nonzero
+type Option
+type Output
+type ReadMap
+type Sha256
+type Spec
+type Stat
+type StdoutWriter
+type TempDir
+type Usage
+type UsageKind
+type Vec
+type std.sync.Ordering

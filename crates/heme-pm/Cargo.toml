@@ -12,7 +12,7 @@ name = "hpm"
 path = "src/main.rs"
 
 [dependencies]
-heme-terminal = { path = "../heme-terminal", version = "0.1.0" }
+heme-terminal = { package = "heme-terminal-v1", path = "../heme-terminal-v1", version = "0.1.0" }
 libc = "0.2"
 
 [dev-dependencies]

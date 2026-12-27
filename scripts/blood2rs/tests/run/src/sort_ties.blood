@@ -1,0 +1,25 @@
+namespace runcases
+
+@derive(Copy)
+struct StItem { key: u64, at: u64 }
+fn st_items(n: u64, keys: u64) -> Vec<StItem> { [StItem { key: (i.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 33) % keys, at: i } for i in 0..n] }
+fn st_order(v: Vec<StItem>) -> u64 { let h: u64 = 1; for x in v { h = h.wrapping_mul(1099511628211).wrapping_add(x.at) }; h }
+
+/// Items with equal keys keep their order in a stable sort, and a map gives its keys in the order they came.
+pub fn case_sort_ties(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 1, 2, 3, 16, 17, 20, 21, 33, 64, 100, 1000, 5000] {
+        for keys in [1u64, 2, 7, 1000] {
+            if r.on() { let v = st_items(n, keys); v.sort_by(|a: StItem, b: StItem| -> std.Ordering { a.key.cmp(b.key) }); r.u(st_order(v)) }
+            if r.on() { let v = st_items(n, keys); v.sort_by(|a: StItem, b: StItem| -> std.Ordering { b.key.cmp(a.key) }); r.u(st_order(v)) }
+        }
+    }
+    for n in [3u64, 40, 1000] {
+        if r.on() {
+            let m: std.Map<u64, u64> = std.Map.new()
+            for i in 0..n { m.insert(i.wrapping_mul(0x9e37_79b9_7f4a_7c15) % 500, i) }
+            for i in 0..n / 3 { let _ = m.remove(i.wrapping_mul(0x9e37_79b9_7f4a_7c15) % 500) }
+            for i in 0..n / 5 { m.insert(i * 7, i) }
+            let h: u64 = 1; for k in m.keys() { h = h.wrapping_mul(1099511628211).wrapping_add(k) }; r.u(h); 
+        }
+    }
+}

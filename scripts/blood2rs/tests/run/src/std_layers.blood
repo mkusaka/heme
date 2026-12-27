@@ -1,0 +1,28 @@
+namespace runcases
+
+/// A layer of a std service holds inside its block only.
+fn read_both() -> str needs { std.sys.Fs } {
+    let a = std.sys.Fs.read_text("a.txt") ?? "none"
+    "$a"
+}
+fn in_memory() -> str {
+    provide { std.sys.MemFs } {
+        let before = read_both()
+        let _ = try std.sys.write_text("a.txt", "in memory")
+        "$before ${read_both()}"
+    }
+}
+fn captured() -> str {
+    provide { std.sys.Stdio.Capture } {
+        let _ = try std.sys.Stdio.write_out("hidden")
+        std.sys.Stdio.eprintln("also")
+        "${std.sys.Stdio.Capture.stdout_text() ?? "?"}|${std.sys.Stdio.Capture.stderr_text() ?? "?"}"
+    }
+}
+
+pub fn case_std_layers(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(in_memory()) }
+    if r.on() { r.put(captured().replace("\n", "~")) }
+    if r.on() { r.put("visible") }
+    if r.on() { r.put(in_memory()) }
+}

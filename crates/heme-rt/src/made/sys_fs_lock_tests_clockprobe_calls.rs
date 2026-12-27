@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(test)]
 #[cfg(test)]
 impl Calls {
-    pub(crate) fn empty() -> Calls {
+    pub fn empty() -> Calls {
         Calls {
             now_ns: 0,
             now_calls: 0,

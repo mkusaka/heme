@@ -1,0 +1,113 @@
+namespace runcases
+
+/// A tree in one list, whose evaluation changes other fields of the owner while a view of a node is live.
+enum VwNode {
+    Leaf { value: u64 },
+    Both { left: u64, right: u64, name: str },
+    Many { items: Vec<u64>, last: Option<u64> },
+}
+struct VwTree { nodes: Vec<VwNode>, texts: Vec<str>, seen: Vec<u64>, steps: u64 }
+
+fn vw_tree() -> VwTree {
+    VwTree {
+        nodes: [
+            .Leaf { value: 5 }, .Leaf { value: 7 }, .Both { left: 0, right: 1, name: "both" },
+            .Many { items: [0, 1, 2], last: .Some(1) }, .Many { items: [], last: .None },
+        ],
+        texts: ["zero", "one"], seen: [], steps: 0,
+    }
+}
+fn vw_note(mut t: VwTree, x: u64) { t.seen.push(x); t.steps += 1 }
+fn vw_eval(mut t: VwTree, id: u64) -> u64 {
+    match t.nodes[id] {
+        .Leaf { value } => { vw_note(mut t, value); value + t.steps },
+        .Both { left, right, name } if left != right => {
+            let a = vw_eval(mut t, left)
+            let b = vw_eval(mut t, right)
+            a * 10 + b + name.len
+        },
+        .Both { .. } => 0,
+        .Many { items, last } => {
+            let sum = 0
+            for i in items { sum += vw_eval(mut t, i) }
+            if last is .Some(k) { sum += vw_eval(mut t, k) }
+            sum + items.len()
+        },
+    }
+}
+fn vw_if(mut t: VwTree, id: u64) -> u64 {
+    if t.nodes[id] is .Both { left, right, .. } { vw_note(mut t, left); return vw_eval(mut t, right) }
+    let VwNode.Many { items, .. } = t.nodes[id] else { return 1000 }
+    vw_note(mut t, 99)
+    items.len() + t.steps
+}
+fn vw_add(mut t: VwTree, text: str) { t.steps += text.len; t.seen.push(text.len) }
+fn vw_text(mut t: VwTree) -> u64 {
+    let w = t.texts[1]
+    vw_add(mut t, w)
+    vw_add(mut t, t.texts[0])
+    t.steps + w.len
+}
+fn vw_choice(s: str, cut: bool) -> str {
+    let part = if cut && s.len > 1 { s[1..s.len] } else { s }
+    let word = match part { "" => "empty", "a" => s.concat("!"), _ => part }
+    "${part}/${word}"
+}
+struct VwPair { a: Vec<u64>, b: Vec<u64> }
+fn vw_two(n: u64) -> Vec<u64> { let v: Vec<u64> = [n, n]; v }
+fn vw_pick(p: VwPair, n: u64) -> u64 {
+    let v = if n == 0 { p.a } else if n == 1 { p.b } else { vw_two(n) }
+    let sum = 0
+    for x in v { sum += x }
+    sum * 10 + v.len()
+}
+/// The list that one round makes is what the next one starts with.
+fn vw_rounds(n: u64) -> u64 {
+    let cur: Vec<u64> = [1]
+    for k in 0..n {
+        let next: Vec<u64> = []
+        for x in cur { next.push(x); next.push(x + k) }
+        if k == 5 { cur = next; continue }
+        cur = next
+    }
+    let sum = 0
+    for x in cur { sum += x }
+    sum
+}
+fn vw_bits(n: u64) -> u8 {
+    let bits = 0
+    for i in 0..n { bits = bits | (1 << i).to_u8() }
+    bits
+}
+fn vw_back(mut v: Vec<u64>) { for i in 0..v.len() / 2 { v.swap(i, v.len() - 1 - i) } }
+fn vw_take(mut v: Vec<u64>) -> Vec<u64> { let old = move v; v = [old.len()]; old }
+struct VwBad { at: u64 }
+fn vw_fill(n: u64, mut log: Vec<u64>) -> Vec<u64> fails { VwBad } {
+    let out: Vec<u64> = []
+    errdefer { log.push(100 + out.len()) }
+    for i in 0..n { if i == 3 { fail VwBad { at: i } }; out.push(i) }
+    out
+}
+fn vw_or(a: Option<str>, s: str) -> str { let got = a ?? s.concat("?"); got.concat(".") }
+
+pub fn case_views(mut r: Rec) needs { std.sys.Stdio } {
+    for id in 0u64..5 { if r.on() { let t = vw_tree(); let x = vw_eval(mut t, id); r.put("${x} ${t.steps} ${t.seen.len()}") } }
+    for id in 0u64..5 { if r.on() { let t = vw_tree(); r.u(vw_if(mut t, id)) } }
+    if r.on() { let t = vw_tree(); r.u(vw_text(mut t)) }
+    for s in ["", "a", "ba", "abc"] { for c in [false, true] { if r.on() { r.put(vw_choice(s, c)) } } }
+    let p = VwPair { a: [1, 2], b: [3] }
+    for n in 0u64..3 { if r.on() { r.u(vw_pick(p, n)) } }
+    for n in 0u64..8 { if r.on() { r.u(vw_rounds(n)) } }
+    for n in 0u64..8 { if r.on() { r.u(vw_bits(n).to_u64()) } }
+    if r.on() { let v: Vec<u64> = [1, 2, 3, 4, 5]; vw_back(mut v); r.u(v[0] * 10 + v[4]) }
+    if r.on() { let v: Vec<u64> = [1, 2, 3]; let o = vw_take(mut v); r.u(o.len() * 10 + v[0]) }
+    for n in 2u64..5 {
+        if r.on() {
+            let log: Vec<u64> = []
+            let got = try { vw_fill(n, mut log)?.len() } catch { VwBad { at } => 50 + at }
+            r.put("${got} ${log.len()}")
+        }
+    }
+    if r.on() { r.put(vw_or(.Some("x"), "y")) }
+    if r.on() { r.put(vw_or(.None, "y")) }
+}

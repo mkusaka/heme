@@ -256,3 +256,99 @@ fn sso_boundary_lengths_growth_reserve_and_zero_alloc_finish_reuse() {
         Ok(())
     });
 }
+
+// std/text/builder_tests.blood
+#[test]
+#[cfg(test)]
+fn invalid_utf_8_boundaries_non_ascii_push_byte_and_capacity_overflow_trap() {
+    rt::testing::check(|| {
+        // Hide runtime-trapping inputs from the static contract checker.
+        // Hide runtime-trapping inputs from the static contract checker.
+        let z0: u64 = now_ns() >> 63;
+        let hi128: u8 = 128 + z0 as u8;
+        let hi255: u8 = 255 - z0 as u8;
+        let umax: u64 = u64::MAX - z0;
+        let four: u64 = 4 + z0;
+        let two: u64 = 2 + z0;
+        let one: u64 = 1 + z0;
+        let zero: u64 = z0;
+        // Non-ASCII byte rejected by push_byte.
+        // Non-ASCII byte rejected by push_byte.
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_byte(hi128);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_byte(hi255);
+        });
+        // truncate inside a multi-byte scalar.
+        // truncate inside a multi-byte scalar.
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::from_str("aé€😀");
+            b.truncate(2);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::from_str("aé€😀");
+            b.truncate(4);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::from_str("aé€😀");
+            b.truncate(9);
+        });
+        // push_str_range on invalid boundaries, out-of-bounds, and overflow.
+        // push_str_range on invalid boundaries, out-of-bounds, and overflow.
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_str_range("é", one, one);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_str_range("é", zero, one);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_str_range("é", one, zero);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_str_range("abc", four, zero);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_str_range("abc", two, two);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_str_range("abc", one, umax);
+        });
+        rt::testing::expect_trap_msg("requires_violation", || {
+            let mut b: Builder = rt::Builder::new();
+            b.push_str_range("abc", umax, one);
+        });
+        // byte past end traps bounds_check.
+        // byte past end traps bounds_check.
+        rt::testing::expect_trap_msg("bounds_check", || {
+            let b: Builder = rt::Builder::from_str("hi");
+            let _ = b.byte(two);
+        });
+        // Capacity overflow and unsatisfiable capacities trap cleanly.
+        // Capacity overflow and unsatisfiable capacities trap cleanly.
+        let cap_huge: u64 = (1u64 << 48) + z0;
+        rt::testing::expect_trap(|| {
+            let _ = rt::Builder::with_capacity(umax);
+        });
+        rt::testing::expect_trap(|| {
+            let _ = rt::Builder::with_capacity(cap_huge);
+        });
+        rt::testing::expect_trap_msg("integer_overflow", || {
+            let mut b: Builder = rt::Builder::from_str("x");
+            b.reserve(umax);
+        });
+        rt::testing::expect_trap(|| {
+            let mut b: Builder = rt::Builder::new();
+            b.reserve(umax);
+        });
+        Ok(())
+    });
+}

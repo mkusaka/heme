@@ -1,0 +1,91 @@
+namespace runcases
+
+// Written by mksimd.py.
+const SX_BOOL4_0: [bool; 4] = [true, false, true, true]
+const SX_BOOL4_1: [bool; 4] = [false, false, false, true]
+const SX_BOOL4_2: [bool; 4] = [false, false, true, true]
+const SX_BOOL8_0: [bool; 8] = [true, false, true, false, true, false, true, true]
+const SX_BOOL8_1: [bool; 8] = [false, false, false, false, false, false, false, true]
+const SX_BOOL8_2: [bool; 8] = [false, false, true, false, false, false, true, true]
+const SX_BOOL16_0: [bool; 16] = [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, true]
+const SX_BOOL16_1: [bool; 16] = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true]
+const SX_BOOL16_2: [bool; 16] = [false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, true]
+const SX_BOOL32_0: [bool; 32] = [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, true]
+const SX_BOOL32_1: [bool; 32] = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true]
+const SX_BOOL32_2: [bool; 32] = [false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, true]
+const SX_BOOL64_0: [bool; 64] = [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, true]
+const SX_BOOL64_1: [bool; 64] = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true]
+const SX_BOOL64_2: [bool; 64] = [false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false, true, true]
+
+pub fn case_simd_bool(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(std.simd.boolx4.splat(false).bitmask().to_u64()) }
+    if r.on() { r.u(std.simd.boolx4.splat(true).bitmask().to_u64()) }
+    if r.on() { let m = std.simd.boolx4.from_array(SX_BOOL4_0); r.list([std.simd.boolx4.bitmask(m).to_u64(), if std.simd.boolx4.any(m) { 1 } else { 0 }, if std.simd.boolx4.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_0), 0)) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_0), 3)) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_0), 4)) }
+    if r.on() { let m = std.simd.boolx4.from_array(SX_BOOL4_1); r.list([std.simd.boolx4.bitmask(m).to_u64(), if std.simd.boolx4.any(m) { 1 } else { 0 }, if std.simd.boolx4.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_1), 0)) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_1), 3)) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_1), 4)) }
+    if r.on() { let m = std.simd.boolx4.from_array(SX_BOOL4_2); r.list([std.simd.boolx4.bitmask(m).to_u64(), if std.simd.boolx4.any(m) { 1 } else { 0 }, if std.simd.boolx4.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_2), 0)) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_2), 3)) }
+    if r.on() { r.b(std.simd.boolx4.lane(std.simd.boolx4.from_array(SX_BOOL4_2), 4)) }
+    if r.on() { r.u(std.simd.boolx8.splat(false).bitmask().to_u64()) }
+    if r.on() { r.u(std.simd.boolx8.splat(true).bitmask().to_u64()) }
+    if r.on() { let m = std.simd.boolx8.from_array(SX_BOOL8_0); r.list([std.simd.boolx8.bitmask(m).to_u64(), if std.simd.boolx8.any(m) { 1 } else { 0 }, if std.simd.boolx8.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_0), 0)) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_0), 7)) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_0), 8)) }
+    if r.on() { let m = std.simd.boolx8.from_array(SX_BOOL8_1); r.list([std.simd.boolx8.bitmask(m).to_u64(), if std.simd.boolx8.any(m) { 1 } else { 0 }, if std.simd.boolx8.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_1), 0)) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_1), 7)) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_1), 8)) }
+    if r.on() { let m = std.simd.boolx8.from_array(SX_BOOL8_2); r.list([std.simd.boolx8.bitmask(m).to_u64(), if std.simd.boolx8.any(m) { 1 } else { 0 }, if std.simd.boolx8.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_2), 0)) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_2), 7)) }
+    if r.on() { r.b(std.simd.boolx8.lane(std.simd.boolx8.from_array(SX_BOOL8_2), 8)) }
+    if r.on() { r.u(std.simd.boolx16.splat(false).bitmask().to_u64()) }
+    if r.on() { r.u(std.simd.boolx16.splat(true).bitmask().to_u64()) }
+    if r.on() { let m = std.simd.boolx16.from_array(SX_BOOL16_0); r.list([std.simd.boolx16.bitmask(m).to_u64(), if std.simd.boolx16.any(m) { 1 } else { 0 }, if std.simd.boolx16.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_0), 0)) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_0), 15)) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_0), 16)) }
+    if r.on() { let m = std.simd.boolx16.from_array(SX_BOOL16_1); r.list([std.simd.boolx16.bitmask(m).to_u64(), if std.simd.boolx16.any(m) { 1 } else { 0 }, if std.simd.boolx16.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_1), 0)) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_1), 15)) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_1), 16)) }
+    if r.on() { let m = std.simd.boolx16.from_array(SX_BOOL16_2); r.list([std.simd.boolx16.bitmask(m).to_u64(), if std.simd.boolx16.any(m) { 1 } else { 0 }, if std.simd.boolx16.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_2), 0)) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_2), 15)) }
+    if r.on() { r.b(std.simd.boolx16.lane(std.simd.boolx16.from_array(SX_BOOL16_2), 16)) }
+    if r.on() { r.u(std.simd.boolx32.splat(false).bitmask().to_u64()) }
+    if r.on() { r.u(std.simd.boolx32.splat(true).bitmask().to_u64()) }
+    if r.on() { let m = std.simd.boolx32.from_array(SX_BOOL32_0); r.list([std.simd.boolx32.bitmask(m).to_u64(), if std.simd.boolx32.any(m) { 1 } else { 0 }, if std.simd.boolx32.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_0), 0)) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_0), 31)) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_0), 32)) }
+    if r.on() { let m = std.simd.boolx32.from_array(SX_BOOL32_1); r.list([std.simd.boolx32.bitmask(m).to_u64(), if std.simd.boolx32.any(m) { 1 } else { 0 }, if std.simd.boolx32.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_1), 0)) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_1), 31)) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_1), 32)) }
+    if r.on() { let m = std.simd.boolx32.from_array(SX_BOOL32_2); r.list([std.simd.boolx32.bitmask(m).to_u64(), if std.simd.boolx32.any(m) { 1 } else { 0 }, if std.simd.boolx32.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_2), 0)) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_2), 31)) }
+    if r.on() { r.b(std.simd.boolx32.lane(std.simd.boolx32.from_array(SX_BOOL32_2), 32)) }
+    if r.on() { r.u(std.simd.boolx64.splat(false).bitmask()) }
+    if r.on() { r.u(std.simd.boolx64.splat(true).bitmask()) }
+    if r.on() { let m = std.simd.boolx64.from_array(SX_BOOL64_0); r.list([std.simd.boolx64.bitmask(m), if std.simd.boolx64.any(m) { 1 } else { 0 }, if std.simd.boolx64.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_0), 0)) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_0), 63)) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_0), 64)) }
+    if r.on() { let m = std.simd.boolx64.from_array(SX_BOOL64_1); r.list([std.simd.boolx64.bitmask(m), if std.simd.boolx64.any(m) { 1 } else { 0 }, if std.simd.boolx64.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_1), 0)) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_1), 63)) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_1), 64)) }
+    if r.on() { let m = std.simd.boolx64.from_array(SX_BOOL64_2); r.list([std.simd.boolx64.bitmask(m), if std.simd.boolx64.any(m) { 1 } else { 0 }, if std.simd.boolx64.all(m) { 1 } else { 0 }]) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_2), 0)) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_2), 63)) }
+    if r.on() { r.b(std.simd.boolx64.lane(std.simd.boolx64.from_array(SX_BOOL64_2), 64)) }
+}

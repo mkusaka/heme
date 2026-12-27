@@ -65,35 +65,35 @@ Ok(i + 2)
 pub(crate) fn parse_long_option(raw_args: &Vec<Bytes>, cfg: &mut CliConfig, i: u64) -> Result<u64, SedError> {
 let v = &raw_args[i as usize];
 let mut next: u64 = i + 1;
-if v == b"--quiet" || v == b"--silent" {
+if rt::bytes::eq(v, b"--quiet") || rt::bytes::eq(v, b"--silent") {
 cfg.quiet = true;
-} else if v == b"--regexp-extended" {
+} else if rt::bytes::eq(v, b"--regexp-extended") {
 cfg.dialect = RegexDialect::Ere;
-} else if v == b"--separate" {
+} else if rt::bytes::eq(v, b"--separate") {
 cfg.mode = RunMode::Separate;
-} else if v == b"--null-data" {
+} else if rt::bytes::eq(v, b"--null-data") {
 cfg.sep = LineSep::Nul;
-} else if v == b"--unbuffered" {
+} else if rt::bytes::eq(v, b"--unbuffered") {
 cfg.buffering = Buffering::Unbuffered;
-} else if v == b"--posix" {
+} else if rt::bytes::eq(v, b"--posix") {
 cfg.posix = true;
-} else if v == b"--in-place" {
+} else if rt::bytes::eq(v, b"--in-place") {
 cfg.mode = RunMode::Separate;
 cfg.in_place = Some(Str::new());
 } else if v.starts_with(b"--in-place=") {
 cfg.mode = RunMode::Separate;
 cfg.in_place = Some(bytes_to_str(&v[11..v.len()])?);
-} else if v == b"--expression" {
+} else if rt::bytes::eq(v, b"--expression") {
 next = require_next_long(raw_args.len() as u64, i, "--expression")?;
 cfg.scripts.push(ScriptSource::Expr(rt::clone_vec(&raw_args[(i + 1) as usize])));
 } else if v.starts_with(b"--expression=") {
 cfg.scripts.push(ScriptSource::Expr(bytes_own(&v[13..v.len()])));
-} else if v == b"--file" {
+} else if rt::bytes::eq(v, b"--file") {
 next = require_next_long(raw_args.len() as u64, i, "--file")?;
 cfg.scripts.push(ScriptSource::File(bytes_to_str(&raw_args[(i + 1) as usize])?));
 } else if v.starts_with(b"--file=") {
 cfg.scripts.push(ScriptSource::File(bytes_to_str(&v[7..v.len()])?));
-} else if v == b"--line-length" {
+} else if rt::bytes::eq(v, b"--line-length") {
 next = require_next_long(raw_args.len() as u64, i, "--line-length")?;
 cfg.line_wrap = parse_count(&raw_args[(i + 1) as usize])?;
 } else if v.starts_with(b"--line-length=") {
@@ -181,18 +181,18 @@ let mut end_opts: bool = false;
 let mut i: u64 = 0;
 while i < raw_args.len() as u64 {
 let v = &raw_args[i as usize];
-if end_opts || v.is_empty() || v == b"-" {
+if end_opts || v.is_empty() || rt::bytes::eq(v, b"-") {
 operands.push(rt::clone_vec(&raw_args[i as usize]));
 if env_posix {
 end_opts = true;
 }
 i += 1;
-} else if v == b"--" {
+} else if rt::bytes::eq(v, b"--") {
 end_opts = true;
 i += 1;
-} else if v == b"--help" {
+} else if rt::bytes::eq(v, b"--help") {
 return Ok(CliOutcome { kind: CliOutcomeKind::Help, cfg });
-} else if v == b"--version" {
+} else if rt::bytes::eq(v, b"--version") {
 return Ok(CliOutcome { kind: CliOutcomeKind::Version, cfg });
 } else if v[0] != b'-' {
 operands.push(rt::clone_vec(&raw_args[i as usize]));
@@ -471,8 +471,7 @@ rt::sys::stdio::eprintln(&rt::text(&[&"hsed: write error: ", &kind.message()]));
 pub struct SystemSedHost;
 impl SystemSedHost {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-SED_HOST.provide(layer)
+SED_HOST.provide_fixed(&(&Self as &dyn SedHost))
 }
 }
 impl SedHost for SystemSedHost {

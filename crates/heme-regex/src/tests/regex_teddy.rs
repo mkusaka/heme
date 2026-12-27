@@ -302,12 +302,12 @@ let t_fat2: Teddy = must_teddy(Teddy::from_strs(fat2, false));
 assert!(t_fat2.is_fat() && t_fat2.min_len() == 2);
 // 32-literal Fat (inline_c2 + has_c3, min_len >= 4)
 let v32: Vec<Str> = make_n_needles(32, "key_", "_val");
-let fat32 = &v32;
+let fat32 = &v32[..];
 let t_fat32: Teddy = must_teddy(Teddy::from_strs(fat32, false));
 assert!(t_fat32.is_fat() && t_fat32.min_len() == 10);
 // 64-literal Fat (max capacity, 3-byte needles)
 let v64: Vec<Str> = make_n_needles(64, "z", "");
-let fat64 = &v64;
+let fat64 = &v64[..];
 let t_fat64: Teddy = must_teddy(Teddy::from_strs(fat64, false));
 assert!(t_fat64.is_fat() && t_fat64.min_len() == 3);
 // Empty haystack
@@ -322,7 +322,7 @@ let mut base: Bytes = Bytes::with_capacity(hlen as usize);
 for _i in 0..hlen {
 rt::push_byte(&mut base, b'.');
 }
-let bview = &base;
+let bview = &base[..];
 assert!(!t_slim1.is_match(bview));
 assert!(!t_slim2.is_match(bview));
 assert!(!t_slim_long.is_match(bview));
@@ -345,7 +345,7 @@ rt::push_byte(&mut buf_b, b'_');
 for k in 0..needle.len() as u64 {
 rt::push_byte(&mut buf_b, needle[k as usize]);
 }
-let dv = &buf_b;
+let dv = &buf_b[..];
 if ti == 0 {
 assert!(same_mm(t_slim1.find(dv), oracle_find_strs(slim1, dv, 0, false, false)));
 } else if ti == 1 {
@@ -478,7 +478,7 @@ let hit_off2: u64 = bin.len() as u64;
 rt::push_byte(&mut bin, 0xfe);
 rt::push_byte(&mut bin, 0xed);
 rt::push_byte(&mut bin, 0xab);
-let bv = &bin;
+let bv = &bin[..];
 let mm1: MultiMatch = must_mm(tb.find(bv));
 assert!(mm1.pattern == 0 && mm1.lo == hit_off && mm1.hi == hit_off + 3);
 let mm2: MultiMatch = must_mm(tb.find_at(bv, mm1.hi));
@@ -661,7 +661,7 @@ rt::push_byte(&mut hb, 0x82); // truncated 3-byte
 rt::push_bytes(&mut hb, "..........".as_bytes());
 }
 }
-let dv = &hb;
+let dv = &hb[..];
 // Check find_at at a mid-buffer offset too (including potential mid-UTF-8 byte).
 let mid: u64 = t.uint_span(0, dv.len() as u64);
 t.show("hay_len", dv.len() as u64);
@@ -784,7 +784,7 @@ for j in 0u64..6 {
 b[(len - 6 + j) as usize] = w3[j as usize];
 }
 }
-let d = &b;
+let d = &b[..];
 got.clear();
 teddy_find_all_spans_into(&t6, d, true, &mut got);
 assert!(td_matches_eq(&got, &t6.find_all_longest(d)));
@@ -828,7 +828,7 @@ rt::push_byte(&mut ov, b'.');
 rt::push_bytes(&mut ov, "0123456789abcdef0123456789abcdef01234567".as_bytes());
 rt::push_bytes(&mut ov, "svc-079 svc-07 svc-0 abcdefghi abcdefgh abcdefg abcd abc ab ".as_bytes());
 rt::push_bytes(&mut ov, "svc-079".as_bytes());
-let ovd = &ov;
+let ovd = &ov[..];
 got.clear();
 teddy_find_all_spans_into(&tov, ovd, true, &mut got);
 assert!(td_matches_eq(&got, &tov.find_all_longest(ovd)));
@@ -860,7 +860,7 @@ rt::push_bytes(&mut fd, "eRrOr wArN nEeDlE_a sVc-07 LaMbDa DeLtA ".as_bytes());
 for _i in 0u64..30 {
 rt::push_byte(&mut fd, b'_');
 }
-let fdv = &fd;
+let fdv = &fd[..];
 got.clear();
 teddy_find_all_spans_into(&t10f, fdv, true, &mut got);
 assert!(td_matches_eq(&got, &t10f.find_all_longest(fdv)));
@@ -903,7 +903,7 @@ if i == 3500 {
 rt::push_bytes(&mut dna, "tttacccg".as_bytes());
 }
 }
-let dd = &dna;
+let dd = &dna[..];
 got.clear();
 m_dna.find_all_bytes_into(dd, &mut got);
 let pw: Vec<Span> = pike_find_all_bytes(&m_dna, dd);
@@ -926,7 +926,7 @@ rt::push_bytes(&mut fhay, "Tom sherlock tWaIn hUcK ".as_bytes());
 for _i in 0u64..250 {
 rt::push_bytes(&mut fhay, "to stop ".as_bytes());
 }
-let fhd = &fhay;
+let fhd = &fhay[..];
 got.clear();
 teddy_find_all_spans_into(&tf3, fhd, true, &mut got);
 assert!(td_matches_eq(&got, &tf3.find_all_longest(fhd)));
@@ -943,7 +943,7 @@ let mut h24: Bytes = Bytes::with_capacity(1024);
 for _i in 0u64..10 {
 rt::push_bytes(&mut h24, "xx alpha yy omega zz lambda ww theta ".as_bytes());
 }
-let h24d = &h24;
+let h24d = &h24[..];
 got.clear();
 teddy_find_all_spans_into(&t24, h24d, true, &mut got);
 assert!(td_matches_eq(&got, &t24.find_all_longest(h24d)));

@@ -1,0 +1,55 @@
+namespace runcases
+
+/// `for .. else` that is left by `break` without a value, also from inner blocks, a `defer`, and `try`.
+struct FeErr { at: u64 }
+fn fe_note(mut log: str, t: str) { log.push("$t;") }
+fn fe_try(n: u64, k: u64) -> u64 fails { FeErr } { if n == k { fail FeErr { at: n } }; n }
+fn fe_plain(mut log: str, n: u64) -> u64 {
+    for i in 0..4 { fe_note(mut log, "$i"); if i == n { break } } else { fe_note(mut log, "else"); return 100 }
+    fe_note(mut log, "after")
+    n
+}
+fn fe_nested(mut log: str, n: u64) -> u64 {
+    for i in 0..3 {
+        for j in 0..9 { if j == 1 { break }; fe_note(mut log, "$i.$j") }
+        let k: u64 = 0
+        while true { k += 1; if k == 2 { break } }
+        match i { 1 => { if n == 1 { break } }, _ => { if n == 5 { continue } } }
+    } else { fe_note(mut log, "else") }
+    for i in 0..2 { for j in 0..2 { if j == n { break } } else { fe_note(mut log, "in $i") } } else { fe_note(mut log, "out") }
+    n
+}
+fn fe_defer(mut log: str, n: u64) -> u64 {
+    for i in 0..3 {
+        defer fe_note(mut log, "d$i")
+        if i == n { break }
+        if i == 1 { continue }
+        fe_note(mut log, "$i")
+    } else { fe_note(mut log, "else"); return 50 }
+    n
+}
+fn fe_catch(mut log: str, n: u64) -> u64 {
+    for i in 0..4 {
+        let x = try { let a = fe_try(i, n)?; if a == 2 { break }; a } catch { FeErr { at } => { fe_note(mut log, "c$at"); if n == 0 { break }; 9 } }
+        fe_note(mut log, "$x")
+    } else { fe_note(mut log, "else") }
+    n
+}
+/// The loop is the last statement of a function that may fail.
+fn fe_last(mut log: str, n: u64) -> () fails { FeErr } {
+    fe_note(mut log, "in")
+    for i in 0..3 { if fe_try(i, 5)? == n { fe_note(mut log, "hit"); break } } else { fail FeErr { at: 77 } }
+}
+fn fe_last_return(mut log: str, n: u64) {
+    for i in 0..3 { if i == n { fe_note(mut log, "hit"); break } } else { fe_note(mut log, "none"); return }
+}
+
+pub fn case_for_else(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..6 {
+        if r.on() { let log = ""; let x = fe_plain(mut log, n); r.put("$x $log") }
+        if r.on() { let log = ""; let x = fe_nested(mut log, n); r.put("$x $log") }
+        if r.on() { let log = ""; let x = fe_defer(mut log, n); r.put("$x $log") }
+        if r.on() { let log = ""; let t = try { fe_last(mut log, n)?; "ok" } catch { FeErr { at } => "failed $at" }; fe_last_return(mut log, n); r.put("$t $log") }
+        if r.on() { let log = ""; let x = fe_catch(mut log, n); r.put("$x $log") }
+    }
+}

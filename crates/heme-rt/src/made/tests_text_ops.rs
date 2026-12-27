@@ -40,6 +40,28 @@ fn push_hex_u64_preserves_pre_reserved_heap_capacity_across_empty_and_cleared_bu
 // std/text/ops_tests.blood
 #[test]
 #[cfg(test)]
+fn push_row_pads_boundaries_across_64_byte_chunks_multibyte_scalars_and_missing_widths() {
+    rt::testing::check(|| {
+        let mut r: Str = Str::new();
+        rt::text::push_row(&mut r, &vec![Str::lit("é"), Str::lit("b")], &vec![63]);
+        assert_eq!(r.len() as u64, 2 + 64 + 1 + 1);
+        let mut r2: Str = Str::new();
+        rt::text::push_row(
+            &mut r2,
+            &vec![Str::lit("abcd"), Str::lit("x"), Str::lit("z")],
+            &vec![2],
+        );
+        assert_eq!(&*r2, "abcd  x  z\n");
+        let mut r3: Str = Str::new();
+        rt::text::push_row(&mut r3, &vec![Str::lit("a"), Str::lit("b")], &vec![65]);
+        assert_eq!(r3.len() as u64, 1 + 66 + 1 + 1);
+        Ok(())
+    });
+}
+
+// std/text/ops_tests.blood
+#[test]
+#[cfg(test)]
 fn split_splitn_replace_and_lines_handle_empty_and_overlapping_pathological_inputs() {
     rt::testing::check(|| {
         assert_eq!(&*rt::text::replace("aaa", "aa", "b"), "ba");
@@ -106,6 +128,35 @@ fn push_hex_u64_upper_fmt_hex_u64_and_fmt_hex_u64_upper_cover_edges_with_zero_te
             &*rt::text::fmt_hex_u64_upper(0xabc, 20),
             "00000000000000000ABC"
         );
+        Ok(())
+    });
+}
+
+// std/text/ops_tests.blood
+#[test]
+#[cfg(test)]
+fn push_row_traps_integer_overflow_before_padding_when_column_width_plus_2_overflows() {
+    rt::testing::check(|| {
+        rt::testing::expect_trap_msg("integer_overflow", || {
+            let mut out: Str = Str::new();
+            rt::text::push_row(&mut out, &vec![Str::new(), Str::lit("b")], &vec![u64::MAX]);
+        });
+        rt::testing::expect_trap_msg("integer_overflow", || {
+            let mut out: Str = Str::new();
+            rt::text::push_row(
+                &mut out,
+                &vec![Str::new(), Str::lit("b")],
+                &vec![u64::MAX - 1],
+            );
+        });
+        rt::testing::expect_trap_msg("integer_overflow", || {
+            let mut out: Str = Str::new();
+            rt::text::push_row(
+                &mut out,
+                &vec![Str::lit("a"), Str::lit("b")],
+                &vec![u64::MAX],
+            );
+        });
         Ok(())
     });
 }

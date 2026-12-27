@@ -1,0 +1,68 @@
+namespace runcases
+
+/// Patterns that name a variant and none of its fields, texts deep in a pattern, arms of lists and of short arrays,
+/// lists behind an `Option`, and layers that take a text.
+enum CwShape { Dot, Line { a: u64, b: u64 }, Pair(u64, str), One(str), Nest { inner: Option<str>, n: u64 } }
+fn cw_kind(s: CwShape) -> str {
+    match s {
+        .Dot => "dot",
+        .Line { .. } => "line",
+        .Pair(_, _) => "pair",
+        .One(_) => "one",
+        .Nest { .. } => "nest",
+    }
+}
+fn cw_deep(s: CwShape) -> str {
+    match s {
+        .Nest { inner: .Some("alpha"), n } => "first $n",
+        .Nest { inner: .Some("beta"), n: 3 } => "second",
+        .Nest { inner: .Some(t), .. } => "other $t",
+        .Pair(7, "seven") => "seven",
+        .Pair(k, "any") => "any $k",
+        .One("") => "empty",
+        // the rest
+        _ => "rest", // all of it
+    }
+}
+fn cw_bytes(n: u64, whole: [u8]) -> [u8] {
+    match n {
+        0 => "abc", // a text as bytes
+        1 => whole[1..3],
+        _ => whole,
+    }
+}
+fn cw_sum(v: [u8]) -> u64 { let s: u64 = 0; for b in v { s = s * 3 + b.to_u64() }; s }
+fn cw_list_or(o: Option<Vec<u64>>, other: Vec<u64>) -> u64 {
+    let v = o ?? other
+    v.len() * 100 + (if v.len() > 0 { v[0] } else { 0 })
+}
+struct CwHold { names: Option<Vec<str>>, one: Option<str> }
+fn cw_held(h: CwHold, other: Vec<str>) -> str {
+    let v = h.names ?? other
+    let t = h.one ?? "nobody"
+    "${v.len()} $t ${h.names is .Some(_)}"
+}
+service CwWord { fn word() -> str }
+layer CwGiven(text: str, n: u64): CwWord { fn word() -> str { "$text$n" } }
+fn cw_ask() -> str needs { CwWord } { CwWord.word() }
+fn cw_layers(name: str) -> str {
+    let a = provide { CwGiven(name, 1) } { cw_ask() }
+    let b = provide { CwGiven("$name!", 2) } { cw_ask() }
+    "$a $b $name"
+}
+
+pub fn case_cov_arms(mut r: Rec) needs { std.sys.Stdio } {
+    let all: Vec<CwShape> = [
+        .Dot, .Line { a: 1, b: 2 }, .Pair(7, "seven"), .Pair(8, "any"), .Pair(8, "seven"), .One(""), .One("x"),
+        .Nest { inner: .Some("alpha"), n: 1 }, .Nest { inner: .Some("beta"), n: 3 }, .Nest { inner: .Some("beta"), n: 4 },
+        .Nest { inner: .None, n: 3 },
+    ]
+    for s in all { if r.on() { r.put("${cw_kind(s)} ${cw_deep(s)}") } }
+    for n in 0..3 { if r.on() { r.u(cw_sum(cw_bytes(n, "wxyz"))) } }
+    if r.on() { r.u(cw_list_or(.Some([4, 5]), [1])) }
+    if r.on() { r.u(cw_list_or(.None, [9, 8, 7])) }
+    let some = CwHold { names: .Some(["a", "b"]), one: .Some("me") }
+    let none = CwHold { names: .None, one: .None }
+    if r.on() { r.put("${cw_held(some, ["z"])} ${cw_held(none, ["z"])}") }
+    if r.on() { r.put(cw_layers("bob")) }
+}

@@ -77,6 +77,12 @@ enum Source {
     Copy(Bytes),
 }
 impl Source {
+    fn new(fd: Fd, len: u64, flags: i32) -> Result<Source, Errno> {
+        Ok(match Pages::new(fd, 0, len, flags)? {
+            Some(pages) => Source::Pages(pages),
+            None => Source::Copy(Bytes::new()),
+        })
+    }
     fn len(&self) -> u64 {
         match self {
             Source::Pages(p) => p.len as u64,
@@ -116,9 +122,15 @@ impl ReadMap {
     pub fn from_vec(bytes: &[u8]) -> ReadMap {
         ReadMap::from_bytes(bytes.to_vec())
     }
+    pub fn map(fd: Fd, len: u64) -> Result<ReadMap, Errno> {
+        Source::new(fd, len, libc::MAP_PRIVATE).map(ReadMap)
+    }
     #[inline]
     pub fn len(&self) -> u64 {
         self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
     #[inline]
     pub fn view_of(&self) -> &[u8] {
@@ -148,6 +160,24 @@ impl ReadMap {
             }
             _ => 0,
         }
+    }
+    /// Fills `buf`, or answers `false` if the map ends before.
+    pub fn read_into(&self, off: u64, buf: &mut [u8]) -> bool {
+        let from = self.range(off, buf.len() as u64);
+        from.map(|from| buf.copy_from_slice(from)).is_some()
+    }
+    /// The number of 1 to 8 bytes at `off`, the lowest first, or 0 outside. One load of a whole
+    /// word where eight bytes are there, as in Blood.
+    #[inline]
+    pub fn read_le(&self, off: u64, width: u64) -> u64 {
+        if !(1..=8).contains(&width) {
+            return 0;
+        }
+        if let Some(word) = self.range(off, 8).and_then(|b| b.first_chunk()) {
+            return u64::from_le_bytes(*word) & (u64::MAX >> (64 - width * 8));
+        }
+        let from = self.range(off, width).unwrap_or_default();
+        from.iter().rev().fold(0, |x, b| x << 8 | u64::from(*b))
     }
     /// Tells the system how the pages will be read. It is asked up to 8 times while it answers
     /// `EAGAIN`, and never about bytes that are not mapped.
@@ -197,6 +227,9 @@ impl SharedReadMap {
     pub fn from_bytes(bytes: &[u8]) -> SharedReadMap {
         SharedReadMap(Source::Copy(bytes.to_vec()))
     }
+    pub fn map(fd: Fd, len: u64) -> Result<SharedReadMap, Errno> {
+        Source::new(fd, len, libc::MAP_SHARED).map(SharedReadMap)
+    }
     /// Whether later writes to the file show.
     #[inline]
     pub fn is_live(&self) -> bool {
@@ -205,6 +238,9 @@ impl SharedReadMap {
     #[inline]
     pub fn len(&self) -> u64 {
         self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
     /// The four bytes at `offset`, or 0 outside. They may come from different writes when `offset`
     /// is not aligned.
@@ -294,7 +330,7 @@ pub(crate) fn read_map_raw(fd: i32, len: u64) -> Result<(u64, u64), Errno> {
     raw_parts(fd, 0, len, libc::MAP_PRIVATE)
 }
 /// The same for bytes from `from` on, which has to be a multiple of the size of a page.
-#[allow(dead_code, reason = "only the tests use it")]
+#[cfg(test)]
 pub(crate) fn read_map_raw_at(fd: i32, from: u64, len: u64) -> Result<(u64, u64), Errno> {
     raw_parts(fd, from, len, libc::MAP_PRIVATE)
 }

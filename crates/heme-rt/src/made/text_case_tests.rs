@@ -1,5 +1,6 @@
 //! Translated from `std.text_case_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -48,6 +49,44 @@ pub(crate) fn text_sso_zero_alloc_ok(s: &str, parts: &Vec<Str>) -> bool {
         && rt::text::replace(s, "l", "x") == "Hexxo, Worxd! 123"
         && rt::text::replace(s, "l", "") == "Heo, Word! 123"
         && rt::text::join(parts, ",") == "foo,bar,baz"
+}
+
+// std/text/case_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn check_short_case_zero_alloc() {
+    let _budget = AllocBudget::new(0);
+    let r1: Str = rt::text::lower("X-Custom-Header-Key-123");
+    let r2: Str = rt::text::upper("x-custom-header-key-123");
+    let r3: Str = rt::text::ascii_lower_str("0123456789ABCDEFÉ");
+    assert!(r1.len() == 23 && r2.len() == 23 && r3 == "0123456789abcdefÉ");
+}
+
+// std/text/case_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn camel_case_inline_zero_alloc() -> (Str, Str, Str) {
+    let _budget = AllocBudget::new(0);
+    let r1: Str = rt::text::camel_case("ByteSlice", b'_');
+    let r2: Str = rt::text::camel_case("ABCDEFGHIJKL", b'_');
+    let r3: Str = rt::text::camel_case("abcdefghijklmnopqrstuvw", b'_');
+    (r1, r2, r3)
+}
+
+// std/text/case_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn join_inline_zero_alloc(
+    p2: &Vec<Str>,
+    p4: &Vec<Str>,
+    p23: &Vec<Str>,
+) -> (Str, Str, Str, Str) {
+    let _budget = AllocBudget::new(0);
+    let r1: Str = rt::text::join(p2, "::");
+    let r2: Str = rt::text::join(p4, "");
+    let r3: Str = rt::text::join(p4, ", ");
+    let r4: Str = rt::text::join(p23, "::");
+    (r1, r2, r3, r4)
 }
 
 // std/text/case_tests.blood

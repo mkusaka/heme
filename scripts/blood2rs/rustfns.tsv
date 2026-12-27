@@ -1,0 +1,81 @@
+# Functions of Rust under a name that Blood has too, where the two could mean different things. rustfns.py reads this list.
+# name	verdict (same: the converter may write it; never: it stops)	what differs, or why nothing does	case in tests/run
+trim	never	Rust takes every white space of Unicode; Blood takes 9, 10, 12, 13 and 32. `trim_ascii` is the same set.	str_trim
+trim_start	never	the same; std.text.trim_start is translated	str_trim
+trim_end	never	the same; std.text.trim_end is translated	str_trim
+trim_ascii	same	9, 10, 12, 13 and 32 in both	str_trim
+split_whitespace	never	Unicode in Rust, ASCII in Blood; std.text.split_whitespace is translated	text_unicode
+split_ascii_whitespace	never	no rule writes it; std.text.split_whitespace is translated	text_unicode
+lines	never	std.text.lines is translated	text_unicode, str_lines
+to_lowercase	never	the tables of Rust are of another version of Unicode, and Rust treats the final sigma on its own; std.text.lower is translated with Blood's tables	text_unicode
+to_uppercase	never	the same; std.text.upper is translated	text_unicode
+to_ascii_lowercase	same	A to Z in both	std_text, text_unicode
+to_ascii_uppercase	same	a to z in both	std_text, text_unicode
+eq_ignore_ascii_case	same	A to Z and a to z in both	text_unicode
+is_whitespace	never	Unicode in Rust; Blood asks for ASCII	text_unicode
+is_alphabetic	never	Unicode in Rust	-
+is_alphanumeric	never	Unicode in Rust	-
+is_numeric	never	Unicode in Rust	-
+is_lowercase	never	Unicode in Rust	-
+is_uppercase	never	Unicode in Rust	-
+is_control	never	Unicode in Rust	-
+is_ascii_whitespace	never	no rule writes it; std.text.is_ascii_space is translated	-
+is_ascii_punctuation	never	no rule writes it	-
+is_ascii_digit	same	0 to 9 in both	std_text
+is_ascii_alphabetic	same	A to Z and a to z in both	std_text
+from_u32	same	of `char`: a scalar value, without surrogates, in both	std_text_edit
+parse	never	Rust takes "+1" and " " in other places, "inf", "nan" and "infinity"; std.num.parse_* is translated	parse_num, std_parse
+from_str_radix	never	the same	std_parse
+to_string	never	no rule writes it; numbers and floats become text through `rt::Piece`	show_num, float_show
+round	same	halves go away from zero in both; exact	float_math
+round_ties_even	never	no rule writes it; std.math is translated	float_math
+floor	same	exact	float_math
+ceil	same	exact	float_math
+trunc	same	exact	float_math
+sqrt	same	IEEE 754 fixes the result	float_math
+mul_add	same	one rounding, fixed by IEEE 754	float_math
+copysign	same	one bit	float_math
+abs	same	one bit; of the least integer it stops in both	float_math, int_std
+total_cmp	never	Blood gives floats another order: `rt::f64_cmp`	order_cmp
+clamp	never	of floats, NaN and wrong bounds; `rt::clamp` and std.f64.clamp are written	float_std
+rem_euclid	never	no rule writes it; std.math is translated	float_math
+sort	same	stable in both, and without a comparison of the program nothing tells equal items apart	std_vec, sort_ties
+sort_by	same	stable in both. A comparison that contradicts itself: Blood ends with some order, Rust may stop. Known, until the sorts are translated	sort_ties, vec_hof
+sort_unstable	same	of numbers and text equal items cannot be told apart	std_vec
+sort_unstable_by	never	items that compare as equal come out in another order; std.slice.sort_unstable_by is translated. See TIES in rustfns.py	sort_ties
+sort_by_key	never	the same reason as sort_unstable_by for its own functions; std.sort is translated	-
+sort_unstable_by_key	never	the same	-
+dedup	never	std.Vec.dedup is translated	std_vec
+HashMap	never	its order changes from run to run; std.Map is translated and keeps the order of insertion	sort_ties, std_map
+HashSet	never	the same	std_map
+BTreeMap	never	no rule writes it	-
+checked_add	same	None at an overflow in both	std_checked
+checked_sub	same	the same	std_checked
+checked_mul	same	the same	std_checked
+checked_neg	same	the same	std_checked
+checked_div	never	Blood fails in two ways; std.num is translated	std_div
+checked_rem	never	the same	std_div
+checked_shl	never	no rule writes it	-
+checked_shr	never	no rule writes it	-
+saturating_add	same	the bound of the type in both	int_std
+saturating_sub	same	the same	int_std
+saturating_mul	same	the same	int_std
+wrapping_add	same	modulo the width	int_std
+wrapping_sub	same	the same	int_std
+wrapping_mul	same	the same	int_std
+wrapping_neg	same	the same	wrap_neg
+wrapping_shl	same	the amount modulo the width, as in Blood under `@overflow(wrap)`; without it `<<` stops at the width in both	int_width
+wrapping_shr	same	the same	int_width
+rotate_left	same	the amount modulo the width in both	int_std
+rotate_right	same	the same	int_std
+swap_bytes	same	exact	int_std
+leading_zeros	same	the width for 0 in both	int_std
+trailing_zeros	same	the width for 0 in both	int_std
+count_ones	same	exact	int_std
+reverse_bits	same	exact	int_std
+is_nan	same	exact	float_std
+is_finite	same	exact	float_std
+is_infinite	same	exact	float_std
+to_bits	same	exact	float_math
+{:?} of floats	never	where two shortest texts are equally near, Blood takes the even one and Rust the other; `rt::Piece` calls the translated function	float_show
+{} of floats	never	the same, and Rust writes no exponent	float_show

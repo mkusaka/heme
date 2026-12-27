@@ -1,0 +1,17 @@
+namespace runcases
+
+fn float_conv_values() -> Vec<f64> { [0.0, -0.0, 1.0, -1.0, 1.5, 2.5, -2.5, 127.9, 128.0, 255.9, 256.0, -128.9, -129.0, 65535.5, 4294967295.5, 1e10, -1e10, 9223372036854775807.0, 1.8446744073709552e19, 1e300, -1e300, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0] }
+
+pub fn case_float_conv(mut r: Rec) needs { std.sys.Stdio } {
+    for x in float_conv_values() {
+        if r.on() { r.u(x.to_u8().to_u64()) }
+        if r.on() { r.u(x.to_u16().to_u64()) }
+        if r.on() { r.u(x.to_u32().to_u64()) }
+        if r.on() { r.u(x.to_u64()) }
+        if r.on() { r.i(x.to_i8().to_i64()) }
+        if r.on() { r.i(x.to_i16().to_i64()) }
+        if r.on() { r.i(x.to_i32().to_i64()) }
+        if r.on() { r.i(x.to_i64()) }
+        if r.on() { r.f(x.to_f32().to_f64()) }
+    }
+}

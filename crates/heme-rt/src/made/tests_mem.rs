@@ -6,6 +6,111 @@ use std::sync::{Arc, Mutex};
 // std/mem_tests.blood
 #[test]
 #[cfg(test)]
+fn u8_has_the_same_size_and_alignment_at_runtime_and_in_const() {
+    rt::testing::check(|| {
+        assert_eq!(rt::mem_tests::BYTE_SIZE, 1);
+        assert_eq!(rt::mem_tests::BYTE_ALIGN, 1);
+        assert_eq!(std::mem::size_of::<u8>() as u64, 1);
+        assert_eq!(std::mem::align_of::<u8>() as u64, 1);
+        assert_eq!(rt::mem_tests::generic_size::<u8>(), 1);
+        assert_eq!(rt::mem_tests::generic_align::<u8>(), 1);
+        Ok(())
+    });
+}
+
+// std/mem_tests.blood
+#[test]
+#[cfg(test)]
+fn f32_has_the_same_size_and_alignment_at_runtime_and_in_const() {
+    rt::testing::check(|| {
+        assert_eq!(rt::mem_tests::FLOAT_SIZE, 4);
+        assert_eq!(rt::mem_tests::FLOAT_ALIGN, 4);
+        assert_eq!(std::mem::size_of::<f32>() as u64, 4);
+        assert_eq!(std::mem::align_of::<f32>() as u64, 4);
+        assert_eq!(rt::mem_tests::generic_size::<f32>(), 4);
+        assert_eq!(rt::mem_tests::generic_align::<f32>(), 4);
+        Ok(())
+    });
+}
+
+// std/mem_tests.blood
+#[test]
+#[cfg(test)]
+fn u64_has_the_same_size_and_alignment_at_runtime_and_in_const() {
+    rt::testing::check(|| {
+        assert_eq!(rt::mem_tests::WORD_SIZE, 8);
+        assert_eq!(rt::mem_tests::WORD_ALIGN, 8);
+        assert_eq!(std::mem::size_of::<u64>() as u64, 8);
+        assert_eq!(std::mem::align_of::<u64>() as u64, 8);
+        assert_eq!(rt::mem_tests::generic_size::<u64>(), 8);
+        assert_eq!(rt::mem_tests::generic_align::<u64>(), 8);
+        Ok(())
+    });
+}
+
+// std/mem_tests.blood
+#[test]
+#[cfg(test)]
+fn nopad_has_the_same_size_and_alignment_at_runtime_and_in_const() {
+    rt::testing::check(|| {
+        assert_eq!(rt::mem_tests::NOPAD_SIZE, 8);
+        assert_eq!(rt::mem_tests::NOPAD_ALIGN, 4);
+        assert_eq!(std::mem::size_of::<NoPad>() as u64, 8);
+        assert_eq!(std::mem::align_of::<NoPad>() as u64, 4);
+        assert_eq!(rt::mem_tests::generic_size::<NoPad>(), 8);
+        assert_eq!(rt::mem_tests::generic_align::<NoPad>(), 4);
+        Ok(())
+    });
+}
+
+// std/mem_tests.blood
+#[test]
+#[cfg(test)]
+fn aligned_has_the_same_size_and_alignment_at_runtime_and_in_const() {
+    rt::testing::check(|| {
+        assert_eq!(rt::mem_tests::ALIGNED_SIZE, 16);
+        assert_eq!(rt::mem_tests::ALIGNED_ALIGN, 16);
+        assert_eq!(std::mem::size_of::<Aligned>() as u64, 16);
+        assert_eq!(std::mem::align_of::<Aligned>() as u64, 16);
+        assert_eq!(rt::mem_tests::generic_size::<Aligned>(), 16);
+        assert_eq!(rt::mem_tests::generic_align::<Aligned>(), 16);
+        Ok(())
+    });
+}
+
+// std/mem_tests.blood
+#[test]
+#[cfg(test)]
+fn wrapped_has_the_same_size_and_alignment_at_runtime_and_in_const() {
+    rt::testing::check(|| {
+        assert_eq!(rt::mem_tests::WRAPPED_SIZE, 8);
+        assert_eq!(rt::mem_tests::WRAPPED_ALIGN, 8);
+        assert_eq!(std::mem::size_of::<Wrapped>() as u64, 8);
+        assert_eq!(std::mem::align_of::<Wrapped>() as u64, 8);
+        assert_eq!(rt::mem_tests::generic_size::<Wrapped>(), 8);
+        assert_eq!(rt::mem_tests::generic_align::<Wrapped>(), 8);
+        Ok(())
+    });
+}
+
+// std/mem_tests.blood
+#[test]
+#[cfg(test)]
+fn tag_has_the_same_size_and_alignment_at_runtime_and_in_const() {
+    rt::testing::check(|| {
+        assert_eq!(rt::mem_tests::TAG_SIZE, 4);
+        assert_eq!(rt::mem_tests::TAG_ALIGN, 4);
+        assert_eq!(std::mem::size_of::<rt::mem_tests::Tag>() as u64, 4);
+        assert_eq!(std::mem::align_of::<rt::mem_tests::Tag>() as u64, 4);
+        assert_eq!(rt::mem_tests::generic_size::<rt::mem_tests::Tag>(), 4);
+        assert_eq!(rt::mem_tests::generic_align::<rt::mem_tests::Tag>(), 4);
+        Ok(())
+    });
+}
+
+// std/mem_tests.blood
+#[test]
+#[cfg(test)]
 fn volatile_zero_wipes_0_1_32_subslice_preserving_neighbors_and_4096_byte_slices() {
     rt::testing::check(|| {
         {

@@ -1,5 +1,6 @@
 //! Translated from `std.bytes_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -894,7 +895,7 @@ pub(crate) fn assert_vec_zero_spare(path: &str, payload: &[u8]) -> Result<(), Er
     let scap = spare.capacity() as u64;
     assert!(rt::bytes::bytes_::read_from_fd(&mut spare, f3, 0)? > 0);
     while rt::bytes::bytes_::read_from_fd(&mut spare, f3, 0)? > 0 {}
-    assert!((0u64 != 0 || spare.capacity() as u64 == scap));
+    assert!((rt::perf::steps() != 0 || spare.capacity() as u64 == scap));
     assert!(&spare == payload);
     Ok(())
 }
@@ -981,7 +982,7 @@ pub(crate) fn assert_read_at_err_pair(raw: i32, at: u64, len: u64, want: i32, ca
     };
     assert_eq!(ev, want);
     assert!(&vv == b"pre:");
-    assert!((!check_cap || 0u64 != 0 || vv.capacity() as u64 == vc));
+    assert!((!check_cap || rt::perf::steps() != 0 || vv.capacity() as u64 == vc));
 }
 
 // std/bytes_tests.blood
@@ -1035,8 +1036,8 @@ pub(crate) fn assert_buf_model(t: &mut Tape, b: &Bytes, v: &Vec<u8>, model: &Vec
     assert!(v.is_empty() == (n == 0));
     assert!(b.capacity() as u64 >= n);
     assert!(v.capacity() as u64 >= n);
-    assert!(b == model);
-    assert!(v == model);
+    assert!(rt::bytes::eq(b, model));
+    assert!(rt::bytes::eq(v, model));
     if n > 0 {
         let i = rt::bytes_tests::draw_below(t, n);
         assert_eq!(b[i as usize], model[i as usize]);
@@ -1049,10 +1050,10 @@ pub(crate) fn assert_buf_model(t: &mut Tape, b: &Bytes, v: &Vec<u8>, model: &Vec
         len: (hi - lo) as u32,
     };
     let sub = &model[lo as usize..hi as usize];
-    assert!(&b[lo as usize..hi as usize] == sub);
-    assert!(&v[lo as usize..hi as usize] == sub);
-    assert!(view_span(b, span) == sub);
-    assert!(view_span(v, span) == sub);
+    assert!(rt::bytes::eq(&b[lo as usize..hi as usize], sub));
+    assert!(rt::bytes::eq(&v[lo as usize..hi as usize], sub));
+    assert!(rt::bytes::eq(rt::vec_::view_span(b, span), sub));
+    assert!(rt::bytes::eq(rt::vec_::view_span(v, span), sub));
 }
 
 // std/bytes_tests.blood
@@ -1302,19 +1303,19 @@ pub(crate) fn bytes_eq_vm_edges() -> bool {
         long_a[i as usize] = (i + 1) as u8;
         long_b[i as usize] = (i + 1) as u8;
     }
-    let eq_long = &long_a[..36] == &long_b[..36];
+    let eq_long = rt::bytes::eq(&long_a[..36], &long_b[..36]);
     long_b[35] = 99;
-    b""[..] == b""[..]
-        && &left[..0] == &right[3..3]
-        && !(b""[..] == b"x"[..])
-        && !(b"x"[..] == b""[..])
-        && !(&left[..4] == &left[..5])
-        && &left[..7] == &right[1..8]
-        && !(&left[..5] == &diff_start[..5])
-        && !(&left[..5] == &diff_mid[..5])
-        && !(&left[..5] == &diff_end[..5])
+    rt::bytes::eq(b"", b"")
+        && rt::bytes::eq(&left[..0], &right[3..3])
+        && !rt::bytes::eq(b"", b"x")
+        && !rt::bytes::eq(b"x", b"")
+        && !rt::bytes::eq(&left[..4], &left[..5])
+        && rt::bytes::eq(&left[..7], &right[1..8])
+        && !rt::bytes::eq(&left[..5], &diff_start[..5])
+        && !rt::bytes::eq(&left[..5], &diff_mid[..5])
+        && !rt::bytes::eq(&left[..5], &diff_end[..5])
         && eq_long
-        && !(&long_a[..36] == &long_b[..36])
+        && !rt::bytes::eq(&long_a[..36], &long_b[..36])
 }
 
 // std/bytes_tests.blood
@@ -1444,13 +1445,13 @@ pub(crate) fn bytes_vm_smoke() -> bool {
         rt::bytes_tests::fill_bytes(&mut b, byte, 120)
     };
     let v = &b[..];
-    if !rt::bytes::is_valid_utf8(v) || !(v == v) {
+    if !rt::bytes::is_valid_utf8(v) || !rt::bytes::eq(v, v) {
         return false;
     }
     let mut c = Bytes::with_capacity(160);
     rt::push_bytes(&mut c, v);
     c[135] = b'b';
-    if v == &c {
+    if rt::bytes::eq(v, &c) {
         return false;
     }
     c[70] = 0xff;

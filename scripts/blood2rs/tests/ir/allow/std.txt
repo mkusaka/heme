@@ -1,0 +1,12 @@
+# std/rt/term_exit in heme-rt (run with ROOT = the crate)
+src/term_exit/sys.rs | STD | * | C functions and std.rt's operations on addresses, which Blood's compiler puts in place
+src/term_exit/deps.rs | STD | * | small functions of std.os and std.sys
+* | EXTRA | term_exit::* | the same, or named alike in a file for Linux
+std.rt.te_root_hooks | LIMIT | * | written by hand: hooks.rs
+std.rt.te_drain_sigpipe | * | * | the Linux branch
+std.rt.th_drain_sigpipe | * | * | the Linux branch
+std.rt.te_capture_fd_stat_id | LIMIT | * | the Linux branch
+std.rt.te_sigaction_* | WIDTH | * | the Linux branch
+std.rt.te_termios_eq | WIDTH | * | the Linux branch
+std/rt/term_exit/win_exit.blood | MISSING | * | Windows
+std.rt.th_wait_poll | WIDTH | * | the Linux branch

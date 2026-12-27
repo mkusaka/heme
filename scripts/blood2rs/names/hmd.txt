@@ -1,0 +1,122 @@
+const std.u64.to_u16
+const std.u64.to_u32
+layer std.sim.SimDisk
+layer std.sys.Env.Test
+layer std.sys.Fs.Empty
+layer std.sys.MemFs
+layer std.sys.SimFs
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+std.bytes.parse_u64
+std.bytes.utf8_safe_prefix_len
+std.bytes.validate_utf8
+std.os.args_bytes
+std.os.temp_name_in
+std.path.OsPath.display_safe
+std.path.OsPath.eq_bytes
+std.path.OsPath.from_bytes
+std.path.OsPath.from_str
+std.path.OsPath.view_of
+std.path.host_flavor
+std.path.join_in
+std.sys.Env.Test.set
+std.sys.Fs.close
+std.sys.Fs.close_quiet
+std.sys.Fs.copy_file_with
+std.sys.Fs.create_dir
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exists
+std.sys.Fs.exists_os
+std.sys.Fs.link_os
+std.sys.Fs.list
+std.sys.Fs.lock
+std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
+std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.open
+std.sys.Fs.open_mode_os
+std.sys.Fs.open_os
+std.sys.Fs.read
+std.sys.Fs.read_at
+std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_link
+std.sys.Fs.read_some
+std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_os
+std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
+std.sys.Fs.resolve
+std.sys.Fs.size
+std.sys.Fs.stat
+std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.temp_seed
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.Fs.write_at
+std.sys.Fs.write_os
+std.sys.IoError.with_path
+std.sys.Process.ignore_sigpipe
+std.sys.READ_SPARE
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdin_left
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_in
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.io
+std.sys.io_of
+std.sys.temp_dir
+std.sys.write_text
+std.test.TempDir.close_quiet
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.repeat
+type ArgOptions
+type ArgRole
+type Attrs
+type CmdId
+type CopyOptions
+type DirEntry
+type Fd
+type FileKind
+type FlockMode
+type Header
+type IoError
+type IoKind
+type Kind
+type Malformed
+type Matches
+type NativeFileFd
+type OpenHow
+type Option
+type OsPath
+type Overflow
+type ParseError
+type RawOperand
+type ReadMap
+type Result
+type SharedReadMap
+type Spec
+type Stat
+type SyncMode
+type Usage
+type UsageKind
+type Vec

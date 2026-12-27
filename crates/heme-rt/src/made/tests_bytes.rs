@@ -26,7 +26,7 @@ fn allocation_budgets_hold_for_empty_bulk_scan_ascii_utf_8_transfer_and_format_p
         assert_eq!(bulk[0], 0);
         assert_eq!(bulk[1], 1);
         assert_eq!(bulk[(want - 1) as usize], ((want - 1) & 255) as u8);
-        assert!(&bulk == &payload);
+        assert!(rt::bytes::eq(&bulk, &payload));
         let mut empty_ws = Bytes::new();
         let stats = rt::bytes_tests::budget_write_spare_empty(&mut empty_ws);
         assert_eq!(stats.added, 0);
@@ -330,9 +330,9 @@ fn bytes_and_vec_u8_preserve_backing_zeroize_slice_mut_ownership_into_vec_into_b
             sm[1] = b'B';
         }
         assert_eq!(&*rt::bytes::bytes_::to_str_range(&b, 14, 16)?, "AB");
-        assert!(view_span(&b, Span { off: 14, len: 2 }) == b"AB");
-        assert!(view_span(&b, Span { off: 0, len: 0 }).is_empty());
-        assert!(view_span(&b, Span { off: 16, len: 0 }).is_empty());
+        assert!(rt::vec_::view_span(&b, Span { off: 14, len: 2 }) == b"AB");
+        assert!(rt::vec_::view_span(&b, Span { off: 0, len: 0 }).is_empty());
+        assert!(rt::vec_::view_span(&b, Span { off: 16, len: 0 }).is_empty());
         let mut empty_sm = Bytes::new();
         assert_eq!((&mut empty_sm[..0]).len() as u64, 0);
         let mut sm_b = Bytes::new();
@@ -417,9 +417,9 @@ fn bytes_and_vec_u8_preserve_backing_zeroize_slice_mut_ownership_into_vec_into_b
         rt::push_bytes(&mut v, "abcdef".as_bytes());
         copy_bytes(&mut v, 6, b"xy", 0, 0);
         copy_bytes(&mut v, 6, b"x", 0, 0);
-        assert!(view_span(&v, Span { off: 0, len: 0 }).is_empty());
-        assert!(view_span(&v, Span { off: 6, len: 0 }).is_empty());
-        assert!(view_span(&v, Span { off: 2, len: 3 }) == b"cde");
+        assert!(rt::vec_::view_span(&v, Span { off: 0, len: 0 }).is_empty());
+        assert!(rt::vec_::view_span(&v, Span { off: 6, len: 0 }).is_empty());
+        assert!(rt::vec_::view_span(&v, Span { off: 2, len: 3 }) == b"cde");
         let raw_buf = v;
         assert_eq!(raw_buf.len() as u64, 6);
         assert_eq!(raw_buf[0], b'a');
@@ -435,7 +435,7 @@ fn bytes_and_vec_u8_preserve_backing_zeroize_slice_mut_ownership_into_vec_into_b
         let mut vg: Vec<u8> = Vec::new();
         rt::vec_::grow_u8(&mut vg, 10);
         let vc1 = vg.capacity() as u64;
-        if 0u64 == 0 {
+        if rt::perf::steps() == 0 {
             assert!(vc1 >= 64);
             rt::push_bytes(&mut vg, "keep".as_bytes());
             rt::vec_::grow_u8(&mut vg, vc1 + 1);
@@ -449,9 +449,9 @@ fn bytes_and_vec_u8_preserve_backing_zeroize_slice_mut_ownership_into_vec_into_b
         let mut vgl: Vec<u8> = Vec::new();
         rt::vec_::grow_u8(&mut vgl, 500);
         assert!(vgl.is_empty());
-        assert!((0u64 != 0 || vgl.capacity() >= 500));
+        assert!((rt::perf::steps() != 0 || vgl.capacity() >= 500));
         let mut vwc: Vec<u8> = Vec::with_capacity(64);
-        if 0u64 == 0 {
+        if rt::perf::steps() == 0 {
             let wc = vwc.capacity() as u64;
             assert!(wc >= 64);
             rt::push_byte(&mut vwc, 7);
@@ -467,7 +467,7 @@ fn bytes_and_vec_u8_preserve_backing_zeroize_slice_mut_ownership_into_vec_into_b
         assert_eq!(&*bytes_to_str(&vc)?, "d234h");
         vc.drain(..5);
         assert!(vc.is_empty());
-        if 0u64 == 0 {
+        if rt::perf::steps() == 0 {
             assert_eq!(vc.capacity() as u64, vc_cap);
         }
         let mut vr: Vec<u8> = Vec::new();
@@ -492,7 +492,7 @@ fn bytes_and_vec_u8_preserve_backing_zeroize_slice_mut_ownership_into_vec_into_b
         assert_eq!(sec.len() as u64, 32);
         rt::bytes_::truncate_zeroize(&mut sec, 10);
         assert_eq!(sec.len() as u64, 10);
-        if 0u64 == 0 {
+        if rt::perf::steps() == 0 {
             rt::bytes_tests::vec_test_grow_u8(&mut sec, 10, 32);
             for i in 10u64..32 {
                 assert_eq!(sec[i as usize], 0);
@@ -502,7 +502,7 @@ fn bytes_and_vec_u8_preserve_backing_zeroize_slice_mut_ownership_into_vec_into_b
         sec.drain(..4);
         rt::bytes_::zeroize(&mut sec);
         assert!(sec.is_empty());
-        if 0u64 == 0 {
+        if rt::perf::steps() == 0 {
             assert_eq!(sec.capacity() as u64, scap);
             rt::bytes_tests::vec_test_grow_u8(&mut sec, 0, 32);
             for i in 0u64..32 {
@@ -788,7 +788,7 @@ fn spare_write_exact_uninit_writes_exact_spare_slices() {
             }),
             10
         );
-        assert!(&b == b"pre:aaaabbbbbb");
+        assert!(rt::bytes::eq(&b, b"pre:aaaabbbbbb"));
         Ok(())
     });
 }
@@ -1237,7 +1237,7 @@ fn out_of_bounds_endian_ops_encode_utf8_at_and_vec_u8_mutators_trap_bounds_check
             rt::bytes_tests::assert_bounds_trap(|| {
                 let mut s: Vec<u8> = Vec::with_capacity(64);
                 rt::push_bytes(&mut s, "ab".as_bytes());
-                let _ = view_span(&s, Span { off: 1, len: 2 });
+                let _ = rt::vec_::view_span(&s, Span { off: 1, len: 2 });
             });
             rt::bytes_tests::assert_bounds_trap(|| {
                 let mut s: Vec<u8> = Vec::with_capacity(64);
@@ -1349,19 +1349,19 @@ fn bytes_eq_covers_lengths_single_byte_flips_mismatches_and_unaligned_mod_8_pair
         let rb: [u8; 4] = [9, 8, 7, 6];
         let ev: Vec<u8> = Vec::new();
         let eb = Bytes::new();
-        assert!(b""[..] == b""[..]);
-        assert!(&ra[..0] == &rb[3..3]);
-        assert!(&ev == &eb);
+        assert!(rt::bytes::eq(b"", b""));
+        assert!(rt::bytes::eq(&ra[..0], &rb[3..3]));
+        assert!(rt::bytes::eq(&ev, &eb));
         assert!(&ra[2..2] == &rb[1..1]);
-        assert!(!(b""[..] == b"a"[..]));
-        assert!(!(b"a"[..] == b""[..]));
+        assert!(!rt::bytes::eq(b"", b"a"));
+        assert!(!rt::bytes::eq(b"a", b""));
         let a = rt::bytes_tests::pattern_vec(320, 29, 17);
         let mut b = rt::clone_vec(&a);
-        assert!(!(b"abc"[..] == b"abcd"[..]));
-        assert!(!(b"abcd"[..] == b"abc"[..]));
-        assert!(!(&a[..64] == &b[..65]));
-        assert!(!(&a[..129] == &b[..128]));
-        assert!(!(&a[..257] == &b[..256]));
+        assert!(!rt::bytes::eq(b"abc", b"abcd"));
+        assert!(!rt::bytes::eq(b"abcd", b"abc"));
+        assert!(!rt::bytes::eq(&a[..64], &b[..65]));
+        assert!(!rt::bytes::eq(&a[..129], &b[..128]));
+        assert!(!rt::bytes::eq(&a[..257], &b[..256]));
         let mut lens: Vec<u64> = Vec::with_capacity(90);
         for n in 0u64..70 {
             lens.push(n);
@@ -1375,13 +1375,13 @@ fn bytes_eq_covers_lengths_single_byte_flips_mismatches_and_unaligned_mod_8_pair
             lens.push(n);
         }
         for &n in lens.iter() {
-            assert!(&a[..n as usize] == &b[..n as usize]);
+            assert!(rt::bytes::eq(&a[..n as usize], &b[..n as usize]));
             for i in 0..n {
                 let orig = b[i as usize];
                 b[i as usize] = orig ^ 0x80;
-                assert!(!(&a[..n as usize] == &b[..n as usize]));
+                assert!(!rt::bytes::eq(&a[..n as usize], &b[..n as usize]));
                 b[i as usize] = orig ^ 0x01;
-                assert!(!(&a[..n as usize] == &b[..n as usize]));
+                assert!(!rt::bytes::eq(&a[..n as usize], &b[..n as usize]));
                 b[i as usize] = orig;
             }
         }
@@ -1403,20 +1403,20 @@ fn bytes_eq_covers_lengths_single_byte_flips_mismatches_and_unaligned_mod_8_pair
                         sa[(oa + k) as usize] = v;
                         sb[(ob + k) as usize] = v;
                     }
-                    assert!(
-                        &sa[oa as usize..(oa + len) as usize]
-                            == &sb[ob as usize..(ob + len) as usize]
-                    );
+                    assert!(rt::bytes::eq(
+                        &sa[oa as usize..(oa + len) as usize],
+                        &sb[ob as usize..(ob + len) as usize]
+                    ));
                     if len > 0 {
                         for &(pos, mask) in
                             [(ob, 0x55u8), (ob + len / 2, 0x33), (ob + len - 1, 0x0F)].iter()
                         {
                             let s0 = sb[pos as usize];
                             sb[pos as usize] = s0 ^ mask;
-                            assert!(
-                                !(&sa[oa as usize..(oa + len) as usize]
-                                    == &sb[ob as usize..(ob + len) as usize])
-                            );
+                            assert!(!rt::bytes::eq(
+                                &sa[oa as usize..(oa + len) as usize],
+                                &sb[ob as usize..(ob + len) as usize]
+                            ));
                             sb[pos as usize] = s0;
                         }
                     }
@@ -1440,11 +1440,11 @@ fn bytes_eq_stays_pure_across_short_32_byte_unrolled_and_tail_lengths() {
         ]
         .iter()
         {
-            assert!(&a[..len as usize] == &b[..len as usize]);
+            assert!(rt::bytes::eq(&a[..len as usize], &b[..len as usize]));
             if len > 0 {
                 let o = b[(len - 1) as usize];
                 b[(len - 1) as usize] = o ^ 1;
-                assert!(!(&a[..len as usize] == &b[..len as usize]));
+                assert!(!rt::bytes::eq(&a[..len as usize], &b[..len as usize]));
                 b[(len - 1) as usize] = o;
             }
         }
@@ -1816,7 +1816,7 @@ fn find_non_ascii_is_ascii_to_str_ascii_and_validate_utf8_agree_across_simd_leng
                     Err(Malformed { at }) => Some(at),
                 };
                 assert!(receiver_err == Some(pos));
-                assert!(!(&d == &twin));
+                assert!(!rt::bytes::eq(&d, &twin));
                 d[pos as usize] = 0xFF;
                 assert!(!rt::bytes::is_ascii(&d));
                 assert!(rt::bytes_tests::utf8_err_at(&d) == Some(pos));
@@ -3054,7 +3054,7 @@ fn push_u64_push_i64_push_hex_and_push_hex_decoded_hold_exact_bounds() {
             rt::bytes::bytes_::push_hex(&mut b, *n, *w, *casing);
             rt::vec_::push_hex(&mut v, *n, *w, *casing);
             rt::assert_text(&"push_hex", &bytes_to_str(&b)?, &want);
-            assert!(&v == &b);
+            assert!(rt::bytes::eq(&v, &b));
         }
         let mut hb = Bytes::new();
         let mut hv: Vec<u8> = Vec::new();
@@ -3128,8 +3128,8 @@ fn push_u64_push_i64_push_hex_and_push_hex_decoded_hold_exact_bounds() {
             rt::vec_::push_i64(&mut dvf, x);
             rt::bytes::bytes_::push_i64(&mut db, x);
         }
-        assert!(&dv == &db);
-        assert!(&dvf == &db);
+        assert!(rt::bytes::eq(&dv, &db));
+        assert!(rt::bytes::eq(&dvf, &db));
         let mut sv: Vec<u8> = Vec::new();
         let mut sb = Bytes::new();
         for &cp in [0x41u32, 0xE9, 0x20AC, 0x1F680, 0xD800, 0xDFFF, 0x11_0000].iter() {
@@ -3138,7 +3138,7 @@ fn push_u64_push_i64_push_hex_and_push_hex_decoded_hold_exact_bounds() {
                 rt::bytes::bytes_::push_scalar(&mut sb, cp)
             );
         }
-        assert!(&sv == &sb);
+        assert!(rt::bytes::eq(&sv, &sb));
         let mut he = Bytes::new();
         let mut hve: Vec<u8> = Vec::new();
         assert_eq!(rt::bytes::bytes_::push_hex_decoded(&mut he, "")?, 0);
@@ -3156,7 +3156,7 @@ fn push_u64_push_i64_push_hex_and_push_hex_decoded_hold_exact_bounds() {
             9
         );
         assert!(&he == b"ok:\x00\x09\x0a\x0f\x10\xab\xcd\xef\xff");
-        assert!(&hve == &he);
+        assert!(rt::bytes::eq(&hve, &he));
         for (bad, at) in [
             (Str::lit("abc"), 3u64),
             (Str::lit("zz00"), 0),
@@ -3175,7 +3175,7 @@ fn push_u64_push_i64_push_hex_and_push_hex_decoded_hold_exact_bounds() {
         let hex = rt::enc::hex_str(&raw);
         let mut dec = Bytes::new();
         assert_eq!(rt::bytes::bytes_::push_hex_decoded(&mut dec, &hex)?, 9000);
-        assert!(&dec == &raw);
+        assert!(rt::bytes::eq(&dec, &raw));
         let mut bad_hex = Bytes::new();
         rt::push_bytes(&mut bad_hex, hex.as_bytes());
         bad_hex[16_381] = b'z';
@@ -3281,6 +3281,21 @@ fn parse_u64_parse_i64_parse_i64_bytes_and_filter_str_check_bounds_and_preserve_
             Err(Malformed { at }) => Some(at),
         };
         assert!(ferr == Some(1));
+        Ok(())
+    });
+}
+
+// std/bytes_tests.blood
+/// Internal splice reaching `priv fn write_quoted<S: QuoteSink>`.
+#[test]
+#[cfg(test)]
+fn vec_u8_quotesink_matches_std_text_fmt_quoted() {
+    rt::testing::check(|| {
+        for &s in ["plain", "a\"b\\c\nd\re\tf\0g", "café λ", "ctrl\x01\x7fend"].iter() {
+            let mut out: Vec<u8> = Vec::new();
+            rt::write_quoted(&mut out, s);
+            rt::assert_text(&"QuoteSink", &bytes_to_str(&out)?, &rt::text::fmt_quoted(s));
+        }
         Ok(())
     });
 }
@@ -3426,7 +3441,10 @@ fn vec_u8_pure_helpers_stay_deterministic_and_execute_on_the_vm() {
         assert_eq!(v[0], b'9');
         copy_bytes(&mut v, 1, b"X", 0, 1);
         copy_bytes(&mut v, 2, b"Y", 0, 1);
-        assert!(view_span(&v, Span { off: 0, len: 4 }) == b"9XY4");
+        assert!(rt::bytes::eq(
+            rt::vec_::view_span(&v, Span { off: 0, len: 4 }),
+            b"9XY4"
+        ));
         assert_eq!(&*rt::vec_::to_str_range(&v, 5, 7)?, "ok");
         v.drain(..5);
         rt::vec_::resize_u8(&mut v, 4, 0);
@@ -3485,8 +3503,8 @@ fn read_from_fd_with_min_spare_0_reads_into_new_full_and_spare_buffers() {
 #[cfg(test)]
 fn bytes_read_at_and_vec_read_at_enforce_max_file_len_avoid_huge_reserves_and_grow_geometrically() {
     rt::testing::check(|| {
-        let _layer_6 = rt::sys::SystemFs::provide();
-        let _layer_7 = rt::sys::SystemEnv::provide();
+        let _layer_8 = rt::sys::SystemFs::provide();
+        let _layer_9 = rt::sys::SystemEnv::provide();
 
         let ps = rt::bytes_tests::make_temp_file("b2_read_at_small", b"0123456789")?;
         let end_1__ = 'defer_1: {
@@ -3494,178 +3512,184 @@ fn bytes_read_at_and_vec_read_at_enforce_max_file_len_avoid_huge_reserves_and_gr
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            let _fs_guard = Scoped::new(fs, rt::os::close_quiet);
-            let raw_s = fs.raw;
-            rt::bytes_tests::assert_read_at_err_pair(
-                -1,
-                rt::sys::MAX_FILE_LEN + 1,
-                0,
-                libc::EINVAL,
-                CapCheck::Keep,
-            );
-            rt::bytes_tests::assert_read_at_err_pair(
-                -1,
-                rt::sys::MAX_FILE_LEN + 1,
-                16,
-                libc::EINVAL,
-                CapCheck::Keep,
-            );
-            rt::bytes_tests::assert_read_at_err_pair(-1, 0, 16, libc::EBADF, CapCheck::Ignore);
-            for &at in [0u64, rt::sys::MAX_FILE_LEN].iter() {
-                let mut bz = Bytes::new();
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut bz, -1, at, 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    0
+            let end_2__ = 'defer_2: {
+                let raw_s = fs.raw;
+                rt::bytes_tests::assert_read_at_err_pair(
+                    -1,
+                    rt::sys::MAX_FILE_LEN + 1,
+                    0,
+                    libc::EINVAL,
+                    CapCheck::Keep,
                 );
-                assert_eq!(bz.capacity() as u64, 0);
-                let mut vz: Vec<u8> = Vec::new();
-                let vc = vz.capacity() as u64;
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut vz, -1, at, 0) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    0
+                rt::bytes_tests::assert_read_at_err_pair(
+                    -1,
+                    rt::sys::MAX_FILE_LEN + 1,
+                    16,
+                    libc::EINVAL,
+                    CapCheck::Keep,
                 );
-                assert!(vz.is_empty());
-                assert!((0u64 != 0 || vz.capacity() as u64 == vc));
-            }
-            for &huge in [1_099_511_627_776u64, u64::MAX].iter() {
-                let mut hb = Bytes::new();
-                rt::push_bytes(&mut hb, "pre:".as_bytes());
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut hb, raw_s, 2, huge) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    8
-                );
-                assert!(&hb == b"pre:23456789");
-                assert!(hb.capacity() < 1_048_576);
-                let mut hv: Vec<u8> = Vec::new();
-                rt::push_bytes(&mut hv, "pre:".as_bytes());
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut hv, raw_s, 2, huge) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    8
-                );
-                assert!(&hv == b"pre:23456789");
-                assert!((0u64 != 0 || hv.capacity() < 1_048_576));
-            }
-            for &edge in [rt::sys::MAX_FILE_LEN - 4, rt::sys::MAX_FILE_LEN].iter() {
-                let mut eb = Bytes::new();
-                rt::push_bytes(&mut eb, "pre:".as_bytes());
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut eb, raw_s, edge, 16) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    0
-                );
-                assert!(&eb == b"pre:");
-                let mut ev: Vec<u8> = Vec::new();
-                rt::push_bytes(&mut ev, "pre:".as_bytes());
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut ev, raw_s, edge, 16) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e.into()),
-                    },
-                    0
-                );
-                assert!(&ev == b"pre:");
-            }
-            let payload = rt::bytes_tests::pattern_vec(100_000, 37, 11);
-            let pv = &payload[..];
-            let pb = match rt::bytes_tests::make_temp_file("b2_read_at_big", pv) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e.into()),
-            };
-            let end_5__ = 'defer_5: {
-                let fb = match rt::os::open(&pb, rt::os::O_RDONLY, 0) {
+                rt::bytes_tests::assert_read_at_err_pair(-1, 0, 16, libc::EBADF, CapCheck::Ignore);
+                for &at in [0u64, rt::sys::MAX_FILE_LEN].iter() {
+                    let mut bz = Bytes::new();
+                    assert_eq!(
+                        match rt::bytes::bytes_::read_at(&mut bz, -1, at, 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        0
+                    );
+                    assert_eq!(bz.capacity() as u64, 0);
+                    let mut vz: Vec<u8> = Vec::new();
+                    let vc = vz.capacity() as u64;
+                    assert_eq!(
+                        match rt::bytes::bytes_::read_at(&mut vz, -1, at, 0) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        0
+                    );
+                    assert!(vz.is_empty());
+                    assert!((rt::perf::steps() != 0 || vz.capacity() as u64 == vc));
+                }
+                for &huge in [1_099_511_627_776u64, u64::MAX].iter() {
+                    let mut hb = Bytes::new();
+                    rt::push_bytes(&mut hb, "pre:".as_bytes());
+                    assert_eq!(
+                        match rt::bytes::bytes_::read_at(&mut hb, raw_s, 2, huge) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        8
+                    );
+                    assert!(&hb == b"pre:23456789");
+                    assert!(hb.capacity() < 1_048_576);
+                    let mut hv: Vec<u8> = Vec::new();
+                    rt::push_bytes(&mut hv, "pre:".as_bytes());
+                    assert_eq!(
+                        match rt::bytes::bytes_::read_at(&mut hv, raw_s, 2, huge) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        8
+                    );
+                    assert!(&hv == b"pre:23456789");
+                    assert!((rt::perf::steps() != 0 || hv.capacity() < 1_048_576));
+                }
+                for &edge in [rt::sys::MAX_FILE_LEN - 4, rt::sys::MAX_FILE_LEN].iter() {
+                    let mut eb = Bytes::new();
+                    rt::push_bytes(&mut eb, "pre:".as_bytes());
+                    assert_eq!(
+                        match rt::bytes::bytes_::read_at(&mut eb, raw_s, edge, 16) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        0
+                    );
+                    assert!(&eb == b"pre:");
+                    let mut ev: Vec<u8> = Vec::new();
+                    rt::push_bytes(&mut ev, "pre:".as_bytes());
+                    assert_eq!(
+                        match rt::bytes::bytes_::read_at(&mut ev, raw_s, edge, 16) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_2 Err(e.into()),
+                        },
+                        0
+                    );
+                    assert!(&ev == b"pre:");
+                }
+                let payload = rt::bytes_tests::pattern_vec(100_000, 37, 11);
+                let pv = &payload[..];
+                let pb = match rt::bytes_tests::make_temp_file("b2_read_at_big", pv) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_5 Err(e.into()),
+                    Err(e) => break 'defer_2 Err(e.into()),
                 };
-                let _fb_guard = Scoped::new(fb, rt::os::close_quiet);
-                let raw_b = fb.raw;
-                let mut fresh_b = Bytes::new();
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut fresh_b, raw_b, 0, 100_000) {
+                let end_6__ = 'defer_6: {
+                    let fb = match rt::os::open(&pb, rt::os::O_RDONLY, 0) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_5 Err(e.into()),
-                    },
-                    100_000
-                );
-                assert!(&fresh_b == pv);
-                assert!(fresh_b.capacity() < 1_048_576);
-                let mut pre_b = Bytes::with_capacity(131_072);
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut pre_b, raw_b, 0, 100_000) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_5 Err(e.into()),
-                    },
-                    100_000
-                );
-                assert!(&pre_b == pv);
-                assert!((0u64 != 0 || pre_b.capacity() == 131_072));
-                let mut fresh_v: Vec<u8> = Vec::new();
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut fresh_v, raw_b, 0, 100_000) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_5 Err(e.into()),
-                    },
-                    100_000
-                );
-                assert!(&fresh_v == pv);
-                assert!((0u64 != 0 || fresh_v.capacity() < 1_048_576));
-                let mut pre_v: Vec<u8> = Vec::with_capacity(131_072);
-                let pre_vc = pre_v.capacity() as u64;
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut pre_v, raw_b, 0, 100_000) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_5 Err(e.into()),
-                    },
-                    100_000
-                );
-                assert!(&pre_v == pv);
-                assert!((0u64 != 0 || pre_v.capacity() as u64 == pre_vc));
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut pre_v, raw_b, 0, 1) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_5 Err(e.into()),
-                    },
-                    1
-                );
-                assert_eq!(pre_v.len() as u64, 100_001);
-                assert!(&pre_v[..100_000] == pv);
-                assert_eq!((&pre_v)[100_000], pv[0]);
-                assert!((0u64 != 0 || pre_v.capacity() as u64 == pre_vc));
-                assert_eq!(
-                    match rt::bytes::bytes_::read_at(&mut pre_v, raw_b, 100_000, 1) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_5 Err(e.into()),
-                    },
-                    0
-                );
-                assert_eq!(pre_v.len() as u64, 100_001);
-                assert!((0u64 != 0 || pre_v.capacity() as u64 == pre_vc));
-                let mut head = Bytes::new();
-                assert_eq!(
-                    match rt::bytes::bytes_::read_from_fd_upto(&mut head, fb, 16) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_5 Err(e.into()),
-                    },
-                    16
-                );
-                assert!(&head == &pv[..16]);
-                Ok(())
+                        Err(e) => break 'defer_6 Err(e.into()),
+                    };
+                    let end_7__ = 'defer_7: {
+                        let raw_b = fb.raw;
+                        let mut fresh_b = Bytes::new();
+                        assert_eq!(
+                            match rt::bytes::bytes_::read_at(&mut fresh_b, raw_b, 0, 100_000) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_7 Err(e.into()),
+                            },
+                            100_000
+                        );
+                        assert!(&fresh_b == pv);
+                        assert!(fresh_b.capacity() < 1_048_576);
+                        let mut pre_b = Bytes::with_capacity(131_072);
+                        assert_eq!(
+                            match rt::bytes::bytes_::read_at(&mut pre_b, raw_b, 0, 100_000) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_7 Err(e.into()),
+                            },
+                            100_000
+                        );
+                        assert!(&pre_b == pv);
+                        assert!((rt::perf::steps() != 0 || pre_b.capacity() == 131_072));
+                        let mut fresh_v: Vec<u8> = Vec::new();
+                        assert_eq!(
+                            match rt::bytes::bytes_::read_at(&mut fresh_v, raw_b, 0, 100_000) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_7 Err(e.into()),
+                            },
+                            100_000
+                        );
+                        assert!(&fresh_v == pv);
+                        assert!((rt::perf::steps() != 0 || fresh_v.capacity() < 1_048_576));
+                        let mut pre_v: Vec<u8> = Vec::with_capacity(131_072);
+                        let pre_vc = pre_v.capacity() as u64;
+                        assert_eq!(
+                            match rt::bytes::bytes_::read_at(&mut pre_v, raw_b, 0, 100_000) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_7 Err(e.into()),
+                            },
+                            100_000
+                        );
+                        assert!(&pre_v == pv);
+                        assert!((rt::perf::steps() != 0 || pre_v.capacity() as u64 == pre_vc));
+                        assert_eq!(
+                            match rt::bytes::bytes_::read_at(&mut pre_v, raw_b, 0, 1) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_7 Err(e.into()),
+                            },
+                            1
+                        );
+                        assert_eq!(pre_v.len() as u64, 100_001);
+                        assert!(&pre_v[..100_000] == pv);
+                        assert_eq!((&pre_v)[100_000], pv[0]);
+                        assert!((rt::perf::steps() != 0 || pre_v.capacity() as u64 == pre_vc));
+                        assert_eq!(
+                            match rt::bytes::bytes_::read_at(&mut pre_v, raw_b, 100_000, 1) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_7 Err(e.into()),
+                            },
+                            0
+                        );
+                        assert_eq!(pre_v.len() as u64, 100_001);
+                        assert!((rt::perf::steps() != 0 || pre_v.capacity() as u64 == pre_vc));
+                        let mut head = Bytes::new();
+                        assert_eq!(
+                            match rt::bytes::bytes_::read_from_fd_upto(&mut head, fb, 16) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_7 Err(e.into()),
+                            },
+                            16
+                        );
+                        assert!(&head == &pv[..16]);
+                        Ok(())
+                    };
+                    rt::os::close_quiet(fb);
+                    end_7__
+                };
+                rt::os::unlink_quiet(&pb);
+                end_6__
             };
-            rt::os::unlink_quiet(&pb);
-            end_5__
+            rt::os::close_quiet(fs);
+            end_2__
         };
         rt::os::unlink_quiet(&ps);
         end_1__
@@ -3784,7 +3808,7 @@ fn seeded_bytes_and_vec_u8_match_a_plain_byte_list_under_random_mutator_sequence
                             rt::vec_::grow_u8(&mut v, n + extra);
                         }
                         assert!(b.capacity() as u64 >= n + extra);
-                        if 0u64 == 0 {
+                        if rt::perf::steps() == 0 {
                             assert!(v.capacity() as u64 >= n + extra);
                         }
                     }
@@ -3793,7 +3817,7 @@ fn seeded_bytes_and_vec_u8_match_a_plain_byte_list_under_random_mutator_sequence
                         v.clear();
                         model.clear();
                         assert_eq!(b.capacity() as u64, cap_b);
-                        if 0u64 == 0 {
+                        if rt::perf::steps() == 0 {
                             assert_eq!(v.capacity() as u64, cap_v);
                         }
                     }
@@ -3808,7 +3832,7 @@ fn seeded_bytes_and_vec_u8_match_a_plain_byte_list_under_random_mutator_sequence
                         }
                         model.truncate(keep as usize);
                         assert_eq!(b.capacity() as u64, cap_b);
-                        if 0u64 == 0 {
+                        if rt::perf::steps() == 0 {
                             assert_eq!(v.capacity() as u64, cap_v);
                         }
                     }
@@ -3843,7 +3867,7 @@ fn seeded_bytes_and_vec_u8_match_a_plain_byte_list_under_random_mutator_sequence
                             model.push(tmp[i as usize]);
                         }
                         assert_eq!(b.capacity() as u64, cap_b);
-                        if 0u64 == 0 {
+                        if rt::perf::steps() == 0 {
                             assert_eq!(v.capacity() as u64, cap_v);
                         }
                     }
@@ -3881,7 +3905,7 @@ fn seeded_bytes_and_vec_u8_match_a_plain_byte_list_under_random_mutator_sequence
                         rt::bytes_::zeroize(&mut v);
                         model.clear();
                         assert_eq!(b.capacity() as u64, cap_b);
-                        if 0u64 == 0 {
+                        if rt::perf::steps() == 0 {
                             assert_eq!(v.capacity() as u64, cap_v);
                         }
                     }
@@ -3911,11 +3935,11 @@ fn seeded_bytes_and_vec_u8_match_a_plain_byte_list_under_random_mutator_sequence
                 rt::bytes_tests::assert_buf_model(&mut t, &b, &v, &model);
             }
             let rt = b;
-            assert!(&rt == &model);
+            assert!(rt::bytes::eq(&rt, &model));
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/bytes_tests.blood
@@ -4043,7 +4067,7 @@ fn seeded_sparewriter_operations_match_a_byte_by_byte_oracle() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/bytes_tests.blood
@@ -4099,8 +4123,8 @@ fn seeded_endian_pushes_puts_and_loads_match_byte_shift_oracles() {
             rt::push_byte(&mut fv, 0xBB);
             oracle.push(0xBB);
             let d = &fb[..];
-            assert!(d == &oracle);
-            assert!(&fv == &oracle);
+            assert!(rt::bytes::eq(d, &oracle));
+            assert!(rt::bytes::eq(&fv, &oracle));
             // Write in reverse order over alternating sentinels and check the full buffer after each
             // put so an overwrite of any preceding or following byte is caught before the next write.
             // Write in reverse order over alternating sentinels and check the full buffer after each
@@ -4186,7 +4210,7 @@ fn seeded_endian_pushes_puts_and_loads_match_byte_shift_oracles() {
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/bytes_tests.blood
@@ -4301,7 +4325,86 @@ fn seeded_starts_with_ends_with_find_rfind_rfind_byte_find_byte3_and_trims_match
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+// std/bytes_tests.blood
+#[test]
+#[cfg(test)]
+fn seeded_find_stop_nibble_matches_a_scalar_scan_on_random_nibble_masks() {
+    fn run(seed: u64) -> TestResult {
+        let mut t = Tape::fresh(seed);
+        let mut buf: Vec<u8> = Vec::with_capacity(180);
+        let mut lo: [u8; 16] = [0u8; 16];
+        let mut hi: [u8; 16] = [0u8; 16];
+        for _trial in 0u64..80 {
+            let n = t.pick(165);
+            let from = rt::bytes_tests::draw_up_to(&mut t, n);
+            let to = from + rt::bytes_tests::draw_up_to(&mut t, n - from);
+            buf.clear();
+            for _i in 0..from {
+                buf.push(0xFF);
+            }
+            for _i in from..to {
+                buf.push(t.pick(256) as u8);
+            }
+            for _i in to..n {
+                buf.push(0xFF);
+            }
+            let (a, b) = if from < to {
+                for i in 0u64..16 {
+                    lo[i as usize] = if t.bool() {
+                        0
+                    } else if t.bool() {
+                        1u8 << t.pick(8) as u8
+                    } else {
+                        t.pick(256) as u8
+                    };
+                    hi[i as usize] = if t.bool() {
+                        0
+                    } else if t.bool() {
+                        1u8 << t.pick(8) as u8
+                    } else {
+                        t.pick(256) as u8
+                    };
+                }
+                (t.pick(256) as u8, t.pick(256) as u8)
+            } else {
+                (0, 0)
+            };
+            let v = &buf[..];
+            let mut first_match = to;
+            let mut first_nonmatch = to;
+            let mut first_match_or_two = to;
+            for i in from..to {
+                let c = v[i as usize];
+                let m = (lo[(c & 15) as u64 as usize] & hi[(c >> 4) as u64 as usize]) != 0;
+                if first_match == to && m {
+                    first_match = i;
+                }
+                if first_nonmatch == to && !m {
+                    first_nonmatch = i;
+                }
+                if first_match_or_two == to && (m || c == a || c == b) {
+                    first_match_or_two = i;
+                }
+            }
+            assert_eq!(
+                rt::bytes::find_stop_nibble(v, from, to, lo, hi),
+                first_match
+            );
+            assert_eq!(
+                rt::bytes::find_stop_nibble_not(v, from, to, lo, hi),
+                first_nonmatch
+            );
+            assert_eq!(
+                rt::bytes::find_stop_nibble_or2(v, from, to, lo, hi, a, b),
+                first_match_or_two
+            );
+        }
+        Ok(())
+    }
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/bytes_tests.blood
@@ -4356,7 +4459,7 @@ fn seeded_validate_utf8_matches_utf8_step_and_is_valid_utf8_range_matches_subsli
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/bytes_tests.blood
@@ -4447,8 +4550,8 @@ fn seeded_decimal_hex_and_radix_formatting_and_parsing_round_trip_across_random_
             let mut dv: Vec<u8> = Vec::new();
             assert_eq!(rt::bytes::bytes_::push_hex_decoded(&mut db, &hx)?, n);
             assert_eq!(rt::bytes_::push_hex_decoded(&mut dv, &hx)?, n);
-            assert!(&db == &raw);
-            assert!(&dv == &raw);
+            assert!(rt::bytes::eq(&db, &raw));
+            assert!(rt::bytes::eq(&dv, &raw));
             let odd = rt::text(&[&hx, &"a"]);
             assert!(rt::bytes_tests::hex_err_bytes(&mut db, &odd) == Some(odd.len() as u64));
             assert_eq!(db.len() as u64, n);
@@ -4465,5 +4568,5 @@ fn seeded_decimal_hex_and_radix_formatting_and_parsing_round_trip_across_random_
         }
         Ok(())
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }

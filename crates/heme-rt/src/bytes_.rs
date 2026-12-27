@@ -1,26 +1,10 @@
-//! Methods of `std.bytes.Bytes`. By hand: Blood's bodies write into the spare part of a buffer and
-//! then raise the length. A `Vec` does the same through its own appending methods. Growth follows
-//! [`bytes_reserve`], and texts that Blood writes in the spare part are made on the stack first.
+//! Methods of `std.bytes.Bytes` by hand. The others are translated, in `bytes_more.rs` and `made/bytes.rs`. Each of these has a
+//! reason. The factors are instructions of the translation against the function here, on macOS ARM64.
+pub use crate::bytes_more::*;
 use crate::*;
 
-/// Wipes the whole block and empties it. The writes are volatile, so they are not left out.
-pub fn zeroize(b: &mut Bytes) {
-    truncate_zeroize(b, 0);
-    let cap = b.capacity();
-    b.resize(cap, 0);
-    truncate_zeroize(b, 0);
-}
-/// Wipes everything from `len` on and removes it.
-pub fn truncate_zeroize(b: &mut Bytes, len: u64) {
-    if let Some(tail) = b.get_mut(len as usize..) {
-        for x in &mut *tail {
-            // SAFETY: the pointer comes from a reference to a byte of this buffer.
-            unsafe { std::ptr::write_volatile(x, 0) };
-        }
-        b.truncate(len as usize);
-    }
-}
 /// The text of the bytes. What is not UTF-8 becomes U+FFFD.
+// By hand: takes over the block of the list without a copy, which needs `String::from_utf8`.
 #[inline]
 pub fn into_str_lossy(b: Bytes) -> Str {
     match crate::Str::from_utf8(b) {
@@ -32,40 +16,7 @@ pub fn into_str_lossy(b: Bytes) -> Str {
         }
     }
 }
-#[inline]
-pub fn to_str_range(b: &Bytes, from: u64, to: u64) -> Result<Str, Malformed> {
-    bytes_to_str(&b[from as usize..to as usize])
-}
-#[inline]
-pub fn to_str_ascii(b: &Bytes) -> Result<Str, Malformed> {
-    bytes::to_str_ascii(b)
-}
 
-macro_rules! words {
-    ($($t:ty: $push_le:ident $push_be:ident $put_le:ident $put_be:ident;)*) => {$(
-        #[inline(always)]
-        pub fn $push_le(b: &mut Bytes, v: $t) {
-            append(b, &v.to_le_bytes());
-        }
-        #[inline(always)]
-        pub fn $push_be(b: &mut Bytes, v: $t) {
-            append(b, &v.to_be_bytes());
-        }
-        #[inline]
-        pub fn $put_le(b: &mut Bytes, at: u64, v: $t) {
-            overwrite(b, at, &v.to_le_bytes());
-        }
-        #[inline]
-        pub fn $put_be(b: &mut Bytes, at: u64, v: $t) {
-            overwrite(b, at, &v.to_be_bytes());
-        }
-    )*};
-}
-words! {
-    u16: push_u16_le push_u16_be put_u16_le put_u16_be;
-    u32: push_u32_le push_u32_be put_u32_le put_u32_be;
-    u64: push_u64_le push_u64_be put_u64_le put_u64_be;
-}
 /// Appends after making room by the rule of `Bytes.reserve`.
 #[inline(always)]
 fn append(b: &mut Bytes, src: &[u8]) {
@@ -80,41 +31,18 @@ fn overwrite(b: &mut Bytes, at: u64, src: &[u8]) {
     let end = at.checked_add(src.len()).expect("bounds_check");
     b[at..end].copy_from_slice(src);
 }
-/// The low 24 bits, lowest byte first.
-#[inline(always)]
-pub fn push_u24_le(b: &mut Bytes, v: u32) {
-    append(b, &v.to_le_bytes()[..3]);
-}
-/// The low 24 bits, highest byte first.
-#[inline(always)]
-pub fn push_u24_be(b: &mut Bytes, v: u32) {
-    append(b, &v.to_be_bytes()[1..]);
-}
+// By hand: the translation, in two writes, takes 6.6 times the instructions.
 #[inline]
 pub fn put_u24_le(b: &mut Bytes, at: u64, v: u32) {
     overwrite(b, at, &v.to_le_bytes()[..3]);
 }
+// By hand: as `put_u24_le`.
 #[inline]
 pub fn put_u24_be(b: &mut Bytes, at: u64, v: u32) {
     overwrite(b, at, &v.to_be_bytes()[1..]);
 }
-#[inline]
-pub fn push_u64(b: &mut Bytes, x: u64) {
-    if x < 10 {
-        append(b, &[b'0' + x as u8]);
-        return;
-    }
-    let mut digits = [0; 20];
-    let end = text::write_decimal(&mut digits, 0, x);
-    append(b, &digits[..end as usize]);
-}
-#[inline]
-pub fn push_i64(b: &mut Bytes, x: i64) {
-    let mut digits = [0; 21];
-    let end = text::write_i64(&mut digits, 0, x);
-    append(b, &digits[..end as usize]);
-}
 /// Appends the UTF-8 form of a scalar and answers its length. What is no scalar becomes U+FFFD.
+// By hand: the translation takes 1.6 times the instructions.
 #[inline]
 pub fn push_scalar(b: &mut Bytes, input: u32) -> u64 {
     if input < 0x80 {
@@ -128,6 +56,7 @@ pub fn push_scalar(b: &mut Bytes, input: u32) -> u64 {
     s.len() as u64
 }
 /// Appends `x` in hexadecimal digits, with zeroes in front up to `width`.
+// By hand: the translation takes 1.3 times the instructions.
 pub fn push_hex(b: &mut Bytes, x: u64, width: u64, case: Case) {
     let need = if x == 0 {
         1
@@ -145,6 +74,7 @@ pub fn push_hex(b: &mut Bytes, x: u64, width: u64, case: Case) {
     }));
 }
 /// Appends the bytes that the hexadecimal text `s` stands for. On an error nothing is appended.
+// By hand: Blood leaves the digits before an error in the spare part, which is not part of a `Vec`.
 pub fn push_hex_decoded(b: &mut Bytes, s: &str) -> Result<u64, Malformed> {
     let len = s.len() as u64;
     if len & 1 != 0 {
@@ -170,3 +100,14 @@ pub fn push_hex_decoded(b: &mut Bytes, s: &str) -> Result<u64, Malformed> {
 }
 
 pub use crate::fd_read::{read_at, read_from_fd, read_from_fd_upto};
+
+/// Reads once into all the room there is, at least `min_spare` bytes.
+// By hand: the system call writes into the spare part, see `fd_read.rs`.
+pub fn read_from_borrowed_fd(b: &mut Bytes, fd: BorrowedFd, min_spare: u64) -> Result<u64, Errno> {
+    read_from_fd(b, fd, min_spare)
+}
+/// Reads once, and at most `max` bytes.
+// By hand: as `read_from_borrowed_fd`.
+pub fn read_from_borrowed_fd_upto(b: &mut Bytes, fd: BorrowedFd, max: u64) -> Result<u64, Errno> {
+    read_from_fd_upto(b, fd, max)
+}

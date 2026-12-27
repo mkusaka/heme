@@ -1,0 +1,210 @@
+impl std.Json Number
+impl std.Json Value
+layer std.sim.SimDisk
+layer std.sys.Env.Test
+layer std.sys.MemFs
+layer std.sys.SimFs
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+std.Map.get_cloned
+std.Map.insert
+std.Map.insert_str_view
+std.Map.is_empty
+std.Map.len
+std.Map.lookup_bytes
+std.Map.lookup_str
+std.Map.new
+std.Map.with_capacity
+std.Set.contains
+std.Set.insert
+std.Set.new
+std.Set.with_capacity
+std.Vec.dedup_by
+std.bytes.Bytes.push_i64
+std.bytes.Bytes.push_scalar
+std.bytes.Bytes.push_u64
+std.bytes.SpareWriter.push_bytes
+std.bytes.SpareWriter.remaining
+std.bytes.count_byte
+std.bytes.encode_utf8_at
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.is_valid_utf8
+std.enc.base64_decode_with
+std.enc.push_percent
+std.f64.round_ties_even
+std.i64.div_floor
+std.i64.rem_floor
+std.i64.unsigned_abs
+std.io.STDOUT_BUFFER_BYTES
+std.json.Cursor.new
+std.json.Cursor.next_doc
+std.json.Cursor.offset
+std.json.Framer.buffered_len
+std.json.Framer.feed_eof
+std.json.Framer.is_idle
+std.json.Framer.new
+std.json.Framer.reset
+std.json.Framer.stream_offset
+std.json.Framer.value
+std.json.Framer.with_options
+std.json.MAX_DEPTH
+std.json.MAX_VALUE_DEPTH
+std.json.decode_bytes
+std.json.decode_escape_at
+std.json.decode_hex4
+std.json.decode_value_bytes
+std.json.get_str
+std.json.get_str_bytes
+std.json.is_simple_escape
+std.json.lex
+std.json.push_escape_byte_with
+std.json.push_str_with
+std.json.scan_string_span
+std.json.skip_ws
+std.json.stop_at
+std.num.digit_value
+std.num.parse_f64
+std.num.parse_f64_bytes
+std.num.parse_u64
+std.os.args_bytes
+std.os.argv0_bytes
+std.os.from_raw
+std.os.into_raw
+std.os.raise_stack_limit
+std.os.write_raw_all
+std.path.OsPath.display_safe
+std.path.OsPath.from_bytes
+std.path.OsPath.from_str
+std.path.OsPath.join
+std.path.OsPath.join_str
+std.path.OsPath.new
+std.path.OsPath.parent
+std.path.OsPath.to_str
+std.path.OsPath.to_str_lossy
+std.path.OsPath.view_of
+std.path.file_name_in
+std.path.host_flavor
+std.path.join
+std.path.parent_in
+std.perf.heap_bytes
+std.sys.Clock.wall
+std.sys.Clock.zone_offset
+std.sys.Env.Test.set
+std.sys.Env.var
+std.sys.Env.vars_bytes
+std.sys.Fs.close
+std.sys.Fs.make_dir_all
+std.sys.Fs.open_os
+std.sys.Fs.read
+std.sys.Fs.read_os
+std.sys.Fs.read_some
+std.sys.Fs.read_text_os
+std.sys.Fs.remove_tree
+std.sys.Fs.resolve
+std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.write
+std.sys.Fs.write_atomic_os
+std.sys.IoKind.message
+std.sys.Process.run_status
+std.sys.READ_SPARE
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.feed_text
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.is_tty
+std.sys.Stdio.read_in
+std.sys.Stdio.write_err_bytes
+std.sys.Stdio.write_out
+std.sys.arg
+std.sys.command
+std.sys.io
+std.sys.write_text
+std.test.TempDir.close_quiet
+std.test.TempDir.keep
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.Char
+std.text.ascii_lower_str
+std.text.ascii_upper_str
+std.text.char_count
+std.text.cmp
+std.text.find_byte_from
+std.text.find_from
+std.text.from_scalar
+std.text.from_utf8_lossy
+std.text.is_char_boundary
+std.text.next_grapheme
+std.text.prev_grapheme
+std.text.push_byte
+std.text.push_f64_shortest
+std.text.push_f64_shortest_compact
+std.text.push_i64
+std.text.push_pad_start
+std.text.push_u64
+std.text.push_u64_pad_start
+std.text.repeat
+std.text.replace
+std.text.scalar_at
+std.text.scalar_len
+std.text.split
+std.text.trim_end
+std.time.civil_from_days
+std.time.days_from_civil
+type ArgOptions
+type ArgRole
+type Attrs
+type Bad
+type Base64
+type Base64Mode
+type CmdId
+type Date
+type Fd
+type FeedResult
+type FileKind
+type Framer
+type FramerError
+type FramerOptions
+type Header
+type IoError
+type IoKind
+type Kind
+type Malformed
+type Map
+type Matches
+type NotFound
+type Number
+type OpenHow
+type Option
+type Ordering
+type OsPath
+type ParseError
+type PercentSet
+type PutStrOptions
+type RawOperand
+type Result
+type Set
+type SpareWriter
+type Spec
+type Stat
+type Surrogates
+type TempDir
+type Timestamp
+type Usage
+type UsageKind
+type Utf8Error
+type ValueSpan
+type Vec
+type std.json.Token
+type std.json.Value

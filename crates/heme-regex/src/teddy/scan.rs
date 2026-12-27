@@ -12,7 +12,7 @@ return false;
 if nlen <= 16 {
 return load_u64_le(data, at.wrapping_add(nlen).wrapping_sub(8)) == load_u64_le(blob, off.wrapping_add(nlen).wrapping_sub(8));
 }
-return &data[at.wrapping_add(8) as usize..at.wrapping_add(nlen) as usize] == &blob[off.wrapping_add(8) as usize..off.wrapping_add(nlen) as usize];
+return rt::bytes::eq(&data[at.wrapping_add(8) as usize..at.wrapping_add(nlen) as usize], &blob[off.wrapping_add(8) as usize..off.wrapping_add(nlen) as usize]);
 }
 if nlen >= 4 {
 return load_u32_le(data, at) == load_u32_le(blob, off) && load_u32_le(data, at.wrapping_add(nlen).wrapping_sub(4)) == load_u32_le(blob, off.wrapping_add(nlen).wrapping_sub(4));
@@ -155,11 +155,12 @@ let sh4: U8x32 = U8x32::splat(4);
 let zero: U8x32 = U8x32::splat(0);
 let mut at: u64 = from;
 while (data.len() as u64).wrapping_sub(at) >= 64 {
-let va: U8x32 = U8x32::load(data, at as usize);
-let vb: U8x32 = U8x32::load(data, at.wrapping_add(32) as usize);
+let w0_: &[_; 64] = rt::window(data, at);
+let va: U8x32 = U8x32::load(w0_, 0);
+let vb: U8x32 = U8x32::load(w0_, 32);
 let ma: U8x32 = lo0.swizzle(va & m0f) & hi0.swizzle(va >> sh4);
 let mb: U8x32 = lo0.swizzle(vb & m0f) & hi0.swizzle(vb >> sh4);
-if (!(ma | mb).eq(zero)).bitmask() != 0 {
+if (!(ma | mb).eq(zero)).any() {
 let mask64: u64 = (!ma.eq(zero)).bitmask() as u64 | (((!mb.eq(zero)).bitmask() as u64) << 32);
 if let Some(mm) = teddy_drain_mask(t, data, at, mask64, longest) {
 return Some(mm);
@@ -239,13 +240,15 @@ let zero: U8x32 = U8x32::splat(0);
 if starts >= 64 {
 let limit64: u64 = starts.wrapping_sub(64);
 while at <= limit64 {
-let v0a: U8x32 = U8x32::load(a, at as usize);
-let v1a: U8x32 = U8x32::load(b, at as usize);
+let w1_: &[_; 64] = rt::window(a, at);
+let v0a: U8x32 = U8x32::load(w1_, 0);
+let w2_: &[_; 64] = rt::window(b, at);
+let v1a: U8x32 = U8x32::load(w2_, 0);
 let ma: U8x32 = (lo0.swizzle(v0a & m0f) & hi0.swizzle(v0a >> sh4)) & (lo1.swizzle(v1a & m0f) & hi1.swizzle(v1a >> sh4));
-let v0b: U8x32 = U8x32::load(a, at.wrapping_add(32) as usize);
-let v1b: U8x32 = U8x32::load(b, at.wrapping_add(32) as usize);
+let v0b: U8x32 = U8x32::load(w1_, 32);
+let v1b: U8x32 = U8x32::load(w2_, 32);
 let mb: U8x32 = (lo0.swizzle(v0b & m0f) & hi0.swizzle(v0b >> sh4)) & (lo1.swizzle(v1b & m0f) & hi1.swizzle(v1b >> sh4));
-if (!(ma | mb).eq(zero)).bitmask() != 0 {
+if (!(ma | mb).eq(zero)).any() {
 if t.tbl.has_c2 {
 if let Some(mm) = verify_slim_chunk64(t, data, from.wrapping_add(at), ma, mb, longest) {
 return Some(mm);
@@ -264,7 +267,7 @@ if starts.wrapping_sub(at) >= 32 {
 let v0: U8x32 = U8x32::load(a, at as usize);
 let v1: U8x32 = U8x32::load(b, at as usize);
 let mut m: U8x32 = (lo0.swizzle(v0 & m0f) & hi0.swizzle(v0 >> sh4)) & (lo1.swizzle(v1 & m0f) & hi1.swizzle(v1 >> sh4));
-if (!m.eq(zero)).bitmask() != 0 {
+if (!m.eq(zero)).any() {
 if t.tbl.has_c2 {
 let lo2: U8x32 = U8x32::from_array(t.tbl.lo2a);
 let hi2: U8x32 = U8x32::from_array(t.tbl.hi2a);
@@ -317,7 +320,7 @@ let z16: U8x16 = U8x16::splat(0);
 let v0: U8x16 = U8x16::load(a, at as usize);
 let v1: U8x16 = U8x16::load(b, at as usize);
 let mut m: U8x16 = (lo0.swizzle(v0 & m0f) & hi0.swizzle(v0 >> sh4)) & (lo1.swizzle(v1 & m0f) & hi1.swizzle(v1 >> sh4));
-if (!m.eq(z16)).bitmask() != 0 {
+if (!m.eq(z16)).any() {
 if t.tbl.has_c2 {
 let lo2: U8x16 = lo16(t.tbl.lo2a);
 let hi2: U8x16 = lo16(t.tbl.hi2a);
@@ -397,7 +400,7 @@ let l2: U8x32 = v2 & m0f;
 let h2: U8x32 = v2 >> sh4;
 ma = ma & U8x32::from_array(t.tbl.lo2a).swizzle(l2) & U8x32::from_array(t.tbl.hi2a).swizzle(h2);
 mb = mb & U8x32::from_array(t.tbl.lo2b).swizzle(l2) & U8x32::from_array(t.tbl.hi2b).swizzle(h2);
-if (!(ma | mb).eq(zero)).bitmask() == 0 {
+if !(!(ma | mb).eq(zero)).any() {
 return None;
 }
 }
@@ -456,7 +459,7 @@ let l2: U8x32 = v2 & m0f;
 let h2: U8x32 = v2 >> sh4;
 let ma: U8x32 = (lo0a.swizzle(l0) & hi0a.swizzle(h0)) & (lo1a.swizzle(l1) & hi1a.swizzle(h1)) & (lo2a.swizzle(l2) & hi2a.swizzle(h2));
 let mb: U8x32 = (lo0b.swizzle(l0) & hi0b.swizzle(h0)) & (lo1b.swizzle(l1) & hi1b.swizzle(h1)) & (lo2b.swizzle(l2) & hi2b.swizzle(h2));
-if (!(ma | mb).eq(zero)).bitmask() != 0 {
+if (!(ma | mb).eq(zero)).any() {
 if let Some(mm) = verify_fat_chunk32(t, data, from.wrapping_add(at), ma, mb, longest) {
 return Some(mm);
 }
@@ -474,7 +477,7 @@ let l1: U8x32 = v1 & m0f;
 let h1: U8x32 = v1 >> sh4;
 let ma: U8x32 = (lo0a.swizzle(l0) & hi0a.swizzle(h0)) & (lo1a.swizzle(l1) & hi1a.swizzle(h1));
 let mb: U8x32 = (lo0b.swizzle(l0) & hi0b.swizzle(h0)) & (lo1b.swizzle(l1) & hi1b.swizzle(h1));
-if (!(ma | mb).eq(zero)).bitmask() != 0 {
+if (!(ma | mb).eq(zero)).any() {
 if let Some(mm) = verify_fat_chunk32(t, data, from.wrapping_add(at), ma, mb, longest) {
 return Some(mm);
 }
@@ -495,7 +498,7 @@ let l1: U8x16 = v1 & m0f;
 let h1: U8x16 = v1 >> sh4;
 let mut ma: U8x16 = (lo16(t.tbl.lo0a).swizzle(l0) & lo16(t.tbl.hi0a).swizzle(h0)) & (lo16(t.tbl.lo1a).swizzle(l1) & lo16(t.tbl.hi1a).swizzle(h1));
 let mut mb: U8x16 = (lo16(t.tbl.lo0b).swizzle(l0) & lo16(t.tbl.hi0b).swizzle(h0)) & (lo16(t.tbl.lo1b).swizzle(l1) & lo16(t.tbl.hi1b).swizzle(h1));
-if (!(ma | mb).eq(z16)).bitmask() != 0 {
+if (!(ma | mb).eq(z16)).any() {
 if t.tbl.has_c2 {
 let v2: U8x16 = U8x16::load(data, from.wrapping_add(at).wrapping_add(t.tbl.c2) as usize);
 let l2: U8x16 = v2 & m0f;
@@ -503,7 +506,7 @@ let h2: U8x16 = v2 >> sh4;
 ma = ma & lo16(t.tbl.lo2a).swizzle(l2) & lo16(t.tbl.hi2a).swizzle(h2);
 mb = mb & lo16(t.tbl.lo2b).swizzle(l2) & lo16(t.tbl.hi2b).swizzle(h2);
 }
-if t.tbl.has_c3 && (!(ma | mb).eq(z16)).bitmask() != 0 {
+if t.tbl.has_c3 && (!(ma | mb).eq(z16)).any() {
 let v3: U8x16 = U8x16::load(data, from.wrapping_add(at).wrapping_add(t.tbl.c3) as usize);
 let l3: U8x16 = v3 & m0f;
 let h3: U8x16 = v3 >> sh4;

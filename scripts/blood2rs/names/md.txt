@@ -1,0 +1,46 @@
+const std.u64.to_u16
+const std.u64.to_u32
+std.Map.capacity
+std.Map.clear
+std.Map.get_cloned
+std.Map.insert
+std.Map.len
+std.Map.lookup_bytes
+std.Map.lookup_str
+std.Map.new
+std.bytes.Bytes.into_str_lossy
+std.bytes.Bytes.push_scalar
+std.bytes.Bytes.push_u64
+std.bytes.SpareWriter.copy_within
+std.bytes.SpareWriter.push_bytes
+std.bytes.encode_utf8_at
+std.bytes.eq
+std.bytes.find
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.is_valid_utf8
+std.bytes.parse_u64
+std.enc.HEX_VALUES
+std.enc.hex_digit_in
+std.enc.hex_digit_lower
+std.enc.hex_digit_upper
+std.text.Char
+std.text.cluster_at
+std.text.count
+std.text.fold_char
+std.text.from_scalar
+std.text.from_utf8_lossy
+std.text.is_ascii_alnum
+std.text.is_ascii_lower
+std.text.is_char_boundary
+std.text.lines_views
+std.text.repeat
+std.u64.mask_below
+type Case
+type Cluster
+type Malformed
+type Map
+type Option
+type Overflow
+type Tape
+type Vec

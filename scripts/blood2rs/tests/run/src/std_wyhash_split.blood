@@ -1,0 +1,50 @@
+namespace runcases
+
+/// `WyHash` fed in pieces cut at every place gives what one piece gives: the state between two pieces
+/// holds 0 to 7 bytes of a word, and the next piece may end in the same word, fill it, or go on past it.
+fn wsp_bytes(n: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push(((i * 37 + 11) & 255).to_u8()) }
+    v
+}
+fn wsp_two(s: [u8], seed: u64, a: u64) -> u64 {
+    let h = std.hash.WyHash.new(seed)
+    h.update(s[0..a])
+    h.update(s[a..s.len])
+    h.finish()
+}
+fn wsp_three(s: [u8], seed: u64, a: u64, b: u64) -> u64 {
+    let h = std.hash.WyHash.new(seed)
+    h.update(s[0..a])
+    h.update(s[a..b])
+    h.update(s[b..s.len])
+    h.finish()
+}
+/// How many ways to cut `s` in two and in three differ from the whole.
+fn wsp_differ(s: [u8], seed: u64) -> u64 {
+    let want = std.hash.wyhash(s, seed)
+    let bad: u64 = 0
+    for a in 0..s.len + 1 {
+        if wsp_two(s, seed, a) != want { bad += 1 }
+        for b in a..s.len + 1 { if wsp_three(s, seed, a, b) != want { bad += 1 } }
+    }
+    bad
+}
+/// The digest after the count of bytes went past the largest `u64`.
+fn wsp_past_max(s: [u8], a: u64) -> u64 {
+    let base = std.hash.WyHash.new(5)
+    let h = std.hash.WyHash { acc: base.acc, word: 0, n: 0, len: std.u64.MAX - 2 }
+    h.update(s[0..a])
+    h.update(s[a..s.len])
+    h.finish() ^ h.len
+}
+pub fn case_std_wyhash_split(mut r: Rec) needs { std.sys.Stdio } {
+    let v = wsp_bytes(41)
+    for n in [0u64, 1, 7, 8, 9, 15, 16, 17, 24, 31, 33, 41] {
+        for seed in [0u64, 1, 0x9e37_79b9_7f4a_7c15] {
+            if r.on() { r.u(std.hash.wyhash(v.view_of()[0..n], seed)) }
+            if r.on() { r.u(wsp_differ(v.view_of()[0..n], seed)) }
+        }
+    }
+    for a in 0..18 { if r.on() { r.u(wsp_past_max(v.view_of()[0..17], a)) } }
+}

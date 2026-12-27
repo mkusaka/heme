@@ -53,6 +53,30 @@ macro_rules! limbs {
 }
 limbs!(u8 u16 u32 u64);
 
+/// `a + b + carry` and the carry out.
+#[inline(always)]
+pub fn carrying_add_in<T: Limb>(a: T, b: T, carry: bool) -> (T, bool) {
+    a.carrying(b, carry)
+}
+/// `a - b - borrow` and the borrow out.
+#[inline(always)]
+pub fn borrowing_sub_in<T: Limb>(a: T, b: T, borrow: bool) -> (T, bool) {
+    a.borrowing(b, borrow)
+}
+
+/// `std.Ord.cmp` of `f64`: a NaN is above every number and equal to any other NaN, and both zeroes
+/// are equal.
+#[inline(always)]
+pub fn f64_cmp(a: f64, b: f64) -> std::cmp::Ordering {
+    a.partial_cmp(&b)
+        .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+}
+/// As for `f64`.
+#[inline(always)]
+pub fn f32_cmp(a: f32, b: f32) -> std::cmp::Ordering {
+    f64_cmp(a.into(), b.into())
+}
+
 impl crate::Hash for std::cmp::Ordering {
     #[inline]
     fn hash(&self) -> u64 {
@@ -102,6 +126,12 @@ pub fn str_parts(s: &Str) -> (u64, u64, u64) {
     (at, len, word as u64)
 }
 
+/// `std.buf.push_le`: the low `width` bytes of `x`, lowest first.
+pub fn push_le(b: &mut Vec<u8>, x: u64, width: u64) {
+    assert!(width <= 8, "std.buf.push_le");
+    b.extend_from_slice(&x.to_le_bytes()[..width as usize]);
+}
+
 /// `std.Vec.append_move`: an empty list takes the other one as it is.
 #[inline]
 pub fn append_move<T>(v: &mut Vec<T>, mut more: Vec<T>) {
@@ -119,11 +149,6 @@ pub fn into_empty<T>(v: Vec<T>) -> Result<(), Vec<T>> {
     if v.is_empty() { Ok(()) } else { Err(v) }
 }
 
-/// `slice_swap_raw`: Blood leaves the check of the places to its callers.
-#[cfg(test)]
-pub fn slice_swap_raw<T>(xs: &mut [T], i: u64, j: u64) {
-    xs.swap(i as usize, j as usize);
-}
 /// `sl_type_id_lo` and `sl_type_id_hi`: two numbers that stand for a type. They are compared with those of numbers.
 #[cfg(test)]
 pub fn sl_type_id_lo<T: ?Sized>() -> u64 {

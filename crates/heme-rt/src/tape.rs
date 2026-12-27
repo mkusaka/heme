@@ -64,6 +64,18 @@ impl Tape {
     pub fn fresh(seed: u64) -> Self {
         Self::new(&[], seed, Mode::Explore)
     }
+    pub fn fresh_biased(seed: u64) -> Self {
+        Self {
+            bias_edges: true,
+            ..Self::fresh(seed)
+        }
+    }
+    pub fn replaying(draws: &[u64]) -> Self {
+        Self::new(draws, 0, Mode::Explore)
+    }
+    pub fn replaying_strict(draws: &[u64]) -> Self {
+        Self::new(draws, 0, Mode::Strict)
+    }
 
     /// Notes the first draw that a strict replay could not honor.
     fn drift(&mut self, width: u64) {
@@ -124,6 +136,39 @@ impl Tape {
         lo + self.pick_span_off(hi - lo, None)
     }
 
+    /// A choice in `lo..=hi`. The draw 0 is the value closest to 0.
+    pub fn int_span(&mut self, lo: i64, hi: i64) -> i64 {
+        assert!(lo <= hi);
+        let span = hi.cast_unsigned().wrapping_sub(lo.cast_unsigned());
+        if lo >= 0 {
+            let off = self.pick_span_off(span, None);
+            return lo.cast_unsigned().wrapping_add(off).cast_signed();
+        }
+        if hi <= 0 {
+            let off = self.pick_span_off(span, None);
+            return hi.cast_unsigned().wrapping_sub(off).cast_signed();
+        }
+        let (pos, neg) = (hi.unsigned_abs(), lo.unsigned_abs());
+        let m = pos.min(neg);
+        let both = m << 1;
+        let nearer = if pos > neg { both } else { both - 1 };
+        let off = self.pick_span_off(span, Some(nearer));
+        let below = |x: u64| 0u64.wrapping_sub(x).cast_signed();
+        if off > both {
+            let mag = m.wrapping_add(off - both);
+            return if pos > neg {
+                mag.cast_signed()
+            } else {
+                below(mag)
+            };
+        }
+        if off & 1 != 0 {
+            ((off >> 1) + 1).cast_signed()
+        } else {
+            below(off >> 1)
+        }
+    }
+
     fn pick_span_off(&mut self, span: u64, extra_edge: Option<u64>) -> u64 {
         let fresh = self.at >= self.draws.len() && self.mode == Mode::Explore;
         if fresh && self.bias_edges && span >= 2 && self.rng.next_u64() & 7 == 0 {
@@ -163,6 +208,38 @@ impl Tape {
     }
 }
 
+/// `std.tape.check_exact`: why a strict replay does not match its record. `None` if it read exactly that.
+pub fn check_exact(t: &Tape) -> Option<crate::Str> {
+    let text = match t.bad {
+        Some((at, 0)) => format!("witness ended before draw {at}"),
+        Some((at, width)) => format!("witness draw {at} does not fit width {width}"),
+        None if t.at == t.draws.len() => return None,
+        None => format!(
+            "witness holds {} draws, the run read {}",
+            t.draws.len(),
+            t.at
+        ),
+    };
+    Some(text.as_str().into())
+}
+
+/// Run `trial` on `trials` seeded tapes. Blood also shrinks a failing tape;
+/// this prints the tape it failed on.
+pub fn property(name: &str, seed: u64, trials: u64, mut trial: impl FnMut(&mut Tape) -> bool) {
+    let mut run = |mut t: Tape| {
+        let ok = trial(&mut t);
+        let from = t.shown.len().saturating_sub(20);
+        assert!(
+            ok,
+            "{name}: draws {:?}, last shown {:?}",
+            t.draws,
+            &t.shown[from..]
+        );
+    };
+    for k in 0..trials {
+        run(Tape::fresh(seed.wrapping_add(k)));
+    }
+}
 #[cfg(test)]
 #[allow(unused_imports)]
 pub use crate::made::tape::*;

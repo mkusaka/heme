@@ -1,0 +1,16 @@
+namespace runcases
+
+fn root(n: u64) -> u64 requires n < 10 { n * n }
+fn checked_out(n: u64) -> u64 ensures { v => v > n } { if n == 3 { 0 } else { n + 1 } }
+fn asserts(n: u64) -> u64 {
+    assert n != 2
+    n
+}
+
+pub fn case_contracts(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [0u64, 2, 3, 9, 10] {
+        if r.on() { r.u(root(n)) }
+        if r.on() { r.u(checked_out(n)) }
+        if r.on() { r.u(asserts(n)) }
+    }
+}

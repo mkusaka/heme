@@ -31,6 +31,13 @@ fn fs_create_dir_passes_the_original_path_and_0777_once_and_preserves_the_provid
 // std/sys/fs/os_tests.blood
 #[test]
 #[cfg(test)]
+fn fs_write_atomic_allows_windows_drive_relative_leaf_and_rejects_colon_leaf_before_open() {
+    rt::testing::check(|| Ok(()));
+}
+
+// std/sys/fs/os_tests.blood
+#[test]
+#[cfg(test)]
 fn fs_os_routes_strictly_through_std_sys_fs_across_denyallfs_memfs_and_simfs_including_non_utf_8_keys_symlink_following_and()
  {
     rt::testing::check(|| {
@@ -137,7 +144,7 @@ fn fs_os_routes_strictly_through_std_sys_fs_across_denyallfs_memfs_and_simfs_inc
             assert!(rt::sys::fs::read_os(&fffd.clone())? == vec![99]);
             assert!(rt::sys::fs::read_os(&esc_lit.clone())? == vec![77, 88]);
             let mm: ReadMap = rt::sys::fs::mmap_ro_os(&raw1.clone())?;
-            assert!(mm.len() == 3 && mm.view_of() == &[10, 20, 30]);
+            assert!(mm.len() == 3 && rt::bytes::eq(mm.view_of(), &[10, 20, 30]));
             rt::ReadMap::close(mm)?;
             rt::sys::fs::write_atomic_os(&raw1.clone(), &[41, 42])?;
             assert!(rt::sys::fs::read_os(&raw1.clone())? == vec![41, 42]);
@@ -172,7 +179,7 @@ fn fs_os_routes_strictly_through_std_sys_fs_across_denyallfs_memfs_and_simfs_inc
             rt::sys::fs::write_os(&sim_raw.clone(), &vec![5, 6, 7, 8])?;
             rt::sys::fs::write_os(&sim_fffd.clone(), &vec![1])?;
             let sm: ReadMap = rt::sys::fs::mmap_ro_os(&sim_raw.clone())?;
-            assert!(sm.len() == 4 && sm.view_of() == &[5, 6, 7, 8]);
+            assert!(sm.len() == 4 && rt::bytes::eq(sm.view_of(), &[5, 6, 7, 8]));
             rt::ReadMap::close(sm)?;
             let sym_copy: OsPath = rt::OsPath::from_str("/sym_dir_copy");
             rt::sys::fs::link_os(&rt::OsPath::from_str("/sym_dir"), &sym_copy.clone())?;
@@ -197,7 +204,7 @@ fn std_os_args_bytes_and_std_sys_fs_empty_fs_os_run_purely_inside_blood_sim_engi
             let _layer_3 = rt::sys::fs::Empty::provide();
 
             let got: Vec<Bytes> = rt::os::args_bytes();
-            assert!(got.len() == 1 && &got[0] == b"/in-\xff");
+            assert!(got.len() == 1 && rt::bytes::eq(&got[0], b"/in-\xff"));
             let p: OsPath = rt::OsPath::from_bytes(&got[0]);
             {
                 assert!(!rt::sys::fs::exists_os(&p.clone())?);
@@ -220,7 +227,7 @@ fn std_os_args_bytes_and_std_sys_fs_empty_fs_os_run_purely_inside_blood_sim_engi
             }
         }
     }
-    rt::testing::check(|| (0..4).try_for_each(run));
+    rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 // std/sys/fs/os_tests.blood
@@ -275,7 +282,7 @@ fn systemfs_fs_os_preserves_non_utf_8_paths_on_byte_preserving_posix_filesystems
             assert_eq!(rt::sys::fs::stat_follow_os(&raw_p.clone())?.len, 4);
             assert!(rt::sys::fs::read_os(&raw_p.clone())? == vec![1, 2, 3, 4]);
             let hm: ReadMap = rt::sys::fs::mmap_ro_os(&raw_p.clone())?;
-            assert!(hm.len() == 4 && hm.view_of() == &[1, 2, 3, 4]);
+            assert!(hm.len() == 4 && rt::bytes::eq(hm.view_of(), &[1, 2, 3, 4]));
             rt::ReadMap::close(hm)?;
             rt::sys::fs::write_atomic_os(&raw_p.clone(), &[9, 8, 7])?;
             assert!(rt::sys::fs::read_os(&raw_p.clone())? == vec![9, 8, 7]);

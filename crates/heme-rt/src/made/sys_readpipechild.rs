@@ -5,7 +5,6 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/sys/process/capture/read_pipe.blood
-#[cfg(test)]
 impl ReadPipeChild {
     /// Immediately closes `c`'s `stdout` pipe, terminates the child (or its process group when
     /// `own_group` was set), and reaps it without hanging.
@@ -29,7 +28,6 @@ impl ReadPipeChild {
 }
 
 // std/sys/process/capture/read_pipe.blood
-#[cfg(test)]
 impl ReadPipeChild {
     /// Closes `c`'s `stdout` read pipe (cancelling and draining any in-flight overlapped read on
     /// Windows), waits for the child to exit, and returns its [[std.sys.Exit]].
@@ -49,7 +47,6 @@ impl ReadPipeChild {
 }
 
 // std/sys/process/capture/read_pipe.blood
-#[cfg(test)]
 impl ReadPipeChild {
     /// Reads once from `c`'s `stdout` pipe, appending raw bytes onto `into`. Returns the number of
     /// bytes appended, or `0` at end of file. Retries `EINTR` on POSIX; does not decode UTF-8.

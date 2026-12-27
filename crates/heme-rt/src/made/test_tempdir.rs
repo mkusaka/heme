@@ -55,6 +55,37 @@ impl TempDir {
 
 // std/test/temp_dir.blood
 impl TempDir {
+    /// The path of `rel` inside the directory: `join("a/b")` is `<path>/a/b` (or `<path>\a/b` on
+    /// Windows). An empty `rel`, one holding a NUL, an absolute or drive-prefixed one, and one with a
+    /// `..` component (separated by `/` or `\`) all fail `Invalid` naming `rel`, so no caller can step
+    /// outside the directory it was handed.
+    pub fn join(&self, rel: &str) -> Result<Str, IoError> {
+        let flavor: PathFlavor = rt::path::host_flavor();
+        if rel.is_empty()
+            || rt::test::tempdir_has_nul(rel)
+            || rt::path::is_abs_in(flavor, rel)
+            || (matches!(flavor, PathFlavor::Windows) && rt::path::has_win_prefix(rel))
+            || rt::test::tempdir_escapes(rel)
+        {
+            return Err(rt::sys::io(IoKind::Invalid, rel));
+        }
+        Ok(rt::path::join_in(flavor, &self.path, rel))
+    }
+}
+
+// std/test/temp_dir.blood
+impl TempDir {
+    /// Consumes the handle without removing anything and answers the directory's canonical path, for
+    /// a caller that keeps the tree and removes it itself later.
+    pub fn keep(self) -> Str {
+        let TempDir { path, root } = self;
+        let _ = root;
+        path
+    }
+}
+
+// std/test/temp_dir.blood
+impl TempDir {
     /// A fresh temporary directory named `.<prefix>.heme-tmp-<pid>-<n>` under `base`, which is
     /// resolved first and must be an existing absolute directory. A taken name steps to the next of
     /// 64, then fails `Exists`; `close` removes the tree.
@@ -89,32 +120,9 @@ impl TempDir {
 // std/test/temp_dir.blood
 #[cfg(test)]
 impl TempDir {
-    /// The path of `rel` inside the directory: `join("a/b")` is `<path>/a/b` (or `<path>\a/b` on
-    /// Windows). An empty `rel`, one holding a NUL, an absolute or drive-prefixed one, and one with a
-    /// `..` component (separated by `/` or `\`) all fail `Invalid` naming `rel`, so no caller can step
-    /// outside the directory it was handed.
-    pub fn join(&self, rel: &str) -> Result<Str, IoError> {
-        let flavor: PathFlavor = rt::path::host_flavor();
-        if rel.is_empty()
-            || rt::test::tempdir_has_nul(rel)
-            || rt::path::is_abs_in(flavor, rel)
-            || (matches!(flavor, PathFlavor::Windows) && rt::path::has_win_prefix(rel))
-            || rt::test::tempdir_escapes(rel)
-        {
-            return Err(rt::sys::io(IoKind::Invalid, rel));
-        }
-        Ok(rt::path::join_in(flavor, &self.path, rel))
-    }
-}
-
-// std/test/temp_dir.blood
-#[cfg(test)]
-impl TempDir {
-    /// Consumes the handle without removing anything and answers the directory's canonical path, for
-    /// a caller that keeps the tree and removes it itself later.
-    pub fn keep(self) -> Str {
-        let TempDir { path, root } = self;
-        let _ = root;
-        path
+    /// A fresh temporary directory named `.tmp.heme-tmp-<pid>-<n>` under the resolved temp root,
+    /// canonicalized and checked to be an existing directory. `close` removes it.
+    pub fn new() -> Result<TempDir, IoError> {
+        rt::TempDir::with_prefix("tmp")
     }
 }

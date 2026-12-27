@@ -152,6 +152,32 @@ fn walk_dir_lists_a_tree_depth_first_in_name_order_with_depth_and_kind() {
 // std/fs_ops_tests.blood
 #[test]
 #[cfg(test)]
+fn walk_dir_answers_empty_for_an_empty_directory_and_fails_on_a_missing_root() {
+    rt::testing::check(|| {
+        let _layer_2 = rt::sys::SystemFs::provide();
+
+        let root: Str = rt::os::temp_dir("/tmp", "b2_fs_ops_walk_empty")?;
+        let got: Vec<WalkEntry> = rt::fs_ops::walk_dir(&root)?;
+        assert_eq!(got.len() as u64, 0);
+        rt::os::remove_all(&root)?;
+        let missing: bool = match 'try_1: {
+            Ok((match rt::fs_ops::walk_dir(&root) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            })
+            .is_empty())
+        } {
+            Ok(v) => v,
+            Err(IoError { .. }) => true,
+        };
+        assert!(missing);
+        Ok(())
+    });
+}
+
+// std/fs_ops_tests.blood
+#[test]
+#[cfg(test)]
 fn tempfile_keeps_a_unique_file_on_close_appends_across_writes_and_removes_cleanly() {
     rt::testing::check(|| {
         let _layer_4 = rt::sys::SystemFs::provide();
@@ -478,7 +504,7 @@ fn tempfile_retries_collisions_exhausts_64_names_and_propagates_missing_dir_erro
                 let taken: Str =
                     rt::path::join_in(flavor, "/vtmp", &rt::os::temp_name("", &retry_prefix, 0, n));
                 let mut tag: Str = Str::lit("taken-");
-                rt::Piece::put(&n, &mut tag);
+                rt::text::push_u64(&mut tag, n);
                 rt::sys::fs::write(&taken, &tag.as_bytes().to_vec())?;
             }
             let p: Str = {
@@ -499,7 +525,7 @@ fn tempfile_retries_collisions_exhausts_64_names_and_propagates_missing_dir_erro
                 let taken: Str =
                     rt::path::join_in(flavor, "/vtmp", &rt::os::temp_name("", &retry_prefix, 0, n));
                 let mut tag: Str = Str::lit("taken-");
-                rt::Piece::put(&n, &mut tag);
+                rt::text::push_u64(&mut tag, n);
                 assert_eq!(&*rt::sys::fs::read_text(&taken)?, &*tag);
             }
             let full_prefix: Str = Str::lit("b2_tf_full");
@@ -698,6 +724,115 @@ fn dirfd_open_dir_nofollow_open_dir_at_nofollow_fstatat_unlink_at_and_cstat_acce
             Err(Errno { .. }) => 0,
         };
         end_1__
+    });
+}
+
+// std/fs_ops_tests.blood
+#[test]
+#[cfg(test)]
+fn dirfd_list_dir_and_list_dir_into_read_directly_from_open_descriptor_without_extra_open() {
+    rt::testing::check(|| {
+        {
+            let _layer_4 = rt::sys::SystemFs::provide();
+
+            let root: Str = rt::os::temp_dir("/tmp", "b2_dirfd_list")?;
+            let end_1__ = 'defer_1: {
+                match rt::sys::fs::write(
+                    &rt::path::join(&root, "alpha.txt"),
+                    &"a".as_bytes().to_vec(),
+                ) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::os::mkdir_all(&rt::path::join(&root, "nested")) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                // Windows has no std.sys.Fs link constructor, so the symlink entry appears only where /bin/sh runs.
+                // Windows has no std.sys.Fs link constructor, so the symlink entry appears only where /bin/sh runs.
+                let linked: bool =
+                    rt::fs_ops_tests::run_sh_ok("ln -s alpha.txt \"$1/link.txt\"", &root.clone());
+                {
+                    assert!(linked);
+                }
+                if cfg!(target_os = "linux") {
+                    assert!(rt::fs_ops_tests::run_sh_ok(
+                        ": > \"$1/$(printf 'bad_\\377.bin')\"",
+                        &root.clone()
+                    ));
+                }
+                let expected: Vec<DirEntry> = match rt::sys::fs::list(&root) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                let expected_len: u64 = if linked { 3 } else { 2 };
+                assert_eq!(expected.len() as u64, expected_len);
+                let dir: DirFd = match rt::DirFd::open_dir_nofollow(&root) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
+                let dir = &mut *dir_scope;
+                // Relative fstatat leaves the directory cursor at offset 0.
+                // Relative fstatat leaves the directory cursor at offset 0.
+                let _ = match dir.fstatat("alpha.txt", rt::os::AT_SYMLINK_NOFOLLOW) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                let mut got: Vec<DirEntry> = match dir.list_dir() {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                assert_eq!(got.len() as u64, expected_len);
+                rt::fs_ops_tests::sort_entries(&mut got);
+                for i in 0..expected_len {
+                    assert!(
+                        got[i as usize].name == expected[i as usize].name
+                            && got[i as usize].kind == expected[i as usize].kind
+                    );
+                }
+                // Cursor is now at EOF on the same descriptor.
+                // Cursor is now at EOF on the same descriptor.
+                assert_eq!(
+                    (match dir.list_dir() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    })
+                    .len() as u64,
+                    0
+                );
+                // list_dir_into appends after existing items without clobbering them.
+                // list_dir_into appends after existing items without clobbering them.
+                let dir2: DirFd = match rt::DirFd::open_dir_nofollow(&root) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                let mut dir2_scope = Scoped::new(dir2, rt::DirFd::close_quiet);
+                let dir2 = &mut *dir2_scope;
+                let mut buf: Vec<DirEntry> = vec![DirEntry {
+                    name: Str::lit("sentinel"),
+                    kind: FileKind::Other,
+                    hidden: false,
+                }];
+                match dir2.list_dir_into(&mut buf) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                assert!(buf.len() as u64 == expected_len + 1 && buf[0].name == "sentinel");
+                Ok(())
+            };
+            let _ = match 'try_3: {
+                match rt::os::remove_all(&root.clone()) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                Ok(0i32)
+            } {
+                Ok(v) => v,
+                Err(Errno { .. }) => 0,
+            };
+            end_1__
+        }
     });
 }
 

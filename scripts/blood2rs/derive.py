@@ -1,0 +1,108 @@
+"""derive.py OUT PATH.. [--tests] [--also NAME,..]: writes what the derives of Blood expand to, as Blood code.
+
+Left out are those that the converter turns into derives of Rust (NATIVE). `--also std.Show` adds one of them.
+
+The Blood compiler prints it (`blood show --expanded`), so the rules of the derivers
+are the originals and are not repeated here. One file per source file; the converter reads it like any other."""
+import os,re,sys,subprocess,glob
+sys.setrecursionlimit(20000)
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+import bparse as E,paths
+E.KNOWN|={'cli.Value','Value','Command'}   # short names after an import, in the tests of std/cli
+R=paths.PINNED; BLOOD=paths.TOOLCHAIN
+ENV=dict(os.environ,BLOOD_CACHE_DIR=paths.BLOOD+'/cache',BLOOD_TOOLCHAIN='local',BLOOD_TOOLCHAIN_AUTO='0')
+DB=paths.WORK+'/derive-db'
+NATIVE={'Copy','Clone','Eq','Hash','Ord','Default','Show'}; ALSO=set()
+def wanted(attrs):
+    """Short names of the derivers of an item that have to be expanded."""
+    ns=[x.strip() for a in attrs if a[0]=='derive' for x in a[1].strip('() ').replace(' ','').split(',') if x.strip()]
+    return [n.split('.')[-1] for n in ns if n in ALSO or not (n in NATIVE or n.startswith('std.') and n[4:] in NATIVE)]
+OURS={'cli.Command','cli.Value','Command','Value'}
+def parse(src):
+    """Items and tokens. Functions with `quote { .. }` are derivers, which run in the compiler; they are blanked line by line."""
+    if not re.search(r'\bquote \{',src): return E.parse_src(src)
+    ls=src.split('\n'); i=0
+    while i<len(ls):
+        if re.match(r'(pub |priv )?fn \w',ls[i]):
+            j=i
+            while ls[j]!='}' and not (j==i and ls[i].rstrip().endswith('}')): j+=1
+            if re.search(r'\bquote \{','\n'.join(ls[i:j+1])):
+                a=i
+                while a and re.match(r'(@|///)',ls[a-1]): a-=1
+                ls[a:j+1]=['']*(j+1-a)
+            i=j
+        i+=1
+    return E.parse_src('\n'.join(ls))
+def types(path):
+    """(namespace, name, kind, line, source of the item with its attributes) of every type or fn that derives one of ours."""
+    src=open(path).read(); its,t=parse(src); ls=src.split('\n'); out=[]
+    for it in its:
+        if it.k not in('struct','enum','fn') or not wanted(it.attrs): continue
+        a,b=t[it.t0].line,t[it.t1-1].line
+        out.append((it.ns,it.name,it.k,a,'\n'.join(ls[a-1:b]),wanted(it.attrs)))
+    return out
+def rules(paths):
+    """Refined types: {name: (where condition, line)} from the tokens after `where`."""
+    r={}
+    for p in paths:
+        src=open(p).read(); 
+        for m in re.finditer(r'(?m)^(?:pub |priv )?type (\w+) = [\w.]+ where ([^\n]+)$',src): r[m[1]]=m[2].split('//')[0].strip()
+    return r
+def predicates(text,rule):
+    """The compiler prints the derived predicate of a refined type as `#HASH(v)`. It has no name, so its rule is written out."""
+    def one(m):
+        ty=re.search(r'\b(\w+)\(%s\)'%re.escape(m[2]),text[m.end():m.end()+900])
+        if not ty or ty[1] not in rule: raise SystemExit('derive.py: no rule for the predicate in '+text[m.start()-80:m.end()+300])
+        return '('+re.sub(r'\bself\b',m[2],rule[ty[1]])+')'
+    return re.sub(r'(?<![\w"])#([0-9a-f]{8})\((\w+)\)',one,text)
+def expand(names):
+    """Expansion of each name. The compiler takes 20 s to load the workspace, so all go in one call."""
+    p=subprocess.run([BLOOD,'show','--expanded',*names,'--db',DB,'--no-color'],cwd=R,env=ENV,capture_output=True,text=True)
+    if p.returncode: raise SystemExit('blood show failed: '+p.stderr[-1500:]+p.stdout[-500:])
+    return p.stdout
+def impls(text):
+    """The `impl` blocks of an expansion: {(trait, type): source}. Anything else stops."""
+    r={}; cur=None
+    for l in text.split('\n'):
+        m=re.match(r'^impl(?:<.*?>)? ([\w.]+(?:<.*>)?) for ([\w.]+(?:<.*>)?) \{$',l)
+        if m: cur=(m[1],m[2]); r.setdefault(cur,[]); assert not r[cur],('twice',cur); r[cur]=[l]
+        elif cur:
+            r[cur].append(l)
+            if l=='}': cur=None
+        elif re.match(r'(pub |priv )?fn ',l): cur=('fn',re.search(r'fn ([\w.]+)',l)[1]); r[cur]=[l]
+        elif l and not re.match(r'^(//|namespace )',l): raise SystemExit('derive.py: unexpected line in an expansion: '+l[:200])
+    return {k:'\n'.join(v) for k,v in r.items()}
+def main(out,paths,tests=False):
+    fs=sorted({f for p in paths for f in (glob.glob(R+p+'/**/*.blood',recursive=True) if os.path.isdir(R+p) else [R+p]) if not f.endswith('package.blood') and (tests or '_tests' not in f)})
+    ver=subprocess.run([BLOOD,'--version'],env=ENV,capture_output=True,text=True).stdout.strip(); os.makedirs(out,exist_ok=True); done=[]
+    todo=[(f,x) for f in fs for x in types(f)]
+    if not todo: return []
+    text=predicates(expand([n if n.startswith(ns+'.') else ns+'.'+n for _,(ns,n,*_x) in todo]),rules(fs)); parts=re.split(r'(?m)^(?=// @derive )',text)
+    for f in dict.fromkeys(f for f,_ in todo):
+        rel=f[len(R):]; o=['// Generated by derive.py from `%s`, with `blood show --expanded` of %s. Do not edit.'%(rel,ver)]; ns=None
+        for g,(n_s,n,kind,line,src,want) in todo:
+            if g!=f: continue
+            if n_s!=ns: o+=['namespace '+n_s]; ns=n_s
+            mine=[p for p in parts if re.match(r'// @derive (?:[\w.]+\.)?(%s)_for_%s\s*$'%('|'.join(map(re.escape,want)),re.escape(n.split('.')[-1])),p.split('\n')[0]) and re.search(r'(?m)^namespace %s;?$'%re.escape(n_s),p)]
+            if kind=='fn': mine=[p for p in parts if n.split('.')[-1] in p.split('\n')[0]]
+            if not mine: raise SystemExit('derive.py: no expansion of %s.%s; heads: %s'%(n_s,n,[p.split('\n')[0] for p in parts][:8]))
+            o+=['','// Defined in %s:%d as'%(rel,line)]+['//     '+l for l in src.split('\n')]
+            for p in mine:
+                for k,v in impls(p).items(): o+=['',v]
+            if 'Value' in [w.split('.')[-1] for w in want] and re.search(r'(?<![\w.])%s\.parse\('%re.escape(n),open(f).read()):
+                # The deriver writes `T.parse` next to the impl, and the compiler prints only the impl. `read` is `parse` of the last text.
+                m=re.search(r'(?ms)^    fn read\(move v0: std\.Vec<str>\) -> (\w+) fails \{ cli\.ValueError \} \{\n        let v1: str = cli\.internal\.last\(v0\)\n(.*?)^    \}\n',o[-1]+'\n')
+                if not m: m=next(filter(None,(re.search(r'(?ms)^    fn read\(move v0: std\.Vec<str>\) -> (\w+) fails \{ cli\.ValueError \} \{\n        let v1: str = cli\.internal\.last\(v0\)\n(.*?)^    \}\n',x+'\n') for x in o[::-1])))
+                o+=['','pub fn %s.parse(v1: str) -> %s fails { cli.ValueError } {'%(m[1],m[1])]+[l[4:] for l in m[2].rstrip('\n').split('\n')]+['}']
+            got=[p.split('\n')[0].split('.')[-1].split('_for_')[0] for p in mine]
+            if kind!='fn' and sorted(got)!=sorted(want): raise SystemExit('derive.py: %s.%s derives %s, expanded %s'%(n_s,n,want,got))
+            done.append((rel,n_s+'.'+n+' '+','.join(want)))
+        dst=os.path.join(out,rel); os.makedirs(os.path.dirname(dst),exist_ok=True); s='\n'.join(o)+'\n'; open(dst,'w').write(s)
+        parse(s)   # it has to parse
+    return done
+if __name__=='__main__':
+    v=sys.argv[1:]
+    if '--also' in v: i=v.index('--also'); ALSO|=set(v[i+1].split(',')); del v[i:i+2]
+    a=[x for x in v if x!='--tests']; d=main(a[0],a[1:],'--tests' in sys.argv)
+    for f,n in d: print(f,n)
+    print(len(d),'types')

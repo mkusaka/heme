@@ -5,6 +5,80 @@ use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
+// std/sys/env.blood
+/// Layers `patch` over the enclosing [[std.sys.Env]] using [[std.sys.EnvCase.host]] without
+/// mutating process state. Single-key lookups scan `patch` in reverse in O(ops) before querying
+/// the outer layer; `arg`, `arg0_bytes`, `arg_bytes`, and `hostname` delegate directly to the
+/// outer layer.
+pub struct Overlay {
+    patch: EnvPatch,
+}
+impl Overlay {
+    pub fn provide(patch: EnvPatch) -> rt::service::Provided {
+        let layer = std::sync::Arc::new(Self { patch });
+        ENV.provide(layer)
+    }
+}
+impl Env for Overlay {
+    fn var(&self, name: &str) -> Option<Str> {
+        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name) {
+            EnvPatchHit::Pass => rt::sys::env::var(name),
+            EnvPatchHit::Unset => None,
+            EnvPatchHit::Set(index) => match &self.patch.ops[index as usize] {
+                EnvPatchOp::Set { key: _, value } => match 'try_1: {
+                    Ok(Some(match bytes_to_str(value) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    }))
+                } {
+                    Ok(v) => v,
+                    Err(Malformed { .. }) => None,
+                },
+                EnvPatchOp::Unset(..) => None,
+            },
+        }
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name) {
+            EnvPatchHit::Pass => rt::sys::env::var_bytes(name),
+            EnvPatchHit::Unset => None,
+            EnvPatchHit::Set(index) => match &self.patch.ops[index as usize] {
+                EnvPatchOp::Set { key: _, value } => Some(rt::clone_vec(value)),
+                EnvPatchOp::Unset(..) => None,
+            },
+        }
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        match rt::sys::env::snapshot().apply(&self.patch) {
+            EnvMap {
+                case_mode: _,
+                entries,
+            } => entries,
+        }
+    }
+    /// The `i`th argument after the program's name (`argv[i + 1]`; under `blood run`, the
+    /// `i`th after the entry), or `None` past the last. The program's own path is
+    /// `std.sys.Process.self_path`. Bytes that aren't UTF-8 become `U+FFFD`; `arg_bytes` returns
+    /// them unchanged.
+    fn arg(&self, i: u64) -> Option<Str> {
+        rt::sys::env::arg(i)
+    }
+    /// Raw OS bytes of the program's own name (`argv[0]`), or `None` when the active layer
+    /// provides no argument table. Layers that omit this method default to `None`.
+    fn arg0_bytes(&self) -> Option<Bytes> {
+        rt::sys::env::arg0_bytes()
+    }
+    /// Raw OS bytes of the `i`th argument after the program's name (`argv[i + 1]`), or `None`
+    /// past the last, without lossy `U+FFFD` decoding.
+    fn arg_bytes(&self, i: u64) -> Option<Bytes> {
+        rt::sys::env::arg_bytes(i)
+    }
+    /// The machine's network name, `uname`'s `nodename`.
+    fn hostname(&self) -> Result<Str, IoError> {
+        rt::sys::env::hostname()
+    }
+}
+
 // std/test/layers.blood
 /// A `std.sys.Env` answered from memory: a test seeds variables, arguments and a host name via
 /// `std.sys.Env.Test.*`, and every read is a pure table lookup. Provide `std.sys.Env.Test` alone —
@@ -144,6 +218,19 @@ pub fn var_non_empty(name: &str) -> Option<Str> {
     }
 }
 
+// std/sys/env.blood
+/// Captures the active environment into an [[std.sys.EnvMap]] using [[std.sys.EnvCase.host]],
+/// keeping every valid entry in order (first-wins on lookup) and skipping any entry that violates
+/// OS key/value invariants (empty key, `=` in key, or embedded NUL).
+pub fn snapshot() -> EnvMap {
+    let mut entries: Vec<EnvEntryBytes> = rt::sys::env::vars_bytes();
+    entries.retain(|e| rt::env_key_bytes_ok(&e.key) && rt::env_value_bytes_ok(&e.value));
+    EnvMap {
+        case_mode: rt::EnvCase::host(),
+        entries,
+    }
+}
+
 // std/test/layers.blood
 /// Internal control service for `std.sys.Env.Test` (no duplicate `std.sys.Env` ops).
 /// Call `std.sys.Env.Test.{set, set_bytes, unset, push_arg, push_arg_bytes, clear_args,
@@ -221,50 +308,6 @@ impl Env for Fixed {
     }
 }
 
-// std/sys/host.blood
-/// The machine's environment read from one immutable snapshot, the way Go's `syscall.Getenv`
-/// reads the copy the runtime took at startup: on every host `var`, `var_bytes`, and `vars_bytes`
-/// read the snapshot the first lookup published ([[std.rt.env_snapshot_var]],
-/// [[std.rt.env_snapshot_var_bytes]], [[std.rt.env_snapshot_entries_bytes]]) — `environ` on
-/// POSIX, `GetEnvironmentStringsW` decoded as WTF-8 with ASCII case-folding on Windows — so it
-/// never calls libc `getenv` or `GetEnvironmentVariableW` after capture, a later `setenv` neither
-/// races nor shows in a lookup, and a forked child sees its parent's copy. Arguments and
-/// `hostname` are `SystemEnv`'s. `SystemEnv` stays live until in-process `host_setenv` callers are
-/// removed.
-#[cfg(test)]
-pub struct Snapshot;
-#[cfg(test)]
-impl Snapshot {
-    pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        ENV.provide(layer)
-    }
-}
-#[cfg(test)]
-impl Env for Snapshot {
-    fn var(&self, name: &str) -> Option<Str> {
-        rt::rt::env_snapshot_var(name)
-    }
-    fn var_bytes(&self, name: &str) -> Option<Bytes> {
-        rt::rt::env_snapshot_var_bytes(name)
-    }
-    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
-        rt::rt::env_snapshot_entries_bytes()
-    }
-    fn arg(&self, i: u64) -> Option<Str> {
-        rt::raw::os::argv::get(i)
-    }
-    fn arg_bytes(&self, i: u64) -> Option<Bytes> {
-        rt::rt::arg_bytes_at(i)
-    }
-    fn hostname(&self) -> Result<Str, IoError> {
-        rt::sys_hostname()
-    }
-    fn arg0_bytes(&self) -> Option<Bytes> {
-        rt::rt::arg0_bytes()
-    }
-}
-
 // std/sys/env.blood
 /// An empty, zero-allocation immutable [[std.sys.Env]] with no variables, no arguments, and an
 /// empty host name.
@@ -273,8 +316,7 @@ pub struct Empty;
 #[cfg(test)]
 impl Empty {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        ENV.provide(layer)
+        ENV.provide_fixed(&(&Self as &dyn Env))
     }
 }
 #[cfg(test)]
@@ -299,94 +341,46 @@ impl Env for Empty {
     }
 }
 
-// std/sys/env.blood
-/// Layers `patch` over the enclosing [[std.sys.Env]] using [[std.sys.EnvCase.host]] without
-/// mutating process state. Single-key lookups scan `patch` in reverse in O(ops) before querying
-/// the outer layer; `arg`, `arg0_bytes`, `arg_bytes`, and `hostname` delegate directly to the
-/// outer layer.
+// std/sys/host.blood
+/// The machine's environment read from one immutable snapshot, the way Go's `syscall.Getenv`
+/// reads the copy the runtime took at startup: on every host `var`, `var_bytes`, and `vars_bytes`
+/// read the snapshot the first lookup published ([[std.rt.env_snapshot_var]],
+/// [[std.rt.env_snapshot_var_bytes]], [[std.rt.env_snapshot_entries_bytes]]) — `environ` on
+/// POSIX, `GetEnvironmentStringsW` decoded as WTF-8 with ASCII case-folding on Windows — so it
+/// never calls libc `getenv` or `GetEnvironmentVariableW` after capture, a later `setenv` neither
+/// races nor shows in a lookup, and a forked child sees its parent's copy. Arguments and
+/// `hostname` are `SystemEnv`'s. `SystemEnv` stays live until in-process `host_setenv` callers are
+/// removed.
 #[cfg(test)]
-pub struct Overlay {
-    patch: EnvPatch,
-}
+pub struct Snapshot;
 #[cfg(test)]
-impl Overlay {
-    pub fn provide(patch: EnvPatch) -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self { patch });
-        ENV.provide(layer)
+impl Snapshot {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
     }
 }
 #[cfg(test)]
-impl Env for Overlay {
+impl Env for Snapshot {
     fn var(&self, name: &str) -> Option<Str> {
-        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name) {
-            EnvPatchHit::Pass => rt::sys::env::var(name),
-            EnvPatchHit::Unset => None,
-            EnvPatchHit::Set(index) => match &self.patch.ops[index as usize] {
-                EnvPatchOp::Set { key: _, value } => match 'try_1: {
-                    Ok(Some(match bytes_to_str(value) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_1 Err(e),
-                    }))
-                } {
-                    Ok(v) => v,
-                    Err(Malformed { .. }) => None,
-                },
-                EnvPatchOp::Unset(..) => None,
-            },
-        }
+        rt::rt::env_snapshot_var(name)
     }
     fn var_bytes(&self, name: &str) -> Option<Bytes> {
-        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name) {
-            EnvPatchHit::Pass => rt::sys::env::var_bytes(name),
-            EnvPatchHit::Unset => None,
-            EnvPatchHit::Set(index) => match &self.patch.ops[index as usize] {
-                EnvPatchOp::Set { key: _, value } => Some(rt::clone_vec(value)),
-                EnvPatchOp::Unset(..) => None,
-            },
-        }
+        rt::rt::env_snapshot_var_bytes(name)
     }
     fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
-        match rt::sys::env::snapshot().apply(&self.patch) {
-            EnvMap {
-                case_mode: _,
-                entries,
-            } => entries,
-        }
+        rt::rt::env_snapshot_entries_bytes()
     }
-    /// The `i`th argument after the program's name (`argv[i + 1]`; under `blood run`, the
-    /// `i`th after the entry), or `None` past the last. The program's own path is
-    /// `std.sys.Process.self_path`. Bytes that aren't UTF-8 become `U+FFFD`; `arg_bytes` returns
-    /// them unchanged.
     fn arg(&self, i: u64) -> Option<Str> {
-        rt::sys::env::arg(i)
+        rt::raw::os::argv::get(i)
     }
-    /// Raw OS bytes of the program's own name (`argv[0]`), or `None` when the active layer
-    /// provides no argument table. Layers that omit this method default to `None`.
     fn arg0_bytes(&self) -> Option<Bytes> {
-        rt::sys::env::arg0_bytes()
+        rt::rt::arg0_bytes()
     }
-    /// Raw OS bytes of the `i`th argument after the program's name (`argv[i + 1]`), or `None`
-    /// past the last, without lossy `U+FFFD` decoding.
     fn arg_bytes(&self, i: u64) -> Option<Bytes> {
-        rt::sys::env::arg_bytes(i)
+        rt::rt::arg_bytes_at(i)
     }
-    /// The machine's network name, `uname`'s `nodename`.
     fn hostname(&self) -> Result<Str, IoError> {
-        rt::sys::env::hostname()
-    }
-}
-
-// std/sys/env.blood
-/// Captures the active environment into an [[std.sys.EnvMap]] using [[std.sys.EnvCase.host]],
-/// keeping every valid entry in order (first-wins on lookup) and skipping any entry that violates
-/// OS key/value invariants (empty key, `=` in key, or embedded NUL).
-#[cfg(test)]
-pub fn snapshot() -> EnvMap {
-    let mut entries: Vec<EnvEntryBytes> = rt::sys::env::vars_bytes();
-    entries.retain(|e| rt::env_key_bytes_ok(&e.key) && rt::env_value_bytes_ok(&e.value));
-    EnvMap {
-        case_mode: rt::EnvCase::host(),
-        entries,
+        rt::sys_hostname()
     }
 }
 

@@ -4,6 +4,51 @@ use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
+// std/sys/process.blood
+/// A deterministic `Process` for tests: an empty `program` fails `NotFound`; every other command
+/// returns exit code `0` with empty `stdout` and `stderr`, so `run` never fails `Nonzero`.
+pub struct Test;
+impl Test {
+    pub fn provide() -> rt::service::Provided {
+        PROCESS.provide_fixed(&(&Self as &dyn Process))
+    }
+}
+impl Process for Test {
+    fn run_status(&self, cmd: &Command) -> Result<Output, IoError> {
+        if cmd.program.is_empty() {
+            return Err(rt::sys::io(IoKind::NotFound, ""));
+        }
+        Ok(Output {
+            status: Exit::Code(0),
+            stdout: Str::new(),
+            stderr: Str::new(),
+            timed_out: false,
+            elapsed_ms: 0,
+        })
+    }
+    /// A test process has no program file.
+    fn self_path(&self) -> Result<Str, IoError> {
+        Err(rt::sys::io(IoKind::NotFound, ""))
+    }
+    /// A test process is always process `1`.
+    fn pid(&self) -> u32 {
+        1
+    }
+    /// No process exists in a test host, so asking after any pid answers what a real host says of
+    /// a writer that exited: `ESRCH`, which the caller reads as "gone".
+    fn kill(&self, pid: u64, sig: i32) -> Result<(), Errno> {
+        let _ = pid;
+        let _ = sig;
+        Err(Errno { code: libc::ESRCH })
+    }
+    /// A test process writes to no pipe, so there is no `SIGPIPE` to ignore.
+    fn ignore_sigpipe(&self) {}
+    /// Returns, so a test that reaches an exit keeps running.
+    fn exit(&self, code: u8) {
+        let _ = code;
+    }
+}
+
 // std/sys.blood
 /// Runs `cmd` and returns its status as data. Use [[std.sys.Process.run]] to require exit code zero.
 pub fn run_status(cmd: &Command) -> Result<Output, IoError> {
@@ -71,7 +116,6 @@ pub fn native_spawn_token() -> Option<NativeSpawnToken> {
 // std/sys/process.blood
 /// Runs `cmd` once through the selected [[std.sys.Process.run_status]] layer. Only exit code zero
 /// succeeds. Any other status fails `Nonzero` with the complete output; I/O failures pass through.
-#[cfg(test)]
 pub fn run(cmd: &Command) -> Result<Output, rt::OneOf2<IoError, Nonzero>> {
     let output = rt::sys::process::run_status(cmd).map_err(rt::OneOf2::A)?;
     if !rt::exit_zero(output.status) {
@@ -80,53 +124,4 @@ pub fn run(cmd: &Command) -> Result<Output, rt::OneOf2<IoError, Nonzero>> {
         }));
     }
     Ok(output)
-}
-
-// std/sys/process.blood
-/// A deterministic `Process` for tests: an empty `program` fails `NotFound`; every other command
-/// returns exit code `0` with empty `stdout` and `stderr`, so `run` never fails `Nonzero`.
-#[cfg(test)]
-pub struct Test;
-#[cfg(test)]
-impl Test {
-    pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        PROCESS.provide(layer)
-    }
-}
-#[cfg(test)]
-impl Process for Test {
-    fn run_status(&self, cmd: &Command) -> Result<Output, IoError> {
-        if cmd.program.is_empty() {
-            return Err(rt::sys::io(IoKind::NotFound, ""));
-        }
-        Ok(Output {
-            status: Exit::Code(0),
-            stdout: Str::new(),
-            stderr: Str::new(),
-            timed_out: false,
-            elapsed_ms: 0,
-        })
-    }
-    /// A test process has no program file.
-    fn self_path(&self) -> Result<Str, IoError> {
-        Err(rt::sys::io(IoKind::NotFound, ""))
-    }
-    /// A test process is always process `1`.
-    fn pid(&self) -> u32 {
-        1
-    }
-    /// No process exists in a test host, so asking after any pid answers what a real host says of
-    /// a writer that exited: `ESRCH`, which the caller reads as "gone".
-    fn kill(&self, pid: u64, sig: i32) -> Result<(), Errno> {
-        let _ = pid;
-        let _ = sig;
-        Err(Errno { code: libc::ESRCH })
-    }
-    /// A test process writes to no pipe, so there is no `SIGPIPE` to ignore.
-    fn ignore_sigpipe(&self) {}
-    /// Returns, so a test that reaches an exit keeps running.
-    fn exit(&self, code: u8) {
-        let _ = code;
-    }
 }

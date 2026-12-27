@@ -1,0 +1,26 @@
+namespace runcases
+
+/// The type of a loop variable decides where its arithmetic stops.
+fn r_square(n: u8) -> u64 { let t: u64 = 0; for i in 0u8..n { t += (i * i).to_u64() }; t }
+fn r_param(n: u8) -> u64 { let t: u64 = 0; for i in 0..n { t += (i * i).to_u64() }; t }
+fn r_down(n: u32) -> u64 { let t: u64 = 0; for i in 0..n { t += (i - 1).to_u64() }; t }
+fn r_items(v: [u8]) -> u64 { let t: u64 = 0; for x in v { t += (x + 1).to_u64() }; t }
+fn r_let(n: u8) -> u64 { let x = n + 200; x.to_u64() }
+fn r_field(p: RangeP) -> u64 { let k = p.a - p.b; k.to_u64() }
+fn r_cast(n: u64) -> u64 { let k = n.to_u8() + 1; k.to_u64() }
+fn r_neg(n: u64, d: i64) -> u64 { n + d.to_u64() }
+struct RangeP { a: u16, b: u16 }
+
+pub fn case_ranges(mut r: Rec) needs { std.sys.Stdio } {
+    for n in [3u8, 16, 17] {
+        if r.on() { r.u(r_square(n)) }
+        if r.on() { r.u(r_param(n)) }
+        if r.on() { r.u(r_let(n * 3 + 5)) }
+    }
+    if r.on() { r.u(r_down(3)) }
+    if r.on() { r.u(r_items([1, 255])) }
+    if r.on() { r.u(r_field(RangeP { a: 1, b: 2 })) }
+    if r.on() { r.u(r_cast(255)) }
+    if r.on() { r.u(r_cast(256)) }
+    if r.on() { r.u(r_neg(5, -3)) }
+}

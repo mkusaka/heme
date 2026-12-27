@@ -1,0 +1,17 @@
+namespace runcases
+
+fn by_call() -> str {
+    if std.os.target_os() == 2u8 { "macos" } else if std.os.target_os() == 1u8 { "linux" } else { "other" }
+}
+fn by_match() -> u64 {
+    match std.os.target_os() {
+        1 => 10,
+        2 => 20,
+        3 => 30,
+        _ => 0,
+    }
+}
+pub fn case_target_os(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(by_call()) }
+    if r.on() { r.u(by_match()) }
+}

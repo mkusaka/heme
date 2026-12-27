@@ -3,8 +3,8 @@
 //! `Shared<T>` is `Arc<T>`, and `Atomic<T>` one of Rust's atomic types. A thread that sleeps in one
 //! of these gives its token to another carrier ([`crate::pool`]). A wait in a channel or a flag also
 //! ends when the scope of the thread is cancelled.
-use crate::pool::{self, Waiters};
-use crate::tasks::{self};
+use crate::pool::{self, Waiters, lock};
+use crate::tasks::{self, scope_cancelled};
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::marker::PhantomData;
@@ -13,6 +13,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 pub use std::sync::atomic::{Ordering, fence};
 use std::time::Instant;
+
+/// What the test files of `std.sync` declare.
+#[cfg(test)]
+pub(crate) use crate::made::sync::*;
 
 /// `next_unique_id`: another number for every call in this process.
 pub fn next_unique_id() -> u64 {
@@ -106,6 +110,10 @@ impl<T> Mutex<T> {
         self.value.into_inner()
     }
 
+    pub fn is_locked(&self) -> bool {
+        self.state.load(Ordering::Acquire) != FREE
+    }
+
     fn swap(&self, from: u32, to: u32) -> Result<u32, u32> {
         (self.state).compare_exchange(from, to, Ordering::Acquire, Ordering::Relaxed)
     }
@@ -156,10 +164,23 @@ impl<T> Mutex<T> {
         }
     }
 
+    pub fn try_lock(&self) -> Option<Guard<'_, T>> {
+        match self.swap(FREE, LOCKED) {
+            Ok(_) => Some(self.held()),
+            Err(POISONED) => panic!("a panic left this lock"),
+            Err(_) => None,
+        }
+    }
+
     /// `Mutex.with`.
     #[inline]
     pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         f(&mut self.lock())
+    }
+
+    /// `Mutex.try_with`: `None` when another thread holds the lock.
+    pub fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        self.try_lock().map(|mut g| f(&mut g))
     }
 }
 
@@ -193,6 +214,30 @@ impl<T> Drop for Guard<'_, T> {
 
 // ---- channels ------------------------------------------------------------------------------
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum SendError<T> {
+    Full(T),
+    Closed(T),
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum TryRecvError {
+    Empty,
+    Closed,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum RecvTimeoutError {
+    Timeout,
+    Closed,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct ChannelClosed;
+
+/// `CHAN_SPIN_ITERS`: how often the one thread that may looks before it sleeps.
+const LOOKS: u32 = 4_096;
+
 struct Queue<T> {
     items: VecDeque<T>,
     closed: bool,
@@ -202,13 +247,11 @@ struct Queue<T> {
 
 struct Cell<T> {
     /// 0 for no limit.
-    #[allow(dead_code, reason = "Blood has it, and nothing here uses it")]
     cap: usize,
     queue: Mutex<Queue<T>>,
     /// Changes with every item and with the end, for looks without the lock.
     changes: AtomicU32,
     /// Whether a thread looks. A second one sleeps at once.
-    #[allow(dead_code, reason = "Blood has it, and nothing here uses it")]
     looking: AtomicBool,
     not_empty: Waiters,
     not_full: Waiters,
@@ -230,6 +273,88 @@ pub struct Sink<T>(Arc<Cell<T>>);
 pub struct Receiver<T>(Arc<Cell<T>>);
 
 impl<T> Cell<T> {
+    fn try_send(&self, item: T) -> Result<(), SendError<T>> {
+        let mut q = self.queue.lock();
+        if q.closed {
+            return Err(SendError::Closed(item));
+        }
+        if self.cap > 0 && q.items.len() >= self.cap {
+            return Err(SendError::Full(item));
+        }
+        q.items.push_back(item);
+        drop(q);
+        self.changes.fetch_add(1, Ordering::SeqCst);
+        self.not_empty.wake_one();
+        Ok(())
+    }
+
+    fn send(&self, mut item: T) -> Result<(), SendError<T>> {
+        loop {
+            match self.try_send(item) {
+                Err(SendError::Full(back)) => item = back,
+                done => return done,
+            }
+            if scope_cancelled() {
+                return Err(SendError::Closed(item));
+            }
+            let room = || {
+                let q = self.queue.lock();
+                q.closed || q.items.len() < self.cap
+            };
+            tasks::sleep_on(&self.not_full, None, room);
+        }
+    }
+
+    fn try_recv(&self) -> Result<T, TryRecvError> {
+        let mut q = self.queue.lock();
+        match q.items.pop_front() {
+            Some(item) => {
+                drop(q);
+                if self.cap > 0 {
+                    self.not_full.wake_one();
+                }
+                Ok(item)
+            }
+            None if q.closed => Err(TryRecvError::Closed),
+            None => Err(TryRecvError::Empty),
+        }
+    }
+
+    /// Looks for a change without the lock, if no other thread does. Returns whether it saw one.
+    fn look(&self, before: u32) -> bool {
+        if !pool::may_spin() || self.looking.swap(true, Ordering::Acquire) {
+            return false;
+        }
+        let seen = (0..LOOKS).any(|_| self.changes.load(Ordering::Acquire) != before);
+        self.looking.store(false, Ordering::Release);
+        seen
+    }
+
+    fn recv_until(&self, end: Option<Instant>) -> Result<T, RecvTimeoutError> {
+        loop {
+            let before = self.changes.load(Ordering::SeqCst);
+            match self.try_recv() {
+                Ok(item) => return Ok(item),
+                Err(TryRecvError::Closed) => return Err(RecvTimeoutError::Closed),
+                Err(TryRecvError::Empty) => {}
+            }
+            if self.look(before) {
+                continue;
+            }
+            if scope_cancelled() {
+                return Err(RecvTimeoutError::Closed);
+            }
+            if end.is_some_and(|e| Instant::now() >= e) {
+                return Err(RecvTimeoutError::Timeout);
+            }
+            let item = || {
+                let q = self.queue.lock();
+                q.closed || !q.items.is_empty()
+            };
+            tasks::sleep_on(&self.not_empty, end, item);
+        }
+    }
+
     fn close(&self) {
         let was_open = !std::mem::replace(&mut self.queue.lock().closed, true);
         if was_open {
@@ -251,6 +376,26 @@ impl<T> Cell<T> {
 macro_rules! receive {
     ($($name:ident),*) => {$(
         impl<T> $name<T> {
+            pub fn try_recv(&self) -> Result<T, TryRecvError> {
+                self.0.try_recv()
+            }
+            /// Waits for an item. Fails once the channel is empty and closed, or empty while the
+            /// scope of this thread is cancelled.
+            pub fn recv(&self) -> Result<T, ChannelClosed> {
+                self.0.recv_until(None).map_err(|_| ChannelClosed)
+            }
+            pub fn recv_timeout(&self, timeout_ns: u64) -> Result<T, RecvTimeoutError> {
+                self.0.recv_until(Some(tasks::deadline(timeout_ns)))
+            }
+            pub fn len(&self) -> u64 {
+                self.0.queue.lock().items.len() as u64
+            }
+            pub fn is_empty(&self) -> bool {
+                self.len() == 0
+            }
+            pub fn is_closed(&self) -> bool {
+                self.0.queue.lock().closed
+            }
         }
     )*};
 }
@@ -259,6 +404,14 @@ receive!(Channel, Receiver);
 macro_rules! send {
     ($($name:ident),*) => {$(
         impl<T> $name<T> {
+            pub fn try_send(&self, item: T) -> Result<(), SendError<T>> {
+                self.0.try_send(item)
+            }
+            /// Waits for room. Gives the item back once the channel is closed, or full while the
+            /// scope of this thread is cancelled.
+            pub fn send(&self, item: T) -> Result<(), SendError<T>> {
+                self.0.send(item)
+            }
             /// Items in the queue stay for the receivers.
             pub fn close(&self) {
                 self.0.close();
@@ -268,12 +421,94 @@ macro_rules! send {
 }
 send!(Channel, Sink);
 
+impl<T> Channel<T> {
+    /// A channel for `cap` items, or for any number with 0.
+    pub fn new(cap: u64) -> Channel<T> {
+        Channel(Arc::new(Cell {
+            cap: usize::try_from(cap).unwrap_or(usize::MAX),
+            queue: Mutex::new(Queue {
+                items: VecDeque::new(),
+                closed: false,
+                sinks: 0,
+                receivers: 0,
+            }),
+            changes: AtomicU32::new(0),
+            looking: AtomicBool::new(false),
+            not_empty: Waiters::new(),
+            not_full: Waiters::new(),
+        }))
+    }
+
+    pub fn unbounded() -> Channel<T> {
+        Channel::new(0)
+    }
+
+    pub fn sink(&self) -> Sink<T> {
+        new_sink(&self.0)
+    }
+
+    /// `Channel.with_receiver`.
+    pub fn with_receiver<R>(&self, f: impl FnOnce(&Receiver<T>) -> R) -> R {
+        f(&new_receiver(&self.0))
+    }
+
+    /// Moves every item to the end of `out`, and returns how many there were.
+    pub fn drain(&self, out: &mut Vec<T>) -> u64 {
+        self.0.drain(out)
+    }
+
+    /// Closes the channel and returns what was in it.
+    pub fn into_vec(self) -> Vec<T> {
+        let mut out = Vec::new();
+        self.0.close();
+        self.0.drain(&mut out);
+        out
+    }
+
+    /// `Channel.close_drain`.
+    pub fn close_drain(self, drop_item: impl FnMut(T)) {
+        self.into_vec().into_iter().for_each(drop_item);
+    }
+
+    pub fn release(self) {}
+}
+
 /// Blood's channel has to be released. Here that happens on its own.
 impl<T> Drop for Channel<T> {
     fn drop(&mut self) {
         self.0.close();
         self.0.drain(&mut Vec::new());
     }
+}
+
+fn new_sink<T>(cell: &Arc<Cell<T>>) -> Sink<T> {
+    let mut q = cell.queue.lock();
+    if !q.closed {
+        q.sinks += 1;
+    }
+    Sink(Arc::clone(cell))
+}
+
+fn new_receiver<T>(cell: &Arc<Cell<T>>) -> Receiver<T> {
+    let mut q = cell.queue.lock();
+    if !q.closed {
+        q.receivers += 1;
+    }
+    Receiver(Arc::clone(cell))
+}
+
+impl<T> Sink<T> {
+    pub fn share(&self) -> Sink<T> {
+        new_sink(&self.0)
+    }
+    pub fn release(self) {}
+}
+
+impl<T> Receiver<T> {
+    pub fn share(&self) -> Receiver<T> {
+        new_receiver(&self.0)
+    }
+    pub fn release(self) {}
 }
 
 impl<T> Drop for Sink<T> {
@@ -305,7 +540,7 @@ impl<T> Drop for Receiver<T> {
 // ---- flags and barriers --------------------------------------------------------------------
 
 /// `WaitFlag`: set once, for any number of waiting threads.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct WaitFlag {
     set: AtomicBool,
     waiters: Waiters,
@@ -321,6 +556,11 @@ impl WaitFlag {
 
     pub fn close(self) {}
 
+    pub fn notify_all(&self) {
+        self.set.store(true, Ordering::SeqCst);
+        self.waiters.wake_all();
+    }
+
     pub fn is_set(&self) -> bool {
         self.set.load(Ordering::SeqCst)
     }
@@ -335,6 +575,61 @@ impl WaitFlag {
             pool::block_on(&self.waiters, Some(end), || self.is_set());
         }
         true
+    }
+
+    /// Waits until the flag is set, the time is over or the scope of this thread is cancelled.
+    pub fn wait_cancel(&self, timeout_ns: Option<u64>) -> bool {
+        let end = timeout_ns.map(tasks::deadline);
+        while !self.is_set() {
+            if scope_cancelled() || end.is_some_and(|e| Instant::now() >= e) {
+                return self.is_set();
+            }
+            tasks::sleep_on(&self.waiters, end, || self.is_set());
+        }
+        true
+    }
+}
+
+/// `Barrier`: lets threads go on once `parties` of them have come, again and again.
+pub struct Barrier {
+    parties: u64,
+    /// How many have come in this round, and the number of the round.
+    state: std::sync::Mutex<(u64, u64)>,
+    waiters: Waiters,
+}
+
+impl Barrier {
+    pub fn new(parties: u64) -> Barrier {
+        assert!(parties > 0, "a barrier has parties");
+        Barrier {
+            parties,
+            state: std::sync::Mutex::new((0, 0)),
+            waiters: Waiters::new(),
+        }
+    }
+
+    pub fn parties(&self) -> u64 {
+        self.parties
+    }
+
+    /// Returns `true` for the one that came last.
+    pub fn wait(&self) -> bool {
+        let round = {
+            let mut s = lock(&self.state);
+            s.0 += 1;
+            if s.0 == self.parties {
+                *s = (0, s.1 + 1);
+                drop(s);
+                self.waiters.wake_all();
+                return true;
+            }
+            s.1
+        };
+        let over = || lock(&self.state).1 != round;
+        while !over() {
+            pool::block_on(&self.waiters, None, over);
+        }
+        false
     }
 }
 
@@ -383,6 +678,11 @@ prim_int! { u8 u32 u64 i32 i64 }
 
 /// `std.sync.Atomic`: one of Rust's atomic types, by what it holds.
 pub struct Atomic<T: Prim>(T::Cell);
+impl<T: Prim> std::fmt::Debug for Atomic<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Atomic")
+    }
+}
 impl<T: Prim> Atomic<T> {
     #[inline]
     pub fn new(v: T) -> Atomic<T> {
@@ -400,5 +700,59 @@ impl<T: Prim> Atomic<T> {
     pub fn store(&self, v: T, o: Ordering) {
         T::set(&self.0, v, o);
     }
+    #[inline]
+    pub fn swap(&self, v: T, o: Ordering) -> T {
+        T::swap(&self.0, v, o)
+    }
+    /// The value found, and whether the new one took its place.
+    #[inline]
+    pub fn compare_exchange(&self, old: T, new: T, ok: Ordering, no: Ordering) -> (T, bool) {
+        match T::exchange(&self.0, old, new, ok, no) {
+            Ok(v) => (v, true),
+            Err(v) => (v, false),
+        }
+    }
 }
-impl<T: PrimInt> Atomic<T> {}
+impl<T: PrimInt> Atomic<T> {
+    #[inline]
+    pub fn fetch_add(&self, v: T, o: Ordering) -> T {
+        T::add(&self.0, v, o)
+    }
+    #[inline]
+    pub fn fetch_sub(&self, v: T, o: Ordering) -> T {
+        T::sub(&self.0, v, o)
+    }
+    #[inline]
+    pub fn fetch_and(&self, v: T, o: Ordering) -> T {
+        T::and(&self.0, v, o)
+    }
+    #[inline]
+    pub fn fetch_or(&self, v: T, o: Ordering) -> T {
+        T::or(&self.0, v, o)
+    }
+}
+
+/// The functions of `std.sync.Shared<T>`, which is an `Arc<T>` here.
+pub struct Shared;
+impl Shared {
+    #[allow(clippy::new_ret_no_self, reason = "named as in Blood")]
+    pub fn new<T>(value: T) -> std::sync::Arc<T> {
+        std::sync::Arc::new(value)
+    }
+    pub fn with<T, R>(s: &std::sync::Arc<T>, f: impl FnOnce(&T) -> R) -> R {
+        f(s)
+    }
+    /// Gives the value to `drop_value` when this was the last share.
+    pub fn release_with<T>(s: std::sync::Arc<T>, drop_value: impl FnOnce(T)) {
+        if let Some(value) = std::sync::Arc::into_inner(s) {
+            drop_value(value);
+        }
+    }
+    pub fn release_mutex<T>(s: std::sync::Arc<Mutex<T>>) {
+        drop(s);
+    }
+}
+/// `Shared.with`: what `f` answers about the value that `shared` holds.
+pub fn with<T: ?Sized, R>(shared: &std::sync::Arc<T>, f: impl FnOnce(&T) -> R) -> R {
+    f(shared)
+}

@@ -1,0 +1,54 @@
+namespace runcases
+
+/// Blocks, labels and values that leave them.
+fn find_pair(v: [u64], want: u64) -> (u64, u64) {
+    let got: (u64, u64) = (99, 99)
+    for i in 0..v.len() {
+        let hit = for j in i + 1..v.len() { if v[i] + v[j] == want { break j } } else { 0 }
+        if hit != 0 { got = (i, hit); break }
+    }
+    got
+}
+fn in_match(v: [u64]) -> u64 {
+    let t: u64 = 0
+    for x in v {
+        match x {
+            0 => continue,
+            9 => break,
+            _ => t += x,
+        }
+        t *= 2
+    }
+    t
+}
+fn blocks(n: u64) -> u64 {
+    let a = { let b = n + 1; b * 2 }
+    let c = if a > 6 { let d = a - 6; d * d } else { a }
+    let e = match c { 0 => 1, k if k > 10 => { let z = k / 2; z + 1 }, k => k }
+    a + c + e
+}
+fn early(n: u64) -> u64 {
+    let x = if n == 1 { return 11 } else if n == 2 { 22 } else { loop { n; break 33 } }
+    let y = match n { 3 => return x + 1, _ => 5 }
+    x + y
+}
+fn loop_break_try(n: u64) -> u64 {
+    let i: u64 = 0
+    let got = loop {
+        i += 1
+        if i == n { break i * 100 }
+        if i > 5 { break 7 }
+    }
+    got + i
+}
+
+pub fn case_scopes(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let (a, b) = find_pair([1, 5, 3, 4], 7); r.put("$a $b") }
+    if r.on() { let (a, b) = find_pair([1, 5], 7); r.put("$a $b") }
+    if r.on() { r.u(in_match([1, 0, 2, 9, 5])) }
+    for n in 0..5 {
+        if r.on() { r.u(blocks(n)) }
+        if r.on() { r.u(early(n)) }
+        if r.on() { r.u(loop_break_try(n + 3)) }
+    }
+}

@@ -6,18 +6,22 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+autobins = false
+
+[lib]
+path = "src/root.rs"
+doctest = false
 
 [[bin]]
 name = "hawk"
-path = "src/main.rs"
+path = "src/bin.rs"
 
 [dependencies]
-hashbrown = "0.17"
-heme-math = { path = "../heme-math", version = "0.1.0" }
-heme-regex = { package = "heme-regex-v1", path = "../heme-regex-v1", version = "0.1.0" }
-heme-simd = { path = "../heme-simd", version = "0.1.0" }
+heme-regex = { path = "../heme-regex", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[dev-dependencies]
 libc = "0.2"
-memchr = "2.8"
 
 [lints]
 workspace = true

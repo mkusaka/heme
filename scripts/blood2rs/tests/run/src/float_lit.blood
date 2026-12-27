@@ -1,0 +1,35 @@
+namespace runcases
+
+const HALF: f64 = 0.5
+const TINY: f64 = 1.0e-300
+const TABLE: [f64; 5] = [1.0, -2.5, 1e10, 2.3190468138462996e-17, -0.0]
+struct Coef { a: f64 = 0.1, b: f64 = 1e3 }
+
+fn plain() -> f64 { 0.1 + 0.2 }
+fn neg() -> f64 { -1.5 }
+fn neg_zero() -> f64 { -0.0 }
+fn big() -> f64 { 1.7976931348623157e308 }
+fn small() -> f64 { 5e-324 }
+fn digits() -> f64 { 0.6931471805599453094172321214581766 }
+fn under() -> f64 { 1_000.000_5 }
+fn whole() -> f64 { 3.0 / 2.0 }
+fn mixed(n: u64) -> f64 { n.to_f64() * 1.5 }
+fn single() -> f64 { 1.1f32.to_f64() }
+
+pub fn case_float_lit(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.f(plain()) }
+    if r.on() { r.f(neg()) }
+    if r.on() { r.f(neg_zero()) }
+    if r.on() { r.f(big()) }
+    if r.on() { r.f(small()) }
+    if r.on() { r.f(digits()) }
+    if r.on() { r.f(under()) }
+    if r.on() { r.f(whole()) }
+    if r.on() { r.f(mixed(7)) }
+    if r.on() { r.f(single()) }
+    if r.on() { r.f(HALF * TINY) }
+    for x in TABLE { if r.on() { r.f(x) } }
+    let c = Coef {}
+    if r.on() { r.f(c.a) }
+    if r.on() { r.f(c.b) }
+}

@@ -1,0 +1,22 @@
+namespace runcases
+
+/// A copy into the list behind a `Vec` may go on into its room. Copies into the `Vec` itself, and into `Bytes`, stop at the length.
+fn bc_nums(n: u64, cap: u64) -> Vec<u64> { let v: Vec<u64> = std.Vec.with_capacity(cap); for i in 0..n { v.push(i + 1) }; v }
+fn bc_text(n: u64) -> Vec<u8> { let v: Vec<u8> = std.Vec.with_capacity(64); for i in 0..n { v.push(65 + i.to_u8()) }; v }
+fn bc_show(v: Vec<u8>) -> str { "${v.len()} ${std.bytes.to_str(v.view_of()) ?? "?"}" }
+
+pub fn case_buf_copy(mut r: Rec) needs { std.sys.Stdio } {
+    let from: Vec<u64> = [70, 71, 72, 73]
+    for at in [0u64, 2, 3, 4] {
+        if r.on() { let v = bc_nums(4, 16); std.buf.copy_from_slice<u64>(mut v.items, at, from.view_of(), 1, 2); r.list(v) }
+        if r.on() { let v = bc_nums(4, 16); std.buf.copy_within<u64>(mut v.items, at, 0, 3); r.list(v) }
+        if r.on() { let v = bc_nums(4, 16); v.copy_within(at, 0, 1); r.list(v) }
+        if r.on() { let v = bc_nums(4, 16); v.copy_within(at, 0, 3); r.list(v) }
+        if r.on() { let v = bc_text(4); std.buf.copy_from_str(mut v.items, at, "xyz", 1, 2); r.put(bc_show(v)) }
+        if r.on() { let v = bc_text(4); v.copy_from_slice(at, "xyz", 1, 1); r.put(bc_show(v)) }
+        if r.on() { let v = bc_text(4); v.copy_from_slice(at, "xyz", 0, 3); r.put(bc_show(v)) }
+        if r.on() { let v = bc_text(4); v.copy_from_str(at, "xyz", 0, 2); r.put(bc_show(v)) }
+        if r.on() { let b = std.bytes.Bytes.from_vec(bc_text(4)); b.copy_from_slice(at, "xyz", 0, 2); r.put(b.to_str() ?? "?") }
+    }
+    if r.on() { let v = bc_text(2); v.copy_from_slice(2, "xyz", 0, 0); r.put(bc_show(v)) }
+}

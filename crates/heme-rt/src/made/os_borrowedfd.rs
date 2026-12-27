@@ -6,6 +6,31 @@ use std::sync::{Arc, Mutex};
 
 // std/os/fd.blood
 impl BorrowedFd {
+    /// Stats borrowed descriptor `fd` (`fstat(2)`) via `FdAtSys.fstat` (or Win32 `GetFileInformationByHandle`).
+    pub fn fstat(self) -> Result<CStat, Errno> {
+        let mut st: CStat = rt::sys::zero_stat();
+        let raw: i32 = self.raw;
+        loop {
+            let got: Attempt<()> = match 'try_2: {
+                match rt::raw::os::fd_at_sys::fstat(raw, &mut st) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                };
+                Ok(Attempt::Done(()))
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => rt::os::interrupted(code),
+            };
+            if matches!(rt::os::settle(got)?, Some(..)) {
+                break;
+            }
+        }
+        Ok(st)
+    }
+}
+
+// std/os/fd.blood
+impl BorrowedFd {
     /// Reads once from borrowed descriptor `fd` at `offset` into `buf` (at most `std.os.IO_MAX`
     /// bytes) via `FdAtSys.pread`, leaving the file cursor untouched and retrying `EINTR`; `0` is
     /// end of file. Offsets past `i64::MAX` fail `EINVAL`.
@@ -66,6 +91,15 @@ impl BorrowedFd {
 
 // std/os/fd.blood
 impl BorrowedFd {
+    /// The underlying OS descriptor number while the borrowed owner remains open.
+    /// Intended for stdlib-internal syscall wrappers.
+    pub fn raw_fd(self) -> i32 {
+        self.raw
+    }
+}
+
+// std/os/fd.blood
+impl BorrowedFd {
     /// Reads once from borrowed descriptor `fd` into `buf` (at most `std.os.IO_MAX` bytes) via
     /// `FdAtSys.read`, retrying `EINTR`; `0` is end of file.
     pub fn read(self, buf: &mut [u8]) -> Result<u64, Errno> {
@@ -101,39 +135,5 @@ impl BorrowedFd {
         }
         let head = &buf[..rt::os::io_end(0, buf.len() as u64) as usize];
         rt::pwrite_fd_once(raw, head, off)
-    }
-}
-
-// std/os/fd.blood
-impl BorrowedFd {
-    /// Stats borrowed descriptor `fd` (`fstat(2)`) via `FdAtSys.fstat` (or Win32 `GetFileInformationByHandle`).
-    pub fn fstat(self) -> Result<CStat, Errno> {
-        let mut st: CStat = rt::sys::zero_stat();
-        let raw: i32 = self.raw;
-        loop {
-            let got: Attempt<()> = match 'try_2: {
-                match rt::raw::os::fd_at_sys::fstat(raw, &mut st) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_2 Err(e),
-                };
-                Ok(Attempt::Done(()))
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => rt::os::interrupted(code),
-            };
-            if matches!(rt::os::settle(got)?, Some(..)) {
-                break;
-            }
-        }
-        Ok(st)
-    }
-}
-
-// std/os/fd.blood
-impl BorrowedFd {
-    /// The underlying OS descriptor number while the borrowed owner remains open.
-    /// Intended for stdlib-internal syscall wrappers.
-    pub fn raw_fd(self) -> i32 {
-        self.raw
     }
 }

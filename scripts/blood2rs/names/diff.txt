@@ -1,0 +1,35 @@
+std.Set.contains_str
+std.Set.insert
+std.Set.new
+std.bytes.Bytes.push_scalar
+std.bytes.Bytes.push_u64
+std.bytes.SpareWriter.push_bytes
+std.bytes.SpareWriter.written_len
+std.bytes.common_prefix_len
+std.bytes.count_byte
+std.bytes.decode_utf8_at
+std.bytes.eq
+std.bytes.find
+std.bytes.find_any2
+std.bytes.find_byte
+std.bytes.find_byte3
+std.bytes.is_valid_utf8
+std.bytes.rfind_byte
+std.hash.FNV_BASIS
+std.hash.FNV_PRIME
+std.rand.Rng.below
+std.rand.Rng.next
+std.rand.seeded
+std.rand.splitmix_word
+std.text.cmp
+std.u16.isqrt
+std.u32.isqrt
+std.u64.isqrt
+std.u8.isqrt
+type Decoded
+type Option
+type Rng
+type Set
+type SpareWriter
+type Tape
+type Vec

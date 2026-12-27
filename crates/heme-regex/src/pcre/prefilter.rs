@@ -132,15 +132,16 @@ at = at.wrapping_add(32);
 if n >= 256 && at <= n.wrapping_sub(256) {
 let lim256: u64 = n.wrapping_sub(256);
 while at <= lim256 {
-let h0: M8x32 = U8x32::load(a, at as usize).eq(vc);
-let h1: M8x32 = U8x32::load(a, at.wrapping_add(32) as usize).eq(vc);
-let h2: M8x32 = U8x32::load(a, at.wrapping_add(64) as usize).eq(vc);
-let h3: M8x32 = U8x32::load(a, at.wrapping_add(96) as usize).eq(vc);
-let h4: M8x32 = U8x32::load(a, at.wrapping_add(128) as usize).eq(vc);
-let h5: M8x32 = U8x32::load(a, at.wrapping_add(160) as usize).eq(vc);
-let h6: M8x32 = U8x32::load(a, at.wrapping_add(192) as usize).eq(vc);
-let h7: M8x32 = U8x32::load(a, at.wrapping_add(224) as usize).eq(vc);
-if (((h0 | h1) | (h2 | h3)) | ((h4 | h5) | (h6 | h7))).bitmask() != 0 {
+let w0_: &[_; 256] = rt::window(a, at);
+let h0: M8x32 = U8x32::load(w0_, 0).eq(vc);
+let h1: M8x32 = U8x32::load(w0_, 32).eq(vc);
+let h2: M8x32 = U8x32::load(w0_, 64).eq(vc);
+let h3: M8x32 = U8x32::load(w0_, 96).eq(vc);
+let h4: M8x32 = U8x32::load(w0_, 128).eq(vc);
+let h5: M8x32 = U8x32::load(w0_, 160).eq(vc);
+let h6: M8x32 = U8x32::load(w0_, 192).eq(vc);
+let h7: M8x32 = U8x32::load(w0_, 224).eq(vc);
+if (((h0 | h1) | (h2 | h3)) | ((h4 | h5) | (h6 | h7))).any() {
 let m01: u64 = h0.bitmask() as u64 | ((h1.bitmask() as u64) << 32);
 if m01 != 0 {
 return at.wrapping_add(m01.trailing_zeros() as u64);
@@ -193,11 +194,13 @@ at = at.wrapping_add(32);
 if n >= 128 && at <= n.wrapping_sub(128) {
 let lim128: u64 = n.wrapping_sub(128);
 while at <= lim128 {
-let h0: M8x32 = U8x32::load(a, at as usize).eq(vc1) & U8x32::load(b, at as usize).eq(vc2);
-let h1: M8x32 = U8x32::load(a, at.wrapping_add(32) as usize).eq(vc1) & U8x32::load(b, at.wrapping_add(32) as usize).eq(vc2);
-let h2: M8x32 = U8x32::load(a, at.wrapping_add(64) as usize).eq(vc1) & U8x32::load(b, at.wrapping_add(64) as usize).eq(vc2);
-let h3: M8x32 = U8x32::load(a, at.wrapping_add(96) as usize).eq(vc1) & U8x32::load(b, at.wrapping_add(96) as usize).eq(vc2);
-if ((h0 | h1) | (h2 | h3)).bitmask() != 0 {
+let w1_: &[_; 128] = rt::window(a, at);
+let w2_: &[_; 128] = rt::window(b, at);
+let h0: M8x32 = U8x32::load(w1_, 0).eq(vc1) & U8x32::load(w2_, 0).eq(vc2);
+let h1: M8x32 = U8x32::load(w1_, 32).eq(vc1) & U8x32::load(w2_, 32).eq(vc2);
+let h2: M8x32 = U8x32::load(w1_, 64).eq(vc1) & U8x32::load(w2_, 64).eq(vc2);
+let h3: M8x32 = U8x32::load(w1_, 96).eq(vc1) & U8x32::load(w2_, 96).eq(vc2);
+if ((h0 | h1) | (h2 | h3)).any() {
 let lo: u64 = h0.bitmask() as u64 | ((h1.bitmask() as u64) << 32);
 if lo != 0 {
 return at.wrapping_add(lo.trailing_zeros() as u64);
@@ -225,7 +228,7 @@ n
 }
 
 pub(crate) fn pcre_exact_lit_find(lit: &PcreLitSpec, d: &[u8], from: u64) -> u64 {
-let bv = &lit.bytes;
+let bv = &lit.bytes[..];
 let m: u64 = bv.len() as u64;
 if from >= d.len() as u64 || (d.len() as u64).wrapping_sub(from) < m {
 return d.len() as u64;
@@ -289,7 +292,7 @@ d.len() as u64
 /// Earliest occurrence `>= from` of `lit` in `d`, or `d.len`.
 #[inline]
 pub(crate) fn pcre_lit_find(lit: &PcreLitSpec, d: &[u8], from: u64) -> u64 {
-let bv = &lit.bytes;
+let bv = &lit.bytes[..];
 if bv.is_empty() {
 return if from <= d.len() as u64 {
 from
@@ -314,7 +317,7 @@ lead_fold_next(d, from, bv, lit.o1, lit.c1, lit.m1, lit.o2, lit.c2, lit.m2, lit.
 /// Exact or per-byte ASCII-folded check of `lit` at `d[at..]`.
 #[inline]
 pub(crate) fn pcre_lit_holds_at(lit: &PcreLitSpec, d: &[u8], at: u64) -> bool {
-let bv = &lit.bytes;
+let bv = &lit.bytes[..];
 if at > d.len() as u64 || d.len() as u64 - at < bv.len() as u64 {
 return false;
 }

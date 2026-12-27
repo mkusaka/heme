@@ -1,183 +1,477 @@
-//! `hsort`: a Rust port of Blood's `bsort`. See docs/tools/hsort.md.
-mod cli;
-mod compare;
-mod engine;
-mod external;
-mod general;
-mod io;
-mod key;
-mod pool;
-mod pow5;
-mod radix;
-mod simd;
-mod stdio;
-mod sys;
+//! `apps/bsort/main.blood`.
+use crate::*;
 
-use cli::{Action, Fault, Options, Res};
-use external::Limits;
-use io::{Input, Sink, Temps};
-use memmap2::Mmap;
-use radix::Sorted;
-use std::ffi::OsString;
-use std::path::Path;
-use std::process::ExitCode;
+/// The smallest single input the zero-copy map path takes (1 MiB: below it one `read` and the
+/// per-line scan cost less than a mapping and its page faults).
+pub(crate) const MAIN_MMAP_MIN: u64 = 1_048_576;
 
-/// Single files at least this large are mapped instead of read.
-const MAP_MIN: u64 = 1 << 20;
-/// More records than this never count as "a few huge records".
-const SPARSE_ROWS: usize = 1 << 15;
+/// GNU `sort`'s exit status for a usage or I/O error (`0` is success, `1` an unsorted input).
+pub(crate) const MAIN_EXIT_FAULT: u8 = 2;
 
-/// Sorts one large file in place in the page cache. False when it does not fit
-/// the budget, before any output was opened.
-fn sort_mapped(o: &Options, limits: Limits) -> Res<bool> {
-    let [path] = &o.files[..] else {
-        return Ok(false);
-    };
-    if io::is_stdin(path) {
-        return Ok(false);
-    }
-    let Ok(Input::File(file)) = Input::open(path) else {
-        return Ok(false);
-    };
-    if !file
-        .metadata()
-        .is_ok_and(|m| m.is_file() && m.len() >= MAP_MIN)
-        || io::output_is_input(o)
-    {
-        return Ok(false);
-    }
-    // SAFETY: the mapping is private and read-only, and `-o` was checked not to
-    // truncate it. Other processes truncating the input is outside this tool's
-    // contract, as upstream.
-    let Ok(data) = (unsafe { Mmap::map(&file) }) else {
-        return Ok(false);
-    };
-    let delim = o.delim();
-    let mut rows = limits.work.saturating_sub(data.len()) / limits.per_line;
-    if rows == 0 {
-        if memchr::memchr(delim, &data).is_none_or(|end| end + 1 == data.len()) {
-            let mut sink = Sink::output(o);
-            engine::emit(&data, &Sorted::Input, o, &mut sink)?;
-            return sink.finish().map(|()| true);
-        }
-        if o.buffer != 0 || data.len() >= u32::MAX as usize {
-            return Ok(false);
-        }
-        // Everything but the longest record still has to fit.
-        let (mut n, mut lo, mut longest) = (0, 0, 0);
-        for end in memchr::memchr_iter(delim, &data).chain([data.len()]) {
-            (n, longest) = (n + 1, longest.max(end - lo));
-            lo = end + 1;
-            if n > SPARSE_ROWS {
-                return Ok(false);
-            }
-        }
-        if data.len() - longest + n * limits.per_line > limits.work {
-            return Ok(false);
-        }
-        rows = SPARSE_ROWS;
-    }
-    let Some(sorted) = radix::sort(&data, o, limits.workers, rows) else {
-        return Ok(false);
-    };
-    let mut sink = Sink::output(o);
-    engine::emit(&data, &sorted, o, &mut sink)?;
-    sink.finish().map(|()| true)
+/// Chunk size (256 KiB) for copying a staged temp output into an overlapping `-o` file in place.
+pub(crate) const MAIN_COPY_CHUNK: u64 = 262_144;
+
+pub fn main() -> u8 {
+{
+{
+let _layer_1 = SystemDarwinHostMem::provide();
+
+let guard: Option<SigpipeGuard> = rt::sys::ignore_sigpipe_scoped().ok();
+let raw_args: Vec<Bytes> = rt::os::args_bytes();
+let (code, caught) = exec_raw_with_prog_status(CLI_PROG, &raw_args);
+let mut broken_pipe: bool = false;
+if let Some(number) = caught {
+if number == rt::sys::SIGPIPE {
+broken_pipe = true;
+} else {
+main_reraise_signal(number);
+}
+}
+match guard {
+Some(g) => if broken_pipe {
+g.reraise();
+} else {
+g.restore();
+},
+None => {},
+}
+if broken_pipe && (cfg!(target_os = "linux") || cfg!(target_os = "macos")) {
+rt::sys::stdio::eprintln("hsort: write error: Broken pipe");
+return MAIN_EXIT_FAULT;
+}
+code
+}
+}
 }
 
-/// Rewrites `target` with the bytes of `staged`, without replacing the file.
-fn copy_in_place(staged: &Path, target: &Path) -> Res<()> {
-    let mut input = Input::open(staged).map_err(|e| {
-        let staged = cli::shown(staged);
-        Fault::Io(format!("cannot open {staged} ({})", io::reason(&e)))
-    })?;
-    let (mut sink, mut buf) = (Sink::file(target), Vec::new());
-    while input.read(&mut buf, 1 << 18)? > 0 {
-        sink.write(&buf)?;
-        buf.clear();
-    }
-    sink.finish()
+/// Sends `sig` to the current process on Linux and macOS, ignoring delivery errors.
+pub(crate) fn main_reraise_signal(sig: i32) {
+if cfg!(target_os = "linux") || cfg!(target_os = "macos") {
+let _ = match 'try_2: {
+match rt::sys::process::kill(rt::sys::process::pid() as u64, sig) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(Errno { .. }) => false, };
+}
 }
 
-fn run(o: &Options) -> Res<u8> {
-    let workers = engine::set_workers(o);
-    if o.check != cli::Check::No {
-        return Ok(u8::from(!engine::check(o, workers)?));
-    }
-    if o.merge {
-        sys::watch_signals();
-        let mut temps = Temps::new(o);
-        if let Some(out) = o.output.as_ref().filter(|_| io::output_is_input(o)) {
-            // Stage the result, then copy it over the original in place, which
-            // keeps the inode, links and permissions.
-            let (staged, mut sink) = temps.create()?;
-            external::merge_files(o, &mut Temps::new(o), &mut sink)?;
-            sink.finish()?;
-            copy_in_place(&staged, out)?;
-            return Ok(0);
-        }
-        let mut sink = Sink::output(o);
-        external::merge_files(o, &mut temps, &mut sink)?;
-        return sink.finish().map(|()| 0);
-    }
-    let limits = Limits::new(o, workers);
-    if sort_mapped(o, limits)? {
-        return Ok(0);
-    }
-    sys::watch_signals();
-    let mut sink = Sink::output(o);
-    external::sort_stream(o, limits, &mut sink)?;
-    sink.finish().map(|()| 0)
+pub(crate) const DARWIN_CTL_HW: i32 = 6;
+
+pub(crate) const DARWIN_HW_MEMSIZE: i32 = 24;
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub(crate) struct DarwinMemBuf {
+pub(crate) b: [u8; 8],
 }
 
-fn print(text: &str) -> Res<u8> {
-    let mut sink = Sink::stdout();
-    sink.write(text.as_bytes())?;
-    sink.finish().map(|()| 0)
-}
-
-/// Runs the command line. Returns the exit code, and the signal to die of.
-fn execute(args: &[OsString]) -> (u8, Option<i32>) {
-    let result = cli::parse(args, sys::nofile(), sys::physical_memory).and_then(|a| match a {
-        Action::Help => print(cli::HELP),
-        Action::Version => print(cli::VERSION),
-        Action::Run(o) => run(&o),
-    });
-    let hint = "Try 'hsort --help' for more information.\n";
-    let say = |msg: &str| stdio::complain(format!("hsort: {msg}\n").as_bytes());
-    match result {
-        Ok(code) => (code, None),
-        Err(Fault::Usage(msg) | Fault::Io(msg)) => {
-            say(&msg);
-            (2, None)
+pub mod darwin_mem_sys {
+    use super::*;
+    /// `sysctl(3)`. Only macOS has these names, and the caller asks for the system first.
+    pub fn sysctl_mem(mib: &mut [i32], out: &mut DarwinMemBuf, len: &mut u64, _newp: u64, _newlen: u64) -> Result<i32, Errno> {
+        #[cfg(target_os = "macos")]
+        {
+            let mut room = (*len as usize).min(out.b.len());
+            // SAFETY: `mib` and `out` are valid for the lengths that are passed, and nothing is set.
+            let got = unsafe {
+                libc::sysctl(mib.as_mut_ptr(), mib.len() as u32, out.b.as_mut_ptr().cast(), &mut room, std::ptr::null_mut(), 0)
+            };
+            *len = room as u64;
+            if got == 0 { Ok(got) } else { Err(Errno { code: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) }) }
         }
-        Err(Fault::Option(msg)) => {
-            say(&msg);
-            stdio::complain(hint.as_bytes());
-            (2, None)
-        }
-        Err(Fault::Choice { msg, valid }) => {
-            say(&format!("{msg}\nValid arguments are:\n{valid}"));
-            stdio::complain(hint.as_bytes());
-            (1, None)
-        }
-        Err(Fault::Interrupted(signal)) => (128 + signal as u8, Some(signal)),
-        Err(Fault::BrokenPipe) if !sys::sigpipe_was_ignored() => (0, Some(libc::SIGPIPE)),
-        Err(Fault::BrokenPipe) => {
-            say("write error: Broken pipe");
-            (2, None)
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (mib, out, len);
+            Err(Errno { code: libc::ENOSYS })
         }
     }
 }
 
-fn main() -> ExitCode {
-    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let (code, signal) = execute(&args);
-    if let Some(signal) = signal {
-        sys::die_of(signal);
-    }
-    ExitCode::from(code)
+pub(crate) fn main_has_percent_arg(raw: &[Bytes]) -> bool {
+for item in raw.iter() {
+let b = item;
+if !b.is_empty() && b[b.len() - 1] == b'%' {
+return true;
+}
+}
+false
 }
 
-#[cfg(test)]
-mod tests;
+pub trait DarwinHostMem: Send + Sync {
+fn memsize(&self) -> u64 {
+rt::service::undefined("DarwinHostMem.memsize")
+}
+}
+pub static DARWIN_HOST_MEM: rt::service::Service<dyn DarwinHostMem> = rt::service::Service::new();
+pub mod darwin_host_mem {
+use super::*;
+pub fn memsize() -> u64 {
+match DARWIN_HOST_MEM.active() {
+Some(layer) => layer.memsize(),
+None => FallbackDarwinHostMem.memsize(),
+}
+}
+}
+
+pub struct FallbackDarwinHostMem;
+impl FallbackDarwinHostMem {
+pub fn provide() -> rt::service::Provided {
+DARWIN_HOST_MEM.provide_fixed(&(&Self as &dyn DarwinHostMem))
+}
+}
+impl DarwinHostMem for FallbackDarwinHostMem {
+fn memsize(&self) -> u64 {
+CLI_PHYS_BYTES
+}
+}
+
+pub struct SystemDarwinHostMem;
+impl SystemDarwinHostMem {
+pub fn provide() -> rt::service::Provided {
+DARWIN_HOST_MEM.provide_fixed(&(&Self as &dyn DarwinHostMem))
+}
+}
+impl DarwinHostMem for SystemDarwinHostMem {
+fn memsize(&self) -> u64 {
+main_darwin_physical_bytes()
+}
+}
+
+/// Read macOS physical memory via `sysctl(CTL_HW, HW_MEMSIZE)`, returning `CLI_PHYS_BYTES` on error.
+pub(crate) fn main_darwin_physical_bytes() -> u64 {
+if target_os() != Os::MacOs {
+return CLI_PHYS_BYTES;
+}
+let mut mib: [i32; 2] = [DARWIN_CTL_HW, DARWIN_HW_MEMSIZE];
+let mut buf: DarwinMemBuf = DarwinMemBuf { b: [0u8; 8] };
+let mut len: u64 = 8;
+let ok: bool = match 'try_4: {
+let _ = match darwin_mem_sys::sysctl_mem(&mut mib, &mut buf, &mut len, 0, 0) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(Errno { .. }) => false, };
+if ok && len == 8 {
+let bytes = load_u64_le(&buf.b, 0);
+if bytes > 0 {
+return bytes;
+}
+}
+CLI_PHYS_BYTES
+}
+
+/// Read actual physical memory only when a percentage argument could be present
+/// (Linux `/proc/meminfo`, macOS `hw.memsize`); other hosts use the portable 16 GiB fallback.
+pub(crate) fn main_physical_bytes_raw(raw: &[Bytes]) -> u64 {
+if !main_has_percent_arg(raw) {
+return CLI_PHYS_BYTES;
+}
+if cfg!(target_os = "macos") {
+return darwin_host_mem::memsize();
+}
+if !cfg!(target_os = "linux") {
+return CLI_PHYS_BYTES;
+}
+let mem = match rt::sys::fs::read("/proc/meminfo") { Ok(v) => v, Err(IoError { .. }) => return CLI_PHYS_BYTES, };
+let text = bytes_to_str(&mem).unwrap_or_default();
+if text.starts_with("MemTotal:") {
+let mut i: u64 = 9;
+if let Some(count) = cli_digits(&text, &mut i) {
+let kib = count.value;
+if kib > 0 && kib <= u64::MAX / 1024 {
+return kib * 1024;
+}
+}
+}
+CLI_PHYS_BYTES
+}
+
+/// The embedded status and, separately, a signal to re-raise at the
+/// process boundary. Every output, including help, uses the same writer.
+pub(crate) fn exec_raw_with_prog_status(prog: &str, raw: &[Bytes]) -> (u8, Option<i32>) {
+let (_, seed) = rt::sys::fs::temp_seed(CLI_PROG);
+match 'try_5: {
+let files = rt::os::nofile_soft_limit();
+let limits = CliContext { physical: main_physical_bytes_raw(raw), max_batch: cli_max_batch(files) };
+let opts = match cli_parse_raw_args(prog, raw, seed, limits) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+match opts.action {
+CliAction::Help => {
+match io_emit_stdout(cli_help_text().as_bytes()) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+return (0, None);
+},
+CliAction::Version => {
+match io_emit_stdout(cli_version_text().as_bytes()) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+return (0, None);
+},
+CliAction::Run => {},
+}
+Ok((match exec_opts(&opts) { Ok(v) => v, Err(e) => break 'try_5 Err(e) }, None))
+} { Ok(v) => v, Err(fault) => main_report(prog, &fault), }
+}
+
+/// Shell-convention exit status for a process terminated by `sig`.
+pub(crate) fn main_signal_exit(sig: Signal) -> u8 {
+(128 + rt::Signal::number(sig)) as u8
+}
+
+/// Opens a watcher for `SIGINT`, `SIGTERM`, and `SIGHUP`, degrading to `None` if the host
+/// cannot watch signals.
+pub(crate) fn main_open_signals() -> Option<SignalWatcher> {
+rt::sys::signals::open(&vec![Signal::Int, Signal::Term, Signal::Hup]).ok()
+}
+
+/// Closes an optional signal watcher without failing, restoring prior signal dispositions.
+pub(crate) fn sig_close_quiet(watch: Option<SignalWatcher>) {
+match watch {
+Some(w) => {
+let _ = match 'try_6: {
+match rt::sys::signals::close(w) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(IoError { .. }) => false, };
+},
+None => {},
+}
+}
+
+/// Report a fault once, after the sort has released all owned resources.
+pub(crate) fn main_report(prog: &str, fault: &SortFault) -> (u8, Option<i32>) {
+match fault {
+SortFault::Usage(msg) => {
+rt::sys::stdio::eprintln(&rt::text(&[&prog, &": ", &msg]));
+
+},
+SortFault::OptionError(msg) => {
+rt::sys::stdio::eprintln(&rt::text(&[&prog, &": ", &msg, &"\nTry '", &prog, &" --help' for more information."]));
+},
+SortFault::Choice { msg, valid } => {
+rt::sys::stdio::eprintln(&rt::text(&[&prog, &": ", &msg, &"\nValid arguments are:\n", &valid, &"\nTry '", &prog, &" --help' for more information."]));
+return (1, None);
+},
+SortFault::Io(msg) => {
+rt::sys::stdio::eprintln(msg);
+
+},
+SortFault::Interrupted(sig) => return (main_signal_exit(*sig), Some(rt::Signal::number(*sig))),
+SortFault::BrokenPipe => return (0, Some(rt::sys::SIGPIPE)),
+}
+(MAIN_EXIT_FAULT, None)
+}
+
+/// Mapping an overlapping output would invalidate our own input. Otherwise
+/// try a read-only mapping, accepting it only if both the data and the exact
+/// index fit the run budget. Unknown inputs (including pipes) stream.
+pub(crate) fn exec_opts(opts: &Options) -> Result<u8, SortFault> {
+if !matches!(opts.check, CheckMode::None) {
+return eng_check_inputs(opts);
+}
+let overlaps = match &opts.output_path {
+Some(path) => io_output_overlaps_inputs_os(path, &opts.files),
+None => false,
+};
+if !opts.merge {
+let total = io_total_input_size(&opts.files);
+let limits = ext_limits(opts, eng_effective_workers(opts));
+if opts.files.len() == 1 && total >= MAIN_MMAP_MIN && !overlaps {
+if main_mapped(opts, limits)? {
+return Ok(0);
+}
+}
+if total > 0 && total <= limits.work {
+if total <= limits.work / (limits.per_line + 1) && (opts.files.len() as u64) <= limits.work - total {
+main_memory(opts, total)?;
+return Ok(0);
+}
+}
+}
+let watch = main_open_signals();
+let mut watch_scope = Scoped::new(watch, sig_close_quiet);
+let watch = &mut *watch_scope;
+// A spilling sort finishes reading *all* original inputs before its
+// first output write. Only -m may read an aliased file while writing.
+if opts.merge && overlaps {
+if let Some(out) = &opts.output_path {
+let mut temps = ext_temp_set(opts);
+let end_7__: rt::Flow<std::convert::Infallible, _, std::convert::Infallible, std::convert::Infallible> = 'defer_7: {
+let tmp: OsPath = {
+let (path, mut sink) = match ext_temp(opts, &mut temps) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
+{
+let mut sink_scope__ = Scoped::new(sink, io_sink_close_quiet);
+{
+let sink = &mut *sink_scope__;
+match ext_merge_files(opts, sink, watch) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
+}
+sink = sink_scope__.release();
+}
+match io_sink_finish(sink) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
+path
+};
+match main_copy_in_place_os(&tmp, out, watch) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
+break 'defer_7 rt::Flow::Return(Ok(0));
+};
+ext_remove_files(&temps);
+match end_7__ {
+rt::Flow::Return(v) => return v,
+}
+}
+}
+let mut sink = io_stream_sink(&opts.output_path);
+{
+let mut sink_scope__ = Scoped::new(sink, io_sink_close_quiet);
+{
+let sink = &mut *sink_scope__;
+if opts.merge {
+ext_merge_files(opts, sink, watch)?;
+} else {
+ext_sort_external(opts, sink, watch)?;
+}
+}
+sink = sink_scope__.release();
+}
+io_sink_finish(sink)?;
+Ok(0)
+}
+
+/// Sorts one large regular file zero-copy: `std.sys.Fs.mmap_ro_os` maps it read-only, the line scan
+/// and sort read the mapping in place, and the map is unmapped on every exit path.
+pub(crate) fn main_mapped(opts: &Options, limits: RunLimits) -> Result<bool, SortFault> {
+let map_opt: Option<ReadMap> = rt::sys::fs::mmap_ro_os(&opts.files[0]).ok();
+match map_opt {
+Some(m) => {
+let map: ReadMap = m;
+let end_8__ = 'defer_8: {
+let data = rt::ReadMap::view_of(&map);
+if data.len() as u64 > limits.work - limits.per_line {
+let end = rdx_find_byte_par(data, limits.delim, limits.workers);
+if end < data.len() as u64 - 1 {
+if opts.buffer_size != 0 || data.len() as u64 > u32::MAX as u64 {
+break 'defer_8 Ok(false);
+}
+break 'defer_8 main_sparse(opts, data, end, limits);
+}
+let mut sink = io_stream_sink(&opts.output_path);
+{
+let mut sink_scope__ = Scoped::new(sink, io_sink_close_quiet);
+{
+let sink = &mut *sink_scope__;
+match io_sink_write_line(sink, data, 0, end, limits.delim) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
+}
+sink = sink_scope__.release();
+}
+match io_sink_finish(sink) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
+break 'defer_8 Ok(true);
+}
+let rows = (limits.work - data.len() as u64) / limits.per_line;
+match rdx_sort_bounded(data, opts, eng_effective_workers(opts), rows) {
+Some(run) => {
+match main_emit(opts, data, &run) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
+Ok(true)
+},
+None => Ok(false),
+}
+};
+{
+let _closed: bool = match 'try_9: {
+match rt::ReadMap::close(map) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(Errno { .. }) => false, };
+
+}
+end_8__
+},
+None => Ok(false),
+}
+}
+
+/// A few long records need only a small index over the read-only map.
+/// Stop at the parallel threshold (at most 1 MiB for rows and scratch)
+/// and decline before opening output if this is really a dense input.
+pub(crate) fn main_sparse(opts: &Options, data: &[u8], first_end: u64, limits: RunLimits) -> Result<bool, SortFault> {
+let plan = rdx_primary(opts);
+let mut part = rdx_empty();
+let mut filter_buf: Bytes = Bytes::new();
+part.rows.push(rdx_record(data, 0, first_end, plan, &mut filter_buf));
+let mut longest = first_end;
+let mut start = first_end + 1;
+while start < data.len() as u64 {
+if part.rows.len() as u64 >= RDX_PAR_MIN {
+return Ok(false);
+}
+let end = rt::bytes::find_byte(data, start, data.len() as u64, limits.delim);
+if end - start > longest {
+longest = end - start;
+}
+part.rows.push(rdx_record(data, start, end, plan, &mut filter_buf));
+start = end + 1;
+}
+// Charge everything except the one record a run must always accept.
+if data.len() as u64 - longest + part.rows.len() as u64 * limits.per_line > limits.work {
+return Ok(false);
+}
+let run = rdx_single(data, plan, opts, part);
+main_emit(opts, data, &run)?;
+Ok(true)
+}
+
+/// Indexes `data`'s records across the run's workers, sorts them in place, and writes them through
+/// the run's output.
+pub(crate) fn main_sort_emit(opts: &Options, data: &[u8]) -> Result<(), SortFault> {
+let run = rdx_sort(data, opts, eng_effective_workers(opts));
+main_emit(opts, data, &run)
+}
+
+pub(crate) fn main_emit(opts: &Options, data: &[u8], run: &SortedRun) -> Result<(), SortFault> {
+let mut sink = io_stream_sink(&opts.output_path);
+{
+let mut sink_scope__ = Scoped::new(sink, io_sink_close_quiet);
+{
+let sink = &mut *sink_scope__;
+let data_len: u64 = data.len() as u64;
+if !opts.unique && data_len >= 1_048_576 {
+let need: u64 = if data[(data_len - 1) as usize] == types_delim(opts) {
+data_len
+} else if data_len < u64::MAX {
+data_len + 1
+} else {
+data_len
+};
+io_sink_preallocate(sink, need)?;
+}
+eng_emit_sorted(data, run, opts, sink)?;
+}
+sink = sink_scope__.release();
+}
+io_sink_finish(sink)
+}
+
+/// Reads every input into one buffer and sorts it there.
+pub(crate) fn main_memory(opts: &Options, total: u64) -> Result<(), SortFault> {
+let buf: Bytes = io_read_files(&opts.files, types_delim(opts), total)?;
+let data = &buf[..];
+main_sort_emit(opts, data)
+}
+
+/// Copies the staged file `tmp` into `out` in place via `O_WRONLY | O_CREAT | O_TRUNC`,
+/// preserving `out`'s inode, permissions, hardlinks, and symlink target.
+pub(crate) fn main_copy_in_place_os(tmp: &OsPath, out: &OsPath, watch: &Option<SignalWatcher>) -> Result<(), SortFault> {
+sig_check(watch)?;
+let tmp_shown: Str = tmp.display_safe();
+let src: Fd = match rt::sys::fs::open_os(tmp, OpenHow::Read) { Ok(v) => v, Err(IoError { kind, .. }) => return Err(SortFault::Io(rt::text(&[&"hsort: cannot open ", &tmp_shown, &" (", &kind, &")"]))), };
+let _src_guard = Scoped::new(src, rt::sys::close_quiet);
+let mut dst: OutSink = io_sink_file_os(out)?;
+let mut buf: Bytes = Bytes::with_capacity(MAIN_COPY_CHUNK as usize);
+{
+let mut dst_scope__ = Scoped::new(dst, io_sink_close_quiet);
+{
+let dst = &mut *dst_scope__;
+loop {
+sig_check(watch)?;
+buf.truncate(0);
+let got: u64 = match rt::sys::fs::read_some(src, &mut buf) { Ok(v) => v, Err(IoError { kind, .. }) => return Err(SortFault::Io(rt::text(&[&"hsort: cannot read ", &tmp_shown, &" (", &kind, &")"]))), };
+if got == 0 {
+break;
+}
+sig_check(watch)?;
+io_sink_write(dst, &buf)?;
+}
+}
+dst = dst_scope__.release();
+}
+io_sink_finish(dst)
+}

@@ -1,0 +1,145 @@
+namespace runcases
+
+/// Values with real numbers in them, values that are copied from a borrowed place, and the heap of std.
+@derive(Eq, Show)
+struct HbReal { a: Option<u64>, b: Option<f64> }
+@derive(Eq, Show)
+struct HbDeep { inner: Option<HbReal>, n: u64 }
+@derive(Eq, Show, Copy)
+struct HbFlat { x: u64, y: u64, z: Option<u64> }
+struct HbList { name: str, v: Vec<u64>, n: u64 }
+
+fn hb_real(b: f64) -> HbReal { HbReal { a: .Some(1), b: .Some(b) } }
+fn hb_pick<T: std.Copy>(a: T, b: T, first: bool) -> T { if first { a } else { b } }
+fn hb_retry<T: std.Copy>(on_err: T, op: |u64| -> Option<T>) -> T {
+    loop (i: u64 = 0) {
+        match op(i) {
+            .Some(v) => break v,
+            .None => if i < 3 { continue(i + 1) } else { break on_err },
+        }
+    }
+}
+fn hb_ok<T>(r: Result<T, u64>) -> bool { r is .Ok(_) }
+fn hb_base(b: HbFlat) -> HbFlat { HbFlat { y: b.y + 10, ..b } }
+fn hb_base_list(b: HbList) -> HbList { HbList { name: b.name.clone(), v: b.v.clone(), ..b } }
+fn hb_grown(n: u64) -> (u64, u64) {
+    let b: HbList = HbList { name: "g", v: [1, 2, n], n }
+    let v: Vec<u64> = b.v
+    v.push(9)
+    v.push(9)
+    (v.len(), b.n)
+}
+fn hb_item(l: [HbList], i: Option<u64>) -> str {
+    let one: HbList = match i {
+        .None => return "none",
+        .Some(k) => l[k],
+    }
+    let more: u64 = one.v.len() + one.n
+    "${one.name} $more ${l.len()}"
+}
+fn hb_text(n: u64) -> str { "  \t<$n> \n " }
+fn hb_trimmed(n: u64) -> str {
+    let t = hb_text(n).trim()
+    let u = hb_text(n + 1).trim_start()
+    "$t|$u|${t.len()}"
+}
+fn hb_heap(xs: [u64]) -> str {
+    let h: std.BinaryHeap<u64> = std.BinaryHeap.new<u64>()
+    for x in xs { h.push(x) }
+    let s = ""
+    loop {
+        let .Some(x) = h.pop() else { break }
+        s.push("$x ")
+    }
+    s
+}
+fn hb_least(xs: [u64], keep: u64) -> str {
+    let h: std.BinaryHeap<std.Reverse<u64>> = std.BinaryHeap.with_capacity<std.Reverse<u64>>(keep)
+    let s = ""
+    for x in xs {
+        h.push(std.Reverse.new(x))
+        let top: u64 = match h.peek_view() {
+            .Some(r) => r.value,
+            .None => 0,
+        }
+        s.push("$top ")
+        if h.len() > keep { let _ = h.pop() }
+    }
+    s
+}
+fn hb_lanes(x: u32, n: u32) -> str {
+    let v: simd<u32, 8> = std.simd.u32x8.splat(x)
+    let a = v >> n
+    let b = v << n
+    "${a.lane(0)} ${b.lane(7)}"
+}
+
+/// `select_u8` of masks: bytes from a to z, and what is chosen for each.
+fn hb_choice32(b: [u8], yes: u8, no: u8) -> str {
+    let v: simd<u8, 32> = std.simd.u8x32.load(b, 0)
+    let out: [u8; 32] = [0u8; 32]
+    std.simd.u8x32.store(std.simd.boolx32.select_u8(std.simd.u8x32.in_range(v, 97u8, 122u8), yes, no), mut out, 0)
+    let s = ""
+    for i in 0u64..32u64 { s.push("${out[i]},") }
+    "$s ${std.simd.boolx32.bitmask(v != std.simd.u8x32.splat(48u8))}"
+}
+fn hb_choice16(b: [u8], yes: u8, no: u8) -> str {
+    let v: simd<u8, 16> = std.simd.u8x16.load(b, 0)
+    let out: [u8; 16] = [0u8; 16]
+    std.simd.u8x16.store(std.simd.boolx16.select_u8(std.simd.u8x16.in_range(v, 97u8, 122u8), yes, no), mut out, 0)
+    let s = ""
+    for i in 0u64..16u64 { s.push("${out[i]},") }
+    s
+}
+
+pub fn case_hb_values(mut r: Rec) needs { std.sys.Stdio } {
+    let nan: f64 = 0.0 / 0.0
+    let reals: Vec<f64> = [1.5, 0.0, -0.0, nan]
+    for p in reals {
+        for q in reals {
+            if r.on() { r.b(hb_real(p) == hb_real(q)) }
+            if r.on() { r.b(HbDeep { inner: .Some(hb_real(p)), n: 1 } == HbDeep { inner: .Some(hb_real(q)), n: 1 }) }
+            if r.on() { r.b([hb_real(p)] == [hb_real(q)]) }
+        }
+    }
+    if r.on() { r.u(hb_pick(3u64, 4u64, true)) }
+    if r.on() { r.f(hb_pick<f64>(-0.0f64, 1.0f64, true)) }
+    let f1: HbFlat = HbFlat { x: 1, y: 2, z: .Some(3) }
+    let f2: HbFlat = HbFlat { x: 4, y: 5, z: .None }
+    if r.on() { r.put("${hb_pick(f1, f2, false)}") }
+    if r.on() { r.i(hb_retry(-1i64, |i| if i == 2 { .Some(i.to_i64() * 5) } else { .None })) }
+    if r.on() { r.i(hb_retry(-1i64, |_i| .None)) }
+    if r.on() { r.b(hb_ok(.Ok(3u64))) }
+    if r.on() { r.b(hb_ok<HbFlat>(.Err(3u64))) }
+    if r.on() { r.put("${hb_base(f1)} $f1") }
+    let l: HbList = HbList { name: "n", v: [1, 2, 3], n: 5 }
+    if r.on() {
+        let m = hb_base_list(l)
+        m.v.push(4)
+        r.put("${m.n} ${m.v.len()} ${l.n} ${l.v.len()}")
+    }
+    if r.on() { let (a, b) = hb_grown(6); r.put("$a $b") }
+    let two: Vec<HbList> = [HbList { name: "p", v: [1], n: 0 }, HbList { name: "q", v: [], n: 0 }]
+    if r.on() { r.put(hb_item(two.view_of(), .Some(0))) }
+    if r.on() { r.put(hb_item(two.view_of(), .Some(1))) }
+    if r.on() { r.put(hb_item(two.view_of(), .None)) }
+    if r.on() { r.put(hb_item(two.view_of(), .Some(2))) }
+    if r.on() { r.put(hb_trimmed(41)) }
+    if r.on() { r.put(hb_heap([])) }
+    if r.on() { r.put(hb_heap([5, 1, 9, 9, 3, 0, 7, 2, 8, 6, 4])) }
+    if r.on() { r.put(hb_least([5, 1, 9, 9, 3, 0, 7, 2, 8, 6, 4], 4)) }
+    if r.on() { r.put(hb_least([3, 3, 3], 0)) }
+    let amounts: Vec<u32> = [0u32, 1u32, 15u32, 16u32, 31u32]
+    for n in amounts {
+        if r.on() { r.put(hb_lanes(0x8000_0401, n)) }
+    }
+    let words: Vec<str> = ["`az{AZ@[0z9 abcxyz0000000000000zz", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "00000000000000000000000000000000", "\u{e9}a\u{e9}z\u{e9}{\u{e9}`\u{e9}m\u{e9}n\u{e9}o\u{e9}pqrstuvwxyz"]
+    for w in words {
+        for yes in [32u8, 255u8, 0u8] {
+            for no in [0u8, 1u8, 255u8] {
+                if r.on() { r.put(hb_choice32(w, yes, no)) }
+                if r.on() { r.put(hb_choice16(w, yes, no)) }
+            }
+        }
+    }
+}

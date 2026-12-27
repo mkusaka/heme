@@ -1,0 +1,37 @@
+namespace runcases
+
+fn typed(n: u64) -> u64 { let t: u64 = 0; for i: u64 in 0..n { t += i }; t }
+fn bytes_loop() -> u64 { let t: u64 = 0; for i in 250u8..=255u8 { t += i.to_u64() }; t }
+fn small_square() -> u64 { let t: u64 = 0; for i in 0u8..20u8 { t += (i * i).to_u64() }; t }
+fn signed() -> i64 { let t: i64 = 0; for i in -3i64..3i64 { t = t * 10 + i }; t }
+fn empty(a: u64, b: u64) -> u64 { let t: u64 = 0; for i in a..b { t += i + 1 }; t }
+fn changed_bound() -> u64 { let n: u64 = 3; let t: u64 = 0; for i in 0..n { n += 1; t += i }; t * 100 + n }
+fn stateful(n: u64) -> u64 { loop (i: u64 = 0, acc: u64 = 0) { if i > n { break acc }; continue(i + 1, acc + i) } }
+fn swap_state() -> (u64, u64) { loop (a: u64 = 1, b: u64 = 1) { if b > 100 { break (a, b) }; continue(b, a + b) } }
+fn for_else(xs: Vec<u64>, k: u64) -> str { for x in xs { if x == k { break "found" } } else { "none" } }
+fn nested(n: u64) -> u64 { let t: u64 = 0; for i in 0..n { for j in i..n { if j == 3 { continue }; if i == 4 { break }; t += i * j } }; t }
+fn loop_value(n: u64) -> u64 { let i: u64 = 0; loop { i += 1; if i * i > n { break i } } }
+fn while_step(n: u64) -> u64 { let i: u64 = 0; let t: u64 = 0; while i < n { i += 3; if i % 2 == 0 { continue }; t += i }; t }
+fn edit(xs: Vec<u64>) -> Vec<u64> { let v = xs.clone(); for x in mut v { x *= 2 }; v }
+fn consume(move xs: Vec<str>) -> str { let s = ""; for x in move xs { s.push(x); s.push("/") }; s }
+fn rev(n: u64) -> str { let s = ""; let i = n; while i > 0 { i -= 1; s.push("$i") }; s }
+
+pub fn case_loops(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(typed(5)) }
+    if r.on() { r.u(bytes_loop()) }
+    if r.on() { r.u(small_square()) }
+    if r.on() { r.i(signed()) }
+    if r.on() { r.u(empty(5, 3)) }
+    if r.on() { r.u(empty(3, 5)) }
+    if r.on() { r.u(changed_bound()) }
+    if r.on() { r.u(stateful(10)) }
+    if r.on() { let (a, b) = swap_state(); r.put("$a $b") }
+    if r.on() { r.put(for_else([1, 2], 2)) }
+    if r.on() { r.put(for_else([1, 2], 3)) }
+    if r.on() { r.u(nested(6)) }
+    if r.on() { r.u(loop_value(50)) }
+    if r.on() { r.u(while_step(20)) }
+    if r.on() { let t = ""; for x in edit([1, 2, 3]) { t.push("$x,") }; r.put(t) }
+    if r.on() { r.put(consume(["a", "bc"])) }
+    if r.on() { r.put(rev(5)) }
+}

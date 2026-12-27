@@ -292,6 +292,18 @@ impl Builder {
 // std/text/builder.blood
 #[cfg(test)]
 impl Builder {
+    /// Keeps the first `len` bytes while retaining capacity. A `len` at or past `b.len()` is a
+    /// no-op; when `len < b.len()`, `len` must lie on a UTF-8 scalar boundary.
+    #[inline]
+    pub fn truncate(&mut self, len: u64) {
+        assert!(len >= self.len() || self.is_char_boundary(len));
+        self.out.truncate(len as usize);
+    }
+}
+
+// std/text/builder.blood
+#[cfg(test)]
+impl Builder {
     /// Drops every byte while retaining allocated capacity for reuse.
     #[inline]
     pub fn clear(&mut self) {
@@ -327,18 +339,6 @@ impl Builder {
     #[inline]
     pub fn push_u64(&mut self, x: u64) {
         rt::bytes::bytes_::push_u64(&mut self.out, x);
-    }
-}
-
-// std/text/builder.blood
-#[cfg(test)]
-impl Builder {
-    /// Keeps the first `len` bytes while retaining capacity. A `len` at or past `b.len()` is a
-    /// no-op; when `len < b.len()`, `len` must lie on a UTF-8 scalar boundary.
-    #[inline]
-    pub fn truncate(&mut self, len: u64) {
-        assert!(len >= self.len() || self.is_char_boundary(len));
-        self.out.truncate(len as usize);
     }
 }
 

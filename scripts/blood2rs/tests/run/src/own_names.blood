@@ -1,0 +1,23 @@
+namespace runcases
+
+/// The program uses the names that a translation is tempted to make up.
+fn on_has(xs: Vec<str>, v: str) -> bool { xs.contains(v) }
+fn on_last(mut xs: Vec<u64>, last: u64) -> u64 { xs[xs.len() - 1] = last + 1; xs[last] = last; xs[last] + last }
+fn on_set(mut xs: Vec<u64>, item: u64) -> bool { try { xs.set(item, xs.len() + item)?; true } catch { std.NotFound { .. } => false } }
+fn on_reserve(mut xs: Vec<u64>, spare: u64) -> u64 { xs.reserve(xs.len() + spare); xs.push(spare); xs.len() }
+fn on_result(result: u64) -> u64 ensures { r => r >= result } { let e = result + 1; e }
+const ON_SUM: u64 = on_sum(5);
+fn on_sum(n: u64) -> u64 { let i_next: u64 = 100; let t: u64 = 0; for i in 0..n { t += i * i_next }; t + i_next }
+
+pub fn case_own_names(mut r: Rec) needs { std.sys.Stdio } {
+    let xs: Vec<str> = ["a", "b"]
+    if r.on() { r.b(on_has(xs, "b")) }
+    if r.on() { r.b(on_has(xs, "z")) }
+    for k in 0..4 {
+        if r.on() { let v: Vec<u64> = [7, 8, 9]; let x = on_last(mut v, k); r.u(x); r.list(v) }
+        if r.on() { let v: Vec<u64> = [7, 8, 9]; r.b(on_set(mut v, k)); r.list(v) }
+        if r.on() { let v: Vec<u64> = [7, 8, 9]; r.u(on_reserve(mut v, k)); r.list(v) }
+        if r.on() { r.u(on_result(k)) }
+    }
+    if r.on() { r.u(ON_SUM) }
+}

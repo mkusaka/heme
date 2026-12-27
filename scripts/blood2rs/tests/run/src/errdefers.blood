@@ -1,0 +1,167 @@
+namespace runcases
+
+/// What an `errdefer` gives back. Its end is seen in the output.
+struct EdHeld { name: str }
+fn ed_held(name: str) -> EdHeld { EdHeld { name: name.clone() } }
+fn ed_shut(move h: EdHeld) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("shut ${h.name}\n") }
+fn ed_fine(move h: EdHeld) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("fine ${h.name}\n") }
+
+/// The value is the result.
+fn ed_made(n: u64) -> EdHeld needs { std.sys.Stdio } fails { Stop } {
+    let h = ed_held("made")
+    errdefer ed_shut(move h)
+    let _ = maybe(n, 1)?
+    h
+}
+/// It leaves with an early `return`.
+fn ed_early(n: u64) -> EdHeld needs { std.sys.Stdio } fails { Stop } {
+    let h = ed_held("early")
+    errdefer ed_shut(move h)
+    if n == 0 { return h }
+    let _ = maybe(n, 1)?
+    h.name.push("+")
+    h
+}
+/// Nobody takes the value: when all is well, nothing is shut.
+fn ed_unspent(n: u64) -> u64 needs { std.sys.Stdio } fails { Stop } {
+    let h = ed_held("unspent")
+    errdefer ed_shut(move h)
+    if n == 5 { return 50 }
+    maybe(n, 1)? + h.name.len()
+}
+/// The same without a result.
+fn ed_unspent_void(n: u64) needs { std.sys.Stdio } fails { Stop } {
+    let h = ed_held("void")
+    errdefer ed_shut(move h)
+    if n == 5 { return }
+    let _ = maybe(n, 1)?
+    h.name.push("x")
+}
+/// The guard is in an inner block, and the value lives on.
+fn ed_block_void(n: u64) needs { std.sys.Stdio } fails { Stop } {
+    let h = ed_held("block")
+    {
+        errdefer ed_shut(move h)
+        let _ = maybe(n, 1)?
+        h.name.push("!")
+    }
+    let _ = maybe(n, 2) ?? 0
+    ed_fine(move h)
+}
+/// The same with a value of the block.
+fn ed_block_value(n: u64) -> u64 needs { std.sys.Stdio } fails { Stop } {
+    let h = ed_held("value")
+    let x: u64 = {
+        errdefer ed_shut(move h)
+        maybe(n, 1)? + 100
+    }
+    ed_fine(move h)
+    x
+}
+/// A `return` out of the block that is no failure.
+fn ed_block_return(n: u64) -> u64 needs { std.sys.Stdio } fails { Stop } {
+    let h = ed_held("return")
+    {
+        errdefer ed_shut(move h)
+        if n == 0 { return 7 }
+        let _ = maybe(n, 1)?
+        h.name.push("?")
+    }
+    ed_fine(move h)
+    n
+}
+/// One inside of the other: the inner one first.
+fn ed_nested(n: u64) -> u64 needs { std.sys.Stdio } fails { Stop } {
+    let a = ed_held("a")
+    errdefer ed_shut(move a)
+    let x = maybe(n, 1)?
+    let b = ed_held("b")
+    {
+        errdefer ed_shut(move b)
+        let _ = maybe(n, 2)?
+        b.name.push("b")
+    }
+    let _ = maybe(n, 3)?
+    ed_fine(move b)
+    ed_fine(move a)
+    x
+}
+/// In a loop, with `break` and `continue` out of the guarded block.
+fn ed_looped(n: u64) -> u64 needs { std.sys.Stdio } fails { Stop } {
+    let sum: u64 = 0
+    for i in 0..6 {
+        let h = ed_held("$i")
+        {
+            errdefer ed_shut(move h)
+            if i == 1 { continue }
+            if i == 4 { break }
+            sum += maybe(i, n)?
+        }
+        ed_fine(move h)
+    }
+    sum
+}
+/// A failure that is caught in the same function has left the block all the same.
+fn ed_caught_inside(n: u64) -> u64 needs { std.sys.Stdio } {
+    let x = try {
+        let h = ed_held("caught")
+        errdefer ed_shut(move h)
+        let v = maybe(n, 1)?
+        ed_fine(move h)
+        v
+    } catch { Stop { at } => at + 1000 }
+    x + 1
+}
+/// An action in braces.
+fn ed_braces(mut log: str, n: u64) -> u64 fails { Stop } {
+    errdefer { log.push("E") }
+    let x: u64 = {
+        errdefer { log.push("I") }
+        if n == 4 { return 40 }
+        maybe(n, 1)? + 1
+    }
+    log.push("m")
+    maybe(n, 2)? + x
+}
+
+/// The action uses names that the translation could take for itself.
+fn ed_names(mut v: Vec<u64>, n: u64) -> u64 fails { Stop } {
+    let e: u64 = 7
+    let result: u64 = 0
+    for i in 0..3 {
+        errdefer { v.push(e + result) }
+        result += maybe(i, n)?
+    }
+    let got = {
+        errdefer { v.push(e * 100) }
+        if n == 8 { return v.len() }
+        maybe(n, 9)? + 1
+    }
+    got + result
+}
+
+/// The same for `defer`, whose action always runs.
+fn ed_names_defer(mut log: str, n: u64) -> u64 fails { Stop } {
+    let result: u64 = 5
+    let end: u64 = 6
+    defer log.push("${result + end};")
+    result = maybe(n, 1)? + 10
+    if n == 2 { return result }
+    result + 1
+}
+
+pub fn case_errdefers(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..3 { if r.on() { r.put("made $n"); let s = try { ed_made(n)?.name } catch { Stop { at } => "stop $at" }; let _ = try std.sys.Stdio.write_out("= $s\n") } }
+    for n in 0..3 { if r.on() { r.put("early $n"); let s = try { ed_early(n)?.name } catch { Stop { at } => "stop $at" }; let _ = try std.sys.Stdio.write_out("= $s\n") } }
+    for n in [0u64, 1, 5] { if r.on() { r.put("unspent $n"); let x = ed_unspent(n) ?? 999; let _ = try std.sys.Stdio.write_out("= $x\n") } }
+    for n in [0u64, 1, 5] { if r.on() { r.put("unspent_void $n"); let ok = try { ed_unspent_void(n)?; true } catch { Stop { .. } => false }; let _ = try std.sys.Stdio.write_out("= $ok\n") } }
+    for n in 0..3 { if r.on() { r.put("block_void $n"); let ok = try { ed_block_void(n)?; true } catch { Stop { .. } => false }; let _ = try std.sys.Stdio.write_out("= $ok\n") } }
+    for n in 0..3 { if r.on() { r.put("block_value $n"); let x = ed_block_value(n) ?? 999; let _ = try std.sys.Stdio.write_out("= $x\n") } }
+    for n in 0..3 { if r.on() { r.put("block_return $n"); let x = ed_block_return(n) ?? 999; let _ = try std.sys.Stdio.write_out("= $x\n") } }
+    for n in 0..5 { if r.on() { r.put("nested $n"); let x = ed_nested(n) ?? 999; let _ = try std.sys.Stdio.write_out("= $x\n") } }
+    for n in [0u64, 1, 3, 9] { if r.on() { r.put("looped $n"); let x = ed_looped(n) ?? 999; let _ = try std.sys.Stdio.write_out("= $x\n") } }
+    for n in 0..3 { if r.on() { r.put("caught_inside $n"); let x = ed_caught_inside(n); let _ = try std.sys.Stdio.write_out("= $x\n") } }
+    for n in 0..5 { if r.on() { let log = ""; let x = ed_braces(mut log, n) ?? 999; r.put("$log $x") } }
+    for n in [0u64, 2, 5, 8, 9] { if r.on() { let v: Vec<u64> = [1]; let x = ed_names(mut v, n) ?? 999; let t = ""; for q in v { t.push("$q,") }; r.put("$x $t") } }
+    for n in 0..4 { if r.on() { let log = ""; let x = ed_names_defer(mut log, n) ?? 999; r.put("$log $x") } }
+}

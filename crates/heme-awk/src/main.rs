@@ -1,341 +1,404 @@
-//! `hawk`: POSIX awk, a port of Blood's `bawk`.
+//! `apps/bawk2/main.blood`.
+use crate::*;
 
-// The Rust runtime would ignore SIGPIPE before `main` and lose the inherited action, which
-// both this process and its children must keep.
-#![cfg_attr(not(test), no_main)]
+pub const VERSION_TRIPLE: &str = env!("CARGO_PKG_VERSION");
 
-mod array;
-mod ast;
-mod bstr;
-mod code;
-mod compile;
-mod format;
-mod input;
-mod lexer;
-mod lru;
-mod num;
-mod opt;
-mod parser;
-mod prefilter;
-mod record;
-mod regex;
-mod scan;
-mod streams;
-mod symbols;
-mod sys;
-#[cfg(test)]
-mod tests;
-mod utf;
-mod value;
-mod vm;
+pub const VERSION: &str = concat!("hawk ", env!("CARGO_PKG_VERSION"));
 
-use std::io::Read;
-use std::os::unix::ffi::OsStringExt;
+pub(crate) const CLI_HELP: &str = "usage: hawk [-F fs] [-v var=value] [-f progfile | -e prog | 'prog'] [--posix] [-safe] [--version] [file ...]\n";
 
-use lexer::is_name;
-use streams::write_stderr;
-use utf::display;
-use vm::{Fail, Options, Vm};
-
-const HELP: &str = "usage: hawk [-F fs] [-v var=value] [-f progfile | -e prog | 'prog'] [--posix] [-safe] [--version] [file ...]\n";
-/// Upstream's version string, so that programs checking it behave the same.
-const VERSION: &str = concat!("hawk ", env!("CARGO_PKG_VERSION"), "\n");
-/// Trees deeper than this are compiled on a separate, larger stack.
-const DEEP: u32 = 500;
-
-enum Setting {
-    Fs(Vec<u8>),
-    Var(Vec<u8>, Vec<u8>),
+#[derive(Debug)]
+pub(crate) enum CliPreOp {
+SetFs(Bytes),
+SetVar { name: Bytes, val: Bytes },
 }
 
-enum Part {
-    File(Vec<u8>),
-    Text(Vec<u8>),
+#[derive(Debug)]
+pub(crate) enum CliProgPart {
+File(OsPath),
+Inline(Bytes),
 }
 
-struct Cli {
-    settings: Vec<Setting>,
-    parts: Vec<Part>,
-    operands: Vec<Vec<u8>>,
-    posix: bool,
-    safe: bool,
+#[derive(Debug)]
+pub(crate) struct CliProgSpan {
+pub name: Str,
+pub start_line: u32,
+pub end_line: u32,
 }
 
-enum Parsed {
-    Print(&'static str),
-    Run(Cli),
+#[derive(Debug)]
+pub(crate) enum CliParsed {
+Help,
+Version,
+Run { pre_ops: Vec<CliPreOp>, prog_parts: Vec<CliProgPart>, operands: Vec<Bytes>, posix_mode: bool, safe_mode: bool },
 }
 
-fn parse_cli(args: Vec<Vec<u8>>, posix: bool) -> Result<Parsed, String> {
-    let mut cli = Cli {
-        settings: vec![],
-        parts: vec![],
-        operands: vec![],
-        posix,
-        safe: false,
-    };
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        if arg.len() <= 1 || arg[0] != b'-' {
-            cli.operands.push(arg);
-            break;
-        }
-        match &arg[..] {
-            b"--" => break,
-            b"-h" | b"--help" => return Ok(Parsed::Print(HELP)),
-            b"-V" | b"--version" | b"-version" => return Ok(Parsed::Print(VERSION)),
-            b"--posix" => cli.posix = true,
-            b"-safe" | b"--safe" | b"--sandbox" => cli.safe = true,
-            _ => {
-                let missing = match arg[1] {
-                    b'F' => "no field separator",
-                    b'v' => "no variable argument to -v",
-                    b'f' => "no program filename",
-                    b'e' => "no program text after -e",
-                    _ => return Err(format!("unknown option {}", display(&arg))),
-                };
-                let value = if arg.len() > 2 {
-                    arg[2..].to_vec()
-                } else {
-                    args.next().ok_or(missing)?
-                };
-                match arg[1] {
-                    b'F' => cli.settings.push(Setting::Fs(value)),
-                    b'f' => cli.parts.push(Part::File(value)),
-                    b'e' => cli.parts.push(Part::Text(value)),
-                    _ => match value.iter().position(|b| *b == b'=') {
-                        Some(eq) if is_name(&value[..eq]) => cli
-                            .settings
-                            .push(Setting::Var(value[..eq].to_vec(), value[eq + 1..].to_vec())),
-                        _ => {
-                            return Err(format!("invalid -v option argument: {}", display(&value)));
-                        }
-                    },
-                }
-            }
-        }
-    }
-    cli.operands.extend(args);
-    for s in &mut cli.settings {
-        if let Setting::Fs(fs) = s {
-            *fs = if !cli.posix && fs == b"t" {
-                b"\t".to_vec()
-            } else {
-                utf::unescape(fs, true)
-            };
-        }
-    }
-    if cli.parts.is_empty() {
-        if cli.operands.is_empty() {
-            return Err("missing program".into());
-        }
-        cli.parts.push(Part::Text(cli.operands.remove(0)));
-    }
-    Ok(Parsed::Run(cli))
+pub(crate) fn cli_bytes_copy(src: &[u8]) -> Bytes {
+let mut b: Bytes = Bytes::with_capacity(src.len());
+if !src.is_empty() {
+rt::push_bytes(&mut b, src);
+}
+b
 }
 
-fn say(msg: &str) {
-    write_stderr(format!("hawk: {msg}\n").as_bytes());
+pub(crate) fn cli_random_sip_key() -> Option<SipKey> {
+match 'try_1: {
+Ok(Some(match rt::SipKey::random() { Ok(v) => v, Err(e) => break 'try_1 Err(e) }))
+} { Ok(v) => v, Err(Errno { code }) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: failed to read OS entropy (errno ", &code, &")"]));
+None
+}, }
 }
 
-fn say_fail(msg: &str, safe: bool) {
-    if safe && !msg.starts_with("safe mode:") {
-        say(&format!("safe mode: {msg}"));
-    } else {
-        say(msg);
-    }
+pub(crate) fn cli_eprint_err(msg: &str, safe: bool) {
+if safe && !msg.starts_with("safe mode:") {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: safe mode: ", &msg]));
+} else {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: ", &msg]));
+}
 }
 
-fn read_stdin(out: &mut Vec<u8>) -> std::io::Result<()> {
-    const CHUNK: usize = 8192;
-    loop {
-        out.reserve(CHUNK);
-        match sys::read(0, out, CHUNK) {
-            Ok(0) => return Ok(()),
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
-        }
-    }
+pub(crate) fn cli_write_stdout(text: &str) -> u8 {
+match 'try_2: {
+let _ = match rt::sys::stdio::write_out_or_broken_pipe(text.as_bytes()) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+Ok(0)
+} { Ok(v) => v, Err(IoError { .. }) => {
+rt::sys::stdio::eprintln("hawk: error writing standard output");
+2
+}, }
 }
 
-/// Joined program text and where each part of it came from.
-struct Source {
-    text: Vec<u8>,
-    /// Name and first line of each part; empty when errors need no file name.
-    parts: Vec<(String, u32)>,
+pub(crate) fn cli_count_newlines(bytes: &[u8]) -> u32 {
+let mut cnt: u32 = 0;
+let mut at: u64 = 0;
+while at < bytes.len() as u64 {
+let hit: u64 = rt::bytes::find_byte(bytes, at, bytes.len() as u64, b'\n');
+if hit >= bytes.len() as u64 {
+break;
+}
+cnt += 1;
+at = hit + 1;
+}
+cnt
 }
 
-impl Source {
-    fn load(cli: &Cli) -> Result<Source, String> {
-        let mut src = Source {
-            text: vec![],
-            parts: vec![],
-        };
-        let named = cli.parts.len() > 1 || matches!(cli.parts[0], Part::File(_));
-        let mut line = 1;
-        for (i, part) in cli.parts.iter().enumerate() {
-            if i > 0 {
-                src.text.push(b'\n');
-            }
-            let from = src.text.len();
-            let name = match part {
-                Part::Text(t) => {
-                    src.text.extend_from_slice(t);
-                    "<command-line>".to_string()
-                }
-                Part::File(path) => {
-                    let shown = display(path);
-                    let read = if path == b"-" || (!cli.posix && path == b"/dev/stdin") {
-                        read_stdin(&mut src.text)
-                    } else if cli.safe {
-                        return Err(format!("safe mode: -f {shown} is disabled"));
-                    } else {
-                        sys::open(path).and_then(|mut f| f.read_to_end(&mut src.text).map(|_| ()))
-                    };
-                    read.map_err(|_| format!("can't open file {shown}"))?;
-                    shown
-                }
-            };
-            if named {
-                src.parts.push((name, line));
-                line += memchr::memchr_iter(b'\n', &src.text[from..]).count() as u32 + 1;
-            }
-        }
-        Ok(src)
-    }
-
-    fn locate(&self, line: u32) -> String {
-        let part = self.parts.iter().rev().find(|p| p.1 <= line);
-        match part.or(self.parts.last()) {
-            Some((name, first)) => {
-                let line = line.saturating_sub(*first) + 1;
-                format!("at source line {line} source file {name}")
-            }
-            None => format!("at source line {line}"),
-        }
-    }
+pub(crate) fn cli_parse_args(raw_args: &Vec<Bytes>, env_posix: bool) -> Result<CliParsed, CliFault> {
+if raw_args.is_empty() {
+return Err(CliFault { msg: Str::lit("missing program") });
+}
+let mut pre_raw: Vec<CliPreOp> = Vec::new();
+let mut prog_parts: Vec<CliProgPart> = Vec::new();
+let mut pos_args: Vec<Bytes> = Vec::new();
+let mut posix_mode: bool = env_posix;
+let mut safe_mode: bool = false;
+let mut end_opts: bool = false;
+let mut i: u64 = 0;
+while i < raw_args.len() as u64 {
+let arg = &raw_args[i as usize];
+if end_opts || arg.len() <= 1 || arg[0] != b'-' {
+pos_args.push(cli_bytes_copy(arg));
+end_opts = true;
+i += 1;
+continue;
+}
+if rt::bytes::eq(arg, b"--") {
+end_opts = true;
+i += 1;
+continue;
+}
+if rt::bytes::eq(arg, b"-h") || rt::bytes::eq(arg, b"--help") {
+return Ok(CliParsed::Help);
+}
+if rt::bytes::eq(arg, b"-V") || rt::bytes::eq(arg, b"--version") || rt::bytes::eq(arg, b"-version") {
+return Ok(CliParsed::Version);
+}
+if rt::bytes::eq(arg, b"--posix") {
+posix_mode = true;
+i += 1;
+continue;
+}
+if rt::bytes::eq(arg, b"-safe") || rt::bytes::eq(arg, b"--safe") || rt::bytes::eq(arg, b"--sandbox") {
+safe_mode = true;
+i += 1;
+continue;
+}
+let flag_ch: u8 = arg[1];
+if flag_ch == b'F' {
+let val: Bytes = if arg.len() > 2 {
+cli_bytes_copy(&arg[2..arg.len()])
+} else {
+i += 1;
+if i >= raw_args.len() as u64 {
+return Err(CliFault { msg: Str::lit("no field separator") });
+}
+cli_bytes_copy(&raw_args[i as usize])
+};
+pre_raw.push(CliPreOp::SetFs(val));
+i += 1;
+continue;
+}
+if flag_ch == b'v' {
+let spec: Bytes = if arg.len() > 2 {
+cli_bytes_copy(&arg[2..arg.len()])
+} else {
+i += 1;
+if i >= raw_args.len() as u64 {
+return Err(CliFault { msg: Str::lit("no variable argument to -v") });
+}
+cli_bytes_copy(&raw_args[i as usize])
+};
+let sv = &spec[..];
+let eq: u64 = rt::bytes::find_byte(sv, 0, sv.len() as u64, b'=');
+if eq == 0 || eq >= sv.len() as u64 || !is_valid_awk_varname(&sv[..eq as usize]) {
+let shown: Str = rt::OsPath::from_bytes(sv).display_safe();
+return Err(CliFault { msg: rt::text(&[&"invalid -v option argument: ", &shown]) });
+}
+pre_raw.push(CliPreOp::SetVar { name: cli_bytes_copy(&sv[..eq as usize]), val: cli_bytes_copy(&sv[(eq + 1) as usize..sv.len()]) });
+i += 1;
+continue;
+}
+if flag_ch == b'f' {
+let pbytes: Bytes = if arg.len() > 2 {
+cli_bytes_copy(&arg[2..arg.len()])
+} else {
+i += 1;
+if i >= raw_args.len() as u64 {
+return Err(CliFault { msg: Str::lit("no program filename") });
+}
+cli_bytes_copy(&raw_args[i as usize])
+};
+prog_parts.push(CliProgPart::File(rt::OsPath::from_bytes(&pbytes)));
+i += 1;
+continue;
+}
+if flag_ch == b'e' {
+let ebytes: Bytes = if arg.len() > 2 {
+cli_bytes_copy(&arg[2..arg.len()])
+} else {
+i += 1;
+if i >= raw_args.len() as u64 {
+return Err(CliFault { msg: Str::lit("no program text after -e") });
+}
+cli_bytes_copy(&raw_args[i as usize])
+};
+prog_parts.push(CliProgPart::Inline(ebytes));
+i += 1;
+continue;
+}
+let bad: Str = rt::OsPath::from_bytes(arg).display_safe();
+return Err(CliFault { msg: rt::text(&[&"unknown option ", &bad]) });
+}
+let mut pre_ops: Vec<CliPreOp> = Vec::with_capacity(pre_raw.len());
+for op in pre_raw {
+match op {
+CliPreOp::SetFs(raw_fs) => {
+if !posix_mode && rt::bytes::eq(&raw_fs, b"t") {
+let mut tb: Bytes = Bytes::with_capacity(1);
+rt::push_byte(&mut tb, b'\t');
+pre_ops.push(CliPreOp::SetFs(tb));
+} else {
+pre_ops.push(CliPreOp::SetFs(unescape_awk_bytes(&raw_fs, true)));
+}
+},
+CliPreOp::SetVar { name, val } => {
+pre_ops.push(CliPreOp::SetVar { name, val });
+},
+}
+}
+if prog_parts.is_empty() {
+if pos_args.is_empty() {
+return Err(CliFault { msg: Str::lit("missing program") });
+}
+prog_parts.push(CliProgPart::Inline(cli_bytes_copy(&pos_args[0])));
+let mut rem: Vec<Bytes> = Vec::with_capacity(pos_args.len() - 1);
+for k in 1..pos_args.len() as u64 {
+rem.push(cli_bytes_copy(&pos_args[k as usize]));
+}
+return Ok(CliParsed::Run { pre_ops, prog_parts, operands: rem, posix_mode, safe_mode });
+}
+Ok(CliParsed::Run { pre_ops, prog_parts, operands: pos_args, posix_mode, safe_mode })
 }
 
-fn compile(
-    ast: &ast::Ast,
-    utf8: bool,
-    posix: bool,
-) -> Result<code::Program, symbols::CompileError> {
-    if ast.max_depth <= DEEP {
-        return compile::compile(ast, utf8, posix);
-    }
-    let stack = (ast.max_depth as usize * 4096).min(4 << 30) + (16 << 20);
-    std::thread::scope(|s| {
-        std::thread::Builder::new()
-            .stack_size(stack)
-            .spawn_scoped(s, || compile::compile(ast, utf8, posix))
-            .map_err(|_| symbols::CompileError {
-                line: 0,
-                msg: "program nesting too deep".into(),
-            })?
-            .join()
-            .expect("compiler thread")
-    })
+pub(crate) fn cli_format_line_loc(spans: &Vec<CliProgSpan>, line: u32) -> Str {
+if !spans.is_empty() {
+let last = &spans[spans.len() - 1];
+let mut fname: Str = last.name.clone();
+let mut local_line: u32 = if line >= last.start_line {
+(line - last.start_line) + 1
+} else {
+line
+};
+for i in 0..spans.len() as u64 {
+if line >= spans[i as usize].start_line && line < spans[i as usize].end_line {
+fname = spans[i as usize].name.clone();
+local_line = (line - spans[i as usize].start_line) + 1;
+break;
+}
+}
+return rt::text(&[&"at source line ", &local_line, &" source file ", &fname]);
+}
+rt::text(&[&"at source line ", &line])
 }
 
-fn run(name: Vec<u8>, args: Vec<Vec<u8>>) -> u8 {
-    run_in(name, args, false)
+/// Primary seeded entrypoint called by `main()` with `std.crypto.SipKey.random()`.
+pub fn exec_raw_args_seeded(prog_name: &[u8], raw_args: &Vec<Bytes>, key: SipKey) -> u8 {
+exec_raw_args_mode(prog_name, raw_args, key, false)
 }
 
-/// With `sandbox`, the program is held to the rules of `-safe`, but it may still come from
-/// a file.
-fn run_in(name: Vec<u8>, args: Vec<Vec<u8>>, sandbox: bool) -> u8 {
-    let posix = sys::var("POSIXLY_CORRECT").is_some();
-    let cli = match parse_cli(args, posix) {
-        Err(e) => {
-            say(&e);
-            return 2;
-        }
-        Ok(Parsed::Print(text)) => {
-            let mut out = streams::Streams::new(posix);
-            out.out.extend_from_slice(text.as_bytes());
-            return match out.flush_out() {
-                Ok(()) => 0,
-                Err(e) => {
-                    say(&e.msg);
-                    2
-                }
-            };
-        }
-        Ok(Parsed::Run(cli)) => cli,
-    };
-    let src = match Source::load(&cli) {
-        Ok(s) => s,
-        Err(e) => {
-            say(&e);
-            return 2;
-        }
-    };
-    let safe = cli.safe || sandbox;
-    let utf8 = utf::detect_utf8(cli.posix);
-    let (ast, regexes) = match parser::parse(&src.text, cli.posix, utf8, safe) {
-        Ok(p) => p,
-        Err(e) if e.safe => {
-            say_fail(&e.msg, true);
-            return 2;
-        }
-        Err(e) => {
-            say(&format!("syntax error {}: {}", src.locate(e.line), e.msg));
-            return 2;
-        }
-    };
-    let prog = match compile(&ast, utf8, cli.posix) {
-        Ok(p) => p,
-        Err(e) => {
-            if e.line > 0 {
-                say(&format!("{} {}", e.msg, src.locate(e.line)));
-            } else {
-                say(&e.msg);
-            }
-            return 2;
-        }
-    };
-    let opt = Options {
-        posix: cli.posix,
-        utf8,
-        safe,
-    };
-    let mut vm = Vm::new(&prog, &regexes, opt);
-    vm.set_args(&name, cli.operands);
-    let setup = cli.settings.into_iter().try_for_each(|s| match s {
-        Setting::Fs(fs) => {
-            vm.set_fs(&fs);
-            Ok(())
-        }
-        Setting::Var(name, text) => vm.assign_arg(&name, &text),
-    });
-    let code = match setup.and_then(|()| vm.run()) {
-        Ok(code) => code,
-        Err(Fail { msg, safe }) => {
-            vm.close();
-            say_fail(&msg, safe);
-            2
-        }
-    };
-    // The process is about to end; freeing every value one by one would only cost time.
-    std::mem::forget(vm);
-    code
+/// Runs `bawk` with safe-mode execution enforced regardless of caller flags and a caller-supplied
+/// `SipKey` (for sandboxed or freestanding hosts such as `bsh` that cannot import
+/// `std.sys.Random`), while still reading `-f` program files through the caller's `std.sys.Fs`
+/// layer (for hosts that confine `Fs` to a VFS). An explicit `-safe`, `--safe`, or `--sandbox`
+/// flag in `raw_args` still rejects `-f` program files (except `-` and, outside `--posix`,
+/// `/dev/stdin`, which read from stdin rather than opening a file).
+pub fn exec_raw_args_sandboxed(prog_name: &[u8], raw_args: &Vec<Bytes>, key: SipKey) -> u8 {
+exec_raw_args_mode(prog_name, raw_args, key, true)
 }
 
-fn start() -> i32 {
-    let mut args = std::env::args_os().map(OsStringExt::into_vec);
-    let name = args.next().unwrap_or_else(|| b"hawk".to_vec());
-    run(name, args.collect()).into()
+pub(crate) fn exec_raw_args_mode(prog_name: &[u8], raw_args: &Vec<Bytes>, key: SipKey, force_safe: bool) -> u8 {
+let env_posix: bool = matches!(rt::sys::env::var("POSIXLY_CORRECT"), Some(_));
+let parsed: CliParsed = match cli_parse_args(raw_args, env_posix) { Ok(v) => v, Err(CliFault { msg }) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: ", &msg]));
+return 2;
+}, };
+match parsed {
+CliParsed::Help => cli_write_stdout(CLI_HELP),
+CliParsed::Version => cli_write_stdout(&rt::text(&[&VERSION, &"\n"])),
+CliParsed::Run { pre_ops, prog_parts, operands, posix_mode, safe_mode } => {
+let effective_safe: bool = safe_mode || force_safe;
+let mut src_bytes: Bytes = Bytes::new();
+let mut spans: Vec<CliProgSpan> = Vec::new();
+let mut cur_line: u32 = 1;
+let track_spans: bool = prog_parts.len() > 1 || (prog_parts.len() == 1 && matches!(prog_parts[0], CliProgPart::File(..)));
+for i in 0..prog_parts.len() as u64 {
+let before_len: u64 = src_bytes.len() as u64;
+let label: Str = match &prog_parts[i as usize] {
+CliProgPart::Inline(code) => {
+if !code.is_empty() {
+rt::push_bytes(&mut src_bytes, code);
+}
+Str::lit("<command-line>")
+},
+CliProgPart::File(path) => {
+let shown: Str = path.display_safe();
+if path.is_dash() || (!posix_mode && path.eq_bytes(b"/dev/stdin")) {
+let stdin_b: Bytes = match rt::sys::stdio::read_all_bytes(u64::MAX) { Ok(v) => v, Err(IoError { .. }) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: can't open file ", &shown]));
+return 2;
+}, };
+if !stdin_b.is_empty() {
+rt::push_bytes(&mut src_bytes, &stdin_b);
+}
+} else if safe_mode {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: safe mode: -f ", &shown, &" is disabled"]));
+return 2;
+} else {
+match rt::sys::fs::read_into_os(path, &mut src_bytes) { Ok(()) => {}, Err(IoError { .. }) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: can't open file ", &shown]));
+return 2;
+}, };
+}
+shown
+},
+};
+if track_spans {
+let nls: u32 = cli_count_newlines(&src_bytes[before_len as usize..]);
+if i + 1 < prog_parts.len() as u64 {
+rt::push_byte(&mut src_bytes, b'\n');
+}
+let end_line: u32 = cur_line + nls + 1;
+spans.push(CliProgSpan { name: label, start_line: cur_line, end_line });
+cur_line = end_line;
+}
+}
+let enc: Encoding = detect_encoding(posix_mode);
+let ast: ProgramAst = match parse_program_safe(src_bytes, posix_mode, enc, effective_safe) { Ok(v) => v, Err(ParseError { line, msg, safe }) => {
+if safe {
+cli_eprint_err(&msg, true);
+} else if line > 0 {
+let loc: Str = cli_format_line_loc(&spans, line);
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: syntax error ", &loc, &": ", &msg]));
+} else {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: syntax error: ", &msg]));
+}
+return 2;
+}, };
+let mut cli_vars: Vec<Str> = Vec::new();
+for i in 0..pre_ops.len() as u64 {
+if let CliPreOp::SetVar { name, .. } = &pre_ops[i as usize] {
+cli_vars.push(rt::text::from_utf8_lossy(name));
+}
+}
+for i in 0..operands.len() as u64 {
+let opb = &operands[i as usize];
+let eq: u64 = rt::bytes::find_byte(opb, 0, opb.len() as u64, b'=');
+if eq > 0 && eq < opb.len() as u64 && is_valid_awk_varname(&opb[..eq as usize]) {
+cli_vars.push(rt::text::from_utf8_lossy(&opb[..eq as usize]));
+}
+}
+let mut re_cache: RegexCache = RegexCache::new();
+let compiled: CompiledProg = match compile_and_optimize(ast, &mut re_cache, &CompileOpts { safe_mode: effective_safe, posix_mode, enc, cli_vars }) { Ok(v) => v, Err(CompileError { line, msg, safe }) => {
+if safe {
+cli_eprint_err(&msg, true);
+} else if line > 0 {
+let loc: Str = cli_format_line_loc(&spans, line);
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: ", &msg, &" ", &loc]));
+} else {
+rt::sys::stdio::eprintln(&rt::text(&[&"hawk: ", &msg]));
+}
+return 2;
+}, };
+let mut vm: Vm = Vm::new(compiled, re_cache, enc, posix_mode, effective_safe, key);
+let res: Result<u8, RuntimeError> = match 'try_11: {
+match vm.init_cli_args(prog_name, operands) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
+for i in 0..pre_ops.len() as u64 {
+match &pre_ops[i as usize] {
+CliPreOp::SetFs(val) => vm.set_fs(val),
+CliPreOp::SetVar { name, val } => match vm.assign_named_var(name, val) { Ok(v) => v, Err(e) => break 'try_11 Err(e) },
+}
+}
+Ok(Ok(match vm.run() { Ok(v) => v, Err(e) => break 'try_11 Err(e) }))
+} { Ok(v) => v, Err(e) => Err(e), };
+vm.close();
+match res {
+Ok(code) => code,
+Err(RuntimeError { msg, safe }) => {
+cli_eprint_err(&msg, safe);
+2
+},
+}
+},
+}
 }
 
-#[cfg(not(test))]
-#[unsafe(no_mangle)]
-pub extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int {
-    start()
+/// Runs `bawk` with a fresh `SipKey` drawn from `std.sys.Random` (fails closed with exit 2 if
+/// entropy cannot be read).
+pub fn exec_raw_args(prog_name: &[u8], raw_args: &Vec<Bytes>) -> u8 {
+match cli_random_sip_key() {
+Some(key) => exec_raw_args_seeded(prog_name, raw_args, key),
+None => 2,
+}
 }
 
-#[cfg(test)]
-fn main() {
-    std::process::exit(start());
+pub fn program_argv0() -> Bytes {
+match rt::os::argv0_bytes() {
+Some(value) => value,
+None => {
+let mut b: Bytes = Bytes::with_capacity(4);
+rt::push_bytes(&mut b, "hawk".as_bytes());
+b
+},
+}
+}
+
+pub fn main() -> u8 {
+{
+match cli_random_sip_key() {
+Some(key) => {
+let argv0: Bytes = program_argv0();
+exec_raw_args_seeded(&argv0, &rt::os::args_bytes(), key)
+},
+None => 2,
+}
+}
 }

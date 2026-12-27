@@ -114,10 +114,10 @@ pub(super) const F64_QUIET_NAN: u64 = 0x7ff8_0000_0000_0000;
 /// `b` as a hash sees it: `-0.0` as `0.0`, and any NaN payload as the one quiet NaN.
 #[inline]
 pub(super) fn canonical_f32_bits(b: u32) -> u32 {
-    let mag: u32 = b & ((1u32 << 31) - 1);
-    if mag > 0x7f80_0000 {
+    let mag: u32 = b & (rt::f32_::SIGN - 1);
+    if mag > rt::f32_::INF {
         F32_QUIET_NAN
-    } else if b == (1u32 << 31) {
+    } else if b == rt::f32_::SIGN {
         0
     } else {
         b
@@ -128,7 +128,7 @@ pub(super) fn canonical_f32_bits(b: u32) -> u32 {
 #[inline]
 pub(super) fn canonical_f64_bits(b: u64) -> u64 {
     let mag: u64 = b & ((1u64 << 63) - 1);
-    if mag > 0x7ff0_0000_0000_0000 {
+    if mag > rt::f64_::INF {
         F64_QUIET_NAN
     } else if b == (1u64 << 63) {
         0
@@ -159,7 +159,7 @@ pub(super) fn hash_short8(k0: u64, k1: u64, n: u64) -> u64 {
 /// The 4..=7-byte fold of [[hash_bytes]]: the first and last `u32` and the length.
 #[inline]
 pub(super) fn hash_short4(k0: u32, k1: u32, n: u64) -> u64 {
-    let b = k1 as u64;
+    let b: u64 = k1 as u64;
     (b << 32) ^ (k0 as u64).wrapping_add(b).wrapping_add(n)
 }
 
@@ -178,11 +178,11 @@ pub(super) fn hash_short1_3(b0: u8, b_mid: u8, b_last: u8, n: u64) -> u64 {
 /// trusting a caller-supplied length.
 #[cold]
 pub(super) fn hash_bytes_long(s: &str) -> u64 {
-    let n = s.len() as u64;
+    let n: u64 = s.len() as u64;
     if n < 16 {
         return 0;
     }
-    let mut h = wy_fold(
+    let mut h: u64 = wy_fold(
         bytes::load_u64_le(s.as_bytes(), 0),
         bytes::load_u64_le(s.as_bytes(), 8),
         n,
@@ -209,7 +209,7 @@ pub(super) fn hash_bytes_long(s: &str) -> u64 {
 /// The three short cases are [[hash_short8]], [[hash_short4]], and [[hash_short1_3]], the same folds a `Map` probes with.
 #[inline]
 pub(super) fn hash_bytes(s: &str) -> u64 {
-    let n = s.len() as u64;
+    let n: u64 = s.len() as u64;
     if n >= 8 {
         if n <= 16 {
             return hash_short8(
@@ -243,7 +243,7 @@ pub(super) fn hash_bytes(s: &str) -> u64 {
 /// compares one key a probe, so the call and its register saves cost more than the bytes.
 #[inline]
 pub(super) fn str_eq(a: &str, b: &str) -> bool {
-    let n = a.len() as u64;
+    let n: u64 = a.len() as u64;
     if n != b.len() as u64 {
         false
     } else if n >= 8 {
@@ -270,28 +270,23 @@ pub(super) fn str_eq(a: &str, b: &str) -> bool {
 }
 
 impl Hash for str {
-    /// [[hash_bytes]]: the same value for any `str` with the same bytes, in zero heap allocations,
-    /// and the same function a `Map` probes a borrowed `view str` with. No `@budget` here or on
-    /// [[hash_bytes]]: a budget costs every call a thread-local save and restore and keeps the
-    /// definition from being copied into a caller's unit, and a `Map<str, V>` probe calls it once
-    /// a key; `std/map_tests.blood` runs it and `Eq for str` under one instead.
     #[inline]
     fn hash(&self) -> u64 {
         hash_bytes(self)
     }
     #[inline]
-    fn same(&self, other: &str) -> bool {
+    fn same(&self, other: &Self) -> bool {
         str_eq(self, other)
     }
 }
 
-impl Hash for crate::Str {
+impl Hash for Str {
     #[inline]
     fn hash(&self) -> u64 {
         hash_bytes(self)
     }
     #[inline]
-    fn same(&self, other: &crate::Str) -> bool {
+    fn same(&self, other: &Self) -> bool {
         str_eq(self, other)
     }
 }
@@ -316,10 +311,10 @@ pub(super) fn slice_hash_fnv<T: Hash>(xs: &[T]) -> u64 {
 #[inline]
 pub(super) fn slice_pack_u32_le<T: Hash>(xs: &[T], at: u64, hi: &mut u64) -> u64 {
     let w = &xs[at as usize..at.wrapping_add(4) as usize];
-    let b0 = Hash::hash(&w[0]);
-    let b1 = Hash::hash(&w[1]);
-    let b2 = Hash::hash(&w[2]);
-    let b3 = Hash::hash(&w[3]);
+    let b0: u64 = Hash::hash(&w[0]);
+    let b1: u64 = Hash::hash(&w[1]);
+    let b2: u64 = Hash::hash(&w[2]);
+    let b3: u64 = Hash::hash(&w[3]);
     *hi |= (b0 | b1 | b2 | b3) >> 8;
     (b0 & 0xff) | ((b1 & 0xff) << 8) | ((b2 & 0xff) << 16) | ((b3 & 0xff) << 24)
 }
@@ -327,14 +322,14 @@ pub(super) fn slice_pack_u32_le<T: Hash>(xs: &[T], at: u64, hi: &mut u64) -> u64
 #[inline]
 pub(super) fn slice_pack_u64_le<T: Hash>(xs: &[T], at: u64, hi: &mut u64) -> u64 {
     let w = &xs[at as usize..at.wrapping_add(8) as usize];
-    let b0 = Hash::hash(&w[0]);
-    let b1 = Hash::hash(&w[1]);
-    let b2 = Hash::hash(&w[2]);
-    let b3 = Hash::hash(&w[3]);
-    let b4 = Hash::hash(&w[4]);
-    let b5 = Hash::hash(&w[5]);
-    let b6 = Hash::hash(&w[6]);
-    let b7 = Hash::hash(&w[7]);
+    let b0: u64 = Hash::hash(&w[0]);
+    let b1: u64 = Hash::hash(&w[1]);
+    let b2: u64 = Hash::hash(&w[2]);
+    let b3: u64 = Hash::hash(&w[3]);
+    let b4: u64 = Hash::hash(&w[4]);
+    let b5: u64 = Hash::hash(&w[5]);
+    let b6: u64 = Hash::hash(&w[6]);
+    let b7: u64 = Hash::hash(&w[7]);
     *hi |= (b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7) >> 8;
     (b0 & 0xff)
         | ((b1 & 0xff) << 8)
@@ -353,40 +348,40 @@ pub fn slice_hash<T: Hash>(xs: &[T]) -> u64 {
     if std::mem::size_of::<T>() as u64 != 1 {
         return slice_hash_fnv::<T>(xs);
     }
-    let n = xs.len() as u64;
+    let n: u64 = xs.len() as u64;
     if n == 0 {
         return 0;
     }
     let mut hi: u64 = 0;
     let out: u64 = if n >= 8 {
         if n <= 16 {
-            let a = slice_pack_u64_le::<T>(xs, 0, &mut hi);
-            let b = slice_pack_u64_le::<T>(xs, n.wrapping_sub(8), &mut hi);
+            let a: u64 = slice_pack_u64_le::<T>(xs, 0, &mut hi);
+            let b: u64 = slice_pack_u64_le::<T>(xs, n.wrapping_sub(8), &mut hi);
             hash_short8(a, b, n)
         } else {
-            let w0 = slice_pack_u64_le::<T>(xs, 0, &mut hi);
-            let w1 = slice_pack_u64_le::<T>(xs, 8, &mut hi);
-            let mut h = wy_fold(w0, w1, n);
+            let w0: u64 = slice_pack_u64_le::<T>(xs, 0, &mut hi);
+            let w1: u64 = slice_pack_u64_le::<T>(xs, 8, &mut hi);
+            let mut h: u64 = wy_fold(w0, w1, n);
             let mut at: u64 = 16;
             while at.wrapping_add(8) <= n {
-                let wk = slice_pack_u64_le::<T>(xs, at, &mut hi);
+                let wk: u64 = slice_pack_u64_le::<T>(xs, at, &mut hi);
                 h = wy_fold(h ^ wk, at, n);
                 at = at.wrapping_add(8);
             }
             if at < n {
-                let wt = slice_pack_u64_le::<T>(xs, n.wrapping_sub(8), &mut hi);
+                let wt: u64 = slice_pack_u64_le::<T>(xs, n.wrapping_sub(8), &mut hi);
                 h = wy_fold(h ^ wt, at, n);
             }
             h
         }
     } else if n >= 4 {
-        let lo = slice_pack_u32_le::<T>(xs, 0, &mut hi);
-        let b = slice_pack_u32_le::<T>(xs, n.wrapping_sub(4), &mut hi);
+        let lo: u64 = slice_pack_u32_le::<T>(xs, 0, &mut hi);
+        let b: u64 = slice_pack_u32_le::<T>(xs, n.wrapping_sub(4), &mut hi);
         hash_short4(lo as u32, b as u32, n)
     } else {
-        let b0 = Hash::hash(&xs[0]);
-        let bm = Hash::hash(&xs[(n >> 1) as usize]);
-        let bl = Hash::hash(&xs[n.wrapping_sub(1) as usize]);
+        let b0: u64 = Hash::hash(&xs[0]);
+        let bm: u64 = Hash::hash(&xs[(n >> 1) as usize]);
+        let bl: u64 = Hash::hash(&xs[n.wrapping_sub(1) as usize]);
         hi = (b0 | bm | bl) >> 8;
         hash_short1_3(b0 as u8, bm as u8, bl as u8, n)
     };
@@ -404,6 +399,7 @@ impl<T: Hash> Hash for [T] {
     }
 }
 
+// By hand: for the types of tests that derive their hash and have an array.
 impl<T: Hash, const N: usize> Hash for [T; N] {
     #[inline]
     fn hash(&self) -> u64 {
@@ -444,6 +440,6 @@ impl<A: Hash, B: Hash, C: Hash, D: Hash> Hash for (A, B, C, D) {
 impl<T: Hash> Hash for Vec<T> {
     #[inline]
     fn hash(&self) -> u64 {
-        self.as_slice().hash()
+        Hash::hash(self.as_slice())
     }
 }

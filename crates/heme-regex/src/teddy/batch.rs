@@ -357,12 +357,12 @@ BankPair32 { a: self.a & right.a, b: self.b & right.b }
 
 #[inline(always)]
 pub(crate) fn has_nonzero16(lanes: U8x16) -> bool {
-(!lanes.eq(U8x16::splat(0))).bitmask() != 0
+(!lanes.eq(U8x16::splat(0))).any()
 }
 
 #[inline(always)]
 pub(crate) fn has_nonzero32(lanes: U8x32) -> bool {
-(!lanes.eq(U8x32::splat(0))).bitmask() != 0
+(!lanes.eq(U8x32::splat(0))).any()
 }
 
 #[inline(always)]
@@ -619,8 +619,10 @@ let col0 = NibbleTable32::from_arrays(teddy.tbl.lo0a, teddy.tbl.hi0a);
 let col1 = NibbleTable32::from_arrays(teddy.tbl.lo1a, teddy.tbl.hi1a);
 let mut false_positives: u64 = 0;
 while at <= limit {
-let first = col0.lookup(U8x32::load(s0, at as usize)) & col1.lookup(U8x32::load(s1, at as usize));
-let second = col0.lookup(U8x32::load(s0, at.wrapping_add(32) as usize)) & col1.lookup(U8x32::load(s1, at.wrapping_add(32) as usize));
+let w0_: &[_; 64] = rt::window(s0, at);
+let w1_: &[_; 64] = rt::window(s1, at);
+let first = col0.lookup(U8x32::load(w0_, 0)) & col1.lookup(U8x32::load(w1_, 0));
+let second = col0.lookup(U8x32::load(w0_, 32)) & col1.lookup(U8x32::load(w1_, 32));
 if has_nonzero32(first | second) {
 let mask = pack_mask32x2(first, second);
 let before = out.len() as u64;
@@ -668,14 +670,17 @@ if s1.len() as u64 == starts && s2.len() as u64 == starts && starts >= 32 {
 if starts >= 128 {
 let limit = starts.wrapping_sub(128);
 while at <= limit {
-let chunk0 = tables.probe(U8x16::load(s0, at as usize), U8x16::load(s1, at as usize), U8x16::load(s2, at as usize));
-let chunk1 = tables.probe(U8x16::load(s0, at.wrapping_add(16) as usize), U8x16::load(s1, at.wrapping_add(16) as usize), U8x16::load(s2, at.wrapping_add(16) as usize));
-let chunk2 = tables.probe(U8x16::load(s0, at.wrapping_add(32) as usize), U8x16::load(s1, at.wrapping_add(32) as usize), U8x16::load(s2, at.wrapping_add(32) as usize));
-let chunk3 = tables.probe(U8x16::load(s0, at.wrapping_add(48) as usize), U8x16::load(s1, at.wrapping_add(48) as usize), U8x16::load(s2, at.wrapping_add(48) as usize));
-let chunk4 = tables.probe(U8x16::load(s0, at.wrapping_add(64) as usize), U8x16::load(s1, at.wrapping_add(64) as usize), U8x16::load(s2, at.wrapping_add(64) as usize));
-let chunk5 = tables.probe(U8x16::load(s0, at.wrapping_add(80) as usize), U8x16::load(s1, at.wrapping_add(80) as usize), U8x16::load(s2, at.wrapping_add(80) as usize));
-let chunk6 = tables.probe(U8x16::load(s0, at.wrapping_add(96) as usize), U8x16::load(s1, at.wrapping_add(96) as usize), U8x16::load(s2, at.wrapping_add(96) as usize));
-let chunk7 = tables.probe(U8x16::load(s0, at.wrapping_add(112) as usize), U8x16::load(s1, at.wrapping_add(112) as usize), U8x16::load(s2, at.wrapping_add(112) as usize));
+let w2_: &[_; 128] = rt::window(s0, at);
+let w3_: &[_; 128] = rt::window(s1, at);
+let w4_: &[_; 128] = rt::window(s2, at);
+let chunk0 = tables.probe(U8x16::load(w2_, 0), U8x16::load(w3_, 0), U8x16::load(w4_, 0));
+let chunk1 = tables.probe(U8x16::load(w2_, 16), U8x16::load(w3_, 16), U8x16::load(w4_, 16));
+let chunk2 = tables.probe(U8x16::load(w2_, 32), U8x16::load(w3_, 32), U8x16::load(w4_, 32));
+let chunk3 = tables.probe(U8x16::load(w2_, 48), U8x16::load(w3_, 48), U8x16::load(w4_, 48));
+let chunk4 = tables.probe(U8x16::load(w2_, 64), U8x16::load(w3_, 64), U8x16::load(w4_, 64));
+let chunk5 = tables.probe(U8x16::load(w2_, 80), U8x16::load(w3_, 80), U8x16::load(w4_, 80));
+let chunk6 = tables.probe(U8x16::load(w2_, 96), U8x16::load(w3_, 96), U8x16::load(w4_, 96));
+let chunk7 = tables.probe(U8x16::load(w2_, 112), U8x16::load(w3_, 112), U8x16::load(w4_, 112));
 let combined = ((chunk0 | chunk1) | (chunk2 | chunk3)) | ((chunk4 | chunk5) | (chunk6 | chunk7));
 if has_nonzero16(combined) {
 let first_half = pack_mask16x4(chunk0, chunk1, chunk2, chunk3);
@@ -701,10 +706,13 @@ at = at.wrapping_add(128);
 }
 }
 if starts >= 64 && at <= starts.wrapping_sub(64) {
-let chunk0 = tables.probe(U8x16::load(s0, at as usize), U8x16::load(s1, at as usize), U8x16::load(s2, at as usize));
-let chunk1 = tables.probe(U8x16::load(s0, at.wrapping_add(16) as usize), U8x16::load(s1, at.wrapping_add(16) as usize), U8x16::load(s2, at.wrapping_add(16) as usize));
-let chunk2 = tables.probe(U8x16::load(s0, at.wrapping_add(32) as usize), U8x16::load(s1, at.wrapping_add(32) as usize), U8x16::load(s2, at.wrapping_add(32) as usize));
-let chunk3 = tables.probe(U8x16::load(s0, at.wrapping_add(48) as usize), U8x16::load(s1, at.wrapping_add(48) as usize), U8x16::load(s2, at.wrapping_add(48) as usize));
+let w5_: &[_; 64] = rt::window(s0, at);
+let w6_: &[_; 64] = rt::window(s1, at);
+let w7_: &[_; 64] = rt::window(s2, at);
+let chunk0 = tables.probe(U8x16::load(w5_, 0), U8x16::load(w6_, 0), U8x16::load(w7_, 0));
+let chunk1 = tables.probe(U8x16::load(w5_, 16), U8x16::load(w6_, 16), U8x16::load(w7_, 16));
+let chunk2 = tables.probe(U8x16::load(w5_, 32), U8x16::load(w6_, 32), U8x16::load(w7_, 32));
+let chunk3 = tables.probe(U8x16::load(w5_, 48), U8x16::load(w6_, 48), U8x16::load(w7_, 48));
 if has_nonzero16((chunk0 | chunk1) | (chunk2 | chunk3)) {
 let mask = pack_mask16x4(chunk0, chunk1, chunk2, chunk3);
 let step = sink.drain(teddy, data, literals, at, mask, &mut min_start, out);
@@ -717,8 +725,11 @@ at = at.wrapping_add(64);
 }
 }
 if at <= starts.wrapping_sub(32) {
-let first = tables.probe(U8x16::load(s0, at as usize), U8x16::load(s1, at as usize), U8x16::load(s2, at as usize));
-let second = tables.probe(U8x16::load(s0, at.wrapping_add(16) as usize), U8x16::load(s1, at.wrapping_add(16) as usize), U8x16::load(s2, at.wrapping_add(16) as usize));
+let w8_: &[_; 32] = rt::window(s0, at);
+let w9_: &[_; 32] = rt::window(s1, at);
+let w10_: &[_; 32] = rt::window(s2, at);
+let first = tables.probe(U8x16::load(w8_, 0), U8x16::load(w9_, 0), U8x16::load(w10_, 0));
+let second = tables.probe(U8x16::load(w8_, 16), U8x16::load(w9_, 16), U8x16::load(w10_, 16));
 if has_nonzero16(first | second) {
 let mask = pack_mask16x2(first, second);
 let step = sink.drain(teddy, data, literals, at, mask, &mut min_start, out);
@@ -799,8 +810,10 @@ let limit = starts.wrapping_sub(32);
 let col0 = FatColumn16::from_arrays(teddy.tbl.lo0a, teddy.tbl.hi0a, teddy.tbl.lo0b, teddy.tbl.hi0b);
 let col1 = FatColumn16::from_arrays(teddy.tbl.lo1a, teddy.tbl.hi1a, teddy.tbl.lo1b, teddy.tbl.hi1b);
 while at <= limit {
-let first = col0.probe(U8x16::load(s0, at as usize)).intersect(col1.probe(U8x16::load(s1, at as usize))).combined();
-let second = col0.probe(U8x16::load(s0, at.wrapping_add(16) as usize)).intersect(col1.probe(U8x16::load(s1, at.wrapping_add(16) as usize))).combined();
+let w11_: &[_; 32] = rt::window(s0, at);
+let w12_: &[_; 32] = rt::window(s1, at);
+let first = col0.probe(U8x16::load(w11_, 0)).intersect(col1.probe(U8x16::load(w12_, 0))).combined();
+let second = col0.probe(U8x16::load(w11_, 16)).intersect(col1.probe(U8x16::load(w12_, 16))).combined();
 if has_nonzero16(first | second) {
 let mask = pack_mask16x2(first, second);
 let step = sink.drain(teddy, data, literals, at, mask, &mut min_start, out);
@@ -876,8 +889,11 @@ let col0 = FatColumn16::from_arrays(teddy.tbl.lo0a, teddy.tbl.hi0a, teddy.tbl.lo
 let col1 = FatColumn16::from_arrays(teddy.tbl.lo1a, teddy.tbl.hi1a, teddy.tbl.lo1b, teddy.tbl.hi1b);
 let col2 = FatColumn16::from_arrays(teddy.tbl.lo2a, teddy.tbl.hi2a, teddy.tbl.lo2b, teddy.tbl.hi2b);
 while at <= limit {
-let first = col0.probe(U8x16::load(s0, at as usize)).intersect(col1.probe(U8x16::load(s1, at as usize))).intersect(col2.probe(U8x16::load(s2, at as usize))).combined();
-let second = col0.probe(U8x16::load(s0, at.wrapping_add(16) as usize)).intersect(col1.probe(U8x16::load(s1, at.wrapping_add(16) as usize))).intersect(col2.probe(U8x16::load(s2, at.wrapping_add(16) as usize))).combined();
+let w13_: &[_; 32] = rt::window(s0, at);
+let w14_: &[_; 32] = rt::window(s1, at);
+let w15_: &[_; 32] = rt::window(s2, at);
+let first = col0.probe(U8x16::load(w13_, 0)).intersect(col1.probe(U8x16::load(w14_, 0))).intersect(col2.probe(U8x16::load(w15_, 0))).combined();
+let second = col0.probe(U8x16::load(w13_, 16)).intersect(col1.probe(U8x16::load(w14_, 16))).intersect(col2.probe(U8x16::load(w15_, 16))).combined();
 if has_nonzero16(first | second) {
 let mask = pack_mask16x2(first, second);
 let step = sink.drain(teddy, data, literals, at, mask, &mut min_start, out);

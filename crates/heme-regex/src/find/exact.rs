@@ -3,7 +3,7 @@ use crate::*;
 
 /// Fast exact equality of `d[cand..cand + lit.len]` against `lit` using overlapping `u64`/`u32`
 /// loads for `lit.len <= 16` (avoiding a `memcmp` call on every candidate match).
-#[inline]
+#[inline(always)]
 pub(crate) fn lead_exact_eq(d: &[u8], cand: u64, lit: &[u8]) -> bool {
 assert!(cand <= d.len() as u64 && (d.len() as u64).wrapping_sub(cand) >= lit.len() as u64);
 let n: u64 = lit.len() as u64;
@@ -14,7 +14,7 @@ return false;
 if n <= 16 {
 return load_u64_le(d, cand.wrapping_add(n).wrapping_sub(8)) == load_u64_le(lit, n.wrapping_sub(8));
 }
-return &d[cand.wrapping_add(8) as usize..cand.wrapping_add(n) as usize] == &lit[8..n as usize];
+return rt::bytes::eq(&d[cand.wrapping_add(8) as usize..cand.wrapping_add(n) as usize], &lit[8..n as usize]);
 }
 if n >= 4 {
 return load_u32_le(d, cand) == load_u32_le(lit, 0) && load_u32_le(d, cand.wrapping_add(n).wrapping_sub(4)) == load_u32_le(lit, n.wrapping_sub(4));
@@ -279,19 +279,22 @@ let vb2: U8x32 = U8x32::splat(b2);
 if starts >= 128 {
 let lim128: u64 = starts.wrapping_sub(128);
 while at <= lim128 {
-let c0 = U8x32::load(s1, at as usize).eq(vb1);
-let c1 = U8x32::load(s1, at.wrapping_add(32) as usize).eq(vb1);
-let c2 = U8x32::load(s1, at.wrapping_add(64) as usize).eq(vb1);
-let c3 = U8x32::load(s1, at.wrapping_add(96) as usize).eq(vb1);
-if ((c0 | c1) | (c2 | c3)).bitmask() != 0 {
-let ha: u64 = (c0 & U8x32::load(s2, at as usize).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(s2, at.wrapping_add(32) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w0_: &[_; 128] = rt::window(s1, at);
+let c0 = U8x32::load(w0_, 0).eq(vb1);
+let c1 = U8x32::load(w0_, 32).eq(vb1);
+let c2 = U8x32::load(w0_, 64).eq(vb1);
+let c3 = U8x32::load(w0_, 96).eq(vb1);
+if ((c0 | c1) | (c2 | c3)).any() {
+let w1_: &[_; 64] = rt::window(s2, at);
+let ha: u64 = (c0 & U8x32::load(w1_, 0).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(w1_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if ha != 0 {
 if let Some(bail) = lead_exact_drain_hits(m, d, lit, lit_len, has_w, o2, b2, ps1, ps2, shift, trans, accepts, tmask, amask, at, ha, &mut min_start, out) {
 return bail;
 }
 }
 if min_start < at.wrapping_add(128) {
-let hb: u64 = (c2 & U8x32::load(s2, at.wrapping_add(64) as usize).eq(vb2)).bitmask() as u64 | (((c3 & U8x32::load(s2, at.wrapping_add(96) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w2_: &[_; 64] = rt::window(s2, at.wrapping_add(64));
+let hb: u64 = (c2 & U8x32::load(w2_, 0).eq(vb2)).bitmask() as u64 | (((c3 & U8x32::load(w2_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if hb != 0 {
 if let Some(bail) = lead_exact_drain_hits(m, d, lit, lit_len, has_w, o2, b2, ps1, ps2, shift, trans, accepts, tmask, amask, at.wrapping_add(64), hb, &mut min_start, out) {
 return bail;
@@ -306,15 +309,16 @@ at = at.wrapping_add(128);
 }
 }
 if at.wrapping_add(64) <= starts {
-let c0 = U8x32::load(s1, at as usize).eq(vb1);
-let c1 = U8x32::load(s1, at.wrapping_add(32) as usize).eq(vb1);
-if (c0 | c1).bitmask() != 0 {
-let h0: u64 = if c0.bitmask() != 0 {
+let w3_: &[_; 64] = rt::window(s1, at);
+let c0 = U8x32::load(w3_, 0).eq(vb1);
+let c1 = U8x32::load(w3_, 32).eq(vb1);
+if (c0 | c1).any() {
+let h0: u64 = if c0.any() {
 (c0 & U8x32::load(s2, at as usize).eq(vb2)).bitmask() as u64
 } else {
 0
 };
-let h1: u64 = if c1.bitmask() != 0 {
+let h1: u64 = if c1.any() {
 (c1 & U8x32::load(s2, at.wrapping_add(32) as usize).eq(vb2)).bitmask() as u64
 } else {
 0
@@ -403,19 +407,22 @@ let vb2: U8x32 = U8x32::splat(b2);
 if starts >= 128 {
 let lim128: u64 = starts.wrapping_sub(128);
 while at <= lim128 {
-let c0 = U8x32::load(s1, at as usize).eq(vb1);
-let c1 = U8x32::load(s1, at.wrapping_add(32) as usize).eq(vb1);
-let c2 = U8x32::load(s1, at.wrapping_add(64) as usize).eq(vb1);
-let c3 = U8x32::load(s1, at.wrapping_add(96) as usize).eq(vb1);
-if ((c0 | c1) | (c2 | c3)).bitmask() != 0 {
-let ha: u64 = (c0 & U8x32::load(s2, at as usize).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(s2, at.wrapping_add(32) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w4_: &[_; 128] = rt::window(s1, at);
+let c0 = U8x32::load(w4_, 0).eq(vb1);
+let c1 = U8x32::load(w4_, 32).eq(vb1);
+let c2 = U8x32::load(w4_, 64).eq(vb1);
+let c3 = U8x32::load(w4_, 96).eq(vb1);
+if ((c0 | c1) | (c2 | c3)).any() {
+let w5_: &[_; 64] = rt::window(s2, at);
+let ha: u64 = (c0 & U8x32::load(w5_, 0).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(w5_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if ha != 0 {
 let hit: u64 = exact_first_in_mask(d, lit, from.wrapping_add(at), ha);
 if hit < d.len() as u64 {
 return hit;
 }
 }
-let hb: u64 = (c2 & U8x32::load(s2, at.wrapping_add(64) as usize).eq(vb2)).bitmask() as u64 | (((c3 & U8x32::load(s2, at.wrapping_add(96) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w6_: &[_; 64] = rt::window(s2, at.wrapping_add(64));
+let hb: u64 = (c2 & U8x32::load(w6_, 0).eq(vb2)).bitmask() as u64 | (((c3 & U8x32::load(w6_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if hb != 0 {
 let hit: u64 = exact_first_in_mask(d, lit, from.wrapping_add(at).wrapping_add(64), hb);
 if hit < d.len() as u64 {
@@ -430,10 +437,12 @@ if at >= starts {
 return d.len() as u64;
 }
 if starts.wrapping_sub(at) >= 64 {
-let c0 = U8x32::load(s1, at as usize).eq(vb1);
-let c1 = U8x32::load(s1, at.wrapping_add(32) as usize).eq(vb1);
-if (c0 | c1).bitmask() != 0 {
-let h: u64 = (c0 & U8x32::load(s2, at as usize).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(s2, at.wrapping_add(32) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w7_: &[_; 64] = rt::window(s1, at);
+let c0 = U8x32::load(w7_, 0).eq(vb1);
+let c1 = U8x32::load(w7_, 32).eq(vb1);
+if (c0 | c1).any() {
+let w8_: &[_; 64] = rt::window(s2, at);
+let h: u64 = (c0 & U8x32::load(w8_, 0).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(w8_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if h != 0 {
 let hit: u64 = exact_first_in_mask(d, lit, from.wrapping_add(at), h);
 if hit < d.len() as u64 {
@@ -450,7 +459,7 @@ if starts.wrapping_sub(at) > 0 {
 let base32: u64 = starts.wrapping_sub(32);
 if starts.wrapping_sub(at) > 32 {
 let c0 = U8x32::load(s1, at as usize).eq(vb1);
-if c0.bitmask() != 0 {
+if c0.any() {
 let h: u64 = (c0 & U8x32::load(s2, at as usize).eq(vb2)).bitmask() as u64;
 if h != 0 {
 let hit: u64 = exact_first_in_mask(d, lit, from.wrapping_add(at), h);
@@ -461,7 +470,7 @@ return hit;
 }
 }
 let ct = U8x32::load(s1, base32 as usize).eq(vb1);
-if ct.bitmask() != 0 {
+if ct.any() {
 let h: u64 = (ct & U8x32::load(s2, base32 as usize).eq(vb2)).bitmask() as u64;
 if h != 0 {
 let hit: u64 = exact_first_in_mask(d, lit, from.wrapping_add(base32), h);
@@ -496,17 +505,20 @@ let vb2: U8x32 = U8x32::splat(b2);
 if starts >= 128 {
 let lim128: u64 = starts.wrapping_sub(128);
 while at <= lim128 {
-let c0 = U8x32::load(s1, at as usize).eq(vb1);
-let c1 = U8x32::load(s1, at.wrapping_add(32) as usize).eq(vb1);
-let c2 = U8x32::load(s1, at.wrapping_add(64) as usize).eq(vb1);
-let c3 = U8x32::load(s1, at.wrapping_add(96) as usize).eq(vb1);
-if ((c0 | c1) | (c2 | c3)).bitmask() != 0 {
-let ha: u64 = (c0 & U8x32::load(s2, at as usize).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(s2, at.wrapping_add(32) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w9_: &[_; 128] = rt::window(s1, at);
+let c0 = U8x32::load(w9_, 0).eq(vb1);
+let c1 = U8x32::load(w9_, 32).eq(vb1);
+let c2 = U8x32::load(w9_, 64).eq(vb1);
+let c3 = U8x32::load(w9_, 96).eq(vb1);
+if ((c0 | c1) | (c2 | c3)).any() {
+let w10_: &[_; 64] = rt::window(s2, at);
+let ha: u64 = (c0 & U8x32::load(w10_, 0).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(w10_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if ha != 0 {
 exact_drain_hits(d, lit, at, ha, &mut min_start, out);
 }
 if min_start < at.wrapping_add(128) {
-let hb: u64 = (c2 & U8x32::load(s2, at.wrapping_add(64) as usize).eq(vb2)).bitmask() as u64 | (((c3 & U8x32::load(s2, at.wrapping_add(96) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w11_: &[_; 64] = rt::window(s2, at.wrapping_add(64));
+let hb: u64 = (c2 & U8x32::load(w11_, 0).eq(vb2)).bitmask() as u64 | (((c3 & U8x32::load(w11_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if hb != 0 {
 exact_drain_hits(d, lit, at.wrapping_add(64), hb, &mut min_start, out);
 }
@@ -522,10 +534,12 @@ if at >= starts {
 return;
 }
 if starts.wrapping_sub(at) >= 64 {
-let c0 = U8x32::load(s1, at as usize).eq(vb1);
-let c1 = U8x32::load(s1, at.wrapping_add(32) as usize).eq(vb1);
-if (c0 | c1).bitmask() != 0 {
-let h: u64 = (c0 & U8x32::load(s2, at as usize).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(s2, at.wrapping_add(32) as usize).eq(vb2)).bitmask() as u64) << 32u64);
+let w12_: &[_; 64] = rt::window(s1, at);
+let c0 = U8x32::load(w12_, 0).eq(vb1);
+let c1 = U8x32::load(w12_, 32).eq(vb1);
+if (c0 | c1).any() {
+let w13_: &[_; 64] = rt::window(s2, at);
+let h: u64 = (c0 & U8x32::load(w13_, 0).eq(vb2)).bitmask() as u64 | (((c1 & U8x32::load(w13_, 32).eq(vb2)).bitmask() as u64) << 32u64);
 if h != 0 {
 exact_drain_hits(d, lit, at, h, &mut min_start, out);
 }
@@ -616,7 +630,7 @@ let z: U8x32 = U8x32::splat(0);
 let lim32: u64 = (d.len() as u64).wrapping_sub(32);
 while at <= lim32 {
 let v: U8x32 = U8x32::load(d, at as usize);
-if hi_bail && (!(v & wb).eq(z)).bitmask() != 0 {
+if hi_bail && (!(v & wb).eq(z)).any() {
 return if open != u64::MAX {
 open
 } else {

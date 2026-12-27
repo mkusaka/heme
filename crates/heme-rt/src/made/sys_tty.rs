@@ -12,7 +12,7 @@ pub struct Live;
 impl Live {
     pub fn provide() -> Option<rt::service::Provided> {
         TTY.active()?;
-        Some(TTY.provide(std::sync::Arc::new(Self)))
+        Some(TTY.provide_fixed(&(&Self as &dyn Tty)))
     }
 }
 impl Tty for Live {

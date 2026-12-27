@@ -321,7 +321,7 @@ impl PcreMatcher {
 /// Whether `m` uses no line/text anchors, lookarounds, or backreferences and cannot match `\n`
 /// (nor `\r` when `crlf` is set), so `-U` matches standard line-by-line search.
 pub fn allows_line_mode(&self, crlf: bool) -> bool {
-let lits = &self.lit_pool;
+let lits = &self.lit_pool[..];
 for i in 0..self.ops.len() as u64 {
 match self.ops[i as usize] {
 PcreOp::Byte(b) => if b == b'\n' || (crlf && b == b'\r') {

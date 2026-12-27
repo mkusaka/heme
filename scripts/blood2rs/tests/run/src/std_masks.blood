@@ -1,0 +1,27 @@
+namespace runcases
+
+/// Functions of std that a program here uses and no test of Blood's std calls: the masks of 64 bytes, and separators of paths.
+fn ma_bytes(n: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for i in 0..n { b.push_byte((i * 7 % 11).to_u8()) }
+    b
+}
+
+pub fn case_std_masks(mut r: Rec) needs { std.sys.Stdio } {
+    let b = ma_bytes(130)
+    for at in [0u64, 1, 13, 65, 66] {
+        for c in [0u8, 3, 10, 11, 255] {
+            if r.on() { r.u(std.bytes.mask64(b.view_of(), at, c)) }
+            if r.on() { r.u(std.bytes.mask64_2(b.view_of(), at, c, 5)) }
+            if r.on() { r.u(std.bytes.mask64_3(b.view_of(), at, c, 5, 0)) }
+        }
+    }
+    // One byte too few behind `at`: each stops.
+    if r.on() { r.u(std.bytes.mask64(b.view_of(), 67, 3)) }
+    if r.on() { r.u(std.bytes.mask64_2(b.view_of(), 67, 3, 4)) }
+    if r.on() { r.u(std.bytes.mask64_3(b.view_of(), 131, 3, 4, 5)) }
+    for c in [47u8, 92, 58, 0, 46] {
+        if r.on() { r.b(std.path.is_sep_in(std.path.PathFlavor.Posix, c)) }
+        if r.on() { r.b(std.path.is_sep_in(std.path.PathFlavor.Windows, c)) }
+    }
+}

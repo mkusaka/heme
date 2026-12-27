@@ -1,0 +1,290 @@
+const std.os.macos
+layer std.sys.Clock.Live
+layer std.sys.Stdio.BrokenPipe
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+layer std.sys.SystemStdio
+raw std.os.Libc.read
+std.Map.get_cloned
+std.Map.insert
+std.Map.is_empty
+std.Map.new
+std.Set.clear
+std.Set.contains
+std.Set.insert
+std.Set.items_view
+std.Set.len
+std.Set.new
+std.Vec.sort_by
+std.Vec.sort_by_key
+std.Vec.sort_unstable_by
+std.bytes.Bytes.push_i64
+std.bytes.Bytes.push_u64
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.is_valid_utf8
+std.bytes.rfind_byte
+std.bytes.utf8_step
+std.bytes.validate_utf8
+std.enc.hex_digit_lower
+std.get_bool_slow
+std.get_u64_slow
+std.i64.div_floor
+std.i64.rem_floor
+std.io.STDOUT_BUFFER_BYTES
+std.io.StdoutWriter.flush
+std.io.StdoutWriter.new
+std.io.StdoutWriter.write_bytes
+std.json.get_str
+std.json.get_str_bytes
+std.json.push_str
+std.json.push_str_bytes
+std.json.skip_value
+std.json.skip_ws
+std.json_bad_at
+std.match_false
+std.match_true
+std.os.AT_FDCWD
+std.os.AT_REALDEV
+std.os.AT_STATX_DONT_SYNC
+std.os.AT_SYMLINK_NOFOLLOW
+std.os.BorrowedDirFd.statx_in
+std.os.BorrowedFd.fstat
+std.os.DirCursor.at
+std.os.DirCursor.chunk_bytes
+std.os.DirCursor.new
+std.os.DirCursor.next_in_chunk
+std.os.DirCursor.over
+std.os.DirCursor.read_chunk
+std.os.DirFd.borrow
+std.os.DirFd.borrow_dir
+std.os.DirFd.close_quiet
+std.os.DirFd.from_raw
+std.os.DirFd.fstatat
+std.os.DirFd.fstatat_bytes
+std.os.DirFd.fstatat_in
+std.os.DirFd.into_raw
+std.os.DirFd.is_linux_kernfs
+std.os.DirFd.link_at_bytes
+std.os.DirFd.mkdir_at_bytes
+std.os.DirFd.open_at_bytes
+std.os.DirFd.open_dir
+std.os.DirFd.open_dir_at_in
+std.os.DirFd.open_dir_at_nofollow_bytes
+std.os.DirFd.open_dir_at_nofollow_in
+std.os.DirFd.open_dir_bytes
+std.os.DirFd.open_dir_nofollow
+std.os.DirFd.open_dir_nofollow_bytes
+std.os.DirFd.open_path_bytes
+std.os.DirFd.raw_fd
+std.os.DirFd.remove_tree_at_bytes
+std.os.DirFd.statx_in
+std.os.DirFd.statx_self
+std.os.DirFd.unlink_at_bytes
+std.os.DirPinPool.close
+std.os.DirPinPool.fstatat_in
+std.os.DirPinPool.new
+std.os.DirPinPool.open_dir_at_nofollow_in
+std.os.DirPinPool.release
+std.os.Errno.message
+std.os.Errno.name
+std.os.Fd.pread
+std.os.O_CREAT
+std.os.O_RDONLY
+std.os.O_TRUNC
+std.os.O_WRONLY
+std.os.POLLIN
+std.os.STATX_BLOCKS
+std.os.STATX_INO
+std.os.STATX_LITE
+std.os.STATX_LITE_MTIME
+std.os.STATX_MTIME
+std.os.StatxBuf.dev
+std.os.args_bytes
+std.os.close_quiet
+std.os.cpu_count
+std.os.exists
+std.os.exit
+std.os.is_linux_kernfs_magic
+std.os.linux_makedev
+std.os.nofile_soft_limit
+std.os.o_nofollow
+std.os.remove_all
+std.os.term_poll
+std.os.unlink
+std.os.write_all
+std.os.write_stderr
+std.os.zero_statx
+std.path.OsPath.display_safe
+std.path.OsPath.from_str
+std.path.OsPath.is_dash
+std.path.OsPath.len
+std.path.OsPath.view_of
+std.path.file_name_in
+std.path.host_flavor
+std.path.is_root_in
+std.path.is_sep_in
+std.path.join_in
+std.path.normalize_in
+std.path.parent_in
+std.path.parse_win_prefix
+std.path.win_kind_seps_literal
+std.perf.thread_id
+std.slice.copy_from
+std.slice.sort_by_key
+std.slice.sort_unstable_by
+std.sync.Atomic.compare_exchange
+std.sync.Atomic.fetch_add
+std.sync.Atomic.fetch_sub
+std.sync.Atomic.into_inner
+std.sync.Atomic.load
+std.sync.Atomic.new
+std.sync.Atomic.store
+std.sync.Channel.close
+std.sync.Channel.into_vec
+std.sync.Channel.new
+std.sync.Channel.recv
+std.sync.Channel.send
+std.sync.Channel.try_recv
+std.sync.Channel.try_send
+std.sync.Channel.unbounded
+std.sync.Mutex.into_inner
+std.sync.Mutex.new
+std.sync.Mutex.with
+std.sync.Shared.new
+std.sync.Shared.release_mutex
+std.sync.Shared.release_with
+std.sync.Shared.with
+std.sync.WaitFlag.close
+std.sync.WaitFlag.is_set
+std.sync.WaitFlag.new
+std.sync.WaitFlag.notify_all
+std.sync.WaitFlag.wait_timeout
+std.sys.Fs.close_quiet
+std.sys.Fs.exists
+std.sys.Fs.make_dir_all
+std.sys.Fs.open
+std.sys.Fs.open_os
+std.sys.Fs.read_into
+std.sys.Fs.read_some
+std.sys.Fs.read_text
+std.sys.Fs.remove_tree
+std.sys.Fs.size
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.IoError.with_path
+std.sys.IoKind.message
+std.sys.SigpipeGuard.reraise
+std.sys.SigpipeGuard.restore
+std.sys.Stdio.Capture.clear_stderr
+std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdin_left
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.is_tty
+std.sys.Stdio.read_in
+std.sys.Stdio.write_err_bytes
+std.sys.Stdio.write_out
+std.sys.arg
+std.sys.close_quiet
+std.sys.command
+std.sys.cwd
+std.sys.ignore_sigpipe_scoped
+std.sys.io_of
+std.sys.run_batch
+std.sys.stat_blocks
+std.sys.stat_dev
+std.sys.stat_flags
+std.sys.stat_ino
+std.sys.stat_mode
+std.sys.stat_mtime
+std.sys.stat_nlink
+std.sys.stat_size
+std.sys.write_text
+std.sys.zero_stat
+std.tasks.run_workers
+std.test.TempDir.close_quiet
+std.test.TempDir.with_prefix
+std.test.tmp_base_in
+std.text.Char
+std.text.floor_char_boundary
+std.text.from_scalar
+std.text.from_utf8_lossy
+std.text.is_char_boundary
+std.text.str_width
+std.time.Hour
+std.time.Minute
+std.time.Nano
+std.time.Second
+std.time.civil_from_days
+std.time.format_civil
+std.time.local
+std.time.utc
+std.time.wall_ns
+std.try_parse_signed_in
+std.try_parse_uint_in
+type ArgOptions
+type ArgRole
+type Atomic
+type Attrs
+type Bad
+type BorrowedDirFd
+type CStat
+type Channel
+type ChannelClosed
+type CmdId
+type Command
+type Date
+type DateTime
+type DirCursor
+type DirFd
+type DirPinPool
+type Duration
+type Errno
+type Exit
+type Fd
+type FileKind
+type Header
+type HelpLevel
+type IoError
+type IoKind
+type Kind
+type Malformed
+type Map
+type Matches
+type Mutex
+type NotFound
+type OpenHow
+type Option
+type Ordering
+type OsPath
+type Output
+type PathFlavor
+type RawDirent
+type RawOperand
+type Result
+type Set
+type SigpipeGuard
+type Spec
+type StatxBuf
+type StdoutWriter
+type TempDir
+type TimeOfDay
+type Timestamp
+type TryRecvError
+type Usage
+type UsageKind
+type Utf8Error
+type Vec
+type WaitFlag
+type WinPrefix
+type std.json.Token
+type std.sync.Ordering

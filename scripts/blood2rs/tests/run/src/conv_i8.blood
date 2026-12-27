@@ -1,0 +1,17 @@
+namespace runcases
+
+const W_I8: [i8; 7] = [-128, -7, -1, 0, 1, 3, 127]
+
+pub fn case_conv_i8(mut r: Rec) needs { std.sys.Stdio } {
+    for a in W_I8 {
+        if r.on() { r.u(a.to_u8().to_u64()) }
+        if r.on() { r.u(a.to_u16().to_u64()) }
+        if r.on() { r.u(a.to_u32().to_u64()) }
+        if r.on() { r.u(a.to_u64()) }
+        if r.on() { r.i(a.to_i16().to_i64()) }
+        if r.on() { r.i(a.to_i32().to_i64()) }
+        if r.on() { r.i(a.to_i64()) }
+        if r.on() { r.u((a.to_u8() ^ 0x80).to_u64()) }
+        if r.on() { r.f(a.to_f64()) }
+    }
+}

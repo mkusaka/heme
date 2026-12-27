@@ -15,8 +15,9 @@ let span: u8 = hi.wrapping_sub(lo);
 let dv: U8x32 = U8x32::splat(delta);
 let mut at: u64 = 0;
 while n.wrapping_sub(at) >= 64 {
-let v0: U8x32 = U8x32::load(buf, at as usize);
-let v1: U8x32 = U8x32::load(buf, at.wrapping_add(32) as usize);
+let w0_: &[_; 64] = rt::window(buf, at);
+let v0: U8x32 = U8x32::load(w0_, 0);
+let v1: U8x32 = U8x32::load(w0_, 32);
 let m0: M8x32 = (v0 - lo_v).le(U8x32::splat(span));
 let m1: M8x32 = (v1 - lo_v).le(U8x32::splat(span));
 let r0: U8x32 = m0.select(v0 + dv, v0);
@@ -79,8 +80,9 @@ let span: u8 = hi.wrapping_sub(lo);
 let dv: U8x32 = U8x32::splat(delta);
 let mut j: u64 = 0;
 while n.wrapping_sub(j) >= 64 {
-let v0: U8x32 = U8x32::load(w, j as usize);
-let v1: U8x32 = U8x32::load(w, j.wrapping_add(32) as usize);
+let w1_: &[_; 64] = rt::window(w, j);
+let v0: U8x32 = U8x32::load(w1_, 0);
+let v1: U8x32 = U8x32::load(w1_, 32);
 let m0: M8x32 = (v0 - lo_v).le(U8x32::splat(span));
 let m1: M8x32 = (v1 - lo_v).le(U8x32::splat(span));
 m0.select(v0 + dv, v0).store(out, j as usize);
@@ -138,8 +140,9 @@ k = j;
 if nr <= 6 {
 let mut at: u64 = 0;
 while nr > 0 && n.wrapping_sub(at) >= 64 {
-let v0: U8x32 = U8x32::load(buf, at as usize);
-let v1: U8x32 = U8x32::load(buf, at.wrapping_add(32) as usize);
+let w2_: &[_; 64] = rt::window(buf, at);
+let v0: U8x32 = U8x32::load(w2_, 0);
+let v1: U8x32 = U8x32::load(w2_, 32);
 let mut o0: U8x32 = v0;
 let mut o1: U8x32 = v1;
 for r in 0u64..nr {
@@ -525,7 +528,7 @@ while starts_m != 0 {
 let tz: u64 = starts_m.trailing_zeros() as u64;
 starts_m = rt::u64_::clear_lowest(starts_m);
 let ls: u64 = at.wrapping_add(tz);
-if m > 1 && (n.wrapping_sub(ls) < m || !(&data[ls as usize..ls.wrapping_add(m) as usize] == needle)) {
+if m > 1 && (n.wrapping_sub(ls) < m || !rt::bytes::eq(&data[ls as usize..ls.wrapping_add(m) as usize], needle)) {
 continue;
 }
 if !had && is_del {
@@ -550,7 +553,7 @@ at = at.wrapping_add(64);
 }
 }
 while at < n {
-if prev_sep != 0 && data[at as usize] == c0 && (m == 1 || (n.wrapping_sub(at) >= m && &data[at as usize..at.wrapping_add(m) as usize] == needle)) {
+if prev_sep != 0 && data[at as usize] == c0 && (m == 1 || (n.wrapping_sub(at) >= m && rt::bytes::eq(&data[at as usize..at.wrapping_add(m) as usize], needle))) {
 if !had && is_del {
 bytes_reserve(stage, n);
 }

@@ -93,7 +93,7 @@ rt::push_byte(&mut buf_q, if (k & 3) == 3 {
 b'q'
 });
 }
-let d = &buf_q;
+let d = &buf_q[..];
 let hit: u64 = m.find_buf_candidate(d, 0, false, &mut sc);
 assert_eq!(hit, n);
 assert!(!m.is_match(d));
@@ -325,7 +325,7 @@ rt::testing::check(|| {
 let hay: Str = Str::lit("xßy");
 let mut hb: Bytes = Bytes::new();
 rt::push_bytes(&mut hb, hay.as_bytes());
-let dv = &hb;
+let dv = &hb[..];
 // Raw-byte APIs match rg: offsets 0, 1, 2, 3, 4 on "xßy" (len 4).
 let m_emp: Matcher = Matcher::compile("", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes_raw(&m_emp, dv)), "0-0,1-1,2-2,3-3,4-4");

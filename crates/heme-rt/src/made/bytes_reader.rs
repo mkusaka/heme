@@ -5,7 +5,6 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/bytes/cursor.blood
-#[cfg(test)]
 impl Reader<'_> {
     /// True iff no unread bytes remain.
     #[inline]
@@ -15,7 +14,6 @@ impl Reader<'_> {
 }
 
 // std/bytes/cursor.blood
-#[cfg(test)]
 impl Reader<'_> {
     /// Creates a reader positioned at byte `0` of `bytes`.
     #[inline]
@@ -25,7 +23,6 @@ impl Reader<'_> {
 }
 
 // std/bytes/cursor.blood
-#[cfg(test)]
 impl Reader<'_> {
     /// Returns the next byte without advancing `r`, or `.None` at EOF.
     #[inline]
@@ -39,7 +36,6 @@ impl Reader<'_> {
 }
 
 // std/bytes/cursor.blood
-#[cfg(test)]
 impl Reader<'_> {
     /// Current byte offset from the start of the underlying slice.
     #[inline]
@@ -49,7 +45,6 @@ impl Reader<'_> {
 }
 
 // std/bytes/cursor.blood
-#[cfg(test)]
 impl Reader<'_> {
     /// Number of unread bytes remaining.
     #[inline]
@@ -60,7 +55,20 @@ impl Reader<'_> {
 }
 
 // std/bytes/cursor.blood
-#[cfg(test)]
+impl Reader<'_> {
+    /// Moves `r` to absolute byte offset `at`, or returns `.None` without moving `r` when `at` lies
+    /// past the end of the underlying slice. Seeking to `r.view_of().len()` places `r` at EOF.
+    #[inline]
+    pub fn seek(&mut self, at: u64) -> Option<()> {
+        if at > self.bytes.len() as u64 {
+            return None;
+        }
+        self.pos = at;
+        Some(())
+    }
+}
+
+// std/bytes/cursor.blood
 impl Reader<'_> {
     /// Advances `r` by `n` bytes, or returns `.None` without moving `r` when fewer than `n` bytes
     /// remain. `n` is compared against `remaining()` so `pos + n` never overflows; `skip(0)` succeeds
@@ -72,6 +80,114 @@ impl Reader<'_> {
         }
         self.pos += n;
         Some(())
+    }
+}
+
+// std/bytes/cursor.blood
+impl Reader<'_> {
+    /// Reads a big-endian `u16` and advances `r` by 2, or returns `.None` without moving `r`.
+    #[inline]
+    pub fn u16_be(&mut self) -> Option<u16> {
+        if self.remaining() < 2 {
+            return None;
+        }
+        let v: u16 = load_u16_be(self.bytes, self.pos);
+        self.pos += 2;
+        Some(v)
+    }
+}
+
+// std/bytes/cursor.blood
+impl Reader<'_> {
+    /// Reads a little-endian `u16` and advances `r` by 2, or returns `.None` without moving `r`.
+    #[inline]
+    pub fn u16_le(&mut self) -> Option<u16> {
+        if self.remaining() < 2 {
+            return None;
+        }
+        let v: u16 = load_u16_le(self.bytes, self.pos);
+        self.pos += 2;
+        Some(v)
+    }
+}
+
+// std/bytes/cursor.blood
+impl Reader<'_> {
+    /// Reads a big-endian `u32` and advances `r` by 4, or returns `.None` without moving `r`.
+    #[inline]
+    pub fn u32_be(&mut self) -> Option<u32> {
+        if self.remaining() < 4 {
+            return None;
+        }
+        let v: u32 = load_u32_be(self.bytes, self.pos);
+        self.pos += 4;
+        Some(v)
+    }
+}
+
+// std/bytes/cursor.blood
+impl Reader<'_> {
+    /// Reads a little-endian `u32` and advances `r` by 4, or returns `.None` without moving `r`.
+    #[inline]
+    pub fn u32_le(&mut self) -> Option<u32> {
+        if self.remaining() < 4 {
+            return None;
+        }
+        let v: u32 = load_u32_le(self.bytes, self.pos);
+        self.pos += 4;
+        Some(v)
+    }
+}
+
+// std/bytes/cursor.blood
+impl Reader<'_> {
+    /// Reads a big-endian `u64` and advances `r` by 8, or returns `.None` without moving `r`.
+    #[inline]
+    pub fn u64_be(&mut self) -> Option<u64> {
+        if self.remaining() < 8 {
+            return None;
+        }
+        let v: u64 = load_u64_be(self.bytes, self.pos);
+        self.pos += 8;
+        Some(v)
+    }
+}
+
+// std/bytes/cursor.blood
+impl Reader<'_> {
+    /// Reads a little-endian `u64` and advances `r` by 8, or returns `.None` without moving `r`.
+    #[inline]
+    pub fn u64_le(&mut self) -> Option<u64> {
+        if self.remaining() < 8 {
+            return None;
+        }
+        let v: u64 = load_u64_le(self.bytes, self.pos);
+        self.pos += 8;
+        Some(v)
+    }
+}
+
+// std/bytes/cursor.blood
+impl Reader<'_> {
+    /// Reads one byte and advances `r` by 1, or returns `.None` at EOF without moving `r`.
+    #[inline]
+    pub fn u8(&mut self) -> Option<u8> {
+        if self.pos >= self.bytes.len() as u64 {
+            return None;
+        }
+        let v: u8 = self.bytes[self.pos as usize];
+        self.pos += 1;
+        Some(v)
+    }
+}
+
+// std/bytes/cursor.blood
+impl<'a> Reader<'a> {
+    /// Borrows the full underlying slice from byte `0` without copying or moving `r`. Finish using the
+    /// returned slice before the next mutating call on `r`.
+    #[inline]
+    pub fn view_of(self) -> &'a [u8] {
+        self.bytes
     }
 }
 
@@ -91,111 +207,6 @@ impl Reader<'_> {
         let end: u64 = start + n;
         self.pos = end;
         Some(&self.bytes[start as usize..end as usize])
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Reads a big-endian `u16` and advances `r` by 2, or returns `.None` without moving `r`.
-    #[inline]
-    pub fn u16_be(&mut self) -> Option<u16> {
-        if self.remaining() < 2 {
-            return None;
-        }
-        let v: u16 = load_u16_be(self.bytes, self.pos);
-        self.pos += 2;
-        Some(v)
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Reads a little-endian `u16` and advances `r` by 2, or returns `.None` without moving `r`.
-    #[inline]
-    pub fn u16_le(&mut self) -> Option<u16> {
-        if self.remaining() < 2 {
-            return None;
-        }
-        let v: u16 = load_u16_le(self.bytes, self.pos);
-        self.pos += 2;
-        Some(v)
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Reads a big-endian `u32` and advances `r` by 4, or returns `.None` without moving `r`.
-    #[inline]
-    pub fn u32_be(&mut self) -> Option<u32> {
-        if self.remaining() < 4 {
-            return None;
-        }
-        let v: u32 = load_u32_be(self.bytes, self.pos);
-        self.pos += 4;
-        Some(v)
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Reads a little-endian `u32` and advances `r` by 4, or returns `.None` without moving `r`.
-    #[inline]
-    pub fn u32_le(&mut self) -> Option<u32> {
-        if self.remaining() < 4 {
-            return None;
-        }
-        let v: u32 = load_u32_le(self.bytes, self.pos);
-        self.pos += 4;
-        Some(v)
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Reads a big-endian `u64` and advances `r` by 8, or returns `.None` without moving `r`.
-    #[inline]
-    pub fn u64_be(&mut self) -> Option<u64> {
-        if self.remaining() < 8 {
-            return None;
-        }
-        let v: u64 = load_u64_be(self.bytes, self.pos);
-        self.pos += 8;
-        Some(v)
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Reads a little-endian `u64` and advances `r` by 8, or returns `.None` without moving `r`.
-    #[inline]
-    pub fn u64_le(&mut self) -> Option<u64> {
-        if self.remaining() < 8 {
-            return None;
-        }
-        let v: u64 = load_u64_le(self.bytes, self.pos);
-        self.pos += 8;
-        Some(v)
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Reads one byte and advances `r` by 1, or returns `.None` at EOF without moving `r`.
-    #[inline]
-    pub fn u8(&mut self) -> Option<u8> {
-        if self.pos >= self.bytes.len() as u64 {
-            return None;
-        }
-        let v: u8 = self.bytes[self.pos as usize];
-        self.pos += 1;
-        Some(v)
     }
 }
 
@@ -314,31 +325,5 @@ impl Reader<'_> {
         } else {
             None
         }
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl Reader<'_> {
-    /// Moves `r` to absolute byte offset `at`, or returns `.None` without moving `r` when `at` lies
-    /// past the end of the underlying slice. Seeking to `r.view_of().len()` places `r` at EOF.
-    #[inline]
-    pub fn seek(&mut self, at: u64) -> Option<()> {
-        if at > self.bytes.len() as u64 {
-            return None;
-        }
-        self.pos = at;
-        Some(())
-    }
-}
-
-// std/bytes/cursor.blood
-#[cfg(test)]
-impl<'a> Reader<'a> {
-    /// Borrows the full underlying slice from byte `0` without copying or moving `r`. Finish using the
-    /// returned slice before the next mutating call on `r`.
-    #[inline]
-    pub fn view_of(self) -> &'a [u8] {
-        self.bytes
     }
 }

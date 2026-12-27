@@ -1,0 +1,27 @@
+namespace runcases
+
+/// Assigning, passing and capturing: what is a copy, and what is not.
+const BASE: [u64; 3] = [1, 2, 3]
+@derive(Copy)
+struct Two { a: u64, b: [u8; 2] }
+struct Own { v: Vec<u64>, t: Two }
+fn change(move o: Own) -> Own { o.v.push(9); o.t.b[1] = 5; o }
+fn later(n: u64, f: u64 -> u64) -> u64 { f(n) }
+fn while_is(mut v: Vec<u64>) -> u64 {
+    let t: u64 = 0
+    while pop_if_any(mut v) is .Some(x) { t = t * 10 + x }
+    t
+}
+fn pop_if_any(mut v: Vec<u64>) -> Option<u64> { if v.len() == 0 { .None } else { try v.pop() } }
+
+pub fn case_copies(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { let v: Vec<u64> = [1, 2, 3]; r.u(while_is(mut v)) }
+    if r.on() { let a = BASE; a[0] = 7; r.put("${a[0]} ${BASE[0]}") }
+    if r.on() { let a = Two { a: 1, b: [1, 2] }; let b = a; b.b[0] = 8; b.a += 1; r.put("${a.a}${a.b[0]} ${b.a}${b.b[0]}") }
+    if r.on() { let o = change(Own { v: [1], t: Two { a: 1, b: [1, 2] } }); r.put("${o.v.len()} ${o.t.b[1]}") }
+    if r.on() { let k: u64 = 2; let x = later(3, |n| n * k); k = 10; r.put("$x $k") }
+    if r.on() { let t: (u64, u64) = (1, 2); let u = t; u.0 = 5; r.put("${t.0} ${u.0}") }
+    if r.on() { let m: [[u8; 2]; 2] = [[0; 2]; 2]; m[0][1] = 1; let n = m[0]; n[0] = 9; r.put("${m[0][0]}${m[0][1]}${m[1][1]} ${n[0]}") }
+    if r.on() { let a: Vec<Two> = [Two { a: 1, b: [0, 0] }]; let e = a[0]; e.a = 4; a[0].b[1] = 3; r.put("${a[0].a} ${e.a} ${a[0].b[1]} ${e.b[1]}") }
+    if r.on() { for x in BASE { let y = x; y += 1; if y == 4 { r.u(y) } } }
+}

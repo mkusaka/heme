@@ -1,5 +1,9 @@
 //! Translated from `std.sys`.
 pub use crate::made::sys_clock as clock;
+#[cfg(test)]
+pub use crate::made::sys_color_tests as color_tests;
+#[cfg(test)]
+pub use crate::made::sys_dns_tests as dns_tests;
 pub use crate::made::sys_env as env;
 #[cfg(test)]
 pub use crate::made::sys_env_tests as env_tests;
@@ -10,10 +14,16 @@ pub use crate::made::sys_fs_lock_tests as fs_lock_tests;
 pub use crate::made::sys_fs_os_tests as fs_os_tests;
 #[cfg(test)]
 pub use crate::made::sys_fs_tests as fs_tests;
+#[cfg(test)]
+pub use crate::made::sys_mmap_fd_tests as mmap_fd_tests;
+#[cfg(test)]
+pub use crate::made::sys_pal_win_paths_tests as pal_win_paths_tests;
 pub use crate::made::sys_poll as poll;
 pub use crate::made::sys_process as process;
 pub use crate::made::sys_random as random;
 pub use crate::made::sys_signals as signals;
+#[cfg(test)]
+pub use crate::made::sys_signals_tests as signals_tests;
 pub use crate::made::sys_stdio as stdio;
 #[cfg(test)]
 pub use crate::made::sys_tests as tests;
@@ -265,8 +275,7 @@ impl VolumeSwap for MemFs {
 pub struct SimFs;
 impl SimFs {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        FS.provide(layer)
+        FS.provide_fixed(&(&Self as &dyn Fs))
     }
 }
 impl Fs for SimFs {
@@ -737,7 +746,7 @@ pub struct SystemEnv;
 impl SystemEnv {
     pub fn provide() -> Option<rt::service::Provided> {
         ENV.active()?;
-        Some(ENV.provide(std::sync::Arc::new(Self)))
+        Some(ENV.provide_fixed(&(&Self as &dyn Env)))
     }
 }
 impl Env for SystemEnv {
@@ -763,14 +772,14 @@ impl Env for SystemEnv {
     fn arg(&self, i: u64) -> Option<Str> {
         rt::raw::os::argv::get(i)
     }
+    fn arg0_bytes(&self) -> Option<Bytes> {
+        rt::rt::arg0_bytes()
+    }
     fn arg_bytes(&self, i: u64) -> Option<Bytes> {
         rt::rt::arg_bytes_at(i)
     }
     fn hostname(&self) -> Result<Str, IoError> {
         rt::sys_hostname()
-    }
-    fn arg0_bytes(&self) -> Option<Bytes> {
-        rt::rt::arg0_bytes()
     }
 }
 
@@ -785,7 +794,7 @@ pub struct SystemFs;
 impl SystemFs {
     pub fn provide() -> Option<rt::service::Provided> {
         FS.active()?;
-        Some(FS.provide(std::sync::Arc::new(Self)))
+        Some(FS.provide_fixed(&(&Self as &dyn Fs)))
     }
 }
 impl Fs for SystemFs {
@@ -882,7 +891,12 @@ impl Fs for SystemFs {
                 rt::Flow::Return(v) => return v,
             }
         }
-        out.sort_by(|a: &DirEntry, b: &DirEntry| a.name.cmp(&b.name));
+        rt::sure(rt::vec_::sort_by(
+            &mut out,
+            |a: &DirEntry, b: &DirEntry| -> Result<_, std::convert::Infallible> {
+                Ok(a.name.cmp(&b.name))
+            },
+        ));
         Ok(out)
     }
     fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
@@ -904,9 +918,12 @@ impl Fs for SystemFs {
                 rt::Flow::Return(v) => return v,
             }
         };
-        listing
-            .entries
-            .sort_by(|a: &DirEntry, b: &DirEntry| a.name.cmp(&b.name));
+        rt::sure(rt::vec_::sort_by(
+            &mut listing.entries,
+            |a: &DirEntry, b: &DirEntry| -> Result<_, std::convert::Infallible> {
+                Ok(a.name.cmp(&b.name))
+            },
+        ));
         Ok(listing)
     }
     fn stat(&self, path: &str) -> Result<Stat, IoError> {
@@ -1494,7 +1511,7 @@ pub struct SystemProcess;
 impl SystemProcess {
     pub fn provide() -> Option<rt::service::Provided> {
         PROCESS.active()?;
-        Some(PROCESS.provide(std::sync::Arc::new(Self)))
+        Some(PROCESS.provide_fixed(&(&Self as &dyn Process)))
     }
 }
 impl Process for SystemProcess {
@@ -1545,7 +1562,7 @@ pub struct SystemStdio;
 impl SystemStdio {
     pub fn provide() -> Option<rt::service::Provided> {
         STDIO.active()?;
-        Some(STDIO.provide(std::sync::Arc::new(Self)))
+        Some(STDIO.provide_fixed(&(&Self as &dyn Stdio)))
     }
 }
 impl Stdio for SystemStdio {
@@ -2124,13 +2141,148 @@ pub trait Stdio: Send + Sync {
 pub static STDIO: rt::service::Service<dyn Stdio> = rt::service::Service::new();
 
 // std/sys/fs.blood
+/// The longest file `std.sys.Fs.truncate` can ask for: `off_t` is signed 64-bit.
+pub const MAX_FILE_LEN: u64 = 9223372036854775807;
+
+// std/sys/fs.blood
 /// The free bytes a descriptor read (`Fs.read_some`, `Net.recv`, `Stdio.read_in`) makes room for
 /// at the end of its `Bytes` before it reads.
 pub const READ_SPARE: u64 = 4096;
 
+// std/sys/process.blood
+/// The signal that cannot be caught or ignored, for a child that outlived its run budget.
+pub const SIGKILL: i32 = 9;
+
+// std/sys/process.blood
+/// The signal a write to a pipe no one reads raises, which ends a process that does not ignore it.
+pub const SIGPIPE: i32 = 13;
+
+// std/sys/process.blood
+/// `sigprocmask`'s "add these to the mask" and "set the mask to this" (`SIG_BLOCK`, `SIG_SETMASK`).
+pub const SIG_BLOCK: i32 = if cfg!(target_os = "linux") { 0 } else { 1 };
+
+// std/sys/process.blood
+pub const SIG_SETMASK: i32 = if cfg!(target_os = "linux") { 2 } else { 3 };
+
+// std/sys/pal/win/host.blood
+pub const WIN_CP_UTF8: u32 = 65001;
+
+// std/sys/pal/win/host.blood
+pub const WIN_DISABLE_NEWLINE_AUTO_RETURN: u32 = 0x0008;
+
+// std/sys/pal/win/host.blood
+pub const WIN_ENABLE_ECHO_INPUT: u32 = 0x0004;
+
+// std/sys/pal/win/host.blood
+/// Mandatory flag required by Windows `SetConsoleMode` to clear `ENABLE_QUICK_EDIT_MODE`.
+pub const WIN_ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
+
+// std/sys/pal/win/host.blood
+pub const WIN_ENABLE_LINE_INPUT: u32 = 0x0002;
+
+// std/sys/pal/win/host.blood
+/// Win32 console input/output mode flags (`<wincon.h>`), shared with `pkg/terminal`.
+pub const WIN_ENABLE_PROCESSED_INPUT: u32 = 0x0001;
+
+// std/sys/pal/win/host.blood
+pub const WIN_ENABLE_PROCESSED_OUTPUT: u32 = 0x0001;
+
+// std/sys/pal/win/host.blood
+pub const WIN_ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
+
+// std/sys/pal/win/host.blood
+pub const WIN_ENABLE_VIRTUAL_TERMINAL_INPUT: u32 = 0x0200;
+
+// std/sys/pal/win/host.blood
+pub const WIN_ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+
+// std/sys/pal/win/host.blood
+pub const WIN_ENABLE_WINDOW_INPUT: u32 = 0x0008;
+
+// std/sys/pal/win/host.blood
+pub const WIN_FOCUS_EVENT: u16 = 0x0010;
+
+// std/sys/pal/win/host.blood
+/// Win32 `INPUT_RECORD.EventType` tags (`<wincontypes.h>`), shared with `pkg/terminal`.
+pub const WIN_KEY_EVENT: u16 = 0x0001;
+
+// std/sys/pal/win/host.blood
+pub const WIN_WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
+
+// std/sys/process.blood
+/// `waitpid`'s flag for reporting a running child at once instead of waiting for it.
+pub const WNOHANG: i32 = 1;
+
+// std/sys/process/linux_chdir.blood
+/// Adds a child working-directory change (`posix_spawn_file_actions_addchdir_np`) to `actions`.
+/// On Linux the symbol is resolved via `dlsym` so binaries remain linkable against glibc 2.27–2.28
+/// (which lack it), returning `ENOSYS` when absent. Returns `EINVAL` when `path` contains an
+/// embedded NUL byte on Linux (before symbol lookup) or macOS.
+pub(crate) fn actions_dir(actions: &mut SpawnActions, path: &str) -> i32 {
+    if cfg!(target_os = "linux") {
+        if rt::has_nul(path) {
+            return libc::EINVAL;
+        }
+        let fp: u64 = rt::linux_addchdir_fp();
+        if fp == 0 {
+            return libc::ENOSYS;
+        }
+        return rt::raw::sys::linux_chdir_sys::addchdir(fp, actions, path);
+    }
+    if cfg!(target_os = "macos") {
+        return match rt::raw::sys::proc_sys::actions_dir(actions, path) {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        };
+    }
+    libc::ENOSYS
+}
+
 // std/sys.blood
 pub fn arg(cmd: &mut Command, a: &str) {
     cmd.args.push(rt::owned(&a));
+}
+
+// std/sys/process/spawn.blood
+/// Marks descriptor `raw` close-on-exec, so no child keeps it past its own actions, retrying
+/// `EINTR`. No-op on Windows (where `win_fd_table` handles are created non-inheritable) and WASM.
+pub fn close_on_exec(raw: i32) -> Result<(), Errno> {
+    loop {
+        let got: Attempt<i32> = match 'try_2: {
+            Ok(Attempt::Done(
+                match rt::raw::os::libc::fcntl(raw, rt::os::F_SETFD, rt::os::FD_CLOEXEC) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                },
+            ))
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => rt::os::interrupted(code),
+        };
+        if matches!(rt::os::settle(got)?, Some(..)) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+// std/sys/fs.blood
+/// Closes `fd` through `std.sys.Fs.close`, ignoring any `IoError`. Intended for `defer` and
+/// error-cleanup paths (`defer std.sys.close_quiet(move fd)`) so a secondary close failure does
+/// not mask the caller's original failure. It names no `std.os.Libc`, so a package with
+/// `caps: [.Fs]` and no `ffi` (or a `.Net`/`.Fs` library above one) closes quietly without a
+/// hand-rolled wrapper.
+pub fn close_quiet(fd: Fd) {
+    let _ = rt::sys::fs::close(fd);
+}
+
+// std/sys/process/capture/drain.blood
+/// Closes descriptor `raw`, ignoring the error of a descriptor already closed; `-1` is none.
+pub fn close_raw(raw: i32) {
+    if raw >= 0 {
+        let fd: Fd = rt::os::from_raw(raw);
+        rt::os::close_quiet(fd);
+    }
 }
 
 // std/sys.blood
@@ -2146,6 +2298,54 @@ pub fn command(program: &str) -> Command {
         env: None,
         raw_win_args: None,
     }
+}
+
+// std/sys/fs/stat.blood
+/// The process's working directory, absolute (`getcwd` / Win32 `GetCurrentDirectoryW`): a first
+/// 4096-byte ask, doubled while the host answers `ERANGE` up to `CWD_MAX_CAP` (`ENAMETOOLONG`
+/// past it), and any other refusal reported as the `errno` it is, naming `.`.
+pub fn cwd() -> Result<Str, IoError> {
+    Ok({
+        let mut cap: u64 = rt::CWD_FIRST_CAP;
+        loop {
+            let buf = &mut rt::filled::<u8>(0, cap)[..];
+            let ok: u64 = rt::raw::sys::fs_sys::getcwd(buf);
+            if ok != 0 {
+                let n: u64 = {
+                    let to = buf.len() as u64;
+                    rt::bytes::find_byte(buf, 0, to, 0)
+                };
+                if n == 0 {
+                    return Err(rt::sys::io_of(libc::EINVAL, "."));
+                }
+                let path: Str = match bytes_to_str(&buf[..n as usize]) {
+                    Ok(v) => v,
+                    Err(Malformed { at: _ }) => return Err(rt::sys::io_of(libc::EINVAL, ".")),
+                };
+                break path;
+            }
+            let code: i32 = rt::cwd_errno();
+            if code == libc::ERANGE && cap < rt::CWD_MAX_CAP {
+                {
+                    cap = cap * 2;
+                    continue;
+                };
+            }
+            if code == libc::ERANGE {
+                return Err(rt::sys::io_of(libc::ENAMETOOLONG, "."));
+            }
+            return Err(rt::sys::io_of(code, "."));
+        }
+    })
+}
+
+// std/sys/pal/win/host.blood
+/// Enables `ENABLE_VIRTUAL_TERMINAL_PROCESSING` (`0x0004`) on Windows `STD_OUTPUT_HANDLE` when
+/// stdout is an interactive console. Returns `true` if VT ANSI escapes are supported (always
+/// `true` on non-Windows targets), or `false` on legacy `conhost` consoles where VT cannot be
+/// enabled so callers avoid emitting raw escape sequences.
+pub fn enable_vt_out() -> bool {
+    rt::sys::enable_vt_fd(1)
 }
 
 // std/sys/signals/sigpipe.blood
@@ -2279,6 +2479,19 @@ pub fn ignore_sigpipe_scoped() -> Result<SigpipeGuard, Errno> {
 }
 
 // std/sys.blood
+pub fn in_dir(cmd: &mut Command, cwd: &str) {
+    cmd.cwd = rt::owned(&cwd);
+}
+
+// std/sys/process/spawn.blood
+/// The host's environment, one `KEY=VALUE` entry each, for a child's explicit `envp`, read in
+/// one pass via [`std.rt.env_at`], which returns an owned copy of each entry and `None` past the
+/// last one.
+pub fn inherited_env() -> Vec<Str> {
+    rt::read_inherited_env(false)
+}
+
+// std/sys.blood
 /// The `IoError` for `kind` at `path`: the one way a caller builds an io failure by name.
 pub fn io(kind: IoKind, path: &str) -> IoError {
     IoError {
@@ -2353,85 +2566,6 @@ pub fn open_flags(how: OpenHow) -> i32 {
         OpenHow::ReadWriteCreateNew => rt::os::O_RDWR | rt::os::O_CREAT | rt::os::O_EXCL,
         OpenHow::ReadWriteCreateTrunc => rt::os::O_RDWR | rt::os::O_CREAT | rt::os::O_TRUNC,
     }
-}
-
-// std/sys/process.blood
-/// Non-blocking `waitid(P_PID, pid, ..., WEXITED | WNOHANG | WNOWAIT)` probe: returns `None`
-/// while `pid` is still running, or `Some(exit)` once `pid` has terminated, keeping the zombie
-/// unreaped so its PID and PGID cannot be recycled while the caller kills its process group or
-/// drains pipes before reaping it. Rejects `pid <= 0` with `IoKind.Invalid` (`EINVAL`); fails
-/// with `ENOSYS` on Windows and WASM.
-pub fn peek_child_exit(pid: i32) -> Result<Option<Exit>, IoError> {
-    if pid <= 0 {
-        return Err(rt::sys::io_of(libc::EINVAL, "waitid"));
-    }
-    match rt::sys::wait_no_reap(rt::sys::P_PID, pid, true)? {
-        Some(matched) => {
-            if matched.pid == pid {
-                Ok(Some(matched.exit))
-            } else {
-                Ok(None)
-            }
-        }
-        None => Ok(None),
-    }
-}
-
-// std/sys/fs/stat.blood
-/// The `st_mode` of `st`: a `u16` at byte 4 on Darwin/Windows, a `u32` at byte 24 on x86_64 Linux
-/// and WASM, and byte 16 on aarch64 Linux.
-pub fn stat_mode(st: CStat) -> u16 {
-    rt::mode_of(st, rt::sys::stat_layout())
-}
-
-// std/sys/fs.blood
-/// Atomically writes UTF-8 `text` to `path` through `std.sys.Fs.write`.
-pub fn write_text(path: &str, text: &str) -> Result<(), IoError> {
-    let mut bytes: Bytes = Bytes::with_capacity(text.len());
-    rt::push_bytes(&mut bytes, text.as_bytes());
-    rt::sys::fs::write(path, &bytes)
-}
-
-// std/sys.blood
-/// The program's time: a monotonic clock, wall-clock UTC, the local time zone, and pausing.
-/// Fake it with `std.sys.Clock.Fixed` (all zero, sleeps return at once), `std.sys.Clock.Test`, or a
-/// layer of your own.
-///
-/// `wasm32-unknown-unknown` has no clock, so a module that reads `std.sys.Clock.Live` there fails to
-/// link. Import the host's time as a `shareable extern service` and provide a layer over it:
-/// `layer HostClock: std.sys.Clock needs { Host } { fn now() -> u64 { Host.now_ns() } .. }`.
-pub trait Clock: Send + Sync {
-    /// Nanoseconds from an arbitrary fixed point, for measuring elapsed time.
-    fn now(&self) -> u64 {
-        rt::service::undefined("std.sys.Clock.now")
-    }
-    /// Wall-clock UTC time as a `std.time.Timestamp`.
-    fn wall(&self) -> Timestamp {
-        rt::service::undefined("std.sys.Clock.wall")
-    }
-    /// Seconds east of UTC at `t` in the local time zone, daylight saving included (`3600` for
-    /// UTC+1, `-25200` for PDT). Fails `IoError` when the zone can't answer, rather than reading
-    /// as UTC.
-    fn zone_offset(&self, t: Timestamp) -> Result<i64, IoError> {
-        rt::service::undefined("std.sys.Clock.zone_offset")
-    }
-    /// Blocks for at least about `d` (microsecond resolution natively); a `d` of zero or less
-    /// returns at once.
-    fn sleep(&self, d: Duration) {
-        rt::service::undefined("std.sys.Clock.sleep")
-    }
-}
-pub static CLOCK: rt::service::Service<dyn Clock> = rt::service::Service::new();
-
-// std/sys.blood
-/// Next bounded usleep request after a wake, using elapsed time rather than assuming the
-/// previous request completed. Cap before rounding so even a u64.MAX budget fits.
-pub fn sleep_step_us(ns: u64, elapsed: u64) -> i32 {
-    if elapsed >= ns {
-        return 0;
-    }
-    let step = (ns - elapsed).min(500_000_000);
-    ((step + 999) / 1000) as i32
 }
 
 // std/sys/fs.blood
@@ -2510,6 +2644,923 @@ pub fn os_path_vkey(path: &OsPath) -> Result<Str, IoError> {
         i += 1;
     }
     Ok(out)
+}
+
+// std/sys/pal/watch/darwin.blood
+/// The kernel's own path for `path`: `F_GETPATH` on the directory's descriptor states the case
+/// and Unicode form the file system stores, which is the only spelling `FSEvents` ever reports. A
+/// root attached as `mydir` while `MyDir` stands (APFS folds case) or in NFD while APFS stores
+/// NFC would otherwise compare every record against a prefix that never appears and stay silent
+/// forever. `None` when the host is not macOS, `path` does not open as a directory, or the kernel
+/// refuses the query.
+pub fn pal_watch_darwin_canonical(path: &str) -> Option<Str> {
+    if !cfg!(target_os = "macos") || !rt::sys::allows_native_watch() {
+        return None;
+    }
+    let fd: i32 = match rt::raw::os::libc::open(path, rt::os::O_RDONLY | rt::os::o_directory(), 0) {
+        Ok(v) => v,
+        Err(Errno { .. }) => return None,
+    };
+    let end_1__ = { rt::sys::darwin_fd_path(fd).ok() };
+    rt::sys::darwin_close_fd(fd);
+    end_1__
+}
+
+// std/sys/process.blood
+/// Non-blocking `waitid(P_PID, pid, ..., WEXITED | WNOHANG | WNOWAIT)` probe: returns `None`
+/// while `pid` is still running, or `Some(exit)` once `pid` has terminated, keeping the zombie
+/// unreaped so its PID and PGID cannot be recycled while the caller kills its process group or
+/// drains pipes before reaping it. Rejects `pid <= 0` with `IoKind.Invalid` (`EINVAL`); fails
+/// with `ENOSYS` on Windows and WASM.
+pub fn peek_child_exit(pid: i32) -> Result<Option<Exit>, IoError> {
+    if pid <= 0 {
+        return Err(rt::sys::io_of(libc::EINVAL, "waitid"));
+    }
+    match rt::sys::wait_no_reap(rt::sys::P_PID, pid, true)? {
+        Some(matched) => {
+            if matched.pid == pid {
+                Ok(Some(matched.exit))
+            } else {
+                Ok(None)
+            }
+        }
+        None => Ok(None),
+    }
+}
+
+// std/sys/process.blood
+/// Builds a raw-byte shell command for `script` under `flavor`, rejecting embedded NUL bytes with
+/// `IoKind.Invalid`:
+/// - POSIX: `["/bin/sh", "-c", "--", script]`, preserving non-UTF-8 bytes verbatim.
+/// - Windows: decodes `script` as UTF-8 (failing `IoKind.Invalid` on ill-formed UTF-8) and mirrors
+///   [[std.sys.shell_command_for]], carrying the verbatim `/d /s /c "<script>"` tail in
+///   `raw_win_args`.
+pub fn raw_shell_command_for(flavor: PathFlavor, script: &[u8]) -> Result<RawCommand, IoError> {
+    for &b in script.iter() {
+        if b == 0 {
+            return Err(rt::sys::io(IoKind::Invalid, ""));
+        }
+    }
+    match flavor {
+        PathFlavor::Posix => {
+            let mut argv: Vec<Bytes> = Vec::with_capacity(4);
+            argv.push(rt::raw_bytes_of_str("/bin/sh"));
+            argv.push(rt::raw_bytes_of_str("-c"));
+            argv.push(rt::raw_bytes_of_str("--"));
+            argv.push(rt::raw_bytes_of_slice(script));
+            Ok(rt::RawCommand::new(argv))
+        }
+        PathFlavor::Windows => {
+            let text: Str = match bytes_to_str(script) {
+                Ok(v) => v,
+                Err(Malformed { .. }) => return Err(rt::sys::io(IoKind::Invalid, "")),
+            };
+            let wcmd: Command = rt::sys::shell_command_for(PathFlavor::Windows, &text);
+            let mut argv: Vec<Bytes> = Vec::with_capacity(wcmd.args.len() + 1);
+            argv.push(rt::raw_bytes_of_str(&wcmd.program));
+            for k in 0..wcmd.args.len() as u64 {
+                argv.push(rt::raw_bytes_of_str(&wcmd.args[k as usize]));
+            }
+            Ok(RawCommand {
+                argv,
+                cwd: Str::new(),
+                raw_win_args: wcmd.raw_win_args,
+                env: None,
+            })
+        }
+    }
+}
+
+// std/sys/process/capture/drain.blood
+/// Reads once from `raw` into `buf`, retrying `EINTR` on POSIX and dispatching to `win_read`
+/// on Windows (so pipe and stdin reads work over `win_fd_table` slots); `0` is end of file.
+pub fn read_raw(raw: i32, buf: &mut [u8]) -> Result<u64, Errno> {
+    if buf.is_empty() {
+        return Ok(0);
+    }
+    Ok(loop {
+        let got: Attempt<u64> = match 'try_2: {
+            Ok(Attempt::Done(
+                (match rt::raw::os::libc::read(raw, buf) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                }) as u64,
+            ))
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => rt::os::interrupted(code),
+        };
+        if let Some(value) = rt::os::settle(got)? {
+            break value;
+        } else {
+            continue;
+        }
+    })
+}
+
+// std/sys/process.blood
+/// Runs `cmds` on this machine with at most `width` children alive at once (at least one), and
+/// answers each `Output` in input order. A status is data, as in `Process.run_status`: a child a
+/// signal killed is `Exit.Signal`, never a clean exit, and a child that outlives its budget is
+/// killed and reads `Exit.Signal` too. A grandchild that outlives its child cannot hold the batch
+/// open: the pipes it still holds are read out and closed as soon as the child itself is gone. A
+/// command that fails to start causes `run_batch` to fail with the first spawn error once the
+/// batch finishes, discarding all outputs; use `run_bytes_batch` or `run_batch_each` to inspect
+/// per-slot `spawn` errors alongside sibling results.
+/// Kept as a free function so custom `std.sys.Process` layers do not have to implement a `run_batch` op.
+pub fn run_batch(cmds: &Vec<Command>, width: u64) -> Result<Vec<Output>, IoError> {
+    let mut progress: BatchProgress = rt::sys::batch_progress();
+    match rt::batch_run(
+        cmds,
+        width,
+        false,
+        &mut progress,
+        |_p: &BatchProgress, _o: &Output| true,
+    ) {
+        Ok(bytes) => match rt::first_spawn_error(&bytes) {
+            Some(value) => Err(value),
+            None => Ok(rt::outputs_of(&bytes)),
+        },
+        Err(err) => Err(err),
+    }
+}
+
+// std/sys/process/spawn.blood
+/// Runs `cmd` and captures its stdout as raw bytes, keeping at most `limit` bytes (`0` means
+/// `std.sys.MAX_CAPTURE_BYTES`). A program that writes past the limit is killed and answered with
+/// `truncated = true` instead of buffering the rest. `stderr` is captured the same way and
+/// returned in `BytesOutput.stderr` on POSIX and Windows.
+pub fn run_bytes(cmd: &Command, limit: u64) -> Result<BytesOutput, IoError> {
+    if !rt::sys::allows_native_spawn() {
+        return Err(rt::sys::io(IoKind::Denied, &cmd.program));
+    }
+    if cmd.program.is_empty() {
+        return Err(rt::sys::io(IoKind::NotFound, ""));
+    }
+    { rt::run_child_bytes(cmd, limit) }
+}
+
+// std/sys/process.blood
+/// Runs `cmds` on this machine with at most `width` children alive at once (at least one) and
+/// answers each child's own stdout and stderr bytes in input order: `run_batch`'s window over
+/// commands whose words are OS bytes, without the UTF-8 decode its `Output` applies, for a caller
+/// that hands a child a name the OS stores as bytes and forwards the bytes it writes back. A
+/// command that cannot start is that slot's own answer ([[std.sys.BytesOutput.spawn]]) while its
+/// wave's other children finish; a window fault still fails the batch. On Windows, an empty
+/// program fails its own slot with `IoKind.NotFound`, and a nonempty program with ill-formed
+/// UTF-8 in `argv` fails its own slot with `IoKind.Invalid` and a lossy UTF-8 `path` before
+/// lowering through `command_of_raw`, matching the sibling raw runners.
+pub fn run_bytes_batch(cmds: &Vec<RawCommand>, width: u64) -> Result<Vec<BytesOutput>, IoError> {
+    if !rt::sys::allows_native_spawn() {
+        return Err(rt::sys::io(IoKind::Denied, ""));
+    }
+    {
+        let mut window: Vec<Command> = Vec::with_capacity(cmds.len());
+        for c in cmds.iter() {
+            window.push(rt::command_of_raw(c));
+        }
+        rt::sys::run_capture_batch(&window, width)
+    }
+}
+
+// std/sys/process/capture/read_pipe.blood
+/// Runs raw-byte command `cmd` synchronously with no captured pipes and returns its [[std.sys.Exit]].
+/// Forbids `opts.stdin is StdinMode.Pipe`, `Stream.Capture` on `stdout`/`stderr`, and
+/// `opts.detached` (failing `IoKind.Invalid`). Fails `IoKind.Denied` when the active `Process` layer disallows native
+/// spawning.
+pub fn run_raw_inherit(cmd: &RawCommand, opts: &SpawnOptions) -> Result<Exit, IoError> {
+    let label: Str = rt::raw_program_label(cmd);
+    if !rt::sys::allows_native_spawn() {
+        return Err(rt::sys::io(IoKind::Denied, &label));
+    }
+    if matches!(opts.stdin, StdinMode::Pipe)
+        || rt::is_capture(&opts.stdout)
+        || rt::is_capture(&opts.stderr)
+        || opts.detached
+    {
+        return Err(rt::sys::io(IoKind::Invalid, &label));
+    }
+    if rt::raw_cmd_empty(cmd) {
+        return Err(rt::sys::io(IoKind::NotFound, ""));
+    }
+    let mut c: Command = rt::command_of_raw(cmd);
+    c.stdout = opts.stdout.clone();
+    c.stderr = opts.stderr.clone();
+    {
+        let stdin_mode: SpawnStdin = rt::spawn_stdin_mode_nonpipe(opts.stdin, &label)?;
+        let mut child: Child = rt::empty_child(0, rt::rt::monotonic_ns());
+        let group: SpawnGroup = SpawnGroup::Raw {
+            own_group: opts.own_group,
+            reset_sigpipe: opts.reset_sigpipe,
+            detached: false,
+        };
+        if let Err(e) = 'try_1: {
+            match rt::validate_command(&c) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match rt::open_raw_stream_file(&mut child.out, &c.stdout) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            if !(rt::is_file(&c.stdout) && c.stdout == c.stderr) {
+                match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                };
+            }
+            match rt::spawn_child(&mut child, &c, stdin_mode, group) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            }
+            Ok(())
+        } {
+            if let ChildPhase::Spawned(pid) = child.phase {
+                rt::kill_tree(pid, child.grouped);
+            }
+            child.budget.limit_ns = 0;
+            let _ = rt::abandon(&mut child);
+            return Err(rt::sys::slot_spawn_error(&e));
+        }
+        Ok(rt::abandon(&mut child))
+    }
+}
+
+// std/sys/fs.blood
+/// Sets the permission bits of the open file `fd` to `mode & 0o7777` without applying the
+/// process `umask`, gated on the active [[std.sys.Fs]] layer.
+///
+/// Only a descriptor the active layer vouches for with [[std.sys.Fs.native_fd]] reaches the OS
+/// (`fchmod(2)` on POSIX with `EINTR` retry; `FILE_ATTRIBUTE_READONLY` from the `0o222` write
+/// bits on Windows regular files, no-op on Windows directories). Bits above `0o7777` (such as
+/// `S_IFMT` file-type bits) are masked off portably. Virtual descriptors (`MemFs`, `SimFs`, and
+/// other non-native layers) never touch a host descriptor and fail with the `ENOTSUP` kind; a
+/// negative host descriptor fails with the `EBADF` kind.
+pub fn set_file_mode(fd: Fd, mode: u32) -> Result<(), IoError> {
+    let native: NativeFileFd = match rt::sys::fs::native_fd(fd) {
+        Some(value) => value,
+        None => return Err(rt::sys::io_of(libc::ENOTSUP, "")),
+    };
+    let raw: i32 = native.inner.raw_fd();
+    if raw < 0 {
+        return Err(rt::sys::io_of(libc::EBADF, ""));
+    }
+    match rt::os::fchmod(raw, mode & rt::FILE_MODE_MASK) {
+        Ok(()) => {}
+        Err(Errno { code }) => return Err(rt::sys::io_of(code, "")),
+    };
+    Ok(())
+}
+
+// std/sys/process/capture.blood
+/// Spawns `cmd` in its own process group with a writable `stdin` pipe (`fd 0`) and returns a
+/// structurally linear `PipeChild`. Callers stream input via `PipeChild.write_all` and consume
+/// the handle via `PipeChild.close(move c)` or `PipeChild.abort(move c)`. On POSIX, the handle
+/// holds a scoped [[std.sys.SigpipeGuard]] acquired after spawn so broken writes fail with
+/// `IoKind.BrokenPipe` instead of ending the caller with `SIGPIPE`, without leaking `SIG_IGN`
+/// into the spawned child.
+pub fn spawn_stdin(cmd: &Command) -> Result<PipeChild, IoError> {
+    if !rt::sys::allows_native_spawn() {
+        return Err(rt::sys::io(IoKind::Denied, &cmd.program));
+    }
+    if cmd.program.is_empty() {
+        return Err(rt::sys::io(IoKind::NotFound, ""));
+    }
+    {
+        rt::validate_command(cmd)?;
+        let mut stdin: PipeEnds = PipeEnds {
+            read: PipeEnd::Closed,
+            write: PipeEnd::Closed,
+        };
+        let mut child: Child = Child {
+            actions: SpawnActions { words: [0u64; 12] },
+            out: PipeEnds {
+                read: PipeEnd::Closed,
+                write: PipeEnd::Closed,
+            },
+            err: PipeEnds {
+                read: PipeEnd::Closed,
+                write: PipeEnd::Closed,
+            },
+            phase: ChildPhase::Built,
+            budget: RunBudget {
+                started: rt::rt::monotonic_ns(),
+                limit_ns: cmd.timeout_ns,
+            },
+            actions_live: false,
+            spent: false,
+            grouped: false,
+        };
+        let mut nonblock_in: bool = false;
+        let mut poller: Vec<Poller> = Vec::new();
+        let mut events: Vec<PollEvent> = Vec::new();
+        let mut scratch: Vec<u8> = Vec::new();
+        match 'try_1: {
+            match rt::pipe_into(&mut stdin, &cmd.program) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match rt::spawn_child(
+                &mut child,
+                cmd,
+                SpawnStdin::Pipe(rt::raw_of(stdin.read)),
+                SpawnGroup::OwnGroup,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            rt::close_read(&mut stdin);
+            let out_fd: i32 = rt::raw_of(child.out.read);
+            let err_fd: i32 = rt::raw_of(child.err.read);
+            if out_fd >= 0 || err_fd >= 0 || cmd.timeout_ns > 0 {
+                let in_fd: i32 = rt::raw_of(stdin.write);
+                match 'try_2: {
+                    match rt::os::fcntl_nonblocking(in_fd, true) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_2 Err(e),
+                    };
+                    if out_fd >= 0 {
+                        match rt::os::fcntl_nonblocking(out_fd, true) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_2 Err(e),
+                        };
+                    }
+                    if err_fd >= 0 {
+                        match rt::os::fcntl_nonblocking(err_fd, true) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_2 Err(e),
+                        };
+                    }
+                    Ok(())
+                } {
+                    Ok(()) => {}
+                    Err(Errno { code }) => break 'try_1 Err(rt::sys::io_of(code, &cmd.program)),
+                };
+                {
+                    let _layer_4 = rt::sys::poll::Live::provide();
+
+                    let mut p: Poller = match rt::sys::poll::open() {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    };
+                    let reg_err: Option<IoError> = match 'try_3: {
+                        match rt::sys::poll::register(
+                            &mut p,
+                            in_fd,
+                            Token { raw: 0 },
+                            rt::Interest::of(InterestFlag::Writable),
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_3 Err(e),
+                        };
+                        if out_fd >= 0 {
+                            match rt::sys::poll::register(
+                                &mut p,
+                                out_fd,
+                                Token { raw: 1 },
+                                rt::Interest::of(InterestFlag::Readable),
+                            ) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_3 Err(e),
+                            };
+                        }
+                        if err_fd >= 0 {
+                            match rt::sys::poll::register(
+                                &mut p,
+                                err_fd,
+                                Token { raw: 2 },
+                                rt::Interest::of(InterestFlag::Readable),
+                            ) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_3 Err(e),
+                            };
+                        }
+                        Ok(None)
+                    } {
+                        Ok(v) => v,
+                        Err(IoError { kind, path }) => Some(rt::sys::io(kind, &path)),
+                    };
+                    if let Some(value) = &reg_err {
+                        let _ = rt::sys::poll::close(&mut p);
+                        break 'try_1 Err(value.clone());
+                    }
+                    poller.push(p);
+                }
+                let zero_ev: PollEvent = PollEvent {
+                    token: Token { raw: 0 },
+                    readable: false,
+                    writable: false,
+                    hangup: false,
+                    error: false,
+                };
+                events = vec![zero_ev; rt::sys::POLL_BATCH as usize];
+                events.clear();
+                if out_fd >= 0 || err_fd >= 0 {
+                    scratch = vec![0; rt::sys::READ_CHUNK as usize];
+                }
+                nonblock_in = true;
+            }
+            Ok(())
+        } {
+            Ok(()) => {}
+            Err(IoError { kind, path }) => {
+                rt::pipe_close_poller_quiet(&mut poller);
+                rt::close_read(&mut stdin);
+                rt::close_write(&mut stdin);
+                if let ChildPhase::Spawned(pid) = child.phase {
+                    rt::kill_tree(pid, child.grouped);
+                }
+                child.budget.limit_ns = 0;
+                let _ = rt::abandon(&mut child);
+                return Err(rt::sys::io(kind, &path));
+            }
+        };
+        let sigpipe: Option<SigpipeGuard> =
+            rt::io_acquire_sigpipe(&mut poller, &mut stdin, &mut child, &cmd.program)?;
+        Ok(PipeChild {
+            guard: rt::PipeChildGuard::open(),
+            child,
+            stdin,
+            nonblock_in,
+            poller,
+            events,
+            scratch,
+            program: cmd.program.clone(),
+            out_bytes: Vec::new(),
+            err_bytes: Vec::new(),
+            win: rt::win_pipe_child_empty(),
+            sigpipe,
+        })
+    }
+}
+
+// std/sys/process/capture.blood
+/// Spawns raw-byte command `cmd` with a writable `stdin` pipe according to `opts`.
+/// Requires `opts.stdin is StdinMode.Pipe` and forbids `Stream.Capture` on `stdout` and `stderr`
+/// as well as `opts.detached` (failing `IoKind.Invalid`). On POSIX, holds a scoped
+/// [[std.sys.SigpipeGuard]] acquired after spawn so broken writes fail with `IoKind.BrokenPipe`
+/// instead of ending the caller with `SIGPIPE`. Fails `IoKind.Denied` when the active `Process`
+/// layer disallows native spawning.
+pub fn spawn_stdin_raw(cmd: &RawCommand, opts: &SpawnOptions) -> Result<PipeChild, IoError> {
+    let label: Str = rt::raw_program_label(cmd);
+    if !rt::sys::allows_native_spawn() {
+        return Err(rt::sys::io(IoKind::Denied, &label));
+    }
+    if !matches!(opts.stdin, StdinMode::Pipe)
+        || rt::is_capture(&opts.stdout)
+        || rt::is_capture(&opts.stderr)
+        || opts.detached
+    {
+        return Err(rt::sys::io(IoKind::Invalid, &label));
+    }
+    if rt::raw_cmd_empty(cmd) {
+        return Err(rt::sys::io(IoKind::NotFound, ""));
+    }
+    let mut c: Command = rt::command_of_raw(cmd);
+    c.stdout = opts.stdout.clone();
+    c.stderr = opts.stderr.clone();
+    {
+        let mut stdin: PipeEnds = PipeEnds {
+            read: PipeEnd::Closed,
+            write: PipeEnd::Closed,
+        };
+        let mut child: Child = rt::empty_child(0, rt::rt::monotonic_ns());
+        let group: SpawnGroup = SpawnGroup::Raw {
+            own_group: opts.own_group,
+            reset_sigpipe: opts.reset_sigpipe,
+            detached: false,
+        };
+        if let Err(e) = 'try_1: {
+            match rt::validate_command(&c) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match rt::open_raw_stream_file(&mut child.out, &c.stdout) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            if !(rt::is_file(&c.stdout) && c.stdout == c.stderr) {
+                match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                };
+            }
+            match rt::pipe_into(&mut stdin, &c.program) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match rt::spawn_child(
+                &mut child,
+                &c,
+                SpawnStdin::Pipe(rt::raw_of(stdin.read)),
+                group,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            rt::close_read(&mut stdin);
+            Ok(())
+        } {
+            rt::close_read(&mut stdin);
+            rt::close_write(&mut stdin);
+            if let ChildPhase::Spawned(pid) = child.phase {
+                rt::kill_tree(pid, child.grouped);
+            }
+            child.budget.limit_ns = 0;
+            let _ = rt::abandon(&mut child);
+            return Err(rt::sys::slot_spawn_error(&e));
+        }
+        let mut poller: Vec<Poller> = Vec::new();
+        let sigpipe: Option<SigpipeGuard> =
+            rt::io_acquire_sigpipe(&mut poller, &mut stdin, &mut child, &label)?;
+        Ok(PipeChild {
+            guard: rt::PipeChildGuard::open(),
+            child,
+            stdin,
+            nonblock_in: false,
+            poller,
+            events: Vec::new(),
+            scratch: Vec::new(),
+            program: label,
+            out_bytes: Vec::new(),
+            err_bytes: Vec::new(),
+            win: rt::win_pipe_child_empty(),
+            sigpipe,
+        })
+    }
+}
+
+// std/sys/process/capture/read_pipe.blood
+/// Spawns raw-byte command `cmd` owning the child's `stdout` pipe.
+/// Requires `opts.stdout is Stream.Inherit` (the placeholder for the owned pipe), forbids
+/// `opts.stdin is StdinMode.Pipe`, and forbids `opts.stderr is Stream.Capture` and
+/// `opts.detached` (failing `IoKind.Invalid`). Fails `IoKind.Denied` when the active `Process` layer disallows native
+/// spawning.
+pub fn spawn_stdout_raw(cmd: &RawCommand, opts: &SpawnOptions) -> Result<ReadPipeChild, IoError> {
+    let label: Str = rt::raw_program_label(cmd);
+    if !rt::sys::allows_native_spawn() {
+        return Err(rt::sys::io(IoKind::Denied, &label));
+    }
+    if !matches!(opts.stdout, Stream::Inherit)
+        || matches!(opts.stdin, StdinMode::Pipe)
+        || rt::is_capture(&opts.stderr)
+        || opts.detached
+    {
+        return Err(rt::sys::io(IoKind::Invalid, &label));
+    }
+    if rt::raw_cmd_empty(cmd) {
+        return Err(rt::sys::io(IoKind::NotFound, ""));
+    }
+    let mut c: Command = rt::command_of_raw(cmd);
+    c.stdout = Stream::Capture;
+    c.stderr = opts.stderr.clone();
+    {
+        let stdin_mode: SpawnStdin = rt::spawn_stdin_mode_nonpipe(opts.stdin, &label)?;
+        let mut child: Child = rt::empty_child(0, rt::rt::monotonic_ns());
+        let group: SpawnGroup = SpawnGroup::Raw {
+            own_group: opts.own_group,
+            reset_sigpipe: opts.reset_sigpipe,
+            detached: false,
+        };
+        if let Err(e) = 'try_1: {
+            match rt::validate_command(&c) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            match rt::spawn_child(&mut child, &c, stdin_mode, group) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            }
+            Ok(())
+        } {
+            if let ChildPhase::Spawned(pid) = child.phase {
+                rt::kill_tree(pid, child.grouped);
+            }
+            child.budget.limit_ns = 0;
+            let _ = rt::abandon(&mut child);
+            return Err(rt::sys::slot_spawn_error(&e));
+        }
+        let out_read: PipeEnd = child.out.read;
+        child.out.read = PipeEnd::Closed;
+        Ok(ReadPipeChild {
+            child,
+            stdout: out_read,
+            program: label,
+            eof: false,
+            win: rt::win_read_pipe_child_empty(),
+        })
+    }
+}
+
+// std/sys/fs/stat.blood
+/// The `st_blocks` (512-byte blocks) of `st`: byte 104 on Darwin/Windows, byte 64 on Linux and WASM.
+pub fn stat_blocks(st: CStat) -> i64 {
+    st.words[rt::sys::stat_layout().blocks_at as usize]
+}
+
+// std/sys/fs/stat.blood
+/// The `st_ctim` of `st`: byte 64 on Darwin/Windows, byte 104 on both Linux CPUs, and
+/// `wasi-libc`'s bytes 104/112 (`i64` sec, low `i32` nsec) on WASM.
+pub fn stat_ctime(st: CStat) -> Timespec {
+    rt::stat_timespec_at(st, rt::sys::stat_layout().ctime_at)
+}
+
+// std/sys/fs/stat.blood
+/// POSIX st_dev or the full 64-bit Windows volume serial.
+pub fn stat_dev(st: CStat) -> u64 {
+    rt::stat_number(st).dev
+}
+
+// std/sys/fs/stat.blood
+/// The `st_flags` of `st`: `u32` at byte 116 on Darwin, `0` on Linux and WASM.
+pub fn stat_flags(st: CStat) -> u32 {
+    if cfg!(target_os = "linux") {
+        return 0;
+    }
+    let n: StatLayout = rt::sys::stat_layout();
+    ((st.words[n.flags_at as usize] as u64 >> n.flags_shift) & 0xffffffff) as u32
+}
+
+// std/sys/fs/stat.blood
+/// The `st_gid` of `st`: byte 20 on Darwin/Windows (the high word beside `st_uid`), byte 32
+/// (x86_64, WASM) or 28 (aarch64).
+pub fn stat_gid(st: CStat) -> u32 {
+    let n = rt::sys::stat_layout();
+    ((st.words[n.gid_at as usize] as u64 >> n.gid_shift) & 0xffffffff) as u32
+}
+
+// std/sys/fs/stat.blood
+/// POSIX st_ino, or zero if a Windows file number cannot fit. For comparisons use
+/// [[std.sys.Stat.file_id]] on [[std.sys.stat_meta]].
+pub fn stat_ino(st: CStat) -> u64 {
+    let id = rt::stat_number(st);
+    if id.high == 0 { id.low } else { 0 }
+}
+
+// std/sys/fs/stat.blood
+/// The metadata `st` states, as `stat` and `stat_fd` answer it: one mapping of a `struct stat`
+/// onto `std.sys.Stat`, so a path and the descriptor open on it say the same thing.
+pub fn stat_meta(st: CStat) -> Stat {
+    let n: StatLayout = rt::sys::stat_layout();
+    let size: i64 = st.words[n.size_at as usize];
+    let mode: u16 = rt::mode_of(st, n);
+    let id = rt::stat_number(st);
+    let mtime: Timespec = rt::stat_timespec_at(st, n.mtime_at);
+    let ctime: Timespec = rt::stat_timespec_at(st, n.ctime_at);
+    Stat {
+        kind: rt::mode_kind(mode),
+        len: if size > 0 { size as u64 } else { 0 },
+        modified: Timestamp {
+            ns: rt::timespec_to_ns_sat(mtime.sec, mtime.nsec),
+        },
+        inode: id.low,
+        inode_hi: id.high,
+        mode,
+        dev: id.dev,
+        changed: Timestamp {
+            ns: rt::timespec_to_ns_sat(ctime.sec, ctime.nsec),
+        },
+        nlink: rt::sys::stat_nlink(st),
+    }
+}
+
+// std/sys/fs/stat.blood
+/// The `st_mode` of `st`: a `u16` at byte 4 on Darwin/Windows, a `u32` at byte 24 on x86_64 Linux
+/// and WASM, and byte 16 on aarch64 Linux.
+pub fn stat_mode(st: CStat) -> u16 {
+    rt::mode_of(st, rt::sys::stat_layout())
+}
+
+// std/sys/fs/stat.blood
+/// The `st_mtim` of `st`: byte 48 on Darwin/Windows, byte 88 on Linux and WASM.
+pub fn stat_mtime(st: CStat) -> Timespec {
+    rt::stat_timespec_at(st, rt::sys::stat_layout().mtime_at)
+}
+
+// std/sys/fs/stat.blood
+/// The `st_nlink` of `st`: `u16` at byte 6 on Darwin, `u64` at 16 (x86_64 Linux, WASM),
+/// `u32` at 20 (aarch64 Linux), or `u32` at 120 in the packed Windows record.
+pub fn stat_nlink(st: CStat) -> u64 {
+    let n: StatLayout = rt::sys::stat_layout();
+    (st.words[n.nlink_at as usize] as u64 >> n.nlink_shift) & n.nlink_mask
+}
+
+// std/sys/fs/stat.blood
+/// The `st_size` of `st`: byte 96 on Darwin/Windows, byte 48 on Linux and WASM.
+pub fn stat_size(st: CStat) -> i64 {
+    st.words[rt::sys::stat_layout().size_at as usize]
+}
+
+// std/sys/fs/stat.blood
+/// The `st_uid` of `st`: byte 16 on Darwin/Windows, byte 28 (x86_64, WASM) or 24 (aarch64).
+pub fn stat_uid(st: CStat) -> u32 {
+    let n = rt::sys::stat_layout();
+    ((st.words[n.uid_at as usize] as u64 >> n.uid_shift) & 0xffffffff) as u32
+}
+
+// std/sys/host.blood
+/// Byte length of standard input when descriptor `0` refers to a regular file, or `0` for pipes,
+/// sockets, terminals, or when `std.sys.stdin_stat` returns `None`.
+pub fn stdin_size() -> u64 {
+    match rt::sys::stdin_stat() {
+        Some(st) => {
+            if matches!(st.kind, FileKind::File) {
+                st.len
+            } else {
+                0
+            }
+        }
+        None => 0,
+    }
+}
+
+// std/sys/host/dirs.blood
+/// Host temporary directory (`TMPDIR` -> `"/tmp"` on POSIX; `TEMP` -> `TMP` -> `TMPDIR` ->
+/// `%SystemRoot%\Temp` on Windows).
+pub fn temp_dir() -> Str {
+    rt::sys::temp_dir_for(rt::path::host_flavor())
+}
+
+// std/sys/pal/win/paths.blood
+/// The UTF-16 code units of `s` as Win32 `*W` APIs take them: every scalar encoded (a
+/// supplementary scalar as its surrogate pair) and one trailing `0u16` NUL.
+pub fn utf8_to_utf16_nul(s: &str) -> Vec<u16> {
+    let mut out: Vec<u16> = Vec::with_capacity(s.len() + 1);
+    let _ = rt::sys::win_push_utf8_into_vec(s, 0, false, &mut out);
+    out
+}
+
+// std/sys/process.blood
+/// Locates executable `prog` for the host target's [[std.path.host_flavor]].
+pub fn which(prog: &str, mode: WhichMode) -> Option<Str> {
+    rt::sys::which_for(rt::path::host_flavor(), prog, mode)
+}
+
+// std/sys/pal/win/host.blood
+/// Translates a Win32 `GetLastError()` (or Winsock `WSAGetLastError()`) code to the build
+/// target's matching `std.os.E*` constant so Win32 PAL adapters feed the same `Errno` /
+/// `std.sys.io_of` error pipeline as POSIX. Unmapped codes fall back to `std.os.EIO`.
+pub fn win32_error_to_errno(err: u32) -> i32 {
+    if err >= 10000 && err <= 11999 {
+        return rt::sys::wsa_err_to_errno(err as i32);
+    }
+    // Local/server storage, kernel pool, working-set, pagefile, commit, and quota exhaustion.
+    // ERROR_SHARING_BUFFER_EXCEEDED, ERROR_NO_MORE_SEARCH_HANDLES.
+    match err {
+        1 | 87 | 122 | 158 | 234 => libc::EINVAL,
+        2 | 3 | 15 | 18 | 53 | 67 | 123 | 161 | 203 => libc::ENOENT,
+        4 => libc::EMFILE,
+        5 | 16 | 19 | 32 | 33 | 82 | 1314 => libc::EACCES,
+        6 => libc::EBADF,
+        // Local/server storage, kernel pool, working-set, pagefile, commit, and quota exhaustion.
+        8 | 14 | 84 | 1130 | 1450 | 1451 | 1452 | 1453 | 1454 | 1455 | 1816 => libc::ENOMEM,
+        17 => libc::EXDEV,
+        21 | 997 => libc::EAGAIN,
+        // ERROR_SHARING_BUFFER_EXCEEDED, ERROR_NO_MORE_SEARCH_HANDLES.
+        36 | 113 => libc::ENFILE,
+        39 | 112 | 1295 => libc::ENOSPC,
+        50 => libc::ENOTSUP,
+        80 | 183 => libc::EEXIST,
+        109 | 232 | 233 => libc::EPIPE,
+        111 | 206 => libc::ENAMETOOLONG,
+        120 => libc::ENOSYS,
+        145 => libc::ENOTEMPTY,
+        170 => libc::EBUSY,
+        267 => libc::ENOTDIR,
+        995 => libc::EINTR,
+        258 | 1460 => libc::ETIMEDOUT,
+        1921 => libc::ELOOP,
+        _ => libc::EIO,
+    }
+}
+
+// std/sys/win_process/argv_env.blood
+/// Quotes one command-line argument according to the exact MSVCRT `CommandLineToArgvW` rules:
+/// - Empty arguments or arguments containing whitespace (`' '`, `'\t'`, `'\n'`, `'\x0b'`, `'\r'`)
+///   or `'"'` are wrapped in double quotes.
+/// - Every `k` consecutive backslashes immediately preceding `'"'` become `2*k + 1` backslashes
+///   followed by `'"'`.
+/// - Every `k` trailing backslashes before the closing `'"'` become `2*k` backslashes.
+/// - All other backslashes are emitted verbatim.
+pub fn win_quote_arg(arg: &str) -> Str {
+    if !rt::winp_needs_quoting(arg) {
+        return rt::owned(&arg);
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(arg.len() + 4);
+    out.push(34);
+    let mut bs: u64 = 0;
+    for i in 0u64..arg.len() as u64 {
+        let b: u8 = arg.as_bytes()[i as usize];
+        if b == b'\\' {
+            bs += 1;
+        } else if b == b'"' {
+            let count: u64 = bs * 2 + 1;
+            for _k in 0u64..count {
+                out.push(92);
+            }
+            out.push(34);
+            bs = 0;
+        } else {
+            for _k in 0u64..bs {
+                out.push(92);
+            }
+            out.push(b);
+            bs = 0;
+        }
+    }
+    let tail: u64 = bs * 2;
+    for _k in 0u64..tail {
+        out.push(92);
+    }
+    out.push(34);
+    rt::sys::decode_utf8_lossy(&out)
+}
+
+// std/sys/win_process/argv_env.blood
+/// Deduplicates `entries` by ASCII case-insensitive key name (later entry wins) and returns them
+/// sorted ASCII case-insensitively, matching Windows `CREATE_UNICODE_ENVIRONMENT` rules.
+pub fn win_sort_env(entries: &Vec<Str>) -> Vec<Str> {
+    let order: Vec<u64> = rt::winp_env_order(entries);
+    let mut out: Vec<Str> = Vec::with_capacity(order.len());
+    for i in 0u64..order.len() as u64 {
+        out.push(entries[order[i as usize] as usize].clone());
+    }
+    out
+}
+
+// std/sys/pal/win/host.blood
+/// Writes all of `bytes` directly to raw Win32 handle `h`.
+/// Interactive consoles emit valid UTF-8 segments via surrogate-safe UTF-16 `WriteConsoleW` so
+/// legacy console code pages never garble non-ASCII text, buffer `1..=3` trailing bytes of an
+/// incomplete UTF-8 scalar (or 1..=2 orphaned raw bytes after a partial flush failure) until the
+/// next `win_write_handle` console write on the same handle, and write redirected pipes/files (and
+/// invalid or orphaned raw bytes) through chunked `WriteFile`. A pending direct-handle console tail
+/// is preserved across writes to an unrelated redirected handle, and is discarded on a nonempty
+/// console write to a different handle, a nonempty redirected write reusing the same handle value,
+/// or process exit;
+/// `stdout`, `stderr`, and direct `win_write_handle` calls each keep their own tail.
+pub fn win_write_handle(h: u64, bytes: &[u8]) -> Result<(), Errno> {
+    let mut at: u64 = 0;
+    rt::win_write_handle_slot(WinConsoleWriteSlot::Handle, h, bytes, &mut at)
+}
+
+// std/sys/fs.blood
+/// Atomically writes UTF-8 `text` to `path` through `std.sys.Fs.write`.
+pub fn write_text(path: &str, text: &str) -> Result<(), IoError> {
+    let mut bytes: Bytes = Bytes::with_capacity(text.len());
+    rt::push_bytes(&mut bytes, text.as_bytes());
+    rt::sys::fs::write(path, &bytes)
+}
+
+// std/sys/fs/stat.blood
+pub fn zero_stat() -> CStat {
+    CStat { words: [0i64; 18] }
+}
+
+// std/sys.blood
+/// The program's time: a monotonic clock, wall-clock UTC, the local time zone, and pausing.
+/// Fake it with `std.sys.Clock.Fixed` (all zero, sleeps return at once), `std.sys.Clock.Test`, or a
+/// layer of your own.
+///
+/// `wasm32-unknown-unknown` has no clock, so a module that reads `std.sys.Clock.Live` there fails to
+/// link. Import the host's time as a `shareable extern service` and provide a layer over it:
+/// `layer HostClock: std.sys.Clock needs { Host } { fn now() -> u64 { Host.now_ns() } .. }`.
+pub trait Clock: Send + Sync {
+    /// Nanoseconds from an arbitrary fixed point, for measuring elapsed time.
+    fn now(&self) -> u64 {
+        rt::service::undefined("std.sys.Clock.now")
+    }
+    /// Wall-clock UTC time as a `std.time.Timestamp`.
+    fn wall(&self) -> Timestamp {
+        rt::service::undefined("std.sys.Clock.wall")
+    }
+    /// Seconds east of UTC at `t` in the local time zone, daylight saving included (`3600` for
+    /// UTC+1, `-25200` for PDT). Fails `IoError` when the zone can't answer, rather than reading
+    /// as UTC.
+    fn zone_offset(&self, t: Timestamp) -> Result<i64, IoError> {
+        rt::service::undefined("std.sys.Clock.zone_offset")
+    }
+    /// Blocks for at least about `d` (microsecond resolution natively); a `d` of zero or less
+    /// returns at once.
+    fn sleep(&self, d: Duration) {
+        rt::service::undefined("std.sys.Clock.sleep")
+    }
+}
+pub static CLOCK: rt::service::Service<dyn Clock> = rt::service::Service::new();
+
+// std/sys.blood
+/// Next bounded usleep request after a wake, using elapsed time rather than assuming the
+/// previous request completed. Cap before rounding so even a u64.MAX budget fits.
+pub fn sleep_step_us(ns: u64, elapsed: u64) -> i32 {
+    if elapsed >= ns {
+        return 0;
+    }
+    let step = (ns - elapsed).min(500_000_000);
+    ((step + 999) / 1000) as i32
 }
 
 // std/test/memfs.blood
@@ -2975,7 +4026,7 @@ pub(crate) fn signal_linux_wait(
 /// while spending the linear handle. Callers must close OS watchers through `std.sys.Signals.Live`
 /// (`Signals.Test` holds no `Process` capability and fails `Invalid` on a mislayered OS watcher).
 pub(crate) fn consume_mock_signal_watcher(w: SignalWatcher) -> (u64, bool) {
-    match &w {
+    match w {
         SignalWatcher {
             fd,
             mask,
@@ -2983,16 +4034,16 @@ pub(crate) fn consume_mock_signal_watcher(w: SignalWatcher) -> (u64, bool) {
             owner_tid,
             win_cursor,
         } => {
-            let _ = *mask;
-            let _ = *owner_tid;
-            let had_os_fd: bool = match *fd {
+            let _ = mask;
+            let _ = owner_tid;
+            let had_os_fd: bool = match fd {
                 Some(f) => {
                     let _ = rt::os::into_raw(f);
                     true
                 }
-                None => *win_cursor != 0,
+                None => win_cursor != 0,
             };
-            (*mock_id, had_os_fd)
+            (mock_id, had_os_fd)
         }
     }
 }
@@ -3120,49 +4171,6 @@ pub(crate) fn signals_test_try_recv(
 }
 
 // std/sys/fs.blood
-/// The longest file `std.sys.Fs.truncate` can ask for: `off_t` is signed 64-bit.
-pub const MAX_FILE_LEN: u64 = 9223372036854775807;
-
-// std/sys/fs/stat.blood
-/// The process's working directory, absolute (`getcwd` / Win32 `GetCurrentDirectoryW`): a first
-/// 4096-byte ask, doubled while the host answers `ERANGE` up to `CWD_MAX_CAP` (`ENAMETOOLONG`
-/// past it), and any other refusal reported as the `errno` it is, naming `.`.
-pub fn cwd() -> Result<Str, IoError> {
-    Ok({
-        let mut cap: u64 = rt::CWD_FIRST_CAP;
-        loop {
-            let buf = &mut rt::filled::<u8>(0, cap)[..];
-            let ok: u64 = rt::raw::sys::fs_sys::getcwd(buf);
-            if ok != 0 {
-                let n: u64 = {
-                    let to = buf.len() as u64;
-                    rt::bytes::find_byte(buf, 0, to, 0)
-                };
-                if n == 0 {
-                    return Err(rt::sys::io_of(libc::EINVAL, "."));
-                }
-                let path: Str = match bytes_to_str(&buf[..n as usize]) {
-                    Ok(v) => v,
-                    Err(Malformed { at: _ }) => return Err(rt::sys::io_of(libc::EINVAL, ".")),
-                };
-                break path;
-            }
-            let code: i32 = rt::cwd_errno();
-            if code == libc::ERANGE && cap < rt::CWD_MAX_CAP {
-                {
-                    cap = cap * 2;
-                    continue;
-                };
-            }
-            if code == libc::ERANGE {
-                return Err(rt::sys::io_of(libc::ENAMETOOLONG, "."));
-            }
-            return Err(rt::sys::io_of(code, "."));
-        }
-    })
-}
-
-// std/sys/fs.blood
 /// Whether resolving `path` under `flavor` requires the current working directory as `base`.
 /// On POSIX, only relative paths need `cwd`; on Windows, bare rooted paths (`\foo`, `/foo`) also
 /// need `cwd` to supply their drive/volume prefix, so only paths carrying a Windows prefix skip it.
@@ -3170,33 +4178,6 @@ pub fn resolve_needs_cwd_in(flavor: PathFlavor, path: &str) -> bool {
     match flavor {
         PathFlavor::Posix => !rt::path::is_abs_in(PathFlavor::Posix, path),
         PathFlavor::Windows => !rt::path::has_win_prefix(path),
-    }
-}
-
-// std/sys/fs/stat.blood
-/// The metadata `st` states, as `stat` and `stat_fd` answer it: one mapping of a `struct stat`
-/// onto `std.sys.Stat`, so a path and the descriptor open on it say the same thing.
-pub fn stat_meta(st: CStat) -> Stat {
-    let n: StatLayout = rt::sys::stat_layout();
-    let size: i64 = st.words[n.size_at as usize];
-    let mode: u16 = rt::mode_of(st, n);
-    let id = rt::stat_number(st);
-    let mtime: Timespec = rt::stat_timespec_at(st, n.mtime_at);
-    let ctime: Timespec = rt::stat_timespec_at(st, n.ctime_at);
-    Stat {
-        kind: rt::mode_kind(mode),
-        len: if size > 0 { size as u64 } else { 0 },
-        modified: Timestamp {
-            ns: rt::timespec_to_ns_sat(mtime.sec, mtime.nsec),
-        },
-        inode: id.low,
-        inode_hi: id.high,
-        mode,
-        dev: id.dev,
-        changed: Timestamp {
-            ns: rt::timespec_to_ns_sat(ctime.sec, ctime.nsec),
-        },
-        nlink: rt::sys::stat_nlink(st),
     }
 }
 
@@ -3248,23 +4229,24 @@ pub fn host_is_windows() -> bool {
 }
 
 // std/sys/fs/stat.blood
-pub fn zero_stat() -> CStat {
-    CStat { words: [0i64; 18] }
+/// Chosen per target, in the shape of `std.sys.stat_layout`.
+pub fn dirent_layout() -> DirentLayout {
+    if cfg!(target_os = "linux") {
+        DirentLayout {
+            rec_at: 16,
+            namlen_at: None,
+            type_at: 18,
+            name_at: 19,
+        }
+    } else {
+        DirentLayout {
+            rec_at: 16,
+            namlen_at: Some(18),
+            type_at: 20,
+            name_at: 21,
+        }
+    }
 }
-
-// std/sys/fs.blood
-/// Closes `fd` through `std.sys.Fs.close`, ignoring any `IoError`. Intended for `defer` and
-/// error-cleanup paths (`defer std.sys.close_quiet(move fd)`) so a secondary close failure does
-/// not mask the caller's original failure. It names no `std.os.Libc`, so a package with
-/// `caps: [.Fs]` and no `ffi` (or a `.Net`/`.Fs` library above one) closes quietly without a
-/// hand-rolled wrapper.
-pub fn close_quiet(fd: Fd) {
-    let _ = rt::sys::fs::close(fd);
-}
-
-// std/sys/process.blood
-/// The signal a write to a pipe no one reads raises, which ends a process that does not ignore it.
-pub const SIGPIPE: i32 = 13;
 
 // std/sys.blood
 /// Reports whether the active [[std.sys.Process]] layer authorizes native OS process spawning.
@@ -3272,6 +4254,62 @@ pub const SIGPIPE: i32 = 13;
 /// `..`-forwarding layers cannot spoof `true`; only [[std.sys.SystemProcess]] returns `true`.
 pub fn allows_native_spawn() -> bool {
     matches!(rt::sys::process::native_spawn_token(), Some(_))
+}
+
+// std/sys/process/capture/drain.blood
+/// `waitpid`'s encoding of how a child ended: its exit code, the signal that killed it, or
+/// `Unknown` for a stop or an encoding this host does not use.
+pub fn wait_exit(bits: i32) -> Exit {
+    let low: i32 = bits & 127;
+    if low == 0 {
+        Exit::Code(((bits >> 8) & 255) as u8)
+    } else if low != 127 {
+        Exit::Signal(low as u8)
+    } else {
+        Exit::Unknown
+    }
+}
+
+// std/sys/fs.blood
+/// Rejects `leaf` when it is not a single path component under `flavor` (such as a Windows `:`
+/// alternate-data-stream separator past the path prefix), tagging the error with `path`.
+pub(crate) fn require_sibling_leaf(
+    flavor: PathFlavor,
+    leaf: &[u8],
+    path: &str,
+) -> Result<(), IoError> {
+    match rt::os::validate_single_leaf_bytes_in(matches!(flavor, PathFlavor::Windows), leaf) {
+        Ok(()) => {}
+        Err(Errno { code }) => return Err(rt::sys::io_of(code, path)),
+    };
+    Ok(())
+}
+
+// std/sys/pal/win/host.blood
+/// Idempotently enables `ENABLE_VIRTUAL_TERMINAL_PROCESSING` on Windows when `fd` is a real
+/// Win32 console handle; returns `false` only when `fd` is a real legacy console that refuses VT
+/// mode, so fake-`Stdio` tests running under a piped harness stay deterministic on Windows.
+pub fn enable_vt_if_console(fd: i32) -> bool {
+    { true }
+}
+
+// std/sys/poll/backend.blood
+/// The 32-bit words a timeout of `timeout_ns` is worth to `epoll_wait`, which counts whole
+/// milliseconds: `-1` waits for ever, and a non-zero ask rounds up so a sub-millisecond timeout
+/// never spin-loops at `0` ms when `epoll_pwait2` is unavailable.
+pub fn poll_timeout_ms(timeout_ns: Option<u64>) -> i32 {
+    match timeout_ns {
+        None => -1,
+        Some(ns) => {
+            let whole: u64 = ns / 1000000;
+            let ms: u64 = if ns % 1000000 > 0 { whole + 1 } else { whole };
+            if ms > 2147483647 {
+                2147483647
+            } else {
+                ms as i32
+            }
+        }
+    }
 }
 
 // std/sys/signals/posix.blood
@@ -3399,6 +4437,219 @@ pub(crate) fn sigpipe_owned_set(tbl: u64, owned: bool) {
 }
 
 // std/sys/signals/sigpipe.blood
+pub(crate) fn sigpipe_saved_darwin_get(tbl: u64) -> DarwinSigaction {
+    DarwinSigaction {
+        handler: rt::rt::atomic_load_at::<u64>(
+            tbl + rt::sys::SIG_TBL_SIGPIPE_HANDLER,
+            rt::sync::Ordering::Relaxed,
+        ),
+        mask: rt::rt::atomic_load_at::<u32>(
+            tbl + rt::sys::SIG_TBL_SIGPIPE_DARWIN_MASK,
+            rt::sync::Ordering::Relaxed,
+        ),
+        flags: rt::rt::atomic_load_at::<i32>(
+            tbl + rt::sys::SIG_TBL_SIGPIPE_FLAGS,
+            rt::sync::Ordering::Relaxed,
+        ),
+    }
+}
+
+// std/sys/signals/sigpipe.blood
+pub(crate) fn sigpipe_saved_linux_get(tbl: u64) -> LinuxSigaction {
+    let mut mask: [u64; 16] = [0u64; 16];
+    for i in 0u64..16 {
+        mask[i as usize] = rt::rt::atomic_load_at::<u64>(
+            tbl + rt::sys::SIG_TBL_SIGPIPE_LINUX_MASK + (i * 8),
+            rt::sync::Ordering::Relaxed,
+        );
+    }
+    LinuxSigaction {
+        handler: rt::rt::atomic_load_at::<u64>(
+            tbl + rt::sys::SIG_TBL_SIGPIPE_HANDLER,
+            rt::sync::Ordering::Relaxed,
+        ),
+        mask,
+        flags: rt::rt::atomic_load_at::<i32>(
+            tbl + rt::sys::SIG_TBL_SIGPIPE_FLAGS,
+            rt::sync::Ordering::Relaxed,
+        ),
+        pad: 0,
+        restorer: rt::rt::atomic_load_at::<u64>(
+            tbl + rt::sys::SIG_TBL_SIGPIPE_RESTORER,
+            rt::sync::Ordering::Relaxed,
+        ),
+    }
+}
+
+// std/sys/signals.blood
+/// How many watched signals a mask holds; the bits above them stay zero.
+pub const WATCHED_BITS: u64 = 6;
+
+// std/sys/signals/posix.blood
+/// Pays back every bit in the calling thread's (`tid`'s) `deferred_unblock` mask (excluding
+/// `skip`) whose process-wide `linux_counts` entry has reached zero, under `SIG_TBL_LOCK`,
+/// clearing only the bits whose `linux_unblock_quiet` succeeded and freeing the slot when nothing
+/// remains.
+pub(crate) fn linux_flush_deferred_locked(tbl: u64, tid: u64, skip: u8) -> u8 {
+    if !cfg!(target_os = "linux") || rt::sys::linux_deferred_slots_get(tbl) == 0 {
+        return 0;
+    }
+    let at: u64 = match rt::sys::linux_tid_slot_find(tbl, tid) {
+        Some(value) => value,
+        None => return 0,
+    };
+    let def_mask: u8 = rt::sys::linux_tid_slot_deferred_get(at);
+    if def_mask == 0 {
+        return 0;
+    }
+    let mut paid: u8 = 0;
+    for i in 0..rt::sys::WATCHED_BITS {
+        let bit: u8 = (1u64 << i) as u8;
+        if (def_mask & bit) != 0 && (skip & bit) == 0 && rt::sys::linux_sig_count_get(tbl, i) == 0 {
+            if rt::sys::linux_unblock_quiet(rt::sys::signal_number_at(i)) {
+                paid = paid | bit;
+            }
+        }
+    }
+    if paid != 0 {
+        rt::sys::linux_tid_clear_deferred_at(tbl, at, paid);
+    }
+    paid
+}
+
+// std/sys/signals/linux_tid.blood
+/// The OS bits a child spawned from `tid` must unblock, because `posix_spawn` inherits the
+/// spawning thread's mask: `own_unblock | (any_unblock & (~own_has))`, from one scan of the inline
+/// run and every overflow slab under the table lock.
+///
+/// A watcher of `tid`'s own decides every bit it covers, whatever the rest of the process did: a
+/// signal it blocked over a clear mask is in `own_unblock` and comes back even when a sibling's
+/// watcher opened first, and one it had already blocked is in `own_has` but not `own_unblock`, so
+/// `~own_has` masks the sibling's bit and the child keeps the block. A bit `tid`'s own watchers do
+/// not cover is left to the live watchers: `own_has` holds nothing there, so `any_unblock` decides
+/// it. That is the worker case: `pthread_create` copies its creator's blocked mask into a thread
+/// that owns no entry of its own, and that thread's child still unblocks what the open watchers
+/// installed, while a process whose every open watcher found the signal already blocked
+/// contributes no `any_unblock` bit and leaves it blocked. A closed opener's entry is reset once
+/// its counts and `deferred_unblock` are both zero; any remaining `deferred_unblock` bits on
+/// `tid` itself are always included in `tid`'s own spawn mask (checked only when
+/// `linux_deferred_slots != 0`). With no watcher live and no deferred slots, both scans are
+/// skipped.
+pub(crate) fn linux_spawn_unblock_mask(tbl: u64, tid: u64) -> u64 {
+    let deferred_own: u64 = if rt::sys::linux_deferred_slots_get(tbl) != 0 {
+        match rt::sys::linux_tid_slot_find(tbl, tid) {
+            Some(at) => rt::sys::signal_set_word(rt::sys::linux_tid_slot_deferred_get(at)),
+            None => 0,
+        }
+    } else {
+        0
+    };
+    if rt::sys::linux_live_watchers_get(tbl) == 0 {
+        return deferred_own;
+    }
+    let mut any_unblock: u64 = 0;
+    let mut own_has: u64 = 0;
+    let mut own_unblock: u64 = 0;
+    for slot in 0..rt::sys::LINUX_TID_SLOTS {
+        let (installed, has, unblock) =
+            rt::sys::linux_slot_spawn_bits(rt::sys::sig_linux_slot_at(tbl, slot), tid);
+        any_unblock = any_unblock | installed;
+        own_has = own_has | has;
+        own_unblock = own_unblock | unblock;
+    }
+    let mut slab: u64 = rt::sys::linux_tid_overflow_head(tbl);
+    while slab != 0 {
+        for slot in 0..rt::sys::LINUX_TID_SLOTS {
+            let (installed, has, unblock) =
+                rt::sys::linux_slot_spawn_bits(rt::sys::linux_tid_slab_slot_at(slab, slot), tid);
+            any_unblock = any_unblock | installed;
+            own_has = own_has | has;
+            own_unblock = own_unblock | unblock;
+        }
+        slab = rt::sys::linux_tid_slab_next_get(slab);
+    }
+    own_unblock | deferred_own | (any_unblock & (!own_has))
+}
+
+// std/sys/signals/linux_tid.blood
+/// Returns the calling Linux thread's already-assigned monotonic generation ID, or `0` if this
+/// thread has never opened a non-empty Linux watcher (never allocates a key or TSD entry). Must be
+/// called outside `sig_table_lock`.
+pub(crate) fn linux_tid_lookup(tbl: u64) -> u64 {
+    if cfg!(target_os = "linux") {
+        let st: u32 = rt::rt::atomic_load_at::<u32>(
+            tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY_STATE,
+            rt::sync::Ordering::Acquire,
+        );
+        if st != rt::sys::LINUX_TLS_KEY_READY {
+            return 0;
+        }
+        let key: u32 = rt::rt::atomic_load_at::<u32>(
+            tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY,
+            rt::sync::Ordering::Relaxed,
+        );
+        rt::sys::linux_tls_val_raw(rt::raw::sys::linux_sig_pthread::getspecific(key))
+    } else {
+        0
+    }
+}
+
+// std/sys/signals.blood
+pub(crate) fn sig_count_get(tbl: u64, idx: u64) -> u32 {
+    rt::rt::atomic_load_at::<u32>(
+        tbl + rt::sys::SIG_TBL_COUNTS + (idx * 4),
+        rt::sync::Ordering::Relaxed,
+    )
+}
+
+// std/sys/signals.blood
+pub(crate) fn sig_saved_darwin_get(tbl: u64, idx: u64) -> DarwinSigaction {
+    DarwinSigaction {
+        handler: rt::rt::atomic_load_at::<u64>(
+            tbl + rt::sys::SIG_TBL_SAVED_HANDLER + (idx * 8),
+            rt::sync::Ordering::Relaxed,
+        ),
+        mask: rt::rt::atomic_load_at::<u32>(
+            tbl + rt::sys::SIG_TBL_SAVED_MASK + (idx * 4),
+            rt::sync::Ordering::Relaxed,
+        ),
+        flags: rt::rt::atomic_load_at::<i32>(
+            tbl + rt::sys::SIG_TBL_SAVED_FLAGS + (idx * 4),
+            rt::sync::Ordering::Relaxed,
+        ),
+    }
+}
+
+// std/sys/signals.blood
+/// The number of the watched signal whose mask bit is `i`.
+pub(crate) fn signal_number_at(i: u64) -> i32 {
+    rt::Signal::number(rt::sys::WATCHED_SIGNALS[i as usize])
+}
+
+// std/sys/signals.blood
+/// `mask` as the first word of a `sigset_t`: bit `n - 1` for signal number `n`, which is the
+/// layout both hosts use for the low signals ([[std.sys.SigSet]]).
+pub(crate) fn signal_set_word(mask: u8) -> u64 {
+    let mut word: u64 = 0;
+    for i in 0..rt::sys::WATCHED_BITS {
+        if (mask & (1u64 << i) as u8) != 0 {
+            word = word
+                | (1u64 << (rt::Signal::number(rt::sys::WATCHED_SIGNALS[i as usize]) - 1) as u64);
+        }
+    }
+    word
+}
+
+// std/sys/pal/win/host.blood
+/// Enables `ENABLE_VIRTUAL_TERMINAL_PROCESSING` (`0x0004`) on Windows standard output (`fd == 1`)
+/// or standard error (`fd == 2`) when that handle is an interactive console. Returns `true` if VT
+/// ANSI escapes are supported (always `true` on non-Windows targets), or `false` on pipes/files
+/// and legacy `conhost` consoles where VT cannot be enabled.
+pub fn enable_vt_fd(fd: i32) -> bool {
+    { true }
+}
+
+// std/sys/signals/sigpipe.blood
 pub(crate) fn sigpipe_saved_darwin_set(tbl: u64, act: DarwinSigaction) {
     rt::rt::atomic_store_at::<u64>(
         tbl + rt::sys::SIG_TBL_SIGPIPE_HANDLER,
@@ -3518,6 +4769,57 @@ pub(crate) fn linux_tid_slot_maybe_reset(at: u64) {
     }
 }
 
+// std/sys/fs.blood
+/// Reports whether the active [[std.sys.Fs]] layer is the machine's own, so the native file-watcher
+/// helpers may run. Custom and `..`-forwarding layers cannot forge `true`.
+pub fn allows_native_watch() -> bool {
+    matches!(rt::sys::fs::native_watch_token(), Some(_))
+}
+
+// std/sys/pal/watch/darwin.blood
+pub(crate) fn darwin_close_fd(fd: i32) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    if fd >= 0 {
+        rt::os::close_quiet(rt::os::from_raw(fd));
+    }
+}
+
+// std/sys/fs/physical_path.blood
+/// Returns the kernel's path for an open Darwin descriptor via `F_GETPATH`, retrying `EINTR` and
+/// failing `EINVAL` when the returned path is empty, unterminated, or not valid UTF-8.
+pub(crate) fn darwin_fd_path(raw_fd: i32) -> Result<Str, Errno> {
+    let mut buf = Bytes::with_capacity(rt::DARWIN_PATH_MAX as usize);
+    buf.resize(rt::DARWIN_PATH_MAX as usize, 0);
+    let ptr = rt::physical_path_slice_ptr(&mut buf[..rt::DARWIN_PATH_MAX as usize]);
+    loop {
+        let step: Attempt<i32> = match 'try_2: {
+            Ok(Attempt::Done(
+                match rt::raw::os::libc::fcntl_ptr(raw_fd, rt::DARWIN_F_GETPATH, ptr) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                },
+            ))
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => rt::os::interrupted(code),
+        };
+        if matches!(rt::os::settle(step)?, Some(_)) {
+            break;
+        }
+    }
+    let raw = &buf[..];
+    let len = rt::bytes::find_byte(raw, 0, raw.len() as u64, 0);
+    if len == 0 || len >= raw.len() as u64 {
+        return Err(Errno { code: libc::EINVAL });
+    }
+    Ok(match rt::bytes::bytes_::to_str_range(&buf, 0, len) {
+        Ok(v) => v,
+        Err(Malformed { .. }) => return Err(Errno { code: libc::EINVAL }),
+    })
+}
+
 // std/sys/process.blood
 pub const P_PID: i32 = 1;
 
@@ -3566,6 +4868,93 @@ pub fn wait_no_reap(idtype: i32, id: i32, nohang: bool) -> Result<Option<WaitIdI
     })
 }
 
+// std/sys/process.blood
+/// Builds a shell command for `script` under `flavor`:
+/// - POSIX: `/bin/sh -c <script>`.
+/// - Windows: fully-qualified `%ComSpec%` (falling back to fully-qualified
+///   `%SystemRoot%\System32\cmd.exe`, else `C:\Windows\System32\cmd.exe`) invoked via
+///   [[std.sys.Command.win_shell]] (`/d /s /c "<script>"`). Relative `ComSpec`/`SystemRoot`
+///   values are ignored so shell dispatch never resolves from CWD.
+pub fn shell_command_for(flavor: PathFlavor, script: &str) -> Command {
+    match flavor {
+        PathFlavor::Posix => {
+            let mut cmd: Command = rt::sys::command("/bin/sh");
+            rt::sys::arg(&mut cmd, "-c");
+            rt::sys::arg(&mut cmd, script);
+            cmd
+        }
+        PathFlavor::Windows => {
+            let comspec: Str = match rt::which_env_win_fq("ComSpec") {
+                Some(value) => value,
+                None => match rt::which_env_win_fq("COMSPEC") {
+                    Some(value) => value,
+                    None => {
+                        let root: Str = match rt::which_env_win_fq("SystemRoot") {
+                            Some(value) => value,
+                            None => rt::which_env_win_fq("SYSTEMROOT")
+                                .unwrap_or_else(|| Str::lit("C:\\Windows")),
+                        };
+                        rt::path::join_in(
+                            PathFlavor::Windows,
+                            &rt::path::trim_dir_in(PathFlavor::Windows, &root),
+                            "System32\\cmd.exe",
+                        )
+                    }
+                },
+            };
+            rt::Command::win_shell(&comspec, script)
+        }
+    }
+}
+
+// std/sys/process.blood
+/// Fresh `BatchProgress` ready for `std.sys.run_batch_each`.
+pub fn batch_progress() -> BatchProgress {
+    BatchProgress {
+        total: 0,
+        completed: 0,
+        failed: 0,
+        last_index: 0,
+        stopped_early: false,
+        order: Vec::new(),
+    }
+}
+
+// std/sys/process.blood
+/// Like [[std.sys.run_bytes_batch]], preserving `Command` environments and deadlines.
+pub fn run_capture_batch(window: &Vec<Command>, width: u64) -> Result<Vec<BytesOutput>, IoError> {
+    let mut progress: BatchProgress = rt::sys::batch_progress();
+    match rt::batch_run(
+        window,
+        width,
+        false,
+        &mut progress,
+        |_p: &BatchProgress, _o: &Output| true,
+    ) {
+        Ok(bytes) => Ok(bytes),
+        Err(err) => Err(err),
+    }
+}
+
+// std/sys/process.blood
+/// The `IoError` a window records for a command that could not start, with `path` decoded
+/// lossily. A [[std.sys.RawCommand]]'s program word is OS bytes carried by an unchecked `str`
+/// (`os_word`), so the error's path — public, printed, and handed to every caller — is always
+/// valid UTF-8: a name that is not UTF-8 reaches a child, never a `str` the error exposes.
+pub fn slot_spawn_error(err: &IoError) -> IoError {
+    rt::sys::io(err.kind, &rt::text::from_utf8_lossy(err.path.as_bytes()))
+}
+
+// std/sys/poll.blood
+/// Shared default event-batch size (used by Darwin `KeventBatch64`, 64 × 48 = 3072 bytes,
+/// Windows `WSAPoll`, and `epoll_wait_kevents`). See [[std.sys.Poll.batch_capacity]] for the
+/// active provider's batch threshold (512 for Linux `Poll.Live`).
+pub const POLL_BATCH: u64 = 64;
+
+// std/sys/process.blood
+/// The most bytes one `read` of a captured stream asks for.
+pub const READ_CHUNK: u64 = 8192;
+
 // std/sys/fs/stat.blood
 /// Chosen per target, in the shape of std.os's per-target rules (the `O_*` flags, errno): a
 /// function, because the checker admits a call in a body where a const's initializer takes
@@ -3613,6 +5002,193 @@ pub fn stat_layout() -> StatLayout {
     }
 }
 
+// std/sys/host.blood
+/// Metadata for standard input (descriptor `0`) via `std.sys.Fs.stat_fd`, without taking
+/// ownership of or closing descriptor `0`. Returns `None` when `stat_fd` fails (for example on a
+/// closed stdin or a fake `Fs` layer without descriptor `0`).
+pub fn stdin_stat() -> Option<Stat> {
+    let fd0: Fd = rt::os::from_raw(0);
+    let got: Option<Stat> = rt::sys::fs::stat_fd(fd0).ok();
+    let _ = rt::os::into_raw(fd0);
+    got
+}
+
+// std/sys/host/dirs.blood
+/// Temporary directory under `flavor`, with trailing non-root separators trimmed:
+/// `TMPDIR` -> `"/tmp"` on POSIX; `TEMP` -> `TMP` -> `TMPDIR` -> `%SystemRoot%\Temp`
+/// (defaulting `SystemRoot` to `"C:\Windows"`) on Windows.
+pub fn temp_dir_for(flavor: PathFlavor) -> Str {
+    match flavor {
+        PathFlavor::Posix => {
+            let raw = rt::sys::env::var_non_empty("TMPDIR").unwrap_or_else(|| Str::lit("/tmp"));
+            rt::path::temp_base_of_in(PathFlavor::Posix, &raw)
+        }
+        PathFlavor::Windows => {
+            for k in rt::path::WIN_TEMP_VARS.iter().copied() {
+                if let Some(value) = rt::sys::env::var_non_empty(k) {
+                    return rt::path::trim_dir_in(PathFlavor::Windows, &value);
+                }
+            }
+            let root_own__;
+            let root: &str = match rt::first_env_non_empty("SystemRoot", "SYSTEMROOT") {
+                Some(value) if rt::path::is_fully_qualified_win(&value) => {
+                    root_own__ = value;
+                    &*root_own__
+                }
+                _ => "C:\\Windows",
+            };
+            rt::path::join_in(
+                PathFlavor::Windows,
+                &rt::path::trim_dir_in(PathFlavor::Windows, root),
+                "Temp",
+            )
+        }
+    }
+}
+
+// std/sys/pal/win/paths.blood
+/// Appends `s[start..]` + trailing `0u16` to `out`, rewriting `'/'` to `'\\'` when `rewrite_slash`.
+pub(crate) fn win_push_utf8_into_vec(
+    s: &str,
+    start: u64,
+    rewrite_slash: bool,
+    out: &mut Vec<u16>,
+) -> u64 {
+    let n: u64 = s.len() as u64;
+    {
+        let mut i: u64 = start;
+        loop {
+            if i >= n {
+                break;
+            }
+            let b: u8 = s.as_bytes()[i as usize];
+            if b < 128 {
+                out.push(if rewrite_slash && b == b'/' {
+                    92
+                } else {
+                    b as u16
+                });
+                {
+                    i = i + 1;
+                    continue;
+                };
+            } else {
+                let (cp, step): (u32, u64) = rt::sys::utf8_step_at(s, i);
+                if cp <= 0xFFFF {
+                    out.push(cp as u16);
+                } else {
+                    let (hi, lo) = rt::sys::win_surrogate_pair(cp);
+                    out.push(hi);
+                    out.push(lo);
+                }
+                {
+                    i = i + step;
+                    continue;
+                };
+            }
+        }
+    }
+    let len_no_nul: u64 = out.len() as u64;
+    out.push(0);
+    len_no_nul
+}
+
+// std/sys/process.blood
+/// Locates executable `prog` under `flavor` using `std.sys.Env` and `std.sys.Fs`:
+/// - On Windows, delegates to the single shared [[win_resolve_in_fs]] resolver (same rules as
+///   `SystemProcess.run_status`: strict `.exe`/`.com` allowlist under [[WhichMode.BinaryOnly]], zero CWD
+///   hijacking, zero NTFS ADS bypasses).
+/// - On POSIX, searches absolute `PATH` directories (or checks `prog` directly when it contains
+///   `'/'`), follows symlinks, and enforces execute permission bits (`0o111`).
+pub fn which_for(flavor: PathFlavor, prog: &str, mode: WhichMode) -> Option<Str> {
+    if prog.is_empty() || rt::text::find_byte_in(prog, 0, prog.len() as u64, 0) < prog.len() as u64
+    {
+        return None;
+    }
+    match flavor {
+        PathFlavor::Posix => {
+            if rt::text::find_byte_in(prog, 0, prog.len() as u64, 47) < prog.len() as u64 {
+                return if rt::which_posix_is_executable(prog) {
+                    Some(rt::owned(&prog))
+                } else {
+                    None
+                };
+            }
+            let path_raw: Str = rt::which_env_nonempty("PATH").unwrap_or_default();
+            let dirs: Vec<Str> = rt::path::split_paths_in(PathFlavor::Posix, &path_raw);
+            for i in 0u64..dirs.len() as u64 {
+                let dir = &dirs[i as usize];
+                if !rt::path::is_abs_in(PathFlavor::Posix, dir) {
+                    continue;
+                }
+                let cand: Str = rt::path::join_in(PathFlavor::Posix, dir, prog);
+                if rt::which_posix_is_executable(&cand) {
+                    return Some(cand);
+                }
+            }
+            None
+        }
+        PathFlavor::Windows => {
+            let pathext_raw: Str = match rt::which_env_nonempty("PATHEXT") {
+                Some(value) => value,
+                None => rt::which_env_nonempty("PathExt").unwrap_or_default(),
+            };
+            let path_raw: Str = match rt::which_env_nonempty("PATH") {
+                Some(value) => value,
+                None => rt::which_env_nonempty("Path").unwrap_or_default(),
+            };
+            match rt::win_resolve_in_fs(prog, "", &path_raw, &pathext_raw, mode) {
+                WinResolveHit::Found(path) => Some(path),
+                WinResolveHit::Rejected | WinResolveHit::NotFound => None,
+            }
+        }
+    }
+}
+
+// std/sys/pal/win/net.blood
+/// Canonical Winsock `WSAGetLastError()` (and `SO_ERROR` / `WSAStartup`) error translation table
+/// (also delegated to by `std.sys.win32_error_to_errno` for `10000..=11999`). Unmapped codes fall
+/// back to `std.os.EIO`.
+pub fn wsa_err_to_errno(wsa: i32) -> i32 {
+    match wsa {
+        8 => libc::ENOMEM,
+        10004 => libc::EINTR,
+        10009 => libc::EBADF,
+        10013 => libc::EACCES,
+        10014 | 10022 => libc::EINVAL,
+        10024 => libc::EMFILE,
+        10035 => libc::EAGAIN,
+        10036 => libc::EINPROGRESS,
+        10037 => libc::EALREADY,
+        10038 => libc::ENOTSOCK,
+        10040 => libc::EMSGSIZE,
+        10041 => libc::EPROTOTYPE,
+        10042 => libc::ENOPROTOOPT,
+        10043 => libc::EPROTONOSUPPORT,
+        10044 | 10045 | 10091 | 10092 | 10093 => libc::ENOTSUP,
+        10047 => libc::EAFNOSUPPORT,
+        10048 => libc::EADDRINUSE,
+        10049 => libc::EADDRNOTAVAIL,
+        10050 | 10051 => libc::ENETUNREACH,
+        10053 => libc::ECONNABORTED,
+        10054 => libc::ECONNRESET,
+        10055 => libc::ENOBUFS,
+        10056 => libc::EISCONN,
+        10057 => libc::ENOTCONN,
+        10058 | 10101 => libc::EPIPE,
+        10060 => libc::ETIMEDOUT,
+        10061 => libc::ECONNREFUSED,
+        10064 | 10065 => libc::EHOSTUNREACH,
+        _ => libc::EIO,
+    }
+}
+
+// std/sys/process/capture/drain.blood
+/// Decodes `bytes` as UTF-8, replacing each maximal ill-formed subsequence with U+FFFD.
+pub fn decode_utf8_lossy(bytes: &Vec<u8>) -> Str {
+    rt::text::from_utf8_lossy(bytes)
+}
+
 // std/sys/signals/posix.blood
 /// Decrements refcounts for every bit in `bumped` (under the signal table lock). On `1 -> 0`,
 /// probes the current disposition first and restores the saved Darwin `sigaction`
@@ -3652,10 +5228,6 @@ pub(crate) fn darwin_release_locked(tbl: u64, bumped: u8) {
         }
     }
 }
-
-// std/sys/signals.blood
-/// How many watched signals a mask holds; the bits above them stay zero.
-pub const WATCHED_BITS: u64 = 6;
 
 // std/sys/signals/posix.blood
 /// Retries `kqueue()` across `EINTR`.
@@ -3749,14 +5321,6 @@ pub(crate) fn set_cloexec_retry(fd: i32) -> i32 {
 }
 
 // std/sys/signals.blood
-pub(crate) fn sig_count_get(tbl: u64, idx: u64) -> u32 {
-    rt::rt::atomic_load_at::<u32>(
-        tbl + rt::sys::SIG_TBL_COUNTS + (idx * 4),
-        rt::sync::Ordering::Relaxed,
-    )
-}
-
-// std/sys/signals.blood
 pub(crate) fn sig_count_set(tbl: u64, idx: u64, val: u32) {
     rt::rt::atomic_store_at::<u32>(
         tbl + rt::sys::SIG_TBL_COUNTS + (idx * 4),
@@ -3796,44 +5360,6 @@ pub(crate) fn signal_mask_of(signals: &Vec<Signal>) -> u8 {
 }
 
 // std/sys/signals.blood
-/// The number of the watched signal whose mask bit is `i`.
-pub(crate) fn signal_number_at(i: u64) -> i32 {
-    rt::Signal::number(rt::sys::WATCHED_SIGNALS[i as usize])
-}
-
-// std/sys/signals/posix.blood
-/// Pays back every bit in the calling thread's (`tid`'s) `deferred_unblock` mask (excluding
-/// `skip`) whose process-wide `linux_counts` entry has reached zero, under `SIG_TBL_LOCK`,
-/// clearing only the bits whose `linux_unblock_quiet` succeeded and freeing the slot when nothing
-/// remains.
-pub(crate) fn linux_flush_deferred_locked(tbl: u64, tid: u64, skip: u8) -> u8 {
-    if !cfg!(target_os = "linux") || rt::sys::linux_deferred_slots_get(tbl) == 0 {
-        return 0;
-    }
-    let at: u64 = match rt::sys::linux_tid_slot_find(tbl, tid) {
-        Some(value) => value,
-        None => return 0,
-    };
-    let def_mask: u8 = rt::sys::linux_tid_slot_deferred_get(at);
-    if def_mask == 0 {
-        return 0;
-    }
-    let mut paid: u8 = 0;
-    for i in 0..rt::sys::WATCHED_BITS {
-        let bit: u8 = (1u64 << i) as u8;
-        if (def_mask & bit) != 0 && (skip & bit) == 0 && rt::sys::linux_sig_count_get(tbl, i) == 0 {
-            if rt::sys::linux_unblock_quiet(rt::sys::signal_number_at(i)) {
-                paid = paid | bit;
-            }
-        }
-    }
-    if paid != 0 {
-        rt::sys::linux_tid_clear_deferred_at(tbl, at, paid);
-    }
-    paid
-}
-
-// std/sys/signals.blood
 pub(crate) fn linux_live_watchers_dec(tbl: u64) {
     let c: u32 = rt::sys::linux_live_watchers_get(tbl);
     if c > 0 {
@@ -3856,29 +5382,6 @@ pub(crate) fn linux_tid_add_deferred_at(tbl: u64, at: u64, add: u8) {
     rt::sys::linux_tid_slot_deferred_set(at, next);
     if prev == 0 {
         rt::sys::linux_deferred_slots_inc(tbl);
-    }
-}
-
-// std/sys/signals/linux_tid.blood
-/// Returns the calling Linux thread's already-assigned monotonic generation ID, or `0` if this
-/// thread has never opened a non-empty Linux watcher (never allocates a key or TSD entry). Must be
-/// called outside `sig_table_lock`.
-pub(crate) fn linux_tid_lookup(tbl: u64) -> u64 {
-    if cfg!(target_os = "linux") {
-        let st: u32 = rt::rt::atomic_load_at::<u32>(
-            tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY_STATE,
-            rt::sync::Ordering::Acquire,
-        );
-        if st != rt::sys::LINUX_TLS_KEY_READY {
-            return 0;
-        }
-        let key: u32 = rt::rt::atomic_load_at::<u32>(
-            tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY,
-            rt::sync::Ordering::Relaxed,
-        );
-        rt::sys::linux_tls_val_raw(rt::raw::sys::linux_sig_pthread::getspecific(key))
-    } else {
-        0
     }
 }
 
@@ -3960,10 +5463,6 @@ pub(crate) fn linux_unblock_quiet(num: i32) -> bool {
     let _ = rt::sys::linux_sigaction_retry(num, Some(saved), &mut dummy);
     rc == 0
 }
-
-// std/sys/process.blood
-/// `sigprocmask`'s "add these to the mask" and "set the mask to this" (`SIG_BLOCK`, `SIG_SETMASK`).
-pub const SIG_BLOCK: i32 = if cfg!(target_os = "linux") { 0 } else { 1 };
 
 // std/sys/signals.blood
 pub(crate) fn linux_live_watchers_inc(tbl: u64) {
@@ -4070,20 +5569,6 @@ pub(crate) fn linux_tid_retain(tbl: u64, tid: u64, mask: u8, old_word: u64) -> b
     true
 }
 
-// std/sys/signals.blood
-/// `mask` as the first word of a `sigset_t`: bit `n - 1` for signal number `n`, which is the
-/// layout both hosts use for the low signals ([[std.sys.SigSet]]).
-pub(crate) fn signal_set_word(mask: u8) -> u64 {
-    let mut word: u64 = 0;
-    for i in 0..rt::sys::WATCHED_BITS {
-        if (mask & (1u64 << i) as u8) != 0 {
-            word = word
-                | (1u64 << (rt::Signal::number(rt::sys::WATCHED_SIGNALS[i as usize]) - 1) as u64);
-        }
-    }
-    word
-}
-
 // std/sys/poll/backend.blood
 /// `timeout_ns` as the `timespec` `kevent64` and `epoll_pwait2` count: whole seconds and the
 /// nanoseconds after, capped at `2^31 - 1` seconds (about 68 years) because Darwin's `kevent64`
@@ -4154,25 +5639,6 @@ pub(crate) fn signal_wait_sliced(
     };
     rt::rt::exit_blocking(tok);
     end_1__
-}
-
-// std/sys/poll/backend.blood
-/// The 32-bit words a timeout of `timeout_ns` is worth to `epoll_wait`, which counts whole
-/// milliseconds: `-1` waits for ever, and a non-zero ask rounds up so a sub-millisecond timeout
-/// never spin-loops at `0` ms when `epoll_pwait2` is unavailable.
-pub fn poll_timeout_ms(timeout_ns: Option<u64>) -> i32 {
-    match timeout_ns {
-        None => -1,
-        Some(ns) => {
-            let whole: u64 = ns / 1000000;
-            let ms: u64 = if ns % 1000000 > 0 { whole + 1 } else { whole };
-            if ms > 2147483647 {
-                2147483647
-            } else {
-                ms as i32
-            }
-        }
-    }
 }
 
 // std/sys/signals/test_layer.blood
@@ -4252,46 +5718,11 @@ pub fn file_time_to_timespec(t: FileTime) -> Timespec {
     }
 }
 
-// std/sys/fs.blood
-/// Rejects `leaf` when it is not a single path component under `flavor` (such as a Windows `:`
-/// alternate-data-stream separator past the path prefix), tagging the error with `path`.
-pub(crate) fn require_sibling_leaf(
-    flavor: PathFlavor,
-    leaf: &[u8],
-    path: &str,
-) -> Result<(), IoError> {
-    match rt::os::validate_single_leaf_bytes_in(matches!(flavor, PathFlavor::Windows), leaf) {
-        Ok(()) => {}
-        Err(Errno { code }) => return Err(rt::sys::io_of(code, path)),
-    };
-    Ok(())
-}
-
-// std/sys/fs/stat.blood
-/// The `st_size` of `st`: byte 96 on Darwin/Windows, byte 48 on Linux and WASM.
-pub fn stat_size(st: CStat) -> i64 {
-    st.words[rt::sys::stat_layout().size_at as usize]
-}
-
-// std/sys/fs/stat.blood
-/// The `st_nlink` of `st`: `u16` at byte 6 on Darwin, `u64` at 16 (x86_64 Linux, WASM),
-/// `u32` at 20 (aarch64 Linux), or `u32` at 120 in the packed Windows record.
-pub fn stat_nlink(st: CStat) -> u64 {
-    let n: StatLayout = rt::sys::stat_layout();
-    (st.words[n.nlink_at as usize] as u64 >> n.nlink_shift) & n.nlink_mask
-}
-
 // std/sys/process.blood
 /// Default maximum bytes captured per child stream (`stdout` and `stderr` independently: 128 MiB
 /// each), large enough for legitimate compiler/benchmark outputs while stopping runaway children
 /// (e.g. `yes`) from exhausting host RAM. Exceeding this fails `IoError` with `EFBIG` (27).
 pub const MAX_CAPTURE_BYTES: u64 = 134217728;
-
-// std/sys/process/capture/drain.blood
-/// Decodes `bytes` as UTF-8, replacing each maximal ill-formed subsequence with U+FFFD.
-pub fn decode_utf8_lossy(bytes: &Vec<u8>) -> Str {
-    rt::text::from_utf8_lossy(bytes)
-}
 
 // std/rt/linux_sigaction.blood
 /// [[linux_sigaction_errno]] under the name `std.sys` files can reach.
@@ -4393,6 +5824,109 @@ pub const SIG_TBL_SIGPIPE_LINUX_MASK: u64 = rt::sys::SIG_TBL_SIGPIPE + 32;
 pub const SIG_TBL_SIGPIPE_RESTORER: u64 = rt::sys::SIG_TBL_SIGPIPE + 24;
 
 // std/sys/signals.blood
+/// Linux watchers open for watched signal `idx` across every thread, under the signal table lock.
+pub(crate) fn linux_sig_count_get(tbl: u64, idx: u64) -> u32 {
+    rt::rt::atomic_load_at::<u32>(
+        tbl + rt::sys::SIG_TBL_LINUX_COUNTS + (idx * 4),
+        rt::sync::Ordering::Relaxed,
+    )
+}
+
+// std/sys/signals.blood
+/// How many Linux thread entries one run holds: the inline run in the table header, and the same
+/// number again in every overflow slab.
+pub const LINUX_TID_SLOTS: u64 = 64;
+
+// std/sys/signals/linux_tid.blood
+/// One thread entry's contribution to a spawn snapshot: `(any_unblock, own_has, own_unblock)`, the
+/// bits the entry's watchers installed, then those same bits as `has`/`unblock` only when the entry
+/// belongs to `tid` itself. A free entry (`tid == 0`) contributes nothing.
+pub(crate) fn linux_slot_spawn_bits(at: u64, tid: u64) -> (u64, u64, u64) {
+    let slot_tid: u64 = rt::sys::linux_tid_slot_tid_get(at);
+    if slot_tid == 0 {
+        return (0, 0, 0);
+    }
+    let (has, unblock) = rt::sys::linux_slot_watch_bits(at);
+    if tid != 0 && slot_tid == tid {
+        (unblock, has, unblock)
+    } else {
+        (unblock, 0, 0)
+    }
+}
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_overflow_head(tbl: u64) -> u64 {
+    rt::rt::atomic_load_at::<u64>(
+        tbl + rt::sys::SIG_TBL_LINUX_OVERFLOW_HEAD,
+        rt::sync::Ordering::Relaxed,
+    )
+}
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slab_next_get(slab: u64) -> u64 {
+    rt::rt::atomic_load_at::<u64>(
+        slab + rt::sys::LINUX_TID_SLAB_NEXT,
+        rt::sync::Ordering::Relaxed,
+    )
+}
+
+// std/sys/signals/linux_tid.blood
+/// Where overflow slab `slab`'s thread entry `slot` starts.
+pub(crate) fn linux_tid_slab_slot_at(slab: u64, slot: u64) -> u64 {
+    slab + rt::sys::LINUX_TID_SLAB_SLOTS + (slot * rt::sys::LINUX_TID_SLOT_BYTES)
+}
+
+// std/sys/signals/linux_tid.blood
+/// Where inline thread entry `slot` starts. Every field below is read and written only while
+/// [[std.sys.WatchedSpawn.hold]]'s lock (or `linux_open`/`linux_close`, which take it) is held.
+pub(crate) fn sig_linux_slot_at(tbl: u64, slot: u64) -> u64 {
+    tbl + rt::sys::SIG_TBL_LINUX_THREADS + (slot * rt::sys::LINUX_TID_SLOT_BYTES)
+}
+
+// std/sys/signals.blood
+pub const LINUX_TLS_KEY_READY: u32 = 2;
+
+// std/sys/signals.blood
+pub const SIG_TBL_LINUX_TLS_KEY: u64 = 176;
+
+// std/sys/signals.blood
+pub const SIG_TBL_LINUX_TLS_KEY_STATE: u64 = 180;
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tls_val_raw(v: Option<LinuxSigTlsVal>) -> u64 {
+    match v {
+        Some(value) => match value {
+            LinuxSigTlsVal::Raw(addr) => addr,
+        },
+        None => 0,
+    }
+}
+
+// std/sys/signals.blood
+pub const SIG_TBL_COUNTS: u64 = 8;
+
+// std/sys/signals.blood
+pub const SIG_TBL_SAVED_FLAGS: u64 = 104;
+
+// std/sys/signals.blood
+pub const SIG_TBL_SAVED_HANDLER: u64 = 32;
+
+// std/sys/signals.blood
+pub const SIG_TBL_SAVED_MASK: u64 = 80;
+
+// std/sys/signals.blood
+/// Every watched signal, in mask-bit order: bit `i` of a watcher mask is `WATCHED_SIGNALS[i]`,
+/// so `mask_bit`, the number lookup and the `open`/`close` walks all read this one table.
+pub const WATCHED_SIGNALS: [Signal; 6] = [
+    Signal::Int,
+    Signal::Term,
+    Signal::Hup,
+    Signal::Quit,
+    Signal::Usr1,
+    Signal::Usr2,
+];
+
+// std/sys/signals.blood
 pub const SIG_TBL_LINUX_DEFERRED_SLOTS: u64 = 132;
 
 // std/sys/signals.blood
@@ -4477,10 +6011,6 @@ pub const P_PGID: i32 = 2;
 pub const WEXITED: i32 = 4;
 
 // std/sys/process.blood
-/// `waitpid`'s flag for reporting a running child at once instead of waiting for it.
-pub const WNOHANG: i32 = 1;
-
-// std/sys/process.blood
 /// `waitid`'s flag keeping a reported child waitable (unreaped) so its PID/PGID stays pinned
 /// until a subsequent `waitpid` (`0x0100_0000` on Linux, `0x0000_0020` on Darwin).
 pub const WNOWAIT: i32 = if cfg!(target_os = "linux") {
@@ -4517,589 +6047,10 @@ pub fn decode_waitid_siginfo(linux: bool, info: &WaitSigInfo) -> Option<WaitIdIn
     Some(WaitIdInfo { pid, exit })
 }
 
-// std/sys/fs/stat.blood
-/// Linux's `struct stat` in words, per CPU: both share `st_dev` (0), `st_ino` (8), `st_size`
-/// (48), `st_blocks` (64), `st_atim` (72), `st_mtim` (88) and `st_ctim` (104); x86_64 puts 8B
-/// `st_nlink` at 16, 4B `st_mode` at 24 and 8B `st_rdev` at 40, whereas aarch64 puts 4B `st_mode`
-/// at 16, 4B `st_nlink` at 20 and 8B `st_rdev` at 32.
-pub fn linux_stat_layout(arch: CpuArch) -> StatLayout {
-    match arch {
-        CpuArch::X86_64 => StatLayout {
-            dev_mask: 0xffffffffffffffff,
-            rdev_at: 5,
-            rdev_mask: 0xffffffffffffffff,
-            mode_at: 3,
-            mode_shift: 0,
-            nlink_at: 2,
-            nlink_shift: 0,
-            nlink_mask: 0xffffffffffffffff,
-            size_at: 6,
-            blocks_at: 8,
-            atime_at: 9,
-            mtime_at: 11,
-            ctime_at: 13,
-            ino_at: 1,
-            uid_at: 3,
-            uid_shift: 32,
-            gid_at: 4,
-            gid_shift: 0,
-            flags_at: 0,
-            flags_shift: 0,
-            birth_at: None,
-        },
-        CpuArch::Aarch64 => StatLayout {
-            dev_mask: 0xffffffffffffffff,
-            rdev_at: 4,
-            rdev_mask: 0xffffffffffffffff,
-            mode_at: 2,
-            mode_shift: 0,
-            nlink_at: 2,
-            nlink_shift: 32,
-            nlink_mask: 0xffffffff,
-            size_at: 6,
-            blocks_at: 8,
-            atime_at: 9,
-            mtime_at: 11,
-            ctime_at: 13,
-            ino_at: 1,
-            uid_at: 3,
-            uid_shift: 0,
-            gid_at: 3,
-            gid_shift: 32,
-            flags_at: 0,
-            flags_shift: 0,
-            birth_at: None,
-        },
-    }
-}
-
-// std/sys/signals.blood
-pub(crate) fn sig_saved_darwin_get(tbl: u64, idx: u64) -> DarwinSigaction {
-    DarwinSigaction {
-        handler: rt::rt::atomic_load_at::<u64>(
-            tbl + rt::sys::SIG_TBL_SAVED_HANDLER + (idx * 8),
-            rt::sync::Ordering::Relaxed,
-        ),
-        mask: rt::rt::atomic_load_at::<u32>(
-            tbl + rt::sys::SIG_TBL_SAVED_MASK + (idx * 4),
-            rt::sync::Ordering::Relaxed,
-        ),
-        flags: rt::rt::atomic_load_at::<i32>(
-            tbl + rt::sys::SIG_TBL_SAVED_FLAGS + (idx * 4),
-            rt::sync::Ordering::Relaxed,
-        ),
-    }
-}
-
-// std/sys/process/spawn.blood
-/// Marks descriptor `raw` close-on-exec, so no child keeps it past its own actions, retrying
-/// `EINTR`. No-op on Windows (where `win_fd_table` handles are created non-inheritable) and WASM.
-pub fn close_on_exec(raw: i32) -> Result<(), Errno> {
-    loop {
-        let got: Attempt<i32> = match 'try_2: {
-            Ok(Attempt::Done(
-                match rt::raw::os::libc::fcntl(raw, rt::os::F_SETFD, rt::os::FD_CLOEXEC) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_2 Err(e),
-                },
-            ))
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => rt::os::interrupted(code),
-        };
-        if matches!(rt::os::settle(got)?, Some(..)) {
-            break;
-        }
-    }
-    Ok(())
-}
-
-// std/sys/signals.blood
-pub const SIG_TBL_COUNTS: u64 = 8;
-
-// std/sys/signals.blood
-pub const SIG_TBL_SAVED_FLAGS: u64 = 104;
-
-// std/sys/signals.blood
-pub const SIG_TBL_SAVED_HANDLER: u64 = 32;
-
-// std/sys/signals.blood
-pub const SIG_TBL_SAVED_MASK: u64 = 80;
-
-// std/sys/signals.blood
-/// Every watched signal, in mask-bit order: bit `i` of a watcher mask is `WATCHED_SIGNALS[i]`,
-/// so `mask_bit`, the number lookup and the `open`/`close` walks all read this one table.
-pub const WATCHED_SIGNALS: [Signal; 6] = [
-    Signal::Int,
-    Signal::Term,
-    Signal::Hup,
-    Signal::Quit,
-    Signal::Usr1,
-    Signal::Usr2,
-];
-
-// std/sys/signals.blood
-/// Linux watchers open for watched signal `idx` across every thread, under the signal table lock.
-pub(crate) fn linux_sig_count_get(tbl: u64, idx: u64) -> u32 {
-    rt::rt::atomic_load_at::<u32>(
-        tbl + rt::sys::SIG_TBL_LINUX_COUNTS + (idx * 4),
-        rt::sync::Ordering::Relaxed,
-    )
-}
-
-// std/sys/signals.blood
-pub(crate) fn linux_live_watchers_set(tbl: u64, val: u32) {
-    rt::rt::atomic_store_at::<u32>(
-        tbl + rt::sys::SIG_TBL_LINUX_LIVE,
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/signals.blood
-pub(crate) fn linux_deferred_slots_inc(tbl: u64) {
-    rt::sys::linux_deferred_slots_set(tbl, rt::sys::linux_deferred_slots_get(tbl) + 1);
-}
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slot_exited_get(at: u64) -> bool {
-    rt::rt::atomic_load_at::<u32>(
-        at + rt::sys::LINUX_TID_SLOT_EXITED,
-        rt::sync::Ordering::Relaxed,
-    ) != 0
-}
-
-// std/sys/signals.blood
-pub const LINUX_TLS_KEY_READY: u32 = 2;
-
-// std/sys/signals.blood
-pub const SIG_TBL_LINUX_TLS_KEY: u64 = 176;
-
-// std/sys/signals.blood
-pub const SIG_TBL_LINUX_TLS_KEY_STATE: u64 = 180;
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tls_val_raw(v: Option<LinuxSigTlsVal>) -> u64 {
-    match v {
-        Some(value) => match value {
-            LinuxSigTlsVal::Raw(addr) => addr,
-        },
-        None => 0,
-    }
-}
-
-// std/sys/signals.blood
-pub(crate) fn linux_sig_count_set(tbl: u64, idx: u64, val: u32) {
-    rt::rt::atomic_store_at::<u32>(
-        tbl + rt::sys::SIG_TBL_LINUX_COUNTS + (idx * 4),
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slot_count_set(at: u64, idx: u64, val: u32) {
-    rt::rt::atomic_store_at::<u32>(
-        at + rt::sys::LINUX_TID_SLOT_COUNTS + (idx * 4),
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slot_prior_get(at: u64) -> u64 {
-    rt::rt::atomic_load_at::<u64>(
-        at + rt::sys::LINUX_TID_SLOT_PRIOR,
-        rt::sync::Ordering::Relaxed,
-    )
-}
-
-// std/sys/signals/linux_tid.blood
-/// Allocates the next monotonic non-zero Linux thread generation ID, saturating at `std.u64.MAX`
-/// (failing closed with `EAGAIN`) so the counter can never wrap back to `0`.
-pub(crate) fn linux_tid_seq_next(tbl: u64) -> Result<u64, Errno> {
-    let seq_a: u64 = tbl + rt::sys::SIG_TBL_LINUX_TID_SEQ;
-    loop {
-        let cur: u64 = rt::rt::atomic_load_at::<u64>(seq_a, rt::sync::Ordering::Relaxed);
-        if cur == u64::MAX {
-            return Err(Errno { code: libc::EAGAIN });
-        }
-        let next: u64 = cur + 1;
-        let (_, won): (u64, bool) = rt::rt::atomic_cas_at::<u64>(
-            seq_a,
-            cur,
-            next,
-            rt::sync::Ordering::Relaxed,
-            rt::sync::Ordering::Relaxed,
-        );
-        if won {
-            return Ok(next);
-        }
-    }
-}
-
-// std/sys/signals/linux_tid.blood
-/// Lazily creates the process-wide Linux `pthread_key_t` outside `sig_table_lock`. Fails closed
-/// with the POSIX errno from `pthread_key_create` (e.g. `EAGAIN` at `PTHREAD_KEYS_MAX`).
-pub(crate) fn linux_tls_key_ensure(tbl: u64) -> Result<u32, Errno> {
-    if cfg!(target_os = "linux") {
-        // Keep the `@c_fn` symbol reachable for `@c_symbol("blood_sys_linux_sig_tls_dtor")`.
-        // Keep the `@c_fn` symbol reachable for `@c_symbol("blood_sys_linux_sig_tls_dtor")`.
-        if false {
-            rt::sys::linux_sig_tls_dtor(0);
-        }
-        let st_a: u64 = tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY_STATE;
-        let key_a: u64 = tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY;
-        loop {
-            let st: u32 = rt::rt::atomic_load_at::<u32>(st_a, rt::sync::Ordering::Acquire);
-            if st == rt::sys::LINUX_TLS_KEY_READY {
-                return Ok(rt::rt::atomic_load_at::<u32>(
-                    key_a,
-                    rt::sync::Ordering::Relaxed,
-                ));
-            }
-            if st == rt::sys::LINUX_TLS_KEY_UNINIT {
-                let (_, won): (u32, bool) = rt::rt::atomic_cas_at::<u32>(
-                    st_a,
-                    rt::sys::LINUX_TLS_KEY_UNINIT,
-                    rt::sys::LINUX_TLS_KEY_INIT,
-                    rt::sync::Ordering::AcqRel,
-                    rt::sync::Ordering::Acquire,
-                );
-                if won {
-                    let dtor: CFn<u64> = rt::raw::sys::linux_sig_pthread_sym::dtor();
-                    let mut key: u32 = 0;
-                    let rc: i32 = rt::raw::sys::linux_sig_pthread::key_create(&mut key, dtor);
-                    if rc == 0 {
-                        rt::rt::atomic_store_at::<u32>(key_a, key, rt::sync::Ordering::Relaxed);
-                        rt::rt::atomic_store_at::<u32>(
-                            st_a,
-                            rt::sys::LINUX_TLS_KEY_READY,
-                            rt::sync::Ordering::Release,
-                        );
-                        rt::rt::wake_all_u32(st_a);
-                        return Ok(key);
-                    } else {
-                        rt::rt::atomic_store_at::<u32>(
-                            st_a,
-                            rt::sys::LINUX_TLS_KEY_UNINIT,
-                            rt::sync::Ordering::Release,
-                        );
-                        rt::rt::wake_all_u32(st_a);
-                        return Err(Errno { code: rc });
-                    }
-                }
-            } else {
-                rt::rt::park_u32(st_a, rt::sys::LINUX_TLS_KEY_INIT);
-            }
-        }
-    } else {
-        Err(Errno { code: libc::ENOSYS })
-    }
-}
-
-// std/sys/signals/linux_tid.blood
-/// `tid`'s thread entry, claiming the first free one when it holds none and prepending a fresh
-/// zeroed overflow slab when every entry is taken, so the chain grows to as many threads as the
-/// process runs. Only `tid == 0` answers `None`: no thread has that id.
-pub(crate) fn linux_tid_slot_claim(tbl: u64, tid: u64) -> Option<u64> {
-    if tid == 0 {
-        return None;
-    }
-    if let Some(held) = rt::sys::linux_tid_slot_find(tbl, tid) {
-        return Some(held);
-    }
-    let at: u64 = match rt::sys::linux_tid_slot_scan(tbl, 0) {
-        Some(value) => value,
-        None => {
-            let fresh: u64 = rt::sys::linux_tid_slab_alloc();
-            rt::sys::linux_tid_slab_next_set(fresh, rt::sys::linux_tid_overflow_head(tbl));
-            rt::sys::linux_tid_overflow_head_set(tbl, fresh);
-            rt::sys::linux_tid_slab_slot_at(fresh, 0)
-        }
-    };
-    // Free entries are zeroed on release and on fresh slab allocation, so only `tid` is needed.
-    // Free entries are zeroed on release and on fresh slab allocation, so only `tid` is needed.
-    rt::sys::linux_tid_slot_tid_set(at, tid);
-    Some(at)
-}
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slot_prior_set(at: u64, val: u64) {
-    rt::rt::atomic_store_at::<u64>(
-        at + rt::sys::LINUX_TID_SLOT_PRIOR,
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/signals/posix.blood
-/// Whether a finite signal wait begun at `start` has used its whole `timeout_ns`.
-pub(crate) fn signal_wait_expired(timeout_ns: Option<u64>, start: u64, credited: u64) -> bool {
-    match timeout_ns {
-        None => false,
-        Some(ns) => rt::sys::signal_wait_spent(start, credited) >= ns,
-    }
-}
-
-// std/sys/signals/posix.blood
-/// What is left of `timeout_ns` for a signal wait begun at `start` after `credited` ns of empty slices.
-pub(crate) fn signal_wait_left(timeout_ns: Option<u64>, start: u64, credited: u64) -> Option<u64> {
-    match timeout_ns {
-        None => None,
-        Some(ns) => Some(ns - ns.min(rt::sys::signal_wait_spent(start, credited))),
-    }
-}
-
-// std/sys/signals/posix.blood
-/// The kernel timeout for one step of a signal wait with `left` still to go, and the slice length
-/// it was cut to (`0` when uncut). Re-read before every step: while a blocking wait's pool has no
-/// confirmed-running rescue thread ([[std.rt.pool_host_wait_slice_ns]]), the wait runs in those
-/// slices and re-runs the scheduler handoff between them, so it never strands queued work.
-pub(crate) fn signal_wait_step(blocks: bool, left: Option<u64>) -> (Option<u64>, u64) {
-    let s: u64 = if blocks {
-        rt::rt::pool_host_wait_slice_ns()
-    } else {
-        0
-    };
-    if s == 0 {
-        return (left, 0);
-    }
-    match left {
-        None => (Some(s), s),
-        Some(l) => {
-            if l <= s {
-                (left, 0)
-            } else {
-                (Some(s), s)
-            }
-        }
-    }
-}
-
 // std/sys/process.blood
-/// The signal that cannot be caught or ignored, for a child that outlived its run budget.
-pub const SIGKILL: i32 = 9;
-
-// std/sys/signals.blood
-/// Process-wide Windows interactive console write locks and 3-byte UTF-8 spill buffers for
-/// `stdout`, `stderr`, and direct `win_write_handle` calls (`3520..3568`, 8-aligned, three
-/// 16-byte slots). Separate from `SIG_TBL_WIN_CONSOLE_LOCK` so a blocking `ReadConsoleW` never
-/// blocks console writes, and separate per slot so `stdout` and `stderr` never mix trailing bytes
-/// even when they share the same Win32 `HANDLE`.
-pub const SIG_TBL_WIN_CONSOLE_OUT: u64 =
-    rt::sys::SIG_TBL_WIN_CONSOLE + rt::sys::SIG_TBL_WIN_CONSOLE_BYTES;
-
-// std/sys/signals.blood
-pub const SIG_TBL_WIN_CONSOLE_OUT_BYTES: u64 =
-    rt::sys::SIG_TBL_WIN_CONSOLE_OUT_SLOTS * rt::sys::SIG_TBL_WIN_CONSOLE_OUT_SLOT_BYTES;
-
-// std/sys/signals.blood
-/// Offsets inside the lazy-initialized, 8-aligned process-wide signal refcount table:
-/// - `0..4`:    `lock: u32` (`0` unlocked, `1` locked, `2` contended; futex-parked)
-/// - `8..32`:   `counts: [u32; 6]` (Darwin/Windows active OS watcher refcount per watched signal)
-/// - `32..80`:  `saved_handler: [u64; 6]` (Darwin `sigaction.sa_handler` captured on `0 -> 1`)
-/// - `80..104`: `saved_mask: [u32; 6]` (Darwin `sigaction.sa_mask` captured on `0 -> 1`)
-/// - `104..128`:`saved_flags: [i32; 6]` (Darwin `sigaction.sa_flags` captured on `0 -> 1`)
-/// - `128..132`:`linux_live_watchers: u32` (Linux watchers open across all threads; `0` lets a
-///   spawn skip the live-watcher thread-table scan)
-/// - `132..136`:`linux_deferred_slots: u32` (Linux thread slots holding a non-zero
-///   `deferred_unblock` mask; `0` skips deferred-unblock lookups on `open`/`close`/spawn)
-/// - `136..144`:`linux_overflow_head: u64` (first overflow slab, `0` while the inline run holds
-///   every thread)
-/// - `144..168`:`linux_counts: [u32; 6]` (Linux active OS watcher refcount per watched signal
-///   across all threads; `linux_close` unblocks via `SIG_IGN` only when this drops to `0`)
-/// - `168..176`:`linux_tid_seq: u64` (monotonic Linux thread generation ID allocator; starts at 1)
-/// - `176..180`:`linux_tls_key: u32` (Linux `pthread_key_t` holding each thread's generation ID)
-/// - `180..184`:`linux_tls_key_state: u32` (`0` uninit, `1` creating, `2` ready)
-/// - `184..256`: Windows `SetConsoleCtrlHandler` state (`pal/win/signals.blood`: `win_epoch` at
-///   `188`, per-signal monotonic `win_seq: [u64; 6]` at `192..240`, close-ack counter and live
-///   watcher counts at `240..252`; the four bytes either side of them stay unused)
-/// - `256..`:   `LINUX_TID_SLOTS` inline Linux thread entries, `LINUX_TID_SLOT_BYTES` each: the
-///   monotonic thread generation `tid` that holds them, the signals it already blocked before its
-///   first watcher (`prior_blocked`), its own watcher count per watched signal, `deferred_unblock`
-///   (bits whose own unblock was deferred), and `exited` (set by the `pthread_key_create`
-///   destructor so a later cross-thread close of a moved watcher never records deferred bits on an
-///   already-exited thread). A thread's entry is freed once all counts and `deferred_unblock` are
-///   zero. A process holding
-///   watchers on more threads than the inline run
-///   links further `LINUX_TID_SLAB_BYTES` slabs off `linux_overflow_head`, so no thread is ever
-///   left without its own entry.
-/// Scoped `SIGPIPE` refcount and full saved `sigaction` block, placed right after the inline Linux
-/// thread run (`3328..3488`, 8-aligned), serialized under `SIG_TBL_LOCK`:
-/// - `+0..4`:   `count: u32` (active `SigpipeGuard` count)
-/// - `+4..8`:   `owned: u32` (`1` iff the `0 -> 1` guard replaced a non-`SIG_IGN` disposition)
-/// - `+8..16`:  `handler: u64`
-/// - `+16..20`: `flags: i32`
-/// - `+20..24`: `darwin_mask: u32`
-/// - `+24..32`: `restorer: u64`
-/// - `+32..160`: `linux_mask: [u64; 16]`
-pub const SIG_TBL_SIGPIPE: u64 =
-    rt::sys::SIG_TBL_LINUX_THREADS + (rt::sys::LINUX_TID_SLOTS * rt::sys::LINUX_TID_SLOT_BYTES);
-
-// std/sys/signals.blood
-pub(crate) fn linux_deferred_slots_set(tbl: u64, val: u32) {
-    rt::rt::atomic_store_at::<u32>(
-        tbl + rt::sys::SIG_TBL_LINUX_DEFERRED_SLOTS,
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/signals.blood
-/// How many Linux thread entries one run holds: the inline run in the table header, and the same
-/// number again in every overflow slab.
-pub const LINUX_TID_SLOTS: u64 = 64;
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_overflow_head(tbl: u64) -> u64 {
-    rt::rt::atomic_load_at::<u64>(
-        tbl + rt::sys::SIG_TBL_LINUX_OVERFLOW_HEAD,
-        rt::sync::Ordering::Relaxed,
-    )
-}
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slab_next_get(slab: u64) -> u64 {
-    rt::rt::atomic_load_at::<u64>(
-        slab + rt::sys::LINUX_TID_SLAB_NEXT,
-        rt::sync::Ordering::Relaxed,
-    )
-}
-
-// std/sys/signals/linux_tid.blood
-/// Where overflow slab `slab`'s thread entry `slot` starts.
-pub(crate) fn linux_tid_slab_slot_at(slab: u64, slot: u64) -> u64 {
-    slab + rt::sys::LINUX_TID_SLAB_SLOTS + (slot * rt::sys::LINUX_TID_SLOT_BYTES)
-}
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slot_tid_get(at: u64) -> u64 {
-    rt::rt::atomic_load_at::<u64>(
-        at + rt::sys::LINUX_TID_SLOT_TID,
-        rt::sync::Ordering::Relaxed,
-    )
-}
-
-// std/sys/signals/linux_tid.blood
-/// Where inline thread entry `slot` starts. Every field below is read and written only while
-/// [[std.sys.WatchedSpawn.hold]]'s lock (or `linux_open`/`linux_close`, which take it) is held.
-pub(crate) fn sig_linux_slot_at(tbl: u64, slot: u64) -> u64 {
-    tbl + rt::sys::SIG_TBL_LINUX_THREADS + (slot * rt::sys::LINUX_TID_SLOT_BYTES)
-}
-
-// std/sys/signals.blood
-pub const LINUX_TID_SLOT_COUNTS: u64 = 16;
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slot_tid_set(at: u64, val: u64) {
-    rt::rt::atomic_store_at::<u64>(
-        at + rt::sys::LINUX_TID_SLOT_TID,
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/process.blood
-pub const CLD_DUMPED: i32 = 3;
-
-// std/sys/process.blood
-/// `siginfo_t.si_code` values reported for `SIGCHLD` termination, identical on Linux and Darwin.
-pub const CLD_EXITED: i32 = 1;
-
-// std/sys/process.blood
-pub const CLD_KILLED: i32 = 2;
-
-// std/sys/host/dirs.blood
-/// Temporary directory under `flavor`, with trailing non-root separators trimmed:
-/// `TMPDIR` -> `"/tmp"` on POSIX; `TEMP` -> `TMP` -> `TMPDIR` -> `%SystemRoot%\Temp`
-/// (defaulting `SystemRoot` to `"C:\Windows"`) on Windows.
-pub fn temp_dir_for(flavor: PathFlavor) -> Str {
-    match flavor {
-        PathFlavor::Posix => {
-            let raw = rt::sys::env::var_non_empty("TMPDIR").unwrap_or_else(|| Str::lit("/tmp"));
-            rt::path::temp_base_of_in(PathFlavor::Posix, &raw)
-        }
-        PathFlavor::Windows => {
-            for k in rt::path::WIN_TEMP_VARS.iter().copied() {
-                if let Some(value) = rt::sys::env::var_non_empty(k) {
-                    return rt::path::trim_dir_in(PathFlavor::Windows, &value);
-                }
-            }
-            let root_own__;
-            let root: &str = match rt::first_env_non_empty("SystemRoot", "SYSTEMROOT") {
-                Some(value) if rt::path::is_fully_qualified_win(&value) => {
-                    root_own__ = value;
-                    &*root_own__
-                }
-                _ => "C:\\Windows",
-            };
-            rt::path::join_in(
-                PathFlavor::Windows,
-                &rt::path::trim_dir_in(PathFlavor::Windows, root),
-                "Temp",
-            )
-        }
-    }
-}
-
-// std/sys/signals.blood
-pub const SIG_TBL_LINUX_COUNTS: u64 = 144;
-
-// std/sys/signals.blood
-pub const LINUX_TID_SLOT_PRIOR: u64 = 8;
-
-// std/sys/signals.blood
-pub const SIG_TBL_LINUX_TID_SEQ: u64 = 168;
-
-// std/sys/signals.blood
-pub const LINUX_TLS_KEY_INIT: u32 = 1;
-
-// std/sys/signals.blood
-pub const LINUX_TLS_KEY_UNINIT: u32 = 0;
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_overflow_head_set(tbl: u64, val: u64) {
-    rt::rt::atomic_store_at::<u64>(
-        tbl + rt::sys::SIG_TBL_LINUX_OVERFLOW_HEAD,
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/signals/linux_tid.blood
-/// A zeroed overflow slab with room for `LINUX_TID_SLOTS` more threads, prepended to the chain by
-/// its caller. The table never silently drops a thread's entry, so a runtime that cannot hand out
-/// a cell traps here rather than answering `0`.
-pub(crate) fn linux_tid_slab_alloc() -> u64 {
-    let slab: u64 =
-        rt::rt::cell_alloc_aligned(rt::sys::LINUX_TID_SLAB_BYTES, rt::sys::SIG_TBL_ALIGN);
-    rt::sys::sig_check_live(slab != 0);
-    for w in 0u64..rt::sys::LINUX_TID_SLAB_WORDS {
-        rt::rt::atomic_store_at::<u64>(slab + (w * 8), 0, rt::sync::Ordering::Relaxed);
-    }
-    slab
-}
-
-// std/sys/signals/linux_tid.blood
-pub(crate) fn linux_tid_slab_next_set(slab: u64, val: u64) {
-    rt::rt::atomic_store_at::<u64>(
-        slab + rt::sys::LINUX_TID_SLAB_NEXT,
-        val,
-        rt::sync::Ordering::Relaxed,
-    );
-}
-
-// std/sys/signals/posix.blood
-/// Time spent since `start` by the monotonic clock, or `credited` when the clock failed or went back.
-pub(crate) fn signal_wait_spent(start: u64, credited: u64) -> u64 {
-    let now: u64 = now_ns();
-    if start == 0 || now < start {
-        credited
-    } else {
-        now - start
-    }
-}
+/// The mode an ordinary file is created with — read and write for its owner, read for everyone
+/// else (`0o644`) — so `Stream.File` and the `check_stream` probe create one the same way.
+pub const MODE_FILE: u16 = 420;
 
 // std/sys/poll.blood
 /// Readiness polling: register descriptors under a token, then wait for any of them. Events go
@@ -5188,12 +6139,6 @@ pub const LINUX_POLL_BATCH: u64 = 512;
 // std/sys/poll.blood
 /// `Poller.fd` for a queue [[std.sys.Poll.Test]] answers: no kernel is behind it.
 pub const MOCK_QUEUE: i32 = -1;
-
-// std/sys/poll.blood
-/// Shared default event-batch size (used by Darwin `KeventBatch64`, 64 × 48 = 3072 bytes,
-/// Windows `WSAPoll`, and `epoll_wait_kevents`). See [[std.sys.Poll.batch_capacity]] for the
-/// active provider's batch threshold (512 for Linux `Poll.Live`).
-pub const POLL_BATCH: u64 = 64;
 
 // std/sys/poll.blood
 /// Clears `p`'s per-wait completion status (`interrupted` and `timed_out_ns`). Kept in `std.sys`
@@ -5306,7 +6251,7 @@ pub(crate) fn poller_of(fd: i32) -> Poller {
         win_fds: Vec::new(),
         win_meta: Vec::new(),
         win_cursor: 0,
-        darwin_regs: rt::Map::<i32, PollReg>::new(),
+        darwin_regs: rt::Map::new(),
         test_tag: None,
         interrupted: false,
         timed_out_ns: None,
@@ -5534,77 +6479,400 @@ pub(crate) fn wake_close_and_release(cell: u64) {
     rt::sys::wake_cell_dec(cell);
 }
 
-// std/sys/process/linux_chdir.blood
-/// Adds a child working-directory change (`posix_spawn_file_actions_addchdir_np`) to `actions`.
-/// On Linux the symbol is resolved via `dlsym` so binaries remain linkable against glibc 2.27–2.28
-/// (which lack it), returning `ENOSYS` when absent. Returns `EINVAL` when `path` contains an
-/// embedded NUL byte on Linux (before symbol lookup) or macOS.
-pub fn actions_dir(actions: &mut SpawnActions, path: &str) -> i32 {
+// std/sys/fs/stat.blood
+/// Linux's `struct stat` in words, per CPU: both share `st_dev` (0), `st_ino` (8), `st_size`
+/// (48), `st_blocks` (64), `st_atim` (72), `st_mtim` (88) and `st_ctim` (104); x86_64 puts 8B
+/// `st_nlink` at 16, 4B `st_mode` at 24 and 8B `st_rdev` at 40, whereas aarch64 puts 4B `st_mode`
+/// at 16, 4B `st_nlink` at 20 and 8B `st_rdev` at 32.
+pub fn linux_stat_layout(arch: CpuArch) -> StatLayout {
+    match arch {
+        CpuArch::X86_64 => StatLayout {
+            dev_mask: 0xffffffffffffffff,
+            rdev_at: 5,
+            rdev_mask: 0xffffffffffffffff,
+            mode_at: 3,
+            mode_shift: 0,
+            nlink_at: 2,
+            nlink_shift: 0,
+            nlink_mask: 0xffffffffffffffff,
+            size_at: 6,
+            blocks_at: 8,
+            atime_at: 9,
+            mtime_at: 11,
+            ctime_at: 13,
+            ino_at: 1,
+            uid_at: 3,
+            uid_shift: 32,
+            gid_at: 4,
+            gid_shift: 0,
+            flags_at: 0,
+            flags_shift: 0,
+            birth_at: None,
+        },
+        CpuArch::Aarch64 => StatLayout {
+            dev_mask: 0xffffffffffffffff,
+            rdev_at: 4,
+            rdev_mask: 0xffffffffffffffff,
+            mode_at: 2,
+            mode_shift: 0,
+            nlink_at: 2,
+            nlink_shift: 32,
+            nlink_mask: 0xffffffff,
+            size_at: 6,
+            blocks_at: 8,
+            atime_at: 9,
+            mtime_at: 11,
+            ctime_at: 13,
+            ino_at: 1,
+            uid_at: 3,
+            uid_shift: 0,
+            gid_at: 3,
+            gid_shift: 32,
+            flags_at: 0,
+            flags_shift: 0,
+            birth_at: None,
+        },
+    }
+}
+
+// std/sys/pal/win/paths.blood
+/// The scalar starting at byte `i` of `s`, and how many bytes it spans (1 to 4). `s` is always
+/// valid UTF-8, so its first byte decides both and a caller walks it by stepping `len`.
+pub(crate) fn utf8_step_at(s: &str, i: u64) -> (u32, u64) {
+    let b: u8 = s.as_bytes()[i as usize];
+    if b < 128 {
+        (b as u32, 1)
+    } else if b < 224 {
+        (
+            ((b as u32 & 0x1F) << 6) | (s.as_bytes()[(i + 1) as usize] as u32 & 0x3F),
+            2,
+        )
+    } else if b < 240 {
+        (
+            ((b as u32 & 0x0F) << 12)
+                | ((s.as_bytes()[(i + 1) as usize] as u32 & 0x3F) << 6)
+                | (s.as_bytes()[(i + 2) as usize] as u32 & 0x3F),
+            3,
+        )
+    } else {
+        (
+            ((b as u32 & 0x07) << 18)
+                | ((s.as_bytes()[(i + 1) as usize] as u32 & 0x3F) << 12)
+                | ((s.as_bytes()[(i + 2) as usize] as u32 & 0x3F) << 6)
+                | (s.as_bytes()[(i + 3) as usize] as u32 & 0x3F),
+            4,
+        )
+    }
+}
+
+// std/sys/pal/win/paths.blood
+/// Splits a supplementary Unicode scalar (`cp > 0xFFFF`) into its `(high, low)` UTF-16 surrogate pair.
+#[inline]
+pub(crate) fn win_surrogate_pair(cp: u32) -> (u16, u16) {
+    let v = cp.wrapping_sub(0x10000);
+    (
+        0xD800u16.wrapping_add((v >> 10) as u16),
+        0xDC00u16.wrapping_add((v & 0x3FF) as u16),
+    )
+}
+
+// std/sys/signals.blood
+pub(crate) fn linux_live_watchers_set(tbl: u64, val: u32) {
+    rt::rt::atomic_store_at::<u32>(
+        tbl + rt::sys::SIG_TBL_LINUX_LIVE,
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
+}
+
+// std/sys/signals.blood
+pub(crate) fn linux_deferred_slots_inc(tbl: u64) {
+    rt::sys::linux_deferred_slots_set(tbl, rt::sys::linux_deferred_slots_get(tbl) + 1);
+}
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slot_exited_get(at: u64) -> bool {
+    rt::rt::atomic_load_at::<u32>(
+        at + rt::sys::LINUX_TID_SLOT_EXITED,
+        rt::sync::Ordering::Relaxed,
+    ) != 0
+}
+
+// std/sys/signals.blood
+pub(crate) fn linux_sig_count_set(tbl: u64, idx: u64, val: u32) {
+    rt::rt::atomic_store_at::<u32>(
+        tbl + rt::sys::SIG_TBL_LINUX_COUNTS + (idx * 4),
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
+}
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slot_count_set(at: u64, idx: u64, val: u32) {
+    rt::rt::atomic_store_at::<u32>(
+        at + rt::sys::LINUX_TID_SLOT_COUNTS + (idx * 4),
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
+}
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slot_prior_get(at: u64) -> u64 {
+    rt::rt::atomic_load_at::<u64>(
+        at + rt::sys::LINUX_TID_SLOT_PRIOR,
+        rt::sync::Ordering::Relaxed,
+    )
+}
+
+// std/sys/signals/linux_tid.blood
+/// Allocates the next monotonic non-zero Linux thread generation ID, saturating at `std.u64.MAX`
+/// (failing closed with `EAGAIN`) so the counter can never wrap back to `0`.
+pub(crate) fn linux_tid_seq_next(tbl: u64) -> Result<u64, Errno> {
+    let seq_a: u64 = tbl + rt::sys::SIG_TBL_LINUX_TID_SEQ;
+    loop {
+        let cur: u64 = rt::rt::atomic_load_at::<u64>(seq_a, rt::sync::Ordering::Relaxed);
+        if cur == u64::MAX {
+            return Err(Errno { code: libc::EAGAIN });
+        }
+        let next: u64 = cur + 1;
+        let (_, won): (u64, bool) = rt::rt::atomic_cas_at::<u64>(
+            seq_a,
+            cur,
+            next,
+            rt::sync::Ordering::Relaxed,
+            rt::sync::Ordering::Relaxed,
+        );
+        if won {
+            return Ok(next);
+        }
+    }
+}
+
+// std/sys/signals/linux_tid.blood
+/// Lazily creates the process-wide Linux `pthread_key_t` outside `sig_table_lock`. Fails closed
+/// with the POSIX errno from `pthread_key_create` (e.g. `EAGAIN` at `PTHREAD_KEYS_MAX`).
+pub(crate) fn linux_tls_key_ensure(tbl: u64) -> Result<u32, Errno> {
     if cfg!(target_os = "linux") {
-        if rt::has_nul(path) {
-            return libc::EINVAL;
+        // Keep the `@c_fn` symbol reachable for `@c_symbol("blood_sys_linux_sig_tls_dtor")`.
+        // Keep the `@c_fn` symbol reachable for `@c_symbol("blood_sys_linux_sig_tls_dtor")`.
+        if false {
+            rt::sys::linux_sig_tls_dtor(0);
         }
-        let fp: u64 = rt::linux_addchdir_fp();
-        if fp == 0 {
-            return libc::ENOSYS;
+        let st_a: u64 = tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY_STATE;
+        let key_a: u64 = tbl + rt::sys::SIG_TBL_LINUX_TLS_KEY;
+        loop {
+            let st: u32 = rt::rt::atomic_load_at::<u32>(st_a, rt::sync::Ordering::Acquire);
+            if st == rt::sys::LINUX_TLS_KEY_READY {
+                return Ok(rt::rt::atomic_load_at::<u32>(
+                    key_a,
+                    rt::sync::Ordering::Relaxed,
+                ));
+            }
+            if st == rt::sys::LINUX_TLS_KEY_UNINIT {
+                let (_, won): (u32, bool) = rt::rt::atomic_cas_at::<u32>(
+                    st_a,
+                    rt::sys::LINUX_TLS_KEY_UNINIT,
+                    rt::sys::LINUX_TLS_KEY_INIT,
+                    rt::sync::Ordering::AcqRel,
+                    rt::sync::Ordering::Acquire,
+                );
+                if won {
+                    let dtor: CFn<u64> = rt::raw::sys::linux_sig_pthread_sym::dtor();
+                    let mut key: u32 = 0;
+                    let rc: i32 = rt::raw::sys::linux_sig_pthread::key_create(&mut key, dtor);
+                    if rc == 0 {
+                        rt::rt::atomic_store_at::<u32>(key_a, key, rt::sync::Ordering::Relaxed);
+                        rt::rt::atomic_store_at::<u32>(
+                            st_a,
+                            rt::sys::LINUX_TLS_KEY_READY,
+                            rt::sync::Ordering::Release,
+                        );
+                        rt::rt::wake_all_u32(st_a);
+                        return Ok(key);
+                    } else {
+                        rt::rt::atomic_store_at::<u32>(
+                            st_a,
+                            rt::sys::LINUX_TLS_KEY_UNINIT,
+                            rt::sync::Ordering::Release,
+                        );
+                        rt::rt::wake_all_u32(st_a);
+                        return Err(Errno { code: rc });
+                    }
+                }
+            } else {
+                rt::rt::park_u32(st_a, rt::sys::LINUX_TLS_KEY_INIT);
+            }
         }
-        return rt::raw::sys::linux_chdir_sys::addchdir(fp, actions, path);
+    } else {
+        Err(Errno { code: libc::ENOSYS })
     }
-    if cfg!(target_os = "macos") {
-        return match rt::raw::sys::proc_sys::actions_dir(actions, path) {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        };
+}
+
+// std/sys/signals/linux_tid.blood
+/// `tid`'s thread entry, claiming the first free one when it holds none and prepending a fresh
+/// zeroed overflow slab when every entry is taken, so the chain grows to as many threads as the
+/// process runs. Only `tid == 0` answers `None`: no thread has that id.
+pub(crate) fn linux_tid_slot_claim(tbl: u64, tid: u64) -> Option<u64> {
+    if tid == 0 {
+        return None;
     }
-    libc::ENOSYS
+    if let Some(held) = rt::sys::linux_tid_slot_find(tbl, tid) {
+        return Some(held);
+    }
+    let at: u64 = match rt::sys::linux_tid_slot_scan(tbl, 0) {
+        Some(value) => value,
+        None => {
+            let fresh: u64 = rt::sys::linux_tid_slab_alloc();
+            rt::sys::linux_tid_slab_next_set(fresh, rt::sys::linux_tid_overflow_head(tbl));
+            rt::sys::linux_tid_overflow_head_set(tbl, fresh);
+            rt::sys::linux_tid_slab_slot_at(fresh, 0)
+        }
+    };
+    // Free entries are zeroed on release and on fresh slab allocation, so only `tid` is needed.
+    // Free entries are zeroed on release and on fresh slab allocation, so only `tid` is needed.
+    rt::sys::linux_tid_slot_tid_set(at, tid);
+    Some(at)
+}
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slot_prior_set(at: u64, val: u64) {
+    rt::rt::atomic_store_at::<u64>(
+        at + rt::sys::LINUX_TID_SLOT_PRIOR,
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
+}
+
+// std/sys/signals/posix.blood
+/// Whether a finite signal wait begun at `start` has used its whole `timeout_ns`.
+pub(crate) fn signal_wait_expired(timeout_ns: Option<u64>, start: u64, credited: u64) -> bool {
+    match timeout_ns {
+        None => false,
+        Some(ns) => rt::sys::signal_wait_spent(start, credited) >= ns,
+    }
+}
+
+// std/sys/signals/posix.blood
+/// What is left of `timeout_ns` for a signal wait begun at `start` after `credited` ns of empty slices.
+pub(crate) fn signal_wait_left(timeout_ns: Option<u64>, start: u64, credited: u64) -> Option<u64> {
+    match timeout_ns {
+        None => None,
+        Some(ns) => Some(ns - ns.min(rt::sys::signal_wait_spent(start, credited))),
+    }
+}
+
+// std/sys/signals/posix.blood
+/// The kernel timeout for one step of a signal wait with `left` still to go, and the slice length
+/// it was cut to (`0` when uncut). Re-read before every step: while a blocking wait's pool has no
+/// confirmed-running rescue thread ([[std.rt.pool_host_wait_slice_ns]]), the wait runs in those
+/// slices and re-runs the scheduler handoff between them, so it never strands queued work.
+pub(crate) fn signal_wait_step(blocks: bool, left: Option<u64>) -> (Option<u64>, u64) {
+    let s: u64 = if blocks {
+        rt::rt::pool_host_wait_slice_ns()
+    } else {
+        0
+    };
+    if s == 0 {
+        return (left, 0);
+    }
+    match left {
+        None => (Some(s), s),
+        Some(l) => {
+            if l <= s {
+                (left, 0)
+            } else {
+                (Some(s), s)
+            }
+        }
+    }
 }
 
 // std/sys/signals.blood
-/// Scoped Darwin `F_SETNOSIGPIPE` refcount slots for stdout (fd `1`, `3488..3496`) and stderr
-/// (fd `2`, `3496..3504`), placed right after `SIG_TBL_SIGPIPE` (8-aligned) and serialized under
-/// `SIG_TBL_LOCK`. Each 8-byte slot holds:
-/// - `+0..4`: `depth: u32` (active concurrent `SystemStdio` no-`SIGPIPE` callers on that fd)
-/// - `+4..8`: `owned: u32` (`1` iff the `0 -> 1` caller saw `F_GETNOSIGPIPE == 0` and set `1`)
-pub const SIG_TBL_STDIO_NOSIGPIPE_DEPTH: u64 = 0;
+/// Process-wide Windows interactive console write locks and 3-byte UTF-8 spill buffers for
+/// `stdout`, `stderr`, and direct `win_write_handle` calls (`3520..3568`, 8-aligned, three
+/// 16-byte slots). Separate from `SIG_TBL_WIN_CONSOLE_LOCK` so a blocking `ReadConsoleW` never
+/// blocks console writes, and separate per slot so `stdout` and `stderr` never mix trailing bytes
+/// even when they share the same Win32 `HANDLE`.
+pub const SIG_TBL_WIN_CONSOLE_OUT: u64 =
+    rt::sys::SIG_TBL_WIN_CONSOLE + rt::sys::SIG_TBL_WIN_CONSOLE_BYTES;
 
 // std/sys/signals.blood
-pub const SIG_TBL_STDIO_NOSIGPIPE_OWNED: u64 = 4;
+pub const SIG_TBL_WIN_CONSOLE_OUT_BYTES: u64 =
+    rt::sys::SIG_TBL_WIN_CONSOLE_OUT_SLOTS * rt::sys::SIG_TBL_WIN_CONSOLE_OUT_SLOT_BYTES;
 
-// std/sys/signals/sigpipe.blood
-pub(crate) fn stdio_nosigpipe_slot_offset(output: StdioOutput) -> u64 {
-    match output {
-        StdioOutput::Stdout => rt::sys::SIG_TBL_STDOUT_NOSIGPIPE,
-        StdioOutput::Stderr => rt::sys::SIG_TBL_STDERR_NOSIGPIPE,
+// std/sys/signals.blood
+/// Offsets inside the lazy-initialized, 8-aligned process-wide signal refcount table:
+/// - `0..4`:    `lock: u32` (`0` unlocked, `1` locked, `2` contended; futex-parked)
+/// - `8..32`:   `counts: [u32; 6]` (Darwin/Windows active OS watcher refcount per watched signal)
+/// - `32..80`:  `saved_handler: [u64; 6]` (Darwin `sigaction.sa_handler` captured on `0 -> 1`)
+/// - `80..104`: `saved_mask: [u32; 6]` (Darwin `sigaction.sa_mask` captured on `0 -> 1`)
+/// - `104..128`:`saved_flags: [i32; 6]` (Darwin `sigaction.sa_flags` captured on `0 -> 1`)
+/// - `128..132`:`linux_live_watchers: u32` (Linux watchers open across all threads; `0` lets a
+///   spawn skip the live-watcher thread-table scan)
+/// - `132..136`:`linux_deferred_slots: u32` (Linux thread slots holding a non-zero
+///   `deferred_unblock` mask; `0` skips deferred-unblock lookups on `open`/`close`/spawn)
+/// - `136..144`:`linux_overflow_head: u64` (first overflow slab, `0` while the inline run holds
+///   every thread)
+/// - `144..168`:`linux_counts: [u32; 6]` (Linux active OS watcher refcount per watched signal
+///   across all threads; `linux_close` unblocks via `SIG_IGN` only when this drops to `0`)
+/// - `168..176`:`linux_tid_seq: u64` (monotonic Linux thread generation ID allocator; starts at 1)
+/// - `176..180`:`linux_tls_key: u32` (Linux `pthread_key_t` holding each thread's generation ID)
+/// - `180..184`:`linux_tls_key_state: u32` (`0` uninit, `1` creating, `2` ready)
+/// - `184..256`: Windows `SetConsoleCtrlHandler` state (`pal/win/signals.blood`: `win_epoch` at
+///   `188`, per-signal monotonic `win_seq: [u64; 6]` at `192..240`, close-ack counter and live
+///   watcher counts at `240..252`; the four bytes either side of them stay unused)
+/// - `256..`:   `LINUX_TID_SLOTS` inline Linux thread entries, `LINUX_TID_SLOT_BYTES` each: the
+///   monotonic thread generation `tid` that holds them, the signals it already blocked before its
+///   first watcher (`prior_blocked`), its own watcher count per watched signal, `deferred_unblock`
+///   (bits whose own unblock was deferred), and `exited` (set by the `pthread_key_create`
+///   destructor so a later cross-thread close of a moved watcher never records deferred bits on an
+///   already-exited thread). A thread's entry is freed once all counts and `deferred_unblock` are
+///   zero. A process holding
+///   watchers on more threads than the inline run
+///   links further `LINUX_TID_SLAB_BYTES` slabs off `linux_overflow_head`, so no thread is ever
+///   left without its own entry.
+/// Scoped `SIGPIPE` refcount and full saved `sigaction` block, placed right after the inline Linux
+/// thread run (`3328..3488`, 8-aligned), serialized under `SIG_TBL_LOCK`:
+/// - `+0..4`:   `count: u32` (active `SigpipeGuard` count)
+/// - `+4..8`:   `owned: u32` (`1` iff the `0 -> 1` guard replaced a non-`SIG_IGN` disposition)
+/// - `+8..16`:  `handler: u64`
+/// - `+16..20`: `flags: i32`
+/// - `+20..24`: `darwin_mask: u32`
+/// - `+24..32`: `restorer: u64`
+/// - `+32..160`: `linux_mask: [u64; 16]`
+pub const SIG_TBL_SIGPIPE: u64 =
+    rt::sys::SIG_TBL_LINUX_THREADS + (rt::sys::LINUX_TID_SLOTS * rt::sys::LINUX_TID_SLOT_BYTES);
+
+// std/sys/signals.blood
+pub const SIG_TBL_LINUX_COUNTS: u64 = 144;
+
+// std/sys/signals/linux_tid.blood
+/// The watched bits one thread entry holds, as `(has, unblock)`: `has` names every signal its open
+/// watchers cover, `unblock` only those they blocked over a mask the thread had left clear, the
+/// bits its own last `close` gives back.
+pub(crate) fn linux_slot_watch_bits(at: u64) -> (u64, u64) {
+    let prior: u64 = rt::sys::linux_tid_slot_prior_get(at);
+    let mut has: u64 = 0;
+    let mut unblock: u64 = 0;
+    for i in 0..rt::sys::WATCHED_BITS {
+        if rt::sys::linux_tid_slot_count_get(at, i) > 0 {
+            let sbit: u64 = 1u64 << (rt::sys::signal_number_at(i) - 1) as u64;
+            has = has | sbit;
+            if (prior & sbit) == 0 {
+                unblock = unblock | sbit;
+            }
+        }
     }
+    (has, unblock)
 }
 
-// std/sys/signals.blood
-/// Process-wide Windows interactive console read lock and 3-byte UTF-8 spill buffer, placed right
-/// after `SIG_TBL_STDERR_NOSIGPIPE` (`3504..3520`, 8-aligned). Uses its own 3-state futex lock so
-/// a blocking `ReadConsoleW` never contends with `SIG_TBL_LOCK` signal watchers:
-/// - `+0..4`: `lock: u32` (3-state futex mutex via `sig_futex_lock` / `sig_futex_unlock`)
-/// - `+4..8`: `spill: u32` (packed: byte 0 = `len` in `0..=3`, bytes 1..4 = buffered UTF-8 bytes)
-/// - `+8..16`: `handle: u64` (console `HANDLE` owning the buffered bytes; cleared when empty)
-pub const SIG_TBL_WIN_CONSOLE: u64 =
-    rt::sys::SIG_TBL_STDERR_NOSIGPIPE + rt::sys::SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES;
-
-// std/sys/signals.blood
-pub const SIG_TBL_WIN_CONSOLE_BYTES: u64 = 16;
-
-// std/sys/signals.blood
-pub const SIG_TBL_WIN_CONSOLE_OUT_SLOTS: u64 = 3;
-
-// std/sys/signals.blood
-pub const SIG_TBL_WIN_CONSOLE_OUT_SLOT_BYTES: u64 = 16;
-
-// std/sys/signals.blood
-/// One thread entry: `tid: u64`, `prior_blocked: u64`, `counts: [u32; 6]`, `deferred_unblock: u32`,
-/// and `exited: u32`.
-pub const LINUX_TID_SLOT_BYTES: u64 = 48;
-
-// std/sys/signals.blood
-/// Where the inline per-thread Linux entries start, right after the Windows block.
-pub const SIG_TBL_LINUX_THREADS: u64 = 256;
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slot_tid_get(at: u64) -> u64 {
+    rt::rt::atomic_load_at::<u64>(
+        at + rt::sys::LINUX_TID_SLOT_TID,
+        rt::sync::Ordering::Relaxed,
+    )
+}
 
 // std/sys/signals.blood
 pub const SIG_TBL_LINUX_OVERFLOW_HEAD: u64 = 136;
@@ -5616,86 +6884,65 @@ pub const LINUX_TID_SLAB_NEXT: u64 = 0;
 pub const LINUX_TID_SLAB_SLOTS: u64 = 8;
 
 // std/sys/signals.blood
-pub const LINUX_TID_SLOT_TID: u64 = 0;
+/// One thread entry: `tid: u64`, `prior_blocked: u64`, `counts: [u32; 6]`, `deferred_unblock: u32`,
+/// and `exited: u32`.
+pub const LINUX_TID_SLOT_BYTES: u64 = 48;
 
 // std/sys/signals.blood
-/// One overflow slab: `next: u64` then `LINUX_TID_SLOTS` thread entries. Allocated zeroed the
-/// first time a process holds watchers on more threads than the inline run, and kept afterwards,
-/// so a later burst of threads pays no allocation.
-pub const LINUX_TID_SLAB_BYTES: u64 =
-    8 + (rt::sys::LINUX_TID_SLOTS * rt::sys::LINUX_TID_SLOT_BYTES);
+/// Where the inline per-thread Linux entries start, right after the Windows block.
+pub const SIG_TBL_LINUX_THREADS: u64 = 256;
 
 // std/sys/signals.blood
-pub const LINUX_TID_SLAB_WORDS: u64 = rt::sys::LINUX_TID_SLAB_BYTES / 8;
-
-// std/sys/fs.blood
-/// Sets the permission bits of the open file `fd` to `mode & 0o7777` without applying the
-/// process `umask`, gated on the active [[std.sys.Fs]] layer.
-///
-/// Only a descriptor the active layer vouches for with [[std.sys.Fs.native_fd]] reaches the OS
-/// (`fchmod(2)` on POSIX with `EINTR` retry; `FILE_ATTRIBUTE_READONLY` from the `0o222` write
-/// bits on Windows regular files, no-op on Windows directories). Bits above `0o7777` (such as
-/// `S_IFMT` file-type bits) are masked off portably. Virtual descriptors (`MemFs`, `SimFs`, and
-/// other non-native layers) never touch a host descriptor and fail with the `ENOTSUP` kind; a
-/// negative host descriptor fails with the `EBADF` kind.
-pub fn set_file_mode(fd: Fd, mode: u32) -> Result<(), IoError> {
-    let native: NativeFileFd = match rt::sys::fs::native_fd(fd) {
-        Some(value) => value,
-        None => return Err(rt::sys::io_of(libc::ENOTSUP, "")),
-    };
-    let raw: i32 = native.inner.raw_fd();
-    if raw < 0 {
-        return Err(rt::sys::io_of(libc::EBADF, ""));
-    }
-    match rt::os::fchmod(raw, mode & rt::FILE_MODE_MASK) {
-        Ok(()) => {}
-        Err(Errno { code }) => return Err(rt::sys::io_of(code, "")),
-    };
-    Ok(())
+pub(crate) fn linux_deferred_slots_set(tbl: u64, val: u32) {
+    rt::rt::atomic_store_at::<u32>(
+        tbl + rt::sys::SIG_TBL_LINUX_DEFERRED_SLOTS,
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
 }
 
-// std/sys/fs/stat.blood
-/// Chosen per target, in the shape of `std.sys.stat_layout`.
-pub fn dirent_layout() -> DirentLayout {
-    if cfg!(target_os = "linux") {
-        DirentLayout {
-            rec_at: 16,
-            namlen_at: None,
-            type_at: 18,
-            name_at: 19,
-        }
-    } else {
-        DirentLayout {
-            rec_at: 16,
-            namlen_at: Some(18),
-            type_at: 20,
-            name_at: 21,
-        }
-    }
+// std/sys/signals.blood
+pub const LINUX_TID_SLOT_COUNTS: u64 = 16;
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slot_tid_set(at: u64, val: u64) {
+    rt::rt::atomic_store_at::<u64>(
+        at + rt::sys::LINUX_TID_SLOT_TID,
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
 }
 
-// std/sys/process/capture/drain.blood
-/// Closes descriptor `raw`, ignoring the error of a descriptor already closed; `-1` is none.
-pub fn close_raw(raw: i32) {
-    if raw >= 0 {
-        let fd: Fd = rt::os::from_raw(raw);
-        rt::os::close_quiet(fd);
-    }
-}
+// std/sys/process.blood
+pub const CLD_DUMPED: i32 = 3;
 
-// std/sys/process/capture/drain.blood
-/// `waitpid`'s encoding of how a child ended: its exit code, the signal that killed it, or
-/// `Unknown` for a stop or an encoding this host does not use.
-pub fn wait_exit(bits: i32) -> Exit {
-    let low: i32 = bits & 127;
-    if low == 0 {
-        Exit::Code(((bits >> 8) & 255) as u8)
-    } else if low != 127 {
-        Exit::Signal(low as u8)
-    } else {
-        Exit::Unknown
-    }
-}
+// std/sys/process.blood
+/// `siginfo_t.si_code` values reported for `SIGCHLD` termination, identical on Linux and Darwin.
+pub const CLD_EXITED: i32 = 1;
+
+// std/sys/process.blood
+pub const CLD_KILLED: i32 = 2;
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETPGROUP` (`2` on Darwin and Linux): places a child in its own process group, so
+/// a batch budget or `PipeChild.abort` kills its entire process tree.
+pub const SPAWN_SETPGROUP: i16 = 2;
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETSID` (`0x80` on Linux, `0x0400` on Darwin): starts the child in a new session
+/// and process group (`sid == pgid == pid`) with no controlling terminal. Do not combine with
+/// `SPAWN_SETPGROUP`, as `setsid` already makes the child a process-group leader.
+pub const SPAWN_SETSID: i16 = if cfg!(target_os = "linux") { 128 } else { 1024 };
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETSIGDEF` (`4` on Darwin and Linux): resets the attribute's signals to `SIG_DFL`
+/// in the child, so a `SIG_IGN` an open `SignalWatcher` installed is not inherited across `exec`.
+pub const SPAWN_SETSIGDEF: i16 = 4;
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETSIGMASK` (`8` on Darwin and Linux): starts the child with the attribute's
+/// signal mask: the mask a batch hands it, less what an open `SignalWatcher` blocked.
+pub const SPAWN_SETSIGMASK: i16 = 8;
 
 // std/sys/poll/backend.blood
 /// Process-wide initial Linux wait mode, probed once and cached in `RtRoot`.
@@ -6255,80 +7502,197 @@ pub(crate) fn wake_close_barrier(cell: u64) {
     }
 }
 
-// std/sys/process.blood
-/// The most bytes one `read` of a captured stream asks for.
-pub const READ_CHUNK: u64 = 8192;
-
-// std/sys/process/capture/drain.blood
-/// Reads once from `raw` into `buf`, retrying `EINTR` on POSIX and dispatching to `win_read`
-/// on Windows (so pipe and stdin reads work over `win_fd_table` slots); `0` is end of file.
-pub fn read_raw(raw: i32, buf: &mut [u8]) -> Result<u64, Errno> {
-    if buf.is_empty() {
-        return Ok(0);
-    }
-    Ok(loop {
-        let got: Attempt<u64> = match 'try_2: {
-            Ok(Attempt::Done(
-                (match rt::raw::os::libc::read(raw, buf) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_2 Err(e),
-                }) as u64,
-            ))
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => rt::os::interrupted(code),
-        };
-        if let Some(value) = rt::os::settle(got)? {
-            break value;
-        } else {
-            continue;
+// std/sys/win_process/argv_env.blood
+/// True when `path` names a Windows batch script (`.bat` or `.cmd`, case-insensitive, after
+/// stripping trailing ASCII spaces and dots that Windows normalizes away — CVE-2024-24576).
+pub fn win_is_batch_extension(path: &str) -> bool {
+    match rt::winp_trimmed_ext3(path) {
+        Some((b1, b2, b3)) => {
+            (b1 == b'B' && b2 == b'A' && b3 == b'T') || (b1 == b'C' && b2 == b'M' && b3 == b'D')
         }
+        None => false,
+    }
+}
+
+// std/sys/win_process/argv_env.blood
+/// Splits a Windows `PATH` value on unquoted `';'`, stripping `"` quotes and keeping only
+/// fully-qualified Windows directory entries (`C:\...`, `\\srv\share`, verbatim/device) to
+/// prevent CWD and bare-rooted executable hijacking.
+pub fn win_parse_path_dirs(path_env: &str) -> Vec<Str> {
+    let mut dirs: Vec<Str> = Vec::new();
+    for dir in rt::path::split_paths_in(PathFlavor::Windows, path_env).iter() {
+        if rt::path::is_fully_qualified_win(dir) {
+            dirs.push(rt::owned(&dir));
+        }
+    }
+    dirs
+}
+
+// std/sys/win_process/argv_env.blood
+/// Splits a Windows `PATHEXT` value on `';'` under `mode`:
+/// - `WhichMode.BinaryOnly`: strict allowlist keeping ONLY `.exe` / `.com` (case-insensitive,
+///   stripping trailing dots/spaces), defaulting to `[".EXE", ".COM"]` when empty.
+/// - `WhichMode.AllowScripts`: keeps any non-ADS `.ext` entry (`len >= 2`), defaulting to
+///   `[".EXE", ".COM", ".BAT", ".CMD"]` when empty.
+pub fn win_parse_pathext_for(pathext_env: &str, mode: WhichMode) -> Vec<Str> {
+    let mut exts: Vec<Str> = Vec::new();
+    let n: u64 = pathext_env.len() as u64;
+    {
+        let mut start: u64 = 0;
+        loop {
+            if start >= n {
+                break;
+            }
+            let end: u64 = rt::text::find_byte_in(pathext_env, start, n, 59);
+            if end > start {
+                let ext = &pathext_env[start as usize..end as usize];
+                if ext.len() >= 2 && ext.as_bytes()[0] == b'.' && !rt::win_has_ads_colon(ext) {
+                    let allowed: bool = match mode {
+                        WhichMode::BinaryOnly => rt::sys::win_is_native_binary_extension(ext),
+                        WhichMode::AllowScripts => true,
+                    };
+                    if allowed {
+                        exts.push(rt::owned(&ext));
+                    }
+                }
+            }
+            if end >= n {
+                break;
+            }
+            {
+                start = end + 1;
+                continue;
+            };
+        }
+    }
+    if exts.is_empty() {
+        exts.push(Str::lit(".EXE"));
+        exts.push(Str::lit(".COM"));
+        if matches!(mode, WhichMode::AllowScripts) {
+            exts.push(Str::lit(".BAT"));
+            exts.push(Str::lit(".CMD"));
+        }
+    }
+    exts
+}
+
+// std/sys/signals.blood
+pub const LINUX_TID_SLOT_PRIOR: u64 = 8;
+
+// std/sys/signals.blood
+pub const SIG_TBL_LINUX_TID_SEQ: u64 = 168;
+
+// std/sys/signals.blood
+pub const LINUX_TLS_KEY_INIT: u32 = 1;
+
+// std/sys/signals.blood
+pub const LINUX_TLS_KEY_UNINIT: u32 = 0;
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_overflow_head_set(tbl: u64, val: u64) {
+    rt::rt::atomic_store_at::<u64>(
+        tbl + rt::sys::SIG_TBL_LINUX_OVERFLOW_HEAD,
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
+}
+
+// std/sys/signals/linux_tid.blood
+/// A zeroed overflow slab with room for `LINUX_TID_SLOTS` more threads, prepended to the chain by
+/// its caller. The table never silently drops a thread's entry, so a runtime that cannot hand out
+/// a cell traps here rather than answering `0`.
+pub(crate) fn linux_tid_slab_alloc() -> u64 {
+    let slab: u64 =
+        rt::rt::cell_alloc_aligned(rt::sys::LINUX_TID_SLAB_BYTES, rt::sys::SIG_TBL_ALIGN);
+    rt::sys::sig_check_live(slab != 0);
+    for w in 0u64..rt::sys::LINUX_TID_SLAB_WORDS {
+        rt::rt::atomic_store_at::<u64>(slab + (w * 8), 0, rt::sync::Ordering::Relaxed);
+    }
+    slab
+}
+
+// std/sys/signals/linux_tid.blood
+pub(crate) fn linux_tid_slab_next_set(slab: u64, val: u64) {
+    rt::rt::atomic_store_at::<u64>(
+        slab + rt::sys::LINUX_TID_SLAB_NEXT,
+        val,
+        rt::sync::Ordering::Relaxed,
+    );
+}
+
+// std/sys/signals/posix.blood
+/// Time spent since `start` by the monotonic clock, or `credited` when the clock failed or went back.
+pub(crate) fn signal_wait_spent(start: u64, credited: u64) -> u64 {
+    let now: u64 = now_ns();
+    if start == 0 || now < start {
+        credited
+    } else {
+        now - start
+    }
+}
+
+// std/sys/signals.blood
+/// Scoped Darwin `F_SETNOSIGPIPE` refcount slots for stdout (fd `1`, `3488..3496`) and stderr
+/// (fd `2`, `3496..3504`), placed right after `SIG_TBL_SIGPIPE` (8-aligned) and serialized under
+/// `SIG_TBL_LOCK`. Each 8-byte slot holds:
+/// - `+0..4`: `depth: u32` (active concurrent `SystemStdio` no-`SIGPIPE` callers on that fd)
+/// - `+4..8`: `owned: u32` (`1` iff the `0 -> 1` caller saw `F_GETNOSIGPIPE == 0` and set `1`)
+pub const SIG_TBL_STDIO_NOSIGPIPE_DEPTH: u64 = 0;
+
+// std/sys/signals.blood
+pub const SIG_TBL_STDIO_NOSIGPIPE_OWNED: u64 = 4;
+
+// std/sys/signals/sigpipe.blood
+pub(crate) fn stdio_nosigpipe_slot_offset(output: StdioOutput) -> u64 {
+    match output {
+        StdioOutput::Stdout => rt::sys::SIG_TBL_STDOUT_NOSIGPIPE,
+        StdioOutput::Stderr => rt::sys::SIG_TBL_STDERR_NOSIGPIPE,
+    }
+}
+
+// std/sys/poll/backend.blood
+/// Whether this process may invoke `gate` via raw Linux `syscall(2)`, probed once per gate and
+/// cached in `RtRoot[ROOT_LINUX_SYSCALL_GATE]` (always `false` off Linux).
+#[inline]
+pub(crate) fn linux_syscall_allowed(gate: LinuxSyscallGate) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    rt::sys::linux_syscall_gate_cached(rt::sys::linux_syscall_gate_shift(gate), || {
+        rt::sys::linux_syscall_gate_probe_live(gate)
     })
 }
 
-// std/sys/process.blood
-pub const SIG_SETMASK: i32 = if cfg!(target_os = "linux") { 2 } else { 3 };
-
-// std/sys/process.blood
-/// The mode an ordinary file is created with — read and write for its owner, read for everyone
-/// else (`0o644`) — so `Stream.File` and the `check_stream` probe create one the same way.
-pub const MODE_FILE: u16 = 420;
-
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETPGROUP` (`2` on Darwin and Linux): places a child in its own process group, so
-/// a batch budget or `PipeChild.abort` kills its entire process tree.
-pub const SPAWN_SETPGROUP: i16 = 2;
-
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETSID` (`0x80` on Linux, `0x0400` on Darwin): starts the child in a new session
-/// and process group (`sid == pgid == pid`) with no controlling terminal. Do not combine with
-/// `SPAWN_SETPGROUP`, as `setsid` already makes the child a process-group leader.
-pub const SPAWN_SETSID: i16 = if cfg!(target_os = "linux") { 128 } else { 1024 };
-
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETSIGDEF` (`4` on Darwin and Linux): resets the attribute's signals to `SIG_DFL`
-/// in the child, so a `SIG_IGN` an open `SignalWatcher` installed is not inherited across `exec`.
-pub const SPAWN_SETSIGDEF: i16 = 4;
-
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETSIGMASK` (`8` on Darwin and Linux): starts the child with the attribute's
-/// signal mask: the mask a batch hands it, less what an open `SignalWatcher` blocked.
-pub const SPAWN_SETSIGMASK: i16 = 8;
+// std/sys/signals.blood
+/// Process-wide Windows interactive console read lock and 3-byte UTF-8 spill buffer, placed right
+/// after `SIG_TBL_STDERR_NOSIGPIPE` (`3504..3520`, 8-aligned). Uses its own 3-state futex lock so
+/// a blocking `ReadConsoleW` never contends with `SIG_TBL_LOCK` signal watchers:
+/// - `+0..4`: `lock: u32` (3-state futex mutex via `sig_futex_lock` / `sig_futex_unlock`)
+/// - `+4..8`: `spill: u32` (packed: byte 0 = `len` in `0..=3`, bytes 1..4 = buffered UTF-8 bytes)
+/// - `+8..16`: `handle: u64` (console `HANDLE` owning the buffered bytes; cleared when empty)
+pub const SIG_TBL_WIN_CONSOLE: u64 =
+    rt::sys::SIG_TBL_STDERR_NOSIGPIPE + rt::sys::SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES;
 
 // std/sys/signals.blood
-pub const SIG_TBL_STDERR_NOSIGPIPE: u64 =
-    rt::sys::SIG_TBL_STDOUT_NOSIGPIPE + rt::sys::SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES;
+pub const SIG_TBL_WIN_CONSOLE_BYTES: u64 = 16;
 
 // std/sys/signals.blood
-pub const SIG_TBL_STDOUT_NOSIGPIPE: u64 = rt::sys::SIG_TBL_SIGPIPE + rt::sys::SIG_TBL_SIGPIPE_BYTES;
+pub const SIG_TBL_WIN_CONSOLE_OUT_SLOTS: u64 = 3;
 
 // std/sys/signals.blood
-pub const SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES: u64 = 8;
+pub const SIG_TBL_WIN_CONSOLE_OUT_SLOT_BYTES: u64 = 16;
 
-// std/sys/fs.blood
-/// How many bytes `std.sys.Fs.copy_file` moves per read and write when it streams a file: one
-/// fixed buffer, so the memory a copy costs never follows the file's size.
-pub const COPY_CHUNK: u64 = 65_536;
+// std/sys/signals.blood
+pub const LINUX_TID_SLOT_TID: u64 = 0;
+
+// std/sys/process.blood
+/// How long a batch step with no stream left sleeps: the same beat a held-back guard is seen at.
+pub const BATCH_GUARD_BEAT_US: i32 = 50000;
+
+// std/sys/process.blood
+/// The signals a batch holds back while its children run, as `SigSet` bits: `SIGHUP` (1),
+/// `SIGINT` (2) and `SIGTERM` (15), the same numbers on Darwin and Linux.
+pub const BATCH_GUARD_BITS: u64 = 16387;
 
 // std/rt/libc.blood
 /// [[rt_linux_wait_mode_cached]] for `std.sys`.
@@ -6825,62 +8189,83 @@ pub const WAKE_OFF_STATE: u64 = 8;
 // std/sys/poll.blood
 pub const WAKE_STATE_CLOSED: u64 = 2;
 
-// std/sys/signals/linux_tid.blood
-/// The OS bits a child spawned from `tid` must unblock, because `posix_spawn` inherits the
-/// spawning thread's mask: `own_unblock | (any_unblock & (~own_has))`, from one scan of the inline
-/// run and every overflow slab under the table lock.
-///
-/// A watcher of `tid`'s own decides every bit it covers, whatever the rest of the process did: a
-/// signal it blocked over a clear mask is in `own_unblock` and comes back even when a sibling's
-/// watcher opened first, and one it had already blocked is in `own_has` but not `own_unblock`, so
-/// `~own_has` masks the sibling's bit and the child keeps the block. A bit `tid`'s own watchers do
-/// not cover is left to the live watchers: `own_has` holds nothing there, so `any_unblock` decides
-/// it. That is the worker case: `pthread_create` copies its creator's blocked mask into a thread
-/// that owns no entry of its own, and that thread's child still unblocks what the open watchers
-/// installed, while a process whose every open watcher found the signal already blocked
-/// contributes no `any_unblock` bit and leaves it blocked. A closed opener's entry is reset once
-/// its counts and `deferred_unblock` are both zero; any remaining `deferred_unblock` bits on
-/// `tid` itself are always included in `tid`'s own spawn mask (checked only when
-/// `linux_deferred_slots != 0`). With no watcher live and no deferred slots, both scans are
-/// skipped.
-pub(crate) fn linux_spawn_unblock_mask(tbl: u64, tid: u64) -> u64 {
-    let deferred_own: u64 = if rt::sys::linux_deferred_slots_get(tbl) != 0 {
-        match rt::sys::linux_tid_slot_find(tbl, tid) {
-            Some(at) => rt::sys::signal_set_word(rt::sys::linux_tid_slot_deferred_get(at)),
-            None => 0,
+// std/sys/win_process/argv_env.blood
+/// True when `path` ends with a native Win32 executable extension (`.exe` or `.com`,
+/// case-insensitive, after stripping trailing ASCII spaces and dots that Windows normalizes
+/// away) and carries no NTFS Alternate Data Stream colon. Rejects `.bat`, `.cmd`, `.vbs`,
+/// `.js`, `.wsf`, `.msc`, `.txt`, extensionless files, and ADS paths such as `run.bat::$DATA`.
+pub fn win_is_native_binary_extension(path: &str) -> bool {
+    if rt::win_has_ads_colon(path) {
+        return false;
+    }
+    match rt::winp_trimmed_ext3(path) {
+        Some((b1, b2, b3)) => {
+            (b1 == b'E' && b2 == b'X' && b3 == b'E') || (b1 == b'C' && b2 == b'O' && b3 == b'M')
         }
-    } else {
-        0
-    };
-    if rt::sys::linux_live_watchers_get(tbl) == 0 {
-        return deferred_own;
+        None => false,
     }
-    let mut any_unblock: u64 = 0;
-    let mut own_has: u64 = 0;
-    let mut own_unblock: u64 = 0;
-    for slot in 0..rt::sys::LINUX_TID_SLOTS {
-        let (installed, has, unblock) =
-            rt::sys::linux_slot_spawn_bits(rt::sys::sig_linux_slot_at(tbl, slot), tid);
-        any_unblock = any_unblock | installed;
-        own_has = own_has | has;
-        own_unblock = own_unblock | unblock;
-    }
-    let mut slab: u64 = rt::sys::linux_tid_overflow_head(tbl);
-    while slab != 0 {
-        for slot in 0..rt::sys::LINUX_TID_SLOTS {
-            let (installed, has, unblock) =
-                rt::sys::linux_slot_spawn_bits(rt::sys::linux_tid_slab_slot_at(slab, slot), tid);
-            any_unblock = any_unblock | installed;
-            own_has = own_has | has;
-            own_unblock = own_unblock | unblock;
-        }
-        slab = rt::sys::linux_tid_slab_next_get(slab);
-    }
-    own_unblock | deferred_own | (any_unblock & (!own_has))
 }
 
 // std/sys/signals.blood
-pub const SIG_TBL_SIGPIPE_BYTES: u64 = 160;
+/// One overflow slab: `next: u64` then `LINUX_TID_SLOTS` thread entries. Allocated zeroed the
+/// first time a process holds watchers on more threads than the inline run, and kept afterwards,
+/// so a later burst of threads pays no allocation.
+pub const LINUX_TID_SLAB_BYTES: u64 =
+    8 + (rt::sys::LINUX_TID_SLOTS * rt::sys::LINUX_TID_SLOT_BYTES);
+
+// std/sys/signals.blood
+pub const LINUX_TID_SLAB_WORDS: u64 = rt::sys::LINUX_TID_SLAB_BYTES / 8;
+
+// std/sys/signals.blood
+pub const SIG_TBL_STDERR_NOSIGPIPE: u64 =
+    rt::sys::SIG_TBL_STDOUT_NOSIGPIPE + rt::sys::SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES;
+
+// std/sys/signals.blood
+pub const SIG_TBL_STDOUT_NOSIGPIPE: u64 = rt::sys::SIG_TBL_SIGPIPE + rt::sys::SIG_TBL_SIGPIPE_BYTES;
+
+// std/rt/libc.blood
+/// [[rt_linux_syscall_gate_cached_at]] over `RtRoot[ROOT_LINUX_SYSCALL_GATE]` for `std.sys`.
+#[inline]
+pub(crate) fn linux_syscall_gate_cached(shift: u32, mut probe: impl FnMut() -> bool) -> bool {
+    assert!(shift <= 30 && (shift & 1) == 0);
+    let tag = rt::rt::rt_linux_syscall_gate_cached_at(
+        rt::rt::root_at(rt::rt::ROOT_LINUX_SYSCALL_GATE),
+        shift,
+        || {
+            if probe() {
+                rt::rt::LINUX_SYSCALL_GATE_ALLOWED
+            } else {
+                rt::rt::LINUX_SYSCALL_GATE_UNAVAILABLE
+            }
+        },
+    );
+    tag == rt::rt::LINUX_SYSCALL_GATE_ALLOWED
+}
+
+// std/sys/poll/backend.blood
+/// Live probe for `gate` via global and `libc.so` dynamic symbol lookup (not async-signal-safe).
+#[cold]
+pub(crate) fn linux_syscall_gate_probe_live(gate: LinuxSyscallGate) -> bool {
+    rt::sys::linux_syscall_gate_probeable(
+        gate,
+        |name| rt::sys::linux_symbol(name),
+        |name| rt::sys::linux_lib_symbol("libc.so", name),
+    )
+}
+
+// std/sys/poll/backend.blood
+/// Even bit offset (`0..=30`) of `gate` in `RtRoot[ROOT_LINUX_SYSCALL_GATE]`.
+#[inline]
+pub(crate) fn linux_syscall_gate_shift(gate: LinuxSyscallGate) -> u32 {
+    match gate {
+        LinuxSyscallGate::IoUring => 0,
+        LinuxSyscallGate::Membarrier => 2,
+        LinuxSyscallGate::Statx => 4,
+    }
+}
+
+// std/sys/signals.blood
+pub const SIG_TBL_STDIO_NOSIGPIPE_SLOT_BYTES: u64 = 8;
 
 // std/rt/libc.blood
 /// [[rt_linux_lib_symbol]] for `std.sys`: looks up `name` inside an already-loaded Linux shared
@@ -6970,20 +8355,38 @@ pub(crate) fn wake_attach(p: &mut Poller, token: Token) -> Result<u64, IoError> 
     Ok(cell)
 }
 
-// std/sys/signals/linux_tid.blood
-/// One thread entry's contribution to a spawn snapshot: `(any_unblock, own_has, own_unblock)`, the
-/// bits the entry's watchers installed, then those same bits as `has`/`unblock` only when the entry
-/// belongs to `tid` itself. A free entry (`tid == 0`) contributes nothing.
-pub(crate) fn linux_slot_spawn_bits(at: u64, tid: u64) -> (u64, u64, u64) {
-    let slot_tid: u64 = rt::sys::linux_tid_slot_tid_get(at);
-    if slot_tid == 0 {
-        return (0, 0, 0);
+// std/sys/fs.blood
+/// How many bytes `std.sys.Fs.copy_file` moves per read and write when it streams a file: one
+/// fixed buffer, so the memory a copy costs never follows the file's size.
+pub const COPY_CHUNK: u64 = 65_536;
+
+// std/sys/signals.blood
+pub const SIG_TBL_SIGPIPE_BYTES: u64 = 160;
+
+// std/sys/poll/backend.blood
+/// Whether `gate` may be invoked via raw `syscall(2)` given global and `libc.so` symbol lookups.
+///
+/// Assumes dynamic Bionic on Android (detected via `android_set_abort_message`; static Android is
+/// unsupported). `IoUring` returns `false` unconditionally on Bionic because Android excludes it
+/// from the app seccomp filter (and a future `libc.so` export could still stay blocklisted for
+/// apps). Bionic never exports a `membarrier` wrapper, so `Membarrier` checks
+/// `android_get_device_api_level` (introduced in `LIBC_Q`, API 29, the same release that added
+/// `membarrier` to Bionic's common seccomp allowlist). Non-Bionic Linux (glibc/musl) skips
+/// `libc_lookup` and returns `true`.
+pub(crate) fn linux_syscall_gate_probeable(
+    gate: LinuxSyscallGate,
+    global_lookup: impl FnOnce(&str) -> u64,
+    mut libc_lookup: impl FnMut(&str) -> Option<u64>,
+) -> bool {
+    if global_lookup(&rt::sys::BIONIC_MARKER_SYMBOL) == 0 {
+        return true;
     }
-    let (has, unblock) = rt::sys::linux_slot_watch_bits(at);
-    if tid != 0 && slot_tid == tid {
-        (unblock, has, unblock)
-    } else {
-        (unblock, 0, 0)
+    match gate {
+        LinuxSyscallGate::IoUring => false,
+        LinuxSyscallGate::Membarrier => {
+            rt::sys::linux_libc_has_symbol("android_get_device_api_level", &mut libc_lookup)
+        }
+        LinuxSyscallGate::Statx => rt::sys::linux_libc_has_symbol("statx", &mut libc_lookup),
     }
 }
 
@@ -6995,7 +8398,7 @@ pub const BIONIC_MARKER_SYMBOL: &str = "android_set_abort_message";
 /// Whether `libc_lookup` reports `symbol` as present (non-zero) inside an opened `libc.so`.
 pub(crate) fn linux_libc_has_symbol(
     symbol: &str,
-    mut libc_lookup: impl FnMut(&str) -> Option<u64>,
+    libc_lookup: impl FnOnce(&str) -> Option<u64>,
 ) -> bool {
     match libc_lookup(symbol) {
         Some(addr) => addr != 0,
@@ -7179,26 +8582,6 @@ pub(crate) fn wake_cell_new(kind: u32, fd: i32, token: u64) -> u64 {
     cell
 }
 
-// std/sys/signals/linux_tid.blood
-/// The watched bits one thread entry holds, as `(has, unblock)`: `has` names every signal its open
-/// watchers cover, `unblock` only those they blocked over a mask the thread had left clear, the
-/// bits its own last `close` gives back.
-pub(crate) fn linux_slot_watch_bits(at: u64) -> (u64, u64) {
-    let prior: u64 = rt::sys::linux_tid_slot_prior_get(at);
-    let mut has: u64 = 0;
-    let mut unblock: u64 = 0;
-    for i in 0..rt::sys::WATCHED_BITS {
-        if rt::sys::linux_tid_slot_count_get(at, i) > 0 {
-            let sbit: u64 = 1u64 << (rt::sys::signal_number_at(i) - 1) as u64;
-            has = has | sbit;
-            if (prior & sbit) == 0 {
-                unblock = unblock | sbit;
-            }
-        }
-    }
-    (has, unblock)
-}
-
 // std/sys/poll.blood
 pub const WAKE_STATE_PENDING: u64 = 1;
 
@@ -7255,350 +8638,22 @@ pub const WAKE_OFF_WIN_WRITE: u64 = 56;
 /// ident namespace separate from `EVFILT_READ` / `EVFILT_WRITE` descriptors).
 pub const WAKE_KQUEUE_IDENT: u64 = 0;
 
-// std/sys/fs/stat.blood
-/// The `st_blocks` (512-byte blocks) of `st`: byte 104 on Darwin/Windows, byte 64 on Linux and WASM.
+// std/os_sys_soundness_tests.blood
 #[cfg(test)]
-pub fn stat_blocks(st: CStat) -> i64 {
-    st.words[rt::sys::stat_layout().blocks_at as usize]
-}
-
-// std/sys/fs/stat.blood
-/// The `st_ctim` of `st`: byte 64 on Darwin/Windows, byte 104 on both Linux CPUs, and
-/// `wasi-libc`'s bytes 104/112 (`i64` sec, low `i32` nsec) on WASM.
+/// `leaf` under `is_windows`'s one-component rules: `0` when it is one leaf, else the `errno` it
+/// was refused with.
 #[cfg(test)]
-pub fn stat_ctime(st: CStat) -> Timespec {
-    rt::stat_timespec_at(st, rt::sys::stat_layout().ctime_at)
-}
-
-// std/sys/fs/stat.blood
-/// POSIX st_dev or the full 64-bit Windows volume serial.
-#[cfg(test)]
-pub fn stat_dev(st: CStat) -> u64 {
-    rt::stat_number(st).dev
-}
-
-// std/sys/fs/stat.blood
-/// The `st_flags` of `st`: `u32` at byte 116 on Darwin, `0` on Linux and WASM.
-#[cfg(test)]
-pub fn stat_flags(st: CStat) -> u32 {
-    if cfg!(target_os = "linux") {
-        return 0;
-    }
-    let n: StatLayout = rt::sys::stat_layout();
-    ((st.words[n.flags_at as usize] as u64 >> n.flags_shift) & 0xffffffff) as u32
-}
-
-// std/sys/fs/stat.blood
-/// POSIX st_ino, or zero if a Windows file number cannot fit. For comparisons use
-/// [[std.sys.Stat.file_id]] on [[std.sys.stat_meta]].
-#[cfg(test)]
-pub fn stat_ino(st: CStat) -> u64 {
-    let id = rt::stat_number(st);
-    if id.high == 0 { id.low } else { 0 }
-}
-
-// std/sys/pal/win/net.blood
-/// Canonical Winsock `WSAGetLastError()` (and `SO_ERROR` / `WSAStartup`) error translation table
-/// (also delegated to by `std.sys.win32_error_to_errno` for `10000..=11999`). Unmapped codes fall
-/// back to `std.os.EIO`.
-#[cfg(test)]
-pub fn wsa_err_to_errno(wsa: i32) -> i32 {
-    match wsa {
-        8 => libc::ENOMEM,
-        10004 => libc::EINTR,
-        10009 => libc::EBADF,
-        10013 => libc::EACCES,
-        10014 | 10022 => libc::EINVAL,
-        10024 => libc::EMFILE,
-        10035 => libc::EAGAIN,
-        10036 => libc::EINPROGRESS,
-        10037 => libc::EALREADY,
-        10038 => libc::ENOTSOCK,
-        10040 => libc::EMSGSIZE,
-        10041 => libc::EPROTOTYPE,
-        10042 => libc::ENOPROTOOPT,
-        10043 => libc::EPROTONOSUPPORT,
-        10044 | 10045 | 10091 | 10092 | 10093 => libc::ENOTSUP,
-        10047 => libc::EAFNOSUPPORT,
-        10048 => libc::EADDRINUSE,
-        10049 => libc::EADDRNOTAVAIL,
-        10050 | 10051 => libc::ENETUNREACH,
-        10053 => libc::ECONNABORTED,
-        10054 => libc::ECONNRESET,
-        10055 => libc::ENOBUFS,
-        10056 => libc::EISCONN,
-        10057 => libc::ENOTCONN,
-        10058 | 10101 => libc::EPIPE,
-        10060 => libc::ETIMEDOUT,
-        10061 => libc::ECONNREFUSED,
-        10064 | 10065 => libc::EHOSTUNREACH,
-        _ => libc::EIO,
-    }
-}
-
-// std/sys/process/capture.blood
-/// Spawns `cmd` in its own process group with a writable `stdin` pipe (`fd 0`) and returns a
-/// structurally linear `PipeChild`. Callers stream input via `PipeChild.write_all` and consume
-/// the handle via `PipeChild.close(move c)` or `PipeChild.abort(move c)`. On POSIX, the handle
-/// holds a scoped [[std.sys.SigpipeGuard]] acquired after spawn so broken writes fail with
-/// `IoKind.BrokenPipe` instead of ending the caller with `SIGPIPE`, without leaking `SIG_IGN`
-/// into the spawned child.
-#[cfg(test)]
-pub fn spawn_stdin(cmd: &Command) -> Result<PipeChild, IoError> {
-    if !rt::sys::allows_native_spawn() {
-        return Err(rt::sys::io(IoKind::Denied, &cmd.program));
-    }
-    if cmd.program.is_empty() {
-        return Err(rt::sys::io(IoKind::NotFound, ""));
-    }
-    {
-        rt::validate_command(cmd)?;
-        let mut stdin: PipeEnds = PipeEnds {
-            read: PipeEnd::Closed,
-            write: PipeEnd::Closed,
+pub(crate) fn leaf_code(is_windows: bool, leaf: &[u8]) -> i32 {
+    match 'try_1: {
+        match rt::os::validate_single_leaf_bytes_in(is_windows, leaf) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
         };
-        let mut child: Child = Child {
-            actions: SpawnActions { words: [0u64; 12] },
-            out: PipeEnds {
-                read: PipeEnd::Closed,
-                write: PipeEnd::Closed,
-            },
-            err: PipeEnds {
-                read: PipeEnd::Closed,
-                write: PipeEnd::Closed,
-            },
-            phase: ChildPhase::Built,
-            budget: RunBudget {
-                started: rt::rt::monotonic_ns(),
-                limit_ns: cmd.timeout_ns,
-            },
-            actions_live: false,
-            spent: false,
-            grouped: false,
-        };
-        let mut nonblock_in: bool = false;
-        let mut poller: Vec<Poller> = Vec::new();
-        let mut events: Vec<PollEvent> = Vec::new();
-        let mut scratch: Vec<u8> = Vec::new();
-        match 'try_1: {
-            match rt::pipe_into(&mut stdin, &cmd.program) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            match rt::spawn_child(
-                &mut child,
-                cmd,
-                SpawnStdin::Pipe(rt::raw_of(stdin.read)),
-                SpawnGroup::OwnGroup,
-            ) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            rt::close_read(&mut stdin);
-            let out_fd: i32 = rt::raw_of(child.out.read);
-            let err_fd: i32 = rt::raw_of(child.err.read);
-            if out_fd >= 0 || err_fd >= 0 || cmd.timeout_ns > 0 {
-                let in_fd: i32 = rt::raw_of(stdin.write);
-                match 'try_2: {
-                    match rt::os::fcntl_nonblocking(in_fd, true) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_2 Err(e),
-                    };
-                    if out_fd >= 0 {
-                        match rt::os::fcntl_nonblocking(out_fd, true) {
-                            Ok(v) => v,
-                            Err(e) => break 'try_2 Err(e),
-                        };
-                    }
-                    if err_fd >= 0 {
-                        match rt::os::fcntl_nonblocking(err_fd, true) {
-                            Ok(v) => v,
-                            Err(e) => break 'try_2 Err(e),
-                        };
-                    }
-                    Ok(())
-                } {
-                    Ok(()) => {}
-                    Err(Errno { code }) => break 'try_1 Err(rt::sys::io_of(code, &cmd.program)),
-                };
-                {
-                    let _layer_4 = rt::sys::poll::Live::provide();
-
-                    let mut p: Poller = match rt::sys::poll::open() {
-                        Ok(v) => v,
-                        Err(e) => break 'try_1 Err(e),
-                    };
-                    let reg_err: Option<IoError> = match 'try_3: {
-                        match rt::sys::poll::register(
-                            &mut p,
-                            in_fd,
-                            Token { raw: 0 },
-                            rt::Interest::of(InterestFlag::Writable),
-                        ) {
-                            Ok(v) => v,
-                            Err(e) => break 'try_3 Err(e),
-                        };
-                        if out_fd >= 0 {
-                            match rt::sys::poll::register(
-                                &mut p,
-                                out_fd,
-                                Token { raw: 1 },
-                                rt::Interest::of(InterestFlag::Readable),
-                            ) {
-                                Ok(v) => v,
-                                Err(e) => break 'try_3 Err(e),
-                            };
-                        }
-                        if err_fd >= 0 {
-                            match rt::sys::poll::register(
-                                &mut p,
-                                err_fd,
-                                Token { raw: 2 },
-                                rt::Interest::of(InterestFlag::Readable),
-                            ) {
-                                Ok(v) => v,
-                                Err(e) => break 'try_3 Err(e),
-                            };
-                        }
-                        Ok(None)
-                    } {
-                        Ok(v) => v,
-                        Err(IoError { kind, path }) => Some(rt::sys::io(kind, &path)),
-                    };
-                    if let Some(value) = &reg_err {
-                        let _ = rt::sys::poll::close(&mut p);
-                        break 'try_1 Err(value.clone());
-                    }
-                    poller.push(p);
-                }
-                let zero_ev: PollEvent = PollEvent {
-                    token: Token { raw: 0 },
-                    readable: false,
-                    writable: false,
-                    hangup: false,
-                    error: false,
-                };
-                events = vec![zero_ev; rt::sys::POLL_BATCH as usize];
-                events.clear();
-                if out_fd >= 0 || err_fd >= 0 {
-                    scratch = vec![0; rt::sys::READ_CHUNK as usize];
-                }
-                nonblock_in = true;
-            }
-            Ok(())
-        } {
-            Ok(()) => {}
-            Err(IoError { kind, path }) => {
-                rt::pipe_close_poller_quiet(&mut poller);
-                rt::close_read(&mut stdin);
-                rt::close_write(&mut stdin);
-                if let ChildPhase::Spawned(pid) = child.phase {
-                    rt::kill_tree(pid, child.grouped);
-                }
-                child.budget.limit_ns = 0;
-                let _ = rt::abandon(&mut child);
-                return Err(rt::sys::io(kind, &path));
-            }
-        };
-        let sigpipe: Option<SigpipeGuard> =
-            rt::io_acquire_sigpipe(&mut poller, &mut stdin, &mut child, &cmd.program)?;
-        Ok(PipeChild {
-            guard: rt::PipeChildGuard::open(),
-            child,
-            stdin,
-            nonblock_in,
-            poller,
-            events,
-            scratch,
-            program: cmd.program.clone(),
-            out_bytes: Vec::new(),
-            err_bytes: Vec::new(),
-            win: rt::win_pipe_child_empty(),
-            sigpipe,
-        })
+        Ok(0)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code,
     }
-}
-
-// std/sys/process.blood
-/// Runs `cmds` on this machine with at most `width` children alive at once (at least one), and
-/// answers each `Output` in input order. A status is data, as in `Process.run_status`: a child a
-/// signal killed is `Exit.Signal`, never a clean exit, and a child that outlives its budget is
-/// killed and reads `Exit.Signal` too. A grandchild that outlives its child cannot hold the batch
-/// open: the pipes it still holds are read out and closed as soon as the child itself is gone. A
-/// command that fails to start causes `run_batch` to fail with the first spawn error once the
-/// batch finishes, discarding all outputs; use `run_bytes_batch` or `run_batch_each` to inspect
-/// per-slot `spawn` errors alongside sibling results.
-/// Kept as a free function so custom `std.sys.Process` layers do not have to implement a `run_batch` op.
-#[cfg(test)]
-pub fn run_batch(cmds: &Vec<Command>, width: u64) -> Result<Vec<Output>, IoError> {
-    let mut progress: BatchProgress = rt::sys::batch_progress();
-    match rt::batch_run(
-        cmds,
-        width,
-        false,
-        &mut progress,
-        |_p: &BatchProgress, _o: &Output| true,
-    ) {
-        Ok(bytes) => match rt::first_spawn_error(&bytes) {
-            Some(value) => Err(value),
-            None => Ok(rt::outputs_of(&bytes)),
-        },
-        Err(err) => Err(err),
-    }
-}
-
-// std/sys/pal/win/host.blood
-/// Translates a Win32 `GetLastError()` (or Winsock `WSAGetLastError()`) code to the build
-/// target's matching `std.os.E*` constant so Win32 PAL adapters feed the same `Errno` /
-/// `std.sys.io_of` error pipeline as POSIX. Unmapped codes fall back to `std.os.EIO`.
-#[cfg(test)]
-pub fn win32_error_to_errno(err: u32) -> i32 {
-    if err >= 10000 && err <= 11999 {
-        return rt::sys::wsa_err_to_errno(err as i32);
-    }
-    // Local/server storage, kernel pool, working-set, pagefile, commit, and quota exhaustion.
-    // ERROR_SHARING_BUFFER_EXCEEDED, ERROR_NO_MORE_SEARCH_HANDLES.
-    match err {
-        1 | 87 | 122 | 158 | 234 => libc::EINVAL,
-        2 | 3 | 15 | 18 | 53 | 67 | 123 | 161 | 203 => libc::ENOENT,
-        4 => libc::EMFILE,
-        5 | 16 | 19 | 32 | 33 | 82 | 1314 => libc::EACCES,
-        6 => libc::EBADF,
-        // Local/server storage, kernel pool, working-set, pagefile, commit, and quota exhaustion.
-        8 | 14 | 84 | 1130 | 1450 | 1451 | 1452 | 1453 | 1454 | 1455 | 1816 => libc::ENOMEM,
-        17 => libc::EXDEV,
-        21 | 997 => libc::EAGAIN,
-        // ERROR_SHARING_BUFFER_EXCEEDED, ERROR_NO_MORE_SEARCH_HANDLES.
-        36 | 113 => libc::ENFILE,
-        39 | 112 | 1295 => libc::ENOSPC,
-        50 => libc::ENOTSUP,
-        80 | 183 => libc::EEXIST,
-        109 | 232 | 233 => libc::EPIPE,
-        111 | 206 => libc::ENAMETOOLONG,
-        120 => libc::ENOSYS,
-        145 => libc::ENOTEMPTY,
-        170 => libc::EBUSY,
-        267 => libc::ENOTDIR,
-        995 => libc::EINTR,
-        258 | 1460 => libc::ETIMEDOUT,
-        1921 => libc::ELOOP,
-        _ => libc::EIO,
-    }
-}
-
-// std/sys/host/dirs.blood
-/// Host temporary directory (`TMPDIR` -> `"/tmp"` on POSIX; `TEMP` -> `TMP` -> `TMPDIR` ->
-/// `%SystemRoot%\Temp` on Windows).
-#[cfg(test)]
-pub fn temp_dir() -> Str {
-    rt::sys::temp_dir_for(rt::path::host_flavor())
-}
-
-// std/sys/fs/stat.blood
-/// The `st_mtim` of `st`: byte 48 on Darwin/Windows, byte 88 on Linux and WASM.
-#[cfg(test)]
-pub fn stat_mtime(st: CStat) -> Timespec {
-    rt::stat_timespec_at(st, rt::sys::stat_layout().mtime_at)
 }
 
 // std/sys/fs/os.blood
@@ -7623,12 +8678,131 @@ pub fn stat_atime(st: CStat) -> Timespec {
     rt::stat_timespec_at(st, rt::sys::stat_layout().atime_at)
 }
 
+// std/sys/fs/stat.blood
+/// A `CStat` with only `st_mode` and `st_size` set, at the build target's offsets: what a fake
+/// `fstat` reports.
+#[cfg(test)]
+pub fn stat_of(mode: u16, size: i64) -> CStat {
+    let mut words: [i64; 18] = [0i64; 18];
+    rt::sys::put_stat(&mut words, mode as u64 as i64, size);
+    CStat { words }
+}
+
+// std/sys/dns.blood
+/// Default `struct addrinfo` / `ADDRINFOA` layout for `os` (`.Linux` assumes glibc or musl).
+#[cfg(test)]
+pub fn addrinfo_layout_for_os(os: Os) -> AddrInfoLayout {
+    let linux_order: bool = matches!(os, Os::Linux);
+    AddrInfoLayout {
+        size: 48,
+        flags_off: 0,
+        family_off: 4,
+        socktype_off: 8,
+        protocol_off: 12,
+        addrlen_off: 16,
+        addr_off: if linux_order { 24 } else { 32 },
+        canonname_off: if linux_order { 32 } else { 24 },
+        next_off: 40,
+    }
+}
+
+// std/sys/fs/stat.blood
+/// POSIX `st_rdev`: `u32` at byte 24 on Darwin, `u64` at byte 40 (x86_64 Linux, WASM) or byte 32
+/// (aarch64 Linux), and `0` on Windows.
+#[cfg(test)]
+pub fn stat_rdev(st: CStat) -> u64 {
+    let n: StatLayout = rt::sys::stat_layout();
+    st.words[n.rdev_at as usize] as u64 & n.rdev_mask
+}
+
+// std/sys/fs/stat.blood
+/// `wasi-libc`'s `struct stat` in words (`wasm32-wasip1`, 144 bytes, 8-byte aligned): matches
+/// Linux x86_64 field offsets (`st_dev` 0, `st_ino` 8, `st_nlink` 16, `st_mode` 24, `st_uid` 28,
+/// `st_gid` 32, `st_rdev` 40, `st_size` 48, `st_blocks` 64, `st_atim` 72, `st_mtim` 88,
+/// `st_ctim` 104, trailing `long long __reserved[3]` at 120..143), with no `st_flags` or birth
+/// time. Unlike Linux x86_64, `st_blksize` (56) and each `struct timespec.tv_nsec` are 32-bit
+/// `long` followed by 4 bytes of padding, so timestamp readers sign-extend only the low 32 bits of
+/// `words[at + 1]` on `.Wasm`.
+#[cfg(test)]
+pub fn wasi_stat_layout() -> StatLayout {
+    StatLayout {
+        dev_mask: 0xffffffffffffffff,
+        rdev_at: 5,
+        rdev_mask: 0xffffffffffffffff,
+        mode_at: 3,
+        mode_shift: 0,
+        nlink_at: 2,
+        nlink_shift: 0,
+        nlink_mask: 0xffffffffffffffff,
+        size_at: 6,
+        blocks_at: 8,
+        atime_at: 9,
+        mtime_at: 11,
+        ctime_at: 13,
+        ino_at: 1,
+        uid_at: 3,
+        uid_shift: 32,
+        gid_at: 4,
+        gid_shift: 0,
+        flags_at: 0,
+        flags_shift: 0,
+        birth_at: None,
+    }
+}
+
 // std/sys/pal/win/paths.blood
 /// The UTF-8 text of `units` up to its first NUL (or its end), or `Utf16Invalid { at }` at a
 /// lone surrogate. A high surrogate must be followed by a low one; a low one alone is refused.
 #[cfg(test)]
 pub fn utf16_to_utf8(units: &Vec<u16>) -> Result<Str, Utf16Invalid> {
     rt::sys::utf16_slice_to_utf8(units)
+}
+
+// std/sys.blood
+/// Sets `cmd`'s run budget: a child still running past `ns` nanoseconds is killed and the run
+/// fails `IoError` (`TimedOut`).
+#[cfg(test)]
+pub fn timeout(cmd: &mut Command, ns: u64) {
+    cmd.timeout_ns = ns;
+}
+
+// std/sys/process.blood
+/// Runs `cmds` on this machine with at most `width` children alive at once (at least one),
+/// updates `progress` and invokes `on_done(progress, output)` as each child finishes in
+/// completion order, writing every `Output` into `out` in input order — the slot that could not
+/// start included, as an `Exit.Unknown` the callback saw like any other. On POSIX that slot's
+/// `on_done` runs before the next queued command launches, so a fail-fast callback never pays for
+/// a command it asked not to start. (Windows' `win_batch_run` records such a slot only in `out`
+/// and never through `progress`; matching this ordering there is deferred while
+/// `std/sys/win_process.blood` is fenced.) Returning `false` from `on_done` stops launching
+/// remaining queued commands while draining and reaping all in-flight children (unlaunched entries
+/// keep `Exit.Unknown`). Returns `None` on success or `Some(err)` when a command could not start,
+/// answered after the rest of the batch has run and after `out` holds every slot, so the error
+/// never takes its neighbours' output with it. The batch's one
+/// [[std.sys.Poll]] queue is opened before the first child and closed after the last, so no step
+/// builds a queue of its own. Each child leads a process group of its own, so a kill takes what it
+/// started too, and `SIGHUP`, `SIGINT` and `SIGTERM` are held back while the batch runs: one that
+/// arrives kills and reaps every child's group, then lands, so a stopped caller leaves no orphans.
+/// An error that stops the whole batch, such as a denied spawn, leaves `out` as it was.
+#[cfg(test)]
+pub fn run_batch_each(
+    cmds: &Vec<Command>,
+    width: u64,
+    out: &mut Vec<Output>,
+    progress: &mut BatchProgress,
+    mut on_done: impl FnMut(&BatchProgress, &Output) -> bool,
+) -> Option<IoError> {
+    match rt::batch_run(cmds, width, true, progress, &mut on_done) {
+        Ok(bytes) => {
+            // Every slot lands in `out` first, including the one that could not start: the error
+            // answers which command failed, it never takes the neighbours' output with it.
+            // Every slot lands in `out` first, including the one that could not start: the error
+            // answers which command failed, it never takes the neighbours' output with it.
+            *out = rt::outputs_of(&bytes);
+            rt::first_spawn_error(&bytes)
+        }
+        Err(err) => Some(err),
+    }
 }
 
 // std/sys/host/dirs.blood
@@ -7718,46 +8892,6 @@ pub fn shell_command(script: &str) -> Command {
     rt::sys::shell_command_for(rt::path::host_flavor(), script)
 }
 
-// std/sys/process.blood
-/// Builds a shell command for `script` under `flavor`:
-/// - POSIX: `/bin/sh -c <script>`.
-/// - Windows: fully-qualified `%ComSpec%` (falling back to fully-qualified
-///   `%SystemRoot%\System32\cmd.exe`, else `C:\Windows\System32\cmd.exe`) invoked via
-///   [[std.sys.Command.win_shell]] (`/d /s /c "<script>"`). Relative `ComSpec`/`SystemRoot`
-///   values are ignored so shell dispatch never resolves from CWD.
-#[cfg(test)]
-pub fn shell_command_for(flavor: PathFlavor, script: &str) -> Command {
-    match flavor {
-        PathFlavor::Posix => {
-            let mut cmd: Command = rt::sys::command("/bin/sh");
-            rt::sys::arg(&mut cmd, "-c");
-            rt::sys::arg(&mut cmd, script);
-            cmd
-        }
-        PathFlavor::Windows => {
-            let comspec: Str = match rt::which_env_win_fq("ComSpec") {
-                Some(value) => value,
-                None => match rt::which_env_win_fq("COMSPEC") {
-                    Some(value) => value,
-                    None => {
-                        let root: Str = match rt::which_env_win_fq("SystemRoot") {
-                            Some(value) => value,
-                            None => rt::which_env_win_fq("SYSTEMROOT")
-                                .unwrap_or_else(|| Str::lit("C:\\Windows")),
-                        };
-                        rt::path::join_in(
-                            PathFlavor::Windows,
-                            &rt::path::trim_dir_in(PathFlavor::Windows, &root),
-                            "System32\\cmd.exe",
-                        )
-                    }
-                },
-            };
-            rt::Command::win_shell(&comspec, script)
-        }
-    }
-}
-
 // std/sys/win_process/argv_env.blood
 /// Builds the full Win32 `CreateProcessW` command line for `cmd`: uses `cmd.raw_win_args`
 /// verbatim after the quoted `program` when set (preventing MSVCRT `\"` mangling on
@@ -7784,57 +8918,19 @@ pub fn win_command_line_for(cmd: &Command) -> Str {
     }
 }
 
-// std/sys/process.blood
-/// Locates executable `prog` under `flavor` using `std.sys.Env` and `std.sys.Fs`:
-/// - On Windows, delegates to the single shared [[win_resolve_in_fs]] resolver (same rules as
-///   `SystemProcess.run_status`: strict `.exe`/`.com` allowlist under [[WhichMode.BinaryOnly]], zero CWD
-///   hijacking, zero NTFS ADS bypasses).
-/// - On POSIX, searches absolute `PATH` directories (or checks `prog` directly when it contains
-///   `'/'`), follows symlinks, and enforces execute permission bits (`0o111`).
+// std/sys/pal/win/host.blood
+/// Computes the Win32 raw console input mode from `orig` by clearing processed input, canonical
+/// line buffering, and echo (`ENABLE_PROCESSED_INPUT | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT`)
+/// and setting `ENABLE_VIRTUAL_TERMINAL_INPUT` so Esc, arrow, and function keys arrive as VT
+/// sequences through `ReadConsoleW`. All other bits (including `ENABLE_QUICK_EDIT_MODE`,
+/// `ENABLE_EXTENDED_FLAGS`, and `ENABLE_WINDOW_INPUT`) stay untouched to preserve their behavior
+/// for `ReadConsoleW` callers in raw mode (`restore` always writes back saved `orig`).
 #[cfg(test)]
-pub fn which_for(flavor: PathFlavor, prog: &str, mode: WhichMode) -> Option<Str> {
-    if prog.is_empty() || rt::text::find_byte_in(prog, 0, prog.len() as u64, 0) < prog.len() as u64
-    {
-        return None;
-    }
-    match flavor {
-        PathFlavor::Posix => {
-            if rt::text::find_byte_in(prog, 0, prog.len() as u64, 47) < prog.len() as u64 {
-                return if rt::which_posix_is_executable(prog) {
-                    Some(rt::owned(&prog))
-                } else {
-                    None
-                };
-            }
-            let path_raw: Str = rt::which_env_nonempty("PATH").unwrap_or_default();
-            let dirs: Vec<Str> = rt::path::split_paths_in(PathFlavor::Posix, &path_raw);
-            for i in 0u64..dirs.len() as u64 {
-                let dir = &dirs[i as usize];
-                if !rt::path::is_abs_in(PathFlavor::Posix, dir) {
-                    continue;
-                }
-                let cand: Str = rt::path::join_in(PathFlavor::Posix, dir, prog);
-                if rt::which_posix_is_executable(&cand) {
-                    return Some(cand);
-                }
-            }
-            None
-        }
-        PathFlavor::Windows => {
-            let pathext_raw: Str = match rt::which_env_nonempty("PATHEXT") {
-                Some(value) => value.clone(),
-                None => rt::which_env_nonempty("PathExt").unwrap_or_default(),
-            };
-            let path_raw: Str = match rt::which_env_nonempty("PATH") {
-                Some(value) => value,
-                None => rt::which_env_nonempty("Path").unwrap_or_default(),
-            };
-            match rt::win_resolve_in_fs(prog, "", &path_raw, &pathext_raw, mode) {
-                WinResolveHit::Found(path) => Some(path),
-                WinResolveHit::Rejected | WinResolveHit::NotFound => None,
-            }
-        }
-    }
+pub fn win_tty_raw_input_mode(orig: u32) -> u32 {
+    let clear: u32 = rt::sys::WIN_ENABLE_PROCESSED_INPUT
+        | rt::sys::WIN_ENABLE_LINE_INPUT
+        | rt::sys::WIN_ENABLE_ECHO_INPUT;
+    (orig & !clear) | rt::sys::WIN_ENABLE_VIRTUAL_TERMINAL_INPUT
 }
 
 // std/sys/pal/win/fs/io.blood
@@ -7858,14 +8954,30 @@ pub fn win_read_fail_bytes(gle: u32, got: u32) -> Option<u64> {
     None
 }
 
-// std/sys/fs/stat.blood
-/// A `CStat` with only `st_mode` and `st_size` set, at the build target's offsets: what a fake
-/// `fstat` reports.
+// std/sys/dns.blood
+/// Default layout for this OS tag ([[std.sys.addrinfo_layout_for_os]]). On `.Linux`, this uses
+/// glibc/musl offsets (`ai_addr` at 24, `ai_canonname` at 32); Android's Bionic swaps those two
+/// pointers (`ai_canonname` at 24, `ai_addr` at 32), so Linux-tagged callers parsing raw
+/// `addrinfo` results with `AI_CANONNAME` unset select the swapped layout when the pointer at
+/// offset 24 is null (musl may populate both slots).
 #[cfg(test)]
-pub fn stat_of(mode: u16, size: i64) -> CStat {
-    let mut words: [i64; 18] = [0i64; 18];
-    rt::sys::put_stat(&mut words, mode as u64 as i64, size);
-    CStat { words }
+pub fn addrinfo_layout() -> AddrInfoLayout {
+    rt::sys::addrinfo_layout_for_os(target_os())
+}
+
+// std/sys/fs/stat.blood
+/// The `st_birthtim` of `st` at `n`'s offsets: the one decode of the birth word, for a caller that
+/// already holds the layout. A layout whose `birth_at` is `.None` answers `.None` without touching
+/// `st` at all.
+#[cfg(test)]
+pub fn stat_birth_of(st: CStat, n: StatLayout) -> Option<Timespec> {
+    match n.birth_at {
+        Some(at) => Some(Timespec {
+            sec: st.words[at as usize],
+            nsec: st.words[(at + 1) as usize],
+        }),
+        None => None,
+    }
 }
 
 // std/sys/pal/win/fs.blood
@@ -7879,16 +8991,6 @@ pub const WIN_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
 // std/sys/pal/win/fs.blood
 #[cfg(test)]
 pub const WIN_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
-
-// std/sys/pal/win/paths.blood
-/// The UTF-16 code units of `s` as Win32 `*W` APIs take them: every scalar encoded (a
-/// supplementary scalar as its surrogate pair) and one trailing `0u16` NUL.
-#[cfg(test)]
-pub fn utf8_to_utf16_nul(s: &str) -> Vec<u16> {
-    let mut out: Vec<u16> = Vec::with_capacity(s.len() + 1);
-    let _ = rt::sys::win_push_utf8_into_vec(s, 0, false, &mut out);
-    out
-}
 
 // std/sys/pal/win/fs/convert.blood
 /// Decodes a Win32 `REPARSE_DATA_BUFFER` from `FSCTL_GET_REPARSE_POINT` into its UTF-8 link
@@ -8440,33 +9542,751 @@ pub fn win_resolve_alloc_bytes(size: u64, alloc_bytes: u64, attrs: u32, reparse_
     }
 }
 
-// std/sys.blood
-/// Sets `cmd`'s run budget: a child still running past `ns` nanoseconds is killed and the run
-/// fails `IoError` (`TimedOut`).
+// std/sys/pal/win/fs/meta.blood
+/// FILE_ID_INFO contains a 64-bit volume serial and a 128-bit file number.
 #[cfg(test)]
-pub fn timeout(cmd: &mut Command, ns: u64) {
-    cmd.timeout_ns = ns;
+pub fn win_file_id_info(buf: &[u8]) -> Option<FileId> {
+    if buf.len() as u64 != rt::WIN_FIDI_SIZE {
+        return None;
+    }
+    let low = load_u64_le(buf, rt::WIN_FIDI_OFF_ID_LO);
+    let high = load_u64_le(buf, rt::WIN_FIDI_OFF_ID_HI);
+    if low == 0 && high == 0 {
+        return None;
+    }
+    Some(FileId {
+        dev: load_u64_le(buf, rt::WIN_FIDI_OFF_VOL),
+        low,
+        high,
+    })
 }
 
-// std/sys/process.blood
-/// The signals a batch holds back while its children run, as `SigSet` bits: `SIGHUP` (1),
-/// `SIGINT` (2) and `SIGTERM` (15), the same numbers on Darwin and Linux.
+// std/sys/fs/stat.blood
+/// Decodes `wasi-libc`'s `struct stat.st_ctim`: `tv_sec` (`i64`) at byte 104 (word 13) and
+/// `tv_nsec` (`long`, signed 32-bit) at byte 112 (low 32 bits of word 14, ignoring the 4-byte
+/// tail padding in the high half on little-endian `wasm32`).
 #[cfg(test)]
-pub const BATCH_GUARD_BITS: u64 = 16387;
-
-// std/sys.blood
-#[cfg(test)]
-pub fn in_dir(cmd: &mut Command, cwd: &str) {
-    cmd.cwd = rt::owned(&cwd);
+pub fn stat_ctime_wasi(st: CStat) -> Timespec {
+    rt::sys::stat_timespec_wasi(st, rt::sys::wasi_stat_layout().ctime_at)
 }
 
-// std/sys/process/spawn.blood
-/// The host's environment, one `KEY=VALUE` entry each, for a child's explicit `envp`, read in
-/// one pass via [`std.rt.env_at`], which returns an owned copy of each entry and `None` past the
-/// last one.
+// std/sys/fs/stat.blood
+/// Decodes a `wasi-libc` `struct timespec` starting at word `at`: `tv_sec` (`i64`) at `at` and
+/// `tv_nsec` (`long`, signed 32-bit) in the low 32 bits of `at + 1`, ignoring the 4-byte tail
+/// padding in the high half on little-endian `wasm32`.
 #[cfg(test)]
-pub fn inherited_env() -> Vec<Str> {
-    rt::read_inherited_env(false)
+pub fn stat_timespec_wasi(st: CStat, at: u64) -> Timespec {
+    let nsec: i64 = (st.words[(at + 1) as usize] as u64 & 0xffff_ffff) as u32 as i32 as i64;
+    Timespec {
+        sec: st.words[at as usize],
+        nsec,
+    }
+}
+
+// std/sys/pal/win/fs/convert.blood
+/// Converts a Win32 `FILETIME` (`lo`, `hi`, 100 ns intervals since 1601-01-01 UTC) to a Unix
+/// `(tv_sec, tv_nsec)` pair (`0 <= tv_nsec < 1_000_000_000`).
+#[cfg(test)]
+pub fn win_filetime_to_timespec(lo: u32, hi: u32) -> (i64, i64) {
+    let ticks: u64 = ((hi as u64) << 32u64) | lo as u64;
+    if ticks == 0 {
+        return (0, 0);
+    }
+    if ticks >= rt::WIN_EPOCH_TICKS {
+        let diff: u64 = ticks - rt::WIN_EPOCH_TICKS;
+        let sec: i64 = (diff / 10_000_000) as i64;
+        let nsec: i64 = ((diff % 10_000_000) * 100) as i64;
+        (sec, nsec)
+    } else {
+        let diff: u64 = rt::WIN_EPOCH_TICKS - ticks;
+        let whole: u64 = diff / 10_000_000;
+        let rem: u64 = diff % 10_000_000;
+        if rem == 0 {
+            (-(whole as i64), 0)
+        } else {
+            (-((whole + 1) as i64), ((10_000_000 - rem) * 100) as i64)
+        }
+    }
+}
+
+// std/sys/pal/win/fs/convert.blood
+/// Converts a Unix timestamp in signed nanoseconds (matching [[std.time.Timestamp]], 1677..2262)
+/// to a Win32 `FILETIME` tick count (100 ns intervals since 1601-01-01 UTC), flooring negative
+/// sub-100-ns remainders to match [[std.sys.win_filetime_to_timespec]]. Every `i64` nanosecond
+/// value lies strictly after 1601-01-01 and fits in a positive `i64`.
+#[cfg(test)]
+pub fn win_timestamp_to_filetime_ticks(ns: i64) -> i64 {
+    let q: i64 = ns / 100;
+    let r: i64 = ns % 100;
+    let rel: i64 = if r < 0 { q - 1 } else { q };
+    rt::WIN_EPOCH_TICKS as i64 + rel
+}
+
+// std/sys/pal/win/paths.blood
+/// `path` as the NUL-terminated UTF-16 a Win32 `*W` call takes, with every `/` written as `\\`.
+/// When a normalized absolute path is 248 UTF-16 units or more (and has no `.`/`..` segments),
+/// adds the Win32 verbatim prefix: `\\?\` for drive-absolute paths (`C:\...`) and `\\?\UNC\`
+/// for UNC paths (`\\server\share\...`). Already-prefixed (`\\?\`, `\\.\`) and relative paths
+/// are never double-prefixed or corrupted. The returned list always ends in one `0u16` and is
+/// built in a single `Vec<u16>` allocation.
+#[cfg(test)]
+pub fn to_win32_wide_path(path: &str) -> Vec<u16> {
+    let is_verbatim: bool = rt::path::win_is_verbatim_path(path);
+    if path.len() < 248 {
+        let mut out: Vec<u16> = Vec::with_capacity(path.len() + 1);
+        let _ = rt::sys::win_push_utf8_into_vec(path, 0, !is_verbatim, &mut out);
+        return out;
+    }
+    let (utf16_len, has_dot, _): (u64, bool, u64) = rt::sys::win_utf8_scan_stats(path);
+    let kind: WinLongPrefix = rt::path::win_long_prefix(path, utf16_len, has_dot);
+    let final_len: u64 = match kind {
+        WinLongPrefix::None => utf16_len,
+        WinLongPrefix::Drive => utf16_len + 4,
+        WinLongPrefix::Unc => utf16_len + 6,
+    };
+    let mut out: Vec<u16> = Vec::with_capacity((final_len + 1) as usize);
+    let byte_start: u64 = rt::sys::win_push_prefix_vec(kind, &mut out);
+    let _ = rt::sys::win_push_utf8_into_vec(path, byte_start, !is_verbatim, &mut out);
+    out
+}
+
+// std/sys/pal/win/paths.blood
+/// Appends the UTF-8 encoding of every code unit in `units` to `out`, preserving leading and
+/// embedded `U+0000` (`0u16` -> `0x00u8`) instead of stopping at NUL.
+///
+/// Carries a surrogate pair across chunk boundaries via `pending_hi` (`0u16` when no high
+/// surrogate is pending, or `0xD800..=0xDBFF` from the previous chunk's final unit):
+/// - If `pending_hi != 0u16` and `units.len > 0`, `units[0]` must be a low surrogate
+///   (`0xDC00..=0xDFFF`); pairs them into the 4-byte UTF-8 scalar and clears `pending_hi`.
+/// - If `units` ends on a high surrogate at `units.len - 1`, stores it in `pending_hi` for the
+///   next chunk rather than failing.
+/// - Fails `Utf16Invalid { at }` on any lone low surrogate, unpaired high surrogate, or invalid
+///   non-zero `pending_hi`, restoring `out` and `pending_hi` to their entry values.
+#[cfg(test)]
+pub fn utf16_decode_chunk_into(
+    units: &[u16],
+    pending_hi: &mut u16,
+    out: &mut Bytes,
+) -> Result<(), Utf16Invalid> {
+    if *pending_hi != 0 && !rt::utf16::is_high_surrogate(*pending_hi) {
+        return Err(Utf16Invalid { at: 0 });
+    }
+    let n: u64 = units.len() as u64;
+    if n == 0 {
+        return Ok(());
+    }
+    let saved_len: u64 = out.len() as u64;
+    let saved_pending: u16 = *pending_hi;
+    bytes_reserve(out, n);
+    let start: u64 = if *pending_hi != 0 {
+        let lo: u16 = units[0];
+        if !rt::utf16::is_low_surrogate(lo) {
+            return Err(Utf16Invalid { at: 0 });
+        }
+        let _ = rt::bytes::bytes_::push_scalar(out, rt::utf16::surrogate_scalar(*pending_hi, lo));
+        *pending_hi = 0;
+        1
+    } else {
+        0
+    };
+    {
+        let mut i: u64 = start;
+        loop {
+            if i >= n {
+                break;
+            }
+            let u: u16 = units[i as usize];
+            if u < 0x80 {
+                rt::push_byte(out, u as u8);
+                {
+                    i = i + 1;
+                    continue;
+                };
+            } else if rt::utf16::is_high_surrogate(u) {
+                if i + 1 >= n {
+                    *pending_hi = u;
+                    break;
+                }
+                let lo: u16 = units[(i + 1) as usize];
+                if !rt::utf16::is_low_surrogate(lo) {
+                    rt::bytes::bytes_::truncate_zeroize(out, saved_len);
+                    *pending_hi = saved_pending;
+                    return Err(Utf16Invalid { at: i });
+                }
+                let _ = rt::bytes::bytes_::push_scalar(out, rt::utf16::surrogate_scalar(u, lo));
+                {
+                    i = i + 2;
+                    continue;
+                };
+            } else if rt::utf16::is_low_surrogate(u) {
+                rt::bytes::bytes_::truncate_zeroize(out, saved_len);
+                *pending_hi = saved_pending;
+                return Err(Utf16Invalid { at: i });
+            } else {
+                let _ = rt::bytes::bytes_::push_scalar(out, u as u32);
+                {
+                    i = i + 1;
+                    continue;
+                };
+            }
+        }
+    };
+    Ok(())
+}
+
+// std/sys/pal/win/paths.blood
+/// Finalizes a chunked UTF-16 decode at end-of-stream, failing `Utf16Invalid { at: 0 }` if a
+/// trailing high surrogate is still pending in `pending_hi`.
+#[cfg(test)]
+pub fn utf16_decode_finish(pending_hi: u16) -> Result<(), Utf16Invalid> {
+    if pending_hi != 0 {
+        return Err(Utf16Invalid { at: 0 });
+    };
+    Ok(())
+}
+
+// std/sys/poll_tests.blood
+#[cfg(test)]
+/// The caller the platform plan needs, checked under `--strict`: it opens a queue through
+/// `std.sys.Poll`, registers a descriptor under its own token, waits into the list it owns, and
+/// closes the queue, with no `provide` and no refused `borrowed_view`.
+#[cfg(test)]
+pub(crate) fn caller_open_register_wait() -> Result<(), IoError> {
+    let mut p: Poller = rt::sys::poll::open()?;
+    rt::sys::poll::register(
+        &mut p,
+        0,
+        Token { raw: 1 },
+        rt::Interest::of(InterestFlag::Readable),
+    )?;
+    let mut out: Vec<PollEvent> = Vec::with_capacity(8);
+    let ready: u64 = rt::sys::poll::wait(&mut p, &mut out, Some(0))?;
+    let _ = ready;
+    rt::sys::poll::close(&mut p)
+}
+
+// std/sys/poll/test_layer.blood
+/// How many descriptors `p` holds.
+#[cfg(test)]
+pub fn test_poll_count(p: &Poller) -> u64 {
+    p.regs.len() as u64
+}
+
+// std/sys/poll/test_layer.blood
+/// The timeout the last wait on `p` was asked for.
+#[cfg(test)]
+pub fn test_poll_last_timeout(p: &Poller) -> Option<u64> {
+    p.last_timeout
+}
+
+// std/sys/poll/test_layer.blood
+/// Says what a [[std.sys.Poll.Test]] reports for `fd` on the next `wait` as a
+/// [[std.sys.ReadySet]]; [[std.sys.ReadySet.empty]] makes it quiet again. Each readiness is
+/// reported once, so the next wait must be told again.
+#[cfg(test)]
+pub fn test_poll_ready(p: &mut Poller, fd: i32, ready: ReadySet) -> Result<(), IoError> {
+    rt::sys::test_require_mock(p)?;
+    match rt::sys::test_find(p, fd) {
+        None => Err(rt::sys::io(IoKind::NotFound, "")),
+        Some(at) => {
+            let reg: PollReg = p.regs[at as usize];
+            p.regs[at as usize] = PollReg {
+                fd: reg.fd,
+                token: reg.token,
+                interest: reg.interest,
+                ready,
+            };
+            Ok(())
+        }
+    }
+}
+
+// std/sys/poll/test_layer.blood
+/// Whether `fd` is registered in `p`.
+#[cfg(test)]
+pub fn test_poll_registered(p: &Poller, fd: i32) -> bool {
+    matches!(rt::sys::test_find(p, fd), Some(_))
+}
+
+// std/sys/poll/test_layer.blood
+/// How many waits `p` has served.
+#[cfg(test)]
+pub fn test_poll_waits(p: &Poller) -> u64 {
+    p.waits
+}
+
+// std/sys/poll/backend.blood
+/// Darwin `Kevent64` change triggering the registered `EVFILT_USER` wake knote cross-thread.
+#[cfg(test)]
+pub fn darwin_wake_trigger_change(token: Token) -> Kevent64 {
+    Kevent64 {
+        ident: rt::sys::WAKE_KQUEUE_IDENT,
+        filter: rt::os::EVFILT_USER,
+        flags: 0,
+        fflags: rt::os::NOTE_TRIGGER,
+        data: 0,
+        udata: token.raw,
+        ext: [0u64; 2],
+    }
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+pub(crate) fn wake_cell_new_win(read_sock: u64, write_sock: u64, token: u64) -> u64 {
+    let cell: u64 = rt::sys::wake_cell_new(rt::sys::WAKE_KIND_WINSOCK, -1, token);
+    rt::rt::atomic_store_at::<u64>(
+        cell + rt::sys::WAKE_OFF_WIN_READ,
+        read_sock,
+        rt::sync::Ordering::Relaxed,
+    );
+    rt::rt::atomic_store_at::<u64>(
+        cell + rt::sys::WAKE_OFF_WIN_WRITE,
+        write_sock,
+        rt::sync::Ordering::Relaxed,
+    );
+    rt::sync::fence(rt::sync::Ordering::Release);
+    cell
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+pub(crate) fn waker_make(ptr: u64) -> Waker {
+    Waker {
+        cell: rt::AtomicCell::new(ptr),
+    }
+}
+
+// std/sys/poll.blood
+/// Conventional sentinel token for a [[std.sys.Poller]]'s cross-thread [[std.sys.Waker]].
+/// Callers may pass any [[std.sys.Token]] to [[std.sys.Poller.waker]].
+#[cfg(test)]
+pub const WAKE_TOKEN: Token = Token {
+    raw: 18446744073709551615,
+};
+
+// std/sys/poll_tests.blood
+#[cfg(test)]
+/// Helper verifying at compile time that a type satisfies both `Portable` and `Shareable`.
+#[cfg(test)]
+pub(crate) fn assert_portable_shareable<T: Send + Sync>(_x: &T) {}
+
+// std/sys/poll/test_layer.blood
+/// How many uncoalesced `0 -> 1` wake transitions `p`'s waker has issued (`0` if none attached).
+#[cfg(test)]
+pub fn test_poll_wake_signals(p: &Poller) -> u64 {
+    if p.wake_cell == 0 {
+        0
+    } else {
+        rt::rt::atomic_load_at::<u64>(
+            p.wake_cell + rt::sys::WAKE_OFF_SIGNALS,
+            rt::sync::Ordering::Relaxed,
+        )
+    }
+}
+
+// std/sys/poll/backend.blood
+/// How a new Linux queue waits, from `global_lookup` and Bionic's own `libc.so` (`libc_lookup`).
+/// Bionic exports `epoll_pwait2` from API 35, matching the seccomp allowlist.
+#[cfg(test)]
+pub(crate) fn linux_wait_mode(
+    mut global_lookup: impl FnMut(&str) -> u64,
+    mut libc_lookup: impl FnMut(&str) -> Option<u64>,
+) -> LinuxWaitMode {
+    if rt::linux_syscall_probeable("epoll_pwait2", &mut global_lookup, &mut libc_lookup) {
+        LinuxWaitMode::Pwait2
+    } else {
+        LinuxWaitMode::WaitMs
+    }
+}
+
+// std/sys/pal/win/net.blood
+/// Winsock `WSAPoll` event and revent bit flags (`<winsock2.h>`).
+/// Note that `WSA_POLLNVAL` is `0x0004` — the same numeric value as POSIX `POLLOUT` — so Windows
+/// code must never pass `std.os.POLLOUT` to `WSAPoll`.
+#[cfg(test)]
+pub const WSA_POLLERR: i16 = 0x0001;
+
+// std/sys/pal/win/net.blood
+#[cfg(test)]
+pub const WSA_POLLHUP: i16 = 0x0002;
+
+// std/sys/pal/win/net.blood
+#[cfg(test)]
+pub const WSA_POLLNVAL: i16 = 0x0004;
+
+// std/sys/pal/win/net.blood
+#[cfg(test)]
+pub const WSA_POLLRDNORM: i16 = 0x0100;
+
+// std/sys/pal/win/net.blood
+#[cfg(test)]
+pub const WSA_POLLWRNORM: i16 = 0x0010;
+
+// std/sys/pal/win/poll.blood
+/// Converts `timeout_ns` into the signed millisecond `INT` timeout `WSAPoll` expects:
+/// - `None` -> `-1` (wait indefinitely)
+/// - `Some(0)` -> `0` (non-blocking probe)
+/// - `Some(ns > 0)` -> ceiling-rounded milliseconds clamped to `i32::MAX` (`2_147_483_647`),
+///   never overflowing into negative / `INFINITE` (`-1`).
+#[cfg(test)]
+pub fn win_poll_timeout_ms(timeout_ns: Option<u64>) -> i32 {
+    match timeout_ns {
+        None => -1,
+        Some(ns) => {
+            if ns == 0 {
+                0
+            } else {
+                let whole: u64 = ns / 1_000_000;
+                let ms: u64 = if ns % 1_000_000 > 0 { whole + 1 } else { whole };
+                if ms > 2_147_483_647 {
+                    2_147_483_647
+                } else {
+                    ms as i32
+                }
+            }
+        }
+    }
+}
+
+// std/sys/pal/win/poll.blood
+/// Translates one `WSAPoll` `revents` mask for `token` into a [[std.sys.PollEvent]].
+/// `WSA_POLLHUP` reads as `readable` too (matching POSIX `epoll`/`kqueue`), and `WSA_POLLERR` /
+/// `WSA_POLLNVAL` set `error` (and wake both read and write waiters so failed non-blocking
+/// connects never stall).
+#[cfg(test)]
+pub fn win_wsa_event_of(token: Token, revents: i16) -> PollEvent {
+    let hangup: bool = (revents & rt::sys::WSA_POLLHUP) != 0;
+    let failed: bool = (revents & (rt::sys::WSA_POLLERR | rt::sys::WSA_POLLNVAL)) != 0;
+    PollEvent {
+        token,
+        readable: (revents & rt::sys::WSA_POLLRDNORM) != 0 || hangup || failed,
+        writable: (revents & rt::sys::WSA_POLLWRNORM) != 0 || failed,
+        hangup,
+        error: failed,
+    }
+}
+
+// std/sys/pal/win/poll.blood
+/// Translates a [[std.sys.Interest]] to Winsock2 `WSAPoll` event flags (`WSA_POLLRDNORM` and/or
+/// `WSA_POLLWRNORM`). Rejecting `InterestFlag.Edge` happens at registration/modification before calling this.
+#[cfg(test)]
+pub fn win_wsa_events(interest: Interest) -> i16 {
+    let mut ev: i16 = 0;
+    if interest.contains(InterestFlag::Readable) {
+        ev = ev | rt::sys::WSA_POLLRDNORM;
+    }
+    if interest.contains(InterestFlag::Writable) {
+        ev = ev | rt::sys::WSA_POLLWRNORM;
+    }
+    ev
+}
+
+// std/sys/pal/win/poll.blood
+/// Scans `fds`/`meta` starting at `cursor` (round-robin), appending up to `batch_max` ready
+/// events into `out` with zero heap allocations. Returns `(next_cursor, wake_ready)`:
+/// - `next_cursor` advances past the last visited ready entry when capped by `batch_max`,
+///   guaranteeing no socket starves when more than [[std.sys.POLL_BATCH]] sockets stay ready.
+/// - `wake_ready` is `true` iff the poller's private wake slot (`meta[i].is_wake`) was emitted in
+///   this batch (distinguished by slot identity, never by `Token` value).
+#[cfg(test)]
+pub fn win_poll_collect(
+    fds: &[WsaPollFd],
+    meta: &[WinPollMeta],
+    cursor: u64,
+    batch_max: u64,
+    out: &mut Vec<PollEvent>,
+) -> (u64, bool) {
+    let n: u64 = if fds.len() < meta.len() {
+        fds.len() as u64
+    } else {
+        meta.len() as u64
+    };
+    if n == 0 || batch_max == 0 {
+        return (0, false);
+    }
+    let start: u64 = cursor % n;
+    let mut wake_ready: bool = false;
+    let mut emitted: u64 = 0;
+    let mut next_cursor: u64 = start;
+    for step in 0u64..n {
+        if emitted >= batch_max {
+            break;
+        }
+        let idx: u64 = (start + step) % n;
+        let rev: i16 = fds[idx as usize].revents;
+        if rev != 0 {
+            let m: WinPollMeta = meta[idx as usize];
+            if m.is_wake {
+                wake_ready = true;
+                out.push(PollEvent {
+                    token: m.token,
+                    readable: true,
+                    writable: false,
+                    hangup: false,
+                    error: false,
+                });
+            } else {
+                out.push(rt::sys::win_wsa_event_of(m.token, rev));
+            }
+            emitted = emitted + 1;
+            next_cursor = (idx + 1) % n;
+        }
+    }
+    (next_cursor, wake_ready)
+}
+
+// std/sys/poll_tests.blood
+#[cfg(test)]
+/// Forks a waiter that blocks in a [[std.sys.Poll.Live]] wait (`wait_timers` on a far timer when
+/// `timers`, else `wait` with a 20 s timeout) and cancels the scope 50 ms after the waiter says it
+/// is about to block, through `Tasks.Deterministic` for `PollCancelVia.Det` (which also signals the
+/// wake channel natively). Answers the events reported and how long the wait took.
+#[cfg(test)]
+pub(crate) fn poll_cancel_round(
+    about: &Atomic<u64>,
+    timers: bool,
+    via: PollCancelVia,
+) -> (u64, u64) {
+    rt::tasks::scope(|scope_1__| {
+        let tok = rt::tasks::scope_token();
+        let waiter: rt::tasks::Task<'_, Result<(u64, u64), std::convert::Infallible>> = scope_1__
+            .fork(move || -> Result<_, std::convert::Infallible> {
+                Ok(
+                    match 'try_2: {
+                        let mut p: Poller = match rt::sys::poll::open() {
+                            Ok(v) => v,
+                            Err(e) => break 'try_2 Err(e),
+                        };
+                        let mut heap: TimerHeap = rt::TimerHeap::new();
+                        if timers {
+                            heap.set(3, Some(rt::sys::clock::now() + 20000000000));
+                        }
+                        let mut out: Vec<PollEvent> = Vec::with_capacity(4);
+                        about.store(1, rt::sync::Ordering::Release);
+                        let t0: u64 = now_ns();
+                        let n: u64 = if timers {
+                            match rt::sys::poll::wait_timers(&mut p, &mut heap, &mut out, None) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_2 Err(e),
+                            }
+                        } else {
+                            match rt::sys::poll::wait(&mut p, &mut out, Some(20000000000)) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_2 Err(e),
+                            }
+                        };
+                        let took: u64 = now_ns() - t0;
+                        match rt::sys::poll::close(&mut p) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_2 Err(e),
+                        };
+                        Ok((n + out.len() as u64, took))
+                    } {
+                        Ok(v) => v,
+                        Err(IoError { .. }) => (99, 0),
+                    },
+                )
+            });
+        let mut spins = 0u64;
+        while about.load(rt::sync::Ordering::Acquire) == 0 && spins < 5000 {
+            spins = spins + 1;
+            let _ = tok.wait_timeout(1000000);
+        }
+        let _ = tok.wait_timeout(50000000);
+        if matches!(via, PollCancelVia::Det) {
+            {
+                let _layer_4 = rt::tasks::deterministic();
+
+                tok.cancel();
+            }
+        } else {
+            tok.cancel();
+        }
+        match waiter.join() {
+            Ok(v) => v,
+            Err(_) => (98, 0),
+        }
+    })
+}
+
+// std/sys/poll/test_layer.blood
+/// Stores an opaque `tag` on mock queue `p` without adding a descriptor registration; fails
+/// `Invalid` on a system or closed queue.
+#[cfg(test)]
+pub fn test_poll_set_tag(p: &mut Poller, tag: u64) -> Result<(), IoError> {
+    rt::sys::test_require_mock(p)?;
+    p.test_tag = Some(tag);
+    Ok(())
+}
+
+// std/sys/poll/test_layer.blood
+/// The opaque tag stored on mock queue `p` via [[std.sys.test_poll_set_tag]], or `None` when
+/// untagged, closed, or not a mock queue.
+#[cfg(test)]
+pub fn test_poll_tag(p: &Poller) -> Option<u64> {
+    if p.fd != rt::sys::MOCK_QUEUE {
+        None
+    } else {
+        p.test_tag
+    }
+}
+
+// std/sys/poll/test_layer.blood
+/// A fresh mock [[std.sys.Poller]] with no kernel descriptor behind it, for [[std.sys.Poll.Test]]
+/// and custom test `Poll` layers.
+#[cfg(test)]
+pub fn test_poller() -> Poller {
+    Poller {
+        fd: rt::sys::MOCK_QUEUE,
+        shape: EpollShape {
+            stride: 0,
+            data_word: 0,
+        },
+        regs: Vec::new(),
+        waits: 0,
+        last_timeout: None,
+        wake_cell: 0,
+        wait_mode: LinuxWaitMode::Pwait2,
+        darwin_regs: rt::Map::new(),
+        test_tag: None,
+        win_fds: Vec::new(),
+        win_meta: Vec::new(),
+        win_cursor: 0,
+        interrupted: false,
+        timed_out_ns: None,
+    }
+}
+
+// std/sys/poll/test_layer.blood
+/// Sets the interrupted flag reported by [[std.sys.Poller.was_interrupted]] on mock queue `p` so
+/// custom test `Poll` layers wrapping [[std.sys.Poll.Test]] can exercise the `EINTR` -> `0`
+/// contract; fails `Invalid` on a system or closed queue. [[std.sys.Poll.Test]] clears this flag
+/// to `false` on `wait` and `close`.
+#[cfg(test)]
+pub fn test_poll_set_interrupted(p: &mut Poller, interrupted: bool) -> Result<(), IoError> {
+    rt::sys::test_require_mock(p)?;
+    p.interrupted = interrupted;
+    Ok(())
+}
+
+// std/sys/pal/win/poll.blood
+/// Zero-warm-allocation `WSAPoll` wait on Windows:
+/// - With `0` registered sockets (no user sockets and no waker), skips `WSAPoll` (which returns
+///   `WSAEINVAL` for `nfds == 0`) and sleeps cleanly for `timeout_ns` via [[std.sys.win_sleep_ns]]
+///   (or blocks on `Sleep(INFINITE)` for `None`).
+/// - With `>= 1` sockets, calls `WSAPoll` directly on `p.win_fds`'s backing buffer, rotates
+///   `p.win_cursor` via [[std.sys.win_poll_collect]], and drains the wake socket before clearing
+///   `WAKE_STATE_PENDING` when the wake slot fired.
+#[cfg(test)]
+pub(crate) fn win_poll_wait(
+    p: &mut Poller,
+    out: &mut Vec<PollEvent>,
+    timeout_ns: Option<u64>,
+) -> Result<u64, IoError> {
+    out.clear();
+    p.timed_out_ns = None;
+    { Err(rt::sys::io_of(libc::ENOSYS, "")) }
+}
+
+// std/sys/win_process/argv_env.blood
+/// Quotes `program` (`argv[0]`) for `CreateProcessW` and appends every argument in `args`
+/// separated by a single space using [`std.sys.win_quote_arg`].
+#[cfg(test)]
+pub fn win_build_command_line(program: &str, args: &Vec<Str>) -> Str {
+    let mut out: Str = Str::new();
+    if rt::winp_needs_quoting(program) {
+        out.push_str("\"");
+        out.push_str(program);
+        out.push_str("\"");
+    } else {
+        out.push_str(program);
+    }
+    for i in 0u64..args.len() as u64 {
+        out.push_str(" ");
+        out.push_str(&rt::sys::win_quote_arg(&args[i as usize]));
+    }
+    out
+}
+
+// std/sys/win_process/argv_env.blood
+/// Builds the UTF-16 `CREATE_UNICODE_ENVIRONMENT` block for `CreateProcessW`: each `"KEY=VALUE"`
+/// entry deduplicated and sorted ASCII case-insensitively, NUL-terminated, ending in an extra
+/// `0u16` sentinel (`[0u16, 0u16]` when empty).
+#[cfg(test)]
+pub fn win_build_env_block(entries: &Vec<Str>) -> Vec<u16> {
+    let order: Vec<u64> = rt::winp_env_order(entries);
+    if order.is_empty() {
+        return vec![0, 0];
+    }
+    let mut block: Vec<u16> = Vec::with_capacity((order.len() as u64 * 32 + 1) as usize);
+    for i in 0u64..order.len() as u64 {
+        let entry = &entries[order[i as usize] as usize];
+        let units: Vec<u16> = rt::sys::utf8_to_utf16_nul(entry);
+        for k in 0u64..units.len() as u64 {
+            block.push(units[k as usize]);
+        }
+    }
+    block.push(0);
+    block
+}
+
+// std/sys/win_process/argv_env.blood
+/// Maps a 32-bit Win32 process exit code (`DWORD` from `GetExitCodeProcess`, read ONLY after
+/// waiting on `hProcess`!) to `std.sys.Exit` without ever truncating a non-zero exit code to
+/// `Exit.Code { code: 0 }`:
+///
+/// - `0` -> `Exit.Code { code: 0 }`
+/// - Known NTSTATUS crash/signal codes (`0xC000013A` CONTROL_C_EXIT -> 2, `0xC000001D`
+///   ILLEGAL_INSTRUCTION -> 4, `0x80000003` BREAKPOINT -> 5, `0xC0000409` FAST_FAIL /
+///   `0xC0000374` HEAP_CORRUPTION -> 6, `0xC000008E..=0xC0000095` arithmetic traps incl.
+///   INT_DIVIDE_BY_ZERO -> 8, `0xC0000009` timeout/abort/`SIGKILL` -> 9, `0xC0000005`
+///   ACCESS_VIOLATION / `0xC00000FD` STACK_OVERFLOW -> 11) and the customer-defined range
+///   `0xE042_4C01..=0xE042_4CFF` (emitted by `Process.kill` for non-`SIGKILL` signals in
+///   `1..=255`) map to `Exit.Signal`.
+/// - All other non-zero codes — including ordinary negative exit codes like `-1` (`0xFFFF_FFFF`
+///   -> `Exit.Code { code: 255 }`) and `259` (`STILL_ACTIVE` as a real exit code -> `3`) — map to
+///   `Exit.Code`, clamping a zero low byte (e.g. `0x0100`, `0xC000_0100`) to `1` so no failure
+///   ever reads as a false pass.
+#[cfg(test)]
+pub fn win_exit_code_to_exit(code: u32) -> Exit {
+    if code == 0 {
+        Exit::Code(0)
+    } else if code == 3221225786 {
+        // 0xC000_013A STATUS_CONTROL_C_EXIT
+        // 0xC000_013A STATUS_CONTROL_C_EXIT
+        Exit::Signal(2)
+    } else if code == 3221225501 {
+        // 0xC000_001D STATUS_ILLEGAL_INSTRUCTION
+        // 0xC000_001D STATUS_ILLEGAL_INSTRUCTION
+        Exit::Signal(4)
+    } else if code == 2147483651 {
+        // 0x8000_0003 STATUS_BREAKPOINT
+        // 0x8000_0003 STATUS_BREAKPOINT
+        Exit::Signal(5)
+    } else if code == 3221226505 || code == 3221226356 {
+        // 0xC000_0409 STATUS_STACK_BUFFER_OVERRUN / FAST_FAIL, 0xC000_0374 STATUS_HEAP_CORRUPTION
+        // 0xC000_0409 STATUS_STACK_BUFFER_OVERRUN / FAST_FAIL, 0xC000_0374 STATUS_HEAP_CORRUPTION
+        Exit::Signal(6)
+    } else if code >= 3221225614 && code <= 3221225621 {
+        // 0xC000_008E..=0xC000_0095 FLT/INT arithmetic exceptions (incl. 0xC000_0094 INT_DIVIDE_BY_ZERO)
+        // 0xC000_008E..=0xC000_0095 FLT/INT arithmetic exceptions (incl. 0xC000_0094 INT_DIVIDE_BY_ZERO)
+        Exit::Signal(8)
+    } else if code == rt::WINP_KILL_EXIT_CODE {
+        // 0xC000_0009 synthetic timeout/abort/SIGKILL termination
+        // 0xC000_0009 synthetic timeout/abort/SIGKILL termination
+        Exit::Signal(9)
+    } else if code == 3221225477 || code == 3221225725 {
+        // 0xC000_0005 STATUS_ACCESS_VIOLATION, 0xC000_00FD STATUS_STACK_OVERFLOW
+        // 0xC000_0005 STATUS_ACCESS_VIOLATION, 0xC000_00FD STATUS_STACK_OVERFLOW
+        Exit::Signal(11)
+    } else if code > rt::WINP_SIGNAL_EXIT_BASE && code <= rt::WINP_SIGNAL_EXIT_MAX {
+        Exit::Signal((code - rt::WINP_SIGNAL_EXIT_BASE) as u8)
+    } else if code <= 255 {
+        Exit::Code(code as u8)
+    } else {
+        let lo: u8 = (code & 255) as u8;
+        Exit::Code(if lo == 0 { 1 } else { lo })
+    }
 }
 
 // std/sys/win_process/argv_env.blood
@@ -8487,141 +10307,12 @@ pub fn win_error_to_io(code: u32, path: &str) -> IoError {
     rt::sys::io_of(rt::sys::win32_error_to_errno(code), path)
 }
 
-// std/sys/process.blood
-/// Runs `cmds` on this machine with at most `width` children alive at once (at least one) and
-/// answers each child's own stdout and stderr bytes in input order: `run_batch`'s window over
-/// commands whose words are OS bytes, without the UTF-8 decode its `Output` applies, for a caller
-/// that hands a child a name the OS stores as bytes and forwards the bytes it writes back. A
-/// command that cannot start is that slot's own answer ([[std.sys.BytesOutput.spawn]]) while its
-/// wave's other children finish; a window fault still fails the batch. On Windows, an empty
-/// program fails its own slot with `IoKind.NotFound`, and a nonempty program with ill-formed
-/// UTF-8 in `argv` fails its own slot with `IoKind.Invalid` and a lossy UTF-8 `path` before
-/// lowering through `command_of_raw`, matching the sibling raw runners.
+// std/sys/win_process/argv_env.blood
+/// Splits a Windows `PATHEXT` value on `';'` using the strict [[std.sys.WhichMode.BinaryOnly]]
+/// allowlist (`.EXE`/`.COM` only, defaulting to `[".EXE", ".COM"]`).
 #[cfg(test)]
-pub fn run_bytes_batch(cmds: &Vec<RawCommand>, width: u64) -> Result<Vec<BytesOutput>, IoError> {
-    if !rt::sys::allows_native_spawn() {
-        return Err(rt::sys::io(IoKind::Denied, ""));
-    }
-    {
-        let mut window: Vec<Command> = Vec::with_capacity(cmds.len());
-        for c in cmds.iter() {
-            window.push(rt::command_of_raw(c));
-        }
-        rt::sys::run_capture_batch(&window, width)
-    }
-}
-
-// std/sys/process/spawn.blood
-/// Runs `cmd` and captures its stdout as raw bytes, keeping at most `limit` bytes (`0` means
-/// `std.sys.MAX_CAPTURE_BYTES`). A program that writes past the limit is killed and answered with
-/// `truncated = true` instead of buffering the rest. `stderr` is captured the same way and
-/// returned in `BytesOutput.stderr` on POSIX and Windows.
-#[cfg(test)]
-pub fn run_bytes(cmd: &Command, limit: u64) -> Result<BytesOutput, IoError> {
-    if !rt::sys::allows_native_spawn() {
-        return Err(rt::sys::io(IoKind::Denied, &cmd.program));
-    }
-    if cmd.program.is_empty() {
-        return Err(rt::sys::io(IoKind::NotFound, ""));
-    }
-    { rt::run_child_bytes(cmd, limit) }
-}
-
-// std/sys/process.blood
-/// Builds a raw-byte shell command for `script` under `flavor`, rejecting embedded NUL bytes with
-/// `IoKind.Invalid`:
-/// - POSIX: `["/bin/sh", "-c", "--", script]`, preserving non-UTF-8 bytes verbatim.
-/// - Windows: decodes `script` as UTF-8 (failing `IoKind.Invalid` on ill-formed UTF-8) and mirrors
-///   [[std.sys.shell_command_for]], carrying the verbatim `/d /s /c "<script>"` tail in
-///   `raw_win_args`.
-#[cfg(test)]
-pub fn raw_shell_command_for(flavor: PathFlavor, script: &[u8]) -> Result<RawCommand, IoError> {
-    for &b in script.iter() {
-        if b == 0 {
-            return Err(rt::sys::io(IoKind::Invalid, ""));
-        }
-    }
-    match flavor {
-        PathFlavor::Posix => {
-            let mut argv: Vec<Bytes> = Vec::with_capacity(4);
-            argv.push(rt::raw_bytes_of_str("/bin/sh"));
-            argv.push(rt::raw_bytes_of_str("-c"));
-            argv.push(rt::raw_bytes_of_str("--"));
-            argv.push(rt::raw_bytes_of_slice(script));
-            Ok(rt::RawCommand::new(argv))
-        }
-        PathFlavor::Windows => {
-            let text: Str = match bytes_to_str(script) {
-                Ok(v) => v,
-                Err(Malformed { .. }) => return Err(rt::sys::io(IoKind::Invalid, "")),
-            };
-            let wcmd: Command = rt::sys::shell_command_for(PathFlavor::Windows, &text);
-            let mut argv: Vec<Bytes> = Vec::with_capacity(wcmd.args.len() + 1);
-            argv.push(rt::raw_bytes_of_str(&wcmd.program));
-            for k in 0..wcmd.args.len() as u64 {
-                argv.push(rt::raw_bytes_of_str(&wcmd.args[k as usize]));
-            }
-            Ok(RawCommand {
-                argv,
-                cwd: Str::new(),
-                raw_win_args: wcmd.raw_win_args,
-                env: None,
-            })
-        }
-    }
-}
-
-// std/sys/process.blood
-/// Fresh `BatchProgress` ready for `std.sys.run_batch_each`.
-#[cfg(test)]
-pub fn batch_progress() -> BatchProgress {
-    BatchProgress {
-        total: 0,
-        completed: 0,
-        failed: 0,
-        last_index: 0,
-        stopped_early: false,
-        order: Vec::new(),
-    }
-}
-
-// std/sys/process.blood
-/// Runs `cmds` on this machine with at most `width` children alive at once (at least one),
-/// updates `progress` and invokes `on_done(progress, output)` as each child finishes in
-/// completion order, writing every `Output` into `out` in input order — the slot that could not
-/// start included, as an `Exit.Unknown` the callback saw like any other. On POSIX that slot's
-/// `on_done` runs before the next queued command launches, so a fail-fast callback never pays for
-/// a command it asked not to start. (Windows' `win_batch_run` records such a slot only in `out`
-/// and never through `progress`; matching this ordering there is deferred while
-/// `std/sys/win_process.blood` is fenced.) Returning `false` from `on_done` stops launching
-/// remaining queued commands while draining and reaping all in-flight children (unlaunched entries
-/// keep `Exit.Unknown`). Returns `None` on success or `Some(err)` when a command could not start,
-/// answered after the rest of the batch has run and after `out` holds every slot, so the error
-/// never takes its neighbours' output with it. The batch's one
-/// [[std.sys.Poll]] queue is opened before the first child and closed after the last, so no step
-/// builds a queue of its own. Each child leads a process group of its own, so a kill takes what it
-/// started too, and `SIGHUP`, `SIGINT` and `SIGTERM` are held back while the batch runs: one that
-/// arrives kills and reaps every child's group, then lands, so a stopped caller leaves no orphans.
-/// An error that stops the whole batch, such as a denied spawn, leaves `out` as it was.
-#[cfg(test)]
-pub fn run_batch_each(
-    cmds: &Vec<Command>,
-    width: u64,
-    out: &mut Vec<Output>,
-    progress: &mut BatchProgress,
-    mut on_done: impl FnMut(&BatchProgress, &Output) -> bool,
-) -> Option<IoError> {
-    match rt::batch_run(cmds, width, true, progress, &mut on_done) {
-        Ok(bytes) => {
-            // Every slot lands in `out` first, including the one that could not start: the error
-            // answers which command failed, it never takes the neighbours' output with it.
-            // Every slot lands in `out` first, including the one that could not start: the error
-            // answers which command failed, it never takes the neighbours' output with it.
-            *out = rt::outputs_of(&bytes);
-            rt::first_spawn_error(&bytes)
-        }
-        Err(err) => Some(err),
-    }
+pub fn win_parse_pathext(pathext_env: &str) -> Vec<Str> {
+    rt::sys::win_parse_pathext_for(pathext_env, WhichMode::BinaryOnly)
 }
 
 // std/sys/process.blood
@@ -8648,234 +10339,6 @@ pub fn run_prepared_batch(
     ) {
         Ok(bytes) => Ok(bytes),
         Err(err) => Err(err),
-    }
-}
-
-// std/sys/process/capture/read_pipe.blood
-/// Runs raw-byte command `cmd` synchronously with no captured pipes and returns its [[std.sys.Exit]].
-/// Forbids `opts.stdin is StdinMode.Pipe`, `Stream.Capture` on `stdout`/`stderr`, and
-/// `opts.detached` (failing `IoKind.Invalid`). Fails `IoKind.Denied` when the active `Process` layer disallows native
-/// spawning.
-#[cfg(test)]
-pub fn run_raw_inherit(cmd: &RawCommand, opts: &SpawnOptions) -> Result<Exit, IoError> {
-    let label: Str = rt::raw_program_label(cmd);
-    if !rt::sys::allows_native_spawn() {
-        return Err(rt::sys::io(IoKind::Denied, &label));
-    }
-    if matches!(opts.stdin, StdinMode::Pipe)
-        || rt::is_capture(&opts.stdout)
-        || rt::is_capture(&opts.stderr)
-        || opts.detached
-    {
-        return Err(rt::sys::io(IoKind::Invalid, &label));
-    }
-    if rt::raw_cmd_empty(cmd) {
-        return Err(rt::sys::io(IoKind::NotFound, ""));
-    }
-    let mut c: Command = rt::command_of_raw(cmd);
-    c.stdout = opts.stdout.clone();
-    c.stderr = opts.stderr.clone();
-    {
-        let stdin_mode: SpawnStdin = rt::spawn_stdin_mode_nonpipe(opts.stdin, &label)?;
-        let mut child: Child = rt::empty_child(0, rt::rt::monotonic_ns());
-        let group: SpawnGroup = SpawnGroup::Raw {
-            own_group: opts.own_group,
-            reset_sigpipe: opts.reset_sigpipe,
-            detached: false,
-        };
-        if let Err(e) = 'try_1: {
-            match rt::validate_command(&c) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            match rt::open_raw_stream_file(&mut child.out, &c.stdout) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            if !(rt::is_file(&c.stdout) && c.stdout == c.stderr) {
-                match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-            }
-            match rt::spawn_child(&mut child, &c, stdin_mode, group) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            }
-            Ok(())
-        } {
-            if let ChildPhase::Spawned(pid) = child.phase {
-                rt::kill_tree(pid, child.grouped);
-            }
-            child.budget.limit_ns = 0;
-            let _ = rt::abandon(&mut child);
-            return Err(rt::sys::slot_spawn_error(&e));
-        }
-        Ok(rt::abandon(&mut child))
-    }
-}
-
-// std/sys/process/capture.blood
-/// Spawns raw-byte command `cmd` with a writable `stdin` pipe according to `opts`.
-/// Requires `opts.stdin is StdinMode.Pipe` and forbids `Stream.Capture` on `stdout` and `stderr`
-/// as well as `opts.detached` (failing `IoKind.Invalid`). On POSIX, holds a scoped
-/// [[std.sys.SigpipeGuard]] acquired after spawn so broken writes fail with `IoKind.BrokenPipe`
-/// instead of ending the caller with `SIGPIPE`. Fails `IoKind.Denied` when the active `Process`
-/// layer disallows native spawning.
-#[cfg(test)]
-pub fn spawn_stdin_raw(cmd: &RawCommand, opts: &SpawnOptions) -> Result<PipeChild, IoError> {
-    let label: Str = rt::raw_program_label(cmd);
-    if !rt::sys::allows_native_spawn() {
-        return Err(rt::sys::io(IoKind::Denied, &label));
-    }
-    if !matches!(opts.stdin, StdinMode::Pipe)
-        || rt::is_capture(&opts.stdout)
-        || rt::is_capture(&opts.stderr)
-        || opts.detached
-    {
-        return Err(rt::sys::io(IoKind::Invalid, &label));
-    }
-    if rt::raw_cmd_empty(cmd) {
-        return Err(rt::sys::io(IoKind::NotFound, ""));
-    }
-    let mut c: Command = rt::command_of_raw(cmd);
-    c.stdout = opts.stdout.clone();
-    c.stderr = opts.stderr.clone();
-    {
-        let mut stdin: PipeEnds = PipeEnds {
-            read: PipeEnd::Closed,
-            write: PipeEnd::Closed,
-        };
-        let mut child: Child = rt::empty_child(0, rt::rt::monotonic_ns());
-        let group: SpawnGroup = SpawnGroup::Raw {
-            own_group: opts.own_group,
-            reset_sigpipe: opts.reset_sigpipe,
-            detached: false,
-        };
-        if let Err(e) = 'try_1: {
-            match rt::validate_command(&c) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            match rt::open_raw_stream_file(&mut child.out, &c.stdout) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            if !(rt::is_file(&c.stdout) && c.stdout == c.stderr) {
-                match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-            }
-            match rt::pipe_into(&mut stdin, &c.program) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            match rt::spawn_child(
-                &mut child,
-                &c,
-                SpawnStdin::Pipe(rt::raw_of(stdin.read)),
-                group,
-            ) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            rt::close_read(&mut stdin);
-            Ok(())
-        } {
-            rt::close_read(&mut stdin);
-            rt::close_write(&mut stdin);
-            if let ChildPhase::Spawned(pid) = child.phase {
-                rt::kill_tree(pid, child.grouped);
-            }
-            child.budget.limit_ns = 0;
-            let _ = rt::abandon(&mut child);
-            return Err(rt::sys::slot_spawn_error(&e));
-        }
-        let mut poller: Vec<Poller> = Vec::new();
-        let sigpipe: Option<SigpipeGuard> =
-            rt::io_acquire_sigpipe(&mut poller, &mut stdin, &mut child, &label)?;
-        Ok(PipeChild {
-            guard: rt::PipeChildGuard::open(),
-            child,
-            stdin,
-            nonblock_in: false,
-            poller,
-            events: Vec::new(),
-            scratch: Vec::new(),
-            program: label,
-            out_bytes: Vec::new(),
-            err_bytes: Vec::new(),
-            win: rt::win_pipe_child_empty(),
-            sigpipe,
-        })
-    }
-}
-
-// std/sys/process/capture/read_pipe.blood
-/// Spawns raw-byte command `cmd` owning the child's `stdout` pipe.
-/// Requires `opts.stdout is Stream.Inherit` (the placeholder for the owned pipe), forbids
-/// `opts.stdin is StdinMode.Pipe`, and forbids `opts.stderr is Stream.Capture` and
-/// `opts.detached` (failing `IoKind.Invalid`). Fails `IoKind.Denied` when the active `Process` layer disallows native
-/// spawning.
-#[cfg(test)]
-pub fn spawn_stdout_raw(cmd: &RawCommand, opts: &SpawnOptions) -> Result<ReadPipeChild, IoError> {
-    let label: Str = rt::raw_program_label(cmd);
-    if !rt::sys::allows_native_spawn() {
-        return Err(rt::sys::io(IoKind::Denied, &label));
-    }
-    if !matches!(opts.stdout, Stream::Inherit)
-        || matches!(opts.stdin, StdinMode::Pipe)
-        || rt::is_capture(&opts.stderr)
-        || opts.detached
-    {
-        return Err(rt::sys::io(IoKind::Invalid, &label));
-    }
-    if rt::raw_cmd_empty(cmd) {
-        return Err(rt::sys::io(IoKind::NotFound, ""));
-    }
-    let mut c: Command = rt::command_of_raw(cmd);
-    c.stdout = Stream::Capture;
-    c.stderr = opts.stderr.clone();
-    {
-        let stdin_mode: SpawnStdin = rt::spawn_stdin_mode_nonpipe(opts.stdin, &label)?;
-        let mut child: Child = rt::empty_child(0, rt::rt::monotonic_ns());
-        let group: SpawnGroup = SpawnGroup::Raw {
-            own_group: opts.own_group,
-            reset_sigpipe: opts.reset_sigpipe,
-            detached: false,
-        };
-        if let Err(e) = 'try_1: {
-            match rt::validate_command(&c) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            match rt::spawn_child(&mut child, &c, stdin_mode, group) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            }
-            Ok(())
-        } {
-            if let ChildPhase::Spawned(pid) = child.phase {
-                rt::kill_tree(pid, child.grouped);
-            }
-            child.budget.limit_ns = 0;
-            let _ = rt::abandon(&mut child);
-            return Err(rt::sys::slot_spawn_error(&e));
-        }
-        let out_read: PipeEnd = child.out.read;
-        child.out.read = PipeEnd::Closed;
-        Ok(ReadPipeChild {
-            child,
-            stdout: out_read,
-            program: label,
-            eof: false,
-            win: rt::win_read_pipe_child_empty(),
-        })
     }
 }
 
@@ -8949,33 +10412,832 @@ pub fn spawn_io(cmd: &Command, options: &SpawnOptions) -> Result<IoChild, IoErro
     })
 }
 
-// std/sys/pal/win/paths.blood
-/// `path` as the NUL-terminated UTF-16 a Win32 `*W` call takes, with every `/` written as `\\`.
-/// When a normalized absolute path is 248 UTF-16 units or more (and has no `.`/`..` segments),
-/// adds the Win32 verbatim prefix: `\\?\` for drive-absolute paths (`C:\...`) and `\\?\UNC\`
-/// for UNC paths (`\\server\share\...`). Already-prefixed (`\\?\`, `\\.\`) and relative paths
-/// are never double-prefixed or corrupted. The returned list always ends in one `0u16` and is
-/// built in a single `Vec<u16>` allocation.
+// std/sys/pal/win/signals.blood
 #[cfg(test)]
-pub fn to_win32_wide_path(path: &str) -> Vec<u16> {
-    let is_verbatim: bool = rt::path::win_is_verbatim_path(path);
-    if path.len() < 248 {
-        let mut out: Vec<u16> = Vec::with_capacity(path.len() + 1);
-        let _ = rt::sys::win_push_utf8_into_vec(path, 0, !is_verbatim, &mut out);
-        return out;
+pub const WIN_CTRL_BREAK_EVENT: u32 = 1;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_CTRL_CLOSE_EVENT: u32 = 2;
+
+// std/sys/pal/win/signals.blood
+/// Win32 console control event codes (`<wincon.h>`).
+#[cfg(test)]
+pub const WIN_CTRL_C_EVENT: u32 = 0;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_CTRL_LOGOFF_EVENT: u32 = 5;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_CTRL_SHUTDOWN_EVENT: u32 = 6;
+
+// std/sys/pal/win/signals.blood
+/// Maps a Win32 `dwCtrlType` (`CTRL_*_EVENT`) to its [[std.sys.Signal]], or `None` for unknown
+/// control codes.
+#[cfg(test)]
+pub fn win_ctrl_to_signal(ctrl_type: u32) -> Option<Signal> {
+    match ctrl_type {
+        0 => Some(Signal::Int),
+        1 => Some(Signal::Quit),
+        2 | 6 => Some(Signal::Term),
+        5 => Some(Signal::Hup),
+        _ => None,
     }
-    let (utf16_len, has_dot, _): (u64, bool, u64) = rt::sys::win_utf8_scan_stats(path);
-    let kind: WinLongPrefix = rt::path::win_long_prefix(path, utf16_len, has_dot);
-    let final_len: u64 = match kind {
-        WinLongPrefix::None => utf16_len,
-        WinLongPrefix::Drive => utf16_len + 4,
-        WinLongPrefix::Unc => utf16_len + 6,
-    };
-    let mut out: Vec<u16> = Vec::with_capacity((final_len + 1) as usize);
-    let byte_start: u64 = rt::sys::win_push_prefix_vec(kind, &mut out);
-    let _ = rt::sys::win_push_utf8_into_vec(path, byte_start, !is_verbatim, &mut out);
-    out
 }
+
+// std/sys/pal/win/signals.blood
+/// Whether `mask` watches `Int` (requires clearing any inherited `CTRL_C` ignore attribute via
+/// `SetConsoleCtrlHandler(NULL, FALSE)` before installing our handler).
+#[cfg(test)]
+pub fn win_mask_watches_int(mask: u8) -> bool {
+    (mask & rt::Signal::mask_bit(Signal::Int)) != 0
+}
+
+// std/sys/pal/win/signals.blood
+/// Converts a nanosecond wait budget to ceiling-rounded finite milliseconds clamped below
+/// `INFINITE` (`0xFFFF_FFFF`), or `0` for `Some(0)`.
+#[cfg(test)]
+pub fn win_sig_timeout_ms(timeout_ns: Option<u64>) -> u32 {
+    match timeout_ns {
+        None => rt::sys::WIN_SIG_INFINITE_MS,
+        Some(ns) => {
+            if ns == 0 {
+                0
+            } else {
+                let whole: u64 = ns / 1_000_000;
+                let ms: u64 = if ns % 1_000_000 > 0 { whole + 1 } else { whole };
+                if ms > rt::sys::WIN_SIG_MAX_FINITE_MS {
+                    rt::sys::WIN_SIG_MAX_FINITE_MS as u32
+                } else {
+                    ms as u32
+                }
+            }
+        }
+    }
+}
+
+// std/sys/pal/win/signals.blood
+/// Whether `sig` is supported by Windows `SetConsoleCtrlHandler` (`Int`, `Term`, `Hup`, `Quit`).
+/// `Usr1` and `Usr2` have no Windows console equivalent and are rejected explicitly with `ENOTSUP`.
+#[cfg(test)]
+pub fn win_signal_supported(sig: Signal) -> bool {
+    match sig {
+        Signal::Int | Signal::Term | Signal::Hup | Signal::Quit => true,
+        Signal::Usr1 | Signal::Usr2 => false,
+    }
+}
+
+// std/sys/pal/win/signals.blood
+/// Validates every signal in `signals` for Windows and returns its deduplicated mask, failing
+/// `ENOTSUP` if any unsupported signal (`Usr1` or `Usr2`) is requested.
+#[cfg(test)]
+pub fn win_validate_signals(signals: &Vec<Signal>) -> Result<u8, IoError> {
+    let mut mask: u8 = 0;
+    for i in 0u64..signals.len() as u64 {
+        let s: Signal = signals[i as usize];
+        if !rt::sys::win_signal_supported(s) {
+            return Err(rt::sys::io_of(
+                libc::ENOTSUP,
+                "signal unsupported on Windows",
+            ));
+        }
+        mask = mask | rt::Signal::mask_bit(s);
+    }
+    Ok(mask)
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// Probes and restores a custom Darwin `sigaction` (`SA_RESTART` + non-empty `sa_mask`)
+/// across `Signals.open` / `Signals.close`, and verifies that a custom disposition installed
+/// mid-window is preserved rather than clobbered on close.
+#[cfg(test)]
+pub(crate) fn darwin_sigaction_roundtrip_ok() -> Result<bool, IoError> {
+    if !cfg!(target_os = "macos") {
+        return Ok(true);
+    }
+    // Darwin SA_RESTART == 0x0002; mask blocks SIGUSR2 (bit 30).
+    // Darwin SA_RESTART == 0x0002; mask blocks SIGUSR2 (bit 30).
+    let custom_mask: u32 = (1u64 << (rt::os::SIGUSR2 - 1) as u64) as u32;
+    let custom_flags: i32 = 2;
+    let custom = DarwinSigaction {
+        handler: rt::os::SIG_IGN,
+        mask: custom_mask,
+        flags: custom_flags,
+    };
+    let mut prev = DarwinSigaction {
+        handler: 0,
+        mask: 0,
+        flags: 0,
+    };
+    let mut after = DarwinSigaction {
+        handler: 0,
+        mask: 0,
+        flags: 0,
+    };
+    let dfl = DarwinSigaction {
+        handler: rt::os::SIG_DFL,
+        mask: 0,
+        flags: 0,
+    };
+    {
+        let _ = rt::raw::sys::proc_sys::darwin_sigaction(rt::os::SIGUSR1, Some(custom), &mut prev);
+    }
+    {
+        let w = rt::sys::signals::open(&vec![Signal::Usr1])?;
+        {}
+        rt::sys::signals::close(w).unwrap_or_else(|_| ());
+    }
+    {
+        let _ = rt::raw::sys::proc_sys::darwin_sigaction(rt::os::SIGUSR1, Some(dfl), &mut after);
+    }
+    let roundtrip_ok = after.handler == rt::os::SIG_IGN
+        && after.mask == custom_mask
+        && after.flags == custom_flags;
+    // Mid-window custom disposition installed while watcher is open must survive close.
+    // Mid-window custom disposition installed while watcher is open must survive close.
+    let mut mid_after = DarwinSigaction {
+        handler: 0,
+        mask: 0,
+        flags: 0,
+    };
+    {
+        let w = rt::sys::signals::open(&vec![Signal::Usr1])?;
+        {
+            {
+                let _ = rt::raw::sys::proc_sys::darwin_sigaction(
+                    rt::os::SIGUSR1,
+                    Some(custom),
+                    &mut prev,
+                );
+            }
+        }
+        rt::sys::signals::close(w).unwrap_or_else(|_| ());
+    }
+    {
+        let _ =
+            rt::raw::sys::proc_sys::darwin_sigaction(rt::os::SIGUSR1, Some(dfl), &mut mid_after);
+    }
+    Ok(roundtrip_ok
+        && mid_after.handler == rt::os::SIG_IGN
+        && mid_after.mask == custom_mask
+        && mid_after.flags == custom_flags)
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// Verifies on Linux that `sigaction` metadata (`SA_RESTART` + custom `sa_mask`) survives
+/// `Signals.open` / `close`, unblocked signals are unblocked on close, and pre-blocked signals
+/// remain blocked on close.
+#[cfg(test)]
+pub(crate) fn linux_sigaction_and_mask_roundtrip_ok() -> Result<bool, IoError> {
+    if !cfg!(target_os = "linux") {
+        return Ok(true);
+    }
+    // Linux SA_RESTART == 0x10000000; mask blocks SIGUSR2.
+    // Linux SA_RESTART == 0x10000000; mask blocks SIGUSR2.
+    let usr1_bit: u64 = 1u64 << (rt::os::SIGUSR1 - 1) as u64;
+    let usr2_bit: u64 = 1u64 << (rt::os::SIGUSR2 - 1) as u64;
+    let mut cmask: [u64; 16] = [0u64; 16];
+    cmask[0] = usr2_bit;
+    let custom_flags: i32 = 268435456;
+    let custom = LinuxSigaction {
+        handler: rt::os::SIG_IGN,
+        mask: cmask,
+        flags: custom_flags,
+        pad: 0,
+        restorer: 0,
+    };
+    let dfl = LinuxSigaction {
+        handler: rt::os::SIG_DFL,
+        mask: [0u64; 16],
+        flags: 0,
+        pad: 0,
+        restorer: 0,
+    };
+    let mut prev = dfl;
+    let mut installed = dfl;
+    let mut after = dfl;
+    let _ = rt::sys::linux_sigaction_retry(rt::os::SIGUSR1, Some(custom), &mut prev);
+    // Query the installed flags back before opening the watcher: Linux x86_64 glibc adds
+    // SA_RESTORER (0x04000000) on install, and the watcher must round-trip them intact.
+    // Query the installed flags back before opening the watcher: Linux x86_64 glibc adds
+    // SA_RESTORER (0x04000000) on install, and the watcher must round-trip them intact.
+    let _ = rt::sys::linux_sigaction_retry(rt::os::SIGUSR1, None, &mut installed);
+    // Pre-block SIGUSR2 before watching both SIGUSR1 (unblocked) and SIGUSR2 (pre-blocked).
+    // Pre-block SIGUSR2 before watching both SIGUSR1 (unblocked) and SIGUSR2 (pre-blocked).
+    let mut pre_set = SigSet { words: [0u64; 16] };
+    pre_set.words[0] = usr2_bit;
+    let mut pre_old = SigSet { words: [0u64; 16] };
+    {
+        let _ = rt::raw::sys::proc_sys::sigmask(rt::sys::SIG_BLOCK, &mut pre_set, &mut pre_old);
+    }
+    {
+        let w = rt::sys::signals::open(&vec![Signal::Usr1, Signal::Usr2])?;
+        {}
+        rt::sys::signals::close(w).unwrap_or_else(|_| ());
+    }
+    let mut empty = SigSet { words: [0u64; 16] };
+    let mut cur_mask = SigSet { words: [0u64; 16] };
+    {
+        let _ = rt::raw::sys::proc_sys::sigmask(rt::sys::SIG_BLOCK, &mut empty, &mut cur_mask);
+        let _ = rt::raw::sys::proc_sys::sigmask(rt::os::SIG_UNBLOCK, &mut pre_set, &mut pre_old);
+    }
+    let _ = rt::sys::linux_sigaction_retry(rt::os::SIGUSR1, Some(dfl), &mut after);
+    let sigact_ok = after.handler == rt::os::SIG_IGN
+        && after.mask[0] == usr2_bit
+        && (installed.flags & custom_flags) == custom_flags
+        && after.flags == installed.flags;
+    let usr1_unblocked = (cur_mask.words[0] & usr1_bit) == 0;
+    let usr2_kept_blocked = (cur_mask.words[0] & usr2_bit) != 0;
+    Ok(sigact_ok && usr1_unblocked && usr2_kept_blocked)
+}
+
+// std/sys/pal/win/signals.blood
+/// Allocates and snapshots a per-watcher `[u64; 6]` sequence cursor cell from `tbl`; free with
+/// [[std.sys.win_sig_cursor_free]].
+/// `priv`: it snapshots from a raw `tbl` address and hands out an address of its own, so it
+/// stays inside this file.
+#[cfg(test)]
+pub(crate) fn win_sig_cursor_alloc(tbl: u64) -> u64 {
+    let cell: u64 =
+        rt::rt::cell_alloc_aligned(rt::sys::WIN_SIG_CURSOR_BYTES, rt::sys::WIN_SIG_CURSOR_ALIGN);
+    rt::sys::sig_check_live(cell != 0);
+    for i in 0u64..rt::sys::WATCHED_BITS {
+        let seq: u64 = rt::rt::atomic_load_at::<u64>(
+            tbl + rt::sys::SIG_TBL_WIN_SEQ + (i * 8),
+            rt::sync::Ordering::Acquire,
+        );
+        rt::rt::atomic_store_at::<u64>(cell + (i * 8), seq, rt::sync::Ordering::Release);
+    }
+    cell
+}
+
+// std/sys/pal/win/signals.blood
+/// Frees a per-watcher sequence cursor cell allocated by [[std.sys.win_sig_cursor_alloc]].
+/// `priv`: a raw-address free is arbitrary free, so only this file may call it.
+#[cfg(test)]
+pub(crate) fn win_sig_cursor_free(cell: u64) {
+    if cell != 0 {
+        rt::rt::cell_free_aligned(cell, rt::sys::WIN_SIG_CURSOR_ALIGN);
+    }
+}
+
+// std/sys/pal/win/signals.blood
+/// Pure raw-atomic publication of console control event `ctrl_type` into signal table `tbl`.
+/// Performs ONLY raw atomic loads and `fetch_add`s (zero `RtTls`, zero heap, zero locks):
+/// - Returns `false` when `ctrl_type` is unmapped or no live watcher watches the mapped signal.
+/// - Otherwise increments the matching per-signal monotonic sequence number(s) and `win_epoch`
+///   with `Release` ordering and returns `true`.
+/// Annotated `@overflow(wrap)` so no arithmetic trap path touching `RtTls` can be emitted.
+///
+/// `priv`: `tbl` is a raw address, so these atomics on a caller-named `u64` would be an
+/// arbitrary-write gadget for any package; only this file resolves its qualified name.
+#[cfg(test)]
+pub(crate) fn win_sig_publish(tbl: u64, ctrl_type: u32) -> bool {
+    if tbl == 0 {
+        return false;
+    }
+    if ctrl_type == rt::sys::WIN_CTRL_CLOSE_EVENT {
+        let c_term: u32 = rt::rt::atomic_load_at::<u32>(
+            tbl.wrapping_add(rt::sys::SIG_TBL_COUNTS)
+                .wrapping_add(rt::sys::WIN_SIG_IDX_TERM.wrapping_mul(4)),
+            rt::sync::Ordering::Acquire,
+        );
+        let c_hup: u32 = rt::rt::atomic_load_at::<u32>(
+            tbl.wrapping_add(rt::sys::SIG_TBL_COUNTS)
+                .wrapping_add(rt::sys::WIN_SIG_IDX_HUP.wrapping_mul(4)),
+            rt::sync::Ordering::Acquire,
+        );
+        if c_term == 0 && c_hup == 0 {
+            return false;
+        }
+        if c_term > 0 {
+            let _ = rt::rt::atomic_fetch_add_at::<u64>(
+                tbl.wrapping_add(rt::sys::SIG_TBL_WIN_SEQ)
+                    .wrapping_add(rt::sys::WIN_SIG_IDX_TERM.wrapping_mul(8)),
+                1,
+                rt::sync::Ordering::Release,
+            );
+        }
+        if c_hup > 0 {
+            let _ = rt::rt::atomic_fetch_add_at::<u64>(
+                tbl.wrapping_add(rt::sys::SIG_TBL_WIN_SEQ)
+                    .wrapping_add(rt::sys::WIN_SIG_IDX_HUP.wrapping_mul(8)),
+                1,
+                rt::sync::Ordering::Release,
+            );
+        }
+        let _ = rt::rt::atomic_fetch_add_at::<u32>(
+            tbl.wrapping_add(rt::sys::SIG_TBL_WIN_EPOCH),
+            1,
+            rt::sync::Ordering::Release,
+        );
+        return true;
+    }
+    let idx: u64 = rt::sys::win_ctrl_to_idx(ctrl_type);
+    if idx >= rt::sys::WATCHED_BITS {
+        return false;
+    }
+    let watched: u32 = rt::rt::atomic_load_at::<u32>(
+        tbl.wrapping_add(rt::sys::SIG_TBL_COUNTS)
+            .wrapping_add(idx.wrapping_mul(4)),
+        rt::sync::Ordering::Acquire,
+    );
+    if watched == 0 {
+        return false;
+    }
+    let _ = rt::rt::atomic_fetch_add_at::<u64>(
+        tbl.wrapping_add(rt::sys::SIG_TBL_WIN_SEQ)
+            .wrapping_add(idx.wrapping_mul(8)),
+        1,
+        rt::sync::Ordering::Release,
+    );
+    let _ = rt::rt::atomic_fetch_add_at::<u32>(
+        tbl.wrapping_add(rt::sys::SIG_TBL_WIN_EPOCH),
+        1,
+        rt::sync::Ordering::Release,
+    );
+    true
+}
+
+// std/sys/pal/win/signals.blood
+/// Allocates a zero-initialized 256-byte Windows signal table cell for the raw-address tests in
+/// `signals_tests.blood`; free with [[std.sys.win_sig_table_free]].
+///
+/// `priv`: it hands out an address a caller may then free or write through, so it stays inside
+/// this file.
+#[cfg(test)]
+pub(crate) fn win_sig_table_alloc() -> u64 {
+    let tbl: u64 = rt::rt::cell_alloc_aligned(rt::sys::SIG_TBL_BYTES, rt::sys::SIG_TBL_ALIGN);
+    rt::sys::sig_check_live(tbl != 0);
+    for w in 0u64..rt::sys::SIG_TBL_WORDS {
+        rt::rt::atomic_store_at::<u64>(tbl + (w * 8), 0, rt::sync::Ordering::Relaxed);
+    }
+    tbl
+}
+
+// std/sys/pal/win/signals.blood
+/// Frees a test signal table cell allocated by [[std.sys.win_sig_table_alloc]].
+/// `priv`: a raw-address free is arbitrary free, so only this file may call it.
+#[cfg(test)]
+pub(crate) fn win_sig_table_free(tbl: u64) {
+    if tbl != 0 {
+        rt::rt::cell_free_aligned(tbl, rt::sys::SIG_TBL_ALIGN);
+    }
+}
+
+// std/sys/pal/win/signals.blood
+/// Sets the active watcher refcount for `sig` inside test signal table `tbl`.
+/// `priv`: `tbl` is a raw address, so a four-byte store through it stays inside this file.
+#[cfg(test)]
+pub(crate) fn win_sig_table_set_count(tbl: u64, sig: Signal, count: u32) {
+    let idx: u64 = 'find_1: {
+        for i in 0u64..rt::sys::WATCHED_BITS {
+            if rt::sys::WATCHED_SIGNALS[i as usize] == sig {
+                break 'find_1 i;
+            }
+        }
+        rt::sys::WATCHED_BITS
+    };
+    if idx < rt::sys::WATCHED_BITS {
+        rt::rt::atomic_store_at::<u32>(
+            tbl + rt::sys::SIG_TBL_COUNTS + (idx * 4),
+            count,
+            rt::sync::Ordering::Release,
+        );
+    }
+}
+
+// std/sys/pal/win/signals.blood
+/// Non-destructively polls one pending watched signal for a watcher whose private `[u64; 6]`
+/// cursor cell lives at `cursor`, comparing against `tbl`'s monotonic per-signal sequence numbers.
+/// Advances ONLY this watcher's cursor via CAS so other watchers still receive their own copy.
+///
+/// `priv`: `tbl` and `cursor` are raw addresses, so a caller could otherwise CAS any eight
+/// bytes in the process; only this file resolves its qualified name.
+#[cfg(test)]
+pub(crate) fn win_sig_try_recv_from(tbl: u64, cursor: u64, mask: u8) -> Option<Signal> {
+    if tbl == 0 || cursor == 0 || mask == 0 {
+        return None;
+    }
+    for i in 0u64..rt::sys::WATCHED_BITS {
+        let bit: u8 = (1u64 << i) as u8;
+        if (mask & bit) != 0 {
+            let seq_addr: u64 = tbl + rt::sys::SIG_TBL_WIN_SEQ + (i * 8);
+            let cur_addr: u64 = cursor + (i * 8);
+            let cur_seq: u64 = rt::rt::atomic_load_at::<u64>(seq_addr, rt::sync::Ordering::Acquire);
+            let seen_seq: u64 =
+                rt::rt::atomic_load_at::<u64>(cur_addr, rt::sync::Ordering::Acquire);
+            if cur_seq > seen_seq {
+                let (_, won): (u64, bool) = rt::rt::atomic_cas_at::<u64>(
+                    cur_addr,
+                    seen_seq,
+                    cur_seq,
+                    rt::sync::Ordering::AcqRel,
+                    rt::sync::Ordering::Acquire,
+                );
+                if won {
+                    return Some(rt::sys::WATCHED_SIGNALS[i as usize]);
+                }
+            }
+        }
+    }
+    None
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// `sigs`' mask bits as `linux_open` reads a watcher's mask.
+#[cfg(test)]
+pub(crate) fn linux_bits(sigs: &Vec<Signal>) -> u8 {
+    let mut mask: u8 = 0;
+    for i in 0..sigs.len() as u64 {
+        mask = mask | rt::Signal::mask_bit(sigs[i as usize]);
+    }
+    mask
+}
+
+// std/sys/signals/linux_tid.blood
+/// Removes and returns every bit in `tid`'s `deferred_unblock` mask whose process-wide
+/// `linux_counts` entry is now zero, freeing `tid`'s slot when nothing remains (under the lock).
+#[cfg(test)]
+pub(crate) fn linux_tid_drain_deferred(tbl: u64, tid: u64) -> u8 {
+    if rt::sys::linux_deferred_slots_get(tbl) == 0 {
+        return 0;
+    }
+    let at: u64 = match rt::sys::linux_tid_slot_find(tbl, tid) {
+        Some(value) => value,
+        None => return 0,
+    };
+    let def_mask: u8 = rt::sys::linux_tid_slot_deferred_get(at);
+    if def_mask == 0 {
+        return 0;
+    }
+    let mut ready: u8 = 0;
+    for i in 0..rt::sys::WATCHED_BITS {
+        let bit: u8 = (1u64 << i) as u8;
+        if (def_mask & bit) != 0 && rt::sys::linux_sig_count_get(tbl, i) == 0 {
+            ready = ready | bit;
+        }
+    }
+    if ready != 0 {
+        rt::sys::linux_tid_clear_deferred_at(tbl, at, ready);
+    }
+    ready
+}
+
+// std/sys/signals/linux_tid.blood
+/// Records that `tid` closed a watcher for every bit in `mask`, decrementing both `tid`'s counts
+/// and the process-wide `linux_counts` entry. When `tid`'s count for a signal it did not pre-block
+/// drops `1 -> 0`, the bit is returned in `due` if `linux_counts` also hit zero (ready to unblock
+/// immediately on `tid`), or saved in `tid`'s `deferred_unblock` mask if another watcher still
+/// holds that signal (keeping the slot alive until drained or reopened). A slot is freed only once
+/// both all counts and `deferred_unblock` reach zero. `None` when `tid` holds no entry at all or
+/// `mask` is empty.
+#[cfg(test)]
+pub(crate) fn linux_tid_release(tbl: u64, tid: u64, mask: u8) -> Option<u8> {
+    if mask == 0 {
+        return None;
+    }
+    let at: u64 = match rt::sys::linux_tid_slot_find(tbl, tid) {
+        Some(value) => value,
+        None => return None,
+    };
+    let due: u8 = rt::sys::linux_tid_release_at(tbl, at, mask, false);
+    rt::sys::linux_tid_slot_maybe_reset(at);
+    Some(due)
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// `sigs` as the first `sigset_t` word `linux_open` reads its pre-open mask in.
+#[cfg(test)]
+pub(crate) fn linux_word(sigs: &Vec<Signal>) -> u64 {
+    let mut word: u64 = 0;
+    for i in 0..sigs.len() as u64 {
+        word = word | (1u64 << (rt::Signal::number(sigs[i as usize]) - 1) as u64);
+    }
+    word
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// Opens and closes this thread's own `SIGTERM` watcher while another thread still holds one,
+/// and answers whether this thread held `SIGTERM` while open and kept it blocked after close
+/// (deferring `SIG_IGN` / `SIG_UNBLOCK` until the process-wide count hits zero). The thread starts
+/// from an unblocked `SIGTERM` and restores its original mask before returning.
+#[cfg(test)]
+pub(crate) fn own_thread_sigterm_roundtrip(term_bit: u64) -> bool {
+    let mut set: SigSet = SigSet { words: [0u64; 16] };
+    set.words[0] = term_bit;
+    let mut had: SigSet = SigSet { words: [0u64; 16] };
+    {
+        let _ = rt::raw::sys::proc_sys::sigmask(rt::os::SIG_UNBLOCK, &mut set, &mut had);
+    }
+    let ok: bool = match 'try_1: {
+        let w: SignalWatcher = match rt::sys::signals::open(&vec![Signal::Term]) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        let held_mask: SigSet = rt::sys::signals_thread_mask();
+        let held: bool = (held_mask.words[0] & term_bit) != 0;
+        match rt::sys::signals::close(w) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        let after_mask: SigSet = rt::sys::signals_thread_mask();
+        Ok(held && (after_mask.words[0] & term_bit) != 0)
+    } {
+        Ok(v) => v,
+        Err(IoError { .. }) => false,
+    };
+    let mut back: SigSet = had;
+    let mut was: SigSet = SigSet { words: [0u64; 16] };
+    {
+        let _ = rt::raw::sys::proc_sys::sigmask(rt::sys::SIG_SETMASK, &mut back, &mut was);
+    }
+    ok
+}
+
+// std/sys/signals.blood
+/// Thread-lifetime identity for signal-watcher tracking (and tests): a monotonic non-zero `u64`
+/// bound to `SIG_TBL_LINUX_TLS_KEY` on Linux (returning `0` on TSD failure), and the raw TLS byte
+/// address on non-Linux hosts. Must be called outside `sig_table_lock`.
+#[cfg(test)]
+pub(crate) fn sig_current_tid() -> u64 {
+    if cfg!(target_os = "linux") {
+        match rt::sys::linux_tid_assign(rt::sys::sig_table_get()) {
+            Ok(v) => v,
+            Err(Errno { .. }) => 0,
+        }
+    } else {
+        rt::sig_raw_tid()
+    }
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// This thread's own signal mask, read with a `SIG_BLOCK` of no signals: a no-op the host answers
+/// with the mask, so a test sees what `Signals.open`/`close` did to *this* thread and no other.
+#[cfg(test)]
+pub(crate) fn signals_thread_mask() -> SigSet {
+    let mut none: SigSet = SigSet { words: [0u64; 16] };
+    let mut now: SigSet = SigSet { words: [0u64; 16] };
+    let _ = rt::raw::sys::proc_sys::sigmask(rt::sys::SIG_BLOCK, &mut none, &mut now);
+    now
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// Holds the spawn snapshot on the calling thread and answers its `unblock` bits, so a test can ask
+/// what a child spawned from this thread would have opened in its mask.
+#[cfg(test)]
+pub(crate) fn own_thread_spawn_unblock() -> u64 {
+    let held: WatchedSpawn = rt::WatchedSpawn::hold();
+    let bits: u64 = held.unblock;
+    rt::WatchedSpawn::release(held);
+    bits
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// Index of `s` in `std.sys.WATCHED_SIGNALS` for probing `linux_sig_count_get`.
+#[cfg(test)]
+pub(crate) fn linux_sig_index(s: Signal) -> u64 {
+    for i in 0..rt::sys::WATCHED_BITS {
+        if rt::sys::WATCHED_SIGNALS[i as usize] == s {
+            return i;
+        }
+    }
+    0
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+/// On Linux, when a thread exits with `deferred_unblock != 0`, its `pthread_key_create` destructor
+/// reclaims its slot and `SIG_TBL_LINUX_DEFERRED_SLOTS`, and subsequent threads (even when glibc
+/// reuses the exited thread's TLS address) get distinct monotonic generation IDs and never inherit
+/// the exited thread's deferred ownership.
+#[cfg(test)]
+pub(crate) fn sig_test_spawn_join(arg: u64) -> (i32, i32) {
+    if cfg!(target_os = "linux") {
+        if false {
+            let _ = rt::sys::sig_test_pthread_entry(0);
+        }
+        let entry: CFn<u64> = rt::raw::sys::sig_test_pthread_sym::entry();
+        let mut pt: u64 = 0;
+        let rc: i32 =
+            rt::raw::sys::sig_test_pthread::create(&mut pt, None, entry, LinuxSigTlsVal::Raw(arg));
+        if rc == 0 && pt != 0 {
+            let jrc: i32 = rt::raw::sys::sig_test_pthread::join(LinuxSigTlsVal::Raw(pt), None);
+            (rc, jrc)
+        } else {
+            (rc, -1)
+        }
+    } else {
+        (-1, -1)
+    }
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn query_sigpipe_handler() -> u64 {
+    if cfg!(target_os = "macos") {
+        let mut cur: DarwinSigaction = DarwinSigaction {
+            handler: 0,
+            mask: 0,
+            flags: 0,
+        };
+        let _ = rt::sys::darwin_sigaction_retry(rt::sys::SIGPIPE, None, &mut cur);
+        cur.handler
+    } else if cfg!(target_os = "linux") {
+        let mut cur: LinuxSigaction = LinuxSigaction {
+            handler: 0,
+            mask: [0u64; 16],
+            flags: 0,
+            pad: 0,
+            restorer: 0,
+        };
+        let _ = rt::sys::linux_sigaction_retry(rt::sys::SIGPIPE, None, &mut cur);
+        cur.handler
+    } else {
+        0
+    }
+}
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn raw_sh(script: &str) -> RawCommand {
+    let mut argv: Vec<Bytes> = Vec::new();
+    for w in [
+        Str::lit("/bin/sh"),
+        Str::lit("-c"),
+        Str::lit("--"),
+        rt::owned(&script),
+    ]
+    .iter()
+    {
+        let mut b: Bytes = Bytes::new();
+        rt::push_bytes(&mut b, w.as_bytes());
+        argv.push(b);
+    }
+    rt::RawCommand::new(argv)
+}
+
+// std/sys/process.blood
+/// `signal`'s "ignore this signal" handler, the same number on Darwin and Linux.
+#[cfg(test)]
+pub const SIG_IGN: u64 = 1;
+
+// std/sys/signals_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn wait_sigpipe_child(pid: i32) -> Result<i32, Errno> {
+    let mut st: SpawnStatus = SpawnStatus { value: 0 };
+    Ok(loop {
+        let got: Attempt<i32> = match 'try_2: {
+            Ok(Attempt::Done(
+                match rt::raw::sys::sigpipe_fork_child::waitpid(pid, &mut st, 0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_2 Err(e),
+                },
+            ))
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => rt::os::interrupted::<i32>(code),
+        };
+        if matches!(rt::os::settle(got)?, Some(..)) {
+            break st.value;
+        }
+    })
+}
+
+// std/sys/pal/win/host/console_read.blood
+/// Decodes `units[0..n]` from Windows `ReadConsoleW` into UTF-8 bytes appended to `out`.
+///
+/// Preserves leading and embedded `U+0000` (`0u16` -> `0x00u8`), pairs a carried `pending_hi`
+/// surrogate across chunk boundaries, and treats `n == 0` or leading Ctrl+Z (`0x1A` at index 0
+/// when `pending_hi == 0`) as clean `WinConsoleRead.Eof`. Fails `Utf16Invalid` if EOF or a
+/// non-low surrogate arrives while `pending_hi != 0`, or on any lone surrogate.
+#[cfg(test)]
+pub fn win_decode_console_units(
+    units: &[u16],
+    n: u64,
+    pending_hi: &mut u16,
+    out: &mut Bytes,
+) -> Result<WinConsoleRead, Utf16Invalid> {
+    if n > units.len() as u64 {
+        return Err(Utf16Invalid {
+            at: units.len() as u64,
+        });
+    }
+    if n == 0 {
+        rt::sys::utf16_decode_finish(*pending_hi)?;
+        return Ok(WinConsoleRead::Eof);
+    }
+    if *pending_hi == 0 && units[0] == 0x001A {
+        return Ok(WinConsoleRead::Eof);
+    }
+    let before: u64 = out.len() as u64;
+    rt::sys::utf16_decode_chunk_into(&units[..n as usize], pending_hi, out)?;
+    Ok(WinConsoleRead::Data(out.len() as u64 - before))
+}
+
+// std/os_sys_soundness_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn env_snd_str_bytes(s: &str) -> Bytes {
+    let mut b: Bytes = Bytes::with_capacity(s.len());
+    rt::push_bytes(&mut b, s.as_bytes());
+    b
+}
+
+// std/sys/fs/stat.blood
+/// Writes `mode` and `size` into `words` at the build target's `struct stat` offsets.
+#[cfg(test)]
+pub fn put_stat(words: &mut [i64; 18], mode: i64, size: i64) {
+    let n: StatLayout = rt::sys::stat_layout();
+    words[n.mode_at as usize] = mode << n.mode_shift;
+    words[n.size_at as usize] = size;
+}
+
+// std/sys/dns.blood
+#[cfg(test)]
+pub const SIN6_ADDR_OFF: u64 = 8;
+
+// std/sys/dns.blood
+/// Byte offset of `sin_addr` in `struct sockaddr_in` and `sin6_addr` in `struct sockaddr_in6`.
+#[cfg(test)]
+pub const SIN_ADDR_OFF: u64 = 4;
+
+// std/sys/dns.blood
+#[cfg(test)]
+pub const SOCKADDR_IN6_LEN: u32 = 28;
+
+// std/sys/dns.blood
+/// Minimum byte length of `struct sockaddr_in` and `struct sockaddr_in6` (same on Linux, Darwin,
+/// and Windows).
+#[cfg(test)]
+pub const SOCKADDR_IN_LEN: u32 = 16;
+
+// std/sys/pal/win/net.blood
+/// Win64 `INVALID_SOCKET` (`(SOCKET)(~0)`, all-1s `UINT_PTR`).
+#[cfg(test)]
+pub const WIN_INVALID_SOCKET: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+
+// std/sys/pal/win/host.blood
+#[cfg(test)]
+pub const WIN_MENU_EVENT: u16 = 0x0008;
+
+// std/sys/pal/win/host.blood
+#[cfg(test)]
+pub const WIN_MOUSE_EVENT: u16 = 0x0002;
+
+// std/sys/pal/win/fs.blood
+/// Windows reparse-tag name-surrogate bit (`IsReparseTagNameSurrogate(tag)`): set on symlinks,
+/// mount-point junctions, WSL symlinks, etc.; clear on `IO_REPARSE_TAG_APPEXECLINK` and cloud
+/// placeholders.
+#[cfg(test)]
+pub const WIN_REPARSE_NAME_SURROGATE_BIT: u32 = 0x2000_0000;
+
+// std/sys/pal/win/fs.blood
+// ============================================================================
+// Win32 / NT constants & `@repr(C)` ABI layouts (Win64 LLP64 verified; zero Ptr<T>)
+// ============================================================================
+/// `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`: passed to every `CreateFileW` and
+/// `NtCreateFile` call so concurrent readers, atomic renames, and POSIX-semantics unlinks never
+/// spuriously conflict.
+#[cfg(test)]
+pub const WIN_SHARE_ALL: u32 = 7;
+
+// std/sys/pal/win/net.blood
+/// Winsock `SIO_UDP_CONNRESET` (`_WSAIOW(IOC_VENDOR, 12)`): disables ICMP Port Unreachable
+/// turning subsequent `recvfrom` calls on an unconnected UDP socket into `WSAECONNRESET`.
+#[cfg(test)]
+pub const WIN_SIO_UDP_CONNRESET: u32 = 0x9800_000C;
+
+// std/sys/pal/win/net.blood
+/// Winsock `SOCKET_ERROR` (`-1`).
+#[cfg(test)]
+pub const WIN_SOCKET_ERROR: i32 = -1;
+
+// std/sys/pal/win/net.blood
+/// `WSA_FLAG_OVERLAPPED (0x01) | WSA_FLAG_NO_HANDLE_INHERIT (0x80)`.
+#[cfg(test)]
+pub const WIN_WSA_SOCKET_FLAGS: u32 = 0x81;
+
+// std/sys/pal/win/net.blood
+#[cfg(test)]
+pub const WSA_POLLIN: i16 = 0x0300;
+
+// std/sys/pal/win/net.blood
+#[cfg(test)]
+pub const WSA_POLLRDBAND: i16 = 0x0200;
 
 // std/sys/pal/win/paths.blood
 /// The UTF-8 text of `units` up to its first NUL (or its end), or `Utf16Invalid { at }` at a
@@ -9006,82 +11268,27 @@ pub fn utf16_slice_to_utf8(units: &[u16]) -> Result<Str, Utf16Invalid> {
     })
 }
 
-// std/sys/win_process/argv_env.blood
-/// Quotes `program` (`argv[0]`) for `CreateProcessW` and appends every argument in `args`
-/// separated by a single space using [`std.sys.win_quote_arg`].
+// std/sys/signals.blood
 #[cfg(test)]
-pub fn win_build_command_line(program: &str, args: &Vec<Str>) -> Str {
-    let mut out: Str = Str::new();
-    if rt::winp_needs_quoting(program) {
-        out.push_str("\"");
-        out.push_str(program);
-        out.push_str("\"");
-    } else {
-        out.push_str(program);
-    }
-    for i in 0u64..args.len() as u64 {
-        out.push_str(" ");
-        out.push_str(&rt::sys::win_quote_arg(&args[i as usize]));
-    }
-    out
-}
+pub const SIG_TBL_WIN_CONSOLE_HANDLE: u64 = rt::sys::SIG_TBL_WIN_CONSOLE + 8;
 
-// std/sys/fs/stat.blood
-/// Writes `mode` and `size` into `words` at the build target's `struct stat` offsets.
+// std/sys/signals.blood
 #[cfg(test)]
-pub fn put_stat(words: &mut [i64; 18], mode: i64, size: i64) {
-    let n: StatLayout = rt::sys::stat_layout();
-    words[n.mode_at as usize] = mode << n.mode_shift;
-    words[n.size_at as usize] = size;
-}
+pub const SIG_TBL_WIN_CONSOLE_SPILL: u64 = rt::sys::SIG_TBL_WIN_CONSOLE + 4;
 
-// std/sys/pal/win/paths.blood
-/// Appends `s[start..]` + trailing `0u16` to `out`, rewriting `'/'` to `'\\'` when `rewrite_slash`.
+// std/sys_host_tests.blood
 #[cfg(test)]
-pub(crate) fn win_push_utf8_into_vec(
-    s: &str,
-    start: u64,
-    rewrite_slash: bool,
-    out: &mut Vec<u16>,
-) -> u64 {
-    let n: u64 = s.len() as u64;
-    {
-        let mut i: u64 = start;
-        loop {
-            if i >= n {
-                break;
-            }
-            let b: u8 = s.as_bytes()[i as usize];
-            if b < 128 {
-                out.push(if rewrite_slash && b == b'/' {
-                    92
-                } else {
-                    b as u16
-                });
-                {
-                    i = i + 1;
-                    continue;
-                };
-            } else {
-                let (cp, step): (u32, u64) = rt::sys::utf8_step_at(s, i);
-                if cp <= 0xFFFF {
-                    out.push(cp as u16);
-                } else {
-                    let (hi, lo) = rt::sys::win_surrogate_pair(cp);
-                    out.push(hi);
-                    out.push(lo);
-                }
-                {
-                    i = i + step;
-                    continue;
-                };
-            }
-        }
-    }
-    let len_no_nul: u64 = out.len() as u64;
-    out.push(0);
-    len_no_nul
-}
+#[cfg(test)]
+pub const NOSIGPIPE_TEST_SIGPIPE_SENTINEL: u64 = 0xA5A5_5A5A_1357_2468;
+
+// std/sys_host_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const NOSIGPIPE_TEST_WIN_LOCK_SENTINEL: u32 = 0x5A5A_A5A5;
+
+// std/sys/signals.blood
+#[cfg(test)]
+pub const SIG_TBL_WIN_CONSOLE_LOCK: u64 = rt::sys::SIG_TBL_WIN_CONSOLE + 0;
 
 // std/sys/pal/win/fs/convert.blood
 /// Whether `(attrs, reparse_tag)` denotes a Windows name-surrogate reparse point (symlinks,
@@ -9093,31 +11300,396 @@ pub fn win_is_symlink_or_junction(attrs: u32, reparse_tag: u32) -> bool {
         && (reparse_tag & rt::sys::WIN_REPARSE_NAME_SURROGATE_BIT) != 0
 }
 
-// std/sys/process.blood
-/// Like [[std.sys.run_bytes_batch]], preserving `Command` environments and deadlines.
+// std/sys/fs/lock.blood
+/// Initial retry pause for [[std.sys.Fs.lock_path_within]] (1 ms).
 #[cfg(test)]
-pub fn run_capture_batch(window: &Vec<Command>, width: u64) -> Result<Vec<BytesOutput>, IoError> {
-    let mut progress: BatchProgress = rt::sys::batch_progress();
-    match rt::batch_run(
-        window,
-        width,
-        false,
-        &mut progress,
-        |_p: &BatchProgress, _o: &Output| true,
-    ) {
-        Ok(bytes) => Ok(bytes),
-        Err(err) => Err(err),
+pub const LOCK_INITIAL_BACKOFF_NS: u64 = 1_000_000;
+
+// std/sys/fs/lock.blood
+/// Upper bound on a single retry pause for [[std.sys.Fs.lock_path_within]] (64 ms).
+#[cfg(test)]
+pub const LOCK_MAX_BACKOFF_NS: u64 = 64_000_000;
+
+// std/sys/pal/win/paths.blood
+#[cfg(test)]
+pub(crate) fn win_push_prefix_vec(kind: WinLongPrefix, out: &mut Vec<u16>) -> u64 {
+    match kind {
+        WinLongPrefix::None => 0,
+        WinLongPrefix::Drive => {
+            out.push(92);
+            out.push(92);
+            out.push(63);
+            out.push(92);
+            0
+        }
+        WinLongPrefix::Unc => {
+            out.push(92);
+            out.push(92);
+            out.push(63);
+            out.push(92);
+            out.push(85);
+            out.push(78);
+            out.push(67);
+            out.push(92);
+            2
+        }
     }
 }
 
-// std/sys/process.blood
-/// The `IoError` a window records for a command that could not start, with `path` decoded
-/// lossily. A [[std.sys.RawCommand]]'s program word is OS bytes carried by an unchecked `str`
-/// (`os_word`), so the error's path — public, printed, and handed to every caller — is always
-/// valid UTF-8: a name that is not UTF-8 reaches a child, never a `str` the error exposes.
+// std/sys/pal/win/paths.blood
+/// Pure single-pass UTF-8 scan computing `(utf16_units, has_dot_segment, first_nul_byte_offset)`.
+/// `first_nul_byte_offset == path.len` when `path` contains no embedded NUL byte.
 #[cfg(test)]
-pub fn slot_spawn_error(err: &IoError) -> IoError {
-    rt::sys::io(err.kind, &rt::text::from_utf8_lossy(err.path.as_bytes()))
+pub(crate) fn win_utf8_scan_stats(path: &str) -> (u64, bool, u64) {
+    let n: u64 = path.len() as u64;
+    let mut units: u64 = 0;
+    let mut has_dot: bool = false;
+    let mut first_nul: u64 = n;
+    let mut seg_len: u64 = 0;
+    let mut seg_all_dots: bool = true;
+    {
+        let mut i: u64 = 0;
+        loop {
+            if i >= n {
+                if seg_all_dots && (seg_len == 1 || seg_len == 2) {
+                    has_dot = true;
+                }
+                break (units, has_dot, first_nul);
+            }
+            let b: u8 = path.as_bytes()[i as usize];
+            if b < 128 {
+                if b == 0 && first_nul == n {
+                    first_nul = i;
+                }
+                if b == b'/' || b == b'\\' {
+                    if seg_all_dots && (seg_len == 1 || seg_len == 2) {
+                        has_dot = true;
+                    }
+                    seg_len = 0;
+                    seg_all_dots = true;
+                } else {
+                    seg_len += 1;
+                    if b != b'.' {
+                        seg_all_dots = false;
+                    }
+                }
+                units += 1;
+                {
+                    i = i + 1;
+                    continue;
+                };
+            } else if b < 224 {
+                seg_len += 2;
+                seg_all_dots = false;
+                units += 1;
+                {
+                    i = i + 2;
+                    continue;
+                };
+            } else if b < 240 {
+                seg_len += 3;
+                seg_all_dots = false;
+                units += 1;
+                {
+                    i = i + 3;
+                    continue;
+                };
+            } else {
+                seg_len += 4;
+                seg_all_dots = false;
+                units += 2;
+                {
+                    i = i + 4;
+                    continue;
+                };
+            }
+        }
+    }
+}
+
+// std/sys/poll/test_layer.blood
+#[inline]
+#[cfg(test)]
+pub(crate) fn poll_test_close(p: &mut Poller) -> Result<(), IoError> {
+    if p.fd >= 0 {
+        return Err(rt::sys::io(IoKind::Invalid, "system poller"));
+    }
+    if p.fd == rt::sys::MOCK_QUEUE {
+        let cell: u64 = p.wake_cell;
+        p.fd = rt::sys::CLOSED_QUEUE;
+        p.wake_cell = 0;
+        p.test_tag = None;
+        rt::sys::poll_clear_wait_status(p);
+        if cell != 0 {
+            rt::sys::wake_close_barrier(cell);
+            rt::sys::wake_cell_dec(cell);
+        }
+    };
+    Ok(())
+}
+
+// std/sys/poll/test_layer.blood
+#[inline]
+#[cfg(test)]
+pub(crate) fn poll_test_deregister(p: &mut Poller, fd: i32) -> Result<(), IoError> {
+    rt::sys::test_require_mock(p)?;
+    match rt::sys::test_find(p, fd) {
+        None => Ok(()),
+        Some(at) => {
+            let gone: PollReg = match remove_at(&mut p.regs, at) {
+                Ok(v) => v,
+                Err(NotFound {}) => return Err(rt::sys::io(IoKind::NotFound, "")),
+            };
+            let _ = gone;
+            Ok(())
+        }
+    }
+}
+
+// std/sys/poll/test_layer.blood
+#[inline]
+#[cfg(test)]
+pub(crate) fn poll_test_modify(
+    p: &mut Poller,
+    fd: i32,
+    token: Token,
+    interest: Interest,
+) -> Result<(), IoError> {
+    rt::sys::test_require_mock(p)?;
+    rt::sys::validate_poll_reg(fd, token, interest)?;
+    match rt::sys::test_find(p, fd) {
+        None => Err(rt::sys::io(IoKind::NotFound, "")),
+        Some(at) => {
+            let reg: PollReg = p.regs[at as usize];
+            p.regs[at as usize] = PollReg {
+                fd: reg.fd,
+                token,
+                interest,
+                ready: reg.ready,
+            };
+            Ok(())
+        }
+    }
+}
+
+// std/sys/poll/test_layer.blood
+#[inline]
+#[cfg(test)]
+pub(crate) fn poll_test_register(
+    p: &mut Poller,
+    fd: i32,
+    token: Token,
+    interest: Interest,
+) -> Result<(), IoError> {
+    rt::sys::test_require_mock(p)?;
+    rt::sys::validate_poll_reg(fd, token, interest)?;
+    match rt::sys::test_find(p, fd) {
+        Some(_) => Err(rt::sys::io(IoKind::Exists, "")),
+        None => {
+            p.regs.push(PollReg {
+                fd,
+                token,
+                interest,
+                ready: rt::ReadySet::empty(),
+            });
+            Ok(())
+        }
+    }
+}
+
+// std/sys/poll/test_layer.blood
+#[inline]
+#[cfg(test)]
+pub(crate) fn poll_test_wait(
+    p: &mut Poller,
+    out: &mut Vec<PollEvent>,
+    timeout_ns: Option<u64>,
+) -> Result<u64, IoError> {
+    out.clear();
+    rt::sys::test_require_mock(p)?;
+    rt::sys::poll_clear_wait_status(p);
+    p.waits = p.waits + 1;
+    p.last_timeout = timeout_ns;
+    if p.wake_cell != 0 && rt::sys::wake_clear_pending(p.wake_cell) {
+        out.push(PollEvent {
+            token: Token {
+                raw: rt::sys::wake_cell_token(p.wake_cell),
+            },
+            readable: true,
+            writable: false,
+            hangup: false,
+            error: false,
+        });
+    }
+    let n: u64 = p.regs.len() as u64;
+    for i in 0u64..n {
+        let reg: PollReg = p.regs[i as usize];
+        if !reg.ready.is_empty() {
+            out.push(rt::sys::test_event_of(reg.token, reg.ready));
+            p.regs[i as usize] = PollReg {
+                fd: reg.fd,
+                token: reg.token,
+                interest: reg.interest,
+                ready: rt::ReadySet::empty(),
+            };
+        }
+    }
+    Ok(out.len() as u64)
+}
+
+// std/sys/poll/test_layer.blood
+/// Where `fd` sits in `p`'s registrations, or `None`.
+#[cfg(test)]
+pub(crate) fn test_find(p: &Poller, fd: i32) -> Option<u64> {
+    let n: u64 = p.regs.len() as u64;
+    let mut at: Option<u64> = None;
+    for i in 0u64..n {
+        if p.regs[i as usize].fd == fd && matches!(at, None) {
+            at = Some(i);
+        }
+    }
+    at
+}
+
+// std/sys/poll/test_layer.blood
+/// Refuses a test op on a system queue: the mock keeps its own table and a kernel queue has none.
+#[cfg(test)]
+pub(crate) fn test_require_mock(p: &Poller) -> Result<(), IoError> {
+    if p.fd != rt::sys::MOCK_QUEUE {
+        return Err(rt::sys::io(IoKind::Invalid, "system poller"));
+    };
+    Ok(())
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+pub(crate) fn waker_ptr(w: &Waker) -> u64 {
+    w.cell.addr()
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+pub(crate) fn wake_signal(cell: u64) {
+    let kind: u32 = rt::sys::wake_cell_kind(cell);
+    let need_syscall: bool = kind != rt::sys::WAKE_KIND_MOCK;
+    let st_addr: u64 = cell + rt::sys::WAKE_OFF_STATE;
+    // Dekker fence paired with `wake_clear_pending`'s `SeqCst` CAS so a caller's prior release
+    // publish cannot be reordered past reading `WAKE_STATE_PENDING == 1` on weak memory models.
+    // Dekker fence paired with `wake_clear_pending`'s `SeqCst` CAS so a caller's prior release
+    // publish cannot be reordered past reading `WAKE_STATE_PENDING == 1` on weak memory models.
+    rt::sync::fence(rt::sync::Ordering::SeqCst);
+    let won: bool = loop {
+        let cur: u64 = rt::rt::atomic_load_at::<u64>(st_addr, rt::sync::Ordering::Acquire);
+        if (cur & (rt::sys::WAKE_STATE_CLOSED | rt::sys::WAKE_STATE_PENDING)) != 0 {
+            break false;
+        }
+        let next = ((cur & !rt::sys::WAKE_STATE_RETRY) | rt::sys::WAKE_STATE_PENDING)
+            + (if need_syscall {
+                rt::sys::WAKE_INFLIGHT_ONE
+            } else {
+                0
+            });
+        let (_, ok) = rt::rt::atomic_cas_at::<u64>(
+            st_addr,
+            cur,
+            next,
+            rt::sync::Ordering::AcqRel,
+            rt::sync::Ordering::Acquire,
+        );
+        if ok {
+            break true;
+        }
+    };
+    if !won {
+        return;
+    }
+    let _ = rt::rt::atomic_fetch_add_at::<u64>(
+        cell + rt::sys::WAKE_OFF_SIGNALS,
+        1,
+        rt::sync::Ordering::Relaxed,
+    );
+    if !need_syscall {
+        return;
+    }
+    if !rt::sys::wake_trigger(cell, kind) {
+        let _ = rt::sys::wake_replace_pending(cell, rt::sys::WAKE_STATE_RETRY);
+    }
+    rt::sys::wake_end_inflight(cell);
+}
+
+// std/sys/poll.blood
+/// Bind an internal wake channel to its first visible token. Later users must
+/// agree on that token. Windows reads it from the slot, other backends from the cell.
+#[cfg(test)]
+pub(crate) fn wake_bind(p: &mut Poller, token: Token) -> bool {
+    let cell = p.wake_cell;
+    if !rt::sys::wake_cell_internal(cell) {
+        return rt::sys::wake_cell_token(cell) == token.raw;
+    }
+    if rt::sys::wake_cell_kind(cell) == rt::sys::WAKE_KIND_WINSOCK {
+        rt::sys::win_poll_retoken_wake_slot(p, token);
+    }
+    rt::rt::atomic_store_at::<u64>(
+        cell + rt::sys::WAKE_OFF_TOKEN,
+        token.raw,
+        rt::sync::Ordering::Release,
+    );
+    let _ = rt::sys::wake_flags_take(cell, rt::sys::WAKE_FLAG_INTERNAL);
+    true
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+pub(crate) fn wake_cell_inc(cell: u64) -> u64 {
+    let prev: u64 = rt::rt::atomic_fetch_add_at::<u64>(
+        cell + rt::sys::WAKE_OFF_REFS,
+        1,
+        rt::sync::Ordering::Relaxed,
+    );
+    rt::sys::wake_check_live(prev > 0 && prev < rt::sys::WAKE_MAX_REFS);
+    cell
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+pub const WAKE_INFLIGHT_ONE: u64 = 8;
+
+// std/sys/poll.blood
+/// Finishes an in-flight kernel wake syscall; wakes `Poll.close` if it is draining the barrier.
+#[cfg(test)]
+pub(crate) fn wake_end_inflight(cell: u64) {
+    let prev: u64 = rt::rt::atomic_fetch_sub_at::<u64>(
+        cell + rt::sys::WAKE_OFF_STATE,
+        rt::sys::WAKE_INFLIGHT_ONE,
+        rt::sync::Ordering::SeqCst,
+    );
+    let next: u64 = prev - rt::sys::WAKE_INFLIGHT_ONE;
+    if (next & rt::sys::WAKE_STATE_CLOSED) != 0 && (next & rt::sys::WAKE_INFLIGHT_MASK) == 0 {
+        rt::rt::atomic_store_at::<u32>(
+            cell + rt::sys::WAKE_OFF_CLOSE_WAIT,
+            0,
+            rt::sync::Ordering::SeqCst,
+        );
+        rt::rt::wake_all_u32(cell + rt::sys::WAKE_OFF_CLOSE_WAIT);
+    }
+}
+
+// std/sys/poll.blood
+/// The kernel half of a wake: one `eventfd` write, `EVFILT_USER` trigger or loopback byte.
+#[cfg(test)]
+pub(crate) fn wake_trigger(cell: u64, kind: u32) -> bool {
+    if kind == rt::sys::WAKE_KIND_EVENTFD && cfg!(target_os = "linux") {
+        return rt::sys::linux_trigger_eventfd(rt::sys::wake_cell_fd(cell));
+    }
+    if kind == rt::sys::WAKE_KIND_KQUEUE && cfg!(target_os = "macos") {
+        return rt::sys::darwin_trigger_wake(
+            rt::sys::wake_cell_fd(cell),
+            Token {
+                raw: rt::sys::wake_cell_token(cell),
+            },
+        );
+    }
+    false
 }
 
 // std/sys/pal/watch/linux.blood
@@ -9222,27 +11794,227 @@ pub fn pal_watch_linux_open() -> Result<LinuxWatchHandles, IoError> {
     }
 }
 
-// std/sys/host.blood
-/// Metadata for standard input (descriptor `0`) via `std.sys.Fs.stat_fd`, without taking
-/// ownership of or closing descriptor `0`. Returns `None` when `stat_fd` fails (for example on a
-/// closed stdin or a fake `Fs` layer without descriptor `0`).
+// std/sys/pal/win/signals.blood
 #[cfg(test)]
-pub fn stdin_stat() -> Option<Stat> {
-    let fd0: Fd = rt::os::from_raw(0);
-    let got: Option<Stat> = rt::sys::fs::stat_fd(fd0).ok();
-    let _ = rt::os::into_raw(fd0);
-    got
+pub const WIN_SIG_INFINITE_MS: u32 = 0xFFFF_FFFF;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_SIG_MAX_FINITE_MS: u64 = 0x7FFF_FFFF;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const SIG_TBL_WIN_SEQ: u64 = 192;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_SIG_CURSOR_ALIGN: u64 = 8;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_SIG_CURSOR_BYTES: u64 = 48;
+
+// std/sys/pal/win/signals.blood
+/// Offsets inside the shared 256-byte process-wide signal table (`SIG_TBL_*` in `signals.blood`).
+/// Handler installation is derived directly from `SIG_TBL_WIN_TOTAL > 0` under `sig_table_lock`.
+#[cfg(test)]
+pub const SIG_TBL_WIN_EPOCH: u64 = 188;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_SIG_IDX_HUP: u64 = 2;
+
+// std/sys/pal/win/signals.blood
+#[cfg(test)]
+pub const WIN_SIG_IDX_TERM: u64 = 1;
+
+// std/sys/pal/win/signals.blood
+/// Maps `dwCtrlType` to the `WATCHED_SIGNALS` table index (`0..3`), or `6` if unmapped.
+#[cfg(test)]
+pub(crate) fn win_ctrl_to_idx(ctrl_type: u32) -> u64 {
+    match ctrl_type {
+        0 => rt::sys::WIN_SIG_IDX_INT,
+        1 => rt::sys::WIN_SIG_IDX_QUIT,
+        2 | 6 => rt::sys::WIN_SIG_IDX_TERM,
+        5 => rt::sys::WIN_SIG_IDX_HUP,
+        _ => rt::sys::WATCHED_BITS,
+    }
 }
 
-// std/sys/fs/lock.blood
-/// Initial retry pause for [[std.sys.Fs.lock_path_within]] (1 ms).
+// std/sys/signals_tests.blood
 #[cfg(test)]
-pub const LOCK_INITIAL_BACKOFF_NS: u64 = 1_000_000;
+/// Raw-pthread worker for the thread-exit destructor & TLS-reuse test (pure atomics, no arena).
+#[cfg(test)]
+pub(crate) fn sig_test_pthread_entry(arg: u64) -> u64 {
+    if !cfg!(target_os = "linux") || arg == 0 {
+        return 0;
+    }
+    let mode: u64 = rt::rt::atomic_load_at::<u64>(arg.wrapping_add(0), rt::sync::Ordering::Relaxed);
+    let usr1: u8 =
+        rt::rt::atomic_load_at::<u64>(arg.wrapping_add(8), rt::sync::Ordering::Relaxed) as u8;
+    let usr1_bit: u64 =
+        rt::rt::atomic_load_at::<u64>(arg.wrapping_add(16), rt::sync::Ordering::Relaxed);
+    let tbl: u64 = rt::sys::sig_table_get();
+    let tid: u64 = rt::sys::sig_current_tid();
+    let raw: u64 = rt::sig_raw_tid();
+    rt::rt::atomic_store_at::<u64>(arg.wrapping_add(24), tid, rt::sync::Ordering::Release);
+    rt::rt::atomic_store_at::<u64>(arg.wrapping_add(32), raw, rt::sync::Ordering::Release);
+    if tid == 0 {
+        rt::rt::atomic_store_at::<u64>(arg.wrapping_add(40), 0, rt::sync::Ordering::Release);
+        return 0;
+    }
+    rt::sys::sig_table_lock(tbl);
+    if mode == 1 {
+        let kept: bool = rt::sys::linux_tid_retain(tbl, tid, usr1, 0);
+        let rel: Option<u8> = rt::sys::linux_tid_release(tbl, tid, usr1);
+        let def_m: u8 = match rt::sys::linux_tid_slot_find(tbl, tid) {
+            Some(at) => rt::sys::linux_tid_slot_deferred_get(at),
+            None => 0,
+        };
+        let ok: u64 = if kept && rel == Some(0) && def_m == usr1 {
+            1
+        } else {
+            0
+        };
+        rt::rt::atomic_store_at::<u64>(arg.wrapping_add(40), ok, rt::sync::Ordering::Release);
+    } else {
+        let spawn_m: u64 = rt::sys::linux_spawn_unblock_mask(tbl, tid);
+        // Simulate a newly spawned thread whose SIGUSR1 was independently pre-blocked.
+        // Simulate a newly spawned thread whose SIGUSR1 was independently pre-blocked.
+        let kept: bool = rt::sys::linux_tid_retain(tbl, tid, usr1, usr1_bit);
+        let rel: Option<u8> = rt::sys::linux_tid_release(tbl, tid, usr1);
+        let gone: bool = matches!(rt::sys::linux_tid_slot_find(tbl, tid), None);
+        let ok: u64 = if spawn_m == 0 && kept && rel == Some(0) && gone {
+            1
+        } else {
+            0
+        };
+        rt::rt::atomic_store_at::<u64>(arg.wrapping_add(40), ok, rt::sync::Ordering::Release);
+    }
+    rt::sys::sig_table_unlock(tbl);
+    0
+}
 
-// std/sys/fs/lock.blood
-/// Upper bound on a single retry pause for [[std.sys.Fs.lock_path_within]] (64 ms).
+// std/sys/timer_heap.blood
+/// The token [[std.sys.Poll.wait_timers]] reports `slot`'s due timer under.
 #[cfg(test)]
-pub const LOCK_MAX_BACKOFF_NS: u64 = 64_000_000;
+pub fn timer_token(slot: u64) -> Token {
+    assert!(slot < rt::sys::TIMER_SLOTS);
+    Token {
+        raw: rt::sys::TIMER_TOKEN_TAG | slot,
+    }
+}
+
+// std/sys/timer_heap.blood
+/// `TimerHeap.pos` of a slot with no deadline whose firing [[std.sys.Poll.wait_timers]] reported
+/// and nothing has taken or overwritten since; see [[std.sys.TimerHeap.take_fired]].
+#[cfg(test)]
+pub const TIMER_FIRED: u32 = 0xffff_fffe;
+
+// std/sys/timer_heap.blood
+/// How many slots a [[std.sys.TimerHeap]] can index: slots `0` through `TIMER_SLOTS - 1`. The
+/// last two `u32` values mark a slot with no deadline and one whose reported firing is untaken.
+#[cfg(test)]
+pub const TIMER_SLOTS: u64 = 4294967294;
+
+// std/sys/timer_heap.blood
+/// `TimerHeap.pos` of a slot with no deadline: 4 bytes per slot rather than an 8-byte `Option<u32>`.
+#[cfg(test)]
+pub const TIMER_UNARMED: u32 = 0xffff_ffff;
+
+// std/sys/timer_heap.blood
+/// Whether `a` fires before `b`: the earlier deadline, then the lower slot.
+#[inline]
+#[cfg(test)]
+pub fn timer_before(a: TimerEntry, b: TimerEntry) -> bool {
+    a.due < b.due || (a.due == b.due && a.slot < b.slot)
+}
+
+// std/sys/timer_heap.blood
+/// Moves the entry at `from` toward the leaves while one of its up to four children fires first.
+#[cfg(test)]
+pub fn timer_sift_down(h: &mut TimerHeap, from: u64) {
+    let n: u64 = h.heap.len() as u64;
+    let entry: TimerEntry = h.heap[from as usize];
+    let landed: u64 = {
+        let mut i: u64 = from;
+        loop {
+            let first: u64 = 4 * i + 1;
+            if first >= n {
+                break i;
+            }
+            let end: u64 = if first + 4 < n { first + 4 } else { n };
+            let (best, child) = {
+                let (mut c, mut m, mut me): (u64, u64, TimerEntry) =
+                    (first + 1, first, h.heap[first as usize]);
+                loop {
+                    if c >= end {
+                        break (m, me);
+                    }
+                    let ce: TimerEntry = h.heap[c as usize];
+                    if rt::sys::timer_before(ce, me) {
+                        {
+                            (c, m, me) = (c + 1, c, ce);
+                            continue;
+                        };
+                    } else {
+                        {
+                            c = c + 1;
+                            continue;
+                        };
+                    }
+                }
+            };
+            if !rt::sys::timer_before(child, entry) {
+                break i;
+            }
+            h.heap[i as usize] = child;
+            h.pos[child.slot as u64 as usize] = i as u32;
+            {
+                i = best;
+                continue;
+            };
+        }
+    };
+    h.heap[landed as usize] = entry;
+    h.pos[entry.slot as u64 as usize] = landed as u32;
+}
+
+// std/sys/timer_heap.blood
+/// Moves the entry at `from` toward the root while it fires before its parent.
+#[cfg(test)]
+pub fn timer_sift_up(h: &mut TimerHeap, from: u64) {
+    let entry: TimerEntry = h.heap[from as usize];
+    let landed: u64 = {
+        let mut i: u64 = from;
+        loop {
+            if i == 0 {
+                break 0;
+            }
+            let p: u64 = (i - 1) / 4;
+            let parent: TimerEntry = h.heap[p as usize];
+            if !rt::sys::timer_before(entry, parent) {
+                break i;
+            }
+            h.heap[i as usize] = parent;
+            h.pos[parent.slot as u64 as usize] = i as u32;
+            {
+                i = p;
+                continue;
+            };
+        }
+    };
+    h.heap[landed as usize] = entry;
+    h.pos[entry.slot as u64 as usize] = landed as u32;
+}
+
+// std/sys/host.blood
+/// The value of a tuning knob named `BLOOD_<suffix>` (for example `BLOOD_VERIFY` or
+/// `BLOOD_DB`), or `None` when it is unset or empty.
+#[cfg(test)]
+pub fn env_knob(suffix: &str) -> Option<Str> {
+    rt::sys::env::var_non_empty(&rt::str_concat("BLOOD_", suffix))
+}
 
 // std/sys/dns.blood
 #[cfg(test)]
@@ -9290,397 +12062,88 @@ pub const EAI_SOCKTYPE: i32 = rt::dns_eai_for_os(target_os()).socktype;
 #[cfg(test)]
 pub const EAI_SYSTEM: i32 = rt::dns_eai_for_os(target_os()).system;
 
-// std/sys/dns.blood
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub const SIN6_ADDR_OFF: u64 = 8;
+pub const WIN_CERT_ARCHIVED_PROP_ID: u32 = 19;
 
-// std/sys/dns.blood
-/// Byte offset of `sin_addr` in `struct sockaddr_in` and `sin6_addr` in `struct sockaddr_in6`.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub const SIN_ADDR_OFF: u64 = 4;
+pub const WIN_CERT_CTX_OFF_CB_ENCODED: u64 = 16;
 
-// std/sys/dns.blood
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub const SOCKADDR_IN6_LEN: u32 = 28;
+pub const WIN_CERT_CTX_OFF_ENCODING: u64 = 0;
 
-// std/sys/dns.blood
-/// Minimum byte length of `struct sockaddr_in` and `struct sockaddr_in6` (same on Linux, Darwin,
-/// and Windows).
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub const SOCKADDR_IN_LEN: u32 = 16;
+pub const WIN_CERT_CTX_OFF_PB_ENCODED: u64 = 8;
 
-// std/sys/dns.blood
-/// Default layout for this OS tag ([[std.sys.addrinfo_layout_for_os]]). On `.Linux`, this uses
-/// glibc/musl offsets (`ai_addr` at 24, `ai_canonname` at 32); Android's Bionic swaps those two
-/// pointers (`ai_canonname` at 24, `ai_addr` at 32), so Linux-tagged callers parsing raw
-/// `addrinfo` results with `AI_CANONNAME` unset select the swapped layout when the pointer at
-/// offset 24 is null (musl may populate both slots).
+// std/sys/pal/win/tls_roots.blood
+/// Win64 `CERT_CONTEXT` layout (`wincrypt.h`, 40 bytes):
+/// `dwCertEncodingType` (+0), `pbCertEncoded` (+8), `cbCertEncoded` (+16), `pCertInfo` (+24),
+/// `hCertStore` (+32).
 #[cfg(test)]
-pub fn addrinfo_layout() -> AddrInfoLayout {
-    rt::sys::addrinfo_layout_for_os(target_os())
-}
+pub const WIN_CERT_CTX_SIZE: u64 = 40;
 
-// std/sys/pal/win/paths.blood
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub(crate) fn win_push_prefix_vec(kind: WinLongPrefix, out: &mut Vec<u16>) -> u64 {
-    match kind {
-        WinLongPrefix::None => 0,
-        WinLongPrefix::Drive => {
-            out.push(92);
-            out.push(92);
-            out.push(63);
-            out.push(92);
-            0
-        }
-        WinLongPrefix::Unc => {
-            out.push(92);
-            out.push(92);
-            out.push(63);
-            out.push(92);
-            out.push(85);
-            out.push(78);
-            out.push(67);
-            out.push(92);
-            2
-        }
-    }
-}
+pub const WIN_CERT_DISALLOWED_CA_FILETIME_PROP_ID: u32 = 128;
 
-// std/sys/pal/win/paths.blood
-/// Pure single-pass UTF-8 scan computing `(utf16_units, has_dot_segment, first_nul_byte_offset)`.
-/// `first_nul_byte_offset == path.len` when `path` contains no embedded NUL byte.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub(crate) fn win_utf8_scan_stats(path: &str) -> (u64, bool, u64) {
-    let n: u64 = path.len() as u64;
-    let mut units: u64 = 0;
-    let mut has_dot: bool = false;
-    let mut first_nul: u64 = n;
-    let mut seg_len: u64 = 0;
-    let mut seg_all_dots: bool = true;
-    {
-        let mut i: u64 = 0;
-        loop {
-            if i >= n {
-                if seg_all_dots && (seg_len == 1 || seg_len == 2) {
-                    has_dot = true;
-                }
-                break (units, has_dot, first_nul);
-            }
-            let b: u8 = path.as_bytes()[i as usize];
-            if b < 128 {
-                if b == 0 && first_nul == n {
-                    first_nul = i;
-                }
-                if b == b'/' || b == b'\\' {
-                    if seg_all_dots && (seg_len == 1 || seg_len == 2) {
-                        has_dot = true;
-                    }
-                    seg_len = 0;
-                    seg_all_dots = true;
-                } else {
-                    seg_len += 1;
-                    if b != b'.' {
-                        seg_all_dots = false;
-                    }
-                }
-                units += 1;
-                {
-                    i = i + 1;
-                    continue;
-                };
-            } else if b < 224 {
-                seg_len += 2;
-                seg_all_dots = false;
-                units += 1;
-                {
-                    i = i + 2;
-                    continue;
-                };
-            } else if b < 240 {
-                seg_len += 3;
-                seg_all_dots = false;
-                units += 1;
-                {
-                    i = i + 3;
-                    continue;
-                };
-            } else {
-                seg_len += 4;
-                seg_all_dots = false;
-                units += 2;
-                {
-                    i = i + 4;
-                    continue;
-                };
-            }
-        }
-    }
-}
+pub const WIN_CERT_DISALLOWED_ENHKEY_USAGE_PROP_ID: u32 = 122;
 
-// std/sys/pal/win/paths.blood
-/// Appends the UTF-8 encoding of every code unit in `units` to `out`, preserving leading and
-/// embedded `U+0000` (`0u16` -> `0x00u8`) instead of stopping at NUL.
-///
-/// Carries a surrogate pair across chunk boundaries via `pending_hi` (`0u16` when no high
-/// surrogate is pending, or `0xD800..=0xDBFF` from the previous chunk's final unit):
-/// - If `pending_hi != 0u16` and `units.len > 0`, `units[0]` must be a low surrogate
-///   (`0xDC00..=0xDFFF`); pairs them into the 4-byte UTF-8 scalar and clears `pending_hi`.
-/// - If `units` ends on a high surrogate at `units.len - 1`, stores it in `pending_hi` for the
-///   next chunk rather than failing.
-/// - Fails `Utf16Invalid { at }` on any lone low surrogate, unpaired high surrogate, or invalid
-///   non-zero `pending_hi`, restoring `out` and `pending_hi` to their entry values.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub fn utf16_decode_chunk_into(
-    units: &[u16],
-    pending_hi: &mut u16,
-    out: &mut Bytes,
-) -> Result<(), Utf16Invalid> {
-    if *pending_hi != 0 && !rt::utf16::is_high_surrogate(*pending_hi) {
-        return Err(Utf16Invalid { at: 0 });
-    }
-    let n: u64 = units.len() as u64;
-    if n == 0 {
-        return Ok(());
-    }
-    let saved_len: u64 = out.len() as u64;
-    let saved_pending: u16 = *pending_hi;
-    bytes_reserve(out, n);
-    let start: u64 = if *pending_hi != 0 {
-        let lo: u16 = units[0];
-        if !rt::utf16::is_low_surrogate(lo) {
-            return Err(Utf16Invalid { at: 0 });
-        }
-        let _ = rt::bytes::bytes_::push_scalar(out, rt::utf16::surrogate_scalar(*pending_hi, lo));
-        *pending_hi = 0;
-        1
-    } else {
-        0
-    };
-    {
-        let mut i: u64 = start;
-        loop {
-            if i >= n {
-                break;
-            }
-            let u: u16 = units[i as usize];
-            if u < 0x80 {
-                rt::push_byte(out, u as u8);
-                {
-                    i = i + 1;
-                    continue;
-                };
-            } else if rt::utf16::is_high_surrogate(u) {
-                if i + 1 >= n {
-                    *pending_hi = u;
-                    break;
-                }
-                let lo: u16 = units[(i + 1) as usize];
-                if !rt::utf16::is_low_surrogate(lo) {
-                    rt::bytes::bytes_::truncate_zeroize(out, saved_len);
-                    *pending_hi = saved_pending;
-                    return Err(Utf16Invalid { at: i });
-                }
-                let _ = rt::bytes::bytes_::push_scalar(out, rt::utf16::surrogate_scalar(u, lo));
-                {
-                    i = i + 2;
-                    continue;
-                };
-            } else if rt::utf16::is_low_surrogate(u) {
-                rt::bytes::bytes_::truncate_zeroize(out, saved_len);
-                *pending_hi = saved_pending;
-                return Err(Utf16Invalid { at: i });
-            } else {
-                let _ = rt::bytes::bytes_::push_scalar(out, u as u32);
-                {
-                    i = i + 1;
-                    continue;
-                };
-            }
-        }
-    };
-    Ok(())
-}
+pub const WIN_CERT_DISALLOWED_FILETIME_PROP_ID: u32 = 104;
 
-// std/sys/pal/win/paths.blood
-/// Finalizes a chunked UTF-16 decode at end-of-stream, failing `Utf16Invalid { at: 0 }` if a
-/// trailing high surrogate is still pending in `pending_hi`.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub fn utf16_decode_finish(pending_hi: u16) -> Result<(), Utf16Invalid> {
-    if pending_hi != 0 {
-        return Err(Utf16Invalid { at: 0 });
-    };
-    Ok(())
-}
+pub const WIN_CERT_FIND_PROP_ONLY_ENHKEY_USAGE_FLAG: u32 = 4;
 
-// std/sys/win_process/argv_env.blood
-/// Quotes one command-line argument according to the exact MSVCRT `CommandLineToArgvW` rules:
-/// - Empty arguments or arguments containing whitespace (`' '`, `'\t'`, `'\n'`, `'\x0b'`, `'\r'`)
-///   or `'"'` are wrapped in double quotes.
-/// - Every `k` consecutive backslashes immediately preceding `'"'` become `2*k + 1` backslashes
-///   followed by `'"'`.
-/// - Every `k` trailing backslashes before the closing `'"'` become `2*k` backslashes.
-/// - All other backslashes are emitted verbatim.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub fn win_quote_arg(arg: &str) -> Str {
-    if !rt::winp_needs_quoting(arg) {
-        return rt::owned(&arg);
-    }
-    let mut out: Vec<u8> = Vec::with_capacity(arg.len() + 4);
-    out.push(34);
-    let mut bs: u64 = 0;
-    for i in 0u64..arg.len() as u64 {
-        let b: u8 = arg.as_bytes()[i as usize];
-        if b == b'\\' {
-            bs += 1;
-        } else if b == b'"' {
-            let count: u64 = bs * 2 + 1;
-            for _k in 0u64..count {
-                out.push(92);
-            }
-            out.push(34);
-            bs = 0;
-        } else {
-            for _k in 0u64..bs {
-                out.push(92);
-            }
-            out.push(b);
-            bs = 0;
-        }
-    }
-    let tail: u64 = bs * 2;
-    for _k in 0u64..tail {
-        out.push(92);
-    }
-    out.push(34);
-    rt::sys::decode_utf8_lossy(&out)
-}
+pub const WIN_CERT_NOT_BEFORE_ENHKEY_USAGE_PROP_ID: u32 = 127;
 
-// std/sys/win_process/argv_env.blood
-/// True when `path` names a Windows batch script (`.bat` or `.cmd`, case-insensitive, after
-/// stripping trailing ASCII spaces and dots that Windows normalizes away — CVE-2024-24576).
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub fn win_is_batch_extension(path: &str) -> bool {
-    match rt::winp_trimmed_ext3(path) {
-        Some((b1, b2, b3)) => {
-            (b1 == b'B' && b2 == b'A' && b3 == b'T') || (b1 == b'C' && b2 == b'M' && b3 == b'D')
-        }
-        None => false,
-    }
-}
+pub const WIN_CERT_NOT_BEFORE_FILETIME_PROP_ID: u32 = 126;
 
-// std/sys/win_process/argv_env.blood
-/// Splits a Windows `PATH` value on unquoted `';'`, stripping `"` quotes and keeping only
-/// fully-qualified Windows directory entries (`C:\...`, `\\srv\share`, verbatim/device) to
-/// prevent CWD and bare-rooted executable hijacking.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub fn win_parse_path_dirs(path_env: &str) -> Vec<Str> {
-    let mut dirs: Vec<Str> = Vec::new();
-    for dir in rt::path::split_paths_in(PathFlavor::Windows, path_env).iter() {
-        if rt::path::is_fully_qualified_win(dir) {
-            dirs.push(rt::owned(&dir));
-        }
-    }
-    dirs
-}
+pub const WIN_CERT_ROOT_PROGRAM_NAME_CONSTRAINTS_PROP_ID: u32 = 84;
 
-// std/sys/win_process/argv_env.blood
-/// Splits a Windows `PATHEXT` value on `';'` under `mode`:
-/// - `WhichMode.BinaryOnly`: strict allowlist keeping ONLY `.exe` / `.com` (case-insensitive,
-///   stripping trailing dots/spaces), defaulting to `[".EXE", ".COM"]` when empty.
-/// - `WhichMode.AllowScripts`: keeps any non-ADS `.ext` entry (`len >= 2`), defaulting to
-///   `[".EXE", ".COM", ".BAT", ".CMD"]` when empty.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub fn win_parse_pathext_for(pathext_env: &str, mode: WhichMode) -> Vec<Str> {
-    let mut exts: Vec<Str> = Vec::new();
-    let n: u64 = pathext_env.len() as u64;
-    {
-        let mut start: u64 = 0;
-        loop {
-            if start >= n {
-                break;
-            }
-            let end: u64 = rt::text::find_byte_in(pathext_env, start, n, 59);
-            if end > start {
-                let ext = &pathext_env[start as usize..end as usize];
-                if ext.len() >= 2 && ext.as_bytes()[0] == b'.' && !rt::win_has_ads_colon(ext) {
-                    let allowed: bool = match mode {
-                        WhichMode::BinaryOnly => rt::sys::win_is_native_binary_extension(ext),
-                        WhichMode::AllowScripts => true,
-                    };
-                    if allowed {
-                        exts.push(rt::owned(&ext));
-                    }
-                }
-            }
-            if end >= n {
-                break;
-            }
-            {
-                start = end + 1;
-                continue;
-            };
-        }
-    }
-    if exts.is_empty() {
-        exts.push(Str::lit(".EXE"));
-        exts.push(Str::lit(".COM"));
-        if matches!(mode, WhichMode::AllowScripts) {
-            exts.push(Str::lit(".BAT"));
-            exts.push(Str::lit(".CMD"));
-        }
-    }
-    exts
-}
+pub const WIN_CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
 
-// std/sys/pal/win/paths.blood
-/// The scalar starting at byte `i` of `s`, and how many bytes it spans (1 to 4). `s` is always
-/// valid UTF-8, so its first byte decides both and a caller walks it by stepping `len`.
+// std/sys/pal/win/tls_roots.blood
+/// Win64 `CERT_ENHKEY_USAGE` layout (`wincrypt.h`, 16 bytes):
+/// `cUsageIdentifier` (+0), `rgpszUsageIdentifier` (+8).
 #[cfg(test)]
-pub(crate) fn utf8_step_at(s: &str, i: u64) -> (u32, u64) {
-    let b: u8 = s.as_bytes()[i as usize];
-    if b < 128 {
-        (b as u32, 1)
-    } else if b < 224 {
-        (
-            ((b as u32 & 0x1F) << 6) | (s.as_bytes()[(i + 1) as usize] as u32 & 0x3F),
-            2,
-        )
-    } else if b < 240 {
-        (
-            ((b as u32 & 0x0F) << 12)
-                | ((s.as_bytes()[(i + 1) as usize] as u32 & 0x3F) << 6)
-                | (s.as_bytes()[(i + 2) as usize] as u32 & 0x3F),
-            3,
-        )
-    } else {
-        (
-            ((b as u32 & 0x07) << 18)
-                | ((s.as_bytes()[(i + 1) as usize] as u32 & 0x3F) << 12)
-                | ((s.as_bytes()[(i + 2) as usize] as u32 & 0x3F) << 6)
-                | (s.as_bytes()[(i + 3) as usize] as u32 & 0x3F),
-            4,
-        )
-    }
-}
+pub const WIN_EKU_HDR_SIZE: u64 = 16;
 
-// std/sys/pal/win/paths.blood
-/// Splits a supplementary Unicode scalar (`cp > 0xFFFF`) into its `(high, low)` UTF-16 surrogate pair.
-#[inline]
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub(crate) fn win_surrogate_pair(cp: u32) -> (u16, u16) {
-    let v = cp.wrapping_sub(0x10000);
-    (
-        0xD800u16.wrapping_add((v >> 10) as u16),
-        0xDC00u16.wrapping_add((v & 0x3FF) as u16),
-    )
-}
+pub const WIN_EKU_OFF_COUNT: u64 = 0;
 
-// std/sys/pal/win/fs.blood
-/// Windows reparse-tag name-surrogate bit (`IsReparseTagNameSurrogate(tag)`): set on symlinks,
-/// mount-point junctions, WSL symlinks, etc.; clear on `IO_REPARSE_TAG_APPEXECLINK` and cloud
-/// placeholders.
+// std/sys/pal/win/tls_roots.blood
 #[cfg(test)]
-pub const WIN_REPARSE_NAME_SURROGATE_BIT: u32 = 0x2000_0000;
+pub const WIN_EKU_OFF_OIDS_PTR: u64 = 8;
+
+// std/sys/pal/win/tls_roots.blood
+/// Retained for `std/os/sys_abi_tests.blood` ABI constant verification (not an enum-end code).
+#[cfg(test)]
+pub const WIN_ERROR_NO_MORE_ITEMS: u32 = 259;
+
+// std/sys/pal/win/poll.blood
+#[cfg(test)]
+pub const WIN_WSAEINTR: i32 = 10004;
+
+// std/sys/pal/win/tls_roots.blood
+/// Win32 CryptoAPI constants verified against `<wincrypt.h>` (x86_64-pc-windows-msvc).
+#[cfg(test)]
+pub const WIN_X509_ASN_ENCODING: u32 = 0x0000_0001;
 
 // std/sys/pal/win/fs/convert.blood
 /// Maps Win32 `dwFileAttributes` and optional `reparse_tag` into POSIX `st_mode`:
@@ -9715,32 +12178,6 @@ pub fn win_attrs_to_mode(attrs: u32, reparse_tag: u32) -> u16 {
         base_perm
     };
     ftype | perm
-}
-
-// std/sys/pal/win/fs/convert.blood
-/// Converts a Win32 `FILETIME` (`lo`, `hi`, 100 ns intervals since 1601-01-01 UTC) to a Unix
-/// `(tv_sec, tv_nsec)` pair (`0 <= tv_nsec < 1_000_000_000`).
-#[cfg(test)]
-pub fn win_filetime_to_timespec(lo: u32, hi: u32) -> (i64, i64) {
-    let ticks: u64 = ((hi as u64) << 32u64) | lo as u64;
-    if ticks == 0 {
-        return (0, 0);
-    }
-    if ticks >= rt::WIN_EPOCH_TICKS {
-        let diff: u64 = ticks - rt::WIN_EPOCH_TICKS;
-        let sec: i64 = (diff / 10_000_000) as i64;
-        let nsec: i64 = ((diff % 10_000_000) * 100) as i64;
-        (sec, nsec)
-    } else {
-        let diff: u64 = rt::WIN_EPOCH_TICKS - ticks;
-        let whole: u64 = diff / 10_000_000;
-        let rem: u64 = diff % 10_000_000;
-        if rem == 0 {
-            (-(whole as i64), 0)
-        } else {
-            (-((whole + 1) as i64), ((10_000_000 - rem) * 100) as i64)
-        }
-    }
 }
 
 // std/sys/pal/win/fs/convert.blood
@@ -9793,6 +12230,92 @@ pub fn win_pack_cstat(
     st.words[(n.ctime_at + 1) as usize] = ctime_nsec;
 }
 
+// std/sys/poll/test_layer.blood
+/// The event `ready` reports for `token`: each [[std.sys.Ready]] flag sets one field.
+#[cfg(test)]
+pub(crate) fn test_event_of(token: Token, ready: ReadySet) -> PollEvent {
+    PollEvent {
+        token,
+        readable: ready.contains(Ready::Readable),
+        writable: ready.contains(Ready::Writable),
+        hangup: ready.contains(Ready::Hangup),
+        error: ready.contains(Ready::Failed),
+    }
+}
+
+// std/sys/poll.blood
+/// Whether the cell exists only for task-scope cancellation (no [[std.sys.Waker]] handed out).
+#[cfg(test)]
+pub(crate) fn wake_cell_internal(cell: u64) -> bool {
+    (rt::rt::atomic_load_at::<u32>(cell + rt::sys::WAKE_OFF_FLAGS, rt::sync::Ordering::Acquire)
+        & rt::sys::WAKE_FLAG_INTERNAL)
+        != 0
+}
+
+// std/sys/pal/win/poll.blood
+/// Re-tags the private wake slot with `token` once `Poller.waker` adopts an internal-only channel.
+#[cfg(test)]
+pub(crate) fn win_poll_retoken_wake_slot(p: &mut Poller, token: Token) {
+    let n: u64 = p.win_meta.len() as u64;
+    for i in 0u64..n {
+        let m: WinPollMeta = p.win_meta[i as usize];
+        if m.is_wake {
+            p.win_meta[i as usize] = WinPollMeta {
+                fd: m.fd,
+                slot_gen: m.slot_gen,
+                token,
+                interest: m.interest,
+                is_wake: true,
+            };
+        }
+    }
+}
+
+// std/sys/poll.blood
+#[cfg(test)]
+pub const WAKE_MAX_REFS: u64 = 4611686018427387904;
+
+// std/sys/poll/backend.blood
+/// Triggers the registered Darwin `EVFILT_USER` wake knote, retrying `EINTR`.
+#[cfg(test)]
+pub(crate) fn darwin_trigger_wake(kq: i32, token: Token) -> bool {
+    let ch: Kevent64 = rt::sys::darwin_wake_trigger_change(token);
+    loop {
+        let c: i32 = rt::darwin_kevent_one(kq, ch);
+        if c != libc::EINTR {
+            break c == 0;
+        }
+    }
+}
+
+// std/sys/poll/backend.blood
+/// Writes `1u64` to Linux `eventfd` `efd` from the stack, retrying `EINTR` and treating `EAGAIN`
+/// (counter already saturated at `u64::MAX - 1`, so already readable) as success.
+#[cfg(test)]
+pub(crate) fn linux_trigger_eventfd(efd: i32) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let one = EventFdBuf { value: 1 };
+    loop {
+        let sent = match 'try_2: {
+            Ok((match rt::raw::os::epoll_sys::eventfd_write(efd, one, 8) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            }) == 8)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => {
+                if code == libc::EINTR {
+                    continue;
+                }
+                code == libc::EAGAIN
+            }
+        };
+        break sent;
+    }
+}
+
 // std/sys/pal/watch/linux.blood
 /// Non-blocking read from the Linux `inotify` fd. Returns bytes read, or `-1` on `EAGAIN`/error.
 #[cfg(test)]
@@ -9805,14 +12328,6 @@ pub fn pal_watch_linux_read(ifd: i32, buf: &mut [u8]) -> i64 {
     } else {
         -1
     }
-}
-
-// std/sys/fs.blood
-/// Reports whether the active [[std.sys.Fs]] layer is the machine's own, so the native file-watcher
-/// helpers may run. Custom and `..`-forwarding layers cannot forge `true`.
-#[cfg(test)]
-pub fn allows_native_watch() -> bool {
-    matches!(rt::sys::fs::native_watch_token(), Some(_))
 }
 
 // std/sys/pal/watch.blood
@@ -9837,217 +12352,51 @@ pub(crate) fn linux_make_epoll_entry(want: u32, data: u64) -> EpollEntry {
     EpollEntry { words }
 }
 
-// std/sys/fs/physical_path.blood
-/// Returns the kernel's path for an open Darwin descriptor via `F_GETPATH`, retrying `EINTR` and
-/// failing `EINVAL` when the returned path is empty, unterminated, or not valid UTF-8.
+// std/sys/pal/win/signals.blood
+/// `WATCHED_SIGNALS` indices for the four signals Windows console control events map to.
 #[cfg(test)]
-pub(crate) fn darwin_fd_path(raw_fd: i32) -> Result<Str, Errno> {
-    let mut buf = Bytes::with_capacity(rt::DARWIN_PATH_MAX as usize);
-    buf.resize(rt::DARWIN_PATH_MAX as usize, 0);
-    let ptr = rt::physical_path_slice_ptr(&mut buf[..rt::DARWIN_PATH_MAX as usize]);
-    loop {
-        let step: Attempt<i32> = match 'try_2: {
-            Ok(Attempt::Done(
-                match rt::raw::os::libc::fcntl_ptr(raw_fd, rt::DARWIN_F_GETPATH, ptr) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_2 Err(e),
-                },
-            ))
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => rt::os::interrupted(code),
-        };
-        if matches!(rt::os::settle(step)?, Some(_)) {
-            break;
-        }
-    }
-    let raw = &buf[..];
-    let len = rt::bytes::find_byte(raw, 0, raw.len() as u64, 0);
-    if len == 0 || len >= raw.len() as u64 {
-        return Err(Errno { code: libc::EINVAL });
-    }
-    Ok(match rt::bytes::bytes_::to_str_range(&buf, 0, len) {
-        Ok(v) => v,
-        Err(Malformed { .. }) => return Err(Errno { code: libc::EINVAL }),
-    })
-}
+pub const WIN_SIG_IDX_INT: u64 = 0;
 
-// std/sys/signals/sigpipe.blood
+// std/sys/pal/win/signals.blood
 #[cfg(test)]
-pub(crate) fn sigpipe_saved_darwin_get(tbl: u64) -> DarwinSigaction {
-    DarwinSigaction {
-        handler: rt::rt::atomic_load_at::<u64>(
-            tbl + rt::sys::SIG_TBL_SIGPIPE_HANDLER,
-            rt::sync::Ordering::Relaxed,
-        ),
-        mask: rt::rt::atomic_load_at::<u32>(
-            tbl + rt::sys::SIG_TBL_SIGPIPE_DARWIN_MASK,
-            rt::sync::Ordering::Relaxed,
-        ),
-        flags: rt::rt::atomic_load_at::<i32>(
-            tbl + rt::sys::SIG_TBL_SIGPIPE_FLAGS,
-            rt::sync::Ordering::Relaxed,
-        ),
-    }
-}
+pub const WIN_SIG_IDX_QUIT: u64 = 3;
 
-// std/sys/signals/sigpipe.blood
+// std/sys/timer_heap.blood
+/// Pops the root entry when its deadline is at or before `now` and stores `mark` into its `pos`
+/// slot (`TIMER_UNARMED` or `TIMER_FIRED`), skipping the general `set(slot, .None)` lookup and
+/// sift-up branch.
 #[cfg(test)]
-pub(crate) fn sigpipe_saved_linux_get(tbl: u64) -> LinuxSigaction {
-    let mut mask: [u64; 16] = [0u64; 16];
-    for i in 0u64..16 {
-        mask[i as usize] = rt::rt::atomic_load_at::<u64>(
-            tbl + rt::sys::SIG_TBL_SIGPIPE_LINUX_MASK + (i * 8),
-            rt::sync::Ordering::Relaxed,
-        );
-    }
-    LinuxSigaction {
-        handler: rt::rt::atomic_load_at::<u64>(
-            tbl + rt::sys::SIG_TBL_SIGPIPE_HANDLER,
-            rt::sync::Ordering::Relaxed,
-        ),
-        mask,
-        flags: rt::rt::atomic_load_at::<i32>(
-            tbl + rt::sys::SIG_TBL_SIGPIPE_FLAGS,
-            rt::sync::Ordering::Relaxed,
-        ),
-        pad: 0,
-        restorer: rt::rt::atomic_load_at::<u64>(
-            tbl + rt::sys::SIG_TBL_SIGPIPE_RESTORER,
-            rt::sync::Ordering::Relaxed,
-        ),
-    }
-}
-
-// std/sys/dns.blood
-/// Default `struct addrinfo` / `ADDRINFOA` layout for `os` (`.Linux` assumes glibc or musl).
-#[cfg(test)]
-pub fn addrinfo_layout_for_os(os: Os) -> AddrInfoLayout {
-    let linux_order: bool = matches!(os, Os::Linux);
-    AddrInfoLayout {
-        size: 48,
-        flags_off: 0,
-        family_off: 4,
-        socktype_off: 8,
-        protocol_off: 12,
-        addrlen_off: 16,
-        addr_off: if linux_order { 24 } else { 32 },
-        canonname_off: if linux_order { 32 } else { 24 },
-        next_off: 40,
-    }
-}
-
-// std/sys/win_process/argv_env.blood
-/// True when `path` ends with a native Win32 executable extension (`.exe` or `.com`,
-/// case-insensitive, after stripping trailing ASCII spaces and dots that Windows normalizes
-/// away) and carries no NTFS Alternate Data Stream colon. Rejects `.bat`, `.cmd`, `.vbs`,
-/// `.js`, `.wsf`, `.msc`, `.txt`, extensionless files, and ADS paths such as `run.bat::$DATA`.
-#[cfg(test)]
-pub fn win_is_native_binary_extension(path: &str) -> bool {
-    if rt::win_has_ads_colon(path) {
-        return false;
-    }
-    match rt::winp_trimmed_ext3(path) {
-        Some((b1, b2, b3)) => {
-            (b1 == b'E' && b2 == b'X' && b3 == b'E') || (b1 == b'C' && b2 == b'O' && b3 == b'M')
-        }
-        None => false,
-    }
-}
-
-// std/sys/pal/win/host/console_read.blood
-/// Decodes `units[0..n]` from Windows `ReadConsoleW` into UTF-8 bytes appended to `out`.
-///
-/// Preserves leading and embedded `U+0000` (`0u16` -> `0x00u8`), pairs a carried `pending_hi`
-/// surrogate across chunk boundaries, and treats `n == 0` or leading Ctrl+Z (`0x1A` at index 0
-/// when `pending_hi == 0`) as clean `WinConsoleRead.Eof`. Fails `Utf16Invalid` if EOF or a
-/// non-low surrogate arrives while `pending_hi != 0`, or on any lone surrogate.
-#[cfg(test)]
-pub fn win_decode_console_units(
-    units: &[u16],
-    n: u64,
-    pending_hi: &mut u16,
-    out: &mut Bytes,
-) -> Result<WinConsoleRead, Utf16Invalid> {
-    if n > units.len() as u64 {
-        return Err(Utf16Invalid {
-            at: units.len() as u64,
-        });
-    }
+pub(crate) fn timer_pop_due_mark(h: &mut TimerHeap, now: u64, mark: u32) -> Option<u64> {
+    let n: u64 = h.heap.len() as u64;
     if n == 0 {
-        rt::sys::utf16_decode_finish(*pending_hi)?;
-        return Ok(WinConsoleRead::Eof);
+        return None;
     }
-    if *pending_hi == 0 && units[0] == 0x001A {
-        return Ok(WinConsoleRead::Eof);
+    let root: TimerEntry = h.heap[0];
+    if root.due > now {
+        return None;
     }
-    let before: u64 = out.len() as u64;
-    rt::sys::utf16_decode_chunk_into(&units[..n as usize], pending_hi, out)?;
-    Ok(WinConsoleRead::Data(out.len() as u64 - before))
-}
-
-// std/sys/process.blood
-/// How long a batch step with no stream left sleeps: the same beat a held-back guard is seen at.
-#[cfg(test)]
-pub const BATCH_GUARD_BEAT_US: i32 = 50000;
-
-// std/sys/poll/backend.blood
-/// Whether this process may invoke `gate` via raw Linux `syscall(2)`, probed once per gate and
-/// cached in `RtRoot[ROOT_LINUX_SYSCALL_GATE]` (always `false` off Linux).
-#[inline]
-#[cfg(test)]
-pub(crate) fn linux_syscall_allowed(gate: LinuxSyscallGate) -> bool {
-    if !cfg!(target_os = "linux") {
-        return false;
+    let slot: u64 = root.slot as u64;
+    let last: u64 = n - 1;
+    h.pos[slot as usize] = mark;
+    if last == 0 {
+        h.heap.truncate(0);
+        return Some(slot);
     }
-    rt::sys::linux_syscall_gate_cached(rt::sys::linux_syscall_gate_shift(gate), || {
-        rt::sys::linux_syscall_gate_probe_live(gate)
-    })
+    let moved: TimerEntry = h.heap[last as usize];
+    h.heap.truncate(last as usize);
+    h.heap[0] = moved;
+    h.pos[moved.slot as u64 as usize] = 0;
+    rt::sys::timer_sift_down(h, 0);
+    Some(slot)
 }
 
-// std/rt/libc.blood
-/// [[rt_linux_syscall_gate_cached_at]] over `RtRoot[ROOT_LINUX_SYSCALL_GATE]` for `std.sys`.
-#[inline]
+// std/sys/timer_heap.blood
+/// The high word reserved for timer events: [[std.sys.timer_token]] is `TIMER_TOKEN_TAG | slot`.
+/// A loop that uses [[std.sys.Poll.wait_timers]] must give every descriptor and every
+/// [[std.sys.Poller.waker]] a token whose high word differs, or its events decode as timers too.
+/// [[std.sys.WAKE_TOKEN]]'s high word is `0xffff_ffff`, so it never collides.
 #[cfg(test)]
-pub(crate) fn linux_syscall_gate_cached(shift: u32, mut probe: impl FnMut() -> bool) -> bool {
-    assert!(shift <= 30 && (shift & 1) == 0);
-    let tag = rt::rt::rt_linux_syscall_gate_cached_at(
-        rt::rt::root_at(rt::rt::ROOT_LINUX_SYSCALL_GATE),
-        shift,
-        || {
-            if probe() {
-                rt::rt::LINUX_SYSCALL_GATE_ALLOWED
-            } else {
-                rt::rt::LINUX_SYSCALL_GATE_UNAVAILABLE
-            }
-        },
-    );
-    tag == rt::rt::LINUX_SYSCALL_GATE_ALLOWED
-}
-
-// std/sys/poll/backend.blood
-/// Live probe for `gate` via global and `libc.so` dynamic symbol lookup (not async-signal-safe).
-#[cold]
-#[cfg(test)]
-pub(crate) fn linux_syscall_gate_probe_live(gate: LinuxSyscallGate) -> bool {
-    rt::sys::linux_syscall_gate_probeable(
-        gate,
-        |name| rt::sys::linux_symbol(name),
-        |name| rt::sys::linux_lib_symbol("libc.so", name),
-    )
-}
-
-// std/sys/poll/backend.blood
-/// Even bit offset (`0..=30`) of `gate` in `RtRoot[ROOT_LINUX_SYSCALL_GATE]`.
-#[inline]
-#[cfg(test)]
-pub(crate) fn linux_syscall_gate_shift(gate: LinuxSyscallGate) -> u32 {
-    match gate {
-        LinuxSyscallGate::IoUring => 0,
-        LinuxSyscallGate::Membarrier => 2,
-        LinuxSyscallGate::Statx => 4,
-    }
-}
+pub const TIMER_TOKEN_TAG: u64 = 0xffff_fffe_0000_0000;
 
 // std/sys/read_pipe.blood
 /// Waits up to `timeout_ns` for POSIX descriptor `fd` to become readable and reads up to
@@ -10065,32 +12414,4 @@ pub fn read_fd_within(
     let now = rt::rt::monotonic_ns();
     let deadline = now.saturating_add(timeout_ns);
     rt::read_fd_until(fd, program, into, now, deadline, eio_is_eof)
-}
-
-// std/sys/poll/backend.blood
-/// Whether `gate` may be invoked via raw `syscall(2)` given global and `libc.so` symbol lookups.
-///
-/// Assumes dynamic Bionic on Android (detected via `android_set_abort_message`; static Android is
-/// unsupported). `IoUring` returns `false` unconditionally on Bionic because Android excludes it
-/// from the app seccomp filter (and a future `libc.so` export could still stay blocklisted for
-/// apps). Bionic never exports a `membarrier` wrapper, so `Membarrier` checks
-/// `android_get_device_api_level` (introduced in `LIBC_Q`, API 29, the same release that added
-/// `membarrier` to Bionic's common seccomp allowlist). Non-Bionic Linux (glibc/musl) skips
-/// `libc_lookup` and returns `true`.
-#[cfg(test)]
-pub(crate) fn linux_syscall_gate_probeable(
-    gate: LinuxSyscallGate,
-    mut global_lookup: impl FnMut(&str) -> u64,
-    mut libc_lookup: impl FnMut(&str) -> Option<u64>,
-) -> bool {
-    if global_lookup(&rt::sys::BIONIC_MARKER_SYMBOL) == 0 {
-        return true;
-    }
-    match gate {
-        LinuxSyscallGate::IoUring => false,
-        LinuxSyscallGate::Membarrier => {
-            rt::sys::linux_libc_has_symbol("android_get_device_api_level", &mut libc_lookup)
-        }
-        LinuxSyscallGate::Statx => rt::sys::linux_libc_has_symbol("statx", &mut libc_lookup),
-    }
 }

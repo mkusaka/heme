@@ -1,0 +1,308 @@
+namespace runcases
+
+const S_I32: [i32; 3] = [-2147483648, -1, 2147483647]
+const V_I32: [i32; 7] = [-2147483648, -7, -1, 0, 1, 3, 2147483647]
+const C_I32: [i32; 7] = [0, 1, 16, 31, 32, 33, 100]
+struct CellI32 { x: i32, y: i32 }
+
+fn i32_add(a: i32, b: i32) -> i32 { a + b }
+fn i32_add_set(a: i32, b: i32) -> i32 { let x = a; x += b; x }
+fn i32_add_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] += x[1]; x[0] }
+fn i32_add_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x += c.y; c.x }
+fn i32_sub(a: i32, b: i32) -> i32 { a - b }
+fn i32_sub_set(a: i32, b: i32) -> i32 { let x = a; x -= b; x }
+fn i32_sub_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] -= x[1]; x[0] }
+fn i32_sub_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x -= c.y; c.x }
+fn i32_mul(a: i32, b: i32) -> i32 { a * b }
+fn i32_mul_set(a: i32, b: i32) -> i32 { let x = a; x *= b; x }
+fn i32_mul_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] *= x[1]; x[0] }
+fn i32_mul_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x *= c.y; c.x }
+fn i32_div(a: i32, b: i32) -> i32 { a / b }
+fn i32_div_set(a: i32, b: i32) -> i32 { let x = a; x /= b; x }
+fn i32_div_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] /= x[1]; x[0] }
+fn i32_div_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x /= c.y; c.x }
+fn i32_rem(a: i32, b: i32) -> i32 { a % b }
+fn i32_rem_set(a: i32, b: i32) -> i32 { let x = a; x %= b; x }
+fn i32_rem_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] %= x[1]; x[0] }
+fn i32_rem_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x %= c.y; c.x }
+fn i32_and(a: i32, b: i32) -> i32 { a & b }
+fn i32_and_set(a: i32, b: i32) -> i32 { let x = a; x &= b; x }
+fn i32_and_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] &= x[1]; x[0] }
+fn i32_and_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x &= c.y; c.x }
+fn i32_or(a: i32, b: i32) -> i32 { a | b }
+fn i32_or_set(a: i32, b: i32) -> i32 { let x = a; x |= b; x }
+fn i32_or_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] |= x[1]; x[0] }
+fn i32_or_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x |= c.y; c.x }
+fn i32_xor(a: i32, b: i32) -> i32 { a ^ b }
+fn i32_xor_set(a: i32, b: i32) -> i32 { let x = a; x ^= b; x }
+fn i32_xor_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] ^= x[1]; x[0] }
+fn i32_xor_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x ^= c.y; c.x }
+fn i32_shl(a: i32, b: i32) -> i32 { a << b }
+fn i32_shl_set(a: i32, b: i32) -> i32 { let x = a; x <<= b; x }
+fn i32_shr(a: i32, b: i32) -> i32 { a >> b }
+fn i32_shr_set(a: i32, b: i32) -> i32 { let x = a; x >>= b; x }
+fn i32_mix(a: i32, b: i32) -> i32 { (a + b) * 2 - a / 2 }
+fn i32_not(a: i32) -> i32 { ~a }
+fn i32_neg(a: i32) -> i32 { -a }
+@overflow(trap)
+fn i32_add_t(a: i32, b: i32) -> i32 { a + b }
+@overflow(trap)
+fn i32_add_t_set(a: i32, b: i32) -> i32 { let x = a; x += b; x }
+@overflow(trap)
+fn i32_add_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] += x[1]; x[0] }
+@overflow(trap)
+fn i32_add_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x += c.y; c.x }
+@overflow(trap)
+fn i32_sub_t(a: i32, b: i32) -> i32 { a - b }
+@overflow(trap)
+fn i32_sub_t_set(a: i32, b: i32) -> i32 { let x = a; x -= b; x }
+@overflow(trap)
+fn i32_sub_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] -= x[1]; x[0] }
+@overflow(trap)
+fn i32_sub_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x -= c.y; c.x }
+@overflow(trap)
+fn i32_mul_t(a: i32, b: i32) -> i32 { a * b }
+@overflow(trap)
+fn i32_mul_t_set(a: i32, b: i32) -> i32 { let x = a; x *= b; x }
+@overflow(trap)
+fn i32_mul_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] *= x[1]; x[0] }
+@overflow(trap)
+fn i32_mul_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x *= c.y; c.x }
+@overflow(trap)
+fn i32_div_t(a: i32, b: i32) -> i32 { a / b }
+@overflow(trap)
+fn i32_div_t_set(a: i32, b: i32) -> i32 { let x = a; x /= b; x }
+@overflow(trap)
+fn i32_div_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] /= x[1]; x[0] }
+@overflow(trap)
+fn i32_div_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x /= c.y; c.x }
+@overflow(trap)
+fn i32_rem_t(a: i32, b: i32) -> i32 { a % b }
+@overflow(trap)
+fn i32_rem_t_set(a: i32, b: i32) -> i32 { let x = a; x %= b; x }
+@overflow(trap)
+fn i32_rem_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] %= x[1]; x[0] }
+@overflow(trap)
+fn i32_rem_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x %= c.y; c.x }
+@overflow(trap)
+fn i32_and_t(a: i32, b: i32) -> i32 { a & b }
+@overflow(trap)
+fn i32_and_t_set(a: i32, b: i32) -> i32 { let x = a; x &= b; x }
+@overflow(trap)
+fn i32_and_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] &= x[1]; x[0] }
+@overflow(trap)
+fn i32_and_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x &= c.y; c.x }
+@overflow(trap)
+fn i32_or_t(a: i32, b: i32) -> i32 { a | b }
+@overflow(trap)
+fn i32_or_t_set(a: i32, b: i32) -> i32 { let x = a; x |= b; x }
+@overflow(trap)
+fn i32_or_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] |= x[1]; x[0] }
+@overflow(trap)
+fn i32_or_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x |= c.y; c.x }
+@overflow(trap)
+fn i32_xor_t(a: i32, b: i32) -> i32 { a ^ b }
+@overflow(trap)
+fn i32_xor_t_set(a: i32, b: i32) -> i32 { let x = a; x ^= b; x }
+@overflow(trap)
+fn i32_xor_t_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] ^= x[1]; x[0] }
+@overflow(trap)
+fn i32_xor_t_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x ^= c.y; c.x }
+@overflow(trap)
+fn i32_shl_t(a: i32, b: i32) -> i32 { a << b }
+@overflow(trap)
+fn i32_shl_t_set(a: i32, b: i32) -> i32 { let x = a; x <<= b; x }
+@overflow(trap)
+fn i32_shr_t(a: i32, b: i32) -> i32 { a >> b }
+@overflow(trap)
+fn i32_shr_t_set(a: i32, b: i32) -> i32 { let x = a; x >>= b; x }
+@overflow(trap)
+fn i32_mix_t(a: i32, b: i32) -> i32 { (a + b) * 2 - a / 2 }
+@overflow(trap)
+fn i32_not_t(a: i32) -> i32 { ~a }
+@overflow(trap)
+fn i32_neg_t(a: i32) -> i32 { -a }
+@overflow(wrap)
+fn i32_add_w(a: i32, b: i32) -> i32 { a + b }
+@overflow(wrap)
+fn i32_add_w_set(a: i32, b: i32) -> i32 { let x = a; x += b; x }
+@overflow(wrap)
+fn i32_add_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] += x[1]; x[0] }
+@overflow(wrap)
+fn i32_add_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x += c.y; c.x }
+@overflow(wrap)
+fn i32_sub_w(a: i32, b: i32) -> i32 { a - b }
+@overflow(wrap)
+fn i32_sub_w_set(a: i32, b: i32) -> i32 { let x = a; x -= b; x }
+@overflow(wrap)
+fn i32_sub_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] -= x[1]; x[0] }
+@overflow(wrap)
+fn i32_sub_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x -= c.y; c.x }
+@overflow(wrap)
+fn i32_mul_w(a: i32, b: i32) -> i32 { a * b }
+@overflow(wrap)
+fn i32_mul_w_set(a: i32, b: i32) -> i32 { let x = a; x *= b; x }
+@overflow(wrap)
+fn i32_mul_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] *= x[1]; x[0] }
+@overflow(wrap)
+fn i32_mul_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x *= c.y; c.x }
+@overflow(wrap)
+fn i32_div_w(a: i32, b: i32) -> i32 { a / b }
+@overflow(wrap)
+fn i32_div_w_set(a: i32, b: i32) -> i32 { let x = a; x /= b; x }
+@overflow(wrap)
+fn i32_div_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] /= x[1]; x[0] }
+@overflow(wrap)
+fn i32_div_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x /= c.y; c.x }
+@overflow(wrap)
+fn i32_rem_w(a: i32, b: i32) -> i32 { a % b }
+@overflow(wrap)
+fn i32_rem_w_set(a: i32, b: i32) -> i32 { let x = a; x %= b; x }
+@overflow(wrap)
+fn i32_rem_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] %= x[1]; x[0] }
+@overflow(wrap)
+fn i32_rem_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x %= c.y; c.x }
+@overflow(wrap)
+fn i32_and_w(a: i32, b: i32) -> i32 { a & b }
+@overflow(wrap)
+fn i32_and_w_set(a: i32, b: i32) -> i32 { let x = a; x &= b; x }
+@overflow(wrap)
+fn i32_and_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] &= x[1]; x[0] }
+@overflow(wrap)
+fn i32_and_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x &= c.y; c.x }
+@overflow(wrap)
+fn i32_or_w(a: i32, b: i32) -> i32 { a | b }
+@overflow(wrap)
+fn i32_or_w_set(a: i32, b: i32) -> i32 { let x = a; x |= b; x }
+@overflow(wrap)
+fn i32_or_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] |= x[1]; x[0] }
+@overflow(wrap)
+fn i32_or_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x |= c.y; c.x }
+@overflow(wrap)
+fn i32_xor_w(a: i32, b: i32) -> i32 { a ^ b }
+@overflow(wrap)
+fn i32_xor_w_set(a: i32, b: i32) -> i32 { let x = a; x ^= b; x }
+@overflow(wrap)
+fn i32_xor_w_at(a: i32, b: i32) -> i32 { let x: [i32; 2] = [a, b]; x[0] ^= x[1]; x[0] }
+@overflow(wrap)
+fn i32_xor_w_field(a: i32, b: i32) -> i32 { let c = CellI32 { x: a, y: b }; c.x ^= c.y; c.x }
+@overflow(wrap)
+fn i32_shl_w(a: i32, b: i32) -> i32 { a << b }
+@overflow(wrap)
+fn i32_shl_w_set(a: i32, b: i32) -> i32 { let x = a; x <<= b; x }
+@overflow(wrap)
+fn i32_shr_w(a: i32, b: i32) -> i32 { a >> b }
+@overflow(wrap)
+fn i32_shr_w_set(a: i32, b: i32) -> i32 { let x = a; x >>= b; x }
+@overflow(wrap)
+fn i32_mix_w(a: i32, b: i32) -> i32 { (a + b) * 2 - a / 2 }
+@overflow(wrap)
+fn i32_not_w(a: i32) -> i32 { ~a }
+@overflow(wrap)
+fn i32_neg_w(a: i32) -> i32 { -a }
+fn i32_lt(a: i32, b: i32) -> bool { a < b }
+fn i32_le(a: i32, b: i32) -> bool { a <= b }
+fn i32_eq(a: i32, b: i32) -> bool { a == b }
+fn i32_ne(a: i32, b: i32) -> bool { a != b }
+fn i32_gt(a: i32, b: i32) -> bool { a > b }
+fn i32_ge(a: i32, b: i32) -> bool { a >= b }
+
+pub fn case_int_i32(mut r: Rec) needs { std.sys.Stdio } {
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_add(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_add_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_add_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_add_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_sub(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_sub_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_sub_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_sub_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_mul(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_mul_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_mul_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_mul_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_div(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_div_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_div_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_div_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_rem(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_rem_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_rem_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_rem_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_and(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_and_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_and_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_and_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_or(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_or_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_or_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_or_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_xor(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_xor_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_xor_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_xor_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in C_I32 { if r.on() { r.i(i32_shl(a, b).to_i64()) } } }
+    for a in S_I32 { for b in C_I32 { if r.on() { r.i(i32_shl_set(a, b).to_i64()) } } }
+    for a in V_I32 { for b in C_I32 { if r.on() { r.i(i32_shr(a, b).to_i64()) } } }
+    for a in S_I32 { for b in C_I32 { if r.on() { r.i(i32_shr_set(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_mix(a, b).to_i64()) } } }
+    for a in V_I32 { if r.on() { r.i(i32_not(a).to_i64()) } }
+    for a in V_I32 { if r.on() { r.i(i32_neg(a).to_i64()) } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_add_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_sub_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_mul_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_div_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_rem_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_and_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_or_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_xor_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in C_I32 { if r.on() { r.i(i32_shl_t(a, b).to_i64()) } } }
+    for a in S_I32 { for b in C_I32 { if r.on() { r.i(i32_shr_t(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_mix_t(a, b).to_i64()) } } }
+    for a in V_I32 { if r.on() { r.i(i32_not_t(a).to_i64()) } }
+    for a in V_I32 { if r.on() { r.i(i32_neg_t(a).to_i64()) } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_add_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_add_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_add_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_add_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_sub_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_sub_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_sub_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_sub_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_mul_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_mul_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_mul_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_mul_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_div_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_div_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_div_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_div_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_rem_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_rem_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_rem_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_rem_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_and_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_and_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_and_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_and_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_or_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_or_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_or_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_or_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_xor_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_xor_w_set(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_xor_w_at(a, b).to_i64()) } } }
+    for a in S_I32 { for b in S_I32 { if r.on() { r.i(i32_xor_w_field(a, b).to_i64()) } } }
+    for a in V_I32 { for b in C_I32 { if r.on() { r.i(i32_shl_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in C_I32 { if r.on() { r.i(i32_shl_w_set(a, b).to_i64()) } } }
+    for a in V_I32 { for b in C_I32 { if r.on() { r.i(i32_shr_w(a, b).to_i64()) } } }
+    for a in S_I32 { for b in C_I32 { if r.on() { r.i(i32_shr_w_set(a, b).to_i64()) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.i(i32_mix_w(a, b).to_i64()) } } }
+    for a in V_I32 { if r.on() { r.i(i32_not_w(a).to_i64()) } }
+    for a in V_I32 { if r.on() { r.i(i32_neg_w(a).to_i64()) } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.b(i32_lt(a, b)) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.b(i32_le(a, b)) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.b(i32_eq(a, b)) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.b(i32_ne(a, b)) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.b(i32_gt(a, b)) } } }
+    for a in V_I32 { for b in V_I32 { if r.on() { r.b(i32_ge(a, b)) } } }
+}

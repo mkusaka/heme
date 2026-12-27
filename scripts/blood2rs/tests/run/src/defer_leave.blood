@@ -1,0 +1,81 @@
+namespace runcases
+
+/// A block with a `defer` that is left by `return`, `fail`, `break`, and `continue`, in loops, arms, and `try`.
+@derive(Copy, Show)
+struct Pause { at: u64 }
+@derive(Copy, Show)
+struct Strange { n: u64 }
+fn dl_note(mut log: str, t: str) { log.push(t) }
+fn dl_halt_at(n: u64, k: u64) -> u64 fails { Pause } { if n == k { fail Pause { at: k } }; n }
+fn dl_other_at(n: u64, k: u64) -> u64 fails { Strange } { if n == k { fail Strange { n: k } }; n }
+
+fn dl_leave(mut log: str, n: u64) -> u64 fails { Pause } {
+    let sum: u64 = 0
+    for i in 0..6 {
+        if i % 2 == 0 {
+            let part: Vec<u64> = []
+            defer { dl_note(mut log, "<${part.len()}>") }
+            part.push(i)
+            if i == 2 && n == 1 { return sum + 100 }
+            if i == 2 && n == 2 { continue }
+            if i == 4 && n == 3 { break }
+            sum += dl_halt_at(i, if n == 4 { 4 } else { 99 })?
+            part.push(i)
+        } else {
+            match n {
+                5 => { defer dl_note(mut log, "[m]"); if i == 3 { return 7 }; sum += 10 },
+                _ => { sum += 1 },
+            }
+        }
+        dl_note(mut log, "$i,")
+    }
+    dl_note(mut log, "end")
+    sum
+}
+fn dl_two(mut log: str, n: u64) -> u64 {
+    loop (k: u64 = 0) {
+        defer dl_note(mut log, "a")
+        errdefer dl_note(mut log, "never")
+        if k == n { return k * 10 }
+        {
+            defer dl_note(mut log, "b")
+            if k == 2 { continue(k + 2) }
+            if k == 5 { break }
+        }
+        dl_note(mut log, "$k")
+        if k > 8 { break }
+        continue(k + 1)
+    }
+    999
+}
+fn dl_mixed(mut log: str, n: u64) -> u64 fails { Pause, Strange } {
+    let x = try {
+        defer dl_note(mut log, "t")
+        let a = dl_halt_at(n, 1)?
+        if n == 5 { return 50 }
+        defer dl_note(mut log, "u")
+        a + dl_other_at(n, 2)?
+    } catch {
+        Pause { at } => { dl_note(mut log, "h"); at + 1000 },
+        Strange { n: k } => { dl_note(mut log, "o"); fail Strange { n: k + 1 } },
+    }
+    defer dl_note(mut log, "z")
+    errdefer dl_note(mut log, "e")
+    dl_halt_at(x, 6)? + dl_other_at(n, 4)?
+}
+
+pub fn case_defer_leave(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..7 {
+        if r.on() {
+            let log = ""
+            let x = try { "${dl_leave(mut log, n)?}" } catch { Pause { at } => "halt $at" }
+            r.put("$log $x")
+        }
+        if r.on() { let log = ""; let x = dl_two(mut log, n); r.put("$log $x") }
+        if r.on() {
+            let log = ""
+            let x = try { "${dl_mixed(mut log, n)?}" } catch { Pause { at } => "halt $at", Strange { n: k } => "other $k" }
+            r.put("$log $x")
+        }
+    }
+}

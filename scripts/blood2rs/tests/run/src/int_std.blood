@@ -1,0 +1,31 @@
+namespace runcases
+
+const V: [u64; 7] = [0, 1, 2, 63, 4294967296, 9223372036854775808, 18446744073709551615]
+const S: [i64; 7] = [-9223372036854775808, -7, -1, 0, 1, 7, 9223372036854775807]
+
+pub fn case_int_std(mut r: Rec) needs { std.sys.Stdio } {
+    for a in V {
+        for b in V {
+            if r.on() { r.u(std.num.min(a, b)) }
+            if r.on() { r.u(std.num.max(a, b)) }
+            if r.on() { r.u(std.u64.wrapping_add(a, b)) }
+            if r.on() { r.u(std.u64.wrapping_sub(a, b)) }
+            if r.on() { r.u(std.u64.wrapping_mul(a, b)) }
+            if r.on() { r.u(std.u64.saturating_add(a, b)) }
+            if r.on() { r.u(std.u64.saturating_mul(a, b)) }
+        }
+        if r.on() { r.u(a.leading_zeros()) }
+        if r.on() { r.u(a.trailing_zeros()) }
+        if r.on() { r.u(a.popcount()) }
+        if r.on() { r.u(a.swap_bytes()) }
+    }
+    for a in S {
+        for b in S {
+            if r.on() { r.i(std.i64.div_floor(a, b)) }
+            if r.on() { r.i(std.i64.rem_floor(a, b)) }
+            if r.on() { r.i(std.num.min(a, b)) }
+            if r.on() { r.i(std.num.clamp(a, -3, 3)) }
+        }
+        if r.on() { r.u(std.i64.unsigned_abs(a)) }
+    }
+}

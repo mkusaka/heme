@@ -114,19 +114,11 @@ pub fn count_byte(d: &[u8], c: u8) -> u64 {
                 let mut j: u64 = 0;
                 let lim: u64 = blen.wrapping_sub(128);
                 while j <= lim {
-                    a0 = a0 + U8x32::load(blk, j as usize).eq(vc).select(vo, vz);
-                    a1 = a1
-                        + U8x32::load(blk, j.wrapping_add(32) as usize)
-                            .eq(vc)
-                            .select(vo, vz);
-                    a2 = a2
-                        + U8x32::load(blk, j.wrapping_add(64) as usize)
-                            .eq(vc)
-                            .select(vo, vz);
-                    a3 = a3
-                        + U8x32::load(blk, j.wrapping_add(96) as usize)
-                            .eq(vc)
-                            .select(vo, vz);
+                    let w0_: &[_; 128] = rt::window(blk, j);
+                    a0 = a0 + U8x32::load(w0_, 0).eq(vc).select(vo, vz);
+                    a1 = a1 + U8x32::load(w0_, 32).eq(vc).select(vo, vz);
+                    a2 = a2 + U8x32::load(w0_, 64).eq(vc).select(vo, vz);
+                    a3 = a3 + U8x32::load(w0_, 96).eq(vc).select(vo, vz);
                     j = j.wrapping_add(128);
                 }
                 let sum: I16x16 = (rt::widen_u8x32(a0) + rt::widen_u8x32(a1))
@@ -140,10 +132,9 @@ pub fn count_byte(d: &[u8], c: u8) -> u64 {
     if s.len() as u64 == n && n >= 64 {
         let lim64: u64 = n.wrapping_sub(64);
         while at <= lim64 {
-            let m0: u64 = U8x32::load(s, at as usize).eq(vc).bitmask() as u64;
-            let m1: u64 = U8x32::load(s, at.wrapping_add(32) as usize)
-                .eq(vc)
-                .bitmask() as u64;
+            let w1_: &[_; 64] = rt::window(s, at);
+            let m0: u64 = U8x32::load(w1_, 0).eq(vc).bitmask() as u64;
+            let m1: u64 = U8x32::load(w1_, 32).eq(vc).bitmask() as u64;
             total = total.wrapping_add((m0 | (m1 << 32u64)).count_ones() as u64);
             at = at.wrapping_add(64);
         }
@@ -183,6 +174,31 @@ pub fn decode_utf8_at(bytes: &[u8], i: u64) -> Result<Decoded, Malformed> {
         });
     }
     rt::decode_utf8_non_ascii(bytes, i, b0)
+}
+
+// std/bytes.blood
+/// Calls `line(text, mut out)` for each line of `src` as `std.bytes.next_line` reads them: split
+/// at each `\n`, with a `\r` before it dropped, and no empty line after a final `\n` (the lines of
+/// `"a\r\n\nb"` are `a`, an empty line, then `b`). The line body of a `std.os.filter`:
+/// `std.os.filter(|s: [u8], mut o: std.bytes.Bytes| -> () { std.bytes.each_line(s, mut o, f) })`.
+pub fn each_line(src: &[u8], out: &mut Bytes, mut line: impl FnMut(&[u8], &mut Bytes)) {
+    let n: u64 = src.len() as u64;
+    {
+        let mut at: u64 = 0;
+        loop {
+            if at >= n {
+                break;
+            } else {
+                let mut next: u64 = at;
+                let end: u64 = rt::bytes::next_line(src, &mut next);
+                line(&src[at as usize..end as usize], out);
+                {
+                    at = next;
+                    continue;
+                };
+            }
+        }
+    }
 }
 
 // std/bytes.blood
@@ -227,7 +243,81 @@ pub fn encode_utf8_at(dst: &mut [u8], at: u64, cp: u32) -> Result<u64, Malformed
 /// Whether `d` ends with `suffix`. An empty suffix matches every slice.
 #[inline]
 pub fn ends_with(d: &[u8], suffix: &[u8]) -> bool {
-    suffix.len() <= d.len() && &d[d.len() - suffix.len()..d.len()] == suffix
+    suffix.len() <= d.len() && rt::bytes::eq(&d[d.len() - suffix.len()..d.len()], suffix)
+}
+
+// std/bytes.blood
+/// Whether `a` and `b` hold the same bytes: checks lengths first, returns `true` for empty slices,
+/// compares `4..=16` bytes inline with overlapping scalar loads, and delegates all other lengths
+/// to `eq_other` (which handles `1..=3` and `17..=64` bytes, forwarding longer pairs to `eq_long`).
+#[inline]
+pub fn eq(a: &[u8], b: &[u8]) -> bool {
+    let n: u64 = a.len() as u64;
+    if n != b.len() as u64 {
+        false
+    } else if n == 0 {
+        true
+    } else if n >= 8 && n <= 16 {
+        let t = n.wrapping_sub(8);
+        ((load_u64_le(a, 0) ^ load_u64_le(b, 0)) | (load_u64_le(a, t) ^ load_u64_le(b, t))) == 0
+    } else if n >= 4 && n < 8 {
+        let t = n.wrapping_sub(4);
+        ((load_u32_le(a, 0) ^ load_u32_le(b, 0)) | (load_u32_le(a, t) ^ load_u32_le(b, t))) == 0
+    } else {
+        rt::eq_other(a, b)
+    }
+}
+
+// std/bytes/ops.blood
+/// Whether `bytes[from..to]` is `lit` ignoring ASCII case. Other bytes compare exactly.
+pub fn eq_ignore_ascii_case(bytes: &[u8], from: u64, to: u64, lit: &str) -> bool {
+    assert!(from <= to && to <= bytes.len() as u64);
+    let n: u64 = lit.len() as u64;
+    if to.wrapping_sub(from) != n {
+        return false;
+    }
+    let sub = &bytes[from as usize..to as usize];
+    let lb = lit.as_bytes();
+    let mut i: u64 = 0;
+    if sub.len() as u64 == n && lb.len() as u64 == n && n >= 64 {
+        let lim64: u64 = n.wrapping_sub(64);
+        while i <= lim64 {
+            let w2_: &[_; 64] = rt::window(sub, i);
+            let a0: U8x32 = U8x32::load(w2_, 0).to_ascii_lower();
+            let w3_: &[_; 64] = rt::window(lb, i);
+            let b0: U8x32 = U8x32::load(w3_, 0).to_ascii_lower();
+            let a1: U8x32 = U8x32::load(w2_, 32).to_ascii_lower();
+            let b1: U8x32 = U8x32::load(w3_, 32).to_ascii_lower();
+            if ((!a0.eq(b0)) | (!a1.eq(b1))).any() {
+                return false;
+            }
+            i = i.wrapping_add(64);
+        }
+    }
+    if n.wrapping_sub(i) >= 32 {
+        let a: U8x32 = U8x32::load(sub, i as usize).to_ascii_lower();
+        let b: U8x32 = U8x32::load(lb, i as usize).to_ascii_lower();
+        if (!a.eq(b)).any() {
+            return false;
+        }
+        i = i.wrapping_add(32);
+    }
+    if n.wrapping_sub(i) >= 16 {
+        let a: U8x16 = U8x16::load(sub, i as usize).to_ascii_lower();
+        let b: U8x16 = U8x16::load(lb, i as usize).to_ascii_lower();
+        if (!a.eq(b)).any() {
+            return false;
+        }
+        i = i.wrapping_add(16);
+    }
+    'find_2: {
+        for k in i..n {
+            if sub[k as usize].to_ascii_lowercase() != lb[k as usize].to_ascii_lowercase() {
+                break 'find_2 false;
+            }
+        }
+        true
+    }
 }
 
 // std/bytes.blood
@@ -235,7 +325,7 @@ pub fn ends_with(d: &[u8], suffix: &[u8]) -> bool {
 /// `std.bytes.filter_str("in", body)? == "out"`. Fails `Malformed` when the output isn't
 /// UTF-8 rather than hiding the bytes; push bytes into a `Bytes` and call `body` directly to
 /// test raw input or output.
-pub fn filter_str(input: &str, mut body: impl FnMut(&[u8], &mut Bytes)) -> Result<Str, Malformed> {
+pub fn filter_str(input: &str, body: impl FnOnce(&[u8], &mut Bytes)) -> Result<Str, Malformed> {
     let raw = input.as_bytes();
     let mut out: Bytes = Bytes::with_capacity(256);
     body(raw, &mut out);
@@ -450,16 +540,13 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
             if n >= 256 {
                 let limit256: u64 = n.wrapping_sub(256);
                 while at <= limit256 {
-                    let v0: U8x32 = U8x32::load(sub, at as usize)
-                        | U8x32::load(sub, at.wrapping_add(32) as usize);
-                    let v1: U8x32 = U8x32::load(sub, at.wrapping_add(64) as usize)
-                        | U8x32::load(sub, at.wrapping_add(96) as usize);
-                    let v2: U8x32 = U8x32::load(sub, at.wrapping_add(128) as usize)
-                        | U8x32::load(sub, at.wrapping_add(160) as usize);
-                    let v3: U8x32 = U8x32::load(sub, at.wrapping_add(192) as usize)
-                        | U8x32::load(sub, at.wrapping_add(224) as usize);
+                    let w4_: &[_; 256] = rt::window(sub, at);
+                    let v0: U8x32 = U8x32::load(w4_, 0) | U8x32::load(w4_, 32);
+                    let v1: U8x32 = U8x32::load(w4_, 64) | U8x32::load(w4_, 96);
+                    let v2: U8x32 = U8x32::load(w4_, 128) | U8x32::load(w4_, 160);
+                    let v3: U8x32 = U8x32::load(w4_, 192) | U8x32::load(w4_, 224);
                     let hi: U8x32 = (v0 | v1) | (v2 | v3);
-                    if hi.ge(U8x32::splat(128u8)).bitmask() != 0 {
+                    if hi.ge(U8x32::splat(128u8)).any() {
                         break;
                     }
                     at = at.wrapping_add(256);
@@ -471,12 +558,9 @@ pub fn find_non_ascii(d: &[u8], from: u64, to: u64) -> u64 {
             if n >= 64 {
                 let limit64: u64 = n.wrapping_sub(64);
                 while at <= limit64 {
-                    let m0: u32 = U8x32::load(sub, at as usize)
-                        .ge(U8x32::splat(128u8))
-                        .bitmask();
-                    let m1: u32 = U8x32::load(sub, at.wrapping_add(32) as usize)
-                        .ge(U8x32::splat(128u8))
-                        .bitmask();
+                    let w5_: &[_; 64] = rt::window(sub, at);
+                    let m0: u32 = U8x32::load(w5_, 0).ge(U8x32::splat(128u8)).bitmask();
+                    let m1: u32 = U8x32::load(w5_, 32).ge(U8x32::splat(128u8)).bitmask();
                     let m: u64 = m0 as u64 | ((m1 as u64) << 32u64);
                     if m != 0 {
                         return from
@@ -612,6 +696,17 @@ pub fn find_stop_nibble_or2(
     let r = result__;
     assert!(r >= from && r <= to);
     result__
+}
+
+// std/bytes/ops.blood
+/// The `c`s at or after `from`: `let h = std.bytes.hits(10u8, 0)`, then `h.next(d)` until None.
+pub fn hits(c: u8, from: u64) -> Hits {
+    Hits {
+        c,
+        base: from,
+        mask: 0,
+        ahead: from,
+    }
 }
 
 // std/bytes.blood
@@ -789,8 +884,9 @@ pub fn load_u24_le(bytes: &[u8], at: u64) -> u32 {
 pub fn mask64(d: &[u8], at: u64, c: u8) -> u64 {
     assert!(at <= d.len() as u64 && (d.len() as u64).wrapping_sub(at) >= 64);
     let w = &d[at as usize..at.wrapping_add(64) as usize];
-    let m0: u32 = U8x32::load(w, 0).eq(U8x32::splat(c)).bitmask();
-    let m1: u32 = U8x32::load(w, 32).eq(U8x32::splat(c)).bitmask();
+    let w6_: &[_; 64] = rt::window(w, 0);
+    let m0: u32 = U8x32::load(w6_, 0).eq(U8x32::splat(c)).bitmask();
+    let m1: u32 = U8x32::load(w6_, 32).eq(U8x32::splat(c)).bitmask();
     m0 as u64 | ((m1 as u64) << 32u64)
 }
 
@@ -800,8 +896,9 @@ pub fn mask64(d: &[u8], at: u64, c: u8) -> u64 {
 pub fn mask64_2(d: &[u8], at: u64, a: u8, b: u8) -> u64 {
     assert!(at <= d.len() as u64 && (d.len() as u64).wrapping_sub(at) >= 64);
     let w = &d[at as usize..at.wrapping_add(64) as usize];
-    let v0: U8x32 = U8x32::load(w, 0);
-    let v1: U8x32 = U8x32::load(w, 32);
+    let w7_: &[_; 64] = rt::window(w, 0);
+    let v0: U8x32 = U8x32::load(w7_, 0);
+    let v1: U8x32 = U8x32::load(w7_, 32);
     let m0: u32 = (v0.eq(U8x32::splat(a)) | v0.eq(U8x32::splat(b))).bitmask();
     let m1: u32 = (v1.eq(U8x32::splat(a)) | v1.eq(U8x32::splat(b))).bitmask();
     m0 as u64 | ((m1 as u64) << 32u64)
@@ -814,13 +911,56 @@ pub fn mask64_2(d: &[u8], at: u64, a: u8, b: u8) -> u64 {
 pub fn mask64_3(d: &[u8], at: u64, a: u8, b: u8, c: u8) -> u64 {
     assert!(at <= d.len() as u64 && (d.len() as u64).wrapping_sub(at) >= 64);
     let w = &d[at as usize..at.wrapping_add(64) as usize];
-    let v0: U8x32 = U8x32::load(w, 0);
-    let v1: U8x32 = U8x32::load(w, 32);
+    let w8_: &[_; 64] = rt::window(w, 0);
+    let v0: U8x32 = U8x32::load(w8_, 0);
+    let v1: U8x32 = U8x32::load(w8_, 32);
     let m0: u32 =
         (v0.eq(U8x32::splat(a)) | v0.eq(U8x32::splat(b)) | v0.eq(U8x32::splat(c))).bitmask();
     let m1: u32 =
         (v1.eq(U8x32::splat(a)) | v1.eq(U8x32::splat(b)) | v1.eq(U8x32::splat(c))).bitmask();
     m0 as u64 | ((m1 as u64) << 32u64)
+}
+
+// std/bytes/ops.blood
+/// Bit `i` set where `d[at + i]` is `a`, `b`, `c` or `e`, for the 64 bytes at `at`.
+#[inline]
+pub fn mask64_4(d: &[u8], at: u64, a: u8, b: u8, c: u8, e: u8) -> u64 {
+    assert!(at <= d.len() as u64 && (d.len() as u64).wrapping_sub(at) >= 64);
+    let w = &d[at as usize..at.wrapping_add(64) as usize];
+    let w9_: &[_; 64] = rt::window(w, 0);
+    let v0: U8x32 = U8x32::load(w9_, 0);
+    let v1: U8x32 = U8x32::load(w9_, 32);
+    let m0: u32 = (v0.eq(U8x32::splat(a))
+        | v0.eq(U8x32::splat(b))
+        | v0.eq(U8x32::splat(c))
+        | v0.eq(U8x32::splat(e)))
+    .bitmask();
+    let m1: u32 = (v1.eq(U8x32::splat(a))
+        | v1.eq(U8x32::splat(b))
+        | v1.eq(U8x32::splat(c))
+        | v1.eq(U8x32::splat(e)))
+    .bitmask();
+    m0 as u64 | ((m1 as u64) << 32u64)
+}
+
+// std/bytes.blood
+/// The exclusive end of the next line, advancing `at` past its `\n`: the line stops before the
+/// `\n` or the end of `src`, and one `\r` just before that is dropped (Go's `ScanLines` rule), so
+/// a last line `"a\r"` reads as `a` like `"a\r\n"`. [[std.bytes.each_line]] calls it;
+/// [[std.text.lines]] (`std/text/ops`) and [[std.text.lines_views]] (`std/text/split`) share this
+/// rule while scanning LF/CR directly, and `std.io` line readers scan buffered chunks via
+/// [[std.bytes.find_byte]]. Start at zero and read while `at < src.len`.
+#[inline(always)]
+pub fn next_line(src: &[u8], at: &mut u64) -> u64 {
+    assert!(*at < src.len() as u64);
+    let start: u64 = *at;
+    let nl: u64 = rt::bytes::find_byte(src, start, src.len() as u64, 10);
+    *at = if nl == src.len() as u64 { nl } else { nl + 1 };
+    if nl > start && src[(nl - 1) as usize] == 13 {
+        nl - 1
+    } else {
+        nl
+    }
 }
 
 // std/bytes.blood
@@ -902,6 +1042,16 @@ pub fn parse_u64(
     }
 }
 
+// std/bytes.blood
+/// Writes `b` at `at` if it fits, and moves `at` past it either way, so a writer fills a slice it
+/// sized by counting first: `at > out.len` afterwards means `out` needed `at` bytes.
+pub fn put_byte(out: &mut [u8], at: &mut u64, b: u8) {
+    if *at < out.len() as u64 {
+        out[*at as usize] = b;
+    }
+    *at = *at + 1;
+}
+
 // std/bytes/ops.blood
 /// Repeats a 16-byte lookup table twice for in-lane 32-byte [[std.simd.u8x32.swizzle]].
 /// Safe to call inside `const` initializers so callers write each 16-byte nibble table once.
@@ -950,7 +1100,8 @@ pub fn rfind(d: &[u8], needle: &[u8]) -> Option<u64> {
             let Some(at) = rt::bytes::rfind_byte(&d[..lim as usize], first) else {
                 break None;
             };
-            if d[(at + tail_off) as usize] == last_b && &d[at as usize..(at + m) as usize] == needle
+            if d[(at + tail_off) as usize] == last_b
+                && rt::bytes::eq(&d[at as usize..(at + m) as usize], needle)
             {
                 break Some(at);
             }
@@ -1039,23 +1190,21 @@ pub fn rfind_byte(d: &[u8], c: u8) -> Option<u64> {
     let mut cur: u64 = s.len() as u64;
     while cur >= 256 {
         let b: u64 = cur.wrapping_sub(256);
-        let q0: M8x32 =
-            U8x32::load(s, b as usize).eq(vc) | U8x32::load(s, b.wrapping_add(32) as usize).eq(vc);
-        let q1: M8x32 = U8x32::load(s, b.wrapping_add(64) as usize).eq(vc)
-            | U8x32::load(s, b.wrapping_add(96) as usize).eq(vc);
-        let q2: M8x32 = U8x32::load(s, b.wrapping_add(128) as usize).eq(vc)
-            | U8x32::load(s, b.wrapping_add(160) as usize).eq(vc);
-        let q3: M8x32 = U8x32::load(s, b.wrapping_add(192) as usize).eq(vc)
-            | U8x32::load(s, b.wrapping_add(224) as usize).eq(vc);
-        if ((q0 | q1) | (q2 | q3)).bitmask() != 0 {
+        let w10_: &[_; 256] = rt::window(s, b);
+        let q0: M8x32 = U8x32::load(w10_, 0).eq(vc) | U8x32::load(w10_, 32).eq(vc);
+        let q1: M8x32 = U8x32::load(w10_, 64).eq(vc) | U8x32::load(w10_, 96).eq(vc);
+        let q2: M8x32 = U8x32::load(w10_, 128).eq(vc) | U8x32::load(w10_, 160).eq(vc);
+        let q3: M8x32 = U8x32::load(w10_, 192).eq(vc) | U8x32::load(w10_, 224).eq(vc);
+        if ((q0 | q1) | (q2 | q3)).any() {
             break;
         }
         cur = b;
     }
     while cur >= 64 {
         let b: u64 = cur.wrapping_sub(64);
-        let m0: u64 = U8x32::load(s, b as usize).eq(vc).bitmask() as u64;
-        let m1: u64 = U8x32::load(s, b.wrapping_add(32) as usize).eq(vc).bitmask() as u64;
+        let w11_: &[_; 64] = rt::window(s, b);
+        let m0: u64 = U8x32::load(w11_, 0).eq(vc).bitmask() as u64;
+        let m1: u64 = U8x32::load(w11_, 32).eq(vc).bitmask() as u64;
         let hits: u64 = m0 | (m1 << 32u64);
         if hits != 0 {
             return Some(
@@ -1206,6 +1355,12 @@ pub fn utf8_safe_prefix_len(bytes: &[u8], at: u64) -> u64 {
 /// sequence. The one UTF-8 validator every decoder shares: `std.bytes.validate_utf8`,
 /// `std.bytes.to_str`, `std.text.from_utf8_lossy`, and byte-at-a-time callers.
 pub fn utf8_step(bytes: &[u8], i: u64) -> Result<u64, Malformed> {
+    utf8_step_here(bytes, i)
+}
+
+/// `utf8_step` in place of the call.
+#[inline(always)]
+pub fn utf8_step_here(bytes: &[u8], i: u64) -> Result<u64, Malformed> {
     let b: u8 = bytes[i as usize];
     if b < 128 {
         return Ok(1);

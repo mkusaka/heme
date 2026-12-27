@@ -1,0 +1,186 @@
+layer std.sys.MemFs
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemProcess
+std.Map.clear
+std.Map.contains_str
+std.Map.ensure_str
+std.Map.index_of_str_opt
+std.Map.len
+std.Map.lookup_bytes
+std.Map.new
+std.Map.remove
+std.Map.values_view
+std.Map.with_value_mut
+std.ReadMap.from_bytes
+std.SlotMap.Key.from_raw
+std.SlotMap.Key.raw
+std.SlotMap.index_of
+std.SlotMap.insert
+std.SlotMap.len
+std.SlotMap.new
+std.SlotMap.remove
+std.SlotMap.values_mut
+std.SlotMap.values_view
+std.bytes.Bytes.into_str_lossy
+std.bytes.Bytes.read_from_fd
+std.bytes.cmp
+std.bytes.eq
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.find_stop_nibble
+std.bytes.is_valid_utf8
+std.bytes.validate_utf8
+std.os.AT_FDCWD
+std.os.AT_SYMLINK_NOFOLLOW
+std.os.BorrowedFd.fstat
+std.os.BorrowedFd.raw_fd
+std.os.DirCursor.chunk_bytes
+std.os.DirCursor.new
+std.os.DirCursor.next_in_chunk
+std.os.DirCursor.read_chunk
+std.os.DirFd.borrow
+std.os.DirFd.close_quiet
+std.os.DirFd.from_raw
+std.os.DirFd.fstatat_bytes
+std.os.DirFd.fstatat_in
+std.os.DirFd.into_raw
+std.os.DirFd.open_at_bytes
+std.os.DirFd.open_dir
+std.os.DirFd.open_dir_at
+std.os.DirFd.open_dir_at_in
+std.os.DirFd.open_dir_at_nofollow_in
+std.os.DirFd.open_path_bytes
+std.os.DirPinPool.close
+std.os.DirPinPool.new
+std.os.DirPinPool.pin_or_close
+std.os.DirPinPool.pinned_count
+std.os.DirPinPool.release
+std.os.Fd.fstat
+std.os.O_NONBLOCK
+std.os.O_RDONLY
+std.os.close_quiet
+std.os.cpu_count
+std.os.into_raw
+std.os.nofile_soft_limit
+std.path.OsPath.display_safe
+std.path.host_flavor
+std.path.is_sep_in
+std.path.join
+std.path.normalize
+std.sync.Atomic.fetch_add
+std.sync.Atomic.fetch_or
+std.sync.Atomic.fetch_sub
+std.sync.Atomic.into_inner
+std.sync.Atomic.load
+std.sync.Atomic.new
+std.sync.Atomic.store
+std.sync.Channel.close
+std.sync.Channel.into_vec
+std.sync.Channel.is_closed
+std.sync.Channel.len
+std.sync.Channel.recv
+std.sync.Channel.send
+std.sync.Channel.unbounded
+std.sync.Mutex.into_inner
+std.sync.Mutex.new
+std.sync.Mutex.with
+std.sync.WaitFlag.close
+std.sync.WaitFlag.new
+std.sync.WaitFlag.notify_all
+std.sync.WaitFlag.wait_timeout
+std.sys.Env.var
+std.sys.EnvMap.empty_in
+std.sys.EnvMap.entries_bytes
+std.sys.EnvMap.from_in
+std.sys.EnvMap.get
+std.sys.EnvMap.get_bytes
+std.sys.Fs.close
+std.sys.Fs.create_dir
+std.sys.Fs.exists
+std.sys.Fs.list
+std.sys.Fs.make_dir_all
+std.sys.Fs.open
+std.sys.Fs.read_into
+std.sys.Fs.read_some
+std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_tree
+std.sys.Fs.resolve
+std.sys.Fs.stat
+std.sys.Fs.stat_fd
+std.sys.Fs.truncate
+std.sys.Fs.write
+std.sys.Process.run
+std.sys.arg
+std.sys.command
+std.sys.io
+std.sys.io_of
+std.sys.os_path_vkey
+std.sys.stat_blocks
+std.sys.stat_dev
+std.sys.stat_ino
+std.sys.stat_meta
+std.sys.write_text
+std.sys.zero_stat
+std.tasks.run_workers
+std.test.MemFs.exists
+std.test.MemFs.list
+std.test.MemFs.make_dir_all
+std.test.MemFs.new
+std.test.MemFs.read_into
+std.test.MemFs.read_link
+std.test.MemFs.read_text
+std.test.MemFs.resolve
+std.test.MemFs.stat
+std.test.MemFs.symlink
+std.test.MemFs.write
+std.test.TempDir.close_quiet
+std.test.TempDir.new_in
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.ascii_lower_str
+std.text.from_utf8_lossy
+std.text.push_byte
+std.text.split
+type Atomic
+type CStat
+type Channel
+type CopyOptions
+type DirCursor
+type DirEntry
+type DirFd
+type DirPin
+type DirPinPool
+type EnvCase
+type EnvEntryBytes
+type EnvMap
+type Errno
+type Fd
+type FileKind
+type FlockMode
+type IoError
+type IoKind
+type Malformed
+type Map
+type MemFs
+type Mutex
+type NativeFileFd
+type NotFound
+type OpenHow
+type Option
+type Ordering
+type OsPath
+type Overflow
+type PathFlavor
+type RawDirent
+type ReadMap
+type Result
+type SendError
+type SharedReadMap
+type SlotMap
+type Stat
+type SyncMode
+type TempDir
+type Vec
+type std.sync.Ordering

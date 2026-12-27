@@ -1,0 +1,21 @@
+[package]
+name = "heme-markdown"
+description = "Blood's pkg/md: Markdown to HTML and to a terminal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+autobins = false
+
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+heme-ansi = { path = "../heme-ansi", version = "0.1.0" }
+heme-html = { path = "../heme-html", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[lints]
+workspace = true

@@ -12,6 +12,10 @@
     unused_mut,
     unused_unsafe
 )]
+#![allow(
+    dead_code,
+    reason = "Blood's module has the parts for Windows, Bionic and its tests in one piece"
+)]
 use crate::os::{Errno, linux};
 use crate::{Os, load_u32_le, target_os};
 use std::sync::atomic::{Ordering, fence};
@@ -27,9 +31,23 @@ mod linux_sigaction;
 mod signal;
 mod state;
 pub mod std_os;
+pub use host::th_wake;
 mod sys;
 
 pub(crate) use {
     abi::*, api::*, deps::*, hooks::*, host::*, io::*, linux_sigaction::*, signal::*, state::*,
     sys::*,
 };
+
+#[cfg(test)]
+#[path = "tests/hooks.rs"]
+mod hooks_tests;
+#[cfg(test)]
+#[path = "tests/host.rs"]
+mod host_tests;
+#[cfg(test)]
+#[path = "tests/state.rs"]
+mod state_tests;
+#[cfg(test)]
+#[path = "tests/support.rs"]
+mod support;

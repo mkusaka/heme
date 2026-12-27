@@ -1,0 +1,25 @@
+namespace runcases
+
+/// Numbers the results of a case and writes each on a line of its own.
+/// A trap ends the program, so a line is out before the next result is made.
+pub struct Rec { from: u64, at: u64 }
+
+/// Whether the next result is wanted. Each `true` is followed by one `put`.
+pub fn Rec.on(mut r: Rec) -> bool {
+    r.at += 1
+    r.at > r.from
+}
+pub fn Rec.put(mut r: Rec, text: str) needs { std.sys.Stdio } {
+    let line = "${r.at} $text\n"
+    let _ = try std.sys.Stdio.write_out(line)
+}
+pub fn Rec.u(mut r: Rec, x: u64) needs { std.sys.Stdio } { r.put("$x") }
+pub fn Rec.i(mut r: Rec, x: i64) needs { std.sys.Stdio } { r.put("$x") }
+/// The bits, so that `-0.0`, NaN and the last digit count.
+pub fn Rec.f(mut r: Rec, x: f64) needs { std.sys.Stdio } { r.u(x.to_bits()) }
+pub fn Rec.b(mut r: Rec, x: bool) needs { std.sys.Stdio } { r.put(if x { "true" } else { "false" }) }
+pub fn Rec.list(mut r: Rec, v: [u64]) needs { std.sys.Stdio } {
+    let s = ""
+    for x in v { s.push("$x,") }
+    r.put(s)
+}

@@ -1,0 +1,19 @@
+# function | KIND | what | reason     (crates/heme-sqlite-engine, checked by reading both sources)
+# --- rewritten by hand: another algorithm than Blood's, meant for damaged or hostile databases
+bsqlite.compile_generated | CALLS | * | NESTED VIRTUAL COLUMNS: notes which expressions read a virtual column (`query_uses_generated`)
+bsqlite.read_generated | * | * | REWRITTEN: nested generated columns are read by `read_generated_nested`; stops at a later column
+# --- the same thing in other words
+bsqlite.affinity_integer | WIDTH | shl 64 | the constant std.f64.SIGN, written as 1 << 63
+bsqlite.parse_scalar_call | WIDTH | shl 64 | the constant std.f64.SIGN, written as 1 << 63
+bsqlite.windows_wal_statement_pinned | * | * | Windows branch, which Blood's compiler took out
+bsqlite.date_arity | LIMIT | * | `n >= 0` of an unsigned number is written as true
+bsqlite.seek_rowid_leaf_fast | LIMIT | * | `high >= i64::MAX` is written with ==, which is the same
+# --- left out
+pkg/bsqlite/ffi* | MISSING | * | the C interface is out of scope
+pkg/bsqlite/storage/trace.blood | MISSING | * | tracing for Blood's oracle programs, which are out of scope
+crates/heme-sqlite-engine/src/rt | STD | * | hand-written stand-ins for Blood's std
+* | EXTRA | bytes::* | the same stand-ins, made by a macro, so their names are not in the text
+bsqlite.sort_results | EXTRA | *sort_rows_by | std.Vec.sort_by of Blood: sorts indices, then swaps each row into place
+bsqlite.unique_rows | EXTRA | *sort_rows_by | the same
+bsqlite.combine_rows | EXTRA | *sort_rows_by | the same
+bsqlite.acquire_statement_id | EXTRA | *next_connection_tag | a counter instead of the address of an allocated box; both only tell connections apart

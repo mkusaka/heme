@@ -5,7 +5,6 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/os/fd/pin_pool.blood
-#[cfg(test)]
 impl DirPinPool {
     /// Closes all remaining pinned descriptors and consumes linear `pool`.
     pub fn close(self) {
@@ -21,7 +20,6 @@ impl DirPinPool {
 }
 
 // std/os/fd/pin_pool.blood
-#[cfg(test)]
 impl DirPinPool {
     /// Zero-copy `fstatat(2)` relative to `pin` directly out of NUL-terminated `buf[off..off + len]`.
     pub fn fstatat_in(
@@ -48,7 +46,6 @@ impl DirPinPool {
 }
 
 // std/os/fd/pin_pool.blood
-#[cfg(test)]
 impl DirPinPool {
     /// Creates a `DirPinPool` allowing at most `budget` simultaneously open parent descriptors.
     pub fn new(budget: u32) -> DirPinPool {
@@ -57,7 +54,6 @@ impl DirPinPool {
 }
 
 // std/os/fd/pin_pool.blood
-#[cfg(test)]
 impl DirPinPool {
     /// Zero-copy `openat(2)` (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`) relative to `pin`
     /// directly out of NUL-terminated `buf[off..off + len]`.
@@ -91,7 +87,6 @@ impl DirPinPool {
 }
 
 // std/os/fd/pin_pool.blood
-#[cfg(test)]
 impl DirPinPool {
     /// Consumes `dir`: pins it with `refs` outstanding child references when `refs > 0` and
     /// `pool.pinned < pool.budget`, otherwise closes `dir` quietly and returns `None`.
@@ -138,7 +133,6 @@ impl DirPinPool {
 }
 
 // std/os/fd/pin_pool.blood
-#[cfg(test)]
 impl DirPinPool {
     /// Number of currently open pinned descriptors in `pool`.
     pub fn pinned_count(&self) -> u32 {
@@ -151,7 +145,6 @@ impl DirPinPool {
 }
 
 // std/os/fd/pin_pool.blood
-#[cfg(test)]
 impl DirPinPool {
     /// Releases one external reference to `pin`, closing the underlying `DirFd` once both external
     /// `refs` and any in-flight descriptor syscalls reach `0`.

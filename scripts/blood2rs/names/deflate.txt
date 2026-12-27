@@ -1,0 +1,10 @@
+const std.u64.leading_zeros
+const std.u64.to_u16
+const std.u64.to_u32
+const std.u64.to_u8
+std.Vec.reserve_u8
+std.enc.hex_decode_vec
+type Option
+type Result
+type Tape
+type Vec

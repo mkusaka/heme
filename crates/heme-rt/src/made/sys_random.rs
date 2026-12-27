@@ -12,8 +12,7 @@ use std::sync::{Arc, Mutex};
 pub struct Fixed;
 impl Fixed {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        RANDOM.provide(layer)
+        RANDOM.provide_fixed(&(&Self as &dyn Random))
     }
 }
 impl Random for Fixed {
@@ -29,7 +28,7 @@ pub struct Live;
 impl Live {
     pub fn provide() -> Option<rt::service::Provided> {
         RANDOM.active()?;
-        Some(RANDOM.provide(std::sync::Arc::new(Self)))
+        Some(RANDOM.provide_fixed(&(&Self as &dyn Random)))
     }
 }
 impl Random for Live {

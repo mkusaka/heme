@@ -1,0 +1,79 @@
+namespace runcases
+
+/// A local that is given a new value after it was used: the use takes the old value. Blood refuses every way that reads
+/// the local between the two: behind an `if` that gives the value in one branch, in the next round after `continue`,
+/// behind the loop after `break`, in the new value itself, in a `defer`, and in a block of the same name. A closure
+/// that reads it cannot be kept in a local. So there are only the ways here that it takes.
+enum Ag { Text(str), List { items: Vec<u64> } }
+fn ag_sum(v: Ag) -> u64 { match v { .Text(s) => s.len(), .List { items } => { let n: u64 = 0; for x in items { n += x + 1 }; n } } }
+fn ag_all(v: Vec<Ag>) -> u64 { let t: u64 = 0; for x in v { t = t * 7 + ag_sum(x) + 1 }; t }
+
+fn ag_groups(n: u64, by: u64) -> u64 {
+    let res: Vec<Ag> = []
+    let cur: Vec<u64> = []
+    for i in 0..n {
+        cur.push(i)
+        if cur.len() == by { res.push(Ag.List { items: cur }); cur = [] }
+    }
+    if cur.len() > 0 { res.push(Ag.List { items: cur }) }
+    ag_all(res)
+}
+/// Both branches give a new value.
+fn ag_branches(n: u64) -> u64 {
+    let res: Vec<Ag> = []
+    let cur: Vec<u64> = [1]
+    for i in 0..n {
+        res.push(Ag.List { items: cur })
+        if i % 2 == 0 { cur = [i, i] } else { cur = [] }
+        cur.push(i)
+    }
+    ag_all(res) * 100 + cur.len()
+}
+/// The ways that skip the use keep the value for the next round and for the end.
+fn ag_skip(n: u64) -> u64 {
+    let res: Vec<Ag> = []
+    let cur: Vec<u64> = []
+    for i in 0..n {
+        cur.push(i)
+        if i % 3 != 2 { continue }
+        res.push(Ag.List { items: cur })
+        cur = [i]
+        if i > 6 { break }
+    }
+    ag_all(res) * 100 + cur.len()
+}
+/// Used twice, with a new value behind each.
+fn ag_twice(n: u64) -> u64 {
+    let res: Vec<Ag> = []
+    let s: str = "a"
+    for i in 0..n {
+        let next: str = s.concat("b")
+        res.push(Ag.Text(s))
+        s = next.concat("${i}")
+        res.push(Ag.Text(s))
+        s = next
+    }
+    ag_all(res) * 100 + s.len()
+}
+/// A failure leaves in front of the use.
+fn ag_fails(n: u64) -> u64 fails { std.Overflow } { if n == 3 { fail std.Overflow {} }; n }
+fn ag_failure(n: u64) -> u64 {
+    let cur: Vec<u64> = [n]
+    let t: u64 = 0
+    for i in 0..5u64 {
+        let k = try { ag_fails(i)? } catch { std.Overflow {} => { t += cur.len() * 1000; continue } }
+        let one = Ag.List { items: cur }
+        cur = [k, k]
+        t = t * 3 + ag_sum(one)
+    }
+    t * 10 + cur.len()
+}
+pub fn case_again(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..9u64 {
+        if r.on() { r.u(ag_groups(n, 3)) }
+        if r.on() { r.u(ag_branches(n)) }
+        if r.on() { r.u(ag_skip(n)) }
+        if r.on() { r.u(ag_twice(n)) }
+        if r.on() { r.u(ag_failure(n)) }
+    }
+}

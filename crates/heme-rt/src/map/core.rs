@@ -10,17 +10,17 @@ use super::*;
 /// wraps `Map<T, ()>`.
 #[derive(Clone, Debug)]
 pub struct Map<K, V> {
-    pub(super) keys: Vec<K>,
-    pub(super) values: Vec<V>,
-    pub(super) ctrl: Vec<u64>,
-    pub(super) idx: Vec<u32>,
+    pub(crate) keys: Vec<K>,
+    pub(crate) values: Vec<V>,
+    pub(crate) ctrl: Vec<u64>,
+    pub(crate) idx: Vec<u32>,
     /// The low 32 bits of each entry's `swar_mix`ed hash, in entry order beside `idx`, so
     /// `reindex` buckets from here instead of calling `Hash.hash` on every key again. A map never
     /// hands out a mutable key view, so an entry's hash cannot go stale; a future `keys_mut` has to
     /// refresh this row. `MapSlot.slot` and `idx` are `u32`, capping tables at 2^32 slots
     /// (`MAP_MAX_LOAD` entries, 2^29 ctrl words), well within these 32 bits.
-    pub(super) hash_lo: Vec<u32>,
-    pub(super) growth_left: u64,
+    pub(crate) hash_lo: Vec<u32>,
+    pub(crate) growth_left: u64,
 }
 
 /// Result of one SwissTable probe: either a live `(slot, index)` or a vacant `(slot, tag)` ready
@@ -41,6 +41,9 @@ pub(super) enum MapSlot {
         rehash: bool,
     },
 }
+
+/// The high bit of each byte of a word (`std/bits.blood`).
+pub(super) const SWAR_HI: u64 = 0x8080_8080_8080_8080;
 
 /// Steele & Vigna (2021) spectral-optimal 64-bit LCG multiplier; rotating the high 32 bits down
 /// gives Knuth multiplicative low-discrepancy bucketing in one `rorx` (vs `shr`+`xor`), feeds
@@ -75,15 +78,15 @@ pub(super) const MAP_MAX_LOAD: u64 = 0xE000_0000;
 #[inline(always)]
 pub(super) fn map_max_load(slots: u64) -> u64 {
     if slots >= MAP_LARGE_SLOTS {
-        slots.wrapping_sub(slots >> 3)
+        slots.wrapping_sub((slots >> 3))
     } else {
-        slots.wrapping_sub(slots >> 2)
+        slots.wrapping_sub((slots >> 2))
     }
 }
 
 #[inline(always)]
 pub(super) fn swar_mix(h: u64) -> u64 {
-    h.wrapping_mul(SWAR_MIX_MULT).rotate_right(32_u32)
+    h.wrapping_mul(SWAR_MIX_MULT).rotate_right(32 as u32)
 }
 
 /// The 7 bits a slot's control byte holds: bits 25..31 of the mixed hash. The cached `hash_lo`
@@ -100,14 +103,14 @@ pub(super) fn swar_h2(mixed: u64) -> u64 {
 /// inserts, while keeping `priv ctrl: buf<u64>` and BIR VM evaluation portable and safe.
 #[inline(always)]
 pub(super) fn ctrl_load16(ctrl: &Vec<u64>, g2_in: u64) -> U8x16 {
-    let nw = ctrl.len() as u64;
+    let nw: u64 = ctrl.len() as u64;
     if nw < 2 {
         return U8x16::splat(0x80);
     }
     let g2: u64 = g2_in & nw.wrapping_sub(2);
-    let w0 = ctrl[g2 as usize];
-    let w1 = ctrl[g2.wrapping_add(1) as usize];
-    let mut b = [0; 16];
+    let w0: u64 = ctrl[g2 as usize];
+    let w1: u64 = ctrl[g2.wrapping_add(1) as usize];
+    let mut b: [u8; 16] = [0u8; 16];
     bytes::store_u64_le_slice(&mut b, 0, w0);
     bytes::store_u64_le_slice(&mut b, 8, w1);
     U8x16::load(&b, 0)
@@ -141,15 +144,15 @@ pub(super) fn ctrl_occ16(v: U8x16) -> u32 {
 #[cold]
 pub(super) fn map_init_first<K, V>(m: &mut Map<K, V>, k: K, v: V, mixed: u64) {
     buf_reserve(&mut m.keys, FIRST_RESERVE);
-    m.keys.clear();
+    m.keys.truncate(0);
     buf_reserve(&mut m.values, FIRST_RESERVE);
-    m.values.clear();
+    m.values.truncate(0);
     buf_reserve(&mut m.hash_lo, FIRST_RESERVE);
-    m.hash_lo.clear();
-    m.keys.push(k);
-    m.values.push(v);
-    m.hash_lo.push(mixed as u32);
-    let mut ctrl = vec![SWAR_HI; 2];
+    m.hash_lo.truncate(0);
+    buf_push(&mut m.keys, k);
+    buf_push(&mut m.values, v);
+    buf_push(&mut m.hash_lo, mixed as u32);
+    let mut ctrl: Vec<u64> = vec![SWAR_HI; 2];
     ctrl[0] = FIRST_CTRL_EMPTY | swar_h2(mixed);
     m.ctrl = ctrl;
     m.idx = vec![0; 16];
@@ -175,7 +178,7 @@ pub(super) fn map_need_reindex_on_tomb(
         return false;
     }
     let slots: u64 = nw << 3;
-    let max_load = map_max_load(slots);
+    let max_load: u64 = map_max_load(slots);
     let consumed: u64 = max_load.wrapping_sub(rem);
     consumed > n && consumed.wrapping_sub(n) >= nw
 }
@@ -185,8 +188,8 @@ pub(super) fn map_need_reindex_on_tomb(
 #[inline]
 pub(super) fn map_maybe_clear_graveyard<K, V>(m: &mut Map<K, V>) {
     if m.keys.is_empty() && (m.growth_left & TOMB_BIT) != 0 {
-        let nw = m.ctrl.len() as u64;
-        if map_max_load(nw << 3).wrapping_sub(m.growth_left & GROWTH_MASK) >= (nw << 1) {
+        let nw: u64 = m.ctrl.len() as u64;
+        if map_max_load(nw << 3).wrapping_sub((m.growth_left & GROWTH_MASK)) >= (nw << 1) {
             m.clear();
         }
     }
@@ -214,7 +217,7 @@ impl<K, V> Map<K, V> {
     /// It needs no `K: std.Eq + std.Hash` because it looks nothing up:
     /// `std.Map.with_capacity<str, u64>(64)`.
     pub fn with_capacity(n: u64) -> Map<K, V> {
-        let mut m = Map::<K, V>::new();
+        let mut m: Map<K, V> = Map::<K, V>::new();
         m.reserve(n);
         m
     }
@@ -242,22 +245,22 @@ impl<K, V> Map<K, V> {
         if additional == 0 {
             return;
         }
-        let n = self.keys.len() as u64;
+        let n: u64 = self.keys.len() as u64;
         let want: u64 = if n > u64::wrapping_sub(u64::MAX, additional) {
             u64::MAX
         } else {
             u64::wrapping_add(n, additional)
         };
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         let cur_cap: u64 = nw << 3u64;
-        let need_cap = capacity_for(want);
+        let need_cap: u64 = capacity_for(want);
         let target_cap: u64 = if cur_cap > need_cap {
             cur_cap
         } else {
             need_cap
         };
-        let gl = self.growth_left;
-        let need_reindex = cur_cap < need_cap || (gl & GROWTH_MASK) < additional;
+        let gl: u64 = self.growth_left;
+        let need_reindex: bool = cur_cap < need_cap || (gl & GROWTH_MASK) < additional;
         // cur_cap >= need_cap >= 16 implies nw >= 2; nw - 2 is the deepest probe step2 possible.
         if need_reindex
             || map_need_reindex_on_tomb(nw, gl, n, (gl & TOMB_BIT) != 0, nw.wrapping_sub(2))
@@ -309,10 +312,10 @@ impl<K, V> Map<K, V> {
         if self.keys.is_empty() && (self.growth_left & TOMB_BIT) == 0 {
             return;
         }
-        self.keys.clear();
-        self.values.clear();
-        self.hash_lo.clear();
-        let nw = self.ctrl.len() as u64;
+        self.keys.truncate(0);
+        self.values.truncate(0);
+        self.hash_lo.truncate(0);
+        let nw: u64 = self.ctrl.len() as u64;
         if nw >= 2 {
             let cw = &mut self.ctrl[..nw as usize];
             for item in cw.iter_mut() {
@@ -341,20 +344,29 @@ impl<K, V> Map<K, V> {
 }
 
 /// Statically monomorphized key-matching policy for [[map_probe_with]] (zero closure dispatch).
-/// The high bit of each byte of a word.
-pub(super) const SWAR_HI: u64 = 0x8080_8080_8080_8080;
-
 pub(super) trait MapKeyMatch<K, Q: ?Sized> {
     fn skip_first(&self) -> bool;
     fn check_hash_lo(&self) -> bool;
     fn eq_key(&self, a: &K, b: &Q) -> bool;
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct EqKeyMatch;
+pub(super) struct EqKeyMatch<K> {
+    marker: std::marker::PhantomData<(K,)>,
+}
+impl<K> Clone for EqKeyMatch<K> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<K> Copy for EqKeyMatch<K> {}
+impl<K> std::fmt::Debug for EqKeyMatch<K> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EqKeyMatch").finish()
+    }
+}
 
 impl<K: PartialEq + Hash + Borrow<Q>, Q: ?Sized + PartialEq + Hash> MapKeyMatch<K, Q>
-    for EqKeyMatch
+    for EqKeyMatch<K>
 {
     #[inline]
     fn skip_first(&self) -> bool {
@@ -383,7 +395,7 @@ pub(super) fn map_probe_with<K, V, Q: ?Sized, M: MapKeyMatch<K, Q>>(
     mixed: u64,
     matcher: &M,
 ) -> MapSlot {
-    let nw = m.ctrl.len() as u64;
+    let nw: u64 = m.ctrl.len() as u64;
     if nw < 2 {
         return MapSlot::Vacant {
             slot: 0,
@@ -393,14 +405,14 @@ pub(super) fn map_probe_with<K, V, Q: ?Sized, M: MapKeyMatch<K, Q>>(
         };
     }
     let nmask: u64 = nw.wrapping_sub(2);
-    let h2 = swar_h2(mixed) as u8;
-    let mixed_lo = mixed as u32;
+    let h2: u8 = swar_h2(mixed) as u8;
+    let mixed_lo: u32 = mixed as u32;
     {
         let (mut g2, mut step2, mut tomb): (u64, u64, u64) = (mixed & nmask, 0, NO_ENTRY);
         loop {
             let base: u64 = g2 << 3;
-            let v = ctrl_load16(&m.ctrl, g2);
-            let raw_ms = ctrl_match16(v, h2);
+            let v: U8x16 = ctrl_load16(&m.ctrl, g2);
+            let raw_ms: u32 = ctrl_match16(v, h2);
             let mut ms: u32 = if matcher.skip_first() && step2 == 0 {
                 raw_ms & raw_ms.wrapping_sub(1)
             } else {
@@ -408,7 +420,7 @@ pub(super) fn map_probe_with<K, V, Q: ?Sized, M: MapKeyMatch<K, Q>>(
             };
             while ms != 0 {
                 let s: u64 = base.wrapping_add(ms.trailing_zeros() as u32 as u64);
-                let e = m.idx[s as usize] as u64;
+                let e: u64 = m.idx[s as usize] as u64;
                 if (!matcher.check_hash_lo() || m.hash_lo[e as usize] == mixed_lo)
                     && matcher.eq_key(&m.keys[e as usize], k)
                 {
@@ -419,15 +431,15 @@ pub(super) fn map_probe_with<K, V, Q: ?Sized, M: MapKeyMatch<K, Q>>(
                 }
                 ms = ms & ms.wrapping_sub(1);
             }
-            let free = ctrl_empty16(v);
+            let free: u32 = ctrl_empty16(v);
             if free != 0 {
-                let has_tomb = tomb != NO_ENTRY;
+                let has_tomb: bool = tomb != NO_ENTRY;
                 let place: u64 = if has_tomb {
                     tomb
                 } else {
                     base.wrapping_add(free.trailing_zeros() as u32 as u64)
                 };
-                let rehash = map_need_reindex_on_tomb(
+                let rehash: bool = map_need_reindex_on_tomb(
                     nw,
                     m.growth_left,
                     m.keys.len() as u64,
@@ -442,7 +454,7 @@ pub(super) fn map_probe_with<K, V, Q: ?Sized, M: MapKeyMatch<K, Q>>(
                 };
             }
             let next_tomb: u64 = if tomb == NO_ENTRY {
-                let del = ctrl_deleted16(v);
+                let del: u32 = ctrl_deleted16(v);
                 if del != 0 {
                     base.wrapping_add(del.trailing_zeros() as u32 as u64)
                 } else {
@@ -473,7 +485,14 @@ pub(super) fn map_probe_hashed<K: PartialEq + Hash + Borrow<Q>, V, Q: ?Sized + P
     k: &Q,
     mixed: u64,
 ) -> MapSlot {
-    map_probe_with::<K, V, Q, EqKeyMatch>(m, k, mixed, &EqKeyMatch)
+    map_probe_with::<K, V, Q, EqKeyMatch<K>>(
+        m,
+        k,
+        mixed,
+        &EqKeyMatch {
+            marker: std::marker::PhantomData,
+        },
+    )
 }
 
 /// Places a new `(k, v)` pair into the empty slot [[map_probe_slot]] returned, rebuilding the
@@ -489,16 +508,16 @@ pub(super) fn map_place_vacant<K: PartialEq + Hash, V>(
     k: K,
     v: V,
 ) -> u64 {
-    let n = m.keys.len() as u64;
-    m.keys.push(k);
-    m.values.push(v);
-    m.hash_lo.push(tag);
-    let gl = m.growth_left;
+    let n: u64 = m.keys.len() as u64;
+    buf_push(&mut m.keys, k);
+    buf_push(&mut m.values, v);
+    buf_push(&mut m.hash_lo, tag);
+    let gl: u64 = m.growth_left;
     if rehash || (gl & GROWTH_MASK) == 0 {
         reindex::<K, V>(m);
     } else {
         m.growth_left = gl.wrapping_sub(1);
-        let s = slot as u64;
+        let s: u64 = slot as u64;
         let wi: u64 = s >> 3;
         let sh: u64 = (s & 7) << 3;
         m.ctrl[wi as usize] = (group & !0xFFu64.wrapping_shl(sh as u32))
@@ -521,26 +540,28 @@ pub(super) fn seek<K: PartialEq + Hash + Borrow<Q>, V, Q: ?Sized + PartialEq + H
     if m.keys.is_empty() {
         return NO_ENTRY;
     }
-    let nw = m.ctrl.len() as u64;
+    let nw: u64 = m.ctrl.len() as u64;
     if nw < 2 {
         return NO_ENTRY;
     }
     // For compact keys, prove `idx.len != 0` up front so LLVM can hoist it out of lookup loops
     // (dropping this guard regresses compact-key `--release` lookups even with `seek_slow` out of
     // line). Wide keys defer `m.idx` past `Hash` and `ms != 0`.
-    if (std::mem::size_of::<K>() as u64) <= 8 && m.idx.is_empty() {
-        return NO_ENTRY;
+    if (std::mem::size_of::<K>() as u64) <= 8 {
+        if m.idx.is_empty() {
+            return NO_ENTRY;
+        }
     }
-    let mixed = swar_mix(Hash::hash(k));
+    let mixed: u64 = swar_mix(Hash::hash(k));
     let g2: u64 = mixed & nw.wrapping_sub(2);
-    let v0 = ctrl_load16(&m.ctrl, g2);
-    let ms = ctrl_match16(v0, swar_h2(mixed) as u8);
+    let v0: U8x16 = ctrl_load16(&m.ctrl, g2);
+    let ms: u32 = ctrl_match16(v0, swar_h2(mixed) as u8);
     if ms != 0 {
         let s: u64 = (g2 << 3).wrapping_add(ms.trailing_zeros() as u32 as u64);
         if s >= m.idx.len() as u64 {
             return NO_ENTRY;
         }
-        let e0 = m.idx[s as usize] as u64;
+        let e0: u64 = m.idx[s as usize] as u64;
         if e0 < m.keys.len() as u64 && Hash::same(m.keys[e0 as usize].borrow(), k) {
             return e0;
         }
@@ -562,26 +583,26 @@ pub(super) fn seek_slow<K: PartialEq + Hash + Borrow<Q>, V, Q: ?Sized + PartialE
     k: &Q,
     mixed: u64,
 ) -> u64 {
-    let nw = m.ctrl.len() as u64;
+    let nw: u64 = m.ctrl.len() as u64;
     if nw < 2 {
         return NO_ENTRY;
     }
-    let idx_len = m.idx.len() as u64;
+    let idx_len: u64 = m.idx.len() as u64;
     if idx_len == 0 {
         return NO_ENTRY;
     }
-    let keys_len = m.keys.len() as u64;
+    let keys_len: u64 = m.keys.len() as u64;
     if keys_len == 0 {
         return NO_ENTRY;
     }
     let nmask: u64 = nw.wrapping_sub(2);
-    let h2 = swar_h2(mixed) as u8;
+    let h2: u8 = swar_h2(mixed) as u8;
     {
         let (mut g2, mut step2): (u64, u64) = (mixed & nmask, 0);
         loop {
             let base: u64 = g2 << 3;
-            let v = ctrl_load16(&m.ctrl, g2);
-            let raw_ms = ctrl_match16(v, h2);
+            let v: U8x16 = ctrl_load16(&m.ctrl, g2);
+            let raw_ms: u32 = ctrl_match16(v, h2);
             let mut ms: u32 = if step2 == 0 {
                 raw_ms & raw_ms.wrapping_sub(1)
             } else {
@@ -592,7 +613,7 @@ pub(super) fn seek_slow<K: PartialEq + Hash + Borrow<Q>, V, Q: ?Sized + PartialE
                 if s >= idx_len {
                     return NO_ENTRY;
                 }
-                let e = m.idx[s as usize] as u64;
+                let e: u64 = m.idx[s as usize] as u64;
                 if e < keys_len && Hash::same(m.keys[e as usize].borrow(), k) {
                     return e;
                 }
@@ -620,38 +641,40 @@ impl<K, V> Map<K, V> {
         K: PartialEq + Hash + Borrow<Q>,
         V: Clone,
     {
-        let keys_len = self.keys.len() as u64;
+        let keys_len: u64 = self.keys.len() as u64;
         if keys_len == 0 {
             return Err(NotFound {});
         }
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         if nw < 2 {
             return Err(NotFound {});
         }
-        let vals_len = self.values.len() as u64;
+        let vals_len: u64 = self.values.len() as u64;
         if vals_len < keys_len {
             return Err(NotFound {});
         }
-        if (std::mem::size_of::<K>() as u64) <= 8 && self.idx.is_empty() {
-            return Err(NotFound {});
+        if (std::mem::size_of::<K>() as u64) <= 8 {
+            if self.idx.is_empty() {
+                return Err(NotFound {});
+            }
         }
-        let mixed = swar_mix(Hash::hash(k));
+        let mixed: u64 = swar_mix(Hash::hash(k));
         let g2: u64 = mixed & nw.wrapping_sub(2);
-        let v0 = ctrl_load16(&self.ctrl, g2);
-        let ms = ctrl_match16(v0, swar_h2(mixed) as u8);
+        let v0: U8x16 = ctrl_load16(&self.ctrl, g2);
+        let ms: u32 = ctrl_match16(v0, swar_h2(mixed) as u8);
         if ms != 0 {
             let s: u64 = (g2 << 3).wrapping_add(ms.trailing_zeros() as u32 as u64);
             if s >= self.idx.len() as u64 {
                 return Err(NotFound {});
             }
-            let e0 = self.idx[s as usize] as u64;
+            let e0: u64 = self.idx[s as usize] as u64;
             if e0 < keys_len && Hash::same(self.keys[e0 as usize].borrow(), k) {
                 return Ok(self.values[e0 as usize].clone());
             }
         } else if ctrl_empty16(v0) != 0 {
             return Err(NotFound {});
         }
-        let i = seek_slow::<K, V, _>(self, k, mixed);
+        let i: u64 = seek_slow::<K, V, _>(self, k, mixed);
         if i != NO_ENTRY && i < vals_len {
             return Ok(self.values[i as usize].clone());
         }
@@ -659,14 +682,14 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// Looks up `key` in a `Map<str, V>` by borrowed `view str` without cloning `key`.
     #[inline]
     pub fn get_str(&self, key: &str) -> Result<V, NotFound>
     where
         V: Clone,
     {
-        let i = seek_str::<V>(self, key);
+        let i: u64 = seek_str::<V>(self, key);
         if i < self.values.len() as u64 {
             Ok(self.values[i as usize].clone())
         } else {
@@ -693,18 +716,18 @@ impl<K, V> Map<K, V> {
 /// [[std.Map.find]], `std.slice.hash<u8>` (bit-exact with `str`'s [[std.Hash]]), and
 /// [[std.bytes.eq]], so probes allocate nothing and non-UTF-8 slices safely miss.
 #[inline]
-pub(super) fn seek_bytes<V>(m: &Map<crate::Str, V>, key: &[u8]) -> u64 {
+pub(super) fn seek_bytes<V>(m: &Map<Str, V>, key: &[u8]) -> u64 {
     if m.keys.is_empty() {
         return NO_ENTRY;
     }
     if m.ctrl.len() < 2 {
         return NO_ENTRY;
     }
-    m.find(key.hash(), |k: &crate::Str| bytes::eq(k.as_bytes(), key))
+    m.find(Hash::hash(key), |k: &Str| bytes::eq(k.as_bytes(), key))
         .unwrap_or(NO_ENTRY)
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// An owned clone of the value at `key` in a `Map<str, V>`, probed by borrowed `view str` without
     /// cloning `key`, or `None` when absent. Delegates to [[std.Map.get_cloned_str]]; prefer
     /// [[std.Map.get_cloned_str]] to name the clone or [[std.Map.get_view_str]] to borrow the value
@@ -718,7 +741,7 @@ impl<V> Map<crate::Str, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// An owned clone of the value at `key` in a `Map<str, V>`, probed by borrowed `[u8]` without
     /// allocating or copying the key, or `None` when absent (including for non-UTF-8 byte slices).
     #[inline]
@@ -726,7 +749,7 @@ impl<V> Map<crate::Str, V> {
     where
         V: Clone,
     {
-        let i = seek_bytes::<V>(self, key);
+        let i: u64 = seek_bytes::<V>(self, key);
         if i < self.values.len() as u64 {
             Some(self.values[i as usize].clone())
         } else {
@@ -744,7 +767,7 @@ impl<K, V> Map<K, V> {
         K: PartialEq + Hash + Borrow<Q>,
         V: Clone,
     {
-        let i = seek::<K, V, _>(self, k);
+        let i: u64 = seek::<K, V, _>(self, k);
         if i < self.values.len() as u64 {
             Some(self.values[i as usize].clone())
         } else {
@@ -753,7 +776,7 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// An owned clone of the value at `key` in a `Map<str, V>`, probed by borrowed `view str` so the
     /// key costs no clone; [[std.Map.get_view_str]] borrows the value instead.
     #[inline]
@@ -761,7 +784,7 @@ impl<V> Map<crate::Str, V> {
     where
         V: Clone,
     {
-        let i = seek_str::<V>(self, key);
+        let i: u64 = seek_str::<V>(self, key);
         if i < self.values.len() as u64 {
             Some(self.values[i as usize].clone())
         } else {
@@ -777,7 +800,7 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash + Borrow<Q>,
     {
-        let i = seek::<K, V, _>(self, k);
+        let i: u64 = seek::<K, V, _>(self, k);
         if i < self.values.len() as u64 {
             Some(&self.values[i as usize])
         } else {
@@ -786,11 +809,11 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// Borrows the value at `key` in a `Map<str, V>` as `view V` by borrowed `view str` with zero copies.
     #[inline]
-    pub fn get_view_str(&self, key: &str) -> Option<&V> {
-        let i = seek_str::<V>(self, key);
+    pub fn get_view_str<'a>(&'a self, key: &'a str) -> Option<&'a V> {
+        let i: u64 = seek_str::<V>(self, key);
         if i < self.values.len() as u64 {
             Some(&self.values[i as usize])
         } else {
@@ -809,7 +832,7 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// Whether `m` contains `key`, probed by borrowed `view str` with zero allocations.
     #[inline]
     pub fn contains_str(&self, key: &str) -> bool {
@@ -817,7 +840,7 @@ impl<V> Map<crate::Str, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// Whether `m` contains `key`, probed by borrowed `[u8]` with zero allocations; non-UTF-8 byte
     /// slices safely return `false`.
     #[inline]
@@ -833,7 +856,7 @@ impl<K, V> Map<K, V> {
     where
         K: Clone,
     {
-        self.keys.clone()
+        rt::clone_vec(&self.keys)
     }
 }
 
@@ -843,7 +866,7 @@ impl<K, V> Map<K, V> {
     where
         V: Clone,
     {
-        self.values.clone()
+        rt::clone_vec(&self.values)
     }
 }
 
@@ -854,7 +877,7 @@ impl<K, V> Map<K, V> {
     where
         K: PartialEq + Hash + Borrow<Q>,
     {
-        let i = seek::<K, V, _>(self, k);
+        let i: u64 = seek::<K, V, _>(self, k);
         if i == NO_ENTRY {
             Err(NotFound {})
         } else {
@@ -863,11 +886,11 @@ impl<K, V> Map<K, V> {
     }
 }
 
-impl<V> Map<crate::Str, V> {
+impl<V> Map<Str, V> {
     /// The entry index of `key` in a `Map<str, V>` by borrowed `view str`, or `NotFound`.
     #[inline]
     pub fn index_of_str(&self, key: &str) -> Result<u64, NotFound> {
-        let i = seek_str::<V>(self, key);
+        let i: u64 = seek_str::<V>(self, key);
         if i == NO_ENTRY {
             Err(NotFound {})
         } else {
@@ -883,7 +906,7 @@ impl<T, V> Map<Vec<T>, V> {
     where
         T: PartialEq + Hash,
     {
-        self.find(k.hash(), |key: &Vec<T>| key == k)
+        self.find(Hash::hash(k), |key: &Vec<T>| key == k)
     }
 }
 
@@ -896,21 +919,22 @@ impl<K, V> Map<K, V> {
         if self.keys.is_empty() {
             return Err(NotFound {});
         }
-        let nw = self.ctrl.len() as u64;
+        let nw: u64 = self.ctrl.len() as u64;
         if nw < 2 {
             return Err(NotFound {});
         }
         let nmask: u64 = nw.wrapping_sub(2);
-        let mixed = swar_mix(h);
-        let h2 = swar_h2(mixed) as u8;
+        let mixed: u64 = swar_mix(h);
+        let h2: u8 = swar_h2(mixed) as u8;
         {
             let (mut g2, mut step2): (u64, u64) = (mixed & nmask, 0);
             loop {
                 let base: u64 = g2 << 3;
-                let v = ctrl_load16(&self.ctrl, g2);
-                let mut ms = ctrl_match16(v, h2);
+                let v: U8x16 = ctrl_load16(&self.ctrl, g2);
+                let mut ms: u32 = ctrl_match16(v, h2);
                 while ms != 0 {
-                    let e = self.idx[base.wrapping_add(ms.trailing_zeros() as u32 as u64) as usize]
+                    let e: u64 = self.idx
+                        [base.wrapping_add(ms.trailing_zeros() as u32 as u64) as usize]
                         as u64;
                     if is(&self.keys[e as usize]) {
                         return Ok(e);

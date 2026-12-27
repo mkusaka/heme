@@ -1,0 +1,119 @@
+const std.u64.to_u8
+layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
+layer std.sys.SystemFs
+layer std.sys.SystemStdio
+std.bytes.Bytes.push_hex
+std.bytes.Bytes.push_u64
+std.bytes.SpareWriter.push_bytes
+std.bytes.count_byte
+std.bytes.eq
+std.bytes.find
+std.bytes.find_byte
+std.bytes.find_byte2
+std.bytes.find_byte_opt
+std.bytes.find_pair_offsets
+std.bytes.is_ascii
+std.bytes.mask64
+std.bytes.parse_u64
+std.bytes.repeat_lut16_to_32
+std.bytes.rfind_byte
+std.bytes.utf8_step
+std.os.args_bytes
+std.os.into_raw
+std.path.OsPath.display_safe
+std.path.OsPath.from_bytes
+std.path.OsPath.from_str
+std.path.OsPath.parent_in
+std.path.OsPath.view_of
+std.path.host_flavor
+std.path.join
+std.slice.copy_from
+std.sys.AtomicFile.abort
+std.sys.AtomicFile.commit_durable
+std.sys.AtomicFile.create_os
+std.sys.AtomicFile.into_parts
+std.sys.AtomicFile.write_all
+std.sys.Fs.close
+std.sys.Fs.native_fd
+std.sys.Fs.open_os
+std.sys.Fs.read_at
+std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_os
+std.sys.Fs.read_some
+std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_os
+std.sys.Fs.remove_tree
+std.sys.Fs.rename_os
+std.sys.Fs.stat
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.write
+std.sys.Fs.write_atomic_os
+std.sys.Fs.write_os
+std.sys.IoError.with_path
+std.sys.Process.ignore_sigpipe
+std.sys.READ_SPARE
+std.sys.Stdio.Capture.feed
+std.sys.Stdio.Capture.stderr_text
+std.sys.Stdio.Capture.stdout_bytes
+std.sys.Stdio.Capture.stdout_text
+std.sys.Stdio.eprintln
+std.sys.Stdio.read_all_bytes
+std.sys.Stdio.read_in
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.close_quiet
+std.sys.io
+std.sys.io_of
+std.sys.set_file_mode
+std.sys.write_text
+std.test.TempDir.close_quiet
+std.test.TempDir.join
+std.test.TempDir.keep
+std.test.TempDir.path
+std.test.TempDir.with_prefix
+std.text.decode_char
+std.text.push_byte
+std.text.push_scalar
+std.text.repeat
+std.text.scalar_at
+std.u64.clear_lowest
+type ArgOptions
+type ArgRole
+type AtomicFile
+type Attrs
+type Case
+type CmdId
+type CopyOptions
+type DirEntry
+type Fd
+type FileKind
+type FlockMode
+type Header
+type IoError
+type IoKind
+type Kind
+type Malformed
+type Matches
+type NativeFileFd
+type OpenHow
+type Option
+type OsPath
+type RawOperand
+type ReadMap
+type Result
+type SharedReadMap
+type SpareWriter
+type Spec
+type Stat
+type SyncMode
+type TempDir
+type Timestamp
+type Usage
+type UsageKind
+type Vec

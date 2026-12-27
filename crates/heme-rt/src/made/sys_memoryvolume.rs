@@ -10,3 +10,23 @@ impl MemoryVolume {
         std::mem::swap(mounted, &mut v.state);
     }
 }
+
+// std/test/memfs.blood
+#[cfg(test)]
+impl MemoryVolume {
+    /// Close the volume after closing its descriptors while mounted.
+    pub fn close(self) {
+        let MemoryVolume { state } = self;
+        let _ = state;
+    }
+}
+
+// std/test/memfs.blood
+#[cfg(test)]
+impl MemoryVolume {
+    pub fn new() -> MemoryVolume {
+        MemoryVolume {
+            state: rt::test::memfs_empty(),
+        }
+    }
+}

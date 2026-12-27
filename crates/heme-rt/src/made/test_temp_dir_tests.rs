@@ -1,5 +1,6 @@
 //! Translated from `std.test_temp_dir_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 

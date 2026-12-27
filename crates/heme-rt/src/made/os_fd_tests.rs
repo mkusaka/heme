@@ -1,6 +1,7 @@
 //! Translated from `std.os.fd_tests`.
 pub use crate::made::types::*;
 use crate::os::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
@@ -24,7 +25,7 @@ pub(crate) fn remove_tree_quiet(path: &str) {
 // std/os/fd_tests.blood
 #[cfg(test)]
 #[cfg(test)]
-pub(crate) fn write_bytes(path: &str, text: &str) -> Result<(), Errno> {
+pub fn write_bytes(path: &str, text: &str) -> Result<(), Errno> {
     let fd: Fd = rt::os::open(
         path,
         rt::os::O_WRONLY | rt::os::O_CREAT | rt::os::O_TRUNC,

@@ -1,0 +1,28 @@
+namespace runcases
+
+// A trait function without `Self` among its parameters, called through the type, and a method of a variant.
+trait ByTag {
+    fn tag(x: Self) -> u8
+    fn from_tag(t: u8) -> Option<Self>
+}
+@derive(Copy, std.Eq)
+enum Gear { Park, Drive, Back }
+@derive(Copy, std.Eq)
+enum Lamp { Off, On }
+impl ByTag for Gear {
+    fn tag(x: Gear) -> u8 { match x { Gear.Park => 0, Gear.Drive => 1, Gear.Back => 2 } }
+    fn from_tag(t: u8) -> Option<Gear> { match t { 0u8 => .Some(Gear.Park), 1u8 => .Some(Gear.Drive), 2u8 => .Some(Gear.Back), _ => .None } }
+}
+impl ByTag for Lamp {
+    fn tag(x: Lamp) -> u8 { match x { Lamp.Off => 0, Lamp.On => 1 } }
+    fn from_tag(t: u8) -> Option<Lamp> { match t { 0u8 => .Some(Lamp.Off), 1u8 => .Some(Lamp.On), _ => .None } }
+}
+fn gear_or(t: u8) -> u64 { match Gear.from_tag(t) { .Some(g) => g.tag().to_u64() + 10, .None => 99 } }
+
+pub fn case_trait_static(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.u(Gear.Back.tag().to_u64()) }
+    if r.on() { r.u(gear_or(1)) }
+    if r.on() { r.u(gear_or(3)) }
+    if r.on() { r.u((1u16 << Gear.Back.tag()).to_u64()) }
+    if r.on() { let l = Lamp.from_tag(Lamp.On.tag()); r.u(if l == .Some(Lamp.On) { 1 } else { 0 }) }
+}

@@ -1,0 +1,29 @@
+namespace runcases
+
+@derive(Copy, Eq, std.Name)
+enum TcKind { Input, InputLineNumber, @std.Name(text: "IN") InStream }
+/// A type of the program with the short name of a type of std.
+enum Value { Null, Num { n: u64 }, Object { size: u64 } }
+
+fn tc_name(k: TcKind) -> str { if k is .Input { "first" } else { k.name() } }
+@overflow(wrap)
+fn tc_slot(key: str) -> u64 { std.Hash.hash(key).wrapping_mul(0x9E3779B97F4A7C15u64).rotate_right(32) }
+fn tc_order(o: std.Ordering) -> i64 { match o { .Less => -1, .Equal => 0, .Greater => 1 } }
+fn tc_own(v: Value) -> u64 { match v { .Null => 0, .Num { n } => n, .Object { size } => size + 100 } }
+fn tc_json(s: str) -> str {
+    let v: std.json.Value = std.json.decode_value_bytes(std.bytes.of_str(s), 128u64) ?? std.json.Value.Null
+    if v is std.json.Value.Null { return "null" }
+    if v is std.json.Value.Object { .. } { "object" } else { "other" }
+}
+
+pub fn case_std_trait_calls(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(tc_name(TcKind.Input)) }
+    if r.on() { r.put(tc_name(TcKind.InputLineNumber)) }
+    if r.on() { r.put(tc_name(TcKind.InStream)) }
+    for s in ["", "a", "abcdefgh", "a longer key than sixteen bytes", "\u{e9}"] { if r.on() { r.u(tc_slot(s)) } }
+    for a in [false, true] { for b in [false, true] { if r.on() { r.i(tc_order(std.Ord.cmp(a, b))) } } }
+    for a in [1u64, 2, 18446744073709551615] { if r.on() { r.i(tc_order(Ord.cmp(a, 2u64))) } }
+    if r.on() { r.i(tc_order(Ord.cmp([1u64, 2].len(), 2u64))) }
+    if r.on() { r.u(tc_own(Value.Null) + tc_own(Value.Num { n: 3 }) + tc_own(Value.Object { size: 4 })) }
+    for s in ["null", "{\"a\":1}", "[1]", "{", "3"] { if r.on() { r.put(tc_json(s)) } }
+}

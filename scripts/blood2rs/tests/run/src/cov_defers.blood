@@ -1,0 +1,66 @@
+namespace runcases
+
+/// `defer` and `errdefer` of one call that takes its value, by a function, by a function of the type, and for a value that is copied.
+/// The value is still used after that.
+struct CwOut { lines: Vec<str> }
+struct CwItem { name: str, n: u64 }
+@derive(Copy)
+struct CwNum { n: u64 }
+@derive(Copy)
+struct CwBad { n: u64 }
+service CwTape { fn note(t: str) }
+layer CwTapeOut: CwTape needs { std.sys.Stdio } { fn note(t: str) { let _ = try std.sys.Stdio.write_out("  $t\n") } }
+fn cw_free(move x: CwItem) needs { CwTape } { CwTape.note("free ${x.name} ${x.n}") }
+fn CwItem.done(move x: CwItem) needs { CwTape } { CwTape.note("done ${x.name} ${x.n}") }
+fn cw_num(move n: CwNum) needs { CwTape } { CwTape.note("num ${n.n}") }
+fn cw_plain(n: u64) -> u64 needs { CwTape } {
+    let x = CwItem { name: "a", n: n }
+    defer cw_free(move x)
+    x.n += 1
+    if n == 1 { return x.n * 2 }
+    x.name.push("b")
+    x.n
+}
+fn cw_own(n: u64) -> u64 needs { CwTape } {
+    let x = CwItem { name: "m", n: n }
+    defer CwItem.done(move x)
+    x.n += 5
+    x.n
+}
+fn cw_copied(n: u64) -> u64 needs { CwTape } {
+    let k = CwNum { n: n }
+    defer cw_num(move k)
+    if n == 2 { return 0 }
+    k.n += 10
+    k.n + 1
+}
+fn cw_fails(n: u64) -> u64 fails { CwBad } { if n == 1 { fail CwBad { n: n } }; n }
+fn cw_make(n: u64) -> CwItem needs { CwTape } fails { CwBad } {
+    let x = CwItem { name: "e", n: n }
+    errdefer cw_free(move x)
+    x.n += cw_fails(n)?
+    x
+}
+fn cw_maybe(n: u64) -> Option<CwItem> needs { CwTape } fails { CwBad } {
+    let x = CwItem { name: "o", n: n }
+    errdefer cw_free(move x)
+    if n == 3 { return .None }
+    let more = cw_fails(n)?
+    if n == 4 { x.n = more * 9 }
+    .Some(move x)
+}
+
+pub fn case_cov_defers(mut r: Rec) needs { std.sys.Stdio } {
+    provide { CwTapeOut } {
+        for n in 0..5 {
+            if r.on() { r.u(cw_plain(n)) }
+            if r.on() { r.u(cw_own(n)) }
+            if r.on() { r.u(cw_copied(n)) }
+            if r.on() { let a = try { cw_make(n)?.n }; r.put(match a { .Ok(v) => "$v", .Err(_) => "bad" }) }
+            if r.on() {
+                let b = try { cw_maybe(n)? }
+                r.put(match b { .Ok(.Some(v)) => "${v.name}${v.n}", .Ok(.None) => "none", .Err(_) => "bad" })
+            }
+        }
+    }
+}

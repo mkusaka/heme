@@ -42,9 +42,9 @@ impl Disk for SimDisk {
                 Err(e) => Err(e),
             };
         })(&mut *self.fs.lock());
-        match &got {
-            Ok(value) => Ok(value.clone()),
-            Err(error) => Err(error.clone()),
+        match got {
+            Ok(value) => Ok(value),
+            Err(error) => Err(error),
         }
     }
     fn crash(&self, seed: u64) {
@@ -59,6 +59,53 @@ impl Disk for SimDisk {
     fn faults_from(&self, t: &mut Tape, max_eio_op: u64, max_space: u64) {
         let f: SimFsFaults = rt::sim::sim_fs_faults_from(t, max_eio_op, max_space);
         (|m: &mut rt::made::types::SimFs| rt::simfs_set_faults(m, f))(&mut *self.fs.lock());
+    }
+}
+
+// std/sim/fs.blood
+pub fn mem_tree_symlink(fs: &mut MemTree, link_path: &str, target: &str) -> Result<(), IoError> {
+    let p: Str = rt::memtree_symlink_path(fs, link_path, target)?;
+    fs.links.insert(p, rt::owned(&target));
+    Ok(())
+}
+
+// std/sim/fs.blood
+/// An empty `SimFs` (`"/"` and `"."` in both tiers) that injects `faults`.
+pub fn sim_fs(faults: SimFsFaults) -> rt::made::types::SimFs {
+    SimFs {
+        live: rt::sim::mem_tree(),
+        disk: rt::sim::mem_tree(),
+        ino: rt::Map::new(),
+        disk_ino: rt::Map::new(),
+        synced: rt::Map::new(),
+        files_by_id: rt::Map::new(),
+        pending: Vec::new(),
+        fds: Vec::new(),
+        ranges: Vec::new(),
+        next_id: 0,
+        ops: 0,
+        faults,
+        edges: 0,
+        cut_at: 0,
+        cut_before: false,
+        cut_hit: false,
+        disk_link_ino: rt::Map::new(),
+        disk_dir_ino: rt::Map::new(),
+        mtime_by_id: rt::Map::new(),
+        disk_mtime: rt::Map::new(),
+        clock_ns: 0,
+        pending_exchanges: Vec::new(),
+        same_parent_origins: Vec::new(),
+        next_seq: 1,
+        free_fds: Vec::new(),
+        diverged_inodes: rt::Set::new(),
+        has_unlinked_open: false,
+        read_ops: 0,
+        meta_ops: 0,
+        eintr_ops: 0,
+        write_ops: 0,
+        ordered_epoch: 0,
+        barriers: Vec::new(),
     }
 }
 
@@ -229,165 +276,6 @@ pub fn sim_fs_cut_sweep() -> Result<CutSweep, IoError> {
         first_bad_at: bad_at,
         first_bad_before: bad_before,
     })
-}
-
-// std/sim/fs.blood
-/// The disk a `std.sys.SimFs` writes through: `run` one op, `crash` or `crash_from` it, or set
-/// its `faults` directly or from a `std.Tape`.
-pub trait Disk: Send + Sync {
-    fn run(&self, op: &SimOp) -> Result<SimOut, IoError> {
-        rt::service::undefined("std.sim.Disk.run")
-    }
-    fn crash(&self, seed: u64) {
-        rt::service::undefined("std.sim.Disk.crash")
-    }
-    fn crash_from(&self, t: &mut Tape) {
-        rt::service::undefined("std.sim.Disk.crash_from")
-    }
-    /// Replaces the fault policy. The operation counts carry on, except that a different
-    /// `eintr_mask` restarts its own.
-    fn faults(&self, f: SimFsFaults) {
-        rt::service::undefined("std.sim.Disk.faults")
-    }
-    fn faults_from(&self, t: &mut Tape, max_eio_op: u64, max_space: u64) {
-        rt::service::undefined("std.sim.Disk.faults_from")
-    }
-}
-pub static DISK: rt::service::Service<dyn Disk> = rt::service::Service::new();
-
-// std/sim/fs.blood
-/// An empty `SimFs` (`"/"` and `"."` in both tiers) that injects `faults`.
-pub fn sim_fs(faults: SimFsFaults) -> rt::made::types::SimFs {
-    SimFs {
-        live: rt::sim::mem_tree(),
-        disk: rt::sim::mem_tree(),
-        ino: rt::Map::<Str, u64>::new(),
-        disk_ino: rt::Map::<Str, u64>::new(),
-        synced: rt::Map::<u64, Vec<u8>>::new(),
-        files_by_id: rt::Map::<u64, Vec<u8>>::new(),
-        pending: Vec::new(),
-        fds: Vec::new(),
-        ranges: Vec::new(),
-        next_id: 0,
-        ops: 0,
-        faults,
-        edges: 0,
-        cut_at: 0,
-        cut_before: false,
-        cut_hit: false,
-        disk_link_ino: rt::Map::<Str, u64>::new(),
-        disk_dir_ino: rt::Map::<Str, u64>::new(),
-        mtime_by_id: rt::Map::<u64, i64>::new(),
-        disk_mtime: rt::Map::<u64, i64>::new(),
-        clock_ns: 0,
-        pending_exchanges: Vec::new(),
-        same_parent_origins: Vec::new(),
-        next_seq: 1,
-        free_fds: Vec::new(),
-        diverged_inodes: rt::Set::<u64>::new(),
-        has_unlinked_open: false,
-        read_ops: 0,
-        meta_ops: 0,
-        eintr_ops: 0,
-        write_ops: 0,
-        ordered_epoch: 0,
-        barriers: Vec::new(),
-    }
-}
-
-// std/sim/fs.blood
-/// A power loss: each directory's unlanded names land or not, wholesale (a rename is atomic),
-/// then each durable file whose live bytes never flushed keeps its durable bytes, the live
-/// ones, or a torn prefix of the live ones over the durable tail, all drawn from `seed`.
-/// Flushed bytes under landed names always survive. After it the disk is all there is: every
-/// descriptor and lock is gone and live equals durable.
-pub fn sim_fs_crash(fs: &mut SimFs, seed: u64) {
-    let mut r: u64 = seed;
-    let n_bar: u64 = fs.barriers.len() as u64;
-    if n_bar > 0 {
-        r = rt::hash::mix64(r.wrapping_add(rt::SIMFS_MIX));
-        rt::simfs_select_barrier(fs, r % (n_bar + 1));
-    }
-    let subsector: bool = fs.faults.subsector_tear;
-    for d in fs.live.dirs.items().iter() {
-        r = rt::hash::mix64(r.wrapping_add(rt::SIMFS_MIX));
-        if r % 2 == 1 {
-            rt::simfs_sync_dir_with(fs, d, None, SimMtimeMode::Skip);
-        }
-    }
-    for k in fs.disk.files.keys().iter() {
-        let id: u64 = match fs.disk_ino.get_view(k) {
-            Some(v) => *v,
-            None => 0,
-        };
-        if let Some(cur) = rt::simfs_live_bytes_of(fs, k, id) {
-            if let Some(base) = rt::simfs_dirty_base(&fs.disk.files, k, &cur) {
-                r = rt::hash::mix64(r.wrapping_add(rt::SIMFS_MIX));
-                fs.disk
-                    .files
-                    .insert(rt::owned(&k), rt::simfs_cut(base, cur, r, subsector));
-            }
-        }
-    }
-    rt::simfs_finish_crash(fs);
-}
-
-// std/sim/fs.blood
-/// Tape-driven power loss: each directory's unlanded names land or drop (`t.pick(2)`, choice `0`
-/// drops), and each dirty durable file keeps its durable bytes (`0`), lands whole (`1`), or tears
-/// at a tape-drawn cut (`2`), making crash schedules replayable and shrinkable on `std.Tape`.
-pub fn sim_fs_crash_from(fs: &mut SimFs, t: &mut Tape) {
-    let n_bar: u64 = fs.barriers.len() as u64;
-    if n_bar > 0 {
-        rt::simfs_select_barrier(fs, t.pick(n_bar + 1));
-    }
-    let subsector: bool = fs.faults.subsector_tear;
-    for d in fs.live.dirs.items().iter() {
-        if t.pick(2) == 1 {
-            rt::simfs_sync_dir_with(fs, d, None, SimMtimeMode::Skip);
-        }
-    }
-    for k in fs.disk.files.keys().iter() {
-        let id: u64 = match fs.disk_ino.get_view(k) {
-            Some(v) => *v,
-            None => 0,
-        };
-        if let Some(cur) = rt::simfs_live_bytes_of(fs, k, id) {
-            if let Some(base) = rt::simfs_dirty_base(&fs.disk.files, k, &cur) {
-                fs.disk
-                    .files
-                    .insert(rt::owned(&k), rt::simfs_cut_from(base, cur, t, subsector));
-            }
-        }
-    }
-    rt::simfs_finish_crash(fs);
-}
-
-// std/sim/fs.blood
-/// Draws a `SimFsFaults` configuration from `t`: choice `0` disables each fault so shrinking
-/// settles at a clean disk.
-pub fn sim_fs_faults_from(t: &mut Tape, max_eio_op: u64, max_space: u64) -> SimFsFaults {
-    let eio_at: u64 = if max_eio_op == 0 {
-        0
-    } else {
-        t.pick(max_eio_op + 1)
-    };
-    let space: u64 = if max_space == 0 {
-        0
-    } else {
-        t.pick(max_space + 1)
-    };
-    SimFsFaults {
-        eio_at,
-        space,
-        eintr_mask: 0,
-        read_eio_at: 0,
-        meta_eio_at: 0,
-        short_write_at: 0,
-        drop_dirty_on_sync_eio: false,
-        ordered_volatile: false,
-        subsector_tear: false,
-    }
 }
 
 // std/sim/fs.blood
@@ -1415,9 +1303,141 @@ pub fn sim_fs_run(fs: &mut SimFs, op: &SimOp) -> Result<SimOut, IoError> {
 }
 
 // std/sim/fs.blood
+/// The disk a `std.sys.SimFs` writes through: `run` one op, `crash` or `crash_from` it, or set
+/// its `faults` directly or from a `std.Tape`.
+pub trait Disk: Send + Sync {
+    fn run(&self, op: &SimOp) -> Result<SimOut, IoError> {
+        rt::service::undefined("std.sim.Disk.run")
+    }
+    fn crash(&self, seed: u64) {
+        rt::service::undefined("std.sim.Disk.crash")
+    }
+    fn crash_from(&self, t: &mut Tape) {
+        rt::service::undefined("std.sim.Disk.crash_from")
+    }
+    /// Replaces the fault policy. The operation counts carry on, except that a different
+    /// `eintr_mask` restarts its own.
+    fn faults(&self, f: SimFsFaults) {
+        rt::service::undefined("std.sim.Disk.faults")
+    }
+    fn faults_from(&self, t: &mut Tape, max_eio_op: u64, max_space: u64) {
+        rt::service::undefined("std.sim.Disk.faults_from")
+    }
+}
+pub static DISK: rt::service::Service<dyn Disk> = rt::service::Service::new();
+
+// std/sim/fs.blood
+/// A power loss: each directory's unlanded names land or not, wholesale (a rename is atomic),
+/// then each durable file whose live bytes never flushed keeps its durable bytes, the live
+/// ones, or a torn prefix of the live ones over the durable tail, all drawn from `seed`.
+/// Flushed bytes under landed names always survive. After it the disk is all there is: every
+/// descriptor and lock is gone and live equals durable.
+pub fn sim_fs_crash(fs: &mut SimFs, seed: u64) {
+    let mut r: u64 = seed;
+    let n_bar: u64 = fs.barriers.len() as u64;
+    if n_bar > 0 {
+        r = rt::hash::mix64(r.wrapping_add(rt::SIMFS_MIX));
+        rt::simfs_select_barrier(fs, r % (n_bar + 1));
+    }
+    let subsector: bool = fs.faults.subsector_tear;
+    for d in fs.live.dirs.items().iter() {
+        r = rt::hash::mix64(r.wrapping_add(rt::SIMFS_MIX));
+        if r % 2 == 1 {
+            rt::simfs_sync_dir_with(fs, d, None, SimMtimeMode::Skip);
+        }
+    }
+    for k in fs.disk.files.keys().iter() {
+        let id: u64 = match fs.disk_ino.get_view(k) {
+            Some(v) => *v,
+            None => 0,
+        };
+        if let Some(cur) = rt::simfs_live_bytes_of(fs, k, id) {
+            if let Some(base) = rt::simfs_dirty_base(&fs.disk.files, k, &cur) {
+                r = rt::hash::mix64(r.wrapping_add(rt::SIMFS_MIX));
+                fs.disk
+                    .files
+                    .insert(rt::owned(&k), rt::simfs_cut(base, cur, r, subsector));
+            }
+        }
+    }
+    rt::simfs_finish_crash(fs);
+}
+
+// std/sim/fs.blood
+/// Tape-driven power loss: each directory's unlanded names land or drop (`t.pick(2)`, choice `0`
+/// drops), and each dirty durable file keeps its durable bytes (`0`), lands whole (`1`), or tears
+/// at a tape-drawn cut (`2`), making crash schedules replayable and shrinkable on `std.Tape`.
+pub fn sim_fs_crash_from(fs: &mut SimFs, t: &mut Tape) {
+    let n_bar: u64 = fs.barriers.len() as u64;
+    if n_bar > 0 {
+        rt::simfs_select_barrier(fs, t.pick(n_bar + 1));
+    }
+    let subsector: bool = fs.faults.subsector_tear;
+    for d in fs.live.dirs.items().iter() {
+        if t.pick(2) == 1 {
+            rt::simfs_sync_dir_with(fs, d, None, SimMtimeMode::Skip);
+        }
+    }
+    for k in fs.disk.files.keys().iter() {
+        let id: u64 = match fs.disk_ino.get_view(k) {
+            Some(v) => *v,
+            None => 0,
+        };
+        if let Some(cur) = rt::simfs_live_bytes_of(fs, k, id) {
+            if let Some(base) = rt::simfs_dirty_base(&fs.disk.files, k, &cur) {
+                fs.disk
+                    .files
+                    .insert(rt::owned(&k), rt::simfs_cut_from(base, cur, t, subsector));
+            }
+        }
+    }
+    rt::simfs_finish_crash(fs);
+}
+
+// std/sim/fs.blood
+/// Draws a `SimFsFaults` configuration from `t`: choice `0` disables each fault so shrinking
+/// settles at a clean disk.
+pub fn sim_fs_faults_from(t: &mut Tape, max_eio_op: u64, max_space: u64) -> SimFsFaults {
+    let eio_at: u64 = if max_eio_op == 0 {
+        0
+    } else {
+        t.pick(max_eio_op + 1)
+    };
+    let space: u64 = if max_space == 0 {
+        0
+    } else {
+        t.pick(max_space + 1)
+    };
+    SimFsFaults {
+        eio_at,
+        space,
+        eintr_mask: 0,
+        read_eio_at: 0,
+        meta_eio_at: 0,
+        short_write_at: 0,
+        drop_dirty_on_sync_eio: false,
+        ordered_volatile: false,
+        subsector_tear: false,
+    }
+}
+
+// std/sim/fs.blood
 /// A file's bytes as an owned `str`, or `Malformed` when they are not UTF-8.
 pub fn mem_tree_text(bytes: &Vec<u8>) -> Result<Str, Malformed> {
     bytes_to_str(bytes)
+}
+
+// std/sim/fs.blood
+/// A fresh `MemTree` with `"/"` and `"."` directories and no files.
+pub fn mem_tree() -> MemTree {
+    let mut dirs: Set<Str> = rt::Set::new();
+    dirs.insert(Str::from(&*rt::path::ROOTS[0]));
+    dirs.insert(Str::from(&*rt::path::ROOTS[1]));
+    MemTree {
+        files: rt::Map::new(),
+        dirs,
+        links: rt::Map::new(),
+    }
 }
 
 // std/sim/fs.blood
@@ -1442,16 +1462,15 @@ pub fn mem_tree_create_dir(fs: &mut MemTree, path: &str) -> Result<(), IoError> 
 }
 
 // std/sim/fs.blood
-/// `std.sys.Fs.exchange` over `fs`: atomically swaps two existing entries (files, symlinks, or
-/// directory trees, including mixed kinds) without following trailing symlinks.
-pub fn mem_tree_exchange(fs: &mut MemTree, from: &str, to: &str) -> Result<(), IoError> {
-    let (f, t) = rt::memtree_exchange_paths(fs, from, to)?;
-    if f != t {
-        let f_is_dir: bool = fs.dirs.contains(&f);
-        let t_is_dir: bool = fs.dirs.contains(&t);
-        rt::memtree_swap_checked(fs, &f, &t, f_is_dir, t_is_dir);
-    };
-    Ok(())
+/// Drops every byte-range lock held by open descriptor `slot`.
+pub fn mem_tree_drop_ranges(ranges: &mut Vec<SimRangeLock>, slot: u64) {
+    let mut kept: Vec<SimRangeLock> = Vec::new();
+    for &r in ranges.iter() {
+        if r.slot != slot {
+            kept.push(r);
+        }
+    }
+    *ranges = kept;
 }
 
 // std/sim/fs.blood
@@ -1490,6 +1509,41 @@ pub fn mem_tree_exists(fs: &MemTree, path: &str) -> Result<bool, IoError> {
 }
 
 // std/sim/fs.blood
+/// Reads inode `id`'s stored modification timestamp, defaulting to Unix epoch (`ns: 0`).
+pub fn mem_tree_get_mtime(mtimes: &Map<u64, i64>, id: u64) -> Timestamp {
+    if id == 0 || mtimes.is_empty() {
+        return Timestamp { ns: 0 };
+    }
+    match mtimes.get_view(&id) {
+        Some(v) => Timestamp { ns: *v },
+        None => Timestamp { ns: 0 },
+    }
+}
+
+// std/sim/fs.blood
+/// Whether `path` has `.` or `..` as its syntactic final component (before any symlink
+/// resolution, ignoring trailing `/` or `\`).
+pub fn mem_tree_has_dot_leaf(path: &str) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let norm: Str = rt::memtree_slash(path);
+    rt::memtree_ends_in_dot(&norm) || rt::memtree_ends_in_dotdot(&norm)
+}
+
+// std/sim/fs.blood
+pub fn mem_tree_has_trailing_slash(path: &str) -> bool {
+    if path.is_empty() || !rt::memtree_is_sep(path.as_bytes()[path.len() - 1]) {
+        return false;
+    }
+    let mut end: u64 = path.len() as u64;
+    while end > 0 && rt::memtree_is_sep(path.as_bytes()[(end - 1) as usize]) {
+        end = end - 1;
+    }
+    end > 0
+}
+
+// std/sim/fs.blood
 /// `std.sys.Fs.list` over `fs`: the direct children of `dir` (following symbolic links).
 pub fn mem_tree_list(fs: &MemTree, dir: &str) -> Result<Vec<DirEntry>, IoError> {
     let d: Str = rt::sim::mem_tree_walk_follow(fs, dir)?;
@@ -1504,6 +1558,59 @@ pub fn mem_tree_list(fs: &MemTree, dir: &str) -> Result<Vec<DirEntry>, IoError> 
         rt::sim::mem_tree_collect_children(&fs.links.keys(), &d, FileKind::Symlink, &mut out);
         Ok(out)
     }
+}
+
+// std/sim/fs.blood
+/// Applies whole-file advisory `flock` or Open File Description byte-range lock `how` on open
+/// descriptor `d` at `slot`, rejecting conflicts on the same inode with `IoKind.WouldBlock`.
+pub fn mem_tree_lock(
+    fds: &mut Vec<Option<SimFd>>,
+    ranges: &mut Vec<SimRangeLock>,
+    mut d: SimFd,
+    slot: u64,
+    how: FlockMode,
+) -> Result<(), IoError> {
+    match how {
+        FlockMode::RangeShared { start, len } => {
+            rt::simfs_range_op(ranges, &d, slot, start, len, 0)?;
+            return Ok(());
+        }
+        FlockMode::RangeExclusive { start, len } => {
+            rt::simfs_range_op(ranges, &d, slot, start, len, 1)?;
+            return Ok(());
+        }
+        FlockMode::RangeTestExclusive { start, len } => {
+            rt::simfs_range_op(ranges, &d, slot, start, len, 2)?;
+            return Ok(());
+        }
+        FlockMode::RangeUnlock { start, len } => {
+            rt::simfs_range_op(ranges, &d, slot, start, len, 3)?;
+            return Ok(());
+        }
+        _ => {}
+    }
+    let want: SimLock = match how {
+        FlockMode::Shared | FlockMode::SharedNonBlocking => SimLock::Shared,
+        FlockMode::Unlock => SimLock::Free,
+        _ => SimLock::Exclusive,
+    };
+    if want != SimLock::Free {
+        for i in 0..fds.len() as u64 {
+            if let Some(o) = &fds[i as usize] {
+                let clash: bool = o.lock == SimLock::Exclusive
+                    || (o.lock == SimLock::Shared && want == SimLock::Exclusive);
+                if i != slot && o.id == d.id && clash {
+                    return Err(rt::sys::io(IoKind::WouldBlock, &d.path));
+                }
+            }
+        }
+    }
+    if slot >= fds.len() as u64 {
+        return Err(rt::sys::io(IoKind::Invalid, &d.path));
+    }
+    d.lock = want;
+    set_at(fds, slot, Some(d)).unwrap_or_else(|_| ());
+    Ok(())
 }
 
 // std/sim/fs.blood
@@ -1551,16 +1658,20 @@ pub fn mem_tree_make_dir_all(fs: &mut MemTree, path: &str) -> Result<(), IoError
 }
 
 // std/sim/fs.blood
-/// A fresh `MemTree` with `"/"` and `"."` directories and no files.
-pub fn mem_tree() -> MemTree {
-    let mut dirs: Set<Str> = rt::Set::<Str>::new();
-    dirs.insert(Str::from(&*rt::path::ROOTS[0]));
-    dirs.insert(Str::from(&*rt::path::ROOTS[1]));
-    MemTree {
-        files: rt::Map::<Str, Vec<u8>>::new(),
-        dirs,
-        links: rt::Map::<Str, Str>::new(),
+pub fn mem_tree_moved(k: &str, f: &str, t: &str) -> Str {
+    rt::text(&[&t, &&k[f.len()..k.len()]])
+}
+
+// std/sim/fs.blood
+/// Counts the live names bound to an inode in a `MemFs` or `SimFs` volume.
+pub fn mem_tree_nlink(ino: &Map<Str, u64>, id: u64) -> u64 {
+    let mut count: u64 = 0;
+    for &bound in ino.values_view().iter() {
+        if bound == id {
+            count += 1;
+        }
     }
+    count
 }
 
 // std/sim/fs.blood
@@ -1594,19 +1705,6 @@ pub fn mem_tree_read_link(fs: &MemTree, path: &str) -> Result<Str, IoError> {
             });
         }
     })
-}
-
-// std/sim/fs.blood
-/// `std.sys.Fs.read_text` over `fs`: the file's bytes as an owned `str`.
-pub fn mem_tree_read_text(fs: &MemTree, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
-    let p: Str = rt::memtree_file_key(fs, path).map_err(rt::OneOf2::A)?;
-    match fs.files.get_view_str(&p) {
-        Some(bytes) => Ok(bytes_to_str(bytes).map_err(rt::OneOf2::B)?),
-        None => Err(rt::OneOf2::A(IoError {
-            kind: IoKind::NotFound,
-            path: rt::owned(&path),
-        })),
-    }
 }
 
 // std/sim/fs.blood
@@ -1857,154 +1955,6 @@ pub fn mem_tree_resolve(fs: &MemTree, path: &str) -> Result<Str, IoError> {
 }
 
 // std/sim/fs.blood
-/// `std.sys.Fs.stat` over `fs`: kind and length, with no time and no inode (a memory file has
-/// neither).
-pub fn mem_tree_stat(fs: &MemTree, path: &str) -> Result<Stat, IoError> {
-    let (st, _key) = rt::sim::mem_tree_stat_key(fs, path)?;
-    Ok(st)
-}
-
-// std/sim/fs.blood
-pub fn mem_tree_symlink(fs: &mut MemTree, link_path: &str, target: &str) -> Result<(), IoError> {
-    let p: Str = rt::memtree_symlink_path(fs, link_path, target)?;
-    fs.links.insert(p, rt::owned(&target));
-    Ok(())
-}
-
-// std/sim/fs.blood
-/// `std.sys.Fs.write` over `fs`: a new file, or a directory refuses with `IsDir`.
-pub fn mem_tree_write(fs: &mut MemTree, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
-    let p: Str = rt::sim::mem_tree_walk(fs, path, true)?;
-    if fs.dirs.contains(&p) {
-        return Err(rt::sys::io(IoKind::IsDir, path));
-    }
-    if rt::sim::mem_tree_has_trailing_slash(path) {
-        return Err(rt::sys::io(IoKind::NotDir, path));
-    }
-    rt::sim::mem_tree_require_parent(fs, path, &p)?;
-    let _ = fs.links.shift_remove(&p);
-    fs.files.insert(p, rt::clone_vec(bytes));
-    Ok(())
-}
-
-// std/sim/fs.blood
-/// Drops every byte-range lock held by open descriptor `slot`.
-pub fn mem_tree_drop_ranges(ranges: &mut Vec<SimRangeLock>, slot: u64) {
-    let mut kept: Vec<SimRangeLock> = Vec::new();
-    for &r in ranges.iter() {
-        if r.slot != slot {
-            kept.push(r);
-        }
-    }
-    *ranges = kept;
-}
-
-// std/sim/fs.blood
-/// Reads inode `id`'s stored modification timestamp, defaulting to Unix epoch (`ns: 0`).
-pub fn mem_tree_get_mtime(mtimes: &Map<u64, i64>, id: u64) -> Timestamp {
-    if id == 0 || mtimes.is_empty() {
-        return Timestamp { ns: 0 };
-    }
-    match mtimes.get_view(&id) {
-        Some(v) => Timestamp { ns: *v },
-        None => Timestamp { ns: 0 },
-    }
-}
-
-// std/sim/fs.blood
-/// Whether `path` has `.` or `..` as its syntactic final component (before any symlink
-/// resolution, ignoring trailing `/` or `\`).
-pub fn mem_tree_has_dot_leaf(path: &str) -> bool {
-    if path.is_empty() {
-        return false;
-    }
-    let norm: Str = rt::memtree_slash(path);
-    rt::memtree_ends_in_dot(&norm) || rt::memtree_ends_in_dotdot(&norm)
-}
-
-// std/sim/fs.blood
-pub fn mem_tree_has_trailing_slash(path: &str) -> bool {
-    if path.is_empty() || !rt::memtree_is_sep(path.as_bytes()[path.len() - 1]) {
-        return false;
-    }
-    let mut end: u64 = path.len() as u64;
-    while end > 0 && rt::memtree_is_sep(path.as_bytes()[(end - 1) as usize]) {
-        end = end - 1;
-    }
-    end > 0
-}
-
-// std/sim/fs.blood
-/// Applies whole-file advisory `flock` or Open File Description byte-range lock `how` on open
-/// descriptor `d` at `slot`, rejecting conflicts on the same inode with `IoKind.WouldBlock`.
-pub fn mem_tree_lock(
-    fds: &mut Vec<Option<SimFd>>,
-    ranges: &mut Vec<SimRangeLock>,
-    mut d: SimFd,
-    slot: u64,
-    how: FlockMode,
-) -> Result<(), IoError> {
-    match how {
-        FlockMode::RangeShared { start, len } => {
-            rt::simfs_range_op(ranges, &d, slot, start, len, 0)?;
-            return Ok(());
-        }
-        FlockMode::RangeExclusive { start, len } => {
-            rt::simfs_range_op(ranges, &d, slot, start, len, 1)?;
-            return Ok(());
-        }
-        FlockMode::RangeTestExclusive { start, len } => {
-            rt::simfs_range_op(ranges, &d, slot, start, len, 2)?;
-            return Ok(());
-        }
-        FlockMode::RangeUnlock { start, len } => {
-            rt::simfs_range_op(ranges, &d, slot, start, len, 3)?;
-            return Ok(());
-        }
-        _ => {}
-    }
-    let want: SimLock = match how {
-        FlockMode::Shared | FlockMode::SharedNonBlocking => SimLock::Shared,
-        FlockMode::Unlock => SimLock::Free,
-        _ => SimLock::Exclusive,
-    };
-    if want != SimLock::Free {
-        for i in 0..fds.len() as u64 {
-            if let Some(o) = &fds[i as usize] {
-                let clash: bool = o.lock == SimLock::Exclusive
-                    || (o.lock == SimLock::Shared && want == SimLock::Exclusive);
-                if i != slot && o.id == d.id && clash {
-                    return Err(rt::sys::io(IoKind::WouldBlock, &d.path));
-                }
-            }
-        }
-    }
-    if slot >= fds.len() as u64 {
-        return Err(rt::sys::io(IoKind::Invalid, &d.path));
-    }
-    d.lock = want;
-    set_at(fds, slot, Some(d)).unwrap_or_else(|_| ());
-    Ok(())
-}
-
-// std/sim/fs.blood
-pub fn mem_tree_moved(k: &str, f: &str, t: &str) -> Str {
-    rt::text(&[&t, &&k[f.len()..k.len()]])
-}
-
-// std/sim/fs.blood
-/// Counts the live names bound to an inode in a `MemFs` or `SimFs` volume.
-pub fn mem_tree_nlink(ino: &Map<Str, u64>, id: u64) -> u64 {
-    let mut count: u64 = 0;
-    for &bound in ino.values_view().iter() {
-        if bound == id {
-            count += 1;
-        }
-    }
-    count
-}
-
-// std/sim/fs.blood
 /// Resolves `mtime` against a deterministic monotonic nanosecond counter (`1, 2, ...`), returning
 /// `None` for `FileTime.Omit`.
 pub fn mem_tree_resolve_mtime(clock_ns: &mut i64, mtime: FileTime) -> Option<i64> {
@@ -2063,6 +2013,72 @@ pub fn mem_tree_walk(
     };
     let (p, _) = rt::memtree_walk_links_info(fs, raw_path, mode)?;
     Ok(p)
+}
+
+// std/sim/fs.blood
+/// `std.sys.Fs.write` over `fs`: a new file, or a directory refuses with `IsDir`.
+pub fn mem_tree_write(fs: &mut MemTree, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+    let p: Str = rt::sim::mem_tree_walk(fs, path, true)?;
+    if fs.dirs.contains(&p) {
+        return Err(rt::sys::io(IoKind::IsDir, path));
+    }
+    if rt::sim::mem_tree_has_trailing_slash(path) {
+        return Err(rt::sys::io(IoKind::NotDir, path));
+    }
+    rt::sim::mem_tree_require_parent(fs, path, &p)?;
+    let _ = fs.links.shift_remove(&p);
+    fs.files.insert(p, rt::clone_vec(bytes));
+    Ok(())
+}
+
+// std/sim/fs.blood
+/// `std.sys.Fs.exchange` over `fs`: atomically swaps two existing entries (files, symlinks, or
+/// directory trees, including mixed kinds) without following trailing symlinks.
+pub fn mem_tree_exchange(fs: &mut MemTree, from: &str, to: &str) -> Result<(), IoError> {
+    let (f, t) = rt::memtree_exchange_paths(fs, from, to)?;
+    if f != t {
+        let f_is_dir: bool = fs.dirs.contains(&f);
+        let t_is_dir: bool = fs.dirs.contains(&t);
+        rt::memtree_swap_checked(fs, &f, &t, f_is_dir, t_is_dir);
+    };
+    Ok(())
+}
+
+// std/sim/fs.blood
+/// `std.sys.Fs.read_into` over `fs`: the file's bytes land in `into`.
+pub fn mem_tree_read_into(fs: &MemTree, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+    let p: Str = rt::memtree_file_key(fs, path)?;
+    match fs.files.get_view_str(&p) {
+        Some(bytes) => {
+            rt::push_bytes(into, bytes);
+            Ok(())
+        }
+        None => Err(IoError {
+            kind: IoKind::NotFound,
+            path: rt::owned(&path),
+        }),
+    }
+}
+
+// std/sim/fs.blood
+/// `std.sys.Fs.read_text` over `fs`: the file's bytes as an owned `str`.
+pub fn mem_tree_read_text(fs: &MemTree, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+    let p: Str = rt::memtree_file_key(fs, path).map_err(rt::OneOf2::A)?;
+    match fs.files.get_view_str(&p) {
+        Some(bytes) => Ok(bytes_to_str(bytes).map_err(rt::OneOf2::B)?),
+        None => Err(rt::OneOf2::A(IoError {
+            kind: IoKind::NotFound,
+            path: rt::owned(&path),
+        })),
+    }
+}
+
+// std/sim/fs.blood
+/// `std.sys.Fs.stat` over `fs`: kind and length, with no time and no inode (a memory file has
+/// neither).
+pub fn mem_tree_stat(fs: &MemTree, path: &str) -> Result<Stat, IoError> {
+    let (st, _key) = rt::sim::mem_tree_stat_key(fs, path)?;
+    Ok(st)
 }
 
 // std/sim/fs.blood
@@ -2303,6 +2319,17 @@ pub fn mem_tree_copy_stat(
 }
 
 // std/sim/fs.blood
+pub fn mem_tree_require_parent(fs: &MemTree, raw_path: &str, norm: &str) -> Result<(), IoError> {
+    let parent: Str = rt::simfs_parent(norm);
+    if fs.files.contains(&parent) || fs.links.contains(&parent) {
+        return Err(rt::sys::io(IoKind::NotDir, raw_path));
+    } else if !fs.dirs.contains(&parent) {
+        return Err(rt::sys::io(IoKind::NotFound, raw_path));
+    };
+    Ok(())
+}
+
+// std/sim/fs.blood
 /// The three steps one cut sweep drives: a pre-operation tree, the operation under test, and the
 /// recovery invariant. A caller implements this layer beside `std.sim.Disk` and `std.sys.SimFs`
 /// instead of hand-rolling a `Cuts`/`Process` harness (a closure cannot carry `needs { Fs }`
@@ -2319,17 +2346,6 @@ pub trait CutSweepTarget: Send + Sync {
     }
 }
 pub static CUT_SWEEP_TARGET: rt::service::Service<dyn CutSweepTarget> = rt::service::Service::new();
-
-// std/sim/fs.blood
-pub fn mem_tree_require_parent(fs: &MemTree, raw_path: &str, norm: &str) -> Result<(), IoError> {
-    let parent: Str = rt::simfs_parent(norm);
-    if fs.files.contains(&parent) || fs.links.contains(&parent) {
-        return Err(rt::sys::io(IoKind::NotDir, raw_path));
-    } else if !fs.dirs.contains(&parent) {
-        return Err(rt::sys::io(IoKind::NotFound, raw_path));
-    };
-    Ok(())
-}
 
 // std/sim/fs.blood
 /// Appends direct children of `dir` from `keys` with `kind` to `out`.

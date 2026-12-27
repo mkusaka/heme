@@ -69,51 +69,21 @@ repository. Every output was the same. Instructions do not depend on the load as
 
 | `hsed` / `bsed` | Geometric mean | Median | Largest |
 | --- | --- | --- | --- |
-| Instructions | 0.91 | 0.93 | 1.32 |
+| Instructions | 0.91 | 0.91 | 1.31 |
 | Peak memory | 0.90 | 0.89 | 1.35 |
 
-37 combinations need more than 1.10 times the instructions, and 1 more than 1.20 times the memory (`long s longer`, 7.7 against 10.4 MiB). The reasons are only partly known:
+7 combinations need more than 1.10 times the instructions, and 1 more than 1.20 times the memory (`long s longer`, 7.7 against 10.4 MiB). The reasons are only partly known:
 starting takes about a million instructions more, which stands out in the short ones, and some bounds are checked twice. The next versions of the translator work on both.
 
 | Combination | Instructions, `hsed` / `bsed` | Millions of instructions of `bsed` |
 | --- | --- | --- |
-| `tiny s alt` | 1.32 | 180 |
-| `tiny s bound` | 1.32 | 180 |
-| `tiny s chain icase` | 1.24 | 441 |
-| `short y` | 1.21 | 62 |
-| `wide y` | 1.20 | 51 |
-| `tiny y one` | 1.20 | 52 |
-| `wide y case` | 1.20 | 51 |
-| `short y case` | 1.19 | 61 |
-| `wide y one` | 1.19 | 51 |
-| `wide s newline` | 1.19 | 44 |
-| `tiny y` | 1.19 | 53 |
-| `long s newline` | 1.18 | 44 |
-| `short s newline` | 1.18 | 52 |
-| `long y one` | 1.18 | 51 |
-| `short y one` | 1.18 | 62 |
-| `long trim both` | 1.17 | 205 |
-| `tiny s newline` | 1.17 | 44 |
-| `long y` | 1.17 | 52 |
-| `long y case` | 1.17 | 52 |
-| `wide trim both` | 1.17 | 419 |
-| `tiny y case` | 1.16 | 53 |
-| `short d num` | 1.16 | 48 |
-| `binary` | 1.16 | 35 |
-| `long q` | 1.15 | 41 |
-| `short trim both` | 1.15 | 469 |
-| `tiny d num` | 1.15 | 42 |
-| `wide d num` | 1.14 | 41 |
-| `tiny N` | 1.14 | 67 |
-| `pad trim` | 1.14 | 505 |
-| `long p num` | 1.13 | 41 |
-| `long s anchor $` | 1.13 | 91 |
-| `long s ws$` | 1.12 | 72 |
-| `wide q` | 1.12 | 19 |
-| `long s anchor ^` | 1.12 | 93 |
-| `tiny trim both` | 1.11 | 845 |
-| `long d num` | 1.11 | 43 |
-| `long p range` | 1.11 | 51 |
+| `tiny s alt` | 1.31 | 180 |
+| `tiny s bound` | 1.30 | 184 |
+| `tiny s chain icase` | 1.21 | 442 |
+| `long trim both` | 1.17 | 204 |
+| `short trim both` | 1.13 | 470 |
+| `pad trim` | 1.13 | 504 |
+| `wide trim both` | 1.11 | 419 |
 
 Input that is almost only non-ASCII text was not measured with this version. `hsd`, which shares the engine, needed up to 1.22 times the instructions of
 Blood there.

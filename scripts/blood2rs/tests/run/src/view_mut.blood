@@ -1,0 +1,40 @@
+namespace runcases
+
+// A view that changes later needs `let mut`.
+fn vm_last(path: str) -> str {
+    let last: view str = ""
+    let start: u64 = 0u64
+    for i in 0u64..path.len() {
+        if path.byte(i) == 47u8 {
+            last = path[start..i]
+            start = i + 1u64
+        }
+    }
+    last.clone()
+}
+fn vm_parts(path: str) -> str {
+    let s1: view str = ""
+    let s2: view str = ""
+    let count: u64 = 0u64
+    let i: u64 = 0u64
+    let start: u64 = 0u64
+    while i <= path.len() {
+        if i == path.len() || path.byte(i) == 47u8 {
+            let seg: view str = path[start..i]
+            count += 1u64
+            if count == 1u64 { s1 = seg } else { s2 = seg }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    "$count $s1 $s2"
+}
+fn vm_millis(n: i64) -> i64 { std.time.millis(n).ns }
+
+pub fn case_view_mut(mut r: Rec) needs { std.sys.Stdio } {
+    if r.on() { r.put(vm_last("a/bc/def")) }
+    if r.on() { r.put(vm_last("none")) }
+    if r.on() { r.put(vm_parts("proc/self")) }
+    if r.on() { r.put(vm_parts("a/b/c")) }
+    if r.on() { r.put("${vm_millis(12i64)}") }
+}

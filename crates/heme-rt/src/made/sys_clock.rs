@@ -11,8 +11,7 @@ use std::sync::{Arc, Mutex};
 pub struct Fixed;
 impl Fixed {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        CLOCK.provide(layer)
+        CLOCK.provide_fixed(&(&Self as &dyn Clock))
     }
 }
 impl Clock for Fixed {
@@ -46,7 +45,7 @@ pub struct Live;
 impl Live {
     pub fn provide() -> Option<rt::service::Provided> {
         CLOCK.active()?;
-        Some(CLOCK.provide(std::sync::Arc::new(Self)))
+        Some(CLOCK.provide_fixed(&(&Self as &dyn Clock)))
     }
 }
 impl Clock for Live {
@@ -206,6 +205,15 @@ pub fn wall() -> Timestamp {
     match CLOCK.active() {
         Some(layer) => layer.wall(),
         None => Live.wall(),
+    }
+}
+/// Seconds east of UTC at `t` in the local time zone, daylight saving included (`3600` for
+/// UTC+1, `-25200` for PDT). Fails `IoError` when the zone can't answer, rather than reading
+/// as UTC.
+pub fn zone_offset(t: Timestamp) -> Result<i64, IoError> {
+    match CLOCK.active() {
+        Some(layer) => layer.zone_offset(t),
+        None => Live.zone_offset(t),
     }
 }
 /// Blocks for at least about `d` (microsecond resolution natively); a `d` of zero or less

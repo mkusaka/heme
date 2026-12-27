@@ -1,7 +1,92 @@
 //! Translated from `std.mem_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const BYTE_ALIGN: u64 = std::mem::align_of::<u8>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const BYTE_SIZE: u64 = std::mem::size_of::<u8>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub fn generic_align<T>() -> u64 {
+    std::mem::align_of::<T>() as u64
+}
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub fn generic_size<T>() -> u64 {
+    std::mem::size_of::<T>() as u64
+}
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const FLOAT_ALIGN: u64 = std::mem::align_of::<f32>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const FLOAT_SIZE: u64 = std::mem::size_of::<f32>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const WORD_ALIGN: u64 = std::mem::align_of::<u64>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const WORD_SIZE: u64 = std::mem::size_of::<u64>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const NOPAD_ALIGN: u64 = std::mem::align_of::<NoPad>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const NOPAD_SIZE: u64 = std::mem::size_of::<NoPad>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const ALIGNED_ALIGN: u64 = std::mem::align_of::<Aligned>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const ALIGNED_SIZE: u64 = std::mem::size_of::<Aligned>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const WRAPPED_ALIGN: u64 = std::mem::align_of::<Wrapped>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const WRAPPED_SIZE: u64 = std::mem::size_of::<Wrapped>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const TAG_ALIGN: u64 = std::mem::align_of::<rt::mem_tests::Tag>() as u64;
+
+// std/mem_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub const TAG_SIZE: u64 = std::mem::size_of::<rt::mem_tests::Tag>() as u64;
 
 // std/mem_tests.blood
 #[cfg(test)]
@@ -89,4 +174,13 @@ pub(crate) fn wipe_slice_sub(sl: &mut [u64]) {
 pub(crate) fn wipe_zero_alloc_generic<T: Zeroable + Copy>(xs: &mut [T]) {
     let _budget = AllocBudget::new(0);
     rt::volatile_zero(xs);
+}
+
+// std/mem_tests.blood
+#[derive(Clone, Copy, Debug)]
+#[repr(u32)]
+#[cfg(test)]
+pub enum Tag {
+    A,
+    B,
 }

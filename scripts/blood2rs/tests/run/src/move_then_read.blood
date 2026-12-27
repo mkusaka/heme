@@ -1,0 +1,27 @@
+namespace runcases
+
+/// A value that is moved into a list, and read by what comes after it in the same list.
+struct Pack { name: str, len: u64, first: str }
+enum Wrap { None0, Two { a: str, n: u64 }, One(str) }
+struct MtrErr { at: u64 }
+fn mtr_first(s: str) -> str fails { MtrErr } { if s.len() > 0 { "first of $s" } else { fail MtrErr { at: 0 } } }
+fn mtr_len(s: str) -> u64 fails { MtrErr } { if s.len() > 90 { fail MtrErr { at: 90 } }; s.len() }
+fn mtr_note(mut log: str, t: str) -> u64 { log.push("$t;"); log.len() }
+fn mtr_pair(n: u64) -> Option<(str, u64)> fails { MtrErr } { let t = "t$n"; .Some((t, mtr_len(t)? + n)) }
+fn mtr_pack(n: u64) -> Pack fails { MtrErr } { let name = "name$n"; Pack { name, len: mtr_len(name)?, first: mtr_first(name)? } }
+fn mtr_wrap(n: u64) -> Wrap fails { MtrErr } { let s = "w$n"; if n == 0 { Wrap.None0 } else { Wrap.Two { a: s, n: mtr_len(s)? } } }
+fn mtr_take(move s: str, n: u64, k: u64) -> str { "$s $n $k" }
+/// Fields in another order than the type has them are still worked out as written.
+fn mtr_order(mut log: str) -> Pack { Pack { first: { let a = mtr_note(mut log, "x"); "$a" }, len: mtr_note(mut log, "y"), name: log.clone() } }
+fn mtr_wrap_order(mut log: str) -> Wrap { Wrap.Two { n: mtr_note(mut log, "n"), a: { let a = mtr_note(mut log, "a"); "$a" } } }
+
+pub fn case_move_then_read(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..3 {
+        if r.on() { match mtr_pair(n) ?? .None { .Some((t, k)) => r.put("$t $k"), .None => r.put("-") } }
+        if r.on() { let p = mtr_pack(n) ?? Pack { name: "", len: 0, first: "" }; r.put("${p.name} ${p.len} ${p.first}") }
+        if r.on() { match mtr_wrap(n) ?? Wrap.None0 { .Two { a, n: k } => r.put("$a $k"), .One(s) => r.put(s), .None0 => r.put("0") } }
+        if r.on() { let s = "s$n"; let log = ""; let n0 = s.len(); let t = mtr_take(move s, n0, mtr_note(mut log, "k")); r.put("$t $log") }
+    }
+    if r.on() { let log = ""; let p = mtr_order(mut log); r.put("$log ${p.first} ${p.len} ${p.name}") }
+    if r.on() { let log = ""; match mtr_wrap_order(mut log) { .Two { a, n } => r.put("$log $a $n"), _ => r.put("?") } }
+}

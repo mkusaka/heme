@@ -1,0 +1,18 @@
+namespace runcases
+
+const W_U64: [u64; 6] = [0, 1, 3, 9223372036854775807, 9223372036854775808, 18446744073709551615]
+
+pub fn case_conv_u64(mut r: Rec) needs { std.sys.Stdio } {
+    for a in W_U64 {
+        if r.on() { r.u(a.to_u8().to_u64()) }
+        if r.on() { r.u(a.to_u16().to_u64()) }
+        if r.on() { r.u(a.to_u32().to_u64()) }
+        if r.on() { r.i(a.to_i8().to_i64()) }
+        if r.on() { r.i(a.to_i16().to_i64()) }
+        if r.on() { r.i(a.to_i32().to_i64()) }
+        if r.on() { r.i(a.to_i64()) }
+        if r.on() { r.u((a.to_u8() ^ 0x80).to_u64()) }
+        if r.on() { r.i(a.to_i8().to_i16().to_i64() * 2) }
+        if r.on() { r.f(a.to_f64()) }
+    }
+}

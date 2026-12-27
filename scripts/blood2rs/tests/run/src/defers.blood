@@ -1,0 +1,100 @@
+namespace runcases
+
+@derive(Copy, Show)
+struct Stop { at: u64 }
+fn add(mut log: str, t: str) { log.push(t) }
+fn maybe(n: u64, k: u64) -> u64 fails { Stop } { if n == k { fail Stop { at: k } }; n }
+
+fn steps(mut log: str, n: u64) -> u64 fails { Stop } {
+    defer add(mut log, "1")
+    errdefer add(mut log, "e")
+    add(mut log, "a")
+    let x = maybe(n, 0)?
+    defer { add(mut log, "2") }
+    if n == 1 { return 10 }
+    let y = maybe(n, 2)?
+    errdefer { add(mut log, "f") }
+    defer add(mut log, "3")
+    add(mut log, "b")
+    maybe(n, 3)? + x + y
+}
+fn loops(mut log: str) {
+    for i in 0..5 {
+        defer add(mut log, ";")
+        if i == 1 { continue }
+        if i == 3 { break }
+        add(mut log, "$i")
+    }
+    add(mut log, "end")
+}
+fn inner(mut log: str, n: u64) -> u64 {
+    defer add(mut log, "out")
+    let v = {
+        defer add(mut log, "in,")
+        add(mut log, "body,")
+        n + 1
+    }
+    add(mut log, "$v,")
+    v
+}
+struct Depth { now: u64, most: u64, seen: Vec<u64> }
+fn dive(mut d: Depth, n: u64) -> u64 fails { Stop } {
+    d.now += 1
+    defer { d.now -= 1 }
+    if d.now > d.most { d.most = d.now }
+    d.seen.push(n)
+    let at = d.seen.len()
+    defer d.seen.truncate(at)
+    if n == 9 { fail Stop { at: d.now } }
+    if n == 0 { return d.seen.len() }
+    dive(mut d, n - 1)? + d.now
+}
+/// The value to return is made before the deferred action runs.
+fn value_first() -> u64 {
+    let x: u64 = 1
+    defer { x += 100 }
+    x + 1
+}
+fn restores(mut d: Depth, n: u64) -> u64 {
+    let old = d.now
+    d.now = n
+    defer { d.now = old }
+    if n > 5 { return d.now * 2 }
+    d.now + 1
+}
+fn caught(mut log: str) -> u64 {
+    let x = try {
+        defer add(mut log, "d,")
+        maybe(4, 4)?
+    } catch { Stop { at } => { add(mut log, "c,"); at } }
+    add(mut log, "after")
+    x
+}
+
+pub fn case_defers(mut r: Rec) needs { std.sys.Stdio } {
+    for n in 0..6 {
+        if r.on() {
+            let log = ""
+            let x = try { "${steps(mut log, n)?}" } catch { Stop { at } => "stop $at" }
+            r.put("$log $x")
+        }
+    }
+    if r.on() { let log = ""; loops(mut log); r.put(log) }
+    if r.on() { let log = ""; let x = inner(mut log, 4); r.put("$log $x") }
+    for n in [0u64, 1, 5, 9, 12] {
+        if r.on() {
+            let d = Depth { now: 0, most: 0, seen: [] }
+            let x = dive(mut d, n) ?? 1000
+            r.put("$x ${d.now} ${d.most} ${d.seen.len()}")
+        }
+    }
+    if r.on() { r.u(value_first()) }
+    for n in [2u64, 8] {
+        if r.on() {
+            let d = Depth { now: 70, most: 0, seen: [] }
+            let x = restores(mut d, n)
+            r.put("$x ${d.now}")
+        }
+    }
+    if r.on() { let log = ""; let x = caught(mut log); r.put("$log $x") }
+}

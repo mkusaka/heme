@@ -1,325 +1,346 @@
-//! Finding records and packing their first words in one pass.
-use super::keys::{
-    bytes_word, dictionary_word, human_word, month_tie_word, number_word, pack, text_word,
+//! `apps/bsort/radix/index.blood`.
+use crate::*;
+
+/// Cold overflow fallback for `rdx_index_flush` when a direct caller supplied a capacity
+/// hint `n` smaller than the actual record count in `data[lo..hi]`.
+#[cold]
+pub(crate) fn rdx_push_batch_slow(rows: &mut Vec<LineRec>, buf: &[LineRec], cnt: u64) {
+let lim: u64 = if cnt < buf.len() as u64 {
+cnt
+} else {
+buf.len() as u64
 };
-use super::version::version_word;
-use super::{Primary, Rec, Shape, Stripe};
-use crate::cli::Mode;
-use crate::compare::{fold_word, month, month_of};
-use crate::general::general;
-use crate::key::{after_blanks, blank_field, sep_field};
-use crate::simd::{Block, LaneMin};
-
-/// How many records `data` holds. A tail without a delimiter is one.
-pub fn count_lines(data: &[u8], delim: u8) -> usize {
-    let tail = data.last().is_some_and(|b| *b != delim);
-    memchr::memchr_iter(delim, data).count() + usize::from(tail)
+for k in 0u64..lim {
+rows.push(buf[k as usize]);
+}
 }
 
-/// `count_lines` from four samples of 4 KiB, with an eighth on top.
-pub fn estimate_lines(data: &[u8], delim: u8) -> usize {
-    const SAMPLE: usize = 4_096;
-    if data.len() <= 65_536 {
-        return count_lines(data, delim);
-    }
-    let last = data.len() - SAMPLE;
-    let hits: usize = [0, last / 3, last / 3 * 2, last]
-        .iter()
-        .map(|at| memchr::memchr_iter(delim, &data[*at..at + SAMPLE]).count())
-        .sum();
-    if hits == 0 {
-        return 256;
-    }
-    let guess = (hits as u64 * data.len() as u64 / (4 * SAMPLE) as u64) as usize;
-    (guess + guess / 8 + 128).min(data.len())
-}
-
-/// Indexes the records of `data[lo..hi]`, which must end at a record boundary.
-pub fn index(
-    data: &[u8],
-    (lo, hi): (usize, usize),
-    delim: u8,
-    plan: &Primary,
-    lines: usize,
-) -> Stripe {
-    let f = plan.key.flags;
-    let rev = plan.reversal();
-    let range = (lo, hi, delim, lines);
-    // One loop per kind of key, so that none is chosen again for each record.
-    macro_rules! scan {
-        (|$start:ident, $end:ident| $word:expr) => {
-            scan(data, range, None, |$start, $end, _| $word ^ rev)
-        };
-    }
-    match plan.shape {
-        Shape::Plain => return scan!(|s, e| bytes_word(data, s, e)),
-        Shape::Fold => return scan!(|s, e| fold_word(bytes_word(data, s, e))),
-        Shape::BlankLead { fold } => {
-            return scan!(|s, e| {
-                let w = bytes_word(data, after_blanks(data, s, e), e);
-                if fold { fold_word(w) } else { w }
-            });
-        }
-        Shape::BlankField { field, skip_blanks } => {
-            return scan!(|s, e| {
-                let (a, b) = blank_field(data, s, e, field, skip_blanks);
-                bytes_word(data, a, b)
-            });
-        }
-        Shape::SepField { field, sep } => {
-            return scan(data, range, Some(sep), |s, e, masks| {
-                let (a, b) = masks
-                    .and_then(|m| m.field(s, e, field))
-                    .unwrap_or_else(|| sep_field(data, s, e, field, sep));
-                bytes_word(data, a, b) ^ rev
-            });
-        }
-        Shape::General => {}
-    }
-    if plan.whole {
-        match f.mode {
-            Mode::Numeric => return scan!(|s, e| number_word(data, s, e)),
-            Mode::General => return scan!(|s, e| general(&data[s..e]).0),
-            Mode::Human => return scan!(|s, e| human_word(&data[s..e], f.fold)),
-            Mode::Month if plan.tie_month => return scan!(|s, e| month_tie_word(data, s, e)),
-            Mode::Month => {
-                return scan!(|s, e| match data[s..e] {
-                    [a, b, c, ..] if a > b' ' =>
-                        u64::from(month_of(u32::from_be_bytes([0, a, b, c]))),
-                    _ => u64::from(month(&data[s..e])),
-                });
-            }
-            Mode::Version if !f.blanks_start && !f.modified() => {
-                return scan!(|s, e| version_word(&data[s..e], 0).0);
-            }
-            Mode::Byte if !f.blanks_start && f.dictionary => {
-                return scan!(|s, e| dictionary_word(data, s, e, f));
-            }
-            Mode::Byte if !f.blanks_start => return scan!(|s, e| text_word(&data[s..e], f, 0)),
-            _ => {}
-        }
-    }
-    if let Some(sep) = plan.sep
-        && plan.key.is_sep_field(plan.sep)
-        && f.mode == Mode::Numeric
-    {
-        let field = plan.key.start_field;
-        return scan!(|s, e| {
-            let (a, b) = sep_field(data, s, e, field, sep);
-            number_word(data, a, b)
-        });
-    }
-    let mut scratch = Vec::new();
-    scan(data, range, None, |s, e, _| {
-        pack(plan.text(data, s, e), f, plan.seed, 0, &mut scratch)
-    })
-}
-
-/// Separator masks of the current and the previous block.
-#[derive(Default)]
-pub struct Masks {
-    pub at: usize,
-    pub now: u64,
-    pub before: Option<u64>,
-}
-
-impl Masks {
-    /// Field `n` (1..=4) of the record `start..end`, which ends in this block.
-    #[inline(always)]
-    pub fn field(&self, start: usize, end: usize, n: usize) -> Option<(usize, usize)> {
-        let len = end - start;
-        if n > 4 || len >= 64 {
-            return None;
-        }
-        let mut m = if start >= self.at {
-            self.now.checked_shr((start - self.at) as u32)?
-        } else {
-            let back = self.at - start;
-            if back >= 64 {
-                return None;
-            }
-            self.before? >> (64 - back) | self.now << back
-        };
-        m &= (1 << len) - 1;
-        let mut from = start;
-        for _ in 1..n {
-            if m == 0 {
-                return Some((end, end));
-            }
-            from = start + m.trailing_zeros() as usize + 1;
-            m &= m - 1;
-        }
-        let to = if m == 0 {
-            end
-        } else {
-            start + m.trailing_zeros() as usize
-        };
-        Some((from, to))
-    }
-}
-
-/// The bytes of a block, and so the most rows that one can end.
-const BLOCK: usize = 64;
-
-/// Calls `word` for every record and collects the entries, their range and
-/// whether the input has NUL bytes.
+/// Flushes `cnt` staged `LineRec` entries into `rows` via one bulk copy when pre-allocated
+/// capacity suffices, keeping `buf_grow_val` out of hot SIMD indexing loops.
 #[inline(always)]
-fn scan(
-    data: &[u8],
-    (lo, hi, delim, lines): (usize, usize, u8, usize),
-    sep: Option<u8>,
-    mut word: impl FnMut(usize, usize, Option<&Masks>) -> u64,
-) -> Stripe {
-    assert!(hi <= u32::MAX as usize);
-    // `block` asks for room for `BLOCK` more rows. With an exact count, the last blocks would
-    // double the index without that room.
-    let mut rows: Vec<Rec> = Vec::with_capacity(lines.min(hi - lo + 1) + BLOCK);
-    let (mut min, mut max, mut start) = (u64::MAX, 0, lo);
-    let mut nul = LaneMin::new();
-    let mut masks = Masks::default();
-    let (blocks, tail) = data[lo..hi].as_chunks::<64>();
-    let mut last = [1; 64];
-    last[..tail.len()].copy_from_slice(tail);
-    let mut block = |i: usize, bytes: &[u8; 64], limit: u64| {
-        let b = Block::load(bytes);
-        nul.add(b);
-        let at = lo + i * 64;
-        if let Some(sep) = sep {
-            masks = Masks {
-                at,
-                now: b.eq(sep),
-                before: (i > 0).then_some(masks.now),
-            };
-        }
-        let mut hits = b.eq(delim) & limit;
-        rows.reserve(BLOCK);
-        let spare = rows.spare_capacity_mut();
-        let mut n = 0;
-        while hits != 0 {
-            let end = at + hits.trailing_zeros() as usize;
-            let key = word(start, end, Some(&masks));
-            spare[n].write(Rec {
-                key,
-                off: start as u32,
-                len: (end - start) as u32,
-            });
-            n += 1;
-            min = min.min(key);
-            max = max.max(key);
-            start = end + 1;
-            hits &= hits - 1;
-        }
-        // SAFETY: the loop wrote the first `n` spare slots.
-        unsafe { rows.set_len(rows.len() + n) };
-    };
-    for (i, bytes) in blocks.iter().enumerate() {
-        block(i, bytes, u64::MAX);
-    }
-    if !tail.is_empty() {
-        block(blocks.len(), &last, (1 << tail.len()) - 1);
-    }
-    if start < hi {
-        // The masks end with the last delimiter's block and say nothing about this record.
-        let key = word(start, hi, None);
-        rows.push(Rec {
-            key,
-            off: start as u32,
-            len: (hi - start) as u32,
-        });
-        (min, max) = (min.min(key), max.max(key));
-    }
-    Stripe {
-        rows,
-        min,
-        max,
-        has_nul: delim != 0 && nul.has_zero(),
-        ..Stripe::default()
-    }
+pub(crate) fn rdx_index_flush(rows: &mut Vec<LineRec>, buf: &[LineRec], cnt: u64, out_pos: u64, cap: u64) -> u64 {
+let used: u64 = rows.len() as u64;
+if cnt == 0 || cnt > buf.len() as u64 {
+return used;
+}
+if out_pos == used && out_pos <= cap && cnt <= cap.wrapping_sub(out_pos) && used <= u64::MAX.wrapping_sub(cnt) {
+buf_reserve(rows, cnt);
+rt::bytes::buf_copy(rows, used, buf, 0, cnt);
+return used.wrapping_add(cnt);
+}
+rdx_push_batch_slow(rows, buf, cnt);
+rows.len() as u64
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::cli::{Flags, Key, test_options};
-    use proptest::prelude::*;
+/// Call-free specialized indexer for plain whole-line byte sorting with lane-min NUL tracking
+/// and stack-staged bulk flush (eliminates per-line `Vec.push` / `rdx_bytes_tail` calls and YMM spills).
+pub(crate) fn rdx_index_plain(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 72, RdxKeyKind::Plain, &[])
+}
 
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(2_000))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RdxStripeRange {
+pub(crate) lo: u64,
+pub(crate) hi: u64,
+pub(crate) delim: u8,
+pub(crate) rev_mask: u64,
+pub(crate) n: u64,
+}
 
-        #[test]
-        fn indexed_words_equal_packed_ones(
-            data in prop::collection::vec(prop::sample::select(&b"\n\n\n ,,ab-1.9K\t"[..]), 0..400),
-            mode in 0..6usize, bits in 0..64u8, field in 0..6usize, sep: bool,
-        ) {
-            let mut o = test_options();
-            let bit = |i: u8| bits >> i & 1 == 1;
-            let flags = Flags {
-                mode: [Mode::Byte, Mode::Numeric, Mode::General, Mode::Human, Mode::Version, Mode::Month][mode],
-                fold: bit(0), dictionary: bit(1), printable: bit(2),
-                reverse: bit(3), blanks_start: bit(4), blanks_end: bit(5), local: true,
-            };
-            o.global = flags;
-            o.sep = sep.then_some(b',');
-            if field > 0 {
-                o.keys.push(Key { start_field: field, start_char: 0, end_field: field, end_char: 0, flags });
-            }
-            let plan = Primary::new(&o, 0);
-            let stripe = index(&data, (0, data.len()), b'\n', &plan, 0);
-            let mut lines: Vec<&[u8]> = data.split(|b| *b == b'\n').collect();
-            lines.pop_if(|l| l.is_empty());
-            prop_assert_eq!(stripe.rows.len(), lines.len());
-            for (r, line) in stripe.rows.iter().zip(lines) {
-                prop_assert_eq!(r.line(&data), line);
-                prop_assert_eq!(r.key, plan.word(line, &mut Vec::new()), "{:?}", line);
-            }
-        }
-    }
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RdxKeyKind {
+Plain,
+BlankLead(bool),
+Fold,
+Dict(bool),
+Version,
+Num,
+Lut,
+Print(bool),
+General,
+Human(bool),
+Month,
+MonthTie,
+SepNum { field: u64, sep: u8 },
+BlankByte { field: u64, skip_blanks: bool },
+}
 
-    /// Found by the property above. Empty masks once passed for a record without separators.
-    #[test]
-    fn an_unterminated_record_is_not_looked_up_in_masks() {
-        for (data, words) in [
-            (&b","[..], &[u64::MAX][..]),
-            (b"a,9\na,1", &[!(0x61 << 56), !(0x61 << 56)]),
-        ] {
-            let mut o = test_options();
-            o.sep = Some(b',');
-            let flags = Flags {
-                reverse: true,
-                local: true,
-                ..Flags::default()
-            };
-            o.keys.push(Key {
-                start_field: 1,
-                start_char: 0,
-                end_field: 1,
-                end_char: 0,
-                flags,
-            });
-            let stripe = index(data, (0, data.len()), b'\n', &Primary::new(&o, 0), 0);
-            let got: Vec<u64> = stripe.rows.iter().map(|r| r.key).collect();
-            assert_eq!(got, words);
-        }
-    }
+#[inline(always)]
+pub(crate) fn rdx_key_of(data: &[u8], start: u64, hit: u64, kind: RdxKeyKind, lut: &[u8], is_tail: bool) -> u64 {
+let len: u64 = hit.wrapping_sub(start);
+match kind {
+RdxKeyKind::BlankLead(fold) => {
+let mut s: u64 = start;
+while s < hit && key_is_blank(data[s as usize]) {
+s = s.wrapping_add(1);
+}
+let raw: u64 = rdx_bytes_in(data, s, hit.wrapping_sub(s));
+if fold {
+rdx_fold_u64(raw)
+} else {
+raw
+}
+},
+RdxKeyKind::Plain | RdxKeyKind::Fold => {
+let raw: u64 = if is_tail {
+rdx_bytes_in(data, start, len)
+} else if len == 0 {
+0
+} else {
+let w: u64 = load_u64_be(data, start);
+if len >= 8 {
+w
+} else {
+w & u64::MAX.wrapping_shl(8u64.wrapping_sub(len).wrapping_mul(8) as u32)
+}
+};
+if matches!(kind, RdxKeyKind::Fold) {
+rdx_fold_u64(raw)
+} else {
+raw
+}
+},
+RdxKeyKind::Dict(fold) => if is_tail {
+rdx_text_lut_0(&data[start as usize..hit as usize], lut)
+} else {
+let lv: U8x32 = U8x32::load(data, start as usize);
+let lo_let: U8x32 = lv | U8x32::splat(32u8);
+let dm_raw: u32 = (lv.in_range(b'0', b'9') | lo_let.in_range(b'a', b'z') | lv.eq(U8x32::splat(b' ')) | lv.eq(U8x32::splat(b'\t')) | lv.eq(U8x32::splat(b'\n'))).bitmask();
+let lm: u32 = if len < 32 {
+dm_raw & 1u32.wrapping_shl(len as u32).wrapping_sub(1)
+} else {
+dm_raw
+};
+let raw: u64 = if (lm & 0xFF) == 0xFF {
+load_u64_be(data, start)
+} else {
+let mut kw: u64 = 0;
+let mut pos: u64 = 0;
+let mut mi: u32 = lm;
+while mi != 0 && pos < 8 {
+kw = (kw << 8u64) | data[start.wrapping_add(mi.trailing_zeros() as u32 as u64) as usize] as u64;
+pos = pos.wrapping_add(1);
+mi &= mi.wrapping_sub(1);
+}
+if pos == 8 {
+kw
+} else if len <= 32 {
+if pos > 0 {
+kw.wrapping_shl(8u64.wrapping_sub(pos).wrapping_mul(8) as u32)
+} else {
+0
+}
+} else {
+rdx_text_lut_0(&data[start as usize..hit as usize], &KEY_LUT_DICT)
+}
+};
+if fold {
+rdx_fold_u64(raw)
+} else {
+raw
+}
+},
+RdxKeyKind::Version => rdx_version_0(&data[start as usize..hit as usize]),
+RdxKeyKind::Num => if is_tail {
+rdx_number_fast(&data[start as usize..hit as usize])
+} else {
+rdx_number_fast_at(data, start, hit)
+},
+RdxKeyKind::Lut => rdx_text_lut_0(&data[start as usize..hit as usize], lut),
+RdxKeyKind::Print(fold) => if !is_tail && len >= 8 {
+let w: u64 = load_u64_be(data, start);
+if key_is_all_print_u64(w) {
+if fold {
+rdx_fold_u64(w)
+} else {
+w
+}
+} else if fold {
+rdx_text_lut_0(&data[start as usize..hit as usize], std::hint::black_box(&KEY_LUT_PRINT_FOLD))
+} else {
+rdx_text_lut_0(&data[start as usize..hit as usize], std::hint::black_box(&KEY_LUT_PRINT))
+}
+} else if fold {
+rdx_text_lut_0(&data[start as usize..hit as usize], std::hint::black_box(&KEY_LUT_PRINT_FOLD))
+} else {
+rdx_text_lut_0(&data[start as usize..hit as usize], std::hint::black_box(&KEY_LUT_PRINT))
+},
+RdxKeyKind::General => cmp_general_key(&data[start as usize..hit as usize]).hi,
+RdxKeyKind::Human(fold) => rdx_human_key(&data[start as usize..hit as usize], fold),
+RdxKeyKind::Month => if !is_tail && len >= 4 && data[start as usize] > 32 {
+let w32: u64 = (load_u32_le(data, start) as u64).swap_bytes() >> 40u64;
+rdx_month_from_top3(w32)
+} else {
+cmp_month_val(&data[start as usize..hit as usize]) as u64
+},
+RdxKeyKind::MonthTie => if is_tail {
+let m: u64 = cmp_month_val(&data[start as usize..hit as usize]) as u64;
+rdx_pack_month_tie(data, start, len, m, rdx_bytes_in(data, start, len))
+} else {
+let w: u64 = load_u64_be(data, start);
+let raw: u64 = if len >= 8 {
+w
+} else if len == 0 {
+0
+} else {
+w & u64::MAX.wrapping_shl(8u64.wrapping_sub(len).wrapping_mul(8) as u32)
+};
+let m: u64 = if len >= 3 && ((w >> 56u64) > 32) {
+rdx_month_from_top3(raw >> 40u64)
+} else {
+cmp_month_val(&data[start as usize..hit as usize]) as u64
+};
+rdx_pack_month_tie(data, start, len, m, raw)
+},
+RdxKeyKind::SepNum { field, sep } => {
+let sp = key_extract_sep_field(data, start, len, field, sep);
+if is_tail {
+rdx_number_fast(&data[sp.lo as usize..sp.hi as usize])
+} else {
+rdx_number_fast_at(data, sp.lo, sp.hi)
+}
+},
+RdxKeyKind::BlankByte { field, skip_blanks } => {
+let sp = key_extract_blank_field(data, start, len, field, skip_blanks);
+rdx_bytes_in(data, sp.lo, sp.hi.wrapping_sub(sp.lo))
+},
+}
+}
 
-    #[test]
-    fn an_exact_count_leaves_the_index_its_size() {
-        let data = b"abc\n".repeat(10_000);
-        let plan = Primary::new(&test_options(), 0);
-        let stripe = index(&data, (0, data.len()), b'\n', &plan, 10_000);
-        assert_eq!(stripe.rows.len(), 10_000);
-        assert!(
-            stripe.rows.capacity() < 10_200,
-            "{}",
-            stripe.rows.capacity()
-        );
-    }
+/// Shared 64-byte SIMD delimiter scanner and 128-slot stack-staged stripe indexer across `bsort`.
+#[inline(always)]
+pub(crate) fn rdx_index_scan(data: &[u8], range: RdxStripeRange, pad: u64, kind: RdxKeyKind, lut: &[u8]) -> Stripe {
+let lo: u64 = range.lo;
+let hi: u64 = range.hi;
+let delim: u8 = range.delim;
+let rev_mask: u64 = range.rev_mask;
+if lo > hi || hi > u32::MAX as u64 || hi > data.len() as u64 {
+return rdx_empty();
+}
+let cap: u64 = if range.n > hi.wrapping_sub(lo) {
+hi.wrapping_sub(lo)
+} else {
+range.n
+};
+let mut rows = Vec::with_capacity(cap as usize);
+let mut stage: [LineRec; 128] = [LineRec { key: 0, off: 0, len: 0 }; 128];
+let mut sn: u64 = 0;
+let mut out_pos: u64 = 0;
+let mut nul_min: U8x32 = U8x32::splat(255);
+let mut min: u64 = u64::MAX;
+let mut max: u64 = 0;
+let mut start: u64 = lo;
+let mut at: u64 = lo;
+if hi >= pad {
+let simd_end: u64 = hi.wrapping_sub(pad);
+while at <= simd_end {
+let w0_: &[_; 64] = rt::window(data, at);
+let v0: U8x32 = U8x32::load(w0_, 0);
+let v1: U8x32 = U8x32::load(w0_, 32);
+if delim != 0 {
+nul_min = nul_min.min(v0.min(v1));
+}
+let mut mask: u64 = v0.eq(U8x32::splat(delim)).bitmask() as u64 | ((v1.eq(U8x32::splat(delim)).bitmask() as u64) << 32u64);
+while mask != 0 {
+let hit: u64 = at.wrapping_add(mask.trailing_zeros() as u64);
+let key: u64 = rdx_key_of(data, start, hit, kind, lut, false) ^ rev_mask;
+stage[sn as usize] = LineRec { key, off: start as u32, len: hit.wrapping_sub(start) as u32 };
+sn = sn.wrapping_add(1);
+if key < min {
+min = key;
+}
+if key > max {
+max = key;
+}
+start = hit.wrapping_add(1);
+mask &= mask.wrapping_sub(1);
+}
+if sn >= 64 {
+out_pos = rdx_index_flush(&mut rows, &stage, sn, out_pos, cap);
+sn = 0;
+}
+at = at.wrapping_add(64);
+}
+}
+if sn > 0 {
+let _ = rdx_index_flush(&mut rows, &stage, sn, out_pos, cap);
+}
+let has_nul: bool = delim != 0 && (nul_min.eq(U8x32::splat(0u8)).any() || (at < hi && rt::bytes::find_byte(data, at, hi, 0) < hi));
+let mut scan: u64 = if at > start {
+at
+} else {
+start
+};
+while start < hi {
+let hit: u64 = rt::bytes::find_byte(data, scan, hi, delim);
+let key: u64 = rdx_key_of(data, start, hit, kind, lut, true) ^ rev_mask;
+rows.push(LineRec { key, off: start as u32, len: hit.wrapping_sub(start) as u32 });
+if key < min {
+min = key;
+}
+if key > max {
+max = key;
+}
+start = hit.wrapping_add(1);
+scan = start;
+}
+Stripe { rows, ends: Vec::new(), min, max, has_nul, all_le8: false }
+}
 
-    #[test]
-    fn estimates_are_close_for_regular_lines() {
-        let data = b"0123456789\n".repeat(40_000);
-        let guess = estimate_lines(&data, b'\n');
-        assert!((40_000..50_000).contains(&guess), "{guess}");
-        assert_eq!(count_lines(b"a\nb", b'\n'), 2);
-    }
+/// Specialized indexer for whole-line byte sorting ignoring leading blanks (`-b`, optional `-f`).
+pub(crate) fn rdx_index_blank_lead(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, fold: bool, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 64, RdxKeyKind::BlankLead(fold), &[])
+}
+
+/// Specialized indexer for whole-line ASCII case-folded byte sorting (`-f` without `-d`/`-i`/`-b`).
+pub(crate) fn rdx_index_fold(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 72, RdxKeyKind::Fold, &[])
+}
+
+/// Specialized indexer for whole-line version sorting (`-V` without `-k`/`-d`/`-i`/`-b`).
+pub(crate) fn rdx_index_version(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 64, RdxKeyKind::Version, &[])
+}
+
+/// Specialized indexer for whole-line numeric sorting (`-n` without `-k`).
+pub(crate) fn rdx_index_num(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 64, RdxKeyKind::Num, &[])
+}
+
+/// Specialized indexer for whole-line filtered/folded byte sorting (`-d`/`-i` without `-b`/`-k`).
+pub(crate) fn rdx_index_lut(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, n: u64, lut: &[u8]) -> Stripe {
+if lut.len() < 256 {
+return rdx_empty();
+}
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 64, RdxKeyKind::Lut, lut)
+}
+
+/// AVX2 dictionary-order indexer (`-d`, optional `-f`) that computes a 32-byte kept-byte bitmask
+/// at each line start (no `prev_dmask` carry spills) and packs up to 8 kept bytes via `tzcnt`,
+/// avoiding scalar LUT loops and `vpinsrb` auto-vectorization.
+pub(crate) fn rdx_index_dict(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, fold: bool, n: u64) -> Stripe {
+let lut: &[u8] = if fold {
+&KEY_LUT_DICT_FOLD[..]
+} else {
+&KEY_LUT_DICT[..]
+};
+if hi < 96 || lo > hi.wrapping_sub(96) {
+return rdx_index_lut(data, lo, hi, delim, rev_mask, n, lut);
+}
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 96, RdxKeyKind::Dict(fold), lut)
+}
+
+/// Specialized indexer for whole-line `-i` (optional `-f`) with SWAR all-printable 8-byte fast path.
+pub(crate) fn rdx_index_print(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, fold: bool, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 72, RdxKeyKind::Print(fold), &[])
+}
+
+/// Specialized indexer for whole-line general-numeric sorting (`-g` without `-k`).
+pub(crate) fn rdx_index_general(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 64, RdxKeyKind::General, &[])
+}
+
+/// Specialized indexer for whole-line human-numeric sorting (`-h` without `-k`).
+pub(crate) fn rdx_index_human(data: &[u8], lo: u64, hi: u64, delim: u8, rev_mask: u64, fold: bool, n: u64) -> Stripe {
+rdx_index_scan(data, RdxStripeRange { lo, hi, delim, rev_mask, n }, 64, RdxKeyKind::Human(fold), &[])
 }

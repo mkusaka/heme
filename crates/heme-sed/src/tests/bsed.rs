@@ -190,7 +190,7 @@ RowOrder::Desc => n - 1 - k,
 };
 text.push_str(&pad);
 text.push_str("-");
-rt::Piece::put(&idx, &mut text);
+rt::text::push_u64(&mut text, idx);
 text.push_str("\n");
 }
 text
@@ -529,8 +529,7 @@ fn eprintln(&self, s: &str) {
 pub struct TestStdio;
 impl TestStdio {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-rt::sys::STDIO.provide(layer)
+rt::sys::STDIO.provide_fixed(&(&Self as &dyn rt::sys::Stdio))
 }
 }
 impl rt::sys::Stdio for TestStdio {
@@ -557,8 +556,7 @@ test_stdio_tape::read_in_max(max_bytes, into)
 pub struct TestSedHost;
 impl TestSedHost {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-SED_HOST.provide(layer)
+SED_HOST.provide_fixed(&(&Self as &dyn SedHost))
 }
 }
 impl SedHost for TestSedHost {
@@ -572,8 +570,7 @@ fn chmod_temp(&self, _fd: Fd, _mode: u32) {
 pub struct FailErrSedHost;
 impl FailErrSedHost {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-SED_HOST.provide(layer)
+SED_HOST.provide_fixed(&(&Self as &dyn SedHost))
 }
 }
 impl SedHost for FailErrSedHost {
@@ -587,8 +584,7 @@ fn chmod_temp(&self, _fd: Fd, _mode: u32) {
 pub struct FailReadStdio;
 impl FailReadStdio {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-rt::sys::STDIO.provide(layer)
+rt::sys::STDIO.provide_fixed(&(&Self as &dyn rt::sys::Stdio))
 }
 }
 impl rt::sys::Stdio for FailReadStdio {
@@ -779,8 +775,7 @@ fn finish(&self) -> LockstepResult {
 pub struct LockstepStdio;
 impl LockstepStdio {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-rt::sys::STDIO.provide(layer)
+rt::sys::STDIO.provide_fixed(&(&Self as &dyn rt::sys::Stdio))
 }
 }
 impl rt::sys::Stdio for LockstepStdio {
@@ -803,8 +798,7 @@ false
 pub struct LockstepFs;
 impl LockstepFs {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-rt::sys::FS.provide(layer)
+rt::sys::FS.provide_fixed(&(&Self as &dyn rt::sys::Fs))
 }
 }
 impl rt::sys::Fs for LockstepFs {
@@ -2566,8 +2560,8 @@ if !wide_arms.is_empty() {
 wide_arms.push_str("|");
 }
 wide_arms.push_str("k");
-rt::Piece::put(&d1, &mut wide_arms);
-rt::Piece::put(&d0, &mut wide_arms);
+rt::text::push_u64(&mut wide_arms, d1);
+rt::text::push_u64(&mut wide_arms, d0);
 }
 }
 {
@@ -2907,7 +2901,7 @@ let mut tail100 = Str::with_capacity((100 * 69) as usize);
 for i in 100u64..200 {
 tail100.push_str(&pad);
 tail100.push_str("-");
-rt::Piece::put(&i, &mut tail100);
+rt::text::push_u64(&mut tail100, i);
 tail100.push_str("\n");
 }
 {
@@ -4514,7 +4508,7 @@ assert_eq!(fast_icase_find_from(hv, from, nv, ip), want_fast);
 }
 Ok(())
 }
-rt::testing::check(|| (0..4).try_for_each(run));
+rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 #[test]
@@ -4581,7 +4575,7 @@ assert_eq!(eff[i as usize], want);
 }
 Ok(())
 }
-rt::testing::check(|| (0..4).try_for_each(run));
+rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 #[test]
@@ -4666,7 +4660,7 @@ handled_count += 1;
 assert!(handled_count > 0);
 Ok(())
 }
-rt::testing::check(|| (0..4).try_for_each(run));
+rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 #[test]
@@ -4741,7 +4735,7 @@ let nl_v = &input[..];
 let nl_lines = fast_count_lines(nl_v, b'\n');
 let mut eq_want = Str::with_capacity((nl_lines * 4) as usize);
 for ln in 1..=nl_lines {
-rt::Piece::put(&ln, &mut eq_want);
+rt::text::push_u64(&mut eq_want, ln);
 eq_want.push_str("\n");
 }
 assert_sed_bytes("=", nl_v, eq_want.as_bytes(), &quiet)?;
@@ -4749,7 +4743,7 @@ assert_sed_bytes("=", nl_v, eq_want.as_bytes(), &quiet)?;
 Ok(())
 }
 }
-rt::testing::check(|| (0..4).try_for_each(run));
+rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 #[test]
@@ -4839,7 +4833,7 @@ assert!(ere_diff > 0);
 assert!(posix_diff > 0);
 Ok(())
 }
-rt::testing::check(|| (0..4).try_for_each(run));
+rt::testing::check(|| (0..8).try_for_each(run));
 }
 
 #[test]
@@ -4912,5 +4906,5 @@ assert!(&chunked.out_buf == &vm_out);
 Ok(())
 }
 }
-rt::testing::check(|| (0..4).try_for_each(run));
+rt::testing::check(|| (0..8).try_for_each(run));
 }

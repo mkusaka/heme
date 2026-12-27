@@ -1,7 +1,20 @@
 //! Translated from `std.path_tests`.
 pub use crate::made::types::*;
+use crate::sys::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
+
+// std/path_tests.blood
+#[cfg(test)]
+/// The view readers take a lend of their caller's bytes: in this helper `p` is a borrow the
+/// whole way down to the returned text.
+#[cfg(test)]
+pub(crate) fn extension_of(p: &str) -> Str {
+    match rt::path::extension_view(p) {
+        Some(value) => rt::owned(&value),
+        None => Str::new(),
+    }
+}
 
 // std/path_tests.blood
 #[cfg(test)]
@@ -86,6 +99,14 @@ pub(crate) fn ref_relative(base: &str, path: &str) -> Str {
         return Str::new();
     }
     rt::path_tests::ref_join(false, &t, c, b.len() as u64 - c)
+}
+
+// std/path_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn normalize_in_zero_alloc(flavor: PathFlavor, s: &str) -> Str {
+    let _budget = AllocBudget::new(0);
+    rt::path::normalize_in(flavor, s)
 }
 
 // std/path_tests.blood

@@ -443,7 +443,7 @@ if pat != rep {
 let s = &mut buf[..cut as usize];
 fast_replace_byte_inplace(s, pat, rep);
 }
-} else if !(nv == rv) {
+} else if !rt::bytes::eq(nv, rv) {
 let hit: u64 = rt::bytes::find(&buf[..cut as usize], 0, cut, nv);
 if hit < cut {
 let lp = heme_regex::fast_lit_pair_new(nv);
@@ -480,7 +480,7 @@ if nv.is_empty() || nv.len() != rv.len() || rt::bytes::find_byte(nv, 0, nv.len()
 return false;
 }
 let last_is_sep: bool = buf[(cut - 1) as usize] == st.sep;
-if *icase || !(nv == rv) {
+if *icase || !rt::bytes::eq(nv, rv) {
 fast_lit_replace_one_inplace(buf, cut, nv, rv, *icase, prog.substs[sid as usize].global, st.sep);
 }
 st.pend = !last_is_sep;
