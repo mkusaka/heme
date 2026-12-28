@@ -2,7 +2,7 @@
 
 Written by `summary.py`. See [README.md](README.md) for how to measure.
 
-Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 10 runs for each command, Heme at commit `d418abf`, Blood v0.0.23. The machine was busy (load 195), so there are no times: instructions and memory depend little on other work, times do.
+Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 10 runs for each command, Heme at commit `80b98fe`, Blood v0.0.23. The machine was busy (load 112), so there are no times: instructions and memory depend little on other work, times do.
 
 Instructions are in millions, the smallest of all runs. Peak memory is in MiB, the median. `-`: no counterpart, or its output differs.
 
@@ -10,11 +10,11 @@ Instructions are in millions, the smallest of all runs. Peak memory is in MiB, t
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `literal-large-file` | 725.8 | 255.0 | 218.0 | 0.85 | 5.8 | 9.4 | 7.7 | 0.83 |
-| `regex-large-file` | 1,505.0 | 1,270.4 | 1,103.1 | 0.87 | 6.4 | 7.9 | 6.0 | 0.76 |
-| `walk-literal` | 4,658.8 | 4,076.1 | 3,867.8 | 0.95 | 6.9 | 6.9 | 4.5 | 0.66 |
-| `walk-ignore-case-sorted` | 5,122.0 | 4,211.7 | 4,037.3 | 0.96 | 6.5 | 7.9 | 5.2 | 0.65 |
-| `multiline-literal-prefix` | 852.8 | 237.0 | 218.4 | 0.92 | 101.0 | 100.6 | 99.1 | 0.99 |
+| `literal-large-file` | 730.4 | 261.7 | 220.7 | 0.84 | 5.8 | 9.4 | 7.9 | 0.84 |
+| `regex-large-file` | 1,514.0 | 1,276.1 | 1,106.1 | 0.87 | 6.5 | 7.9 | 6.0 | 0.76 |
+| `walk-literal` | 4,636.6 | 4,084.6 | 3,909.2 | 0.96 | 7.0 | 7.0 | 4.3 | 0.62 |
+| `walk-ignore-case-sorted` | 5,350.1 | 4,187.3 | 4,031.6 | 0.96 | 6.5 | 7.7 | 5.0 | 0.65 |
+| `multiline-literal-prefix` | 860.2 | 236.9 | 218.3 | 0.92 | 101.0 | 100.6 | 99.1 | 0.99 |
 
 Original: rg 13.0.0.
 
@@ -22,10 +22,10 @@ Original: rg 13.0.0.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `list-everything` | 3,795.2 | 2,918.5 | 2,272.9 | 0.78 | 12.3 | 5.5 | 3.7 | 0.68 |
-| `glob-with-ignore-rules` | 3,791.6 | 2,735.2 | 2,500.6 | 0.91 | 11.7 | 6.1 | 3.7 | 0.60 |
-| `regex` | 2,791.6 | 3,073.1 | 2,296.2 | 0.75 | 11.4 | 5.6 | 3.8 | 0.68 |
-| `size-filter` | 5,750.1 | 3,912.0 | 2,671.0 | 0.68 | 10.8 | 5.9 | 4.1 | 0.69 |
+| `list-everything` | 2,897.9 | 2,457.6 | 2,372.7 | 0.97 | 12.6 | 5.5 | 4.2 | 0.76 |
+| `glob-with-ignore-rules` | 3,294.8 | 2,083.8 | 2,003.1 | 0.96 | 12.2 | 6.2 | 4.5 | 0.72 |
+| `regex` | 2,773.5 | 2,466.2 | 2,381.7 | 0.97 | 11.1 | 5.5 | 4.3 | 0.77 |
+| `size-filter` | 5,747.8 | 3,933.6 | 3,811.5 | 0.97 | 10.6 | 6.0 | 4.7 | 0.78 |
 
 Original: fd 10.4.2.
 
@@ -33,10 +33,10 @@ Original: fd 10.4.2.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `total of a nested tree` | 3,321.6 | 2,493.9 | 2,441.3 | 0.98 | 1.4 | 5.8 | 3.8 | 0.65 |
-| `every directory of a nested tree` | 2,688.7 | 1,786.9 | 1,758.5 | 0.98 | 1.5 | 5.9 | 3.9 | 0.66 |
-| `all paths, largest first` | - | 1,955.6 | 1,982.7 | 1.01 | - | 23.8 | 19.2 | 0.81 |
-| `total of one flat directory` | 760.3 | 366.1 | 361.4 | 0.99 | 13.6 | 3.0 | 2.0 | 0.66 |
+| `total of a nested tree` | 2,616.2 | 1,772.2 | 1,731.9 | 0.98 | 1.4 | 5.7 | 4.5 | 0.78 |
+| `every directory of a nested tree` | 2,643.8 | 1,767.9 | 1,733.6 | 0.98 | 1.4 | 5.9 | 4.6 | 0.78 |
+| `all paths, largest first` | - | 1,933.7 | 1,933.2 | 1.00 | - | 23.0 | 21.5 | 0.93 |
+| `total of one flat directory` | 758.1 | 365.7 | 360.2 | 0.98 | 13.6 | 3.0 | 2.5 | 0.81 |
 
 Original: du of macOS.
 
@@ -44,10 +44,10 @@ Original: du of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `ndjson-select-project` | 16,515.3 | 1,364.9 | 1,195.4 | 0.88 | 3.2 | 3.7 | 2.9 | 0.77 |
-| `ndjson-regex-raw` | 27,832.5 | 5,821.2 | 2,532.5 | 0.44 | 3.7 | 4.7 | 3.5 | 0.74 |
-| `array-group-aggregate` | 11,109.1 | 4,320.7 | 2,637.2 | 0.61 | 391.9 | 388.5 | 182.4 | 0.47 |
-| `array-pretty-print` | 28,778.1 | 1,349.7 | 1,227.9 | 0.91 | 392.4 | 35.1 | 34.8 | 0.99 |
+| `ndjson-select-project` | 16,538.2 | 1,366.0 | 1,273.3 | 0.93 | 3.2 | 3.7 | 3.0 | 0.81 |
+| `ndjson-regex-raw` | 27,900.1 | 5,836.3 | 5,633.6 | 0.97 | 3.8 | 4.7 | 3.8 | 0.80 |
+| `array-group-aggregate` | 11,173.5 | 4,427.3 | 4,114.9 | 0.93 | 391.7 | 388.1 | 383.5 | 0.99 |
+| `array-pretty-print` | 28,999.2 | 1,354.5 | 1,185.0 | 0.87 | 375.1 | 35.1 | 34.7 | 0.99 |
 
 Original: jq 1.8.2.
 
@@ -55,14 +55,14 @@ Original: jq 1.8.2.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `group-sum` | 14,128.5 | 1,028.3 | 900.6 | 0.88 | 1.9 | 4.1 | 3.4 | 0.81 |
-| `regex-gsub` | 16,546.6 | 971.6 | 882.3 | 0.91 | 1.5 | 4.2 | 3.6 | 0.84 |
-| `literal-filter` | 16,146.6 | 70.8 | 62.9 | 0.89 | 1.4 | 3.7 | 2.9 | 0.77 |
-| `interpreter-loop` | 13,635.8 | 6,027.1 | 5,716.8 | 0.95 | 1.8 | 3.6 | 2.9 | 0.82 |
-| `print-fields` | 13,876.4 | 143.9 | 149.8 | 1.04 | 1.4 | 3.7 | 3.1 | 0.83 |
-| `count-field` | 12,580.4 | 237.1 | 233.9 | 0.99 | 1.4 | 3.5 | 2.8 | 0.80 |
-| `gsub-print` | 21,449.9 | 223.5 | 209.1 | 0.94 | 1.5 | 4.2 | 3.4 | 0.80 |
-| `sum-loop` | 6,769.6 | 1,107.1 | 1,115.9 | 1.01 | 1.4 | 3.4 | 2.7 | 0.79 |
+| `group-sum` | 14,140.4 | 1,031.4 | 904.1 | 0.88 | 1.9 | 4.1 | 3.3 | 0.81 |
+| `regex-gsub` | 16,562.2 | 972.6 | 884.6 | 0.91 | 1.5 | 4.2 | 3.6 | 0.84 |
+| `literal-filter` | 16,173.3 | 71.1 | 63.2 | 0.89 | 1.4 | 3.7 | 2.9 | 0.77 |
+| `interpreter-loop` | 13,645.0 | 6,029.2 | 5,720.1 | 0.95 | 1.8 | 3.6 | 2.9 | 0.82 |
+| `print-fields` | 13,883.8 | 144.1 | 149.9 | 1.04 | 1.4 | 3.7 | 3.1 | 0.82 |
+| `count-field` | 12,594.0 | 237.5 | 234.1 | 0.99 | 1.4 | 3.5 | 2.8 | 0.80 |
+| `gsub-print` | 21,474.4 | 224.2 | 209.4 | 0.93 | 1.5 | 4.2 | 3.3 | 0.79 |
+| `sum-loop` | 6,769.7 | 1,107.2 | 1,116.0 | 1.01 | 1.4 | 3.4 | 2.7 | 0.79 |
 
 Original: awk of macOS.
 
@@ -70,19 +70,19 @@ Original: awk of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `filter-plain` | - | 232.8 | 213.9 | 0.92 | - | 3.0 | 2.5 | 0.83 |
-| `stats-quoted` | - | 644.4 | 455.9 | 0.71 | - | 2.8 | 2.3 | 0.83 |
-| `select-quoted` | - | 700.0 | 494.2 | 0.71 | - | 2.9 | 2.5 | 0.84 |
-| `to-json-plain` | - | 449.5 | 390.9 | 0.87 | - | 2.9 | 2.5 | 0.86 |
+| `filter-plain` | - | 233.5 | 215.0 | 0.92 | - | 3.0 | 2.5 | 0.83 |
+| `stats-quoted` | - | 646.6 | 458.3 | 0.71 | - | 2.8 | 2.3 | 0.83 |
+| `select-quoted` | - | 701.9 | 496.1 | 0.71 | - | 2.9 | 2.5 | 0.84 |
+| `to-json-plain` | - | 449.9 | 391.4 | 0.87 | - | 2.9 | 2.5 | 0.85 |
 
 ## hdiff
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `unified-scattered-edits` | 1,313.9 | 55.1 | 61.0 | 1.11 | 89.5 | 27.7 | 27.4 | 0.99 |
-| `ignore-white-space` | 4,130.0 | 188.2 | 186.0 | 0.99 | 89.6 | 49.6 | 49.1 | 0.99 |
-| `repetitive-rewrite` | - | 7,199.0 | 7,231.4 | 1.00 | - | 5.9 | 5.5 | 0.92 |
-| `side-by-side` | - | 213.7 | 155.2 | 0.73 | - | 30.8 | 30.3 | 0.98 |
+| `unified-scattered-edits` | 1,321.1 | 55.1 | 52.9 | 0.96 | 89.5 | 27.7 | 27.4 | 0.99 |
+| `ignore-white-space` | 4,143.7 | 190.6 | 179.0 | 0.94 | 89.6 | 49.6 | 49.3 | 0.99 |
+| `repetitive-rewrite` | - | 7,199.9 | 7,202.8 | 1.00 | - | 5.9 | 5.5 | 0.93 |
+| `side-by-side` | - | 214.5 | 168.6 | 0.79 | - | 30.8 | 30.5 | 0.99 |
 
 Original: diff of macOS.
 
@@ -90,10 +90,10 @@ Original: diff of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `log-lines` | 1,435.0 | 231.8 | 212.6 | 0.92 | 57.5 | 46.2 | 46.3 | 1.00 |
-| `numeric-one-thread` | 10,856.5 | 464.1 | 448.6 | 0.97 | 183.9 | 50.9 | 50.5 | 0.99 |
-| `two-csv-keys` | 11,037.6 | 474.4 | 449.1 | 0.95 | 151.2 | 63.6 | 64.0 | 1.01 |
-| `spill-with-8m-buffer` | 2,810.9 | 741.4 | 589.3 | 0.79 | 15.8 | 7.6 | 6.9 | 0.91 |
+| `log-lines` | 1,450.1 | 231.8 | 213.7 | 0.92 | 57.3 | 45.7 | 44.9 | 0.98 |
+| `numeric-one-thread` | 10,886.1 | 464.0 | 449.0 | 0.97 | 183.8 | 50.9 | 50.5 | 0.99 |
+| `two-csv-keys` | 11,084.0 | 477.4 | 452.1 | 0.95 | 151.2 | 64.2 | 62.5 | 0.97 |
+| `spill-with-8m-buffer` | 2,795.6 | 735.5 | 584.9 | 0.80 | 15.5 | 7.4 | 6.7 | 0.91 |
 
 Original: sort of macOS.
 
@@ -101,28 +101,28 @@ Original: sort of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `json` | - | 176.5 | 213.3 | 1.21 | - | 28.3 | 27.7 | 0.98 |
-| `check` | - | 225.9 | 253.4 | 1.12 | - | 17.8 | 15.4 | 0.86 |
-| `fmt` | - | 250.3 | 242.5 | 0.97 | - | 23.0 | 20.5 | 0.89 |
-| `set` | - | 858.0 | 849.4 | 0.99 | - | 122.2 | 87.6 | 0.72 |
-| `check-60-files-memory` | - | 2,193.1 | 2,075.2 | 0.95 | - | 22.3 | 20.5 | 0.92 |
-| `fmt-check-60-files-memory` | - | 5,405.6 | 4,887.8 | 0.90 | - | 32.8 | 32.5 | 0.99 |
+| `json` | - | 176.1 | 161.5 | 0.92 | - | 28.3 | 27.9 | 0.99 |
+| `check` | - | 225.2 | 199.0 | 0.88 | - | 17.5 | 16.5 | 0.95 |
+| `fmt` | - | 249.2 | 213.9 | 0.86 | - | 21.8 | 20.0 | 0.92 |
+| `set` | - | 856.5 | 696.6 | 0.81 | - | 120.6 | 90.5 | 0.75 |
+| `check-60-files-memory` | - | 2,181.8 | 1,799.7 | 0.82 | - | 22.4 | 21.3 | 0.95 |
+| `fmt-check-60-files-memory` | - | 5,399.0 | 4,403.8 | 0.82 | - | 32.0 | 33.2 | 1.04 |
 
 ## hpm
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `json snapshot` | - | 167.7 | 141.8 | 0.85 | - | 5.2 | 5.3 | 1.01 |
-| `filtered plain snapshot` | - | 149.6 | 124.9 | 0.83 | - | 4.5 | 4.5 | 1.00 |
+| `json snapshot` | - | 153.7 | 147.1 | 0.96 | - | 5.0 | 4.8 | 0.96 |
+| `filtered plain snapshot` | - | 138.6 | 136.5 | 0.98 | - | 4.5 | 4.0 | 0.89 |
 
 ## hbat
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `highlight-rust` | - | 939.1 | 887.8 | 0.95 | - | 16.8 | 16.3 | 0.97 |
-| `decorated-json` | - | 507.3 | 510.4 | 1.01 | - | 15.7 | 15.2 | 0.97 |
-| `small-file` | - | 17.6 | 16.1 | 0.91 | - | 2.9 | 2.4 | 0.84 |
-| `plain-pipe` | 5,197.6 | 17.6 | 16.0 | 0.91 | 8.2 | 2.8 | 2.2 | 0.80 |
+| `highlight-rust` | - | 939.1 | 888.0 | 0.95 | - | 16.8 | 16.3 | 0.97 |
+| `decorated-json` | - | 507.6 | 510.8 | 1.01 | - | 15.7 | 15.2 | 0.97 |
+| `small-file` | - | 17.7 | 16.1 | 0.91 | - | 2.9 | 2.4 | 0.84 |
+| `plain-pipe` | 5,238.9 | 17.6 | 16.0 | 0.91 | 8.2 | 2.8 | 2.2 | 0.80 |
 
 Original: bat 0.22.1.
 
@@ -130,10 +130,10 @@ Original: bat 0.22.1.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `fuzzy` | 2,424.4 | 177.7 | 162.9 | 0.92 | 15.4 | 27.5 | 26.8 | 0.97 |
-| `fuzzy-top-100-score` | - | 225.5 | 209.4 | 0.93 | - | 26.6 | 25.9 | 0.97 |
-| `terms` | 5,251.1 | 152.0 | 151.2 | 0.99 | 12.2 | 27.1 | 25.9 | 0.95 |
-| `no-sort` | - | 162.8 | 141.3 | 0.87 | - | 25.8 | 25.3 | 0.98 |
+| `fuzzy` | 2,376.4 | 176.9 | 152.9 | 0.86 | 12.0 | 27.4 | 26.7 | 0.98 |
+| `fuzzy-top-100-score` | - | 225.3 | 192.1 | 0.85 | - | 26.9 | 26.1 | 0.97 |
+| `terms` | 5,237.5 | 151.2 | 138.9 | 0.92 | 12.6 | 27.2 | 26.3 | 0.97 |
+| `no-sort` | - | 161.5 | 132.1 | 0.82 | - | 25.8 | 25.4 | 0.99 |
 
 Original: fzf.
 
@@ -141,9 +141,9 @@ Original: fzf.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `blake3-256mb` | - | 1,460.3 | 1,370.9 | 0.94 | - | 7.7 | 5.1 | 0.67 |
-| `sha256-256mb` | 969.3 | 529.5 | 487.9 | 0.92 | 1.6 | 258.4 | 2.2 | 0.0083 |
-| `check-2000-small-files` | 591.5 | 464.5 | 451.8 | 0.97 | 2.0 | 3.6 | 5.4 | 1.50 |
+| `blake3-256mb` | - | 1,460.9 | 1,365.3 | 0.93 | - | 7.3 | 6.5 | 0.89 |
+| `sha256-256mb` | 970.8 | 529.4 | 531.6 | 1.00 | 1.6 | 258.4 | 257.9 | 1.00 |
+| `check-2000-small-files` | 585.8 | 468.3 | 447.5 | 0.96 | 2.0 | 3.6 | 2.9 | 0.81 |
 
 Original: sha256sum of macOS.
 
@@ -151,8 +151,8 @@ Original: sha256sum of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `tree-12000-files` | 11,803.9 | 4,180.8 | 4,076.2 | 0.97 | 9.8 | 4.7 | 3.1 | 0.67 |
-| `files-json` | - | 4,142.1 | 3,973.7 | 0.96 | - | 9.3 | 6.9 | 0.74 |
+| `tree-12000-files` | 11,744.3 | 4,034.2 | 3,949.9 | 0.98 | 10.0 | 4.7 | 3.2 | 0.69 |
+| `files-json` | - | 4,197.5 | 4,083.4 | 0.97 | - | 9.2 | 7.0 | 0.76 |
 
 Original: tokei 12.1.2.
 
@@ -160,34 +160,34 @@ Original: tokei 12.1.2.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `no-match` | - | 57.0 | 54.1 | 0.95 | - | 2.8 | 2.2 | 0.76 |
-| `literal-in-place` | - | 122.7 | 96.4 | 0.79 | - | 3.2 | 2.2 | 0.70 |
-| `captures-in-place` | - | 108.9 | 100.8 | 0.93 | - | 3.2 | 2.2 | 0.71 |
-| `preview` | - | 62.2 | 78.8 | 1.27 | - | 31.1 | 30.3 | 0.97 |
-| `captures-in-place-general` | - | 15,029.4 | 13,858.2 | 0.92 | - | 3.8 | 3.1 | 0.81 |
-| `preview-json` | - | 1,266.4 | 1,075.1 | 0.85 | - | 116.2 | 85.5 | 0.74 |
-| `preview-many-files-rss` | - | 7,812.0 | 6,616.4 | 0.85 | - | 370.5 | 255.4 | 0.69 |
-| `preview-many-files-captures-rss` | - | 8,603.9 | 7,687.3 | 0.89 | - | 143.3 | 124.5 | 0.87 |
+| `no-match` | - | 57.1 | 38.4 | 0.67 | - | 2.8 | 2.5 | 0.88 |
+| `literal-in-place` | - | 111.8 | 73.2 | 0.65 | - | 3.2 | 2.8 | 0.87 |
+| `captures-in-place` | - | 95.7 | 91.1 | 0.95 | - | 3.2 | 2.8 | 0.88 |
+| `preview` | - | 62.4 | 58.8 | 0.94 | - | 31.1 | 30.7 | 0.98 |
+| `captures-in-place-general` | - | 15,021.8 | 13,575.9 | 0.90 | - | 3.8 | 3.7 | 0.96 |
+| `preview-json` | - | 1,277.1 | 1,149.0 | 0.90 | - | 116.2 | 140.3 | 1.21 |
+| `preview-many-files-rss` | - | 7,929.5 | 6,641.3 | 0.84 | - | 360.6 | 360.0 | 1.00 |
+| `preview-many-files-captures-rss` | - | 8,652.9 | 7,889.8 | 0.91 | - | 137.3 | 144.5 | 1.05 |
 
 ## hmd
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `mixed-gfm-html` | - | 602.1 | 519.6 | 0.86 | - | 2.9 | 2.6 | 0.92 |
-| `mixed-ansi` | - | 785.2 | 748.4 | 0.95 | - | 2.7 | 2.6 | 0.99 |
-| `prose-html` | - | 74.3 | 65.9 | 0.89 | - | 2.6 | 2.3 | 0.91 |
-| `late-definition-html` | - | 701.4 | 606.3 | 0.86 | - | 3.7 | 3.2 | 0.88 |
-| `distinct-headings-html-rss` | - | 1,755.6 | 1,540.0 | 0.88 | - | 15.0 | 14.4 | 0.96 |
+| `mixed-gfm-html` | - | 602.2 | 519.8 | 0.86 | - | 2.9 | 2.6 | 0.92 |
+| `mixed-ansi` | - | 785.7 | 752.9 | 0.96 | - | 2.7 | 2.7 | 0.99 |
+| `prose-html` | - | 74.4 | 65.9 | 0.89 | - | 2.6 | 2.3 | 0.91 |
+| `late-definition-html` | - | 701.8 | 606.2 | 0.86 | - | 3.7 | 3.3 | 0.90 |
+| `distinct-headings-html-rss` | - | 1,756.3 | 1,542.3 | 0.88 | - | 14.9 | 15.3 | 1.03 |
 
 ## hsed
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `literal-global` | 6,797.9 | 105.6 | 62.4 | 0.59 | 1.4 | 4.2 | 3.8 | 0.92 |
-| `regex-captures` | 15,427.1 | 232.7 | 209.1 | 0.90 | 1.4 | 4.5 | 4.1 | 0.92 |
-| `filter` | 4,715.0 | 510.6 | 482.7 | 0.95 | 1.3 | 3.4 | 3.3 | 0.95 |
-| `general-path` | 4,409.2 | 673.5 | 613.0 | 0.91 | 1.4 | 3.9 | 3.5 | 0.89 |
-| `regex-captures-general` | 16,097.0 | 16,441.1 | 14,907.2 | 0.91 | 1.4 | 4.6 | 4.3 | 0.93 |
+| `literal-global` | 6,805.6 | 106.3 | 62.6 | 0.59 | 1.4 | 4.2 | 3.8 | 0.92 |
+| `regex-captures` | 15,435.1 | 232.9 | 209.2 | 0.90 | 1.4 | 4.5 | 4.1 | 0.92 |
+| `filter` | 4,719.4 | 510.8 | 483.3 | 0.95 | 1.3 | 3.4 | 3.2 | 0.95 |
+| `general-path` | 4,413.8 | 674.3 | 614.0 | 0.91 | 1.4 | 3.9 | 3.4 | 0.89 |
+| `regex-captures-general` | 16,095.5 | 16,442.4 | 14,904.7 | 0.91 | 1.5 | 4.3 | 4.2 | 0.98 |
 
 Original: sed of macOS.
 
@@ -195,17 +195,17 @@ Original: sed of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `group-by-scan` | 1,321.7 | 410.2 | 374.3 | 0.91 | 11.5 | 17.1 | 15.2 | 0.89 |
-| `dump-300000-rows` | 2,419.8 | 888.2 | 727.9 | 0.82 | 11.5 | 17.1 | 15.2 | 0.89 |
-| `indexed-lookups` | 268.3 | 351.5 | 298.0 | 0.85 | 11.5 | 16.4 | 14.5 | 0.89 |
-| `insert-select-memory` | 480.7 | 1,337.7 | 1,002.5 | 0.75 | 4.6 | 36.1 | 37.6 | 1.04 |
-| `join-rowid` | 449.8 | 467.7 | 401.8 | 0.86 | 11.4 | 16.3 | 14.4 | 0.89 |
-| `window-row-number` | 2,924.0 | 2,432.4 | 1,879.8 | 0.77 | 11.4 | 200.3 | 192.3 | 0.96 |
-| `union-except` | 392.6 | 2,715.5 | 1,667.5 | 0.61 | 12.1 | 106.2 | 121.9 | 1.15 |
-| `long-text-functions` | 1,968.8 | 6,564.1 | 2,989.6 | 0.46 | 11.5 | 16.4 | 14.7 | 0.90 |
-| `fts5-build-and-match` | 239.7 | 3,956.0 | 2,668.6 | 0.67 | 5.2 | 14.3 | 11.2 | 0.78 |
-| `wal-update-all` | 839.3 | 9,148.4 | 6,614.0 | 0.72 | 21.1 | 29.6 | 27.5 | 0.93 |
-| `repeated-join` | 7,001.7 | 7,041.8 | 5,361.3 | 0.76 | 7.7 | 38.3 | 28.2 | 0.74 |
+| `group-by-scan` | 1,338.6 | 412.3 | 374.9 | 0.91 | 11.4 | 17.1 | 15.3 | 0.90 |
+| `dump-300000-rows` | 2,427.0 | 933.1 | 737.8 | 0.79 | 11.4 | 17.1 | 15.4 | 0.90 |
+| `indexed-lookups` | 271.7 | 354.3 | 299.3 | 0.84 | 11.5 | 16.4 | 14.6 | 0.89 |
+| `insert-select-memory` | 480.5 | 1,346.0 | 1,020.8 | 0.76 | 4.6 | 35.1 | 38.8 | 1.11 |
+| `join-rowid` | 453.8 | 470.2 | 402.2 | 0.86 | 11.4 | 16.3 | 14.6 | 0.90 |
+| `window-row-number` | 2,938.5 | 2,410.7 | 1,865.3 | 0.77 | 11.6 | 200.3 | 192.2 | 0.96 |
+| `union-except` | 393.8 | 2,737.9 | 1,681.8 | 0.61 | 12.1 | 105.6 | 122.2 | 1.16 |
+| `long-text-functions` | 1,976.8 | 6,585.2 | 2,724.4 | 0.41 | 11.5 | 16.4 | 14.8 | 0.90 |
+| `fts5-build-and-match` | 239.6 | 3,960.7 | 2,684.8 | 0.68 | 5.2 | 14.2 | 11.4 | 0.80 |
+| `wal-update-all` | 849.9 | 9,195.9 | 6,656.4 | 0.72 | 21.0 | 29.1 | 26.8 | 0.92 |
+| `repeated-join` | 7,018.4 | 7,069.0 | 5,380.5 | 0.76 | 7.7 | 39.6 | 28.1 | 0.71 |
 
 Original: sqlite3 of macOS.
 
@@ -213,10 +213,10 @@ Original: sqlite3 of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `default-ascii-90mb` | 3,466.2 | 147.6 | 106.3 | 0.72 | 2.3 | 4.7 | 4.0 | 0.84 |
-| `lines-ascii-90mb` | 864.3 | 48.7 | 47.8 | 0.98 | 2.3 | 4.8 | 4.0 | 0.84 |
-| `chars-mixed` | 6,750.8 | 114.9 | 112.6 | 0.98 | 2.3 | 4.7 | 4.0 | 0.85 |
-| `words-and-max-line-mixed` | - | 767.0 | 661.0 | 0.86 | - | 4.8 | 4.0 | 0.84 |
+| `default-ascii-90mb` | 3,466.8 | 147.6 | 107.0 | 0.72 | 2.3 | 4.7 | 4.1 | 0.87 |
+| `lines-ascii-90mb` | 864.2 | 48.6 | 47.7 | 0.98 | 2.3 | 4.7 | 4.1 | 0.87 |
+| `chars-mixed` | 6,755.3 | 115.0 | 115.7 | 1.01 | 2.3 | 4.7 | 4.1 | 0.87 |
+| `words-and-max-line-mixed` | - | 767.5 | 769.2 | 1.00 | - | 4.8 | 4.2 | 0.87 |
 
 Original: wc of macOS.
 
@@ -224,5 +224,5 @@ Original: wc of macOS.
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `analyze-16000-samples` | - | 2,513.6 | 1,653.7 | 0.66 | - | 19.2 | 13.0 | 0.67 |
-| `launch-200-times` | - | 292.4 | 267.4 | 0.91 | - | 3.5 | 2.8 | 0.81 |
+| `analyze-16000-samples` | - | 2,512.0 | 1,682.1 | 0.67 | - | 18.7 | 22.5 | 1.20 |
+| `launch-200-times` | - | 294.3 | 274.3 | 0.93 | - | 3.5 | 3.2 | 0.91 |
