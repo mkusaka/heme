@@ -16,7 +16,7 @@ python3 benchmarks/run.py hgrep hfd hdu hjq hawk hcsv hdiff hsort htoml hpm hbat
 python3 benchmarks/summary.py results.json
 ```
 
-The commands take turns, `--rounds` times with a few runs each. This matters on a busy Mac, where the instructions of one and the same command fall into two groups up to 40 % apart. When all runs of a command came one after the other, `hgrep walk-literal` measured 1.23 times those of Blood in 30 runs, and 0.95 in turns.
+The commands take turns, `--rounds` times with a few runs each, and the medians are compared. Both matter on a busy Mac: the system then needs up to half more instructions for the same calls. In `hgrep walk-literal`, where nearly all time goes to the system, 29 of 30 runs of Blood needed 5,200 to 6,300 million instructions and one met a quiet moment with 4,200. The least of the runs made Heme look 1.23 times as expensive; the medians say 0.97.
 
 `--times FILE...` takes the CPU time from other machines that did nothing else, such as those of GitHub Actions. Give it the results of several rounds. Those with the same system and processor count as one, and the median of all runs is used. The sources have to be the same as those of `results.json`.
 

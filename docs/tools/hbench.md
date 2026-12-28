@@ -103,4 +103,6 @@ Not verified: `--hw`, whose counters need a machine that allows them.
 
 Over 215 cases on macOS ARM64, relative to Blood (minimum of 7 runs, geometric mean): instructions 0.73, at most 0.97; peak RSS 0.96. Three small cases took 2 to 3 MiB more in this series and other ones in earlier series; repeated 11 times, they need at most 1.05 times the memory of Blood.
 
+The peak memory of `--ingest-jsonl` with 16,000 samples changes from run to run in both programs: 16 to 21 MiB in Blood and 16 to 23 in Heme, 40 runs in turns on a busy Mac. The medians were 1.12 times apart there, and between 1.10 and 1.23 in the benchmarks. On Linux Heme needs less than Blood. The reason for the spread is not known.
+
 CPU time was not measured on a quiet machine.

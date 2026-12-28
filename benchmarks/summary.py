@@ -10,15 +10,16 @@ BEGIN, END = "<!-- benchmarks: written by benchmarks/summary.py -->", "<!-- /ben
 
 
 def value(entry, metric):
-    """Other work on the machine only adds instructions, so the smallest run is the closest to the truth. The processor time of
-    several threads also depends on how they meet on the cores, which goes both ways, and it is measured on quiet machines."""
+    """Medians, because the commands take turns. The least run is an accident: a system under load needs up to half more
+    instructions for the same calls, and one quiet moment would decide which program looks better. How threads meet on the cores
+    changes their processor time in both directions."""
     if metric == "cpu":
         return statistics.median(u + s for u, s in zip(entry["user"]["values"], entry["system"]["values"]))
     if metric == "binary_bytes":
         return entry.get(metric)
     if metric not in entry:
         return None
-    return entry[metric]["median"] if metric == "peak_rss" else min(entry[metric]["values"])
+    return statistics.median(entry[metric]["values"])
 
 
 def ratio(row, metric, base):
@@ -183,7 +184,7 @@ def main():
         time += (" CPU time is that of the user and the system together, the median of "
                  f"{min(len(e['wall']['values']) for c in clocks.values() for r in c.values() for e in r['entries'].values())} runs, on virtual "
                  "machines of GitHub Actions. They share their processors with others, so a few percent mean nothing.")
-    intro = (f"Heme divided by Blood: below 1 Heme needs less. Each number is the geometric mean over the workloads of a tool, "
+    intro = (f"Heme divided by Blood: below 1 Heme needs less. Each number is the geometric mean over the workloads of a tool, from the medians of all runs, "
              f"with the smallest and the largest in parentheses. The last column divides by the original command, as "
              f"it is installed on this machine, for the workloads that have one. Binary size is that of the file as each build leaves it.{time}\n\nMeasured on {where}. Every workload is in "
              "[benchmarks/RESULTS.md](benchmarks/RESULTS.md).")
@@ -198,8 +199,8 @@ def main():
 
     out = ["# Results", "", "Written by `summary.py`. See [README.md](README.md) for how to measure.", "",
            f"Measured on {where}.{time}", "",
-           "Instructions are in millions, the smallest of all runs. Peak memory is in MiB, the median."
-           + (" CPU time is in milliseconds, user and system, the median." if timed else "")
+           "All numbers are medians. Instructions are in millions, peak memory is in MiB."
+           + (" CPU time is in milliseconds, user and system." if timed else "")
            + " `-`: no counterpart, or its output differs."]
     for n, rows in tools.items():
         out += ["", f"## {n}", "", f"![{n} beside {names[n]}. The table below has the numbers.](charts/{n}.svg)", "", "| Workload | " + " | ".join(

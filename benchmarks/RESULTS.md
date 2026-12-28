@@ -2,21 +2,21 @@
 
 Written by `summary.py`. See [README.md](README.md) for how to measure.
 
-Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 10 runs for each command, Heme at commit `c1a858d`, Blood v0.0.23. The machine was busy (load 174), so it gives no times: instructions and memory depend little on other work, times do.
+Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 30 runs for each command, Heme at commit `e997d0c`, Blood v0.0.23. The machine was busy (load 130), so it gives no times: instructions and memory depend little on other work, times do. CPU time is that of the user and the system together, the median of 30 runs, on virtual machines of GitHub Actions. They share their processors with others, so a few percent mean nothing.
 
-Instructions are in millions, the smallest of all runs. Peak memory is in MiB, the median. `-`: no counterpart, or its output differs.
+All numbers are medians. Instructions are in millions, peak memory is in MiB. `-`: no counterpart, or its output differs.
 
 ## hgrep
 
 ![hgrep beside bgrep. The table below has the numbers.](charts/hgrep.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `literal-large-file` | 726.7 | 255.2 | 181.9 | 0.71 | 5.8 | 9.4 | 7.9 | 0.84 |
-| `regex-large-file` | 1,505.3 | 1,272.2 | 1,100.4 | 0.86 | 6.5 | 7.9 | 6.3 | 0.80 |
-| `walk-literal` | 4,651.7 | 4,079.2 | 3,819.4 | 0.94 | 7.0 | 7.1 | 4.6 | 0.65 |
-| `walk-ignore-case-sorted` | 6,874.9 | 4,186.8 | 4,008.6 | 0.96 | 6.5 | 8.0 | 5.4 | 0.67 |
-| `multiline-literal-prefix` | 845.7 | 236.7 | 217.3 | 0.92 | 100.9 | 100.6 | 99.4 | 0.99 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `literal-large-file` | 727.2 | 257.1 | 183.4 | 0.71 | 5.8 | 9.5 | 7.9 | 0.83 | 58.5 | 37.0 | 0.63 | 28.2 | 22.4 | 0.80 |
+| `regex-large-file` | 1,507.4 | 1,271.9 | 1,100.8 | 0.87 | 6.5 | 7.9 | 6.2 | 0.79 | 153.4 | 119.3 | 0.78 | 117.9 | 102.1 | 0.87 |
+| `walk-literal` | 6,495.1 | 6,014.5 | 5,827.2 | 0.97 | 6.9 | 6.9 | 4.5 | 0.65 | 82.0 | 67.1 | 0.82 | 91.2 | 82.5 | 0.91 |
+| `walk-ignore-case-sorted` | 6,881.4 | 6,006.4 | 5,841.0 | 0.97 | 6.5 | 7.7 | 5.2 | 0.68 | 79.5 | 71.5 | 0.90 | 91.5 | 85.0 | 0.93 |
+| `multiline-literal-prefix` | 847.0 | 237.4 | 217.8 | 0.92 | 101.0 | 100.6 | 99.4 | 0.99 | 26.5 | 20.7 | 0.78 | 11.3 | 9.4 | 0.83 |
 
 Binary: 3.0 MiB, Blood 3.4 MiB.
 
@@ -26,12 +26,12 @@ Original: rg 13.0.0.
 
 ![hfd beside bfd. The table below has the numbers.](charts/hfd.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `list-everything` | 2,935.4 | 2,469.4 | 2,384.3 | 0.97 | 12.6 | 5.5 | 4.2 | 0.77 |
-| `glob-with-ignore-rules` | 3,352.7 | 2,088.9 | 2,015.5 | 0.96 | 11.6 | 6.1 | 4.5 | 0.73 |
-| `regex` | 2,790.5 | 2,438.8 | 2,381.9 | 0.98 | 11.3 | 5.5 | 4.3 | 0.77 |
-| `size-filter` | 5,766.6 | 3,928.4 | 3,822.3 | 0.97 | 10.7 | 6.0 | 4.7 | 0.78 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `list-everything` | 4,083.6 | 3,346.2 | 3,585.7 | 1.07 | 12.4 | 5.5 | 4.2 | 0.76 | 58.6 | 54.9 | 0.94 | 88.5 | 84.7 | 0.96 |
+| `glob-with-ignore-rules` | 4,296.6 | 3,214.3 | 2,989.9 | 0.93 | 11.5 | 6.1 | 4.5 | 0.73 | 54.8 | 49.1 | 0.90 | 78.6 | 71.5 | 0.91 |
+| `regex` | 2,942.2 | 3,248.1 | 3,020.6 | 0.93 | 11.2 | 5.6 | 4.3 | 0.78 | 57.3 | 53.8 | 0.94 | 86.4 | 83.0 | 0.96 |
+| `size-filter` | 7,250.8 | 6,221.0 | 5,120.1 | 0.82 | 10.4 | 5.9 | 4.6 | 0.78 | 173.9 | 166.7 | 0.96 | 273.6 | 266.8 | 0.98 |
 
 Binary: 1.7 MiB, Blood 2.0 MiB.
 
@@ -41,12 +41,12 @@ Original: fd 10.4.2.
 
 ![hdu beside bdu. The table below has the numbers.](charts/hdu.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `total of a nested tree` | 2,622.1 | 1,770.1 | 1,732.3 | 0.98 | 1.4 | 5.8 | 4.3 | 0.75 |
-| `every directory of a nested tree` | 2,878.1 | 1,781.7 | 1,743.0 | 0.98 | 1.4 | 5.9 | 4.6 | 0.77 |
-| `all paths, largest first` | - | 1,982.4 | 1,931.2 | 0.97 | - | 22.9 | 21.3 | 0.93 |
-| `total of one flat directory` | 756.6 | 366.6 | 361.6 | 0.99 | 13.7 | 3.0 | 2.5 | 0.81 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `total of a nested tree` | 5,337.1 | 2,947.3 | 3,044.0 | 1.03 | 1.4 | 5.7 | 4.5 | 0.78 | 125.0 | 123.4 | 0.99 | 183.7 | 183.5 | 1.00 |
+| `every directory of a nested tree` | 3,577.9 | 2,718.7 | 2,523.5 | 0.93 | 1.4 | 5.9 | 4.6 | 0.77 | 126.9 | 125.9 | 0.99 | 183.4 | 182.8 | 1.00 |
+| `all paths, largest first` | - | 3,977.4 | 3,851.9 | 0.97 | - | 24.1 | 22.3 | 0.92 | 163.5 | 157.0 | 0.96 | 217.0 | 212.6 | 0.98 |
+| `total of one flat directory` | 763.0 | 372.1 | 365.1 | 0.98 | 13.7 | 3.0 | 2.5 | 0.81 | 66.9 | 65.7 | 0.98 | 76.1 | 74.7 | 0.98 |
 
 Binary: 1.5 MiB, Blood 1.7 MiB.
 
@@ -56,12 +56,12 @@ Original: du of macOS.
 
 ![hjq beside bjq. The table below has the numbers.](charts/hjq.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `ndjson-select-project` | 16,513.9 | 1,365.7 | 1,272.3 | 0.93 | 3.1 | 3.7 | 3.0 | 0.80 |
-| `ndjson-regex-raw` | 27,840.3 | 5,822.7 | 5,620.9 | 0.97 | 3.8 | 4.7 | 3.8 | 0.80 |
-| `array-group-aggregate` | 11,135.9 | 4,319.5 | 4,001.8 | 0.93 | 392.1 | 388.3 | 382.6 | 0.99 |
-| `array-pretty-print` | 28,781.1 | 1,349.8 | 1,184.2 | 0.88 | 392.7 | 35.1 | 34.7 | 0.99 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ndjson-select-project` | 16,534.1 | 1,366.4 | 1,272.2 | 0.93 | 3.1 | 3.7 | 3.0 | 0.82 | 137.1 | 128.0 | 0.93 | 81.7 | 75.2 | 0.92 |
+| `ndjson-regex-raw` | 27,860.5 | 5,823.7 | 5,626.9 | 0.97 | 3.7 | 4.7 | 3.8 | 0.80 | 582.6 | 603.5 | 1.04 | 425.9 | 464.6 | 1.09 |
+| `array-group-aggregate` | 11,122.1 | 4,322.4 | 4,005.3 | 0.93 | 391.4 | 387.4 | 382.6 | 0.99 | 676.5 | 644.6 | 0.95 | 573.5 | 556.6 | 0.97 |
+| `array-pretty-print` | 28,806.0 | 1,351.8 | 1,186.0 | 0.88 | 392.5 | 35.0 | 34.7 | 0.99 | 133.2 | 124.2 | 0.93 | 82.9 | 77.3 | 0.93 |
 
 Binary: 2.8 MiB, Blood 3.1 MiB.
 
@@ -71,16 +71,16 @@ Original: jq 1.8.2.
 
 ![hawk beside bawk. The table below has the numbers.](charts/hawk.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `group-sum` | 14,127.3 | 1,028.3 | 900.5 | 0.88 | 1.9 | 4.1 | 3.3 | 0.81 |
-| `regex-gsub` | 16,543.6 | 971.6 | 882.1 | 0.91 | 1.5 | 4.2 | 3.6 | 0.85 |
-| `literal-filter` | 16,145.0 | 70.7 | 62.9 | 0.89 | 1.4 | 3.7 | 2.9 | 0.77 |
-| `interpreter-loop` | 13,636.8 | 6,027.0 | 5,717.4 | 0.95 | 1.8 | 3.6 | 2.9 | 0.82 |
-| `print-fields` | 13,875.6 | 143.9 | 149.7 | 1.04 | 1.4 | 3.7 | 3.1 | 0.82 |
-| `count-field` | 12,579.6 | 237.0 | 233.8 | 0.99 | 1.4 | 3.5 | 2.8 | 0.80 |
-| `gsub-print` | 21,446.9 | 223.4 | 209.2 | 0.94 | 1.5 | 4.2 | 3.4 | 0.79 |
-| `sum-loop` | 6,770.4 | 1,107.2 | 1,115.9 | 1.01 | 1.4 | 3.4 | 2.7 | 0.79 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `group-sum` | 14,129.1 | 1,029.2 | 901.5 | 0.88 | 2.0 | 4.2 | 3.3 | 0.80 | 104.3 | 87.3 | 0.84 | 58.5 | 46.2 | 0.79 |
+| `regex-gsub` | 16,550.7 | 972.3 | 882.8 | 0.91 | 1.5 | 4.2 | 3.6 | 0.84 | 90.7 | 82.5 | 0.91 | 51.6 | 45.2 | 0.88 |
+| `literal-filter` | 16,153.7 | 71.1 | 63.1 | 0.89 | 1.4 | 3.7 | 2.9 | 0.77 | 10.9 | 10.7 | 0.99 | 5.9 | 5.3 | 0.89 |
+| `interpreter-loop` | 13,640.3 | 6,029.8 | 5,721.1 | 0.95 | 1.9 | 3.6 | 2.9 | 0.82 | 496.4 | 397.4 | 0.80 | 309.5 | 246.6 | 0.80 |
+| `print-fields` | 13,890.5 | 144.8 | 150.5 | 1.04 | 1.4 | 3.7 | 3.1 | 0.83 | 15.3 | 15.8 | 1.03 | 8.3 | 8.5 | 1.02 |
+| `count-field` | 12,588.4 | 237.9 | 234.6 | 0.99 | 1.4 | 3.5 | 2.8 | 0.80 | 22.5 | 22.2 | 0.98 | 14.0 | 13.4 | 0.96 |
+| `gsub-print` | 21,471.4 | 225.0 | 210.7 | 0.94 | 1.5 | 4.2 | 3.3 | 0.79 | 23.5 | 22.7 | 0.97 | 16.6 | 16.0 | 0.96 |
+| `sum-loop` | 6,773.9 | 1,108.3 | 1,117.4 | 1.01 | 1.4 | 3.4 | 2.7 | 0.79 | 81.3 | 80.9 | 1.00 | 58.7 | 58.7 | 1.00 |
 
 Binary: 1.9 MiB, Blood 2.4 MiB.
 
@@ -90,12 +90,12 @@ Original: awk of macOS.
 
 ![hcsv beside bcsv. The table below has the numbers.](charts/hcsv.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `filter-plain` | - | 232.8 | 213.8 | 0.92 | - | 3.0 | 2.5 | 0.84 |
-| `stats-quoted` | - | 644.7 | 456.1 | 0.71 | - | 2.8 | 2.4 | 0.83 |
-| `select-quoted` | - | 699.9 | 494.5 | 0.71 | - | 2.9 | 2.4 | 0.83 |
-| `to-json-plain` | - | 449.4 | 390.9 | 0.87 | - | 2.9 | 2.5 | 0.86 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `filter-plain` | - | 233.8 | 215.0 | 0.92 | - | 3.0 | 2.6 | 0.85 | 37.4 | 34.6 | 0.92 | 17.6 | 16.4 | 0.93 |
+| `stats-quoted` | - | 645.5 | 456.8 | 0.71 | - | 2.8 | 2.4 | 0.83 | 63.3 | 49.7 | 0.79 | 39.2 | 26.7 | 0.68 |
+| `select-quoted` | - | 700.9 | 494.9 | 0.71 | - | 2.9 | 2.5 | 0.84 | 62.2 | 48.4 | 0.78 | 39.9 | 27.6 | 0.69 |
+| `to-json-plain` | - | 450.1 | 391.4 | 0.87 | - | 2.9 | 2.5 | 0.86 | 45.6 | 42.4 | 0.93 | 18.2 | 18.5 | 1.01 |
 
 Binary: 1.3 MiB, Blood 1.6 MiB.
 
@@ -103,12 +103,12 @@ Binary: 1.3 MiB, Blood 1.6 MiB.
 
 ![hdiff beside bdiff. The table below has the numbers.](charts/hdiff.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `unified-scattered-edits` | 1,313.0 | 55.0 | 52.2 | 0.95 | 89.5 | 27.7 | 27.4 | 0.99 |
-| `ignore-white-space` | 4,129.4 | 188.2 | 176.1 | 0.94 | 89.6 | 49.6 | 49.3 | 0.99 |
-| `repetitive-rewrite` | - | 7,199.2 | 7,199.7 | 1.00 | - | 5.9 | 5.2 | 0.87 |
-| `side-by-side` | - | 213.8 | 168.0 | 0.79 | - | 30.9 | 30.5 | 0.99 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `unified-scattered-edits` | 1,318.6 | 55.3 | 52.4 | 0.95 | 89.5 | 27.7 | 27.4 | 0.99 | 7.9 | 7.5 | 0.96 | 5.8 | 5.8 | 1.01 |
+| `ignore-white-space` | 4,137.3 | 190.7 | 178.9 | 0.94 | 89.6 | 49.6 | 49.3 | 0.99 | 28.3 | 27.5 | 0.97 | 20.9 | 20.3 | 0.97 |
+| `repetitive-rewrite` | - | 7,200.8 | 7,201.5 | 1.00 | - | 5.9 | 5.5 | 0.93 | 478.7 | 485.6 | 1.01 | 369.0 | 347.7 | 0.94 |
+| `side-by-side` | - | 216.4 | 169.2 | 0.78 | - | 31.0 | 30.6 | 0.99 | 20.2 | 15.7 | 0.78 | 12.7 | 10.9 | 0.86 |
 
 Binary: 0.8 MiB, Blood 1.1 MiB.
 
@@ -118,12 +118,12 @@ Original: diff of macOS.
 
 ![hsort beside bsort. The table below has the numbers.](charts/hsort.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `log-lines` | 1,434.1 | 232.1 | 212.4 | 0.92 | 56.1 | 46.7 | 45.5 | 0.97 |
-| `numeric-one-thread` | 10,854.6 | 463.8 | 448.3 | 0.97 | 183.8 | 50.9 | 50.5 | 0.99 |
-| `two-csv-keys` | 11,036.7 | 474.4 | 448.3 | 0.95 | 151.1 | 63.7 | 62.9 | 0.99 |
-| `spill-with-8m-buffer` | 2,806.7 | 743.5 | 591.7 | 0.80 | 16.1 | 7.6 | 6.9 | 0.91 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `log-lines` | 1,443.1 | 233.9 | 215.1 | 0.92 | 57.2 | 45.5 | 45.9 | 1.01 | 59.4 | 54.1 | 0.91 | 54.4 | 51.7 | 0.95 |
+| `numeric-one-thread` | 10,886.3 | 468.8 | 452.9 | 0.97 | 183.8 | 50.9 | 50.5 | 0.99 | 87.3 | 92.3 | 1.06 | 62.7 | 67.9 | 1.08 |
+| `two-csv-keys` | 11,081.7 | 478.3 | 454.3 | 0.95 | 149.4 | 63.9 | 63.9 | 1.00 | 83.5 | 81.2 | 0.97 | 82.4 | 81.1 | 0.98 |
+| `spill-with-8m-buffer` | 2,840.4 | 746.1 | 594.4 | 0.80 | 15.9 | 7.5 | 7.1 | 0.94 | 84.4 | 74.6 | 0.88 | 54.5 | 48.2 | 0.88 |
 
 Binary: 0.6 MiB, Blood 0.8 MiB.
 
@@ -133,14 +133,14 @@ Original: sort of macOS.
 
 ![htoml beside btoml. The table below has the numbers.](charts/htoml.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `json` | - | 176.0 | 161.5 | 0.92 | - | 28.3 | 27.9 | 0.99 |
-| `check` | - | 225.0 | 198.9 | 0.88 | - | 17.5 | 16.6 | 0.95 |
-| `fmt` | - | 249.1 | 213.9 | 0.86 | - | 21.1 | 20.1 | 0.95 |
-| `set` | - | 855.7 | 695.8 | 0.81 | - | 120.7 | 90.4 | 0.75 |
-| `check-60-files-memory` | - | 2,181.1 | 1,800.5 | 0.83 | - | 21.9 | 21.3 | 0.97 |
-| `fmt-check-60-files-memory` | - | 5,393.1 | 4,397.7 | 0.82 | - | 32.6 | 31.4 | 0.96 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `json` | - | 177.5 | 162.4 | 0.92 | - | 28.3 | 27.9 | 0.99 | 23.6 | 20.7 | 0.88 | 13.4 | 11.8 | 0.88 |
+| `check` | - | 227.2 | 200.6 | 0.88 | - | 17.5 | 16.6 | 0.95 | 29.3 | 23.9 | 0.82 | 17.5 | 14.0 | 0.80 |
+| `fmt` | - | 252.9 | 217.5 | 0.86 | - | 22.8 | 21.8 | 0.95 | 30.1 | 26.9 | 0.89 | 21.1 | 16.6 | 0.79 |
+| `set` | - | 892.9 | 716.8 | 0.80 | - | 122.1 | 92.8 | 0.76 | 127.0 | 112.7 | 0.89 | 117.5 | 87.9 | 0.75 |
+| `check-60-files-memory` | - | 2,198.8 | 1,817.1 | 0.83 | - | 21.5 | 21.0 | 0.97 | 210.9 | 186.9 | 0.89 | 134.0 | 96.1 | 0.72 |
+| `fmt-check-60-files-memory` | - | 5,419.4 | 4,418.7 | 0.82 | - | 31.5 | 31.5 | 1.00 | 510.6 | 445.5 | 0.87 | 308.1 | 215.9 | 0.70 |
 
 Binary: 1.2 MiB, Blood 1.2 MiB.
 
@@ -148,10 +148,10 @@ Binary: 1.2 MiB, Blood 1.2 MiB.
 
 ![hpm beside bpm. The table below has the numbers.](charts/hpm.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `json snapshot` | - | 145.8 | 140.4 | 0.96 | - | 4.9 | 4.6 | 0.94 |
-| `filtered plain snapshot` | - | 134.0 | 132.0 | 0.99 | - | 4.3 | 3.9 | 0.90 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `json snapshot` | - | 159.9 | 151.6 | 0.95 | - | 5.4 | 5.1 | 0.94 | 6.9 | 6.8 | 0.99 | 9.5 | 9.4 | 0.99 |
+| `filtered plain snapshot` | - | 143.4 | 140.7 | 0.98 | - | 4.6 | 4.2 | 0.92 | 6.9 | 6.8 | 0.98 | 9.5 | 9.2 | 0.97 |
 
 Binary: 1.2 MiB, Blood 1.3 MiB.
 
@@ -159,12 +159,12 @@ Binary: 1.2 MiB, Blood 1.3 MiB.
 
 ![hbat beside bbat. The table below has the numbers.](charts/hbat.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `highlight-rust` | - | 939.2 | 887.8 | 0.95 | - | 16.8 | 16.3 | 0.97 |
-| `decorated-json` | - | 507.2 | 510.4 | 1.01 | - | 15.7 | 15.1 | 0.97 |
-| `small-file` | - | 17.7 | 16.1 | 0.91 | - | 2.9 | 2.4 | 0.84 |
-| `plain-pipe` | 5,198.8 | 17.6 | 16.0 | 0.91 | 8.2 | 2.8 | 2.2 | 0.78 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `highlight-rust` | - | 939.6 | 888.3 | 0.95 | - | 16.8 | 16.3 | 0.97 | 61.9 | 58.7 | 0.95 | 35.7 | 32.6 | 0.91 |
+| `decorated-json` | - | 508.3 | 510.9 | 1.01 | - | 15.7 | 15.1 | 0.96 | 30.3 | 30.4 | 1.00 | 19.4 | 18.4 | 0.95 |
+| `small-file` | - | 17.8 | 16.2 | 0.91 | - | 2.9 | 2.4 | 0.83 | 0.9 | 0.8 | 0.87 | 0.7 | 0.6 | 0.79 |
+| `plain-pipe` | 5,206.5 | 17.8 | 16.2 | 0.91 | 8.2 | 2.8 | 2.2 | 0.78 | 0.8 | 0.7 | 0.90 | 0.7 | 0.5 | 0.76 |
 
 Binary: 1.1 MiB, Blood 1.3 MiB.
 
@@ -174,12 +174,12 @@ Original: bat 0.22.1.
 
 ![hfzf beside bfzf. The table below has the numbers.](charts/hfzf.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `fuzzy` | 2,353.7 | 175.2 | 150.8 | 0.86 | 12.2 | 27.4 | 26.9 | 0.98 |
-| `fuzzy-top-100-score` | - | 224.1 | 190.2 | 0.85 | - | 26.9 | 26.2 | 0.98 |
-| `terms` | 5,271.0 | 151.0 | 138.8 | 0.92 | 12.3 | 27.1 | 26.3 | 0.97 |
-| `no-sort` | - | 159.3 | 130.7 | 0.82 | - | 25.8 | 25.4 | 0.99 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `fuzzy` | 2,528.7 | 178.3 | 153.8 | 0.86 | 12.3 | 27.5 | 26.8 | 0.97 | 35.4 | 34.6 | 0.98 | 28.6 | 26.7 | 0.94 |
+| `fuzzy-top-100-score` | - | 227.4 | 193.8 | 0.85 | - | 26.8 | 26.2 | 0.98 | 39.3 | 37.1 | 0.95 | 33.4 | 33.1 | 0.99 |
+| `terms` | 5,353.7 | 154.6 | 142.3 | 0.92 | 12.7 | 27.2 | 26.3 | 0.97 | 31.2 | 29.6 | 0.95 | 24.5 | 24.0 | 0.98 |
+| `no-sort` | - | 164.3 | 135.7 | 0.83 | - | 25.8 | 25.4 | 0.99 | 30.2 | 29.7 | 0.99 | 21.6 | 20.9 | 0.97 |
 
 Binary: 0.9 MiB, Blood 1.1 MiB.
 
@@ -189,11 +189,11 @@ Original: fzf.
 
 ![hhash beside bhash. The table below has the numbers.](charts/hhash.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `blake3-256mb` | - | 1,459.2 | 1,364.2 | 0.93 | - | 6.3 | 6.0 | 0.96 |
-| `sha256-256mb` | 969.3 | 529.0 | 531.2 | 1.00 | 1.6 | 258.4 | 258.0 | 1.00 |
-| `check-2000-small-files` | 556.6 | 468.8 | 454.6 | 0.97 | 2.0 | 3.6 | 2.9 | 0.81 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `blake3-256mb` | - | 1,463.7 | 1,368.1 | 0.93 | - | 7.7 | 6.6 | 0.86 | 230.2 | 210.2 | 0.91 | 106.5 | 105.8 | 0.99 |
+| `sha256-256mb` | 974.4 | 531.1 | 533.4 | 1.00 | 1.6 | 258.4 | 258.0 | 1.00 | 162.6 | 162.5 | 1.00 | 126.5 | 128.7 | 1.02 |
+| `check-2000-small-files` | 892.3 | 491.6 | 490.6 | 1.00 | 2.0 | 3.6 | 2.9 | 0.82 | 26.0 | 25.1 | 0.96 | 27.2 | 26.1 | 0.96 |
 
 Binary: 0.7 MiB, Blood 0.9 MiB.
 
@@ -203,10 +203,10 @@ Original: sha256sum of macOS.
 
 ![hloc beside blood-loc. The table below has the numbers.](charts/hloc.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `tree-12000-files` | 11,888.8 | 4,058.7 | 3,934.6 | 0.97 | 10.1 | 4.7 | 3.3 | 0.70 |
-| `files-json` | - | 4,132.0 | 4,055.7 | 0.98 | - | 9.0 | 6.9 | 0.76 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `tree-12000-files` | 13,450.4 | 5,778.7 | 5,652.7 | 0.98 | 9.9 | 4.7 | 3.3 | 0.71 | 133.4 | 131.0 | 0.98 | 146.5 | 151.3 | 1.03 |
+| `files-json` | - | 5,637.9 | 5,675.7 | 1.01 | - | 9.2 | 7.0 | 0.76 | 139.7 | 136.4 | 0.98 | 151.2 | 154.7 | 1.02 |
 
 Binary: 0.9 MiB, Blood 1.2 MiB.
 
@@ -216,16 +216,16 @@ Original: tokei 12.1.2.
 
 ![hsd beside blood-sd. The table below has the numbers.](charts/hsd.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `no-match` | - | 56.9 | 38.4 | 0.67 | - | 2.8 | 2.5 | 0.88 |
-| `literal-in-place` | - | 119.6 | 81.5 | 0.68 | - | 3.2 | 2.8 | 0.87 |
-| `captures-in-place` | - | 104.5 | 98.9 | 0.95 | - | 3.2 | 2.8 | 0.88 |
-| `preview` | - | 62.2 | 58.1 | 0.93 | - | 31.1 | 30.6 | 0.98 |
-| `captures-in-place-general` | - | 15,019.7 | 13,567.9 | 0.90 | - | 3.8 | 3.7 | 0.97 |
-| `preview-json` | - | 1,269.5 | 1,124.6 | 0.89 | - | 116.2 | 114.6 | 0.99 |
-| `preview-many-files-rss` | - | 7,798.6 | 6,537.1 | 0.84 | - | 370.5 | 371.0 | 1.00 |
-| `preview-many-files-captures-rss` | - | 8,612.1 | 7,866.1 | 0.91 | - | 143.8 | 144.4 | 1.00 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `no-match` | - | 57.3 | 38.8 | 0.68 | - | 2.8 | 2.5 | 0.87 | 14.8 | 10.3 | 0.70 | 5.2 | 5.2 | 1.00 |
+| `literal-in-place` | - | 111.5 | 73.8 | 0.66 | - | 3.2 | 2.8 | 0.87 | 27.5 | 19.2 | 0.70 | 15.8 | 15.8 | 1.00 |
+| `captures-in-place` | - | 96.6 | 92.0 | 0.95 | - | 3.2 | 2.8 | 0.87 | 19.8 | 19.6 | 0.99 | 15.5 | 15.9 | 1.03 |
+| `preview` | - | 62.6 | 58.5 | 0.93 | - | 31.1 | 30.6 | 0.98 | 19.5 | 18.3 | 0.94 | 15.5 | 15.5 | 1.00 |
+| `captures-in-place-general` | - | 15,015.6 | 13,559.9 | 0.90 | - | 3.9 | 3.7 | 0.96 | 1099.4 | 979.7 | 0.89 | 695.4 | 618.6 | 0.89 |
+| `preview-json` | - | 1,280.0 | 1,131.7 | 0.88 | - | 116.0 | 114.3 | 0.99 | 127.8 | 114.3 | 0.89 | 87.2 | 87.8 | 1.01 |
+| `preview-many-files-rss` | - | 7,806.7 | 6,537.2 | 0.84 | - | 369.5 | 368.9 | 1.00 | 981.0 | 891.5 | 0.91 | 763.2 | 708.3 | 0.93 |
+| `preview-many-files-captures-rss` | - | 8,605.8 | 7,864.3 | 0.91 | - | 143.3 | 144.0 | 1.01 | 732.2 | 680.5 | 0.93 | 495.2 | 471.0 | 0.95 |
 
 Binary: 1.4 MiB, Blood 1.4 MiB.
 
@@ -233,13 +233,13 @@ Binary: 1.4 MiB, Blood 1.4 MiB.
 
 ![hmd beside bmd. The table below has the numbers.](charts/hmd.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `mixed-gfm-html` | - | 602.2 | 519.7 | 0.86 | - | 2.9 | 2.7 | 0.93 |
-| `mixed-ansi` | - | 785.2 | 748.7 | 0.95 | - | 2.7 | 2.7 | 0.99 |
-| `prose-html` | - | 74.4 | 65.8 | 0.89 | - | 2.6 | 2.3 | 0.91 |
-| `late-definition-html` | - | 701.6 | 606.0 | 0.86 | - | 3.5 | 3.3 | 0.92 |
-| `distinct-headings-html-rss` | - | 1,756.0 | 1,540.4 | 0.88 | - | 15.7 | 14.5 | 0.92 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `mixed-gfm-html` | - | 603.5 | 520.9 | 0.86 | - | 2.9 | 2.6 | 0.92 | 53.2 | 46.5 | 0.87 | 38.7 | 34.5 | 0.89 |
+| `mixed-ansi` | - | 786.3 | 753.8 | 0.96 | - | 2.7 | 2.7 | 0.99 | 70.0 | 64.1 | 0.92 | 50.8 | 43.6 | 0.86 |
+| `prose-html` | - | 74.9 | 67.2 | 0.90 | - | 2.6 | 2.3 | 0.91 | 6.8 | 5.9 | 0.87 | 3.2 | 2.6 | 0.81 |
+| `late-definition-html` | - | 703.7 | 608.3 | 0.86 | - | 3.7 | 3.3 | 0.91 | 62.5 | 54.8 | 0.88 | 44.4 | 38.6 | 0.87 |
+| `distinct-headings-html-rss` | - | 1,758.9 | 1,542.8 | 0.88 | - | 15.1 | 14.6 | 0.96 | 161.3 | 146.1 | 0.91 | 125.8 | 104.6 | 0.83 |
 
 Binary: 1.0 MiB, Blood 1.0 MiB.
 
@@ -247,13 +247,13 @@ Binary: 1.0 MiB, Blood 1.0 MiB.
 
 ![hsed beside bsed. The table below has the numbers.](charts/hsed.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `literal-global` | 6,797.2 | 105.5 | 62.4 | 0.59 | 1.4 | 4.2 | 3.8 | 0.92 |
-| `regex-captures` | 15,424.2 | 232.7 | 209.1 | 0.90 | 1.4 | 4.5 | 4.1 | 0.92 |
-| `filter` | 4,713.6 | 510.5 | 483.0 | 0.95 | 1.3 | 3.4 | 3.2 | 0.95 |
-| `general-path` | 4,408.8 | 673.3 | 612.9 | 0.91 | 1.4 | 3.9 | 3.5 | 0.89 |
-| `regex-captures-general` | 16,093.6 | 16,436.5 | 14,907.0 | 0.91 | 1.5 | 4.6 | 4.3 | 0.93 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `literal-global` | 6,808.7 | 106.5 | 63.2 | 0.59 | 1.4 | 4.2 | 3.8 | 0.92 | 20.2 | 11.9 | 0.59 | 6.3 | 6.0 | 0.95 |
+| `regex-captures` | 15,434.8 | 233.9 | 210.0 | 0.90 | 1.4 | 4.5 | 4.1 | 0.92 | 22.5 | 21.9 | 0.97 | 15.0 | 14.5 | 0.96 |
+| `filter` | 4,724.5 | 511.7 | 483.9 | 0.95 | 1.3 | 3.4 | 3.3 | 0.95 | 40.0 | 38.2 | 0.96 | 26.3 | 25.5 | 0.97 |
+| `general-path` | 4,416.6 | 675.2 | 614.4 | 0.91 | 1.4 | 3.9 | 3.5 | 0.89 | 72.7 | 65.0 | 0.89 | 31.0 | 30.0 | 0.97 |
+| `regex-captures-general` | 16,112.3 | 16,445.6 | 14,912.3 | 0.91 | 1.5 | 4.6 | 4.3 | 0.93 | 1236.4 | 1135.4 | 0.92 | 781.8 | 692.6 | 0.89 |
 
 Binary: 1.2 MiB, Blood 1.2 MiB.
 
@@ -263,19 +263,19 @@ Original: sed of macOS.
 
 ![hsqlite beside bsqlite. The table below has the numbers.](charts/hsqlite.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `group-by-scan` | 1,324.7 | 411.7 | 374.6 | 0.91 | 11.5 | 17.1 | 15.5 | 0.91 |
-| `dump-300000-rows` | 2,420.1 | 887.7 | 715.9 | 0.81 | 11.5 | 17.0 | 15.4 | 0.90 |
-| `indexed-lookups` | 268.8 | 352.1 | 298.9 | 0.85 | 11.5 | 16.4 | 14.7 | 0.90 |
-| `insert-select-memory` | 480.5 | 1,337.8 | 1,015.8 | 0.76 | 4.6 | 36.1 | 37.7 | 1.04 |
-| `join-rowid` | 450.9 | 468.4 | 402.8 | 0.86 | 11.3 | 16.3 | 14.6 | 0.90 |
-| `window-row-number` | 2,925.9 | 2,411.5 | 1,859.7 | 0.77 | 11.5 | 199.9 | 193.0 | 0.97 |
-| `union-except` | 393.2 | 2,720.4 | 1,658.9 | 0.61 | 12.1 | 106.2 | 123.1 | 1.16 |
-| `long-text-functions` | 1,970.2 | 6,565.7 | 2,716.7 | 0.41 | 11.7 | 16.4 | 14.9 | 0.91 |
-| `fts5-build-and-match` | 239.5 | 3,956.1 | 2,680.4 | 0.68 | 5.2 | 14.3 | 11.5 | 0.80 |
-| `wal-update-all` | 843.4 | 9,154.5 | 6,629.9 | 0.72 | 21.1 | 29.5 | 27.6 | 0.94 |
-| `repeated-join` | 6,999.4 | 7,041.9 | 5,361.5 | 0.76 | 7.7 | 36.9 | 28.6 | 0.78 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `group-by-scan` | 1,324.6 | 410.8 | 367.4 | 0.89 | 11.4 | 17.1 | 15.4 | 0.90 | 43.2 | 39.5 | 0.91 | 28.9 | 25.8 | 0.89 |
+| `dump-300000-rows` | 2,422.3 | 884.2 | 728.0 | 0.82 | 11.5 | 17.1 | 15.3 | 0.90 | 85.7 | 71.5 | 0.83 | 62.0 | 48.9 | 0.79 |
+| `indexed-lookups` | 269.6 | 353.3 | 300.3 | 0.85 | 11.4 | 16.4 | 14.6 | 0.89 | 54.4 | 45.4 | 0.83 | 36.3 | 28.5 | 0.78 |
+| `insert-select-memory` | 481.5 | 1,341.6 | 1,004.7 | 0.75 | 4.6 | 36.1 | 31.4 | 0.87 | 122.7 | 86.8 | 0.71 | 90.4 | 61.8 | 0.68 |
+| `join-rowid` | 452.3 | 469.5 | 405.2 | 0.86 | 11.4 | 16.3 | 14.6 | 0.90 | 77.9 | 68.5 | 0.88 | 49.3 | 43.1 | 0.87 |
+| `window-row-number` | 2,924.7 | 2,410.4 | 1,858.1 | 0.77 | 11.5 | 200.8 | 188.5 | 0.94 | 444.0 | 247.5 | 0.56 | 382.6 | 159.9 | 0.42 |
+| `union-except` | 393.7 | 2,716.8 | 1,635.5 | 0.60 | 12.1 | 106.3 | 94.6 | 0.89 | 671.2 | 325.9 | 0.49 | 510.0 | 189.5 | 0.37 |
+| `long-text-functions` | 1,969.7 | 6,565.6 | 2,726.1 | 0.42 | 11.5 | 16.4 | 14.8 | 0.90 | 871.6 | 263.3 | 0.30 | 106.1 | 125.9 | 1.19 |
+| `fts5-build-and-match` | 239.7 | 3,956.9 | 2,697.4 | 0.68 | 5.2 | 14.4 | 11.4 | 0.79 | 326.3 | 220.0 | 0.67 | 223.7 | 150.5 | 0.67 |
+| `wal-update-all` | 1,017.1 | 9,145.5 | 6,643.8 | 0.73 | 21.0 | 29.6 | 27.7 | 0.94 | 910.6 | 612.6 | 0.67 | 658.5 | 489.6 | 0.74 |
+| `repeated-join` | 7,003.7 | 7,045.5 | 5,376.9 | 0.76 | 7.8 | 37.4 | 28.5 | 0.76 | 1265.8 | 843.2 | 0.67 | 486.3 | 317.6 | 0.65 |
 
 Binary: 4.2 MiB, Blood 4.4 MiB.
 
@@ -285,12 +285,12 @@ Original: sqlite3 of macOS.
 
 ![hwc beside bwc. The table below has the numbers.](charts/hwc.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `default-ascii-90mb` | 3,465.8 | 147.5 | 106.9 | 0.72 | 2.3 | 4.7 | 4.1 | 0.86 |
-| `lines-ascii-90mb` | 863.8 | 48.6 | 48.2 | 0.99 | 2.3 | 4.7 | 4.1 | 0.87 |
-| `chars-mixed` | 6,749.5 | 114.8 | 115.2 | 1.00 | 2.3 | 4.8 | 4.1 | 0.87 |
-| `words-and-max-line-mixed` | - | 767.0 | 769.1 | 1.00 | - | 4.8 | 4.2 | 0.87 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `default-ascii-90mb` | 3,469.4 | 148.5 | 108.1 | 0.73 | 2.3 | 4.7 | 4.1 | 0.87 | 23.1 | 17.0 | 0.74 | 9.0 | 10.1 | 1.13 |
+| `lines-ascii-90mb` | 866.0 | 49.1 | 48.3 | 0.98 | 2.3 | 4.7 | 4.1 | 0.87 | 10.6 | 9.9 | 0.94 | 7.3 | 9.2 | 1.25 |
+| `chars-mixed` | 6,756.9 | 115.5 | 116.3 | 1.01 | 2.3 | 4.8 | 4.1 | 0.87 | 19.1 | 17.4 | 0.91 | 8.4 | 9.3 | 1.11 |
+| `words-and-max-line-mixed` | - | 768.2 | 770.7 | 1.00 | - | 4.8 | 4.2 | 0.87 | 98.4 | 96.7 | 0.98 | 46.9 | 47.8 | 1.02 |
 
 Binary: 0.6 MiB, Blood 0.9 MiB.
 
@@ -300,9 +300,9 @@ Original: wc of macOS.
 
 ![hbench beside bbench. The table below has the numbers.](charts/hbench.svg)
 
-| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `analyze-16000-samples` | - | 2,511.0 | 1,680.9 | 0.67 | - | 19.8 | 22.2 | 1.12 |
-| `launch-200-times` | - | 292.3 | 272.3 | 0.93 | - | 3.5 | 3.2 | 0.92 |
+| Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood | CPU ms, Linux aarch64, Neoverse-N2: Blood | Heme | Heme / Blood | CPU ms, Linux x86_64, AMD EPYC 9V45: Blood | Heme | Heme / Blood |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `analyze-16000-samples` | - | 2,516.1 | 1,687.8 | 0.67 | - | 18.1 | 22.2 | 1.23 | 383.1 | 377.1 | 0.98 | 189.3 | 186.1 | 0.98 |
+| `launch-200-times` | - | 314.2 | 286.1 | 0.91 | - | 3.5 | 3.2 | 0.92 | 110.3 | 109.8 | 1.00 | 88.8 | 87.5 | 0.98 |
 
 Binary: 1.4 MiB, Blood 1.6 MiB.
