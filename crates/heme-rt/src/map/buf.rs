@@ -29,13 +29,18 @@ pub fn regrow<T>(v: &mut Vec<T>, cap: usize) {
     }
 }
 
-/// `std.buf.reserve` and `std.Vec.reserve`: room for exactly `spare` more items, rounded up to the
-/// class of the block. `Vec::reserve` would double instead.
+/// `std.buf.reserve` and `std.Vec.reserve`: room for `spare` more items, rounded up to the class of
+/// the block. A list without a block gets exactly that, where `Vec::reserve` would make room for 4.
+/// Any other at least doubles, as Blood's compiler has it (`push_buf_grow_u8`).
 #[inline]
 pub fn buf_reserve<T>(v: &mut Vec<T>, spare: u64) {
     let want = v.len() + spare as usize;
-    if want > v.capacity() {
-        regrow(v, class_span(want, size_of::<T>()));
+    let cap = v.capacity();
+    if want > cap {
+        regrow(
+            v,
+            class_span(want.max(cap.saturating_mul(2)), size_of::<T>()),
+        );
     }
 }
 
@@ -124,5 +129,22 @@ mod tests {
         assert_eq!(v.capacity(), 1003);
         buf_reserve(&mut v, 1000);
         assert_eq!(v.capacity(), 1003);
+    }
+
+    /// Capacities as a program built with Blood reports them. Without the doubling, a list that
+    /// makes room for each group of items is copied once for each group.
+    #[test]
+    fn reserve_doubles_a_list_that_has_a_block() {
+        let (mut v, mut seen) = (Vec::<u32>::new(), vec![]);
+        for _ in 0..300 {
+            buf_reserve(&mut v, 100);
+            for _ in 0..100 {
+                buf_push(&mut v, 1);
+            }
+            if seen.last() != Some(&v.capacity()) {
+                seen.push(v.capacity());
+            }
+        }
+        assert_eq!(seen, [128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]);
     }
 }

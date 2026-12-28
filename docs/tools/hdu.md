@@ -25,6 +25,7 @@ The first port, written by hand, is at the tag `before-conversion`.
 | `main.rs`, `tests/du_cli.rs` | "pure-Blood" is not in the title of `--help` | It is not written in Blood. |
 | `ncdu.rs`, `import_ncdu_inner` | the device index is worked out in front of the call that uses it | Rust lends the tree for changing only once at a time. The fields before it read locals. |
 | `sum_fast.rs`, `fast_process_chunk` and `fast_process_sum_chunk` | the buffer of a chunk is taken out of the scratch and put back; the body stands in `.._lent` | The names of a chunk are read while the rest of the scratch changes. |
+| `report.rs`, `render_human_src` | the two lists are dropped once `--flat` has merged them | Blood frees them there, Rust at the end of the block: 1.19 times the peak of Blood with 800,000 rows, 1.02 with the edit. |
 
 ## Differences
 
@@ -152,6 +153,16 @@ Peak memory of `-0 tree` with all workers on Linux x86-64 (4 processors, medians
 | 640,000 | 89.8 | 89.2 | 0.99 |
 
 With one worker (`-j1`) the share grows slowly with the tree: 0.92 at 40,000 files and 1.08 at 640,000. The reason is not known.
+
+`-f` of 800,000 files in 8,000 directories (37 MB of JSON), macOS ARM64, medians of 3 runs:
+
+| Output | Instructions, Blood / Heme (millions) | Peak memory, Blood / Heme (MiB) |
+| --- | --- | --- |
+| `--json` | 1695 / 1541 | 104.1 / 104.6 |
+| `--flat --top 1000000` | - | 221.6 / 226.1 |
+| `--paths-only` | - | 169.5 / 169.8 |
+
+Up to 2026-12-28 the memory was 1.8 to 2.6 times that of Blood, because the list of children was copied for each directory (see `reserve` in [blood-vs-rust.md](../blood-vs-rust.md)).
 
 ## Not verified
 

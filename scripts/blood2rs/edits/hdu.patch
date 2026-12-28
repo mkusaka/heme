@@ -17,6 +17,14 @@
 +tree.dirs.push(DirMeta { node: cid, child_start: 0, child_len: 0, hl_stamp: 0, items: 0, mtime: dm.mtime, own_dsize: od, own_asize: oa, dev_idx: dev_idx__, scan_state: if is_excl {
  SCAN_DONE
  } else {
+--- a/report.rs
++++ b/report.rs
+@@ -1369,4 +1369,5 @@
+ if opts.flat {
+ let rows: Vec<ReportRow> = merge_top_rows::<S>(src, &dirs, &files, Some(limit), opts.apparent, opts.sort);
++drop((dirs, files));
+ if !rows.is_empty() {
+ rt::push_bytes(out, "\nTop entries:\n".as_bytes());
 --- a/sum_fast.rs
 +++ b/sum_fast.rs
 @@ -405,10 +405,20 @@

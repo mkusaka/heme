@@ -1368,6 +1368,7 @@ let exact: bool = opts.flat || opts.paths_only || matches!(opts.max_depth, Some(
 let (dirs, files) = src.top_dirs_and_files(opts, Some(limit), exact, opts.flat);
 if opts.flat {
 let rows: Vec<ReportRow> = merge_top_rows::<S>(src, &dirs, &files, Some(limit), opts.apparent, opts.sort);
+drop((dirs, files));
 if !rows.is_empty() {
 rt::push_bytes(out, "\nTop entries:\n".as_bytes());
 push_ranked_src_rows::<S>(src, &rows, limit, total, opts, out);

@@ -78,7 +78,7 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | `hbat` | 24 | 60 | `unsafe` with its reason around calls that take a handler or fork; a child that is taken out of its place |
 | `hgrep` | 79 | 18 | `unsafe` with its reason around the calls that start a decoder; buffers that leave their owner while they are read, as in `hfd`; the names of its variables |
 | `hfd` | 143 | 38 | A buffer of the walk is read while a method changes the rest: it is taken out and put back. The name of the language in the help. Tests: names of files of this repository, a message on failure, `git` without the settings of the user |
-| `hdu` | 41 | 2 | As in `hfd`, for two functions; the order of two `&mut` in one call; the name of the language |
+| `hdu` | 42 | 2 | As in `hfd`, for two functions; the order of two `&mut` in one call; two lists given back after their last use; the name of the language |
 | `gzip` | 78 | 0 | As in `hfd`; the main loop of the decoder checks its bounds once for each round |
 | `zstd` | 85 | 0 | As in `hfd`; copies inside of one buffer, and the main loop, check their bounds once |
 | `deflate` | 2 | 18 | A borrow spelled out |
