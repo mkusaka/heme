@@ -31,7 +31,9 @@ fn memory_of_the_larger_input_is_kept_from_run_to_run() {
     let new = faults() - before;
     // Memory that was given back would cost a fault for each of its 1024 pages.
     assert!(new < 32, "{new} page faults");
-    assert!((3.0..6.0).contains(&times), "{times:.2}");
+    // Four times the work. A busy machine once measured 2.42. Tests that use `growth` allow up to 6, so work that grows sixteenfold is
+    // found as long as no more than half of it is missed: hence 2.
+    assert!((2.0..6.0).contains(&times), "{times:.2}");
 }
 
 /// Planted: four times the input, sixteen times the work.
