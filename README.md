@@ -43,6 +43,8 @@ cargo install --path crates/heme-wc --locked
 ## Performance
 
 <!-- benchmarks: written by benchmarks/summary.py -->
+![Instructions of each tool, Heme beside Blood. The table below has the numbers.](benchmarks/charts/overview.svg)
+
 Heme divided by Blood: below 1 Heme needs less. Each number is the geometric mean over the workloads of a tool, with the smallest and the largest in parentheses. The last column divides by the original command, as it is installed on this machine, for the workloads that have one. The machine was busy (load 174), so there are no times: instructions and memory depend little on other work, times do.
 
 Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 10 runs for each command, Heme at commit `c1a858d`, Blood v0.0.23. Every workload is in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).

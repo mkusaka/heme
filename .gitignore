@@ -25,3 +25,6 @@ rustc-ice-*.txt
 
 # Pinned Blood toolchain and binaries (scripts/build-blood.sh)
 /.blood
+
+# Python
+__pycache__/

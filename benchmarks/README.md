@@ -9,7 +9,7 @@ export HEME_BLOOD_BIN=$PWD/.blood/bin
 python3 benchmarks/run.py hwc --out results.json
 ```
 
-To publish, measure all tools with a clean working tree and let `summary.py` write [RESULTS.md](RESULTS.md) and the table in the README of the repository. Never edit either by hand. It leaves the times out if the machine was busy.
+To publish, measure all tools with a clean working tree and let `summary.py` write [RESULTS.md](RESULTS.md), the charts in `charts/`, and the table and chart in the README of the repository. Never edit any of them by hand. It leaves the times out if the machine was busy.
 
 ```sh
 python3 benchmarks/run.py hgrep hfd hdu hjq hawk hcsv hdiff hsort htoml hpm hbat hfzf hhash hloc hsd hmd hsed hsqlite hwc hbench --out results.json

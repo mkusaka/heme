@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Turn a result of run.py into benchmarks/RESULTS.md and the table in README.md. See benchmarks/README.md."""
+"""Turn a result of run.py into benchmarks/RESULTS.md, its charts, and the table and chart in README.md. See benchmarks/README.md."""
 import argparse, json, math, re, shutil, statistics, subprocess, sys, tomllib
 from pathlib import Path
+
+import charts
 
 ROOT = Path(__file__).resolve().parent.parent
 BEGIN, END = "<!-- benchmarks: written by benchmarks/summary.py -->", "<!-- /benchmarks -->"
@@ -66,6 +68,32 @@ def amount(entry, metric):
     return f"{v / 2**20:.1f}" if metric == "peak_rss" else f"{v * 1000:.1f}"
 
 
+def draw(tools, names, data, metric):
+    """One chart of all tools for the README, and one for each tool with its workloads."""
+    folder = ROOT / "benchmarks/charts"
+    folder.mkdir(exist_ok=True)
+    system, version, *_ = data["os"].split("-")
+    made = f"{system} {version} {data['machine']}, {data['cpus']} cores, Heme {data['heme_commit'][:7]}, Blood {data['blood']['tag']}"
+    versions = ("Heme", "Blood")
+    unit, what = {"instructions": ("M", "Instructions (millions)"), "cpu": ("ms", "CPU time")}[metric]
+
+    def labels(e):
+        return f"{amount(e, metric)} {unit} \u00b7 {amount(e, 'peak_rss')} MiB"
+
+    rows = []
+    for n, measured in tools.items():
+        work, memory = (mean([x for x in (ratio(r, m, "blood") for r in measured) if x]) for m in (metric, "peak_rss"))
+        rows.append(charts.Row(n, f"{len(measured)} workloads", work, 1.0, f"{work:.2f} \u00b7 memory {memory:.2f}", "1 \u00b7 memory 1"))
+        each = [charts.Row(r["workload"], "", value(r["entries"]["heme"], metric), value(r["entries"]["blood"], metric),
+                           labels(r["entries"]["heme"]), labels(r["entries"]["blood"])) for r in measured]
+        (folder / f"{n}.svg").write_text(charts.chart(n, f"Bars: {what[0].lower() + what[1:] if metric == 'instructions' else what}, with peak memory. Lower is better", (n, names[n]), each, made))
+    rows.sort(key=lambda r: r.heme)
+    title = {"instructions": "Instructions", "cpu": "CPU time"}[metric]
+    (folder / "overview.svg").write_text(charts.chart(
+        "Heme", f"Bars: {title if metric == 'cpu' else title.lower()} of {len(rows)} tools, Blood = 1. Lower is better", versions, rows,
+        f"Geometric mean over the workloads. {made}", columns=2))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("result", type=Path, nargs="+", help="several, if the tools were measured apart")
@@ -93,6 +121,8 @@ def main():
     where = (f"{data['os']}, {data['cpus']} cores, {data['runs']} runs for each command, Heme at commit "
              f"`{data['heme_commit'][:7]}`, Blood {data['blood']['tag']}")
 
+    drawn = "cpu" if timed else "instructions"
+    draw(tools, names, data, drawn)
     table = ["| Tool | Blood | Workloads | " + " | ".join(m[1] for m in metrics) + " | Original | Instructions against it |",
              "|---|---|---|" + "---|" * len(metrics) + "---|---|"]
     for n, rows in tools.items():
@@ -111,7 +141,9 @@ def main():
     if text.count(BEGIN) != 1 or text.count(END) != 1:
         raise SystemExit("README.md has no place for the table")
     head, rest = text.split(BEGIN)
-    readme.write_text(head + "\n".join([BEGIN, intro, "", *table, END]) + rest.split(END)[1])
+    readme.write_text(head + "\n".join([
+        BEGIN, f"![{'CPU time' if timed else 'Instructions'} of each tool, Heme beside Blood. The table below has the numbers.]"
+        "(benchmarks/charts/overview.svg)", "", intro, "", *table, END]) + rest.split(END)[1])
 
     out = ["# Results", "", "Written by `summary.py`. See [README.md](README.md) for how to measure.", "",
            f"Measured on {where}.{time}", "",
@@ -119,7 +151,7 @@ def main():
            + (" CPU time is in milliseconds, user and system, the smallest." if timed else "")
            + " `-`: no counterpart, or its output differs."]
     for n, rows in tools.items():
-        out += ["", f"## {n}", "", "| Workload | " + " | ".join(
+        out += ["", f"## {n}", "", f"![{n} beside {names[n]}. The table below has the numbers.](charts/{n}.svg)", "", "| Workload | " + " | ".join(
             f"{t}: original | Blood | Heme | Heme / Blood" for _, t in metrics) + " |", "|---|" + "---:|" * 4 * len(metrics)]
         for r in rows:
             e = r["entries"]

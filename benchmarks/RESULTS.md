@@ -8,6 +8,8 @@ Instructions are in millions, the smallest of all runs. Peak memory is in MiB, t
 
 ## hgrep
 
+![hgrep beside bgrep. The table below has the numbers.](charts/hgrep.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `literal-large-file` | 726.7 | 255.2 | 181.9 | 0.71 | 5.8 | 9.4 | 7.9 | 0.84 |
@@ -20,6 +22,8 @@ Original: rg 13.0.0.
 
 ## hfd
 
+![hfd beside bfd. The table below has the numbers.](charts/hfd.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `list-everything` | 2,935.4 | 2,469.4 | 2,384.3 | 0.97 | 12.6 | 5.5 | 4.2 | 0.77 |
@@ -30,6 +34,8 @@ Original: rg 13.0.0.
 Original: fd 10.4.2.
 
 ## hdu
+
+![hdu beside bdu. The table below has the numbers.](charts/hdu.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -42,6 +48,8 @@ Original: du of macOS.
 
 ## hjq
 
+![hjq beside bjq. The table below has the numbers.](charts/hjq.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `ndjson-select-project` | 16,513.9 | 1,365.7 | 1,272.3 | 0.93 | 3.1 | 3.7 | 3.0 | 0.80 |
@@ -52,6 +60,8 @@ Original: du of macOS.
 Original: jq 1.8.2.
 
 ## hawk
+
+![hawk beside bawk. The table below has the numbers.](charts/hawk.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -68,6 +78,8 @@ Original: awk of macOS.
 
 ## hcsv
 
+![hcsv beside bcsv. The table below has the numbers.](charts/hcsv.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `filter-plain` | - | 232.8 | 213.8 | 0.92 | - | 3.0 | 2.5 | 0.84 |
@@ -76,6 +88,8 @@ Original: awk of macOS.
 | `to-json-plain` | - | 449.4 | 390.9 | 0.87 | - | 2.9 | 2.5 | 0.86 |
 
 ## hdiff
+
+![hdiff beside bdiff. The table below has the numbers.](charts/hdiff.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -88,6 +102,8 @@ Original: diff of macOS.
 
 ## hsort
 
+![hsort beside bsort. The table below has the numbers.](charts/hsort.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `log-lines` | 1,434.1 | 232.1 | 212.4 | 0.92 | 56.1 | 46.7 | 45.5 | 0.97 |
@@ -98,6 +114,8 @@ Original: diff of macOS.
 Original: sort of macOS.
 
 ## htoml
+
+![htoml beside btoml. The table below has the numbers.](charts/htoml.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -110,12 +128,16 @@ Original: sort of macOS.
 
 ## hpm
 
+![hpm beside bpm. The table below has the numbers.](charts/hpm.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `json snapshot` | - | 145.8 | 140.4 | 0.96 | - | 4.9 | 4.6 | 0.94 |
 | `filtered plain snapshot` | - | 134.0 | 132.0 | 0.99 | - | 4.3 | 3.9 | 0.90 |
 
 ## hbat
+
+![hbat beside bbat. The table below has the numbers.](charts/hbat.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -128,6 +150,8 @@ Original: bat 0.22.1.
 
 ## hfzf
 
+![hfzf beside bfzf. The table below has the numbers.](charts/hfzf.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `fuzzy` | 2,353.7 | 175.2 | 150.8 | 0.86 | 12.2 | 27.4 | 26.9 | 0.98 |
@@ -139,6 +163,8 @@ Original: fzf.
 
 ## hhash
 
+![hhash beside bhash. The table below has the numbers.](charts/hhash.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `blake3-256mb` | - | 1,459.2 | 1,364.2 | 0.93 | - | 6.3 | 6.0 | 0.96 |
@@ -149,6 +175,8 @@ Original: sha256sum of macOS.
 
 ## hloc
 
+![hloc beside blood-loc. The table below has the numbers.](charts/hloc.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `tree-12000-files` | 11,888.8 | 4,058.7 | 3,934.6 | 0.97 | 10.1 | 4.7 | 3.3 | 0.70 |
@@ -157,6 +185,8 @@ Original: sha256sum of macOS.
 Original: tokei 12.1.2.
 
 ## hsd
+
+![hsd beside blood-sd. The table below has the numbers.](charts/hsd.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -171,6 +201,8 @@ Original: tokei 12.1.2.
 
 ## hmd
 
+![hmd beside bmd. The table below has the numbers.](charts/hmd.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `mixed-gfm-html` | - | 602.2 | 519.7 | 0.86 | - | 2.9 | 2.7 | 0.93 |
@@ -180,6 +212,8 @@ Original: tokei 12.1.2.
 | `distinct-headings-html-rss` | - | 1,756.0 | 1,540.4 | 0.88 | - | 15.7 | 14.5 | 0.92 |
 
 ## hsed
+
+![hsed beside bsed. The table below has the numbers.](charts/hsed.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -192,6 +226,8 @@ Original: tokei 12.1.2.
 Original: sed of macOS.
 
 ## hsqlite
+
+![hsqlite beside bsqlite. The table below has the numbers.](charts/hsqlite.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -211,6 +247,8 @@ Original: sqlite3 of macOS.
 
 ## hwc
 
+![hwc beside bwc. The table below has the numbers.](charts/hwc.svg)
+
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `default-ascii-90mb` | 3,465.8 | 147.5 | 106.9 | 0.72 | 2.3 | 4.7 | 4.1 | 0.86 |
@@ -221,6 +259,8 @@ Original: sqlite3 of macOS.
 Original: wc of macOS.
 
 ## hbench
+
+![hbench beside bbench. The table below has the numbers.](charts/hbench.svg)
 
 | Workload | Instructions: original | Blood | Heme | Heme / Blood | Peak memory: original | Blood | Heme | Heme / Blood |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

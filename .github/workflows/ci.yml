@@ -3,9 +3,9 @@ on:
   push:
     branches: [main]
     # No program or test reads these files.
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "benchmarks/charts/**"]
   pull_request:
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "benchmarks/charts/**"]
   workflow_dispatch:
 permissions:
   contents: read
