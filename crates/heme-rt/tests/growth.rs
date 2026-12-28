@@ -10,7 +10,8 @@ fn work(n: u64) {
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
 fn memory_of_the_larger_input_is_kept_from_run_to_run() {
-    let n = 400_000;
+    // Enough work that touching 1024 pages counts little: with a quarter of it, one machine for x86-64 measured 6.44.
+    let n = 1_600_000;
     let mut large = || {
         work(4 * n);
         // One byte of each page: a page that is missing costs as much as ever, and writing takes next to no time. Filling the buffer

@@ -57,6 +57,9 @@ jobs:
         with: { key: "${{ matrix.part }}" }
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with: { tool: nextest }
+      # Tests that compare times depend on the processor, and the machines differ from run to run.
+      - name: Processor
+        run: lscpu 2>/dev/null | grep 'Model name' || sysctl -n machdep.cpu.brand_string
       - run: cargo nextest run ${{ matrix.packages }} --locked --profile ci
         env:
           # On the shared macOS machines a bare 12 ms wait takes 28 to 106 ms, so limits of 20 ms cannot hold.
