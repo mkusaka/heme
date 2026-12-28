@@ -23,12 +23,12 @@ pub fn finish_subquery_row_cmp(
         }
         let raw = parse_raw_sub(p, info.extra)?;
         p.pos = rp;
-        let mut rhs = parse_row_tuple(p, q)?;
+        let rhs = parse_row_tuple(p, q)?;
         reject_tighter_rhs(p, op_prec)?;
         let w = rhs.len() as u64 as u32;
         let fp = rhs[0];
         let first = q.args.len() as u64 as u32;
-        q.args.append(&mut rhs);
+        heme_rt::append_move(&mut q.args, rhs);
         return Ok(Some(push_row_sub(
             q,
             raw,
@@ -125,13 +125,13 @@ pub fn parse_row_case_arms(
             }
             return Err(Error::Sql(wat));
         }
-        let mut wt = parse_row_tuple(p, q)?;
+        let wt = parse_row_tuple(p, q)?;
         if w == 0 {
             w = wt.len() as u64 as u32;
         } else if wt.len() as u64 != w as u64 {
             return Err(Error::Sql(wat));
         }
-        packed.append(&mut wt);
+        heme_rt::append_move(packed, wt);
         p.expect("THEN")?;
         packed.push(parse_expr(p, q, 0)?);
         arms += 1;

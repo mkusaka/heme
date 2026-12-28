@@ -1354,10 +1354,10 @@ pub fn arguments(p: &mut Parser<'_>, q: &mut Query) -> Result<Vec<ExprId>, Error
     Ok(args)
 }
 
-pub fn scalar_call(q: &mut Query, func: Scalar, mut args: Vec<ExprId>) -> ExprId {
+pub fn scalar_call(q: &mut Query, func: Scalar, args: Vec<ExprId>) -> ExprId {
     let first = q.args.len() as u64 as u32;
     let count = args.len() as u64 as u32;
-    q.args.append(&mut args);
+    heme_rt::append_move(&mut q.args, args);
     push_node(q, ExprKind::Call(Call { func, first, count }))
 }
 
@@ -1374,7 +1374,7 @@ pub fn parse_case(p: &mut Parser<'_>, q: &mut Query) -> Result<ExprId, Error> {
             let mut packed = head;
             let (w, arms) = parse_row_case_arms(p, q, w0, &mut packed)?;
             let first = q.args.len() as u64 as u32;
-            q.args.append(&mut packed);
+            heme_rt::append_move(&mut q.args, packed);
             return Ok(push_row_test(q, fp, first, w, TestKind::RowCase(arms)));
         }
         let info = paren_subquery_info(p.b, &p.toks, p.pos);
@@ -1402,7 +1402,7 @@ pub fn parse_case(p: &mut Parser<'_>, q: &mut Query) -> Result<ExprId, Error> {
             let (w, arms) = parse_row_case_arms(p, q, 0, &mut packed)?;
             let fp = packed[0];
             let first = q.args.len() as u64 as u32;
-            q.args.append(&mut packed);
+            heme_rt::append_move(&mut q.args, packed);
             return Ok(push_row_sub(
                 q,
                 raw,

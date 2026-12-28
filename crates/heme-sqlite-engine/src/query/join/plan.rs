@@ -1837,7 +1837,7 @@ pub fn plan_and_run_relations(
             };
             filter_done = tail_where == TailWhere::Inline;
             if !has_left && !has_tvf && all_safe {
-                conjuncts.append(&mut wconj);
+                heme_rt::append_move(&mut conjuncts, wconj);
                 collect_estimates_in(
                     p,
                     q,

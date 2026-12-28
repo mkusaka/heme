@@ -280,13 +280,7 @@ pub fn combine_rows(
     let set_coll = &left.set_coll;
     if matches!(op, SetOp::UnionAll | SetOp::Union) {
         let boundary = left.rows.len() as u64;
-        // Room for exactly these rows, as Blood's `append_move` makes. An empty `left` takes them.
-        if left.rows.is_empty() {
-            left.rows = std::mem::take(&mut right.rows);
-        } else {
-            left.rows.reserve_exact(right.rows.len());
-            left.rows.append(&mut right.rows);
-        }
+        heme_rt::append_move(&mut left.rows, std::mem::take(&mut right.rows));
         if matches!(op, SetOp::UnionAll) {
             left.skipped += right.skipped;
             if merge_sorted {

@@ -45,6 +45,29 @@ fn a_query_result_allocates_one_vector_per_row() -> TestResult {
     Ok(())
 }
 
+/// Each arm of a compound query joins its rows to those before it. Room for exactly the new rows would copy all of them for
+/// every arm, so that the bytes asked for grow with the square of the arms.
+#[test]
+fn a_long_union_all_asks_for_memory_in_step_with_its_arms() -> TestResult {
+    let _fs = MemRoot::new();
+    table_with(400)?;
+    let mut db = Database::open("/n")?;
+    let mut bytes = |arms: usize| -> Result<u64, Error> {
+        let sql = vec!["SELECT id FROM t"; arms].join(" UNION ALL ") + " ORDER BY 1";
+        let start = heme_rt::testing::heap_bytes();
+        let got = db.query(&sql)?;
+        assert_eq!(got.rows.len(), 400 * arms);
+        Ok(heme_rt::testing::heap_bytes() - start)
+    };
+    let (few, many) = (bytes(8)?, bytes(64)?);
+    Database::close(db);
+    assert!(
+        many < 16 * few,
+        "8 arms ask for {few} bytes, 64 arms for {many}"
+    );
+    Ok(())
+}
+
 // The command line streams rows instead of owning them, so its allocations
 // must not follow the row count at all.
 #[test]

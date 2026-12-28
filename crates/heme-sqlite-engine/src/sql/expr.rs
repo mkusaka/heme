@@ -627,10 +627,10 @@ pub fn parse_in(
         }
         return Ok(e);
     }
-    let mut args = arguments(p, q)?;
+    let args = arguments(p, q)?;
     let first = q.args.len() as u64 as u32;
     let count = args.len() as u64 as u32;
-    q.args.append(&mut args);
+    heme_rt::append_move(&mut q.args, args);
     Ok(push_node(
         q,
         ExprKind::InList(InList {
@@ -1096,7 +1096,7 @@ pub fn parse_bare_in_table(p: &mut Parser<'_>) -> Result<(Str, Option<u64>, u32)
 pub fn parse_row_cmp_rhs(
     p: &mut Parser<'_>,
     q: &mut Query,
-    mut lhs: Vec<ExprId>,
+    lhs: Vec<ExprId>,
     op: u8,
 ) -> Result<ExprId, Error> {
     let w = lhs.len() as u64 as u32;
@@ -1104,14 +1104,14 @@ pub fn parse_row_cmp_rhs(
     let rat = p.peek().off;
     let op_prec = cmp_op_prec(op);
     if paren_row_unwrap(p.b, &p.toks, p.pos).is_some() {
-        let mut rhs = parse_row_tuple(p, q)?;
+        let rhs = parse_row_tuple(p, q)?;
         if rhs.len() as u64 != w as u64 {
             return Err(Error::Sql(rat));
         }
         reject_tighter_rhs(p, op_prec)?;
         let first = q.args.len() as u64 as u32;
-        q.args.append(&mut lhs);
-        q.args.append(&mut rhs);
+        heme_rt::append_move(&mut q.args, lhs);
+        heme_rt::append_move(&mut q.args, rhs);
         return Ok(push_row_test(q, fp, first, w, TestKind::RowListCmp(op)));
     }
     let info = paren_subquery_info(p.b, &p.toks, p.pos);
@@ -1119,7 +1119,7 @@ pub fn parse_row_cmp_rhs(
         let raw = parse_raw_sub(p, info.extra)?;
         reject_tighter_rhs(p, op_prec)?;
         let first = q.args.len() as u64 as u32;
-        q.args.append(&mut lhs);
+        heme_rt::append_move(&mut q.args, lhs);
         return Ok(push_row_sub(
             q,
             raw,
@@ -1141,7 +1141,7 @@ pub fn parse_row_cmp_rhs(
 pub fn parse_row_in_rhs(
     p: &mut Parser<'_>,
     q: &mut Query,
-    mut lhs: Vec<ExprId>,
+    lhs: Vec<ExprId>,
     negated: bool,
     at: u64,
 ) -> Result<ExprId, Error> {
@@ -1150,7 +1150,7 @@ pub fn parse_row_in_rhs(
     if !p.punct(b'(') {
         let (sql, base, _) = parse_bare_in_table(p)?;
         let first = q.args.len() as u64 as u32;
-        q.args.append(&mut lhs);
+        heme_rt::append_move(&mut q.args, lhs);
         return Ok(push_row_sub(
             q,
             RawSub {
@@ -1191,7 +1191,7 @@ pub fn parse_row_in_rhs(
             p.expect_punct(b')')?;
         }
         let first = q.args.len() as u64 as u32;
-        q.args.append(&mut lhs);
+        heme_rt::append_move(&mut q.args, lhs);
         return Ok(push_row_sub(
             q,
             RawSub {
@@ -1216,7 +1216,7 @@ pub fn parse_row_in_rhs(
     if p.punct(b')') {
         p.pos += 1;
         let first = q.args.len() as u64 as u32;
-        q.args.append(&mut lhs);
+        heme_rt::append_move(&mut q.args, lhs);
         return Ok(push_row_test(
             q,
             fp,
@@ -1232,11 +1232,11 @@ pub fn parse_row_in_rhs(
         if paren_row_unwrap(p.b, &p.toks, p.pos).is_none() {
             return Err(Error::Sql(item_at));
         }
-        let mut tup = parse_row_tuple(p, q)?;
+        let tup = parse_row_tuple(p, q)?;
         if tup.len() as u64 != w as u64 {
             return Err(Error::Sql(item_at));
         }
-        all.append(&mut tup);
+        heme_rt::append_move(&mut all, tup);
         rows += 1;
         if p.punct(b',') {
             p.pos += 1;
@@ -1246,7 +1246,7 @@ pub fn parse_row_in_rhs(
     }
     p.expect_punct(b')')?;
     let first = q.args.len() as u64 as u32;
-    q.args.append(&mut all);
+    heme_rt::append_move(&mut q.args, all);
     // Keep rows == 1 as RowListIn so explicit COLLATE propagation matches SQLite
     // (LHS-only, never RHS), while eval_row_set still compares 1-element IN with `=`.
     Ok(push_row_test(
@@ -1298,7 +1298,7 @@ pub fn parse_row_expr(
     min_prec: u8,
     at: u64,
 ) -> Result<ExprId, Error> {
-    let mut lhs = parse_row_tuple(p, q)?;
+    let lhs = parse_row_tuple(p, q)?;
     let w = lhs.len() as u64 as u32;
     let fp = lhs[0];
     if p.word("COLLATE") {
@@ -1335,7 +1335,7 @@ pub fn parse_row_expr(
                 }
                 return Err(Error::Sql(lo_at));
             }
-            let mut lo = parse_row_tuple(p, q)?;
+            let lo = parse_row_tuple(p, q)?;
             if lo.len() as u64 != w as u64 {
                 return Err(Error::Sql(lo_at));
             }
@@ -1348,15 +1348,15 @@ pub fn parse_row_expr(
                 }
                 return Err(Error::Sql(hi_at));
             }
-            let mut hi = parse_row_tuple(p, q)?;
+            let hi = parse_row_tuple(p, q)?;
             if hi.len() as u64 != w as u64 {
                 return Err(Error::Sql(hi_at));
             }
             reject_tighter_rhs(p, 4)?;
             let first = q.args.len() as u64 as u32;
-            q.args.append(&mut lhs);
-            q.args.append(&mut lo);
-            q.args.append(&mut hi);
+            heme_rt::append_move(&mut q.args, lhs);
+            heme_rt::append_move(&mut q.args, lo);
+            heme_rt::append_move(&mut q.args, hi);
             return Ok(push_row_test(
                 q,
                 fp,
@@ -1521,7 +1521,7 @@ pub fn try_parse_subquery_row_expr(
             {
                 let raw = parse_raw_sub(p, info.extra)?;
                 p.pos = lo_pos;
-                let mut lo = parse_row_tuple(p, q)?;
+                let lo = parse_row_tuple(p, q)?;
                 reject_tighter_rhs(p, 4)?;
                 p.expect("AND")?;
                 let hi_at = p.peek().off;
@@ -1531,7 +1531,7 @@ pub fn try_parse_subquery_row_expr(
                     }
                     return Err(Error::Sql(hi_at));
                 }
-                let mut hi = parse_row_tuple(p, q)?;
+                let hi = parse_row_tuple(p, q)?;
                 if hi.len() != lo.len() {
                     return Err(Error::Sql(hi_at));
                 }
@@ -1539,8 +1539,8 @@ pub fn try_parse_subquery_row_expr(
                 let w = lo.len() as u64 as u32;
                 let fp = lo[0];
                 let first = q.args.len() as u64 as u32;
-                q.args.append(&mut lo);
-                q.args.append(&mut hi);
+                heme_rt::append_move(&mut q.args, lo);
+                heme_rt::append_move(&mut q.args, hi);
                 return Ok(Some(push_row_sub(
                     q,
                     raw,

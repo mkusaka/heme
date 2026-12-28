@@ -1306,9 +1306,10 @@ pub fn finish_groups(
             charge(&mut results.retained, 48 + binding_bytes(&pe.key))?;
         }
         let empty_errs: Vec<KeyErr> = Vec::new();
-        results
-            .poison_errs
-            .append(&mut std::mem::replace(&mut buckets.poison_errs, empty_errs));
+        heme_rt::append_move(
+            &mut results.poison_errs,
+            std::mem::replace(&mut buckets.poison_errs, empty_errs),
+        );
     };
     Ok(())
 }

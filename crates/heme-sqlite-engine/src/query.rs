@@ -398,7 +398,7 @@ pub fn deliver(
     {
         // With no DISTINCT keys, retained is precisely the sum of row charges.
         charge(&mut rel.retained, retained)?;
-        rel.rows.append(&mut rows);
+        heme_rt::append_move(&mut rel.rows, rows);
     } else if matches!(mode.destination, Destination::Typed) {
         rows.truncate(end as usize);
         while rows.len() as u64 > start {
