@@ -49,6 +49,18 @@ def measure(exe, metrics, cmds, cwd, runs):
     return entries
 
 
+def processor():
+    """Times compare differently from one processor to the next, so each result names its own."""
+    command = ["sysctl", "-n", "machdep.cpu.brand_string"] if sys.platform == "darwin" else ["lscpu"]
+    try:
+        out = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}).stdout
+    except FileNotFoundError:
+        return "unknown"
+    if sys.platform != "darwin":
+        out = next((l.split(":", 1)[1] for l in out.splitlines() if l.startswith("Model name:")), "")
+    return out.strip() or "unknown"
+
+
 def normalize(out, mode):
     if mode == "trim":
         return [b" ".join(l.split()) for l in out.splitlines()]
@@ -87,7 +99,7 @@ def main():
     rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True).stdout)
     report = {"blood": {k: upstream[k] for k in ("tag", "commit")}, "heme_commit": rev, "heme_dirty": dirty,
-              "os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
+              "os": platform.platform(), "machine": platform.machine(), "cpu": processor(), "cpus": os.cpu_count(),
               "load_before": os.getloadavg(), "runs": a.runs,
               "hyperfine": hyperfine_version(a.hyperfine), "results": []}
     metrics = available_metrics(a.hyperfine)

@@ -13,6 +13,8 @@ def value(entry, metric):
     """Other work on the machine only adds instructions and time, so the smallest run is the closest to the truth."""
     if metric == "cpu":
         return min(u + s for u, s in zip(entry["user"]["values"], entry["system"]["values"]))
+    if metric == "binary_bytes":
+        return entry.get(metric)
     if metric not in entry:
         return None
     return entry[metric]["median"] if metric == "peak_rss" else min(entry[metric]["values"])
@@ -65,38 +67,75 @@ def amount(entry, metric):
         return "-"
     if metric == "instructions":
         return f"{v / 1e6:,.1f}"
-    return f"{v / 2**20:.1f}" if metric == "peak_rss" else f"{v * 1000:.1f}"
+    return f"{v / 2**20:.1f}" if metric in ("peak_rss", "binary_bytes") else f"{v * 1000:.1f}"
 
 
-def draw(tools, names, data, metric):
+def system(data):
+    name, version, *_ = data["os"].split("-")
+    cpu = data.get("cpu", data["machine"]).removesuffix(" Processor")
+    return f"{name} {version if name == 'macOS' else data['machine']}, {re.sub(r' [0-9]+-Core', '', cpu)}"
+
+
+def times(files, commit):
+    """Results of machines that did nothing else, by machine. All rounds on one machine count as one."""
+    found = {}
+    for data in (json.loads(p.read_text()) for p in files):
+        if data["heme_dirty"] or not same_sources(data["heme_commit"], commit):
+            raise SystemExit(f"the times are from {data['heme_commit'][:7]}, which is not the version of the other results")
+        if bad := [f"{r['tool']}/{r['workload']}" for r in data["results"] if "error" in r]:
+            raise SystemExit("times: output differs: " + ", ".join(bad))
+        rows = found.setdefault(system(data), {})
+        for r in data["results"]:
+            into = rows.setdefault((r["tool"], r["workload"]), {"entries": {}})["entries"]
+            for who, entry in r["entries"].items():
+                for m in ("user", "system", "wall"):
+                    into.setdefault(who, {}).setdefault(m, {"values": []})["values"] += entry[m]["values"]
+    return dict(sorted(found.items()))
+
+
+def sizes(rows):
+    """The files that were measured: a size is one number for each tool, whatever the workload."""
+    e = rows[0]["entries"]
+    return f"{amount(e['heme'], 'binary_bytes')} MiB, Blood {amount(e['blood'], 'binary_bytes')} MiB"
+
+
+def draw(tools, names, data, clocks, timed):
     """One chart of all tools for the README, and one for each tool with its workloads."""
     folder = ROOT / "benchmarks/charts"
     folder.mkdir(exist_ok=True)
-    system, version, *_ = data["os"].split("-")
-    made = f"{system} {version} {data['machine']}, {data['cpus']} cores, Heme {data['heme_commit'][:7]}, Blood {data['blood']['tag']}"
-    versions = ("Heme", "Blood")
-    unit, what = {"instructions": ("M", "Instructions (millions)"), "cpu": ("ms", "CPU time")}[metric]
+    own = {(r["tool"], r["workload"]): r for rows in tools.values() for r in rows}
+    panels = [("Instructions", "instructions", "M", own), ("Peak memory", "peak_rss", "MiB", own)]
+    if timed:
+        panels.insert(1, ("CPU time", "cpu", "ms", own))
+    elif clocks:
+        # The chart has room for one. Both architectures of the tables run Linux, and ARM64 is that of the other panels.
+        machine = min(clocks, key=lambda m: "aarch64" not in m)
+        panels.insert(1, ("CPU time", "cpu", "ms", clocks[machine]))
+    footer = [f"Heme {data['heme_commit'][:7]}, Blood {data['blood']['tag']}. {system(data)}" + ("" if timed or not clocks else f"; CPU time: {machine}")]
 
-    def labels(e):
-        return f"{amount(e, metric)} {unit} \u00b7 {amount(e, 'peak_rss')} MiB"
+    def pair(row, metric, unit):
+        if not row or ratio(row, metric, "blood") is None:
+            return None
+        heme, blood = row["entries"]["heme"], row["entries"]["blood"]
+        return charts.Pair(value(heme, metric), value(blood, metric), f"{amount(heme, metric)} {unit}", f"{amount(blood, metric)} {unit}")
 
-    rows = []
+    overview, size = [], ("Binary size", "binary_bytes", "MiB", own)
     for n, measured in tools.items():
-        work, memory = (mean([x for x in (ratio(r, m, "blood") for r in measured) if x]) for m in (metric, "peak_rss"))
-        rows.append(charts.Row(n, f"{len(measured)} workloads", work, 1.0, f"{work:.2f} \u00b7 memory {memory:.2f}", "1 \u00b7 memory 1"))
-        each = [charts.Row(r["workload"], "", value(r["entries"]["heme"], metric), value(r["entries"]["blood"], metric),
-                           labels(r["entries"]["heme"]), labels(r["entries"]["blood"])) for r in measured]
-        (folder / f"{n}.svg").write_text(charts.chart(n, f"Bars: {what[0].lower() + what[1:] if metric == 'instructions' else what}, with peak memory. Lower is better", (n, names[n]), each, made))
-    rows.sort(key=lambda r: r.heme)
-    title = {"instructions": "Instructions", "cpu": "CPU time"}[metric]
+        keys = [(n, r["workload"]) for r in measured]
+        each = [(k[1], [pair(rows.get(k), metric, unit) for _, metric, unit, rows in panels]) for k in keys]
+        (folder / f"{n}.svg").write_text(charts.chart(n, f"Lower is better. Binary: {sizes(measured)}", (n, names[n]), [p[0] for p in panels], each, footer))
+        means = [[x for k in keys if (x := ratio(rows.get(k, {"entries": {}}), metric, "blood"))] for _, metric, _, rows in [*panels, size]]
+        overview.append((n, [charts.Pair(mean(m), 1.0, number(mean(m)), "1") if m else None for m in means]))
+    overview.sort(key=lambda r: r[1][0].heme)
     (folder / "overview.svg").write_text(charts.chart(
-        "Heme", f"Bars: {title if metric == 'cpu' else title.lower()} of {len(rows)} tools, Blood = 1. Lower is better", versions, rows,
-        f"Geometric mean over the workloads. {made}", columns=2))
+        "Heme", f"{len(overview)} tools, each the mean of its workloads. Blood = 1, lower is better", ("Heme", "Blood"),
+        [p[0] for p in [*panels, size]], overview, footer))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("result", type=Path, nargs="+", help="several, if the tools were measured apart")
+    ap.add_argument("--times", type=Path, nargs="+", default=[], help="results of machines that did nothing else, for the times")
     a = ap.parse_args()
     parts = [json.loads(p.read_text()) for p in a.result]
     data = parts[0]
@@ -121,20 +160,31 @@ def main():
     where = (f"{data['os']}, {data['cpus']} cores, {data['runs']} runs for each command, Heme at commit "
              f"`{data['heme_commit'][:7]}`, Blood {data['blood']['tag']}")
 
-    drawn = "cpu" if timed else "instructions"
-    draw(tools, names, data, drawn)
-    table = ["| Tool | Blood | Workloads | " + " | ".join(m[1] for m in metrics) + " | Original | Instructions against it |",
-             "|---|---|---|" + "---|" * len(metrics) + "---|---|"]
+    clocks = times(a.times, data["heme_commit"])
+    draw(tools, names, data, clocks, timed)
+
+    def clocked(rows, n):
+        return [rows.get((n, r["workload"]), {"entries": {}}) for r in tools[n]]
+
+    table = ["| Tool | Blood | Workloads | " + " | ".join([m[1] for m in metrics] + [f"CPU time, {m}" for m in clocks]) + " | Binary size | Original | Instructions against it |",
+             "|---|---|---|" + "---|" * (len(metrics) + len(clocks)) + "---|---|---|"]
     for n, rows in tools.items():
-        table.append(f"| {n} | {names[n]} | {len(rows)} | " + " | ".join(cell(rows, m) for m, _ in metrics)
-                     + f" | {originals(n, rows)} | {cell(rows, 'instructions', 'original')} |")
+        table.append(f"| {n} | {names[n]} | {len(rows)} | " + " | ".join(
+            [cell(rows, m) for m, _ in metrics] + [cell(clocked(c, n), "cpu") for c in clocks.values()])
+                     + f" | {cell(rows, 'binary_bytes', spread=False)} | {originals(n, rows)} | {cell(rows, 'instructions', 'original')} |")
     every = [[mean([x for x in (ratio(r, m, "blood") for r in rows) if x]) for rows in tools.values()] for m, _ in metrics]
+    every += [[mean(x) for n in tools if (x := [y for r in clocked(c, n) if (y := ratio(r, "cpu", "blood"))])] for c in clocks.values()]
+    every.append([ratio(rows[0], "binary_bytes", "blood") for rows in tools.values()])
     table.append("| **Median of the tools** | | | " + " | ".join(f"**{number(statistics.median(e))}**" for e in every) + " | | |")
-    time = ("" if timed else f" The machine was busy (load {load:.0f}), so there are no times: instructions and memory "
-            "depend little on other work, times do.")
+    time = "" if timed else (f" The machine was busy (load {load:.0f}), so it gives no times: instructions and memory "
+                             "depend little on other work, times do.")
+    if clocks:
+        time += (" CPU time is that of the user and the system together, the least of "
+                 f"{min(len(e['wall']['values']) for c in clocks.values() for r in c.values() for e in r['entries'].values())} runs, on virtual "
+                 "machines of GitHub Actions. They share their processors with others, so a few percent mean nothing.")
     intro = (f"Heme divided by Blood: below 1 Heme needs less. Each number is the geometric mean over the workloads of a tool, "
              f"with the smallest and the largest in parentheses. The last column divides by the original command, as "
-             f"it is installed on this machine, for the workloads that have one.{time}\n\nMeasured on {where}. Every workload is in "
+             f"it is installed on this machine, for the workloads that have one. Binary size is that of the file as each build leaves it.{time}\n\nMeasured on {where}. Every workload is in "
              "[benchmarks/RESULTS.md](benchmarks/RESULTS.md).")
     readme = ROOT / "README.md"
     text = readme.read_text()
@@ -142,7 +192,7 @@ def main():
         raise SystemExit("README.md has no place for the table")
     head, rest = text.split(BEGIN)
     readme.write_text(head + "\n".join([
-        BEGIN, f"![{'CPU time' if timed else 'Instructions'} of each tool, Heme beside Blood. The table below has the numbers.]"
+        BEGIN, "![Instructions, peak memory, binary size and, where measured, CPU time of each tool, Heme beside Blood. The table below has the numbers.]"
         "(benchmarks/charts/overview.svg)", "", intro, "", *table, END]) + rest.split(END)[1])
 
     out = ["# Results", "", "Written by `summary.py`. See [README.md](README.md) for how to measure.", "",
@@ -152,12 +202,17 @@ def main():
            + " `-`: no counterpart, or its output differs."]
     for n, rows in tools.items():
         out += ["", f"## {n}", "", f"![{n} beside {names[n]}. The table below has the numbers.](charts/{n}.svg)", "", "| Workload | " + " | ".join(
-            f"{t}: original | Blood | Heme | Heme / Blood" for _, t in metrics) + " |", "|---|" + "---:|" * 4 * len(metrics)]
+            f"{t}: original | Blood | Heme | Heme / Blood" for _, t in metrics) + "".join(
+            f" | CPU ms, {m}: Blood | Heme | Heme / Blood" for m in clocks) + " |", "|---|" + "---:|" * (4 * len(metrics) + 3 * len(clocks))]
         for r in rows:
             e = r["entries"]
             out.append(f"| `{r['workload']}` | " + " | ".join(
                 " | ".join([*(amount(e.get(k), m) for k in ("original", "blood", "heme")), number(x) if (x := ratio(r, m, "blood")) else "-"])
-                for m, _ in metrics) + " |")
+                for m, _ in metrics) + "".join(
+                f" | {amount(x['entries'].get('blood'), 'cpu')} | {amount(x['entries'].get('heme'), 'cpu')} | "
+                + (number(y) if (y := ratio(x, "cpu", "blood")) else "-")
+                for c in clocks.values() for x in [c.get((n, r["workload"]), {"entries": {}})]) + " |")
+        out += ["", f"Binary: {sizes(rows)}."]
         if (used := originals(n, rows)) != "-":
             out += ["", f"Original: {used}."]
     (ROOT / "benchmarks/RESULTS.md").write_text("\n".join(out) + "\n")

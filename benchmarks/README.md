@@ -16,6 +16,8 @@ python3 benchmarks/run.py hgrep hfd hdu hjq hawk hcsv hdiff hsort htoml hpm hbat
 python3 benchmarks/summary.py results.json
 ```
 
+`--times FILE...` takes the CPU time from other machines that did nothing else, such as those of GitHub Actions. Give it the results of several rounds. Those with the same system and processor count as one, and the least of all runs is used. The sources have to be the same as those of `results.json`.
+
 Workloads live in `workloads/<binary>.toml`:
 
 ```toml

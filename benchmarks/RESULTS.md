@@ -2,7 +2,7 @@
 
 Written by `summary.py`. See [README.md](README.md) for how to measure.
 
-Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 10 runs for each command, Heme at commit `c1a858d`, Blood v0.0.23. The machine was busy (load 174), so there are no times: instructions and memory depend little on other work, times do.
+Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 10 runs for each command, Heme at commit `c1a858d`, Blood v0.0.23. The machine was busy (load 174), so it gives no times: instructions and memory depend little on other work, times do.
 
 Instructions are in millions, the smallest of all runs. Peak memory is in MiB, the median. `-`: no counterpart, or its output differs.
 
@@ -18,6 +18,8 @@ Instructions are in millions, the smallest of all runs. Peak memory is in MiB, t
 | `walk-ignore-case-sorted` | 6,874.9 | 4,186.8 | 4,008.6 | 0.96 | 6.5 | 8.0 | 5.4 | 0.67 |
 | `multiline-literal-prefix` | 845.7 | 236.7 | 217.3 | 0.92 | 100.9 | 100.6 | 99.4 | 0.99 |
 
+Binary: 3.0 MiB, Blood 3.4 MiB.
+
 Original: rg 13.0.0.
 
 ## hfd
@@ -30,6 +32,8 @@ Original: rg 13.0.0.
 | `glob-with-ignore-rules` | 3,352.7 | 2,088.9 | 2,015.5 | 0.96 | 11.6 | 6.1 | 4.5 | 0.73 |
 | `regex` | 2,790.5 | 2,438.8 | 2,381.9 | 0.98 | 11.3 | 5.5 | 4.3 | 0.77 |
 | `size-filter` | 5,766.6 | 3,928.4 | 3,822.3 | 0.97 | 10.7 | 6.0 | 4.7 | 0.78 |
+
+Binary: 1.7 MiB, Blood 2.0 MiB.
 
 Original: fd 10.4.2.
 
@@ -44,6 +48,8 @@ Original: fd 10.4.2.
 | `all paths, largest first` | - | 1,982.4 | 1,931.2 | 0.97 | - | 22.9 | 21.3 | 0.93 |
 | `total of one flat directory` | 756.6 | 366.6 | 361.6 | 0.99 | 13.7 | 3.0 | 2.5 | 0.81 |
 
+Binary: 1.5 MiB, Blood 1.7 MiB.
+
 Original: du of macOS.
 
 ## hjq
@@ -56,6 +62,8 @@ Original: du of macOS.
 | `ndjson-regex-raw` | 27,840.3 | 5,822.7 | 5,620.9 | 0.97 | 3.8 | 4.7 | 3.8 | 0.80 |
 | `array-group-aggregate` | 11,135.9 | 4,319.5 | 4,001.8 | 0.93 | 392.1 | 388.3 | 382.6 | 0.99 |
 | `array-pretty-print` | 28,781.1 | 1,349.8 | 1,184.2 | 0.88 | 392.7 | 35.1 | 34.7 | 0.99 |
+
+Binary: 2.8 MiB, Blood 3.1 MiB.
 
 Original: jq 1.8.2.
 
@@ -74,6 +82,8 @@ Original: jq 1.8.2.
 | `gsub-print` | 21,446.9 | 223.4 | 209.2 | 0.94 | 1.5 | 4.2 | 3.4 | 0.79 |
 | `sum-loop` | 6,770.4 | 1,107.2 | 1,115.9 | 1.01 | 1.4 | 3.4 | 2.7 | 0.79 |
 
+Binary: 1.9 MiB, Blood 2.4 MiB.
+
 Original: awk of macOS.
 
 ## hcsv
@@ -87,6 +97,8 @@ Original: awk of macOS.
 | `select-quoted` | - | 699.9 | 494.5 | 0.71 | - | 2.9 | 2.4 | 0.83 |
 | `to-json-plain` | - | 449.4 | 390.9 | 0.87 | - | 2.9 | 2.5 | 0.86 |
 
+Binary: 1.3 MiB, Blood 1.6 MiB.
+
 ## hdiff
 
 ![hdiff beside bdiff. The table below has the numbers.](charts/hdiff.svg)
@@ -97,6 +109,8 @@ Original: awk of macOS.
 | `ignore-white-space` | 4,129.4 | 188.2 | 176.1 | 0.94 | 89.6 | 49.6 | 49.3 | 0.99 |
 | `repetitive-rewrite` | - | 7,199.2 | 7,199.7 | 1.00 | - | 5.9 | 5.2 | 0.87 |
 | `side-by-side` | - | 213.8 | 168.0 | 0.79 | - | 30.9 | 30.5 | 0.99 |
+
+Binary: 0.8 MiB, Blood 1.1 MiB.
 
 Original: diff of macOS.
 
@@ -110,6 +124,8 @@ Original: diff of macOS.
 | `numeric-one-thread` | 10,854.6 | 463.8 | 448.3 | 0.97 | 183.8 | 50.9 | 50.5 | 0.99 |
 | `two-csv-keys` | 11,036.7 | 474.4 | 448.3 | 0.95 | 151.1 | 63.7 | 62.9 | 0.99 |
 | `spill-with-8m-buffer` | 2,806.7 | 743.5 | 591.7 | 0.80 | 16.1 | 7.6 | 6.9 | 0.91 |
+
+Binary: 0.6 MiB, Blood 0.8 MiB.
 
 Original: sort of macOS.
 
@@ -126,6 +142,8 @@ Original: sort of macOS.
 | `check-60-files-memory` | - | 2,181.1 | 1,800.5 | 0.83 | - | 21.9 | 21.3 | 0.97 |
 | `fmt-check-60-files-memory` | - | 5,393.1 | 4,397.7 | 0.82 | - | 32.6 | 31.4 | 0.96 |
 
+Binary: 1.2 MiB, Blood 1.2 MiB.
+
 ## hpm
 
 ![hpm beside bpm. The table below has the numbers.](charts/hpm.svg)
@@ -134,6 +152,8 @@ Original: sort of macOS.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `json snapshot` | - | 145.8 | 140.4 | 0.96 | - | 4.9 | 4.6 | 0.94 |
 | `filtered plain snapshot` | - | 134.0 | 132.0 | 0.99 | - | 4.3 | 3.9 | 0.90 |
+
+Binary: 1.2 MiB, Blood 1.3 MiB.
 
 ## hbat
 
@@ -145,6 +165,8 @@ Original: sort of macOS.
 | `decorated-json` | - | 507.2 | 510.4 | 1.01 | - | 15.7 | 15.1 | 0.97 |
 | `small-file` | - | 17.7 | 16.1 | 0.91 | - | 2.9 | 2.4 | 0.84 |
 | `plain-pipe` | 5,198.8 | 17.6 | 16.0 | 0.91 | 8.2 | 2.8 | 2.2 | 0.78 |
+
+Binary: 1.1 MiB, Blood 1.3 MiB.
 
 Original: bat 0.22.1.
 
@@ -159,6 +181,8 @@ Original: bat 0.22.1.
 | `terms` | 5,271.0 | 151.0 | 138.8 | 0.92 | 12.3 | 27.1 | 26.3 | 0.97 |
 | `no-sort` | - | 159.3 | 130.7 | 0.82 | - | 25.8 | 25.4 | 0.99 |
 
+Binary: 0.9 MiB, Blood 1.1 MiB.
+
 Original: fzf.
 
 ## hhash
@@ -171,6 +195,8 @@ Original: fzf.
 | `sha256-256mb` | 969.3 | 529.0 | 531.2 | 1.00 | 1.6 | 258.4 | 258.0 | 1.00 |
 | `check-2000-small-files` | 556.6 | 468.8 | 454.6 | 0.97 | 2.0 | 3.6 | 2.9 | 0.81 |
 
+Binary: 0.7 MiB, Blood 0.9 MiB.
+
 Original: sha256sum of macOS.
 
 ## hloc
@@ -181,6 +207,8 @@ Original: sha256sum of macOS.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `tree-12000-files` | 11,888.8 | 4,058.7 | 3,934.6 | 0.97 | 10.1 | 4.7 | 3.3 | 0.70 |
 | `files-json` | - | 4,132.0 | 4,055.7 | 0.98 | - | 9.0 | 6.9 | 0.76 |
+
+Binary: 0.9 MiB, Blood 1.2 MiB.
 
 Original: tokei 12.1.2.
 
@@ -199,6 +227,8 @@ Original: tokei 12.1.2.
 | `preview-many-files-rss` | - | 7,798.6 | 6,537.1 | 0.84 | - | 370.5 | 371.0 | 1.00 |
 | `preview-many-files-captures-rss` | - | 8,612.1 | 7,866.1 | 0.91 | - | 143.8 | 144.4 | 1.00 |
 
+Binary: 1.4 MiB, Blood 1.4 MiB.
+
 ## hmd
 
 ![hmd beside bmd. The table below has the numbers.](charts/hmd.svg)
@@ -211,6 +241,8 @@ Original: tokei 12.1.2.
 | `late-definition-html` | - | 701.6 | 606.0 | 0.86 | - | 3.5 | 3.3 | 0.92 |
 | `distinct-headings-html-rss` | - | 1,756.0 | 1,540.4 | 0.88 | - | 15.7 | 14.5 | 0.92 |
 
+Binary: 1.0 MiB, Blood 1.0 MiB.
+
 ## hsed
 
 ![hsed beside bsed. The table below has the numbers.](charts/hsed.svg)
@@ -222,6 +254,8 @@ Original: tokei 12.1.2.
 | `filter` | 4,713.6 | 510.5 | 483.0 | 0.95 | 1.3 | 3.4 | 3.2 | 0.95 |
 | `general-path` | 4,408.8 | 673.3 | 612.9 | 0.91 | 1.4 | 3.9 | 3.5 | 0.89 |
 | `regex-captures-general` | 16,093.6 | 16,436.5 | 14,907.0 | 0.91 | 1.5 | 4.6 | 4.3 | 0.93 |
+
+Binary: 1.2 MiB, Blood 1.2 MiB.
 
 Original: sed of macOS.
 
@@ -243,6 +277,8 @@ Original: sed of macOS.
 | `wal-update-all` | 843.4 | 9,154.5 | 6,629.9 | 0.72 | 21.1 | 29.5 | 27.6 | 0.94 |
 | `repeated-join` | 6,999.4 | 7,041.9 | 5,361.5 | 0.76 | 7.7 | 36.9 | 28.6 | 0.78 |
 
+Binary: 4.2 MiB, Blood 4.4 MiB.
+
 Original: sqlite3 of macOS.
 
 ## hwc
@@ -256,6 +292,8 @@ Original: sqlite3 of macOS.
 | `chars-mixed` | 6,749.5 | 114.8 | 115.2 | 1.00 | 2.3 | 4.8 | 4.1 | 0.87 |
 | `words-and-max-line-mixed` | - | 767.0 | 769.1 | 1.00 | - | 4.8 | 4.2 | 0.87 |
 
+Binary: 0.6 MiB, Blood 0.9 MiB.
+
 Original: wc of macOS.
 
 ## hbench
@@ -266,3 +304,5 @@ Original: wc of macOS.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `analyze-16000-samples` | - | 2,511.0 | 1,680.9 | 0.67 | - | 19.8 | 22.2 | 1.12 |
 | `launch-200-times` | - | 292.3 | 272.3 | 0.93 | - | 3.5 | 3.2 | 0.92 |
+
+Binary: 1.4 MiB, Blood 1.6 MiB.

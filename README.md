@@ -43,35 +43,35 @@ cargo install --path crates/heme-wc --locked
 ## Performance
 
 <!-- benchmarks: written by benchmarks/summary.py -->
-![Instructions of each tool, Heme beside Blood. The table below has the numbers.](benchmarks/charts/overview.svg)
+![Instructions, peak memory, binary size and, where measured, CPU time of each tool, Heme beside Blood. The table below has the numbers.](benchmarks/charts/overview.svg)
 
-Heme divided by Blood: below 1 Heme needs less. Each number is the geometric mean over the workloads of a tool, with the smallest and the largest in parentheses. The last column divides by the original command, as it is installed on this machine, for the workloads that have one. The machine was busy (load 174), so there are no times: instructions and memory depend little on other work, times do.
+Heme divided by Blood: below 1 Heme needs less. Each number is the geometric mean over the workloads of a tool, with the smallest and the largest in parentheses. The last column divides by the original command, as it is installed on this machine, for the workloads that have one. Binary size is that of the file as each build leaves it. The machine was busy (load 174), so it gives no times: instructions and memory depend little on other work, times do.
 
 Measured on macOS-27.0-arm64-arm-64bit-Mach-O, 10 cores, 10 runs for each command, Heme at commit `c1a858d`, Blood v0.0.23. Every workload is in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
-| Tool | Blood | Workloads | Instructions | Peak memory | Original | Instructions against it |
-|---|---|---|---|---|---|---|
-| hgrep | bgrep | 5 | 0.87 (0.71 to 0.96) | 0.78 (0.65 to 0.99) | rg 13.0.0 | 0.47 (0.25 to 0.82) |
-| hfd | bfd | 4 | 0.97 (0.96 to 0.98) | 0.76 (0.73 to 0.78) | fd 10.4.2 | 0.72 (0.60 to 0.85) |
-| hdu | bdu | 4 | 0.98 (0.97 to 0.99) | 0.81 (0.75 to 0.93) | du of macOS | 0.58 (0.48 to 0.66) |
-| hjq | bjq | 4 | 0.92 (0.88 to 0.97) | 0.89 (0.80 to 0.99) | jq 1.8.2 | 0.12 (0.041 to 0.36) |
-| hawk | bawk | 8 | 0.95 (0.88 to 1.04) | 0.81 (0.77 to 0.85) | awk of macOS | 0.034 (0.0039 to 0.42) |
-| hcsv | bcsv | 4 | 0.79 (0.71 to 0.92) | 0.84 (0.83 to 0.86) | - | - |
-| hdiff | bdiff | 4 | 0.91 (0.79 to 1.00) | 0.96 (0.87 to 0.99) | diff of macOS | 0.041 (0.04 to 0.043) |
-| hsort | bsort | 4 | 0.90 (0.80 to 0.97) | 0.96 (0.91 to 0.99) | sort of macOS | 0.085 (0.041 to 0.21) |
-| htoml | btoml | 6 | 0.85 (0.81 to 0.92) | 0.93 (0.75 to 0.99) | - | - |
-| hpm | bpm | 2 | 0.97 (0.96 to 0.99) | 0.92 (0.90 to 0.94) | - | - |
-| hbat | bbat | 4 | 0.94 (0.91 to 1.01) | 0.89 (0.78 to 0.97) | bat 0.22.1 | 0.0031 |
-| hfzf | bfzf | 4 | 0.86 (0.82 to 0.92) | 0.98 (0.97 to 0.99) | fzf | 0.041 (0.026 to 0.064) |
-| hhash | bhash | 3 | 0.97 (0.93 to 1.00) | 0.92 (0.81 to 1.00) | sha256sum of macOS | 0.67 (0.55 to 0.82) |
-| hloc | blood-loc | 2 | 0.98 (0.97 to 0.98) | 0.73 (0.70 to 0.76) | tokei 12.1.2 | 0.33 |
-| hsd | blood-sd | 8 | 0.84 (0.67 to 0.95) | 0.95 (0.87 to 1.00) | - | - |
-| hmd | bmd | 5 | 0.89 (0.86 to 0.95) | 0.93 (0.91 to 0.99) | - | - |
-| hsed | bsed | 5 | 0.84 (0.59 to 0.95) | 0.92 (0.89 to 0.95) | sed of macOS | 0.07 (0.0092 to 0.93) |
-| hsqlite | bsqlite | 11 | 0.73 (0.41 to 0.91) | 0.92 (0.78 to 1.16) | sqlite3 of macOS | 1.41 (0.28 to 11.19) |
-| hwc | bwc | 4 | 0.92 (0.72 to 1.00) | 0.87 (0.86 to 0.87) | wc of macOS | 0.031 (0.017 to 0.056) |
-| hbench | bbench | 2 | 0.79 (0.67 to 0.93) | 1.02 (0.92 to 1.12) | - | - |
-| **Median of the tools** | | | **0.91** | **0.92** | | |
+| Tool | Blood | Workloads | Instructions | Peak memory | Binary size | Original | Instructions against it |
+|---|---|---|---|---|---|---|---|
+| hgrep | bgrep | 5 | 0.87 (0.71 to 0.96) | 0.78 (0.65 to 0.99) | 0.86 | rg 13.0.0 | 0.47 (0.25 to 0.82) |
+| hfd | bfd | 4 | 0.97 (0.96 to 0.98) | 0.76 (0.73 to 0.78) | 0.85 | fd 10.4.2 | 0.72 (0.60 to 0.85) |
+| hdu | bdu | 4 | 0.98 (0.97 to 0.99) | 0.81 (0.75 to 0.93) | 0.86 | du of macOS | 0.58 (0.48 to 0.66) |
+| hjq | bjq | 4 | 0.92 (0.88 to 0.97) | 0.89 (0.80 to 0.99) | 0.91 | jq 1.8.2 | 0.12 (0.041 to 0.36) |
+| hawk | bawk | 8 | 0.95 (0.88 to 1.04) | 0.81 (0.77 to 0.85) | 0.79 | awk of macOS | 0.034 (0.0039 to 0.42) |
+| hcsv | bcsv | 4 | 0.79 (0.71 to 0.92) | 0.84 (0.83 to 0.86) | 0.81 | - | - |
+| hdiff | bdiff | 4 | 0.91 (0.79 to 1.00) | 0.96 (0.87 to 0.99) | 0.79 | diff of macOS | 0.041 (0.04 to 0.043) |
+| hsort | bsort | 4 | 0.90 (0.80 to 0.97) | 0.96 (0.91 to 0.99) | 0.74 | sort of macOS | 0.085 (0.041 to 0.21) |
+| htoml | btoml | 6 | 0.85 (0.81 to 0.92) | 0.93 (0.75 to 0.99) | 0.97 | - | - |
+| hpm | bpm | 2 | 0.97 (0.96 to 0.99) | 0.92 (0.90 to 0.94) | 0.86 | - | - |
+| hbat | bbat | 4 | 0.94 (0.91 to 1.01) | 0.89 (0.78 to 0.97) | 0.82 | bat 0.22.1 | 0.0031 |
+| hfzf | bfzf | 4 | 0.86 (0.82 to 0.92) | 0.98 (0.97 to 0.99) | 0.82 | fzf | 0.041 (0.026 to 0.064) |
+| hhash | bhash | 3 | 0.97 (0.93 to 1.00) | 0.92 (0.81 to 1.00) | 0.74 | sha256sum of macOS | 0.67 (0.55 to 0.82) |
+| hloc | blood-loc | 2 | 0.98 (0.97 to 0.98) | 0.73 (0.70 to 0.76) | 0.81 | tokei 12.1.2 | 0.33 |
+| hsd | blood-sd | 8 | 0.84 (0.67 to 0.95) | 0.95 (0.87 to 1.00) | 0.96 | - | - |
+| hmd | bmd | 5 | 0.89 (0.86 to 0.95) | 0.93 (0.91 to 0.99) | 0.98 | - | - |
+| hsed | bsed | 5 | 0.84 (0.59 to 0.95) | 0.92 (0.89 to 0.95) | 0.94 | sed of macOS | 0.07 (0.0092 to 0.93) |
+| hsqlite | bsqlite | 11 | 0.73 (0.41 to 0.91) | 0.92 (0.78 to 1.16) | 0.95 | sqlite3 of macOS | 1.41 (0.28 to 11.19) |
+| hwc | bwc | 4 | 0.92 (0.72 to 1.00) | 0.87 (0.86 to 0.87) | 0.76 | wc of macOS | 0.031 (0.017 to 0.056) |
+| hbench | bbench | 2 | 0.79 (0.67 to 0.93) | 1.02 (0.92 to 1.12) | 0.84 | - | - |
+| **Median of the tools** | | | **0.91** | **0.92** | **0.85** | | |
 <!-- /benchmarks -->
 
 ## License
